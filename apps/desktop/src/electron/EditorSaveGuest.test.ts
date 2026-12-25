@@ -64,6 +64,7 @@ function editor(app: string, BroadcastChannel = windows()) {
   }
   const body = new FakeElement();
   const marks = new Set<string>();
+  const attrs = new Map<string, string>();
   const made: Anchor[] = [];
   const events: string[] = [];
   const activation = { isActive: true };
@@ -103,6 +104,9 @@ function editor(app: string, BroadcastChannel = windows()) {
       documentElement: {
         toggleAttribute: (name: string, on: boolean) =>
           void (on ? marks.add(name) : marks.delete(name)),
+        setAttribute: (name: string, value: string) => void attrs.set(name, value),
+        removeAttribute: (name: string) => void attrs.delete(name),
+        getAttribute: (name: string) => attrs.get(name) ?? null,
       },
       createElement: (tag: string) => {
         if (tag !== "a") return new FakeElement();
@@ -136,6 +140,7 @@ function editor(app: string, BroadcastChannel = windows()) {
     for (let index = 0; index < 5; index++) await Promise.resolve();
   };
   const unsaved = () => marks.has("data-agent-native-not-saved");
+  const pendingOpenAttr = () => attrs.get("data-agent-native-pending-open") ?? null;
   const suggested = () => made.at(-1)?.download;
   const notices = () => body.children[0]?.children ?? [];
   return {
@@ -148,6 +153,7 @@ function editor(app: string, BroadcastChannel = windows()) {
     events,
     drawings,
     unsaved,
+    pendingOpenAttr,
     suggested,
     notices,
   };
@@ -309,21 +315,24 @@ it.each([
 );
 
 it("ends a held open as cancelled when no user gesture is active, keeps at most one, and drops on unload", async () => {
-  const { save, pick, finish, flush, win, activation, events } = editor("effectcraft");
+  const { save, pick, finish, flush, win, activation, events, pendingOpenAttr } =
+    editor("effectcraft");
   // Non-file inputs click immediately even during a save.
   save("Project.ecproj");
   pick("checkbox", "checkbox");
   expect(events).toEqual(["save:Project.ecproj", "open:checkbox"]);
 
-  // At most one held file picker: a second replaces and cancels the first.
+  // At most one held file picker in the same tick: a second replaces and cancels the first.
   pick("older");
   pick("newer");
   expect(events).toEqual(["save:Project.ecproj", "open:checkbox", "cancel:older"]);
+  expect(pendingOpenAttr()).toBe("blob:0");
 
   // Without user activation when the save ends, the held request cancels cleanly instead of hanging.
   activation.isActive = false;
   await finish("completed");
   expect(events).toEqual(["save:Project.ecproj", "open:checkbox", "cancel:older", "cancel:newer"]);
+  expect(pendingOpenAttr()).toBeNull();
 
   // A subsequent Cmd+O works normally.
   activation.isActive = true;
@@ -331,10 +340,48 @@ it("ends a held open as cancelled when no user gesture is active, keeps at most 
   await flush();
   expect(events.at(-1)).toBe("open:after");
 
-  // Unload drops any held request.
+  // Unload drops any held request and clears the attribute.
   save("Second.ecproj");
   pick("before-unload");
+  expect(pendingOpenAttr()).toBe("blob:1");
   win.dispatchEvent(new Event("pagehide"));
+  expect(pendingOpenAttr()).toBeNull();
   await finish("completed");
   expect(events.at(-1)).toBe("save:Second.ecproj");
+});
+
+it("never blocks a later Cmd+O when an earlier save never reports a result", async () => {
+  const { save, pick, flush, events, unsaved, pendingOpenAttr } = editor("effectcraft");
+  // Tick 1: save starts, but Desktop never reports a download result.
+  save("Stuck.ecproj");
+  await flush();
+  expect(unsaved()).toBe(true);
+  expect(pendingOpenAttr()).toBeNull();
+
+  // Later Cmd+O presses come from new user actions and both open cleanly while Stuck stays unsaved.
+  pick("first");
+  await flush();
+  pick("second");
+  await flush();
+  expect(events).toEqual(["save:Stuck.ecproj", "open:first", "open:second"]);
+  expect(unsaved()).toBe(true);
+});
+
+it("lets a later Cmd+O through while a large save is still being written without losing the save", async () => {
+  const { save, pick, finish, flush, events, unsaved, notices } = editor("effectcraft");
+  // Tick 1: large save starts; user chose a path and the file is still writing in the background.
+  save("Large.ecproj", "big-video-project");
+  await flush();
+  expect(unsaved()).toBe(true);
+
+  // Tick 2: user presses Cmd+O before the write finishes — opens right away, nothing stuck.
+  pick("while-writing");
+  await flush();
+  expect(events).toEqual(["save:Large.ecproj", "open:while-writing"]);
+  expect(unsaved()).toBe(true);
+
+  // Tick 3: the large write finishes cleanly.
+  await finish("completed");
+  expect(unsaved()).toBe(false);
+  expect(notices()).toHaveLength(0);
 });

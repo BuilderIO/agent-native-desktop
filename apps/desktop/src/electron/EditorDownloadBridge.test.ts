@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import {
   attachEditorDownloadBridge,
   formatEditorDownloadDispatchScript,
+  formatPendingOpenProbeScript,
   parseEditorBlobOriginKey,
   type EditorDownloadFrameLike,
   type EditorDownloadItemLike,
@@ -53,13 +54,13 @@ describe("parseEditorBlobOriginKey", () => {
 describe("attachEditorDownloadBridge", () => {
   it.each(["completed", "cancelled", "interrupted"] as const)(
     "dispatches agentNative.download (%s) only to the matching FigCraft frame without path or data",
-    (state) => {
+    async (state) => {
       const session = new FakeSession();
       const detach = attachEditorDownloadBridge(session, () => undefined);
       try {
-        const shellExec = vi.fn().mockResolvedValue(undefined);
-        const figExec = vi.fn().mockResolvedValue(undefined);
-        const photoExec = vi.fn().mockResolvedValue(undefined);
+        const shellExec = vi.fn().mockResolvedValue(false);
+        const figExec = vi.fn().mockResolvedValue(false);
+        const photoExec = vi.fn().mockResolvedValue(false);
 
         const frames: EditorDownloadFrameLike[] = [
           { url: "t3code://app/", executeJavaScript: shellExec },
@@ -79,12 +80,15 @@ describe("attachEditorDownloadBridge", () => {
         expect(figExec).not.toHaveBeenCalled();
 
         item.finish(state);
+        await Promise.resolve();
 
         expect(shellExec).not.toHaveBeenCalled();
         expect(photoExec).not.toHaveBeenCalled();
-        expect(figExec).toHaveBeenCalledTimes(1);
-        const dispatchedScript = figExec.mock.calls[0]?.[0] as string;
+        expect(figExec).toHaveBeenCalledTimes(2);
+        expect(figExec).toHaveBeenNthCalledWith(1, formatPendingOpenProbeScript(blobUrl), false);
+        const dispatchedScript = figExec.mock.calls[1]?.[0] as string;
         expect(dispatchedScript).toBe(formatEditorDownloadDispatchScript({ url: blobUrl, state }));
+        expect(figExec.mock.calls[1]?.[1]).toBe(false);
         expect(dispatchedScript).toContain('"agentNative.download"');
         expect(dispatchedScript).toContain(JSON.stringify({ url: blobUrl, state }));
         expect(dispatchedScript).not.toContain("savePath");
@@ -94,12 +98,12 @@ describe("attachEditorDownloadBridge", () => {
     },
   );
 
-  it("routes PhotoCraft blob downloads to the matching PhotoCraft frame on dev schemes", () => {
+  it("grants a user gesture only when the matching frame holds a pending open for that download", async () => {
     const session = new FakeSession();
     const detach = attachEditorDownloadBridge(session, () => undefined);
     try {
-      const figExec = vi.fn().mockResolvedValue(undefined);
-      const photoExec = vi.fn().mockResolvedValue(undefined);
+      const figExec = vi.fn().mockResolvedValue(false);
+      const photoExec = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(undefined);
       const webContents: EditorDownloadWebContentsLike = {
         mainFrame: {
           framesInSubtree: [
@@ -112,10 +116,13 @@ describe("attachEditorDownloadBridge", () => {
       const item = new FakeDownloadItem(blobUrl);
       session.emit("will-download", {}, item, webContents);
       item.finish("cancelled");
+      await Promise.resolve();
 
       expect(figExec).not.toHaveBeenCalled();
-      expect(photoExec).toHaveBeenCalledTimes(1);
-      expect(photoExec).toHaveBeenCalledWith(
+      expect(photoExec).toHaveBeenCalledTimes(2);
+      expect(photoExec).toHaveBeenNthCalledWith(1, formatPendingOpenProbeScript(blobUrl), false);
+      expect(photoExec).toHaveBeenNthCalledWith(
+        2,
         formatEditorDownloadDispatchScript({ url: blobUrl, state: "cancelled" }),
         true,
       );
@@ -124,12 +131,12 @@ describe("attachEditorDownloadBridge", () => {
     }
   });
 
-  it("ignores non-editor downloads and skips destroyed webContents or frames safely", () => {
+  it("ignores non-editor downloads and skips destroyed webContents or frames safely", async () => {
     const session = new FakeSession();
     const detach = attachEditorDownloadBridge(session, () => undefined);
     try {
-      const activeExec = vi.fn().mockResolvedValue(undefined);
-      const destroyedFrameExec = vi.fn().mockResolvedValue(undefined);
+      const activeExec = vi.fn().mockResolvedValue(false);
+      const destroyedFrameExec = vi.fn().mockResolvedValue(false);
       const webContents: EditorDownloadWebContentsLike = {
         isDestroyed: () => false,
         mainFrame: {
@@ -151,16 +158,19 @@ describe("attachEditorDownloadBridge", () => {
       const nonEditor = new FakeDownloadItem("blob:https://example.com/123");
       session.emit("will-download", {}, nonEditor, webContents);
       nonEditor.finish("completed");
+      await Promise.resolve();
       expect(activeExec).not.toHaveBeenCalled();
 
       const editorItem = new FakeDownloadItem("blob:t3code://figcraft.artcraft.invalid/999");
       session.emit("will-download", {}, editorItem, webContents);
       editorItem.finish("completed");
+      await Promise.resolve();
       expect(destroyedFrameExec).not.toHaveBeenCalled();
-      expect(activeExec).toHaveBeenCalledTimes(1);
+      expect(activeExec).toHaveBeenCalledTimes(2);
+      expect(activeExec.mock.calls[1]?.[1]).toBe(false);
 
       // Destroyed webContents must not throw or dispatch.
-      const deadExec = vi.fn().mockResolvedValue(undefined);
+      const deadExec = vi.fn().mockResolvedValue(false);
       const deadWebContents: EditorDownloadWebContentsLike = {
         isDestroyed: () => true,
         mainFrame: {
@@ -172,6 +182,7 @@ describe("attachEditorDownloadBridge", () => {
       const deadItem = new FakeDownloadItem("blob:t3code://figcraft.artcraft.invalid/dead");
       session.emit("will-download", {}, deadItem, deadWebContents);
       deadItem.finish("interrupted");
+      await Promise.resolve();
       expect(deadExec).not.toHaveBeenCalled();
     } finally {
       detach();
@@ -265,12 +276,13 @@ describe("downloads from windows kept out of sight", () => {
   it.each([
     ["visible", window({})],
     ["minimized and focusable", window({ visible: false, minimized: true })],
-  ])("leaves a save from a %s window to the Save As sheet", (_name, owner) => {
+  ])("leaves a save from a %s window to the Save As sheet", async (_name, owner) => {
     const { item, figExec } = save(owner);
     expect(item.cancel).not.toHaveBeenCalled();
     expect(figExec).not.toHaveBeenCalled();
     item.finish("completed");
-    expect(figExec.mock.calls[0]?.[1]).toBe(true);
-    expect(figExec.mock.calls[0]?.[0]).toContain(`"state":"completed"`);
+    await Promise.resolve();
+    expect(figExec.mock.calls[1]?.[0]).toContain(`"state":"completed"`);
+    expect(figExec.mock.calls[1]?.[1]).toBe(false);
   });
 });

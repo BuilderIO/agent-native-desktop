@@ -97,6 +97,12 @@ export function formatEditorDownloadDispatchScript(detail: EditorDownloadEventDe
   return `window.dispatchEvent(new CustomEvent("agentNative.download", { detail: ${serialized} }));`;
 }
 
+const PENDING_OPEN_ATTR = "data-agent-native-pending-open";
+
+export function formatPendingOpenProbeScript(url: string): string {
+  return `document.documentElement.getAttribute(${JSON.stringify(PENDING_OPEN_ATTR)}) === ${JSON.stringify(url)}`;
+}
+
 /**
  * Forward Electron `will-download` completion (`completed` | `cancelled` | `interrupted`)
  * for packaged editor `blob:` downloads (`*.artcraft.invalid`) back to the matching
@@ -154,12 +160,31 @@ export function attachEditorDownloadBridge(
       if (!frames || frames.length === 0) return;
 
       const script = formatEditorDownloadDispatchScript({ url, state });
+      const probe = formatPendingOpenProbeScript(url);
       for (const frame of frames) {
         if (frame.isDestroyed?.()) continue;
         if (frameOriginKey(frame.url) !== targetOriginKey) continue;
-        void Promise.resolve(frame.executeJavaScript(script, userGesture)).catch(() => {
-          // Frame may navigate or unmount between check and dispatch; ignore safely.
-        });
+        if (!userGesture) {
+          void Promise.resolve(frame.executeJavaScript(script, false)).catch(() => {
+            // Frame may navigate or unmount between check and dispatch; ignore safely.
+          });
+          continue;
+        }
+        // Only grant a user gesture when this frame actually holds a deferred file-open
+        // request waiting on this exact download URL. Ordinary downloads get none.
+        void Promise.resolve(frame.executeJavaScript(probe, false))
+          .then((held) => {
+            if (
+              webContents.isDestroyed?.() ||
+              frame.isDestroyed?.() ||
+              frameOriginKey(frame.url) !== targetOriginKey
+            )
+              return;
+            return frame.executeJavaScript(script, held === true);
+          })
+          .catch(() => {
+            // Frame may navigate or unmount between check and dispatch; ignore safely.
+          });
       }
     });
   };
