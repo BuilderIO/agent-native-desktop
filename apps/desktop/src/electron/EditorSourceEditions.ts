@@ -2637,30 +2637,7 @@ export function createEditorSourceEditions(
       target: string,
       combined: string,
     ) {
-      const changes = await changesBetween(repo, saved, target, "draft");
-      // A text-only page has no code blocks. Preserve independent insertions when
-      // every original line is still present exactly once and in its original order.
-      for (const change of changes) {
-        if (change.blocks || !change.path.endsWith(".html") || !change.before || !change.after)
-          continue;
-        const lines = async (tree: string) =>
-          (await repo.indexed(["show", tree + ":" + change.path])).split("\n");
-        const before = await lines(saved);
-        const after = await lines(target);
-        if (before.length !== after.length) continue;
-        const current = await lines(draft);
-        if ([before, after, current].some((file) => file.some((line) => /[<>]/.test(line))))
-          continue;
-        const original = new Set(before.filter(Boolean));
-        if (
-          original.size !== before.filter(Boolean).length ||
-          current.filter((line) => original.has(line)).join("\n") !== [...original].join("\n")
-        )
-          continue;
-        change.blocks = before.flatMap((line, i) =>
-          line === after[i] ? [] : [{ before: [line], after: [after[i]!] }],
-        );
-      }
+      const changes = await changesBetween(repo, saved, target);
       return (await doesOnly(repo, draft, combined, changes)) ? combined : undefined;
     }
 
@@ -3819,7 +3796,7 @@ export function createEditorSourceEditions(
               message:
                 "This change overlaps your unsaved edits. Nothing was changed. Save your edits and try again.",
               cause: undefined,
-              unclearPlace: true,
+              ...(install?.operation === "update" && { unclearPlace: true }),
             });
           await candidate.replace(target, withEdits);
           if ((await candidate.snapshot()) !== withEdits) {

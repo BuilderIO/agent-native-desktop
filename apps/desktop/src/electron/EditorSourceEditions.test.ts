@@ -22,6 +22,7 @@ import {
   editorCommandDeadline,
   validEditorPatch,
 } from "./EditorSourceEditions.ts";
+import * as AdaptedMods from "./AdaptedMods.ts";
 import * as ReviewedTransaction from "./ReviewedTransaction.ts";
 import { createReviewedInstaller } from "./ReviewedInstaller.ts";
 import { reviewedFailure } from "./ReviewedFailure.ts";
@@ -3716,6 +3717,7 @@ async function excalidrawFixture(
   afterTitle: readonly string[] = [],
   beforeTitle: readonly string[] = [],
   titleOf = (name: string) => `export const title = '${name}';`,
+  file = "app.ts",
 ) {
   const upstreamDir = NodePath.join(root, "upstream-ex");
   const patchesDir = NodePath.join(root, "patches");
@@ -3737,16 +3739,16 @@ async function excalidrawFixture(
 
   const rev = await makeFixtureRepo(upstreamDir, {
     "excalidraw-app/index.html": "<html><body>Excalidraw Stock</body></html>\n",
-    "excalidraw-app/app.ts": [...beforeTitle, titleOf("Stock"), ...afterTitle, ""].join("\n"),
+    ["excalidraw-app/" + file]: [...beforeTitle, titleOf("Stock"), ...afterTitle, ""].join("\n"),
   });
   const context = afterTitle.slice(0, 3);
   const above = beforeTitle.slice(-3);
   const start = beforeTitle.length - above.length + 1;
   const count = above.length + 1 + context.length;
   const patchA = [
-    "diff --git a/excalidraw-app/app.ts b/excalidraw-app/app.ts",
-    "--- a/excalidraw-app/app.ts",
-    "+++ b/excalidraw-app/app.ts",
+    `diff --git a/excalidraw-app/${file} b/excalidraw-app/${file}`,
+    "--- a/excalidraw-app/" + file,
+    "+++ b/excalidraw-app/" + file,
     `@@ -${start},${count} +${start},${count} @@`,
     ...above.map((line) => " " + line),
     "-" + titleOf("Stock"),
@@ -3798,7 +3800,7 @@ async function excalidrawFixture(
           "utf8",
         );
         const app = await NodeFSP.readFile(
-          NodePath.join(workspace, "excalidraw-app/app.ts"),
+          NodePath.join(workspace, "excalidraw-app", file),
           "utf8",
         );
         await NodeFSP.writeFile(
@@ -3813,7 +3815,7 @@ async function excalidrawFixture(
   const mgr1 = makeMgr();
   await mgr1.ensureTools("excalidraw", async () => true);
   const wsDir = await mgr1.prepare("excalidraw");
-  const appFile = NodePath.join(wsDir, "excalidraw-app/app.ts");
+  const appFile = NodePath.join(wsDir, "excalidraw-app", file);
   const change = {
     operation: "install" as const,
     patches: [{ id: "excalidraw:" + digest, name: "Code window", patch }],
@@ -4187,17 +4189,25 @@ describe("unsaved edits across editor transactions", () => {
   const end = ["  zoom();", "  draw();", "  close();", "}"];
   const early = "export const mine = true;";
   const full = (body: string[]) => [...top, ...body, ...footer, ""].join("\n");
-  async function setup(root: string, agent: boolean, upgrade = false) {
+  async function setup(
+    root: string,
+    agent: boolean,
+    upgrade = false,
+    header = start[0]!,
+    fileName = "app.ts",
+  ) {
+    const opening = start.with(0, header);
     const fixture = await excalidrawFixture(
       root,
       undefined,
       [...end, ...footer],
-      [...top, ...start],
+      [...top, ...opening],
       title,
+      fileName,
     );
     const { mgr1, appFile, rev, change } = fixture;
     if (!agent) return fixture;
-    await NodeFSP.writeFile(appFile, full([...start, title("Stock"), ...end, early]));
+    await NodeFSP.writeFile(appFile, full([...opening, title("Stock"), ...end, early]));
     if (upgrade) await addBundledPatch(root, "excalidraw-app/defaults.ts");
     const mods = [
       {
@@ -4213,7 +4223,7 @@ describe("unsaved edits across editor transactions", () => {
     if (!candidate) throw new Error("No candidate");
     try {
       const dir = NodePath.join(candidate.workspace, "excalidraw-app");
-      const file = NodePath.join(dir, "app.ts");
+      const file = NodePath.join(dir, fileName);
       await NodeFSP.writeFile(
         file,
         (await NodeFSP.readFile(file, "utf8")).replace("'Stock'", "'CodeWindow'"),
@@ -4226,6 +4236,106 @@ describe("unsaved edits across editor transactions", () => {
     }
     return fixture;
   }
+  async function update({
+    change,
+    rev,
+    spec,
+    patchesDir,
+    makeMgr,
+  }: Pick<
+    Awaited<ReturnType<typeof setup>>,
+    "change" | "rev" | "spec" | "patchesDir" | "makeMgr"
+  >) {
+    const old = change.patches[0]!;
+    const patch = old.patch.replace("'CodeWindow'", "'CodeWindow2'");
+    const digest = NodeCrypto.hash("sha256", patch);
+    const previous = NodeCrypto.hash("sha256", old.patch);
+    for (const [key, text] of [
+      [digest, patch],
+      [previous, old.patch],
+      [rev, patch],
+    ] as const)
+      await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", key + ".patch"), text);
+    Object.assign(spec, { reviewedPatchSha256: digest, previousReviewedPatchSha256: [previous] });
+    const cold = makeMgr();
+    const replacement = { id: "excalidraw:" + digest, patch };
+    return cold.applyReviewed(id, {
+      ...change,
+      operation: "update",
+      patches: [{ ...old, id: replacement.id, replacement }],
+    });
+  }
+  for (const [fileName, header] of [
+    ["app.css", ".menu {"],
+    ["app.ts", "interface Menu {"],
+    ["app.ts", "abstract class Menu {"],
+    ["app.ts", 'register("menu", () => {'],
+  ] as const) {
+    for (const position of ["above", "below"]) {
+      it.each(["install", "base", "remove", "agent remove", "agent undo", "agent update"] as const)(
+        `refuses %s with a copy of ${header} ${position} the edited original`,
+        async (action) => {
+          await using tmp = await NodeFSP.mkdtempDisposable(
+            NodePath.join(NodeOS.tmpdir(), "editor-place-"),
+          );
+          const agent = action.startsWith("agent");
+          const fixture = await setup(tmp.path, agent, false, header, fileName);
+          const { change, mgr1, makeMgr, appFile } = fixture;
+          if (action === "remove") await mgr1.applyReviewed(id, change);
+          const copy = [
+            ...start.with(0, header),
+            title(agent || action === "remove" ? "CodeWindow" : "Stock"),
+            ...end,
+          ];
+          const edited = copy.with(1, "  open(2);");
+          const body = position === "above" ? [...copy, ...edited] : [...edited, ...copy];
+          const text = full(agent ? [...body, early] : body);
+          await NodeFSP.writeFile(appFile, text);
+          if (action === "base") await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+          const cold = makeMgr();
+          const operation =
+            action === "agent undo"
+              ? "undo"
+              : action === "remove" || action === "agent remove"
+                ? "remove"
+                : "install";
+          await expect(
+            action === "agent update"
+              ? update(fixture)
+              : cold.applyReviewed(id, { ...change, operation }),
+          ).rejects.toMatchObject({ _tag: "ReviewedConflict" });
+          expect(await NodeFSP.readFile(appFile, "utf8")).toBe(text);
+          expect(await cold.prepare(id)).toBe(fixture.wsDir);
+        },
+      );
+    }
+  }
+  it("removes a public-version adaptation without taking its earlier personal line", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "editor-old-"),
+    );
+    // Write the old receipt before fingerprinting, then restart with the current reader.
+    const write = AdaptedMods.writeAdapted;
+    const legacy = vi.spyOn(AdaptedMods, "writeAdapted").mockImplementation(async (dir, mods) =>
+      write(
+        dir,
+        mods.map((mod) => {
+          const saved = { ...mod };
+          delete saved.removal;
+          delete saved.draftRemoval;
+          return saved;
+        }),
+      ),
+    );
+    const fixture = await setup(tmp.path, true).finally(() => legacy.mockRestore());
+    const { appFile, makeMgr, change } = fixture;
+    const installed = await NodeFSP.readFile(appFile, "utf8");
+    await makeMgr().applyReviewed(id, { ...change, operation: "remove" });
+    expect(await NodeFSP.readFile(appFile, "utf8")).toBe(
+      installed.replace("'CodeWindow'", "'Stock'"),
+    );
+    expect(installed).toContain(early);
+  });
   it("keeps an approved contribution and personal line across a bundled change", async () => {
     await using tmp = await NodeFSP.mkdtempDisposable(
       NodePath.join(NodeOS.tmpdir(), "editor-base-"),
@@ -4245,7 +4355,7 @@ describe("unsaved edits across editor transactions", () => {
     const original = [...start, line, ...end];
     const mine = original.with(0, "function mine() {");
     const edited = ["function menu() {", "  resize();", line, "  draw(2);", "}"];
-    const changed = original.with(-2, "  close(1);");
+    const changed = original.map((entry) => entry.replace("close();", "close(1);"));
     const cases: [string, string[], boolean][] = [
       ["similar copy", [...mine, ...edited], false],
       ["unrelated line", [...original, "const other = 1;"], true],
@@ -4314,24 +4424,7 @@ describe("unsaved edits across editor transactions", () => {
       }
       if (later) await NodeFSP.appendFile(appFile, "const later = true;\n");
       const before = await NodeFSP.readFile(appFile, "utf8");
-      const old = change.patches[0]!;
-      const patch = old.patch.replace("'CodeWindow'", "'CodeWindow2'");
-      const digest = NodeCrypto.hash("sha256", patch);
-      const previous = NodeCrypto.hash("sha256", old.patch);
-      for (const [key, text] of [
-        [digest, patch],
-        [previous, old.patch],
-        [rev, patch],
-      ] as const)
-        await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", key + ".patch"), text);
-      Object.assign(spec, { reviewedPatchSha256: digest, previousReviewedPatchSha256: [previous] });
-      const cold = makeMgr();
-      const replacement = { id: "excalidraw:" + digest, patch };
-      await cold.applyReviewed(id, {
-        ...change,
-        operation: "update",
-        patches: [{ ...old, id: replacement.id, replacement }],
-      });
+      await update({ change, rev, spec, patchesDir, makeMgr });
       expect(await NodeFSP.readFile(appFile, "utf8")).toBe(
         before.replace("'CodeWindow'", "'CodeWindow2'"),
       );
