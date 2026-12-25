@@ -23,6 +23,7 @@ export interface LocalGuest {
   readonly headers: Readonly<Record<string, string>>;
   readonly imageDataExtensions?: readonly string[];
   readonly downloadFilenames?: readonly string[];
+  readonly allowBlobExport?: (name: string, mimeType: string) => boolean;
   readonly savePicker?: { extension?: string | undefined };
   readonly exportExtensions?: readonly string[];
   readonly blobUrls?: boolean;
@@ -63,23 +64,26 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
     guest && {
       session: Electron.session.fromPath(guest.storage),
       ...(guest.savePicker ? { savePicker: guest.savePicker } : {}),
+      ...(guest.allowBlobExport ? { stageDownloads: true } : {}),
       ...(guest.imageDataExtensions?.length
         ? { images: { origin, extensions: guest.imageDataExtensions } }
         : {}),
       download(event, item) {
         const url = URL.parse(item.getURL());
+        if (url?.protocol !== "blob:" || url.origin !== origin) return blockDownload(event);
+        const name = item.getFilename();
         if (
-          url?.protocol !== "blob:" ||
-          url.origin !== origin ||
-          (!guest.downloadFilenames?.includes(item.getFilename()) &&
-            !guest.exportExtensions?.some((ext) =>
-              item
-                .getFilename()
-                .toLowerCase()
-                .endsWith("." + ext),
-            ))
+          guest.downloadFilenames?.includes(name) ||
+          guest.exportExtensions?.some((ext) => name.toLowerCase().endsWith("." + ext))
         )
-          blockDownload(event);
+          return;
+        if (
+          guest.allowBlobExport &&
+          item.getURLChain().length === 1 &&
+          guest.allowBlobExport(name, item.getMimeType())
+        )
+          return;
+        blockDownload(event);
       },
       stamp: { origins: new Set([origin, socketOrigin]), headers: guest.headers },
     },

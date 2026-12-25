@@ -424,7 +424,14 @@ it("only stages the listed workflow, chat and memo blob exports", async () => {
         const setSavePath = vi.fn();
         download(
           event,
-          { getURL: () => blob, getFilename: () => name, setSavePath, once: vi.fn() },
+          {
+            getURL: () => blob,
+            getURLChain: () => [blob],
+            getMimeType: () => "application/json",
+            getFilename: () => name,
+            setSavePath,
+            once: vi.fn(),
+          },
           { mainFrame: frame, session: { storagePath } },
           frame,
         );
@@ -596,5 +603,85 @@ it("only updates a streamed save after confirmation and keeps the last copy on c
     expect(await (await handle.getFile()).text()).toBe("<svg><rect/></svg>");
   } finally {
     vi.unstubAllGlobals();
+  }
+});
+
+it("saves Open WebUI chat JSON under the app's names regardless of the chat title", async () => {
+  const storagePath = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "chat-"));
+  const frame = { origin, isDestroyed: () => false, send: vi.fn() };
+  const stamp = "1798185600000";
+  const single = `chat-export-${stamp}.json`;
+  const config = `config-${stamp}.json`;
+  try {
+    createLocalTab(origin, undefined, { ...guest, ...openWebui.guest, savePicker: {} });
+    const session = electron.sessions.get(guest.storage) as FakeSession;
+    const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
+    const contents = { mainFrame: frame, session: { storagePath } };
+    const data = Buffer.from(JSON.stringify([{ title: config }, { title: 'Résumé #1 / "雪" 🌿' }]));
+    const item = {
+      getURL: () => blob,
+      getURLChain: () => [blob],
+      getMimeType: () => "application/json",
+      getReceivedBytes: () => data.length,
+      getTotalBytes: () => data.length,
+    };
+    for (const prefix of [
+      "chat-export",
+      "all-chats-export",
+      "playground-chat",
+      "folder-Notes #1 (été) 🌿-export",
+      "archived-chat-export",
+      "archivierter-chat-export",
+      "exportar chats archivados",
+      "导出已归档对话",
+    ]) {
+      const name = `${prefix}-${stamp}.json`;
+      const setSavePath = vi.fn();
+      const once = vi.fn();
+      const target = NodePath.join(storagePath, name);
+      electron.save.mockResolvedValueOnce({ canceled: false, filePath: target });
+      const event = new Event("will-download", { cancelable: true });
+      download(event, { ...item, getFilename: () => name, setSavePath, once }, contents, frame);
+      expect(event.defaultPrevented, name).toBe(false);
+      expect(setSavePath, name).toHaveBeenCalledTimes(1);
+      await NodeFSP.writeFile(setSavePath.mock.calls[0]![0], data);
+      await once.mock.calls[0]![1]({}, "completed");
+      expect(electron.save).toHaveBeenLastCalledWith(
+        expect.objectContaining({ defaultPath: name }),
+      );
+      expect(await NodeFSP.readFile(target)).toEqual(data);
+    }
+    expect(electron.warning).not.toHaveBeenCalled();
+    for (const [name, overrides = {}, source = frame] of [
+      [config],
+      [`chat-${config}`],
+      [`tools-export-${stamp}.json`],
+      [`models-export-${stamp}.json`],
+      [`folder-../config-export-${stamp}.json`],
+      ["chat-export-1.json"],
+      [single + ".json"],
+      [`folder-evil\u202e-export-${stamp}.json`],
+      [single, { getURL: () => origin + "/api/v1/chats/all" }],
+      [single, { getURL: () => "blob:https://example.org/file" }],
+      [single, { getURLChain: () => [origin, blob] }],
+      [single, { getMimeType: () => "text/html" }],
+      [single, {}, { ...frame }],
+    ] as const) {
+      const event = new Event("will-download", { cancelable: true });
+      const setSavePath = vi.fn();
+      electron.warning.mockClear();
+      download(
+        event,
+        { ...item, ...overrides, getFilename: () => name, setSavePath },
+        contents,
+        source,
+      );
+      expect(event.defaultPrevented, name).toBe(true);
+      expect(setSavePath).not.toHaveBeenCalled();
+      expect(electron.warning).toHaveBeenCalledTimes(1);
+      await Promise.resolve();
+    }
+  } finally {
+    await NodeFSP.rm(storagePath, { recursive: true, force: true });
   }
 });
