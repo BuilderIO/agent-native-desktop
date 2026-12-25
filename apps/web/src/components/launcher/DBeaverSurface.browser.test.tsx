@@ -168,7 +168,7 @@ it.each([
   await expect.element(screen.getByRole("button", { name: "Get Query studio" })).toBeEnabled();
 });
 
-it("shows a screenshot tile for each DBeaver mod", async () => {
+it("leads DBeaver's four mods with two screenshot tiles and lists the rest", async () => {
   source.mockReset();
   source.mockResolvedValue({ dbeaver: status });
   await using screen = await render(
@@ -182,11 +182,10 @@ it("shows a screenshot tile for each DBeaver mod", async () => {
   expect(Array.from(tiles, (tile) => tile.getAttribute("data-mod-card"))).toEqual([
     "dbeaver:assistant",
     "dbeaver:copy-mermaid",
-    "dbeaver:compare-results",
-    "dbeaver:query-studio",
   ]);
+  expect(screen.getByRole("article").elements()).toHaveLength(4);
   for (const tile of tiles) {
-    const image = tile.querySelector<HTMLImageElement>("span[data-mod] img")!;
+    const image = tile.querySelector<HTMLImageElement>("[data-mod] img")!;
     await image.decode();
     await expect.element(image).toBeVisible();
   }

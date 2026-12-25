@@ -80,6 +80,33 @@ it("uses the single Squoosh start screen for tiles and keeps the comparison in d
   expect(featureImage("squoosh")).not.toBe(galleryImages("squoosh")![0]);
 });
 
+it("aligns neighboring app titles across different picture shapes", async () => {
+  await page.viewport(1100, 800);
+  const apps = ["effectcraft", "zen"];
+  await using screen = await render(
+    <div className="grid grid-cols-2 gap-4">
+      {apps.map((id) => (
+        <PromoCard
+          key={id}
+          id={id}
+          name={id}
+          pitch="Example"
+          image={featureImage(id)}
+          cta="View"
+          onSelect={vi.fn()}
+        />
+      ))}
+    </div>,
+  );
+  const images = [...screen.container.querySelectorAll("img")];
+  await Promise.all(images.map((image) => image.decode()));
+  expect(new Set(images.map((image) => image.naturalWidth / image.naturalHeight)).size).toBe(2);
+  const tops = apps.map(
+    (id) => screen.getByText(id, { exact: true }).element().getBoundingClientRect().top,
+  );
+  expect(tops[0]).toBe(tops[1]);
+});
+
 it("fits the longest word in a promo as the title, font and card width change", async () => {
   await page.viewport(1040, 760);
   const view = (width: number, name: string, zoom = 1) => (
@@ -175,7 +202,7 @@ it.each([1160, 480])("rotates and wraps Featured at %i pixels", async (width) =>
     <div className="@container">
       <FeaturedRail interval={500}>
         {["one", "two"].map((id) => (
-          <PromoCard key={id} id={id} name={id} cta="View" onSelect={vi.fn()} />
+          <PromoCard key={id} id={id} name={id} pitch={id} cta="View" onSelect={vi.fn()} />
         ))}
       </FeaturedRail>
     </div>,
@@ -375,7 +402,9 @@ it.each(["ltr", "rtl"])(
     for (const dark of [false, true]) {
       screen.container.classList.toggle("dark", dark);
       for (const tile of tiles) {
-        const ends = getComputedStyle(tile).backgroundImage.match(/rgb\([^)]+\)/g)!;
+        const ends = getComputedStyle(tile.querySelector("[data-palette]")!).backgroundImage.match(
+          /rgb\([^)]+\)/g,
+        )!;
         expect(ends.length).toBeGreaterThanOrEqual(2);
         const action = getComputedStyle(tile.querySelector("button:last-child")!);
         const pill = rgb(action.backgroundColor);
@@ -397,7 +426,7 @@ it.each(["ltr", "rtl"])(
   },
 );
 
-it("shows one full-width Discover hero with top-aligned artwork and working arrows", async () => {
+it("shows one full-width Discover hero with its whole picture and working arrows", async () => {
   await page.viewport(1160, 510);
   pending();
   onTestFinished(() => refreshTheme());
@@ -429,23 +458,18 @@ it("shows one full-width Discover hero with top-aligned artwork and working arro
     const art = image.getBoundingClientRect();
     const card = hero.getBoundingClientRect();
     expect(card.width).toBeCloseTo(track.clientWidth, 0);
-    expect(art.top).toBeGreaterThan(card.top);
     expect(art.width).toBeGreaterThan(card.width / 2);
-    expect(art.bottom).toBeGreaterThanOrEqual(card.bottom - 1);
-    expect((art.width * image.naturalHeight) / image.naturalWidth).toBeGreaterThan(
-      card.bottom - art.top,
-    );
-    expect(getComputedStyle(image).objectFit).toBe("cover");
-    expect(getComputedStyle(image).objectPosition).toBe("50% 0%");
+    expect(art.width / art.height).toBeCloseTo(image.naturalWidth / image.naturalHeight, 1);
+    expect(art.top).toBeGreaterThanOrEqual(card.top - 1);
+    expect(art.bottom).toBeLessThanOrEqual(card.bottom + 1);
     const title = rail.getByText("HyperFrames", { exact: true }).element();
     expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
     const pitch = hero.querySelector("button")!.querySelectorAll("span")[1]!;
     const action = hero.querySelectorAll("button")[1]!.getBoundingClientRect();
-    if (width === 360) {
-      expect(pitch.getBoundingClientRect().top).toBeGreaterThan(action.bottom);
-    } else {
-      expect(pitch.getBoundingClientRect().bottom).toBeLessThan(action.top);
-    }
+    const text = pitch.getBoundingClientRect();
+    expect(text.bottom).toBeLessThan(action.top);
+    if (width === 360) expect(text.top).toBeGreaterThan(art.bottom);
+    else expect(text.right).toBeLessThan(art.left);
     expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
   }
   const next = hero.closest("article")!.nextElementSibling!;
@@ -472,9 +496,9 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   const bounds = photo!.getBoundingClientRect();
   const badge = icon!.getBoundingClientRect();
   expect(badge.width).toBeCloseTo(badge.height, 0);
-  expect(badge.height / bounds.height).toBeCloseTo(0.15);
-  expect(bounds.left - badge.left).toBeGreaterThan(0);
-  expect(bounds.left - badge.left).toBeCloseTo(badge.bottom - bounds.bottom, 0);
+  expect(badge.left - bounds.left).toBeCloseTo(16, 0);
+  expect(badge.bottom).toBeGreaterThan(bounds.bottom);
+  expect(badge.top).toBeLessThan(bounds.bottom);
   await expect
     .element(popular.getByRole("button", { name: "View Agent Split View" }))
     .not.toBeInTheDocument();
