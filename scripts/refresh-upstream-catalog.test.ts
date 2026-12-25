@@ -37,7 +37,7 @@ it("parses real artcraftCatalog.ts and t3Guest.ts and validates cross-file consi
   expect([...consistency.entries()]).toEqual([]);
 });
 
-it.each(["figcraft", "photocraft", "filmcraft"])(
+it.each(["figcraft", "photocraft", "filmcraft", "effectcraft", "notecraft", "mailcraft"])(
   "keeps %s refreshable before release overrides",
   async (id) => {
     const source = await NodeFSP.readFile(
@@ -45,7 +45,7 @@ it.each(["figcraft", "photocraft", "filmcraft"])(
       "utf8",
     );
     const pin = parseArtcraftCatalog(source).find((app) => app.id === id)!;
-    expect(pin.url).toContain(`/storytold/${id}/releases/download/v${pin.version}/`);
+    expect(pin.url).toContain(`/${pin.repo}/releases/download/v${pin.version}/`);
     expect(pin.sha256).toMatch(/^[a-f0-9]{64}$/);
     const next = {
       version: "9.9.9",

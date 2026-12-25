@@ -1,4 +1,4 @@
-import { sourcePackages } from "./sourcePackages.ts";
+import { packageForPatch, sourcePackages } from "./sourcePackages.ts";
 import { jspaintSource } from "@agent-native/shell/jspaintSource";
 import { skylineRelease, skylineSource } from "@agent-native/shell/skylineSource";
 
@@ -304,97 +304,143 @@ export const skylineEditorSpec: NpmViteEditorSourceSpec = {
 export const univerFormulaHelperSha256 =
   "bcce61c65082b90a82d7eea6c2844767278bd030ef92e71f87acb27e55992086";
 
-export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec = {
-  kind: "pnpm-vite",
-  id: "univer",
-  name: "Univer Sheets",
-  source: "https://github.com/dream-num/univer",
-  version: "1.6.3",
-  revision: "fbd23961232b6704a14c4ff91ab567f20d89023e",
-  webDir: "examples",
-  nodeMajor: 26,
-  pnpmVersion: "12.21.0",
-  entryMarker: "univer",
-  editableRoots: ["examples/index.html", "examples/src/"],
-  installFilters: ["univer-examples..."],
-  // Install scripts stay off, so run the upstream `prepare` generators the web bundle imports.
-  workspacePrereqs: [
-    {
-      dir: "",
-      filters: [
-        "@univerjs/design",
-        "@univerjs/engine-render",
-        "@univerjs/sheets-conditional-formatting",
-        "@univerjs/ui",
-      ],
-      script: "prepare",
-    },
-    { dir: "", filters: ["@univerjs/preset-sheets-*"], script: "prepare" },
-  ],
-  build: {
-    program: "pnpm",
-    args: ["exec", "vite", "build", "--base", "./", "--sourcemap", "false"],
-  },
-  distDir: "dist",
-  reviewedPatchSha256: "73bf9d8d269209e6954c644e95f447b11c670e11e05442c383a8bab806fa37d5",
-  additionalReviewedPatches: [
-    {
-      name: "Formula Helper",
-      description:
-        "Search everyday formulas and add one below your selected cells, filled in for you. It never reads what is in your cells.",
-      sha256: univerFormulaHelperSha256,
-    },
-    {
-      name: sourcePackages["univer-formula-auditor"].manifest.title,
-      description: sourcePackages["univer-formula-auditor"].manifest.description,
-      sha256: sourcePackages["univer-formula-auditor"].patchId,
-      previousPatchIds: sourcePackages["univer-formula-auditor"].previousPatchIds,
-    },
-    {
-      name: sourcePackages["univer-unpivot-columns"].manifest.title,
-      description: sourcePackages["univer-unpivot-columns"].manifest.description,
-      sha256: sourcePackages["univer-unpivot-columns"].patchId,
-    },
-    {
-      name: sourcePackages["univer-match-names"].manifest.title,
-      description: sourcePackages["univer-match-names"].manifest.description,
-      sha256: sourcePackages["univer-match-names"].patchId,
-    },
-    {
-      name: sourcePackages["univer-agent-mentions"].manifest.title,
-      description: sourcePackages["univer-agent-mentions"].manifest.description,
-      sha256: sourcePackages["univer-agent-mentions"].patchId,
-    },
-    {
-      name: sourcePackages["univer-compare-sheets"].manifest.title,
-      description: sourcePackages["univer-compare-sheets"].manifest.description,
-      sha256: sourcePackages["univer-compare-sheets"].patchId,
-    },
-    {
-      name: sourcePackages["univer-split-rows"].manifest.title,
-      description: sourcePackages["univer-split-rows"].manifest.description,
-      sha256: sourcePackages["univer-split-rows"].patchId,
-    },
-    {
-      name: sourcePackages["univer-quick-pivot"].manifest.title,
-      description: sourcePackages["univer-quick-pivot"].manifest.description,
-      sha256: sourcePackages["univer-quick-pivot"].patchId,
-    },
-    {
-      name: sourcePackages["univer-keep-latest"].manifest.title,
-      description: sourcePackages["univer-keep-latest"].manifest.description,
-      sha256: sourcePackages["univer-keep-latest"].patchId,
-      previousPatchIds: sourcePackages["univer-keep-latest"].previousPatchIds,
-    },
-    {
-      name: sourcePackages["univer-highlight-duplicates"].manifest.title,
-      description: sourcePackages["univer-highlight-duplicates"].manifest.description,
-      sha256: sourcePackages["univer-highlight-duplicates"].patchId,
-    },
-  ],
-};
+function mergePreviousPatchIds(
+  explicit: readonly string[] | undefined,
+  packaged: readonly string[] | undefined,
+): readonly string[] | undefined {
+  if (!packaged?.length) return explicit;
+  const existing = new Set(explicit ?? []);
+  const additions = packaged.filter((digest) => !existing.has(digest));
+  if (additions.length === 0) return explicit;
+  return [...(explicit ?? []), ...additions];
+}
 
-export const editorSourceSpecs: readonly EditorSourceSpec[] = [
+function packagePreviousIds(
+  app: string,
+  digest: string | undefined,
+): readonly string[] | undefined {
+  if (!digest) return undefined;
+  const pkg = packageForPatch(app, digest);
+  return pkg && "previousPatchIds" in pkg ? pkg.previousPatchIds : undefined;
+}
+
+export function withPackagedPreviousIds<T extends EditorSourceSpec>(spec: T): T {
+  const previousReviewedPatchSha256 = mergePreviousPatchIds(
+    spec.previousReviewedPatchSha256,
+    packagePreviousIds(spec.id, spec.reviewedPatchSha256),
+  );
+  let extrasChanged = false;
+  const additionalReviewedPatches = spec.additionalReviewedPatches?.map((patch) => {
+    const previousPatchIds = mergePreviousPatchIds(
+      patch.previousPatchIds,
+      packagePreviousIds(spec.id, patch.sha256),
+    );
+    if (previousPatchIds === patch.previousPatchIds) return patch;
+    extrasChanged = true;
+    return { ...patch, previousPatchIds };
+  });
+  if (previousReviewedPatchSha256 === spec.previousReviewedPatchSha256 && !extrasChanged) {
+    return spec;
+  }
+  return {
+    ...spec,
+    ...(previousReviewedPatchSha256 ? { previousReviewedPatchSha256 } : {}),
+    ...(additionalReviewedPatches ? { additionalReviewedPatches } : {}),
+  };
+}
+
+export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec =
+  withPackagedPreviousIds({
+    kind: "pnpm-vite",
+    id: "univer",
+    name: "Univer Sheets",
+    source: "https://github.com/dream-num/univer",
+    version: "1.6.3",
+    revision: "fbd23961232b6704a14c4ff91ab567f20d89023e",
+    webDir: "examples",
+    nodeMajor: 26,
+    pnpmVersion: "12.21.0",
+    entryMarker: "univer",
+    editableRoots: ["examples/index.html", "examples/src/"],
+    installFilters: ["univer-examples..."],
+    // Install scripts stay off, so run the upstream `prepare` generators the web bundle imports.
+    workspacePrereqs: [
+      {
+        dir: "",
+        filters: [
+          "@univerjs/design",
+          "@univerjs/engine-render",
+          "@univerjs/sheets-conditional-formatting",
+          "@univerjs/ui",
+        ],
+        script: "prepare",
+      },
+      { dir: "", filters: ["@univerjs/preset-sheets-*"], script: "prepare" },
+    ],
+    build: {
+      program: "pnpm",
+      args: ["exec", "vite", "build", "--base", "./", "--sourcemap", "false"],
+    },
+    distDir: "dist",
+    reviewedPatchSha256: "73bf9d8d269209e6954c644e95f447b11c670e11e05442c383a8bab806fa37d5",
+    additionalReviewedPatches: [
+      {
+        name: "Formula Helper",
+        description:
+          "Search everyday formulas and add one below your selected cells, filled in for you. It never reads what is in your cells.",
+        sha256: univerFormulaHelperSha256,
+      },
+      {
+        name: sourcePackages["univer-formula-auditor"].manifest.title,
+        description: sourcePackages["univer-formula-auditor"].manifest.description,
+        sha256: sourcePackages["univer-formula-auditor"].patchId,
+        previousPatchIds: sourcePackages["univer-formula-auditor"].previousPatchIds,
+      },
+      {
+        name: sourcePackages["univer-unpivot-columns"].manifest.title,
+        description: sourcePackages["univer-unpivot-columns"].manifest.description,
+        sha256: sourcePackages["univer-unpivot-columns"].patchId,
+      },
+      {
+        name: sourcePackages["univer-match-names"].manifest.title,
+        description: sourcePackages["univer-match-names"].manifest.description,
+        sha256: sourcePackages["univer-match-names"].patchId,
+      },
+      {
+        name: sourcePackages["univer-agent-mentions"].manifest.title,
+        description: sourcePackages["univer-agent-mentions"].manifest.description,
+        sha256: sourcePackages["univer-agent-mentions"].patchId,
+      },
+      {
+        name: sourcePackages["univer-compare-sheets"].manifest.title,
+        description: sourcePackages["univer-compare-sheets"].manifest.description,
+        sha256: sourcePackages["univer-compare-sheets"].patchId,
+      },
+      {
+        name: sourcePackages["univer-split-rows"].manifest.title,
+        description: sourcePackages["univer-split-rows"].manifest.description,
+        sha256: sourcePackages["univer-split-rows"].patchId,
+      },
+      {
+        name: sourcePackages["univer-quick-pivot"].manifest.title,
+        description: sourcePackages["univer-quick-pivot"].manifest.description,
+        sha256: sourcePackages["univer-quick-pivot"].patchId,
+      },
+      {
+        name: sourcePackages["univer-keep-latest"].manifest.title,
+        description: sourcePackages["univer-keep-latest"].manifest.description,
+        sha256: sourcePackages["univer-keep-latest"].patchId,
+        previousPatchIds: sourcePackages["univer-keep-latest"].previousPatchIds,
+      },
+      {
+        name: sourcePackages["univer-highlight-duplicates"].manifest.title,
+        description: sourcePackages["univer-highlight-duplicates"].manifest.description,
+        sha256: sourcePackages["univer-highlight-duplicates"].patchId,
+      },
+    ],
+  });
+
+const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
   {
     ...localEdition,
     kind: "yarn-workspace",
@@ -491,6 +537,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: sourcePackages["figcraft-check-tap-zones"].manifest.title,
         description: sourcePackages["figcraft-check-tap-zones"].manifest.description,
         sha256: sourcePackages["figcraft-check-tap-zones"].patchId,
+        previousPatchIds: sourcePackages["figcraft-check-tap-zones"].previousPatchIds,
       },
     ],
     webDir: "apps/figcraft-web",
@@ -721,7 +768,12 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "filmcraft_canvas",
-    baseOnlyPaths: ["Cargo.toml", "crates/codecs/Cargo.toml"],
+    baseOnlyPaths: [
+      "Cargo.toml",
+      "crates/codecs/Cargo.toml",
+      "apps/filmcraft-web/src/import.rs",
+      "crates/ui-egui/tests/it/clip_dialogs_ui.rs",
+    ],
     editableRoots: ["apps/filmcraft-web/", "crates/"],
   },
   {
@@ -797,6 +849,12 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "effectcraft_canvas",
+    baseOnlyPaths: [
+      "Cargo.lock",
+      "crates/export/Cargo.toml",
+      "apps/effectcraft-web/src/app.rs",
+      "apps/effectcraft-web/src/files.rs",
+    ],
     editableRoots: ["apps/effectcraft-web/", "crates/"],
   },
   {
@@ -830,8 +888,8 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
     id: "notecraft",
     name: "NoteCraft",
     source: "https://github.com/AlienTechSoftware/notecraft",
-    version: "0.0.34",
-    revision: "f3b267d4c2e13ea82058001ad140839b9d851b0e",
+    version: "0.0.42",
+    revision: "54e9c1ff76c9c4844569d90e18003cf6104edfe5",
     reviewedPatchSha256: sourcePackages["notecraft-show-backlinks"].patchId,
     additionalReviewedPatches: [
       {
@@ -1014,6 +1072,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
         name: "Fixed Dark Mode",
         description: sourcePackages["excalidraw-dark"].manifest.description,
         sha256: sourcePackages["excalidraw-dark"].patchId,
+        previousPatchIds: sourcePackages["excalidraw-dark"].previousPatchIds,
       },
       {
         name: sourcePackages["excalidraw-slides"].manifest.title,
@@ -1472,6 +1531,9 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] = [
   ...(skylineRelease ? [skylineEditorSpec] : []),
   univerEditorSpec,
 ];
+
+export const editorSourceSpecs: readonly EditorSourceSpec[] =
+  rawEditorSourceSpecs.map(withPackagedPreviousIds);
 
 // These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
 export const isolatedSourceTabs: ReadonlySet<string> = new Set([

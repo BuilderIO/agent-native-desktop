@@ -22,6 +22,13 @@ import {
   patchMismatch,
 } from "./ReviewedTransaction.ts";
 import {
+  alreadyApplied,
+  preservesSyntax,
+  changesBetween,
+  doesOnly,
+  unclearPlace,
+} from "../../../../agent-native/upstream/packages/mods/desktop/place.ts";
+import {
   editorSourceById,
   editorSourceSpecs,
   isPnpmEditorSource,
@@ -1118,7 +1125,22 @@ export function createEditorSourceEditions(
       if (sparse) {
         await run(spec, stage, "git", ["sparse-checkout", "set", "--no-cone", ...sparseRules]);
       }
-      await run(spec, stage, "git", ["checkout", "--quiet", "--detach", revision]);
+      // Skip Git LFS smudge filters so repos with LFS test fixtures check out offline
+      // without invoking git-lfs, while repos without LFS behave identically.
+      await run(spec, stage, "git", [
+        "-c",
+        "filter.lfs.process=",
+        "-c",
+        "filter.lfs.smudge=cat",
+        "-c",
+        "filter.lfs.clean=cat",
+        "-c",
+        "filter.lfs.required=false",
+        "checkout",
+        "--quiet",
+        "--detach",
+        revision,
+      ]);
     }
 
     async function ensureFonts(): Promise<string> {
@@ -2613,9 +2635,37 @@ export function createEditorSourceEditions(
       return next;
     }
 
-    // A shared file can contain independent edits. Check both application orders in
-    // the private index and require that removing the mod restores the exact draft.
+    // A reversible merge can still change a copy the person made. Check where it landed.
     async function combineDraft(
+      repo: ReturnType<typeof checkout>,
+      saved: string,
+      draft: string,
+      target: string,
+    ) {
+      const combined = await mergeDraft(repo, saved, draft, target);
+      if (!combined) return;
+      if (combined === draft)
+        return (await alreadyApplied(repo, saved, target, draft)) ? draft : undefined;
+      return checkedDraft(repo, saved, draft, target, combined);
+    }
+
+    async function checkedDraft(
+      repo: ReturnType<typeof checkout>,
+      saved: string,
+      draft: string,
+      target: string,
+      combined: string,
+    ) {
+      const changes = await changesBetween(repo, saved, target);
+      return (await doesOnly(repo, draft, combined, changes)) &&
+        (await preservesSyntax(repo, draft, combined))
+        ? combined
+        : undefined;
+    }
+
+    // Check both application orders in the private index and require that removing
+    // the mod restores the exact draft.
+    async function mergeDraft(
       repo: ReturnType<typeof checkout>,
       saved: string,
       draft: string,
@@ -2677,6 +2727,16 @@ export function createEditorSourceEditions(
         );
       const edits = await changed(saved, draft);
       const stagedPaths = new Set(staged.split("\0"));
+      const uncertain = (item = change.patches[0]) =>
+        new ReviewedConflict({
+          ...(item && { modId: item.id }),
+          message: unclearPlace(
+            item?.name ?? "this mod",
+            change.operation === "update" ? "update" : "remove",
+          ),
+          unclearPlace: true,
+          cause: undefined,
+        });
       const preserved = new Set(state.draftMods);
       const writable = new Set<string>();
       const protectedPaths = new Set<string>();
@@ -2732,16 +2792,13 @@ export function createEditorSourceEditions(
             continue;
           }
         }
+        if (change.operation !== "install")
+          throw uncertain(change.patches.find((item) => item.id === modId));
         throw new ReviewedConflict({
           modId,
           // Only a single patch can prove that both merge orders preserve these edits.
           retryAlone: !!expected && unstaged && change.patches.length > 1,
-          message:
-            change.operation === "install"
-              ? `Your ${spec.name} draft overlaps this mod. Adapt the mod to keep your changes.`
-              : change.operation === "update"
-                ? `Your ${spec.name} draft changes this mod. Your current version was kept.`
-                : `Your ${spec.name} draft changes this mod. Review your changes before removing it.`,
+          message: `Your ${spec.name} draft overlaps this mod. Adapt the mod to keep your changes.`,
           cause: undefined,
         });
       }
@@ -2781,13 +2838,44 @@ export function createEditorSourceEditions(
             ...update,
           ]);
         }
-        if (draftPatch) {
-          await repo.indexed(
-            ["apply", "--cached", "--whitespace=nowarn", ...(reverse ? ["--reverse"] : []), "-"],
-            draftPatch,
-          );
-        }
         let projected = await repo.tree();
+        if (draftPatch) {
+          const apply = async (from: string, backwards: boolean) => {
+            await repo.indexed(["read-tree", from]);
+            await repo.indexed(
+              [
+                "apply",
+                "--cached",
+                "--whitespace=nowarn",
+                ...(backwards ? ["--reverse"] : []),
+                "-",
+              ],
+              draftPatch,
+            );
+            return repo.tree();
+          };
+          const result = await apply(projected, reverse).catch(patchMismatch);
+          if (!result) throw uncertain();
+          // A fresh suggestion already binds the complete original snapshot.
+          // For a later Remove or Undo, reconstruct the two sides of the
+          // agent contribution independently of what's in the live file.
+          if (!expectedOriginal) {
+            const withMod = reverse ? saved : target;
+            const without = await apply(withMod, true).catch(patchMismatch);
+            if (
+              !without ||
+              !(await checkedDraft(
+                repo,
+                reverse ? withMod : without,
+                draft,
+                reverse ? without : withMod,
+                result,
+              ))
+            )
+              throw uncertain();
+          }
+          projected = result;
+        }
         const latest = await repo.snapshot();
         const changedDraft = () =>
           new ReviewedError("draft-changed", "Your draft changed during installation. Try again.");
@@ -2933,7 +3021,10 @@ export function createEditorSourceEditions(
           change.operation === "undo" && change.patches.length > 1
             ? stored.find((mod) => affected(mod) && mod.combinedDraftPatch)?.combinedDraftPatch
             : undefined;
-        const removing = combined ?? stored.find(affected)?.draftPatch;
+        const removing =
+          change.operation === "remove" || change.operation === "undo"
+            ? (combined ?? stored.find(affected)?.draftPatch)
+            : undefined;
         let draftPatch = addition?.draftPatch ?? removing;
         if (change.operation === "undo" && current.previous && !draftPatch) {
           await verify(current.previous);
@@ -3674,8 +3765,31 @@ export function createEditorSourceEditions(
         if (install) installed = next.saved;
         if (carried) {
           const target = await candidate.savedTree(next.saved);
-          await candidate.indexed(["read-tree", target]);
+          let draft = carried.tree;
           try {
+            // Reconstruct the original draft in the private checkout so the
+            // same placement check includes changes from the new base too.
+            const prior = await candidate.savedTree(
+              state.saved,
+              state.active.revision,
+              await old.readBasePatchesCopy(),
+            );
+            await candidate.indexed(
+              ["apply", "--cached", "--whitespace=nowarn", "-"],
+              carried.patch,
+            );
+            if (prior !== expected || (await candidate.tree()) !== carried.tree)
+              throw new ReviewedError("draft-changed", "Your edits changed. Try again.");
+            if (addition?.draftPatch) {
+              // Reproduce the reviewed contribution on its exact input. Only
+              // the new bundled changes may differ from this approved result.
+              await candidate.indexed(
+                ["apply", "--cached", "--whitespace=nowarn", "-"],
+                addition.draftPatch,
+              );
+              draft = await candidate.tree();
+            }
+            await candidate.indexed(["read-tree", target]);
             // A verified adaptation already includes edits in its own files.
             const included = addition?.draftPatch && extractPatchFiles(spec.id, addition.patch);
             const remaining = included
@@ -3687,18 +3801,39 @@ export function createEditorSourceEditions(
                   })
                   .join("")
               : carried.patch;
-            if (remaining)
-              await candidate.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], remaining);
+            if (remaining) {
+              try {
+                await candidate.indexed(
+                  ["apply", "--cached", "--whitespace=nowarn", "-"],
+                  remaining,
+                );
+              } catch (cause) {
+                patchMismatch(cause);
+                // A nearby edit may change only Git's context. Require a reversible
+                // merge and the same placement check below as a direct application.
+                const mergedDraft =
+                  !included && (await mergeIndependent(candidate, prior, draft, target));
+                if (!mergedDraft) throw cause;
+                await candidate.indexed(["read-tree", mergedDraft]);
+              }
+            }
           } catch (cause) {
             const files = extractPatchFiles(spec.id, carried.patch) ?? [];
-            const reason = cause instanceof Error ? cause.message.trim() : String(cause);
             patchMismatch(cause);
             throw new ReviewedConflict({
-              message: `Your unsaved ${spec.name} edits conflict with this update${files.length ? ` in ${files.join(", ")}` : ""}. Nothing was changed. ${reason}`,
+              message: `Your unsaved ${spec.name} edits conflict with this update${files.length ? ` in ${files.join(", ")}` : ""}. Nothing was changed. Save your edits and try again.`,
               cause,
             });
           }
           const withEdits = await candidate.tree();
+          const source = addition?.draftPatch ? (merged ?? patchedBase) : target;
+          if (!(await checkedDraft(candidate, expected, draft, source, withEdits)))
+            throw new ReviewedConflict({
+              message:
+                "This change overlaps your unsaved edits. Nothing was changed. Save your edits and try again.",
+              cause: undefined,
+              ...(install?.operation === "update" && { unclearPlace: true }),
+            });
           await candidate.replace(target, withEdits);
           if ((await candidate.snapshot()) !== withEdits) {
             throw new ReviewedError(

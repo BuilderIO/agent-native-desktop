@@ -15,20 +15,20 @@ import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import "~/index.css";
 
 it.each([
-  ["pireel", "pireel-import-captions", "pireel-correct-all", 3],
-  ["actual-budget", "actual-budget-check-balances", "actual-budget-find-repeats", 2],
+  ["pireel", "pireel-import-captions", "pireel-correct-all", 3, 2],
+  ["actual-budget", "actual-budget-check-balances", "actual-budget-find-repeats", 2, 1],
 ] as const)(
   "shows distinct, readable artwork for %s and its mods",
-  async (id, first, second, count) => {
+  async (id, first, second, count, pictures) => {
     const studio = galleryImages(id) ?? [];
     const imported = modImages(first);
     const corrected = modImages(second);
     expect(modImages(id)).toEqual(imported);
     expect(studio).toHaveLength(count);
-    expect(imported).toHaveLength(2);
-    expect(corrected).toHaveLength(2);
+    expect(imported).toHaveLength(pictures);
+    expect(corrected).toHaveLength(pictures);
     const images = new Set([...studio, ...imported, ...corrected]);
-    expect(images.size).toBe(count + 4);
+    expect(images.size).toBe(count + pictures * 2);
     for (const url of images) {
       const image = new Image();
       image.src = url;

@@ -25,7 +25,13 @@ export interface ArtcraftApp {
 // override just the URL and digest, never the editor's compatibility version.
 export const editorDownloads: Partial<
   Record<
-    "figcraft" | "photocraft" | "filmcraft" | "gridcraft",
+    | "figcraft"
+    | "photocraft"
+    | "filmcraft"
+    | "effectcraft"
+    | "gridcraft"
+    | "notecraft"
+    | "mailcraft",
     Pick<NonNullable<ArtcraftApp["web"]>, "url" | "sha256">
   >
 > = teamPins;
@@ -136,6 +142,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.26.0",
       url: "https://github.com/storytold/effectcraft/releases/download/v0.26.0/effectcraft-web-0.26.0.zip",
       sha256: "90a61a506926a33ea283c4949bbb3eb0856373e91dae989dd5ce2b213e663c9a",
+      ...editorDownloads.effectcraft,
       matchTheme: true,
     },
   },
@@ -282,9 +289,10 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     source: "https://github.com/AlienTechSoftware/notecraft",
     url: "",
     web: {
-      version: "0.0.34",
-      url: "https://github.com/AlienTechSoftware/notecraft/releases/download/v0.0.34/notecraft-web-0.0.34.zip",
-      sha256: "a7fd1f08c77facc5ddb01ce8bc39ce9bde51c62c099c8e60e0a5e8924104bd43",
+      version: "0.0.42",
+      url: "https://github.com/AlienTechSoftware/notecraft/releases/download/v0.0.42/notecraft-web-0.0.42.zip",
+      sha256: "01cc0e1942ad316d429895eb758312b802e662c6144222674bbc6e2798d14d18",
+      ...editorDownloads.notecraft,
     },
   },
   {
@@ -299,6 +307,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.17.1",
       url: "https://github.com/UCSLabs/mailcraft/releases/download/v0.17.1/mailcraft-web-0.17.1.zip",
       sha256: "33e3bd54ed1d51875c5065fc0730cc914b3d83d97fa205df8deb76dc4edfb8d1",
+      ...editorDownloads.mailcraft,
     },
   },
   {
