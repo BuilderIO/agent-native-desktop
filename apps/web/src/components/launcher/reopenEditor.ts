@@ -25,8 +25,10 @@ import {
   visibleSourceWorkspace,
   setEditor,
   acquire,
+  closeAppTab,
   closeEditor,
   editors,
+  isAppTab,
   liveTab,
   restoreEditorTab,
   tabGeneration,
@@ -97,7 +99,11 @@ export async function reopenEditor(
   if (fromChat) {
     if (!owner || threadSelection.current !== owner || visibleChatEditor() !== id) return;
     const workspace = visibleSourceWorkspace();
-    closeEditor(id);
+    if (isAppTab(id)) {
+      if (!(await closeAppTab(id, { force: true }))) return;
+    } else {
+      closeEditor(id);
+    }
     await acquire(tab.app, "open");
     if (threadSelection.current === owner && liveTab(id) && activeEditor() === id)
       setEditor(id, true, workspace ? { source: workspace } : null);
@@ -116,7 +122,11 @@ export async function reopenEditor(
         launchTab,
       })
     : null;
-  closeEditor(id);
+  if (isAppTab(id)) {
+    if (!(await closeAppTab(id, { force: true }))) return;
+  } else {
+    closeEditor(id);
+  }
   const app = editors.find((entry) => entry.id === id);
   // With no chat to return to, open it as an ordinary Open: no side chat, so Home starts its
   // first chat. A restore always shows the side chat, which keeps Home from starting one.
