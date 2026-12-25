@@ -14,7 +14,7 @@ async function flushMicrotasks() {
   for (let index = 0; index < 20; index++) await Promise.resolve();
 }
 
-function runGuest(id: string, framed = true) {
+function runGuest(id: string, framed = true, perfNow?: () => number) {
   const posted: Array<{ message: unknown; targetOrigin: string; transfer: unknown }> = [];
   const nativeSrcCalls: string[] = [];
   const nativeSrcdocCalls: string[] = [];
@@ -118,6 +118,7 @@ function runGuest(id: string, framed = true) {
     },
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    ...(perfNow ? { performance: { now: perfNow } } : {}),
   };
   win.parent = framed ? parent : win;
 
@@ -313,6 +314,19 @@ it("forwards user click/key gestures to Desktop and cleans up pending jobs on pa
   winTarget.dispatchEvent(new Event("pagehide"));
   expect(afterPrintEvents).toHaveLength(1);
   expect(frame.removed).toBe(true);
+});
+
+it("ignores bare modifier keys so Cmd followed by P 120ms later still reports a gesture", () => {
+  let perfNow = 1_000;
+  const { posted, winTarget } = runGuest("wordcraft", true, () => perfNow);
+  winTarget.dispatchEvent(Object.assign(new Event("keydown"), { key: "Meta" }));
+  perfNow += 120;
+  winTarget.dispatchEvent(Object.assign(new Event("keydown"), { key: "p", metaKey: true }));
+
+  const gestures = posted.filter(
+    (entry) => (entry.message as { channel?: string }).channel === PRINT_GESTURE_CHANNEL,
+  );
+  expect(gestures).toHaveLength(1);
 });
 
 it("intercepts PdfCraft srcdoc sheet HTML, disarms load listeners, and posts PNG sheets", async () => {

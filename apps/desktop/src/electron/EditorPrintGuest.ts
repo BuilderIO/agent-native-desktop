@@ -29,7 +29,12 @@ function installEditorPrint(id: string, origin: string) {
   let lastGestureAt = -gestureThrottleMs;
 
   if (typeof window.addEventListener === "function") {
-    const reportGesture = () => {
+    const bareModifiers = new Set(["Meta", "Control", "Alt", "Shift"]);
+    const reportGesture = (event: Event) => {
+      if (event.type === "keydown") {
+        const key = (event as KeyboardEvent).key;
+        if (typeof key === "string" && bareModifiers.has(key)) return;
+      }
       const now =
         typeof window.performance?.now === "function"
           ? window.performance.now()
