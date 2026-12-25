@@ -2142,3 +2142,37 @@ it("counts a frame paint only for the exact guest the tab shows now", async () =
   await library.acquire(fig, "open");
   expect(library.framePainted("figcraft", url)).toBe(false);
 });
+
+it("treats any non-closed reply or error as not closed and aborts Remove on an open AppTab", async () => {
+  setup();
+  let closeMode: "reject" | "empty" | "false" | "true" = "reject";
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "open") return { version: "1" };
+    if (action === "close") {
+      if (closeMode === "reject") throw new Error("ipc failed");
+      if (closeMode === "empty") return {};
+      return { closed: closeMode === "true" };
+    }
+    if (action === "localWebRemove") return {};
+    return {};
+  });
+  vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
+  const library = await import("./library");
+  const memos = library.editors.find((entry) => entry.id === "memos")!;
+  await library.acquire(memos, "get");
+  expect(library.liveTab(memos.id)).toBeDefined();
+
+  for (const mode of ["reject", "empty", "false"] as const) {
+    closeMode = mode;
+    expect(await library.closeAppTab(memos.id)).toBe(false);
+    expect(library.liveTab(memos.id)).toBeDefined();
+    expect(await library.removeEditor(memos)).toBe(false);
+    expect(source).not.toHaveBeenCalledWith({ action: "localWebRemove", id: memos.id });
+    expect(library.liveTab(memos.id)).toBeDefined();
+  }
+
+  closeMode = "true";
+  expect(await library.removeEditor(memos)).toBe(true);
+  expect(source).toHaveBeenCalledWith({ action: "localWebRemove", id: memos.id });
+  expect(library.liveTab(memos.id)).toBeUndefined();
+});

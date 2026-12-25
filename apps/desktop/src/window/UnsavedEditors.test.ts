@@ -5,7 +5,6 @@ import type { QuitShortcutHintEvent } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { confirmQuit, setQuitConfirmation } from "../app/QuitConfirmation.ts";
 import {
-  AUTO_UPDATE_UNRESPONSIVE_VIEW_LIMIT_MS,
   confirmCloseUnsavedViews,
   confirmDiscardUnsavedEditors,
   confirmUnsavedEditorsQuit,
@@ -855,7 +854,7 @@ describe("isolated view unload across quit, tab close, reload, and automatic upd
     },
   );
 
-  it("defers automatic updates for a hung view temporarily, never indefinitely, while explicit vetoes always defer", async () => {
+  it("keeps deferring automatic updates for both vetoing and unresponsive views", async () => {
     vi.useFakeTimers();
     let now = 100_000;
     const window = host([]);
@@ -874,23 +873,43 @@ describe("isolated view unload across quit, tab close, reload, and automatic upd
     await vi.advanceTimersByTimeAsync(QUIT_TOTAL_WAIT_CAP_MS + 100);
     expect(await firstTry).toBe(false);
 
-    now += AUTO_UPDATE_UNRESPONSIVE_VIEW_LIMIT_MS - 1_000;
-    const midTry = flushWatchedEditors();
+    // Even after 15 minutes, a silent view never triggers a silent restart over unsaved work.
+    now += 15 * 60_000;
+    const laterTry = flushWatchedEditors();
     await vi.advanceTimersByTimeAsync(QUIT_TOTAL_WAIT_CAP_MS + 100);
-    expect(await midTry).toBe(false);
+    expect(await laterTry).toBe(false);
 
-    now += 2_000;
-    const staleTry = flushWatchedEditors();
-    await vi.advanceTimersByTimeAsync(QUIT_TOTAL_WAIT_CAP_MS + 100);
-    expect(await staleTry).toBe(true);
-
-    // An explicit veto keeps deferring even after the hung limit has elapsed.
     const veto = makeView("veto");
     watchUnsavedView(window as unknown as BrowserWindow, veto.contents, "Pireel");
-    now += AUTO_UPDATE_UNRESPONSIVE_VIEW_LIMIT_MS;
     const vetoTry = flushWatchedEditors();
     await vi.advanceTimersByTimeAsync(QUIT_TOTAL_WAIT_CAP_MS + 100);
     expect(await vetoTry).toBe(false);
     expect(box).not.toHaveBeenCalled();
+  });
+
+  it("runs at most one confirmation dialog app-wide and joins overlapping requests", async () => {
+    const window = host([]);
+    const firstView = makeView("veto");
+    const secondView = makeView("veto");
+    const pendingDialog = Promise.withResolvers<{ response: number; checkboxChecked: boolean }>();
+    const showMessageBox = vi.fn(() => pendingDialog.promise);
+    setUnsavedEditorsDeps({ showMessageBox });
+
+    const first = confirmCloseUnsavedViews(
+      window as unknown as BrowserWindow,
+      [{ contents: firstView.contents, title: "Pireel" }],
+      "close",
+    );
+    const second = confirmCloseUnsavedViews(
+      window as unknown as BrowserWindow,
+      [{ contents: secondView.contents, title: "Graphviz Online" }],
+      "close",
+    );
+    const third = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], "quit");
+
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledOnce());
+    pendingDialog.resolve({ response: 0, checkboxChecked: false });
+    expect(await Promise.all([first, second, third])).toEqual([false, false, false]);
+    expect(showMessageBox).toHaveBeenCalledOnce();
   });
 });

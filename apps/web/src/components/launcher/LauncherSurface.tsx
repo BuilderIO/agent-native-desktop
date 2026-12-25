@@ -56,7 +56,6 @@ import {
   setTabEdition,
   toggleDrawer,
   useLibrary,
-  watchesBeforeUnload,
 } from "./library";
 import { AppPanePicker } from "./AppPanePicker";
 import { AppLaunching } from "./AppLaunching";
@@ -410,17 +409,16 @@ export function LauncherSurface({
       !["worldmonitor", "plannotator"].includes(id) &&
       (id !== "drawdb" || usesLocalWeb(id))
     ) {
-      const watched = watchesBeforeUnload(id);
-      if (!watched && agent && !(await confirm())) return current() ? "declined" : "blocked";
+      if (agent && !(await confirm())) return current() ? "declined" : "blocked";
       if (!current()) return "blocked";
       let closed = false;
       try {
         const closeReply = await source({
           action: "close",
           id,
-          ...(watched ? { reload: true } : { force: true }),
+          ...(agent ? { force: true } : { reload: true }),
         });
-        if (closeReply.closed === false) return current() ? "declined" : "blocked";
+        if (closeReply?.closed !== true) return current() ? "declined" : "blocked";
         closed = true;
         if (!current()) return "blocked";
         const reply = await source({ action: "open", id });

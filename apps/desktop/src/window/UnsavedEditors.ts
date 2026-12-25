@@ -79,7 +79,6 @@ export const QUIT_BLUR_INPUT_WINDOW_MS = 60_000;
 export const QUIT_SAVING_HINT_DELAY_MS = 500;
 const QUIT_QUERY_TIMEOUT_MS = 1_000;
 export const QUIT_TOTAL_WAIT_CAP_MS = 4_000;
-export const AUTO_UPDATE_UNRESPONSIVE_VIEW_LIMIT_MS = 10 * 60_000;
 
 export interface UnsavedViewTarget {
   readonly contents: WebContents;
@@ -104,13 +103,11 @@ interface SavedFocus {
 
 const watched = new Set<BrowserWindow>();
 const views = new Map<WebContents, { window: BrowserWindow; title: string }>();
-const unresponsiveViewSince = new WeakMap<WebContents, number>();
-const pendingViewClose = new WeakMap<WebContents, Promise<boolean>>();
 const lastInputAt = new WeakMap<BrowserWindow, number>();
 const focusedGuests = new WeakMap<BrowserWindow, WebContents>();
 let deps: UnsavedEditorsDeps | undefined;
 let confirmingCount = 0;
-let pendingQuitConfirm: Promise<boolean> | null = null;
+let activeConfirm: Promise<boolean> | null = null;
 
 function currentTime() {
   return deps?.now?.() ?? Date.now();
@@ -162,10 +159,7 @@ export function watchUnsavedEditors(window: BrowserWindow): () => void {
 /** Registers an app shown in its own view, whose page can tell whether leaving it would lose work. */
 export function watchUnsavedView(window: BrowserWindow, contents: WebContents, title: string) {
   views.set(contents, { window, title });
-  contents.once("destroyed", () => {
-    views.delete(contents);
-    unresponsiveViewSince.delete(contents);
-  });
+  contents.once("destroyed", () => views.delete(contents));
 }
 
 /** Records real keyboard input in a window or its views; ignores quit shortcut keys. */
@@ -315,14 +309,10 @@ function didBlurField(value: unknown) {
   return value === true || value === "field" || value === "app";
 }
 
-/**
- * Queries isolated app views via beforeunload; tracks unresponsive timestamps so one hung view
- * cannot block automatic background updates indefinitely.
- */
+/** Queries isolated app views via beforeunload; explicit vetoes are known, timeouts are unknown. */
 async function probeViews(
   targets: readonly UnsavedViewTarget[],
   deadline: number,
-  options: { readonly allowStaleUnresponsive?: boolean } = {},
 ): Promise<EditorProtection[]> {
   const live = targets.filter(({ contents }) => !contents.isDestroyed?.());
   if (live.length === 0) return [];
@@ -333,54 +323,33 @@ async function probeViews(
   for (let index = 0; index < live.length; index += 1) {
     const { contents, title } = live[index]!;
     const answer = leaving[index];
-    if (answer === false) {
-      unresponsiveViewSince.delete(contents);
-      continue;
-    }
+    if (answer === false) continue;
     if (answer === true) {
-      unresponsiveViewSince.delete(contents);
       found.push({ title, known: true });
       continue;
     }
-    if (contents.isDestroyed?.()) {
-      unresponsiveViewSince.delete(contents);
-      continue;
-    }
-    const now = currentTime();
-    const first = unresponsiveViewSince.get(contents) ?? now;
-    unresponsiveViewSince.set(contents, first);
-    if (options.allowStaleUnresponsive && now - first >= AUTO_UPDATE_UNRESPONSIVE_VIEW_LIMIT_MS) {
-      continue;
-    }
+    if (contents.isDestroyed?.()) continue;
     found.push({ title, known: false });
   }
   return found;
 }
 
 /** Apps in their own view that would lose work, or that did not say they wouldn't. */
-async function readViews(
-  window: BrowserWindow,
-  deadline: number,
-  options: { readonly allowStaleUnresponsive?: boolean } = {},
-): Promise<EditorProtection[]> {
+async function readViews(window: BrowserWindow, deadline: number): Promise<EditorProtection[]> {
   const open = [...views]
     .filter(([, view]) => view.window === window)
     .map(([contents, { title }]) => ({ contents, title }));
   if (open.length === 0) return [];
-  return probeViews(open, deadline, options);
+  return probeViews(open, deadline);
 }
 
 /**
  * The open editors that warrant a question. A live window that cannot be read, even after one
  * retry (a busy renderer under load), counts as possibly unsaved rather than as clean.
  */
-async function editorsToConfirm(
-  window: BrowserWindow,
-  deadline: number,
-  options: { readonly allowStaleUnresponsive?: boolean } = {},
-): Promise<UnsavedWork[]> {
+async function editorsToConfirm(window: BrowserWindow, deadline: number): Promise<UnsavedWork[]> {
   if (window.isDestroyed?.()) return [];
-  const apps = await readViews(window, deadline, options);
+  const apps = await readViews(window, deadline);
   let answer = await readEditors(window, deadline);
   if (!answer && remainingFor(deadline) > 0) {
     answer = await readEditors(window, deadline);
@@ -560,33 +529,22 @@ async function runConfirmCloseUnsavedViews(
 
 /**
  * Checks one or more isolated app views via beforeunload before closing or reloading them.
- * Uses the same dialog wording and buttons as quit, restoring focus if cancelled.
+ * Runs at most one confirmation at a time app-wide; an overlapping request joins the active one.
  */
-export async function confirmCloseUnsavedViews(
+export function confirmCloseUnsavedViews(
   window: BrowserWindow,
   targets: readonly UnsavedViewTarget[],
   action: "close" | "reload" = "close",
 ): Promise<boolean> {
+  if (activeConfirm) return activeConfirm;
   const live = targets.filter(({ contents }) => !contents.isDestroyed?.());
-  if (live.length === 0 || window.isDestroyed?.()) return true;
-  if (live.length === 1) {
-    const existing = pendingViewClose.get(live[0]!.contents);
-    if (existing) return existing;
-  }
-  confirmingCount += 1;
-  const task = runConfirmCloseUnsavedViews(window, live, action).finally(() => {
-    confirmingCount = Math.max(0, confirmingCount - 1);
-    for (const { contents } of live) {
-      if (pendingViewClose.get(contents) === task) pendingViewClose.delete(contents);
-    }
-  });
-  for (const { contents } of live) pendingViewClose.set(contents, task);
-  return task;
+  if (live.length === 0 || window.isDestroyed?.()) return Promise.resolve(true);
+  return runExclusiveConfirm(() => runConfirmCloseUnsavedViews(window, live, action));
 }
 
 /**
  * Gives an isolated app view one bounded chance to flush pending edits via blur + beforeunload
- * without prompting (used after an outer confirmation such as Uninstall or multi-tab close).
+ * without prompting (used after an outer confirmation such as Uninstall or tab close).
  */
 export async function flushUnsavedView(contents: WebContents): Promise<void> {
   if (contents.isDestroyed?.()) return;
@@ -603,29 +561,18 @@ export async function flushUnsavedView(contents: WebContents): Promise<void> {
 export async function checkUnsavedView(contents: WebContents): Promise<boolean> {
   if (contents.isDestroyed?.()) return false;
   const answer = await ask(contents, LEAVE_SCRIPT, QUIT_QUERY_TIMEOUT_MS);
-  if (answer === false) {
-    unresponsiveViewSince.delete(contents);
-    return false;
-  }
-  if (answer === true) {
-    unresponsiveViewSince.delete(contents);
-    return true;
-  }
+  if (answer === false) return false;
+  if (answer === true) return true;
   return !contents.isDestroyed?.();
 }
 
-/** Resolves true when it is fine to go on: nothing to protect, or the person chose to discard it. */
-export function confirmDiscardUnsavedEditors(
-  windows: readonly BrowserWindow[],
-  action: "quit" | "close" | "restart" | "reload",
-): Promise<boolean> {
-  if (action === "quit" && pendingQuitConfirm) return pendingQuitConfirm;
+function runExclusiveConfirm(run: () => Promise<boolean>): Promise<boolean> {
   confirmingCount += 1;
   const finish = () => {
     confirmingCount = Math.max(0, confirmingCount - 1);
-    if (pendingQuitConfirm === task) pendingQuitConfirm = null;
+    if (activeConfirm === task) activeConfirm = null;
   };
-  const task = runConfirmDiscardUnsavedEditors(windows, action).then(
+  const task = run().then(
     (result) => {
       finish();
       return result;
@@ -635,8 +582,17 @@ export function confirmDiscardUnsavedEditors(
       throw error;
     },
   );
-  if (action === "quit") pendingQuitConfirm = task;
+  activeConfirm = task;
   return task;
+}
+
+/** Resolves true when it is fine to go on: nothing to protect, or the person chose to discard it. */
+export function confirmDiscardUnsavedEditors(
+  windows: readonly BrowserWindow[],
+  action: "quit" | "close" | "restart" | "reload",
+): Promise<boolean> {
+  if (activeConfirm) return activeConfirm;
+  return runExclusiveConfirm(() => runConfirmDiscardUnsavedEditors(windows, action));
 }
 
 export function hasWatchedEditorWindows(): boolean {
@@ -647,7 +603,7 @@ export function hasWatchedEditorWindows(): boolean {
 export function confirmUnsavedEditorsQuit(
   action: "quit" | "restart" = "quit",
 ): Promise<boolean> | null {
-  if (action === "quit" && pendingQuitConfirm) return pendingQuitConfirm;
+  if (activeConfirm) return activeConfirm;
   const windows = [...watched].filter((window) => !window.isDestroyed());
   return windows.length ? confirmDiscardUnsavedEditors(windows, action) : null;
 }
@@ -664,8 +620,7 @@ export async function flushWatchedEditors(): Promise<boolean> {
   for (const window of windows) {
     const lastInput = lastInputAt.get(window) ?? 0;
     if (lastInput > 0 && now - lastInput < QUIT_SETTLE_AFTER_INPUT_MS) return false;
-    if ((await editorsToConfirm(window, deadline, { allowStaleUnresponsive: true })).length > 0)
-      return false;
+    if ((await editorsToConfirm(window, deadline)).length > 0) return false;
   }
   return true;
 }

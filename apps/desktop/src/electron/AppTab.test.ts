@@ -326,3 +326,46 @@ it("confirms beforeunload on watched AppTab close/reload and skips side-effect-e
   expect(actualContents.executeJavaScript).not.toHaveBeenCalled();
   expect(actualContents.close).toHaveBeenCalledOnce();
 });
+
+it("leaves a replacement session open if the tab was reopened while a close dialog was open", async () => {
+  const { owner } = fixture();
+  const views: Array<{ close: ReturnType<typeof vi.fn>; emit: (e: string) => void }> = [];
+  const makeView = () => {
+    const contents = Object.assign(new NodeEvents.EventEmitter(), {
+      loadURL: vi.fn(async () => {}),
+      getURL: () => origin + "/",
+      executeJavaScript: vi.fn(async (script: string) => script.includes("BeforeUnloadEvent")),
+      executeJavaScriptInIsolatedWorld: vi.fn(async () => true),
+      isDestroyed: () => false,
+      close: vi.fn(),
+    });
+    views.push(contents);
+    return {
+      view: { webContents: contents, setBounds: vi.fn() },
+      detach: vi.fn(),
+      place: vi.fn(),
+      ready: Promise.resolve(),
+    } as unknown as ReturnType<typeof createLocalTab>;
+  };
+
+  const tab = createAppTab({
+    id: "pireel",
+    name: "Pireel",
+    url: origin + "/",
+    createView: () => makeView(),
+  });
+  await tab.open(owner);
+  const firstToken = tab.sessionToken();
+  expect(firstToken).toBeDefined();
+
+  // Simulate session replaced while a batch confirmation was open.
+  await tab.close();
+  await tab.open(owner);
+  expect(tab.sessionToken()).not.toBe(firstToken);
+  expect(await tab.close({ expectedSession: firstToken })).toBe(false);
+  expect(views[1]!.close).not.toHaveBeenCalled();
+
+  await tab.close();
+  expect(views[1]!.close).toHaveBeenCalledOnce();
+  views.forEach((v) => v.emit("destroyed"));
+});

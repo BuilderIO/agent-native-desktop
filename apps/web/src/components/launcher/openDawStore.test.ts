@@ -31,7 +31,7 @@ async function studio(
     if (action === "editorInstall" && build.installError) throw new Error(build.installError);
     if (action === "editorInstall") return build;
     if (action === "open") return { version: "0.5.2" };
-    if (action === "close") return {};
+    if (action === "close") return { closed: true };
     throw new Error("Unexpected action " + action);
   });
   vi.stubGlobal("launcherPackages", { source, macToolsSupported: true });

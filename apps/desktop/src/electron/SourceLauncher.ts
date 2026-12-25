@@ -939,7 +939,9 @@ export function createSourceLauncher(
         readonly confirm?: boolean;
         readonly flush?: boolean;
         readonly action?: "close" | "reload";
+        readonly expectedSession?: symbol;
       }): Promise<boolean | void>;
+      sessionToken?(): symbol | undefined;
       unsavedTarget?(): UnsavedViewTarget | undefined;
       checkUnsaved?(): Promise<boolean>;
     }
@@ -3489,14 +3491,19 @@ export function createSourceLauncher(
       return { unsaved: target?.checkUnsaved ? await target.checkUnsaved() : false };
     }
     if (action === "close" && ids?.length) {
-      const list = ids
+      const captured = ids
         .map((tabId) => tabs.get(tabId))
-        .filter((entry): entry is NonNullable<typeof entry> => !!entry);
+        .filter((entry): entry is NonNullable<typeof entry> => !!entry)
+        .map((entry) => ({
+          entry,
+          token: entry.sessionToken?.(),
+          target: entry.unsavedTarget?.(),
+        }));
       if (!force && owner && !owner.isDestroyed()) {
         const host = Electron.BrowserWindow.fromWebContents(owner);
-        const targets = list
-          .map((entry) => entry.unsavedTarget?.())
-          .filter((entry): entry is UnsavedViewTarget => !!entry);
+        const targets = captured
+          .map((item) => item.target)
+          .filter((item): item is UnsavedViewTarget => !!item);
         if (host && targets.length > 0) {
           const confirmed = await confirmCloseUnsavedViews(
             host,
@@ -3506,10 +3513,16 @@ export function createSourceLauncher(
           if (!confirmed) return { closed: false };
         }
       }
-      await Promise.all(
-        list.map((entry) => entry.close({ confirm: false, flush: Boolean(force) })),
+      const results = await Promise.all(
+        captured.map(({ entry, token }) =>
+          entry.close({
+            confirm: false,
+            flush: Boolean(force),
+            ...(token && { expectedSession: token }),
+          }),
+        ),
       );
-      return {};
+      return { closed: results.every((result) => result !== false) };
     }
     const tab = id && tabs.get(id);
     if (tab) {
@@ -3520,7 +3533,7 @@ export function createSourceLauncher(
               ? { confirm: false, flush: true }
               : { confirm: true, action: reload ? "reload" : "close" },
           )) !== false;
-        return closed ? {} : { closed: false };
+        return { closed };
       } else if (action === "open" && owner) {
         return tab.open(owner);
       } else if (action === "bounds" && owner) {

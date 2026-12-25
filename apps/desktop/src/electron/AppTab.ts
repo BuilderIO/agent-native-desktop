@@ -65,6 +65,7 @@ type TabApp =
   | { id: "drawdb"; profile: string };
 
 interface TabSession {
+  readonly token: symbol;
   owner: Electron.WebContents;
   controller: AbortController;
   ready: Promise<{ version: string }>;
@@ -79,6 +80,7 @@ interface AppTabCloseOptions {
   readonly confirm?: boolean;
   readonly flush?: boolean;
   readonly action?: "close" | "reload";
+  readonly expectedSession?: symbol;
 }
 
 function tabTitle(app: TabApp): string {
@@ -109,6 +111,9 @@ export function createAppTab(app: TabApp) {
       await closing;
       return true;
     }
+    if (options?.expectedSession && initial.token !== options.expectedSession) {
+      return false;
+    }
     if (watchesUnload && initial.loaded && initial.tab) {
       const contents = initial.tab.view.webContents;
       if (!contents.isDestroyed()) {
@@ -129,10 +134,12 @@ export function createAppTab(app: TabApp) {
       }
     }
     const session = current;
-    if (!session || session !== initial) {
+    if (!session) {
       await closing;
       return true;
     }
+    // A newer session replaced this tab while we were waiting; leave the new one open.
+    if (session !== initial) return false;
     current = undefined;
     session.controller.abort();
     session.owner.removeListener("destroyed", ownerGone);
@@ -276,6 +283,7 @@ export function createAppTab(app: TabApp) {
         return current.ready;
       }
       const session: TabSession = {
+        token: Symbol("app-tab-session"),
         owner,
         controller: new AbortController(),
         ready: closing.then(() => launch(session, recovery)),
@@ -327,6 +335,10 @@ export function createAppTab(app: TabApp) {
       if (!session?.loaded || !session.server?.health) return "unknown";
       const answer = await session.server.health();
       return current === session ? answer : "unknown";
+    },
+    /** Current session identity token, so callers never close a replacement session. */
+    sessionToken(): symbol | undefined {
+      return current?.token;
     },
     /** Returns the loaded view target for batched unload confirmation, when this app is watched. */
     unsavedTarget(): UnsavedViewTarget | undefined {

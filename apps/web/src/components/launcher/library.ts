@@ -1189,31 +1189,12 @@ export async function closeAppTab(
       id,
       ...(options?.force && { force: true }),
       ...(options?.reload && { reload: true }),
-    }).catch(() => ({ closed: true }));
-    if (reply?.closed === false) return false;
+    }).catch(() => undefined);
+    if (reply?.closed !== true) return false;
     closeEditor(id, "", { skipSource: true });
     return true;
   }
   closeEditor(id);
-  return true;
-}
-
-export async function closeAppTabs(
-  ids: readonly string[],
-  options?: { readonly force?: boolean },
-): Promise<boolean> {
-  if (ids.length === 0) return true;
-  if (hasSource) {
-    const reply = await source({
-      action: "close",
-      ids,
-      ...(options?.force && { force: true }),
-    }).catch(() => ({ closed: true }));
-    if (reply?.closed === false) return false;
-    for (const id of ids) closeEditor(id, "", { skipSource: true });
-    return true;
-  }
-  for (const id of ids) closeEditor(id);
   return true;
 }
 export async function createNewApp(chat: (workspace: string, prompt: string) => Promise<DraftId>) {
@@ -3201,8 +3182,12 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
   // live source document open until its removal has succeeded.
   const sourceEditor = canOpenSourceEdition(app) && !opensWebsite(app);
   if (!sourceEditor) {
-    if (isAppTab(app.id)) await closeAppTab(app.id, { force: true });
-    else closeEditor(app.id);
+    if (isAppTab(app.id)) {
+      if (liveTab(app.id) && !(await closeAppTab(app.id, { force: true }))) {
+        patch({ busy: null });
+        return false;
+      }
+    } else closeEditor(app.id);
   }
   try {
     if (app.id === t3App.id) {
@@ -3248,8 +3233,12 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
     if (localStorage.getItem(link)) localStorage.removeItem(link);
     window.dispatchEvent(new Event("launcher-mods-changed"));
     if (sourceEditor) {
-      if (isAppTab(app.id)) await closeAppTab(app.id, { force: true });
-      else closeEditor(app.id);
+      if (isAppTab(app.id)) {
+        if (liveTab(app.id) && !(await closeAppTab(app.id, { force: true }))) {
+          patch({ busy: null });
+          return false;
+        }
+      } else closeEditor(app.id);
     }
     if (receipt) trackAppRemoved(app.id);
     return true;

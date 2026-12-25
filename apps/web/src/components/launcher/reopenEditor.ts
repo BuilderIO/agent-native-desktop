@@ -28,10 +28,10 @@ import {
   closeAppTab,
   closeEditor,
   editors,
+  isAppTab,
   liveTab,
   restoreEditorTab,
   tabGeneration,
-  watchesBeforeUnload,
 } from "./library";
 
 export async function confirmEditorReopen(
@@ -84,8 +84,7 @@ export async function reopenEditor(
     }
     return;
   }
-  const watched = watchesBeforeUnload(id);
-  if (!watched && !(await confirmEditorReopen(id, name))) return;
+  if (!(await confirmEditorReopen(id, name))) return;
   // While the dialog was open the change may have been undone or changed, or the tab closed or
   // reopened: what was confirmed no longer applies.
   const current = liveTab(id);
@@ -100,8 +99,8 @@ export async function reopenEditor(
   if (fromChat) {
     if (!owner || threadSelection.current !== owner || visibleChatEditor() !== id) return;
     const workspace = visibleSourceWorkspace();
-    if (watched) {
-      if (!(await closeAppTab(id, { reload: true }))) return;
+    if (isAppTab(id)) {
+      if (!(await closeAppTab(id, { force: true }))) return;
     } else {
       closeEditor(id);
     }
@@ -123,8 +122,8 @@ export async function reopenEditor(
         launchTab,
       })
     : null;
-  if (watched) {
-    if (!(await closeAppTab(id, { reload: true }))) return;
+  if (isAppTab(id)) {
+    if (!(await closeAppTab(id, { force: true }))) return;
   } else {
     closeEditor(id);
   }
