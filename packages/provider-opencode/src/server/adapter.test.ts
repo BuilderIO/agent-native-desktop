@@ -877,6 +877,10 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
     "twice",
     "queued",
     "exhausted",
+    "no assistant",
+    "stop during cleanup",
+    "slow cleanup",
+    "stalled cleanup",
     "stop",
     "text",
     "tool",
@@ -941,6 +945,37 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         yield* push(ev.user(ids[0]!), ev.status("busy"));
         if (scenario === "text") yield* push(ev.text("part", "assistant", "started"));
         if (scenario === "tool") yield* push(ev.doneTool("one", "write", {}, "saved"));
+        // Reproduce a prompt submitted during cleanup: OpenCode records its user
+        // message, joins the ending run and never starts another assistant.
+        const finishRefusal = (index: number) =>
+          Effect.gen(function* () {
+            const parent = ids[index]!;
+            yield* push(
+              ev.asst(`refused-${index}`, "root", parent),
+              refused,
+              ev.status("idle"),
+              ev.idle(),
+            );
+            const early = ids[index + 1];
+            if (early) yield* push(ev.user(early));
+            if (scenario === "stop during cleanup") {
+              yield* turn.interrupt();
+              yield* TestClock.adjust("30 seconds");
+            }
+            if (scenario === "slow cleanup") {
+              yield* push(ev.asst("unrelated", "root", "some-other-prompt", 2), ev.idle());
+              yield* TestClock.adjust("10 seconds");
+            }
+            if (scenario === "twice" && index === 1) {
+              // A late copy of the first refusal must not unlock the second.
+              yield* push(ev.asst("refused-0", "root", ids[0]!, 2), ev.idle());
+            }
+            yield* push(ev.asst(`refused-${index}`, "root", parent, 2));
+            if (scenario === "stalled cleanup") yield* TestClock.adjust("30 seconds");
+            const sentBeforeIdle = sent.length;
+            yield* push(ev.status("idle"), ev.idle());
+            assert.equal(sentBeforeIdle, index + 1);
+          });
         if (scenario === "stop") {
           const pending = yield* push(refused).pipe(Effect.forkScoped);
           yield* wait(reading);
@@ -948,7 +983,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           resume.resolve();
           yield* Fiber.join(pending);
         } else if (scenario === "queued") {
-          const pending = yield* push(refused).pipe(Effect.forkScoped);
+          const pending = yield* finishRefusal(0).pipe(Effect.forkScoped);
           yield* harness.awaitEventOf(
             "turn_item.updated",
             ({ turnItem }) => turnItem.type === "system_notice",
@@ -959,10 +994,24 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           resume.resolve();
           yield* Fiber.join(pending);
           yield* Fiber.join(queued);
-        } else {
+        } else if (scenario === "no assistant") {
+          yield* push(
+            ev.error("UnknownError", { message: "Model not found: opencode/chosen." }),
+            ev.status("idle"),
+            ev.idle(),
+          );
+          assert.deepEqual(sent, ["chosen"]);
+          yield* TestClock.adjust("4999 millis");
+          assert.deepEqual(sent, ["chosen"]);
+          yield* TestClock.adjust("1 milli");
+        } else if (scenario === "text" || scenario === "tool" || scenario === "paid") {
           yield* push(refused);
+        } else {
+          yield* finishRefusal(0);
         }
-        const succeeds = scenario === "success" || scenario === "twice" || scenario === "queued";
+        const succeeds = ["success", "twice", "queued", "no assistant", "slow cleanup"].includes(
+          scenario,
+        );
         if (succeeds || scenario === "exhausted") {
           assert.deepEqual(
             sent,
@@ -982,20 +1031,8 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
               turnItem.message.includes("chosen") &&
               turnItem.message.includes("alternate"),
           );
-          // 1.x goes idle in halt, completes the refused assistant in cleanup, then goes idle again.
-          const finishRefusal = (index: number) =>
-            push(
-              ev.status("idle"),
-              ev.idle(),
-              ev.asst(`refused-${index}`, "root", ids[index]!, 2),
-              ev.status("idle"),
-              ev.idle(),
-            );
-          yield* finishRefusal(0);
-          assert.isEmpty(harness.eventsOf("turn.terminal"));
           yield* push(ev.user(ids[1]!), ev.status("busy"));
           if (scenario === "twice" || scenario === "exhausted") {
-            yield* push(refused);
             yield* finishRefusal(1);
             assert.deepEqual(sent, ["chosen", "alternate", "last"]);
             assert.isEmpty(harness.eventsOf("turn.terminal"));
@@ -1004,7 +1041,6 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
             yield* push(ev.user(ids[2]!));
           }
           if (scenario === "exhausted") {
-            yield* push(refused);
             yield* finishRefusal(2);
           } else {
             yield* push(
@@ -1021,7 +1057,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         const terminal = yield* turn.awaitTerminal();
         assert.equal(
           terminal.status,
-          succeeds ? "completed" : scenario === "stop" ? "interrupted" : "failed",
+          succeeds ? "completed" : scenario.startsWith("stop") ? "interrupted" : "failed",
         );
         assert.lengthOf(harness.eventsOf("turn.terminal"), 1);
         if (succeeds) assert.deepEqual(asstTexts(harness, terminal.providerTurnId), ["hello"]);
