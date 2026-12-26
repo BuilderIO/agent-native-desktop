@@ -1019,7 +1019,13 @@ async function dispatch(
         projection.turnItems.every(
           (entry) =>
             entry.runId !== run.id ||
-            ["user_message", "assistant_message", "reasoning", "checkpoint"].includes(entry.type) ||
+            [
+              "user_message",
+              "assistant_message",
+              "reasoning",
+              "checkpoint",
+              "system_notice",
+            ].includes(entry.type) ||
             (entry.type === "dynamic_tool" &&
               /^(?:mcp__t3[-_]code__)?(?:tool_search|agent_native_app_tools|agent_native_apps|app_list_mods|store_find_apps)$/.test(
                 entry.toolName ?? "",

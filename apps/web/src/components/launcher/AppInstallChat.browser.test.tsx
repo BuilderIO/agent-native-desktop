@@ -139,7 +139,7 @@ const nextThread = () => ({ environmentId: local, threadId: ThreadId.make("insta
 function end(
   threadId: string,
   status = "completed",
-  tools: string[] = [],
+  items: (string | { type: "system_notice" })[] = [],
   failureClass?: string,
   code?: string,
 ) {
@@ -149,7 +149,11 @@ function end(
     projection: {
       runs: [{ id: "run", userMessageId: turn[3].messageId, status }],
       turnItems: [
-        ...tools.map((toolName) => ({ runId: "run", type: "dynamic_tool", toolName })),
+        ...items.map((item) =>
+          typeof item === "string"
+            ? { runId: "run", type: "dynamic_tool", toolName: item }
+            : { runId: "run", ...item },
+        ),
         failureClass
           ? {
               runId: "run",
@@ -2104,7 +2108,7 @@ it.each(["app", "mod", "missed twice", "declined", "stopped"])(
       scenario === "declined"
         ? ["mcp__t3-code__agent_native_app_get"]
         : mod
-          ? []
+          ? [{ type: "system_notice" }]
           : ["mcp__t3-code__agent_native_app_tools"],
     );
     if (stopped || scenario === "declined") {

@@ -440,7 +440,7 @@ interface ActiveOpenCodeTurn {
   nativeUserMessageId: string | null;
   unsentRootPromptId: string | null;
   admissionMessageId: string | null;
-  readonly priorWakePromptIds: Set<string>;
+  readonly priorPromptIds: Set<string>;
   priorWakeSettled: Deferred.Deferred<void> | null;
   interrupted: boolean;
   /** The person pressed Stop. Stays true when OpenCode did not confirm it. */
@@ -2993,7 +2993,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             nativeUserMessageId: message.id,
             unsentRootPromptId: null,
             admissionMessageId: null,
-            priorWakePromptIds: new Set(),
+            priorPromptIds: new Set(),
             priorWakeSettled: null,
             interrupted: false,
             stopRequested: false,
@@ -3346,7 +3346,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           const turn = state?.activeTurn;
           if (state === undefined || turn === null || turn === undefined) return;
           // Versions may ignore supplied message IDs; completed assistant output admits settlement on idle.
-          if (admitsPrompt && !turn.priorWakePromptIds.has(message.parentID ?? "")) {
+          if (admitsPrompt && !turn.priorPromptIds.has(message.parentID ?? "")) {
             advanceOpenCodePromptAdmission(turn, "assistant-completed");
           }
           for (const partId of turn.partIdsByMessage.get(message.id) ?? []) {
@@ -5054,7 +5054,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 nativeUserMessageId: null,
                 unsentRootPromptId: isCompaction ? null : admissionMessageId,
                 admissionMessageId,
-                priorWakePromptIds: new Set(),
+                priorPromptIds: new Set(),
                 priorWakeSettled: null,
                 interrupted: false,
                 stopRequested: false,
@@ -5126,7 +5126,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                             event.properties.sessionID === sessionId &&
                             event.properties.info.role === "user"
                           ) {
-                            turn.priorWakePromptIds.add(event.properties.info.id);
+                            turn.priorPromptIds.add(event.properties.info.id);
                           }
                         }
                       }
@@ -5269,6 +5269,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   turn.modelSelection = { ...turn.modelSelection, model: next.slug };
                   state.compactionModel = next.slug;
                   turn.admissionGeneration = state.nextAdmissionGeneration++;
+                  // OpenCode 1.x completes the refused assistant between two idle notifications.
+                  if (turn.admissionMessageId !== null)
+                    turn.priorPromptIds.add(turn.admissionMessageId);
                   turn.admissionMessageId = messageID;
                   turn.usage.promptMessageIds.add(messageID);
                   turn.admissionPending = true;
