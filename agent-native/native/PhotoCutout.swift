@@ -1,6 +1,7 @@
 // Straight sRGB RGBA8 in, one alpha byte per pixel out. No document paths or metadata.
 import CoreGraphics
 import CoreVideo
+import Darwin
 import Foundation
 import Vision
 
@@ -65,4 +66,9 @@ guard #available(macOS 14.0, *), args.count == 3,
       let w = Int(args[1]), let h = Int(args[2]), w > 0, h > 0,
       w <= 8192, h <= 8192, w * h <= 48 * 1024 * 1024,
       let mask = try? foreground(width: w, height: h), mask.count == w * h else { exit(1) }
-FileHandle.standardOutput.write(mask)
+signal(SIGPIPE, SIG_IGN)
+do {
+    try FileHandle.standardOutput.write(contentsOf: mask)
+} catch {
+    exit(1)
+}

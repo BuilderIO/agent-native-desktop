@@ -105,3 +105,17 @@ it.each(["tab close", "Escape"])("cancels a pending operation on %s", async (rea
     tab.close();
   }
 });
+
+it("returns the original tab's mask after a tab switch", async () => {
+  const tab = setup(async () => ({ mask: Uint8Array.of(20, 128).buffer }));
+  try {
+    tab.active.mockReturnValueOnce(true).mockReturnValue(false);
+    expect(await tab.send(image())).toEqual({
+      type: "cutoutResult",
+      id: "job",
+      mask: Uint8Array.of(20, 128).buffer,
+    });
+  } finally {
+    tab.close();
+  }
+});

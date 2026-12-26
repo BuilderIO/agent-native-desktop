@@ -346,13 +346,17 @@ const make = Effect.gen(function* () {
 
   const launchThread = Effect.fn("AlwaysOnService.launchThread")(function* (
     bot: AlwaysOnBot,
-    source?: { readonly threadId: ThreadId; readonly label: string },
+    source?: {
+      readonly threadId: ThreadId;
+      readonly label: string;
+      readonly model?: ModelSelection | undefined;
+    },
   ) {
     const { projectId } = yield* folders.ensureScratchProject.pipe(
       Effect.mapError((cause) => failure("Could not prepare a folder for the bot.", { cause })),
     );
     const pinned =
-      source && bot.threadId !== null
+      source && !source.model && bot.threadId !== null
         ? yield* threads
             .getThreadShell(bot.threadId)
             .pipe(
@@ -362,9 +366,10 @@ const make = Effect.gen(function* () {
             )
         : null;
     const model =
-      pinned?.modelSelection && pinned.modelSelection.instanceId !== "hermes"
+      source?.model ??
+      (pinned?.modelSelection && pinned.modelSelection.instanceId !== "hermes"
         ? pinned.modelSelection
-        : yield* resolveModel(bot);
+        : yield* resolveModel(bot));
     const threadId = source?.threadId ?? ThreadId.make(`always-on-${bot.id}`);
     yield* threadLaunch
       .launch({
@@ -492,13 +497,14 @@ const make = Effect.gen(function* () {
     threadId: ThreadId,
     label: string,
     editorProvider?: AlwaysOnBotMentionInput["editorProvider"],
+    model?: ModelSelection,
   ) {
     const shell = yield* threads
       .getThreadShell(threadId)
       .pipe(
         Effect.mapError((cause) => failure("Could not read the app discussion chat.", { cause })),
       );
-    if (!shell) return yield* launchThread(bot, { threadId, label });
+    if (!shell) return yield* launchThread(bot, { threadId, label, model });
     if (
       shell.deletedAt ||
       shell.archivedAt ||
@@ -598,6 +604,7 @@ const make = Effect.gen(function* () {
               discussionThreadId,
               input.source.label,
               model?.instanceId ?? input.editorProvider,
+              model,
             )
           : yield* ensureBotLocked(bot.id);
       if (threadId === null || projectId === null)

@@ -255,6 +255,8 @@ export interface InterruptThreadTurnInput extends ThreadCommandInput {
   readonly runId?: RunId;
   readonly subagentId?: NodeId;
   readonly turnId?: string;
+  /** False lets messages queued behind this run start. */
+  readonly holdQueue?: boolean;
 }
 
 export interface RespondToThreadApprovalInput extends ThreadCommandInput {
@@ -1134,7 +1136,7 @@ export const interruptThreadTurn = Effect.fn("EnvironmentCommands.interruptThrea
     commandId: yield* allocateCommandId(input),
     threadId,
     runId,
-    holdQueue: true,
+    holdQueue: input.holdQueue ?? true,
   });
 });
 

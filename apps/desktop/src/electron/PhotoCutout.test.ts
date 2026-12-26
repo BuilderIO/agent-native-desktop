@@ -14,6 +14,7 @@ const request = {
 function fixture() {
   const owner = Object.assign(new NodeEvents.EventEmitter(), { id: 1, isDestroyed: () => false });
   const child = Object.assign(new NodeEvents.EventEmitter(), {
+    pid: 123,
     exitCode: null,
     signalCode: null,
     kill: vi.fn(),
@@ -94,7 +95,7 @@ it.each(["cancel", "destroyed", "render-process-gone", "did-start-navigation", "
     if (reason === "cancel") await handle({ type: "cutout", action: "cancel", id: request.id });
     else if (reason === "timeout") vi.advanceTimersByTime(20_000);
     else if (reason === "close") host.close();
-    else owner.emit(reason);
+    else owner.emit(reason, { isMainFrame: true, isSameDocument: false });
     expect(child.kill).toHaveBeenCalledExactlyOnceWith("SIGKILL");
     child.stdout.emit("data", Uint8Array.of(10, 20));
     child.emit("close", 0);
@@ -120,3 +121,38 @@ it("stops reading excess data immediately, rejects truncation and rejects failed
     expect(await result).toEqual({ error: "failed" });
   }
 });
+
+it("ignores subframes and same-document navigation until the main document leaves", async () => {
+  const { handle, owner, child } = fixture();
+  const result = handle(request);
+  owner.emit("did-start-navigation", { isMainFrame: false, isSameDocument: false });
+  owner.emit("did-start-navigation", { isMainFrame: true, isSameDocument: true });
+  expect(child.kill).not.toHaveBeenCalled();
+  owner.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+  expect(await result).toEqual({ error: "cancelled" });
+  expect(owner.eventNames()).toEqual([]);
+});
+
+it.each(["error", "cancel"])(
+  "allows retry before close after %s and ignores late close",
+  async (reason) => {
+    const { handle, owner, child, start } = fixture();
+    const next = fixture().child;
+    const first = handle(request);
+    if (reason === "error") {
+      Object.assign(child, { pid: undefined });
+      child.emit("error", new Error("missing executable"));
+      expect(child.kill).not.toHaveBeenCalled();
+    } else await handle({ type: "cutout", action: "cancel", id: request.id });
+    expect(await first).toEqual({ error: reason === "error" ? "failed" : "cancelled" });
+    expect(owner.eventNames()).toEqual([]);
+    start.mockReturnValueOnce(next as unknown as ReturnType<typeof start>);
+    const retry = handle(request);
+    child.emit("close", 1);
+    expect(await handle(request)).toEqual({ error: "busy" });
+    next.stdout.emit("data", Uint8Array.of(5, 10));
+    next.emit("close", 0);
+    expect(await retry).toEqual({ mask: Uint8Array.of(5, 10).buffer });
+    expect(owner.eventNames()).toEqual([]);
+  },
+);

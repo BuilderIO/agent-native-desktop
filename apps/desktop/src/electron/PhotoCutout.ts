@@ -37,12 +37,12 @@ export function photoCutoutExecutable(
 function launch(path: string, width: number, height: number) {
   return NodeChildProcess.spawn(path, [String(width), String(height)], {
     shell: false,
-    env: {},
+    env: { HOME: process.env.HOME, TMPDIR: process.env.TMPDIR },
     stdio: ["pipe", "pipe", "ignore"],
   });
 }
 
-type Owner = Pick<Electron.WebContents, "id" | "once" | "removeListener" | "isDestroyed">;
+type Owner = Pick<Electron.WebContents, "id" | "on" | "once" | "removeListener" | "isDestroyed">;
 
 export function createPhotoCutout(executable: string | undefined, start = launch) {
   let current: { id: string; owner: Owner; cancel: () => void } | undefined;
@@ -68,24 +68,34 @@ export function createPhotoCutout(executable: string | undefined, start = launch
     return new Promise<CutoutReply>((resolve) => {
       let received = 0;
       let stopped = false;
+      function release() {
+        clearTimeout(timer);
+        owner.removeListener("destroyed", cancel);
+        owner.removeListener("render-process-gone", cancel);
+        owner.removeListener("did-start-navigation", navigate);
+        if (current?.cancel === cancel) current = undefined;
+      }
+      function navigate(details: Electron.WebContentsDidStartNavigationEventParams) {
+        if (details.isMainFrame && !details.isSameDocument) cancel();
+      }
       function stop(error: "cancelled" | "failed" | "timeout") {
         if (stopped) return;
         stopped = true;
-        clearTimeout(timer);
+        release();
         child.stdout.destroy();
         child.stdin.destroy();
-        if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+        if (child.pid !== undefined && child.exitCode === null && child.signalCode === null)
+          child.kill("SIGKILL");
         resolve({ error });
       }
       const cancel = () => stop("cancelled");
       const fail = () => stop("failed");
       // oxlint-disable-next-line effecttsgo/global-timers -- This deadline follows the child process until its close event.
       const timer = setTimeout(() => stop("timeout"), deadlineMs);
-      // Reserve the slot until close even if the caller has already received cancellation.
       current = { id, owner, cancel };
       owner.once("destroyed", cancel);
       owner.once("render-process-gone", cancel);
-      owner.once("did-start-navigation", cancel);
+      owner.on("did-start-navigation", navigate);
       child.once("error", fail);
       child.stdin.on("error", fail);
       child.stdout.on("error", fail);
@@ -96,12 +106,8 @@ export function createPhotoCutout(executable: string | undefined, start = launch
         received += chunk.byteLength;
       });
       child.once("close", (code) => {
-        clearTimeout(timer);
-        owner.removeListener("destroyed", cancel);
-        owner.removeListener("render-process-gone", cancel);
-        owner.removeListener("did-start-navigation", cancel);
-        current = undefined;
         if (stopped) return;
+        release();
         stopped = true;
         if (code !== 0 || received !== mask.length) resolve({ error: "failed" });
         else resolve({ mask: mask.buffer });

@@ -97,7 +97,7 @@ export function watchEditorAnswer(
   send: (text: string) => void,
   cancellation?: {
     signal: AbortSignal;
-    interrupt: (runId: OrchestrationV2Run["id"]) => Promise<boolean>;
+    interrupt: (runId: OrchestrationV2Run["id"], queued: boolean) => Promise<boolean>;
   },
 ) {
   if (signal.aborted) return;
@@ -133,8 +133,7 @@ export function watchEditorAnswer(
       ?.projection.runs.find(
         (entry) => entry.threadId === ref.threadId && entry.userMessageId === messageId,
       );
-    // A queued run has no provider turn yet. Keep watching until it can be interrupted.
-    if (!run || run.status === "queued") return;
+    if (!run) return;
     if (run.status === "completed" || ENDED_WITHOUT_ANSWER.has(run.status)) return stop();
     interrupting = true;
     attempts++;
@@ -143,7 +142,7 @@ export function watchEditorAnswer(
       if (ok || attempts >= 2) stop();
     };
     // One retry on the next projection update, always for this exact delivery.
-    void cancellation.interrupt(run.id).then(settle, () => settle(false));
+    void cancellation.interrupt(run.id, run.status === "queued").then(settle, () => settle(false));
   }
   function update(answer: string | null) {
     if (answer && !cancellation?.signal.aborted) {

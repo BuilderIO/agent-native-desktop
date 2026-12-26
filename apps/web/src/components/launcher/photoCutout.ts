@@ -76,7 +76,7 @@ export function attachPhotoCutout(
     try {
       const result = await invoke({ ...data, id: job.host });
       if (running !== job) return;
-      if (!active()) return reply(id, { error: "cancelled" });
+      // The original port owns the reply even after the user switches tabs.
       if ("error" in result) return reply(id, result);
       if (
         "mask" in result &&
