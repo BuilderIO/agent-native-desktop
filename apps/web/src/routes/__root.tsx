@@ -60,7 +60,11 @@ import {
 } from "@t3tools/client-runtime/state/project-grouping";
 import { useUiStateStore } from "../uiStateStore";
 import { configureClientTracing } from "../observability/clientTracing";
-import { resolveInitialServerAuthGateState } from "../environments/primary";
+import {
+  isStartupSlowError,
+  resolveStartupAuthGateState,
+  retryInitialServerAuthGateState,
+} from "../environments/primary";
 import { GUEST_PAGE_PATH } from "../guestPage";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
 import { useHostedPromptLinkLanding } from "../components/promptLinks/HostedPromptLinkLanding";
@@ -127,7 +131,7 @@ export const Route = createRootRoute({
       };
     }
 
-    const authGateState = await resolveInitialServerAuthGateState();
+    const authGateState = await resolveStartupAuthGateState();
     if (authGateState.status === "authenticated") {
       // Idempotent, so every navigation can ask for it.
       void configureClientTracing();
@@ -362,12 +366,56 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
     ? window.desktopBridge.restoreBundledFrontend
     : undefined;
 
+  const slow = isStartupSlowError(error);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports fatal route boundary errors to external analytics
   useEffect(() => {
+    if (slow) return;
     trackDesktopError("route_error_boundary", error, {
       isChunkError: isChunkLoadError(error),
     });
-  }, [error]);
+  }, [error, slow]);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a slow start keeps retrying behind this page and reloads the route once the gate settles
+  useEffect(() => {
+    if (!isStartupSlowError(error)) return;
+    let cancelled = false;
+    void retryInitialServerAuthGateState().then(
+      () => {
+        if (!cancelled) void router.invalidate();
+      },
+      () => {
+        if (!cancelled) void router.invalidate();
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [error, router]);
+
+  if (slow) {
+    return (
+      <StandalonePage>
+        <StandalonePageHeader
+          title={APP_DISPLAY_NAME}
+          description={gt`${{ appName: APP_DISPLAY_NAME }} is taking longer than usual to start. It will open as soon as it's ready.`}
+        />
+        <div className="mt-5 flex flex-wrap gap-2">
+          <Button size="sm" onClick={() => void router.invalidate()}>
+            <T>Try again</T>
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+            <T>Reload app</T>
+          </Button>
+          {restoreBundledFrontend ? (
+            <Button size="sm" variant="outline" onClick={() => void restoreBundledFrontend()}>
+              <T>Use bundled frontend</T>
+            </Button>
+          ) : null}
+        </div>
+      </StandalonePage>
+    );
+  }
 
   return (
     <StandalonePage>

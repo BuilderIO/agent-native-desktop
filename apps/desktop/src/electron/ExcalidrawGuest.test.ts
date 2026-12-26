@@ -1507,6 +1507,123 @@ it("announces a fingerprint of the board's elements that a reload of the same dr
   expect(latest(empty)).toMatch(/^0:/);
 });
 
+it("reloads a saved local drawing once its files finish saving", async () => {
+  vi.useFakeTimers();
+  try {
+    const localUrl = "t3code-dev://excalidraw.artcraft.invalid/";
+    const pending = [{ id: "img", type: "image", fileId: "f1", status: "pending", x: 0, y: 0 }];
+    const saved = [{ id: "img", type: "image", fileId: "f1", status: "saved", x: 0, y: 0 }];
+    let elements = pending;
+    const store = new Map([["excalidraw", JSON.stringify(saved)]]);
+    const click = vi.fn();
+    const parent = { postMessage: vi.fn() };
+    const root = {
+      querySelector: (selector: string) => (selector === "canvas" ? {} : null),
+    };
+    const editor = {
+      excalidrawContainerRef: { current: root },
+      state: {},
+      scene: { getNonDeletedElements: () => elements },
+      updateScene: vi.fn(),
+    };
+    Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
+    const win = Object.assign(new EventTarget(), { parent, setTimeout, clearTimeout });
+    NodeVM.runInNewContext(excalidrawGuestScript(origin, localUrl)!, {
+      structuredClone,
+      window: win,
+      location: { href: localUrl },
+      document: {
+        hidden: false,
+        querySelector: (selector: string) => (selector === ".excalidraw" ? root : null),
+        createElement: () => ({ click }),
+      },
+      localStorage: { getItem: (key: string) => store.get(key) ?? null },
+      performance,
+      crypto,
+      IntersectionObserver: class {
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          callback([{ isIntersecting: true }]);
+        }
+        observe() {}
+      },
+    });
+    win.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: parent,
+        origin,
+        data: { channel: "excalidraw:reload-saved" },
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(600);
+    expect(click).not.toHaveBeenCalled();
+    elements = saved;
+    await vi.advanceTimersByTimeAsync(600);
+    expect(click).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("reloads a saved local drawing when the scene changes during the save wait", async () => {
+  vi.useFakeTimers();
+  try {
+    const localUrl = "t3code-dev://excalidraw.artcraft.invalid/";
+    const first = [{ id: "a", type: "rectangle", x: 0, y: 0 }];
+    const second = [
+      { id: "a", type: "rectangle", x: 0, y: 0 },
+      { id: "b", type: "rectangle", x: 10, y: 0 },
+    ];
+    let elements = first;
+    const store = new Map([["excalidraw", JSON.stringify(second)]]);
+    const click = vi.fn();
+    const parent = { postMessage: vi.fn() };
+    const root = {
+      querySelector: (selector: string) => (selector === "canvas" ? {} : null),
+    };
+    const editor = {
+      excalidrawContainerRef: { current: root },
+      state: {},
+      scene: { getNonDeletedElements: () => elements },
+      updateScene: vi.fn(),
+    };
+    Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
+    const win = Object.assign(new EventTarget(), { parent, setTimeout, clearTimeout });
+    NodeVM.runInNewContext(excalidrawGuestScript(origin, localUrl)!, {
+      structuredClone,
+      window: win,
+      location: { href: localUrl },
+      document: {
+        hidden: false,
+        querySelector: (selector: string) => (selector === ".excalidraw" ? root : null),
+        createElement: () => ({ click }),
+      },
+      localStorage: { getItem: (key: string) => store.get(key) ?? null },
+      performance,
+      crypto,
+      IntersectionObserver: class {
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          callback([{ isIntersecting: true }]);
+        }
+        observe() {}
+      },
+    });
+    win.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: parent,
+        origin,
+        data: { channel: "excalidraw:reload-saved" },
+      }),
+    );
+    elements = second;
+    await vi.advanceTimersByTimeAsync(600);
+    expect(click).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(click).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("brings a created batch into view without zooming in, and zooms out only to fit a big one", () => {
   const scene: { id: string; x: number; y: number; width: number; height: number }[] = [
     { id: "old", x: 0, y: 0, width: 100, height: 80 },

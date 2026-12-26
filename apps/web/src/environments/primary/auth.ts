@@ -445,6 +445,49 @@ export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGat
     });
 }
 
+export class StartupSlowError extends Schema.TaggedError<StartupSlowError>()(
+  "StartupSlowError",
+  {},
+) {}
+
+export const isStartupSlowError = Schema.is(StartupSlowError);
+
+function isAbortError(error: unknown): boolean {
+  if (error instanceof DOMException) return error.name === "AbortError";
+  return (
+    isPrimaryEnvironmentRequestError(error) &&
+    error.cause instanceof DOMException &&
+    error.cause.name === "AbortError"
+  );
+}
+
+// Past the present retry limit without an answer, surface StartupSlowError so the
+// route shows its slow-start page; the gate keeps running behind the race.
+export async function resolveStartupAuthGateState(): Promise<ServerAuthGateState> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const slow = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new StartupSlowError()), BOOTSTRAP_RETRY_TIMEOUT_MS);
+  });
+  try {
+    return await Promise.race([resolveInitialServerAuthGateState(), slow]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+}
+
+// Used by the slow-start page: keep asking until the backend answers or fails for
+// a real reason, so the app opens by itself with no click once startup finishes.
+export async function retryInitialServerAuthGateState(): Promise<ServerAuthGateState> {
+  while (true) {
+    try {
+      return await resolveInitialServerAuthGateState();
+    } catch (error) {
+      if (!isAbortError(error)) throw error;
+      await waitForBootstrapRetry(BOOTSTRAP_RETRY_STEP_MS);
+    }
+  }
+}
+
 export function __resetServerAuthBootstrapForTests() {
   bootstrapPromise = null;
   resolvedAuthenticatedGateState = null;

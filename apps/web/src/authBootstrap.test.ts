@@ -12,6 +12,7 @@ import { HttpClientError, HttpClientRequest } from "effect/http";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { installEnvironmentHttpTest } from "../test/environmentHttpTest";
+import { PrimaryEnvironmentRequestError } from "./environments/primary/auth";
 import { __setPrimaryHttpRunnerForTests } from "./lib/runtime";
 
 type TestWindow = {
@@ -242,6 +243,172 @@ describe("resolveInitialServerAuthGateState", () => {
     await vi.advanceTimersByTimeAsync(60_000);
     // The boot shell stays up for good unless this settles, so the boot error never appears.
     expect(await Promise.race([outcome, Promise.resolve("still pending")])).toBe("rejected");
+  });
+
+  it("resolves a slow answer that arrives before the startup limit", async () => {
+    const nextSession = sequence(
+      unauthenticatedSession(DESKTOP_AUTH),
+      authenticatedSession(DESKTOP_AUTH),
+    );
+    const testApi = await installAuthApi({
+      session: nextSession,
+      browserSession: () => Effect.succeed(browserSession(["orchestration:read", "access:write"])),
+    });
+    let attempts = 0;
+    __setPrimaryHttpRunnerForTests((effect) => {
+      attempts += 1;
+      return attempts > 1 ? testApi.run(effect) : new Promise(() => {});
+    });
+
+    const testWindow = installTestBrowser("http://localhost/");
+    testWindow.desktopBridge = {
+      getLocalEnvironmentBootstraps: () => [
+        {
+          id: "primary",
+          label: "Local",
+          httpBaseUrl: "http://localhost:3773",
+          wsBaseUrl: "ws://localhost:3773",
+          bootstrapToken: "desktop-bootstrap-token",
+        },
+      ],
+    } as unknown as DesktopBridge;
+
+    const { resolveStartupAuthGateState } = await import("./environments/primary");
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    let settled = false;
+    const outcome = resolveStartupAuthGateState().then((state) => {
+      settled = true;
+      return state;
+    });
+    await vi.advanceTimersByTimeAsync(12_000);
+    expect(settled).toBe(true);
+    await expect(outcome).resolves.toEqual({ status: "authenticated" });
+  });
+
+  it("raises the slow-start notice after the limit, then opens by itself when the backend answers", async () => {
+    const nextSession = sequence(
+      unauthenticatedSession(DESKTOP_AUTH),
+      authenticatedSession(DESKTOP_AUTH),
+    );
+    const testApi = await installAuthApi({
+      session: nextSession,
+      browserSession: () => Effect.succeed(browserSession(["orchestration:read", "access:write"])),
+    });
+    let attempts = 0;
+    __setPrimaryHttpRunnerForTests((effect) => {
+      attempts += 1;
+      return attempts > 2 ? testApi.run(effect) : new Promise(() => {});
+    });
+
+    const testWindow = installTestBrowser("http://localhost/");
+    testWindow.desktopBridge = {
+      getLocalEnvironmentBootstraps: () => [
+        {
+          id: "primary",
+          label: "Local",
+          httpBaseUrl: "http://localhost:3773",
+          wsBaseUrl: "ws://localhost:3773",
+          bootstrapToken: "desktop-bootstrap-token",
+        },
+      ],
+    } as unknown as DesktopBridge;
+
+    const { isStartupSlowError, resolveStartupAuthGateState, retryInitialServerAuthGateState } =
+      await import("./environments/primary");
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    let slowError: unknown;
+    const slowOutcome = resolveStartupAuthGateState().then(
+      () => "resolved",
+      (error: unknown) => {
+        slowError = error;
+        return "rejected";
+      },
+    );
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await slowOutcome).toBe("rejected");
+    expect(isStartupSlowError(slowError)).toBe(true);
+
+    const retryOutcome = retryInitialServerAuthGateState();
+    await vi.advanceTimersByTimeAsync(60_000);
+    await expect(retryOutcome).resolves.toEqual({ status: "authenticated" });
+  });
+
+  it("keeps retrying after the slow-start notice when the backend never answers", async () => {
+    await installAuthApi({ session: () => unauthenticatedSession(DESKTOP_AUTH) });
+    __setPrimaryHttpRunnerForTests(() => new Promise(() => {}));
+
+    const testWindow = installTestBrowser("http://localhost/");
+    testWindow.desktopBridge = {
+      getLocalEnvironmentBootstraps: () => [
+        {
+          id: "primary",
+          label: "Local",
+          httpBaseUrl: "http://localhost:3773",
+          wsBaseUrl: "ws://localhost:3773",
+          bootstrapToken: "desktop-bootstrap-token",
+        },
+      ],
+    } as unknown as DesktopBridge;
+
+    const { isStartupSlowError, resolveStartupAuthGateState, retryInitialServerAuthGateState } =
+      await import("./environments/primary");
+    vi.useFakeTimers({ toFake: ["setTimeout", "Date"] });
+    let slowError: unknown;
+    const slowOutcome = resolveStartupAuthGateState().then(
+      () => "resolved",
+      (error: unknown) => {
+        slowError = error;
+        return "rejected";
+      },
+    );
+    await vi.advanceTimersByTimeAsync(15_000);
+    expect(await slowOutcome).toBe("rejected");
+    expect(isStartupSlowError(slowError)).toBe(true);
+
+    let settled = false;
+    void retryInitialServerAuthGateState().then(
+      () => {
+        settled = true;
+      },
+      () => {
+        settled = true;
+      },
+    );
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(settled).toBe(false);
+  });
+
+  it("propagates a real server error instead of the slow-start notice", async () => {
+    await installAuthApi({ session: () => unauthenticatedSession(DESKTOP_AUTH) });
+    const serverError = PrimaryEnvironmentRequestError.fromCause({
+      operation: "fetch-session-state",
+      cause: new Error("boom"),
+    });
+    __setPrimaryHttpRunnerForTests(() => Promise.reject(serverError));
+
+    const testWindow = installTestBrowser("http://localhost/");
+    testWindow.desktopBridge = {
+      getLocalEnvironmentBootstraps: () => [
+        {
+          id: "primary",
+          label: "Local",
+          httpBaseUrl: "http://localhost:3773",
+          wsBaseUrl: "ws://localhost:3773",
+          bootstrapToken: "desktop-bootstrap-token",
+        },
+      ],
+    } as unknown as DesktopBridge;
+
+    const { isStartupSlowError, resolveStartupAuthGateState, retryInitialServerAuthGateState } =
+      await import("./environments/primary");
+    const realError = {
+      _tag: "PrimaryEnvironmentRequestError",
+      operation: "fetch-session-state",
+      status: 500,
+    };
+    await expect(resolveStartupAuthGateState()).rejects.toMatchObject(realError);
+    await expect(retryInitialServerAuthGateState()).rejects.toMatchObject(realError);
+    expect(isStartupSlowError(serverError)).toBe(false);
   });
 
   it("takes a pairing token from the location hash and strips it immediately", async () => {
