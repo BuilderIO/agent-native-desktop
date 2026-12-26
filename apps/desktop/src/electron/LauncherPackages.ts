@@ -19,8 +19,8 @@ import {
 import { posthogHostTarget, type PosthogHost } from "./PosthogHost.ts";
 import * as Option from "effect/Option";
 import { unpackTar } from "modern-tar";
-import { gunzip } from "node:zlib";
-import { promisify } from "node:util";
+import * as NodeZlib from "node:zlib";
+import * as NodeUtil from "node:util";
 import * as Yauzl from "yauzl";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
@@ -324,7 +324,7 @@ async function mount(
       }
     } else {
       // Tar has no random-access directory. Bound the expanded bytes kept in memory.
-      const tar = await promisify(gunzip)(await NodeFSP.readFile(file), {
+      const tar = await NodeUtil.promisify(NodeZlib.gunzip)(await NodeFSP.readFile(file), {
         maxOutputLength: 128 * 1024 * 1024,
       });
       let count = 0;
