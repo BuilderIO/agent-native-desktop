@@ -509,10 +509,18 @@ describe("attachEditorDownloadBridge", () => {
     expect(showSaveDialog).not.toHaveBeenCalled();
     expect(showErrorBox).not.toHaveBeenCalled();
     expect(NodeFS.existsSync(dropped.savePath!)).toBe(true);
+    // The window may stay open after all, so the editor hears that nothing was saved.
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledOnce());
+    expect(exec).toHaveBeenCalledWith(
+      formatEditorDownloadDispatchScript({
+        url: `blob:${origin}dropped.ecproj`,
+        state: "cancelled",
+      }),
+    );
 
     // The next save in the same window works.
     save("later.ecproj");
-    await vi.waitFor(() => expect(exec).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(2));
     expect(showSaveDialog).toHaveBeenCalledOnce();
     expect(await NodeFSP.readFile(NodePath.join(dir, "later.ecproj"), "utf8")).toBe("later.ecproj");
   });

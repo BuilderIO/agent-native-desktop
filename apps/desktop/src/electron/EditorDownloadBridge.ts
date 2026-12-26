@@ -398,6 +398,11 @@ export function attachEditorDownloadBridge(
       item.once("done", (_doneEvent, state) => resolve(state));
     });
 
+    // A discarded save must not interrupt quitting with an error box.
+    const reportDownloadError = (title: string, message: string) => {
+      if (!discarded.signal.aborted) reportError(title, message);
+    };
+
     // Claim the window queue slot at will-download so an older large save never overtakes a newer small save.
     void enqueueWindowSave(owner, async () => {
       try {
@@ -406,7 +411,7 @@ export function attachEditorDownloadBridge(
           if (state === "cancelled") {
             await NodeFSP.unlink(stagePath).catch(() => {});
           } else {
-            reportError(
+            reportDownloadError(
               "Could not save the file",
               "The download was interrupted. Try saving again.",
             );
@@ -421,7 +426,7 @@ export function attachEditorDownloadBridge(
           const total = item.getTotalBytes?.() ?? info.size;
           await cleanOldStagedFiles(stageRoot, info.mtimeMs, activeStages).catch(() => {});
           if (info.size <= 0 || (total > 0 && (received !== total || info.size !== received))) {
-            reportError(
+            reportDownloadError(
               "Could not save the file",
               "The app produced an empty or incomplete file. Try saving again.",
             );
@@ -429,7 +434,7 @@ export function attachEditorDownloadBridge(
             return;
           }
         } catch {
-          reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
+          reportDownloadError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
           await dispatchDownload({ url, state: "interrupted" });
           return;
         }
@@ -437,7 +442,11 @@ export function attachEditorDownloadBridge(
         if (owner) {
           const focusState = await waitForWindowFocus(owner, discarded.signal);
           if (focusState === "closed" || owner.isDestroyed?.()) {
-            // Keep the staged file on disk on quit, window close or discard.
+            // Keep the staged file on disk on quit, window close or discard. A window can still stay
+            // open after a discard, so its editor learns that nothing was saved.
+            if (discarded.signal.aborted && !owner.isDestroyed?.()) {
+              void dispatchDownload({ url, state: "cancelled" });
+            }
             return;
           }
         }
