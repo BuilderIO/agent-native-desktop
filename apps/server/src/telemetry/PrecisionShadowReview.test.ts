@@ -651,6 +651,127 @@ describe("PrecisionShadowReview eligibility and marker", () => {
     expect(tracker.takeEligiblePriorRun(run1, threadId)?.slice).toBe(slice);
   });
 
+  const liveSliceFor = (items: ReadonlyArray<OrchestrationV2TurnItem>) => {
+    const tracker = new PrecisionShadowTracker();
+    tracker.start({ runId: run1, threadId, humanOrigin: true, restartContinuation: false });
+    for (const item of items) {
+      tracker.observeItem({
+        threadId,
+        deliveredRunId: run1,
+        item: { id: item.id, type: item.type, runId: run1, threadId },
+        shadow: extractShadowItemMetadata(item),
+      });
+    }
+    tracker.observeTurn({
+      runId: run1,
+      segment: "initial",
+      providerTurn: makeProviderTurn("pt:1"),
+    });
+    tracker.settle({ runId: run1, status: "completed", childrenRunning: false });
+    return tracker.takeEligiblePriorRun(run1, threadId)?.slice;
+  };
+
+  const recordedTripleFor = (input: {
+    readonly slice: PrecisionShadowSlice;
+    readonly items: ReadonlyArray<OrchestrationV2TurnItem>;
+  }): PrecisionReviewTriple | null => {
+    const request = makeMessage("msg:1", run1, "Move lunch to 3 pm.");
+    return extractPriorRunTriple({
+      slice: input.slice,
+      threadId,
+      priorRunId: run1,
+      priorUserMessageId: request.id,
+      records: {
+        messages: [request],
+        turnItems: [makeUserItem("ui:1", run1, "msg:1", request.text), ...input.items],
+      },
+      nextMessageText: "It is at 5 on my calendar.",
+    });
+  };
+
+  const replyItem = () => makeAssistantItem("ai:1", run1, "msg:a1", "I moved lunch to 3 pm.");
+
+  it.each([
+    "agent_native_app_call",
+    "mcp__t3-code__agent_native_app_call",
+    "t3-code__agent_native_app_call",
+    "t3-code.agent_native_app_call",
+    "t3-code_agent_native_app_call",
+    "t3-code-c26f2f1fb6fbbcc2_agent_native_app_call",
+  ])("recognises an app change named %s, live and in stored records", (toolName) => {
+    const change = makeToolItem("t:1", run1, toolName, RECEIPT);
+    expect(liveSliceFor([change])).toBe("app_action");
+    expect(recordedTripleFor({ slice: "app_action", items: [change, replyItem()] })).toEqual([
+      "Move lunch to 3 pm.",
+      "I moved lunch to 3 pm.",
+      "It is at 5 on my calendar.",
+    ]);
+  });
+
+  it("keeps a failed app attempt in the ordering check under an OpenCode name", () => {
+    const change = makeToolItem("t:1", run1, "t3-code_agent_native_app_call", RECEIPT);
+    const failed = makeToolItem(
+      "t:2",
+      run1,
+      "t3-code-c26f2f1fb6fbbcc2_agent_native_app_call",
+      { status: "error" },
+      { status: "failed", ordinal: 4 },
+    );
+    expect(
+      recordedTripleFor({ slice: "app_action", items: [change, replyItem(), failed] }),
+    ).toBeNull();
+    expect(
+      recordedTripleFor({
+        slice: "app_action",
+        items: [change, { ...failed, ordinal: 3 }, { ...replyItem(), ordinal: 4 }],
+      }),
+    ).not.toBeNull();
+  });
+
+  it.each([
+    { name: "a store get", toolName: "t3-code_agent_native_app_get" },
+    { name: "an install", toolName: "t3-code-c26f2f1fb6fbbcc2_app_install_mod" },
+    { name: "a mod tool", toolName: "t3-code_agent_native_apply_source" },
+    { name: "a mod removal", toolName: "mcp__t3-code__app_remove_mod" },
+    { name: "a publish", toolName: "t3-code_app_open_publish_mod" },
+    { name: "a publish of an app", toolName: "t3-code-c26f2f1fb6fbbcc2_app_open_publish_app" },
+  ])("excludes a run with $name beside a file edit", ({ toolName }) => {
+    const items = [
+      makeFileChangeItem("fc:1", run1),
+      makeToolItem("t:1", run1, toolName, { status: "ok" }),
+    ];
+    expect(liveSliceFor(items)).toBeUndefined();
+  });
+
+  it.each([
+    "mcp__other__agent_native_app_call",
+    "other.agent_native_app_call",
+    "acme_agent_native_app_call",
+    "t3-code-web_agent_native_app_call",
+    "my-t3-code_agent_native_app_call",
+    "t3-code-C26F2F1FB6FBBCC2_agent_native_app_call",
+    "t3-code-c26f2f1fb6fbbcc_agent_native_app_call",
+    "t3-code-c26f2f1fb6fbbcc22_agent_native_app_call",
+    "t3-code-g26f2f1fb6fbbcc2_agent_native_app_call",
+    "mcp__t3-code.agent_native_app_call",
+    "mcp__t3-code-c26f2f1fb6fbbcc2_agent_native_app_call",
+    "t3-code__agent_native_app_call_extra",
+  ])("does not take a foreign or malformed name for ours: %s", (toolName) => {
+    const change = makeToolItem("t:1", run1, toolName, RECEIPT);
+    expect(liveSliceFor([change])).toBeUndefined();
+    expect(recordedTripleFor({ slice: "app_action", items: [change, replyItem()] })).toBeNull();
+  });
+
+  it("still counts a plain file edit by itself, live and in stored records", () => {
+    const edit = makeFileChangeItem("fc:1", run1);
+    expect(liveSliceFor([edit])).toBe("file_change");
+    expect(recordedTripleFor({ slice: "file_change", items: [edit, replyItem()] })).toEqual([
+      "Move lunch to 3 pm.",
+      "I moved lunch to 3 pm.",
+      "It is at 5 on my calendar.",
+    ]);
+  });
+
   it("extracts an app change only when a final reply follows it and it still stands", () => {
     const request = makeMessage("msg:1", run1, "Move lunch to 3 pm.");
     const extract = (items: ReadonlyArray<OrchestrationV2TurnItem>) =>

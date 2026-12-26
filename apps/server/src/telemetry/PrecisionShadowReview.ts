@@ -18,6 +18,7 @@ import * as Effect from "effect/Effect";
 import type * as ServerConfig from "../config.ts";
 import { isSlashCommandMessage } from "../orchestration-v2/ContextHandoffDelivery.ts";
 import type * as AnalyticsService from "./AnalyticsService.ts";
+import { resolveOwnTool } from "./OwnTool.ts";
 import type { PrecisionModel } from "./PrecisionModelRunner.ts";
 import {
   PRECISION_REVIEW_MODEL_VERSION,
@@ -177,15 +178,10 @@ function failureMayBeRefusal(item: OrchestrationV2TurnItem): boolean {
   return text !== undefined && REFUSAL_TEXTS.some((refusal) => text.includes(refusal));
 }
 
-/** The bare tool name: Claude stores `mcp__t3-code__tool` and Codex `t3-code.tool`. */
-function bareToolName(toolName: string | null): string {
-  return (toolName ?? "").trim().replace(/^.*(?:__|\.)/, "");
-}
-
 function changedStoreApp(item: DynamicToolItem): boolean {
   return (
     item.status === "completed" &&
-    APP_TOOLS.has(bareToolName(item.toolName)) &&
+    resolveOwnTool(item.toolName, APP_TOOLS) !== undefined &&
     reportsAppChange(item.output)
   );
 }
@@ -234,7 +230,7 @@ export function extractShadowItemMetadata(item: OrchestrationV2TurnItem): Shadow
       ? {
           knownStructuredTool:
             item.receiptUndone === true ||
-            KNOWN_STRUCTURED_OUTCOME_TOOLS.has(bareToolName(item.toolName)),
+            resolveOwnTool(item.toolName, KNOWN_STRUCTURED_OUTCOME_TOOLS) !== undefined,
           ...(changedStoreApp(item) ? { changedApp: true as const } : {}),
         }
       : {}),
@@ -778,7 +774,7 @@ export function extractPriorRunTriple(input: {
           (item) =>
             item.type === "dynamic_tool" &&
             item.status === "failed" &&
-            APP_TOOLS.has(bareToolName(item.toolName)),
+            resolveOwnTool(item.toolName, APP_TOOLS) !== undefined,
         )
       : failedEdits;
   for (const item of failedAttempts) {
