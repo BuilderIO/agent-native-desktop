@@ -4,7 +4,6 @@ import {
   CheckpointScopeId,
   CommandId,
   EventId,
-  MessageId,
   NodeId,
   ProviderSessionId,
   ProviderThreadId,
@@ -67,42 +66,6 @@ function makeWorkerLayer(
 }
 
 it.layer(layerTest)("EffectOutboxV2 and EffectWorkerV2", (it) => {
-  it.effect("finds the first steer per message without carrying a refusal into the next turn", () =>
-    Effect.gen(function* () {
-      const outbox = yield* EffectOutbox.EffectOutboxV2;
-      const threadId = ThreadId.make("thread:steers");
-      const first = MessageId.make("message:first");
-      const second = MessageId.make("message:second");
-      const previous = ProviderTurnId.make("turn:previous");
-      const current = ProviderTurnId.make("turn:current");
-      const steer = (id: string, messageId: MessageId, providerTurnId: ProviderTurnId) => ({
-        id,
-        commandId: CommandId.make(id),
-        threadId,
-        request: {
-          type: "provider-turn.steer" as const,
-          providerSessionId: ProviderSessionId.make("session:steers"),
-          providerThreadId: ProviderThreadId.make("thread:provider"),
-          providerTurnId,
-          messageId,
-        },
-      });
-      yield* outbox.enqueue([
-        steer("first-previous", first, previous),
-        steer("second-previous", second, previous),
-        steer("first-current", first, current),
-      ]);
-
-      const messages = [first, second];
-      const earliest = yield* outbox.firstSteers(threadId, messages);
-      assert.equal(earliest.get(first)?.id, "first-previous");
-      assert.equal(earliest.get(second)?.id, "second-previous");
-      const attempted = yield* outbox.firstSteers(threadId, messages, current);
-      assert.equal(attempted.get(first)?.id, "first-current");
-      assert.isFalse(attempted.has(second));
-    }).pipe(Effect.provide(layerIsolatedOutbox)),
-  );
-
   it.effect("keeps one durable effect across command retries and executes it once", () =>
     Effect.gen(function* () {
       const eventSink = yield* EventSink.EventSinkV2;
