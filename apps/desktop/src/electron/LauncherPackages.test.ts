@@ -8,7 +8,6 @@ import * as NodeZlib from "node:zlib";
 import { expect, it, vi } from "vite-plus/test";
 import { presentonRequestGate, PRESENTON_FRAME_HEADER } from "./PosthogRequestGate.ts";
 import { editorKeysScript } from "./EditorKeysGuest.ts";
-import { editorPrintScript } from "./EditorPrintGuest.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 
 vi.mock("node:fs/promises", async (original) => ({
@@ -2340,7 +2339,7 @@ it("prunes blocked same-version updates across restarts while keeping active, pr
   }
 });
 
-it("injects the host print bridge only for WordCraft, GridCraft, and PdfCraft while keeping CSP and sandbox unchanged", async () => {
+it("omits the host print bridge and keeps the editor sandbox unchanged", async () => {
   await using cache = await tempCache();
   await NodeFSP.writeFile(NodePath.join(cache.path, "index.html"), "<body>editor</body>");
   const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
@@ -2364,16 +2363,16 @@ it("injects the host print bridge only for WordCraft, GridCraft, and PdfCraft wh
   ].join("; ");
 
   try {
-    for (const id of ["wordcraft", "gridcraft", "pdfcraft"]) {
-      const reply = await packages.serve(new Request(`t3code-dev://${id}.artcraft.invalid/`));
-      expect(reply.status).toBe(200);
-      expect(reply.headers.get("content-security-policy")).toBe(expectedBasePolicy);
-      expect(reply.headers.get("content-security-policy")).not.toContain("allow-modals");
-      const html = await reply.text();
-      expect(html).toContain(editorPrintScript(id, origin));
-    }
-
-    for (const id of ["deckcraft", "figcraft", "photocraft", "openpencil", "excalidraw"]) {
+    for (const id of [
+      "wordcraft",
+      "gridcraft",
+      "pdfcraft",
+      "deckcraft",
+      "figcraft",
+      "photocraft",
+      "openpencil",
+      "excalidraw",
+    ]) {
       const reply = await packages.serve(new Request(`t3code-dev://${id}.artcraft.invalid/`));
       expect(reply.status).toBe(200);
       expect(reply.headers.get("content-security-policy")).toBe(expectedBasePolicy);

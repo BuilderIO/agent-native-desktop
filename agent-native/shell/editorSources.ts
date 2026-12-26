@@ -1588,6 +1588,9 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
 export const editorSourceSpecs: readonly EditorSourceSpec[] =
   rawEditorSourceSpecs.map(withPackagedPreviousIds);
 
+// Native printing can block the editor renderer, including Cancel and Quit.
+export const hostPrintingEnabled = false;
+
 // These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
 export const isolatedSourceTabs: ReadonlySet<string> = new Set([
   "actual-budget",

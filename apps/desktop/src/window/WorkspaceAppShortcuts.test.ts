@@ -333,7 +333,7 @@ it.each(["k", "i", "p"])("takes Cmd+%s once from an embedded guest only", (key) 
 });
 
 it.each(PRINT_EDITORS)(
-  "lets Cmd+P print inside %s while Cmd+K and Cmd+I still open the palette",
+  "routes Cmd+P, Cmd+K and Cmd+I to the command palette inside the %s editor",
   (editorId) => {
     const mainFrame = { origin: "t3code://app", url: "t3code://app/" };
     const editorFrame = {
@@ -350,21 +350,7 @@ it.each(PRINT_EDITORS)(
     });
     registerPaletteHost({ webContents: host } as unknown as BrowserWindow);
 
-    const printEvent = { defaultPrevented: false, preventDefault: vi.fn() };
-    host.emit("before-input-event", printEvent, {
-      type: "keyDown",
-      key: "p",
-      meta: true,
-      control: false,
-      alt: false,
-      shift: false,
-      isComposing: false,
-      isAutoRepeat: false,
-    });
-    expect(printEvent.preventDefault).not.toHaveBeenCalled();
-    expect(host.send).not.toHaveBeenCalled();
-
-    for (const key of ["k", "i"] as const) {
+    for (const key of ["p", "k", "i"] as const) {
       const paletteEvent = { defaultPrevented: false, preventDefault: vi.fn() };
       host.emit("before-input-event", paletteEvent, {
         type: "keyDown",
@@ -378,9 +364,10 @@ it.each(PRINT_EDITORS)(
       });
       expect(paletteEvent.preventDefault).toHaveBeenCalledOnce();
     }
-    expect(host.send).toHaveBeenCalledTimes(2);
+    expect(host.send).toHaveBeenCalledTimes(3);
     expect(host.send).toHaveBeenNthCalledWith(1, MENU_ACTION_CHANNEL, "commandPalette.toggle");
     expect(host.send).toHaveBeenNthCalledWith(2, MENU_ACTION_CHANNEL, "commandPalette.toggle");
+    expect(host.send).toHaveBeenNthCalledWith(3, MENU_ACTION_CHANNEL, "commandPalette.toggle");
   },
 );
 

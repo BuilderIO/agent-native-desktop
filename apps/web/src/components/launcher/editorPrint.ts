@@ -1,3 +1,4 @@
+import { hostPrintingEnabled } from "@agent-native/shell/editorSources";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { toastManager } from "../ui/toast";
@@ -705,7 +706,7 @@ export function startDesktopPrintInputMonitor(
   coordinator: PrintCoordinator = defaultCoordinator,
   now: () => number = Date.now,
 ): () => void {
-  if (!host) return () => {};
+  if (!hostPrintingEnabled || !host) return () => {};
   return trackHostInput(coordinator, host, now);
 }
 

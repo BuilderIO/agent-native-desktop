@@ -24,6 +24,7 @@ import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
 import { connectEditorDirty, dirtyChannel, refreshPhotoCraft } from "./editorDirty";
 import { connectEditorPrint, isPrintableEditor, type EditorPrintHandle } from "./editorPrint";
+import { hostPrintingEnabled } from "@agent-native/shell/editorSources";
 import { FLUSH_EDITORS_EVENT, RELOAD_EDITOR_EVENT } from "@agent-native/shell/unsavedEditors";
 import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
 import { useEditionFrozen } from "./editionFreeze";
@@ -565,6 +566,7 @@ export function EditorFrame({
     if (
       !load ||
       !frame.current ||
+      !hostPrintingEnabled ||
       !isPrintableEditor(editorId) ||
       !guestOrigin ||
       guestOrigin === "null" ||

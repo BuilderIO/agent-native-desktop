@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified zip entries directly into Electron responses.
-import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { hostPrintingEnabled, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isOpenDesignBackendPath } from "./OpenDesignRuntime.ts";
 import { PRESENTON_FRAME_HEADER, presentonRequestGate } from "./PosthogRequestGate.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
@@ -1334,7 +1334,7 @@ export function createLauncherPackages(
           (app ? editorDirtyScript(url, app, origin) : "") +
           (app ? editorDialogsScript(url, app, origin) : "") +
           (app ? editorSaveScript(url, app, origin) : "") +
-          editorPrintScript(id, origin) +
+          (hostPrintingEnabled ? editorPrintScript(id, origin) : "") +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
           (figcraftSessionScript(url, app, origin) ?? "") +
           (app ? photoImportScript(url, app, origin) : "");

@@ -9,6 +9,7 @@ import {
   printSheetsInHost,
   readPngDimensions,
   renderPdfToPrintSheets,
+  startDesktopPrintInputMonitor,
   type IsolatedPdfHandle,
   type PrintableSheet,
   type PrintFailureReason,
@@ -112,7 +113,15 @@ async function flushMicrotasks() {
   for (let index = 0; index < 20; index++) await Promise.resolve();
 }
 
-it("allows printing only for WordCraft, GridCraft, and PdfCraft", () => {
+it("leaves host print input tracking off at startup", () => {
+  const host = new EventTarget() as Window;
+  using listen = vi.spyOn(host, "addEventListener");
+  const stop = startDesktopPrintInputMonitor(host);
+  expect(listen).not.toHaveBeenCalled();
+  stop();
+});
+
+it("recognizes only WordCraft, GridCraft, and PdfCraft print messages", () => {
   expect(["wordcraft", "gridcraft", "pdfcraft"].map(isPrintableEditor)).toEqual([true, true, true]);
   expect(
     ["deckcraft", "figcraft", "photocraft", "excalidraw", "opendesign"].map(isPrintableEditor),

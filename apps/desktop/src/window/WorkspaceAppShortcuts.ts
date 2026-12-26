@@ -12,6 +12,7 @@ import type {
   WebContentsView,
 } from "electron";
 
+import { hostPrintingEnabled } from "@agent-native/shell/editorSources";
 import { isPrintableEditorOrigin } from "../electron/EditorPrintGuest.ts";
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
 
@@ -80,7 +81,7 @@ export function forwardPaletteShortcuts(
       return;
     const host = getHost();
     if (!host || host.isDestroyed()) return;
-    if (input.key.toLowerCase() === "p") {
+    if (hostPrintingEnabled && input.key.toLowerCase() === "p") {
       const frame = guest.focusedFrame;
       const frameOrigin =
         frame?.origin !== undefined && frame.origin !== "" ? frame.origin : frame?.url;
