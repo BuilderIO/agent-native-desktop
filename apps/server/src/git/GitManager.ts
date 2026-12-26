@@ -191,6 +191,8 @@ function usesStockHostedModel(
       !provider.auth.firstPartyRoute) ||
     (provider.driver === "claudeAgent" &&
       ["bedrock", "vertex", "foundry"].includes(provider.auth.type?.toLowerCase() ?? "")) ||
+    (provider.driver === "antigravity" &&
+      (provider.auth.type === "agent-platform" || provider.auth.type === "oauth-business")) ||
     provider.auth.endpoint ||
     provider.auth.type === "customEndpoint" ||
     provider.configurableProviders ||
@@ -213,16 +215,8 @@ function usesStockHostedModel(
       (key === "shadowHomePath" && provider.driver === "codex") ||
       (key === "customModels" &&
         !readCustomModelEntries(value).some((entry) => entry.slug === pick.model)) ||
-      [
-        "enabled",
-        "setupMode",
-        "autoCompactWindow",
-        "idleCompaction",
-        "authMethod",
-        "apiKey",
-        "gcpProject",
-        "gcpLocation",
-      ].includes(key),
+      (key === "authMethod" && (value === "oauth-personal" || value === "gemini-api-key")) ||
+      ["enabled", "setupMode", "autoCompactWindow", "idleCompaction", "apiKey"].includes(key),
   );
 }
 
