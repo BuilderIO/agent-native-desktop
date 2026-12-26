@@ -353,9 +353,14 @@ export function claimInstallApp(thread: ScopedThreadRef, appId: string) {
     const stopped = Promise.withResolvers<{ status: "declined"; detail: string }>();
     const stop = () => stopped.resolve({ status: "declined", detail: appId });
     item.signal.addEventListener("abort", stop, { once: true });
-    const result = await Promise.race([resume(visible), stopped.promise]).finally(() =>
+    const raw = await Promise.race([resume(visible), stopped.promise]).finally(() =>
       item.signal.removeEventListener("abort", stop),
     );
+    const repairable = raw.status === "failed" && "repairable" in raw && raw.repairable === true;
+    const result =
+      raw.status === "failed" && "repairable" in raw
+        ? { status: raw.status, detail: raw.detail }
+        : raw;
     if (
       result.status === "failed" &&
       result.detail === "There is insufficient storage. Do not delete personal files."
@@ -365,15 +370,14 @@ export function claimInstallApp(thread: ScopedThreadRef, appId: string) {
       item.needsSpace = true;
       return result;
     }
-    // A second claim is possible only after a specific prerequisite was reported.
+    // A second claim is possible only after a specific prerequisite or download failure.
     // Never re-arm a generic failure, an in-flight operation or a completed install.
     if (
       session.active === item &&
       item.state === "installing" &&
       !item.repair &&
       result.status === "failed" &&
-      result.detail &&
-      /^(The managed (app needs|build needs)|The download failed)/.test(result.detail)
+      repairable
     ) {
       item.repair = true;
       item.state = "starting";

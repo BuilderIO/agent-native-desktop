@@ -2190,3 +2190,263 @@ it("counts a frame paint only for the exact guest the tab shows now", async () =
   await library.acquire(fig, "open");
   expect(library.framePainted("figcraft", url)).toBe(false);
 });
+
+it.each([
+  {
+    label: "shared package disk full (LauncherPackages.ts:762)",
+    error: () => new Error("Free up disk space and try again."),
+    expected: "spaceFailed",
+  },
+  {
+    label: "editor permission error (LauncherPackages.ts:766)",
+    error: () => new Error("Check write permissions for the app folder and try again."),
+    expected: "declined",
+  },
+  {
+    label: "EACCES blocks download text fallback",
+    error: () => Object.assign(new Error("download target not writable"), { code: "EACCES" }),
+    expected: "declined",
+  },
+  {
+    label: "Downloads file path stays general",
+    error: () => new Error("Could not read /Users/Jane Doe/Downloads/Q4-salaries.csv"),
+    expected: "declined",
+  },
+  {
+    label: "plain network/offline words stay general",
+    error: () => new Error("network drive offline in local cache"),
+    expected: "declined",
+  },
+  {
+    label: "wrong-size and checksum mismatch stay general",
+    error: () => new Error("Excalidraw download has the wrong size."),
+    expected: "declined",
+  },
+  {
+    label: "checksum mismatch stays general",
+    error: () => new Error("Node.js download did not match its pinned checksum."),
+    expected: "declined",
+  },
+  {
+    label: "unknown error without code stays general",
+    error: () => new Error("unexpected archive layout"),
+    expected: "declined",
+  },
+  {
+    label: "fetch failed with UND_ERR_CONNECT_TIMEOUT",
+    error: () =>
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("connect timeout"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+      }),
+    expected: "downloadFailed",
+  },
+  {
+    label: "fetch failed with UND_ERR_SOCKET",
+    error: () =>
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("socket closed"), { code: "UND_ERR_SOCKET" }),
+      }),
+    expected: "downloadFailed",
+  },
+  {
+    label: "CERT_HAS_EXPIRED code",
+    error: () => Object.assign(new Error("certificate expired"), { code: "CERT_HAS_EXPIRED" }),
+    expected: "downloadFailed",
+  },
+  {
+    label: "ENOTFOUND code",
+    error: () => Object.assign(new Error("lookup failed"), { code: "ENOTFOUND" }),
+    expected: "downloadFailed",
+  },
+  {
+    label: "known download step",
+    error: () => Object.assign(new Error("step failed"), { step: "node" }),
+    expected: "downloadFailed",
+  },
+  {
+    label: "unknown code does not block anchored host download message",
+    error: () =>
+      Object.assign(new Error("Excalidraw download failed (503)."), { code: "CUSTOM_TRANSIENT" }),
+    expected: "downloadFailed",
+  },
+  {
+    label: "EditorStock.ts:215 host download message",
+    error: () => new Error("Excalidraw download failed (503)."),
+    expected: "downloadFailed",
+  },
+  {
+    label: "EditorBuildTools.ts:224 / DBeaverSource.ts:113 host download message",
+    error: () => new Error("Could not download build tool (503)."),
+    expected: "downloadFailed",
+  },
+  {
+    label: "AppFlowySource.ts:556 host download message",
+    error: () => new Error("AppFlowy download failed (503)."),
+    expected: "downloadFailed",
+  },
+  {
+    label: "MailspringApp.ts:597 host download message",
+    error: () => new Error("Node.js download failed (503)."),
+    expected: "downloadFailed",
+  },
+  {
+    label: "T3Host.ts:325 host download message",
+    error: () => new Error("T3 download failed (503)."),
+    expected: "downloadFailed",
+  },
+  {
+    label: "DBeaverApp.ts:591 host download message",
+    error: () => new Error("DBeaver download returned HTTP 503"),
+    expected: "downloadFailed",
+  },
+  {
+    label: "NativeExternalApp.ts:2845 host download message",
+    error: () => new Error("Ghostty download returned HTTP 503"),
+    expected: "downloadFailed",
+  },
+  {
+    label: "package-manager whole-word net::ERR_INTERNET_DISCONNECTED in text",
+    error: () => new Error("npm error request failed: net::ERR_INTERNET_DISCONNECTED"),
+    expected: "downloadFailed",
+  },
+  {
+    label: "package-manager whole-word ENOTFOUND in text",
+    error: () => new Error("getaddrinfo ENOTFOUND registry.npmjs.org"),
+    expected: "downloadFailed",
+  },
+])("classifies install failure: $label", async ({ error, expected }) => {
+  setup();
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "editorStock") throw error();
+    return {};
+  });
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const library = await import("./library");
+  const posthog = library.editors.find((entry) => entry.id === "posthog")!;
+  const outcome = await library.acquire(posthog, {
+    current: () => true,
+    install: {
+      direct: true,
+      signal: new AbortController().signal,
+      current: () => true,
+      cancel: () => {},
+      finish: () => {},
+      run: async (resume: (visible: () => boolean) => Promise<{ status: string }>) =>
+        (await resume(() => true)).status === "opened",
+    } as never,
+  });
+  expect(outcome).toBe(expected);
+});
+
+it.each<{
+  label: string;
+  error: () => Error;
+  userOutcome: "declined" | "downloadFailed" | "spaceFailed";
+  repairable: boolean;
+}>([
+  {
+    label: "generic 'The download failed' keeps repair turn without widening user banner",
+    error: () => new Error("The download failed"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "'fetch failed at /Users/private' keeps repair turn without widening user banner",
+    error: () => new Error("fetch failed at /Users/private"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "network text keeps repair turn without widening user banner",
+    error: () => new Error("Network error while contacting mirror"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "offline text keeps repair turn without widening user banner",
+    error: () => new Error("System appears offline"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "missing dependencies keeps repair turn",
+    error: () => new Error("npm ERESOLVE missing dependencies in node_modules"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "missing Rust toolchain keeps repair turn",
+    error: () => new Error("rustup target wasm32-unknown-unknown is not installed"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "strict host download error keeps both user banner and repair turn",
+    error: () => new Error("Excalidraw download failed (503)."),
+    userOutcome: "downloadFailed",
+    repairable: true,
+  },
+  {
+    label: "EACCES on a file named 'download' does NOT tell the user to check their connection",
+    error: () =>
+      Object.assign(new Error("EACCES: permission denied, open '/tmp/download/app.dmg'"), {
+        code: "EACCES",
+      }),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "insufficient space never gets an automatic repair turn",
+    error: () => new Error("ENOSPC: no space left on device"),
+    userOutcome: "spaceFailed",
+    repairable: false,
+  },
+  {
+    label: "heap OOM never gets an automatic repair turn",
+    error: () => new Error("FATAL ERROR: JavaScript heap out of memory"),
+    userOutcome: "declined",
+    repairable: false,
+  },
+  {
+    label: "unrelated generic error gets neither user download banner nor repair turn",
+    error: () => new Error("Process exited with code 1"),
+    userOutcome: "declined",
+    repairable: false,
+  },
+])(
+  "keeps user download message separate from agent repairability: $label",
+  async ({ error, userOutcome, repairable }) => {
+    setup();
+    const source = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "editorStock") throw error();
+      return {};
+    });
+    vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+    vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+    const library = await import("./library");
+    const posthog = library.editors.find((entry) => entry.id === "posthog")!;
+    let seenRepairable = false;
+    const outcome = await library.acquire(posthog, {
+      current: () => true,
+      install: {
+        direct: true,
+        signal: new AbortController().signal,
+        current: () => true,
+        cancel: () => {},
+        finish: () => {},
+        run: async (
+          resume: (
+            visible: () => boolean,
+          ) => Promise<{ status: string; repairable?: boolean; detail?: string }>,
+        ) => {
+          const result = await resume(() => true);
+          seenRepairable = result.repairable === true;
+          return result.status === "opened";
+        },
+      } as never,
+    });
+    expect(outcome).toBe(userOutcome);
+    expect(seenRepairable).toBe(repairable);
+  },
+);
