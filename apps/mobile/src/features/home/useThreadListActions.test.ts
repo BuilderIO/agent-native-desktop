@@ -400,6 +400,82 @@ describe("thread list operation permissions", () => {
     }
   });
 
+  it("A-B-A single title: sends the re-picked model even when it equals the confirmed model", async () => {
+    const thread = makeThread();
+    const modelA = { instanceId: ProviderInstanceId.make("codex"), model: "model" };
+    state.confirmedThreads = [{ id: thread.id, modelSelection: modelA }];
+    const actions = useThreadListActions();
+    appAtomRegistry.set(composerDraftsAtom, {
+      "primary:thread": { text: "", attachments: [], modelSelection: modelA },
+    });
+    try {
+      expect(await actions.regenerateThreadTitle(thread)).toBe(true);
+      expect(state.requests.map(({ input }) => input)).toEqual([
+        { threadId: thread.id, pickedModelSelection: modelA },
+      ]);
+    } finally {
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
+  it("A-B-A bulk titles: send the re-picked model even when it equals each confirmed model", async () => {
+    const modelA = { instanceId: ProviderInstanceId.make("codex"), model: "model" };
+    const thread = makeThread();
+    const other = makeThread({
+      environmentId: otherEnvironmentId,
+      id: ThreadId.make("other-thread"),
+    });
+    state.scopes.get(otherEnvironmentId)!.add(AuthOrchestrationOperateScope);
+    state.confirmedThreads = [
+      { id: thread.id, modelSelection: modelA },
+      { id: other.id, modelSelection: modelA },
+    ];
+    const actions = useThreadListActions();
+    appAtomRegistry.set(composerDraftsAtom, {
+      "primary:thread": { text: "", attachments: [], modelSelection: modelA },
+      "other:other-thread": { text: "", attachments: [], modelSelection: modelA },
+    });
+    try {
+      expect(await actions.regenerateThreadTitles([thread, other])).toBe(2);
+      expect(state.requests.map(({ input }) => input)).toEqual([
+        { threadId: thread.id, pickedModelSelection: modelA },
+        { threadId: other.id, pickedModelSelection: modelA },
+      ]);
+    } finally {
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
+  it("A-B-C bulk titles: send C before and after B is confirmed", async () => {
+    const modelB = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
+    const modelC = { instanceId: ProviderInstanceId.make("claude"), model: "sonnet" };
+    const thread = makeThread({ modelSelection: modelB });
+    const other = makeThread({
+      environmentId: otherEnvironmentId,
+      id: ThreadId.make("other-thread"),
+      modelSelection: modelB,
+    });
+    state.scopes.get(otherEnvironmentId)!.add(AuthOrchestrationOperateScope);
+    state.confirmedThreads = [
+      { id: thread.id, modelSelection: modelB },
+      { id: other.id, modelSelection: modelB },
+    ];
+    const actions = useThreadListActions();
+    appAtomRegistry.set(composerDraftsAtom, {
+      "primary:thread": { text: "", attachments: [], modelSelection: modelC },
+      "other:other-thread": { text: "", attachments: [], modelSelection: modelC },
+    });
+    try {
+      expect(await actions.regenerateThreadTitles([thread, other])).toBe(2);
+      expect(state.requests.map(({ input }) => input)).toEqual([
+        { threadId: thread.id, pickedModelSelection: modelC },
+        { threadId: other.id, pickedModelSelection: modelC },
+      ]);
+    } finally {
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
   it("regenerates a title without a pick field when the pick is already the chat's model", async () => {
     state.chatTextModelPick = false;
     const thread = makeThread();

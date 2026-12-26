@@ -206,15 +206,18 @@ import { appAtomRegistry } from "./atom-registry";
 import { composerDraftsAtom, getComposerDraftSnapshot } from "./use-composer-drafts";
 import { environmentShell } from "./shell";
 
-function confirmedShellState(modelSelection: {
-  readonly instanceId: string;
-  readonly model: string;
-}): EnvironmentShellState {
+function confirmedShellState(
+  modelSelection: {
+    readonly instanceId: string;
+    readonly model: string;
+  },
+  status: EnvironmentShellState["status"] = "live",
+): EnvironmentShellState {
   return {
     snapshot: Option.some({
       threads: [{ id: state.thread.id, modelSelection }],
     }),
-    status: "live",
+    status,
     error: Option.none(),
     generation: 1,
     removedAt: new Map(),
@@ -425,6 +428,132 @@ describe("thread Git mutation permissions", () => {
         model: "opencode/big-pickle",
       });
     } finally {
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
+  it("A-B-A: sends the re-picked model on a capable server and blocks on an older one while saves are unfinished", async () => {
+    state.scopes.add(AuthOrchestrationOperateScope);
+    const modelA = {
+      instanceId: ProviderInstanceId.make("opencode"),
+      model: "opencode/big-pickle",
+    };
+    const modelB = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" };
+    const ref = {
+      environmentId: EnvironmentId.make("environment"),
+      threadId: ThreadId.make("thread"),
+    };
+    const bReply = Promise.withResolvers<AsyncResult.AsyncResult<void, Error>>();
+    const aReply = Promise.withResolvers<AsyncResult.AsyncResult<void, Error>>();
+    state.savePick.mockReturnValueOnce(bReply.promise).mockReturnValueOnce(aReply.promise);
+    vi.useFakeTimers();
+    try {
+      selectThreadModel(ref, modelB, mSource);
+      state.thread.modelSelection = { instanceId: "opencode", model: "lab/local" };
+      selectThreadModel(ref, modelA, mSource);
+      const actions = useSelectedThreadGitActions();
+      await actions.onRunSelectedThreadGitAction({ action: "commit" });
+      expect(state.runAction).toHaveBeenCalledWith(
+        expect.objectContaining({ pickedModelSelection: modelA }),
+      );
+      state.serverConfig.environment.capabilities = {};
+      expect(await actions.onRunSelectedThreadGitAction({ action: "push" })).toBeNull();
+      expect(state.runAction).toHaveBeenCalledOnce();
+      expect(state.results.at(-1)).toEqual(
+        expect.objectContaining({
+          type: "error",
+          description: expect.stringContaining("Update the server"),
+        }),
+      );
+    } finally {
+      vi.useRealTimers();
+      bReply.resolve(AsyncResult.success(undefined));
+      aReply.resolve(AsyncResult.success(undefined));
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
+  it("A-B-A on an older server during synchronizing: blocks even after both saves settle", async () => {
+    state.scopes.add(AuthOrchestrationOperateScope);
+    const modelA = {
+      instanceId: ProviderInstanceId.make("opencode"),
+      model: "opencode/big-pickle",
+    };
+    const modelB = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" };
+    const ref = {
+      environmentId: EnvironmentId.make("environment"),
+      threadId: ThreadId.make("thread"),
+    };
+    const bReply = Promise.withResolvers<AsyncResult.AsyncResult<void, Error>>();
+    const aReply = Promise.withResolvers<AsyncResult.AsyncResult<void, Error>>();
+    state.savePick.mockReturnValueOnce(bReply.promise).mockReturnValueOnce(aReply.promise);
+    vi.useFakeTimers();
+    try {
+      selectThreadModel(ref, modelB, mSource);
+      state.thread.modelSelection = { instanceId: "opencode", model: "lab/local" };
+      selectThreadModel(ref, modelA, mSource);
+      const actions = useSelectedThreadGitActions();
+      await actions.onRunSelectedThreadGitAction({ action: "commit" });
+      expect(state.runAction).toHaveBeenCalledWith(
+        expect.objectContaining({ pickedModelSelection: modelA }),
+      );
+      bReply.resolve(AsyncResult.success(undefined));
+      aReply.resolve(AsyncResult.success(undefined));
+      await bReply.promise;
+      await aReply.promise;
+      appAtomRegistry.set(
+        environmentShell.stateValueAtom(
+          EnvironmentId.make("environment"),
+        ) as Atom.Writable<EnvironmentShellState>,
+        confirmedShellState(
+          { instanceId: "opencode", model: "opencode/big-pickle" },
+          "synchronizing",
+        ),
+      );
+      state.serverConfig.environment.capabilities = {};
+      expect(await actions.onRunSelectedThreadGitAction({ action: "push" })).toBeNull();
+      expect(state.runAction).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
+  it("A-B-C: sends C for Git actions before and after B is confirmed", async () => {
+    state.scopes.add(AuthOrchestrationOperateScope);
+    const modelB = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" };
+    const modelC = { instanceId: ProviderInstanceId.make("claude"), model: "sonnet" };
+    const ref = {
+      environmentId: EnvironmentId.make("environment"),
+      threadId: ThreadId.make("thread"),
+    };
+    const bReply = Promise.withResolvers<AsyncResult.AsyncResult<void, Error>>();
+    state.savePick.mockReturnValueOnce(bReply.promise);
+    vi.useFakeTimers();
+    try {
+      selectThreadModel(ref, modelB, mSource);
+      state.thread.modelSelection = { instanceId: "opencode", model: "lab/local" };
+      selectThreadModel(ref, modelC, mSource);
+      expect(state.savePick).toHaveBeenCalledOnce();
+      const actions = useSelectedThreadGitActions();
+      await actions.onRunSelectedThreadGitAction({ action: "commit" });
+      expect(state.runAction).toHaveBeenCalledWith(
+        expect.objectContaining({ pickedModelSelection: modelC }),
+      );
+      appAtomRegistry.set(
+        environmentShell.stateValueAtom(
+          EnvironmentId.make("environment"),
+        ) as Atom.Writable<EnvironmentShellState>,
+        confirmedShellState({ instanceId: "opencode", model: "lab/local" }),
+      );
+      await actions.onRunSelectedThreadGitAction({ action: "push" });
+      expect(state.runAction).toHaveBeenCalledTimes(2);
+      expect(state.runAction.mock.lastCall?.[0]).toEqual(
+        expect.objectContaining({ pickedModelSelection: modelC }),
+      );
+    } finally {
+      vi.useRealTimers();
+      bReply.resolve(AsyncResult.success(undefined));
       appAtomRegistry.set(composerDraftsAtom, {});
     }
   });

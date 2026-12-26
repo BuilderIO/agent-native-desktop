@@ -39,7 +39,7 @@ import {
   type GitActionResultNotification,
 } from "./use-vcs-action-state";
 import { environmentServerConfigsAtom } from "./server";
-import { confirmedThreadModelSelection } from "./shell";
+import { liveConfirmedThreadModelSelection } from "./confirmedThreadModel";
 import { readThreadWriterInput } from "./use-composer-drafts";
 import { useThreadSelection } from "./use-thread-selection";
 import { useSelectedThreadWorktree } from "./use-selected-thread-worktree";
@@ -432,7 +432,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
         const writerInput = readThreadWriterInput(
           thread,
           environmentSupportsChatTextModelPick(thread.environmentId),
-          confirmedThreadModelSelection(thread.environmentId, thread.id),
+          liveConfirmedThreadModelSelection(thread.environmentId, thread.id),
         );
         if (!writerInput) {
           return AsyncResult.failure(

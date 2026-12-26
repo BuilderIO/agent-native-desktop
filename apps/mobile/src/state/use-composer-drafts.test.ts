@@ -1,5 +1,10 @@
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
-import { createEnvironmentThreadShellAtoms } from "@t3tools/client-runtime/state/threads";
+import {
+  createEnvironmentThreadShellAtoms,
+  ThreadCommandQueue,
+  ThreadShellUpdates,
+} from "@t3tools/client-runtime/state/threads";
+import * as DateTime from "effect/DateTime";
 import {
   applyShellStreamEvent,
   createEnvironmentSnapshotAtom,
@@ -220,6 +225,8 @@ import {
   waitForComposerDraftsLoaded,
   stickyComposerModelSelectionAtom,
   undoComposerDraftMergeState,
+  noteOwnThreadModelPick,
+  settleOwnThreadModelPick,
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
 
@@ -347,6 +354,137 @@ function modelReconciliationHarness(
       expect(registry.get(selectedShell)?.id).toBe(selectedThreadId);
     },
     model: () => registry.get(shells.threadShellAtom({ environmentId, threadId }))!.modelSelection,
+  };
+}
+
+const OPTIMISTIC_NOW = DateTime.makeUnsafe("2026-09-12T10:00:00.000Z");
+
+function optimisticModelHarness(environmentId: EnvironmentId, threadId: ThreadId) {
+  const tasks: Array<() => void> = [];
+  const registry = AtomRegistry.make({
+    scheduleTask: (task) => {
+      tasks.push(task);
+      return () => {};
+    },
+  });
+  onTestFinished(() => registry.dispose());
+  const flush = () => {
+    for (let task = tasks.shift(); task !== undefined; task = tasks.shift()) task();
+  };
+  const key = `${environmentId}:${threadId}`;
+  const initialSnapshot: OrchestrationV2ShellSnapshot = {
+    ...v2ShellSnapshot,
+    threads: [{ ...v2ThreadShell, id: threadId }],
+  };
+  const shellStateAtom = Atom.make<EnvironmentShellState>({
+    ...EMPTY_SHELL_STATE,
+    snapshot: Option.some(initialSnapshot),
+    status: "live",
+  });
+  const shellResultAtom = Atom.map(shellStateAtom, AsyncResult.success);
+  const sourceSnapshotAtom = createEnvironmentSnapshotAtom(() => shellResultAtom)(environmentId);
+  const pendingAtom = Atom.make<ReadonlyArray<ThreadCommandQueue.PendingThreadUpdate>>([]);
+  const optimisticSnapshotAtom = Atom.make((get) => {
+    const snapshot = get(sourceSnapshotAtom);
+    return snapshot
+      ? ThreadCommandQueue.applyPendingThreadUpdates(snapshot, get(pendingAtom))
+      : snapshot;
+  });
+  const pendingIdsAtom = Atom.make((get) =>
+    ThreadCommandQueue.pendingThreadIds(get(sourceSnapshotAtom), get(pendingAtom)),
+  );
+  const catalogValueAtom = Atom.make({
+    isReady: true,
+    entries: new Map([
+      [
+        environmentId,
+        {
+          target: new PrimaryConnectionTarget({
+            environmentId,
+            label: "Environment",
+            httpBaseUrl: "https://example.test",
+            wsBaseUrl: "wss://example.test",
+          }),
+          profile: Option.none(),
+          enabled: true,
+        },
+      ],
+    ]),
+  });
+  const shells = createEnvironmentThreadShellAtoms({
+    catalogValueAtom,
+    connectionPhaseAtom: () => Atom.make("connected" as const),
+    snapshotAtom: () => optimisticSnapshotAtom,
+    shellStateAtom: () => Atom.make({ status: "live" as const, removedAt: new Map() }),
+    threadFamilyAtom: () => Atom.make(AsyncResult.initial()),
+    hiddenThreadTagsAtom: () => Atom.make(null),
+    threadGroupsEnabledAtom: () => Atom.make(true),
+  });
+  onTestFinished(registry.mount(shells.threadShellAtom({ environmentId, threadId })));
+  onTestFinished(
+    subscribeComposerDraftModelReconciliation({
+      registry,
+      threadShellAtom: shells.threadShellAtom,
+      threadRefsAtom: shells.threadRefsAtom,
+      shellStateAtom: () => shellResultAtom,
+      pendingThreadIdsAtom: () => pendingIdsAtom,
+    }),
+  );
+  flush();
+  const authoritative = () =>
+    Option.getOrThrow(registry.get(shellStateAtom).snapshot).threads[0]!.modelSelection;
+  const modelsByEntry = new Map<ThreadCommandQueue.PendingThreadUpdate, ModelSelection>();
+  return {
+    key,
+    pick(modelSelection: ModelSelection, saving: boolean) {
+      updateComposerDraftSettings(key, {
+        modelSelection,
+        modelSelectionBase: authoritative(),
+      });
+      if (!saving) {
+        flush();
+        return null;
+      }
+      noteOwnThreadModelPick(key, modelSelection, true);
+      const entry: ThreadCommandQueue.PendingThreadUpdate = {
+        threadId,
+        sequence: undefined,
+        apply: (thread) =>
+          ThreadShellUpdates.setModelSelection({ modelSelection })(thread, OPTIMISTIC_NOW, false),
+      };
+      modelsByEntry.set(entry, modelSelection);
+      registry.set(pendingAtom, [...registry.get(pendingAtom), entry]);
+      flush();
+      return entry;
+    },
+    settle(entry: ThreadCommandQueue.PendingThreadUpdate, landed = true) {
+      registry.set(
+        pendingAtom,
+        registry.get(pendingAtom).filter((candidate) => candidate !== entry),
+      );
+      const modelSelection = modelsByEntry.get(entry);
+      if (modelSelection) settleOwnThreadModelPick(key, modelSelection, landed);
+      flush();
+    },
+    advance(changes: Partial<OrchestrationV2ThreadShell>) {
+      const state = registry.get(shellStateAtom);
+      const snapshot = Option.getOrThrow(state.snapshot);
+      registry.set(shellStateAtom, {
+        ...state,
+        snapshot: Option.some(
+          applyShellStreamEvent(snapshot, {
+            kind: "thread.updated",
+            location: "active",
+            sequence: snapshot.snapshotSequence + 1,
+            thread: { ...snapshot.threads[0]!, ...changes },
+          }),
+        ),
+      });
+      flush();
+    },
+    displayed: () =>
+      registry.get(shells.threadShellAtom({ environmentId, threadId }))!.modelSelection,
+    draft: () => getComposerDraftSnapshot(key),
   };
 }
 
@@ -502,8 +640,8 @@ describe("mobile composer drafts", () => {
   });
 
   it("ends a pre-upgrade pick at the first live model that differs, keeping the draft text", () => {
-    const environmentId = EnvironmentId.make("environment-1");
-    const threadId = ThreadId.make("thread-1");
+    const environmentId = EnvironmentId.make("environment-legacy");
+    const threadId = ThreadId.make("thread-legacy");
     const key = `${environmentId}:${threadId}`;
     const pick: ModelSelection = {
       instanceId: ProviderInstanceId.make("codex-secondary"),
@@ -513,9 +651,12 @@ describe("mobile composer drafts", () => {
         { id: "fastMode", value: true },
       ],
     };
-    setComposerDraftText(key, "keep this text");
-    // Saved before modelSelectionBase existed: a pick with no base.
-    updateComposerDraftSettings(key, { modelSelection: pick });
+    // Saved before modelSelectionBase existed and loaded at startup, so no pick was made in this session.
+    const decoded = decodePersistedComposerState({
+      schemaVersion: 1,
+      drafts: { [key]: { text: "keep this text", attachments: [], modelSelection: pick } },
+    });
+    appAtomRegistry.set(composerDraftsAtom, decoded.drafts);
     expect(getComposerDraftSnapshot(key).modelSelectionBase).toBeUndefined();
     const h = modelReconciliationHarness(environmentId, threadId);
     expect(h.model()).toEqual({ instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" });
@@ -577,6 +718,175 @@ describe("mobile composer drafts", () => {
     expect(after.modelSelection).toBeUndefined();
     expect(after.modelSelectionBase).toBeUndefined();
     expect(after.text).toBe("keep this text");
+  });
+
+  it("A-B-C late confirmation: B arriving does not end C, a later desktop move does", () => {
+    const h = optimisticModelHarness(
+      EnvironmentId.make("environment-o1"),
+      ThreadId.make("thread-o1"),
+    );
+    const modelB: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.5",
+    };
+    const modelC: ModelSelection = {
+      instanceId: ProviderInstanceId.make("claude"),
+      model: "sonnet",
+    };
+    const modelD: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.6",
+    };
+    setComposerDraftText(h.key, "keep this text");
+    const bSave = h.pick(modelB, true)!;
+    h.pick(modelC, false);
+    expect(h.displayed()).toEqual(modelB);
+    expect(h.draft().modelSelection).toEqual(modelC);
+    h.advance({ modelSelection: modelB });
+    expect(h.draft().modelSelection).toEqual(modelC);
+    h.settle(bSave);
+    expect(h.draft().modelSelection).toEqual(modelC);
+    expect(h.draft().modelSelectionBase).toEqual(modelB);
+    expect(h.displayed()).toEqual(modelB);
+    h.advance({ modelSelection: modelD });
+    expect(h.draft().modelSelection).toBeUndefined();
+    expect(h.draft().modelSelectionBase).toBeUndefined();
+    expect(h.draft().text).toBe("keep this text");
+  });
+
+  it("A-B-C with a desktop move while B is unfinished and B then refused: C ends at the desktop model", () => {
+    const h = optimisticModelHarness(
+      EnvironmentId.make("environment-o2"),
+      ThreadId.make("thread-o2"),
+    );
+    const modelB: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.5",
+    };
+    const modelC: ModelSelection = {
+      instanceId: ProviderInstanceId.make("claude"),
+      model: "sonnet",
+    };
+    const modelD: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.6",
+    };
+    setComposerDraftText(h.key, "keep this text");
+    const bSave = h.pick(modelB, true)!;
+    h.pick(modelC, false);
+    h.advance({ modelSelection: modelD });
+    expect(h.draft().modelSelection).toEqual(modelC);
+    h.settle(bSave, false);
+    expect(h.draft().modelSelection).toBeUndefined();
+    expect(h.draft().text).toBe("keep this text");
+  });
+
+  it("A-B-A late confirmation: B arriving does not end the re-picked A, and A arriving clears it", () => {
+    const h = optimisticModelHarness(
+      EnvironmentId.make("environment-o3"),
+      ThreadId.make("thread-o3"),
+    );
+    const modelA: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.4",
+    };
+    const modelB: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.5",
+    };
+    setComposerDraftText(h.key, "keep this text");
+    const bSave = h.pick(modelB, true)!;
+    const aSave = h.pick(modelA, true)!;
+    expect(h.displayed()).toEqual(modelA);
+    expect(h.draft().modelSelection).toEqual(modelA);
+    h.advance({ modelSelection: modelB });
+    expect(h.draft().modelSelection).toEqual(modelA);
+    h.settle(bSave);
+    expect(h.draft().modelSelection).toEqual(modelA);
+    h.settle(aSave);
+    expect(h.draft().modelSelection).toEqual(modelA);
+    expect(h.draft().modelSelectionBase).toEqual(modelB);
+    h.advance({ modelSelection: modelA });
+    expect(h.draft().modelSelection).toBeUndefined();
+    expect(h.draft().text).toBe("keep this text");
+  });
+
+  it("A-B-A with B refused: the re-picked A stays until it is confirmed", () => {
+    const h = optimisticModelHarness(
+      EnvironmentId.make("environment-o4"),
+      ThreadId.make("thread-o4"),
+    );
+    const modelA: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.4",
+    };
+    const modelB: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.5",
+    };
+    setComposerDraftText(h.key, "keep this text");
+    const bSave = h.pick(modelB, true)!;
+    const aSave = h.pick(modelA, true)!;
+    h.settle(bSave, false);
+    expect(h.draft().modelSelection).toEqual(modelA);
+    h.settle(aSave);
+    expect(h.draft().modelSelection).toBeUndefined();
+    expect(h.draft().text).toBe("keep this text");
+  });
+
+  it("A-B-C early confirmation: B clears as confirmed, C held from B ends at a desktop move", () => {
+    const h = optimisticModelHarness(
+      EnvironmentId.make("environment-o5"),
+      ThreadId.make("thread-o5"),
+    );
+    const modelB: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.5",
+    };
+    const modelC: ModelSelection = {
+      instanceId: ProviderInstanceId.make("claude"),
+      model: "sonnet",
+    };
+    const modelD: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.6",
+    };
+    setComposerDraftText(h.key, "keep this text");
+    const bSave = h.pick(modelB, true)!;
+    h.advance({ modelSelection: modelB });
+    h.settle(bSave);
+    expect(h.draft().modelSelection).toBeUndefined();
+    h.pick(modelC, false);
+    expect(h.draft().modelSelection).toEqual(modelC);
+    expect(h.draft().modelSelectionBase).toEqual(modelB);
+    h.advance({ modelSelection: modelD });
+    expect(h.draft().modelSelection).toBeUndefined();
+    expect(h.draft().text).toBe("keep this text");
+  });
+
+  it("keeps a picture and text from an old draft when its pick ends at the first live model", () => {
+    const environmentId = EnvironmentId.make("environment-o6");
+    const threadId = ThreadId.make("thread-o6");
+    const key = `${environmentId}:${threadId}`;
+    const image = {
+      type: "file" as const,
+      id: "photo-o6",
+      name: "photo.png",
+      mimeType: "image/png",
+      sizeBytes: 10,
+      fileUri: "file:///photo.png",
+    };
+    const pick: ModelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
+    const decoded = decodePersistedComposerState({
+      schemaVersion: 1,
+      drafts: { [key]: { text: "keep this text", attachments: [image], modelSelection: pick } },
+    });
+    appAtomRegistry.set(composerDraftsAtom, decoded.drafts);
+    modelReconciliationHarness(environmentId, threadId);
+    const after = getComposerDraftSnapshot(key);
+    expect(after.modelSelection).toBeUndefined();
+    expect(after.text).toBe("keep this text");
+    expect(after.attachments).toEqual([image]);
   });
 
   it("drops chips and records for attachments a replace no longer keeps", () => {

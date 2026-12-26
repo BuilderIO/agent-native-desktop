@@ -19,10 +19,12 @@ import { activeComposerDraftKey, getQueuedRunEdit, isQueuedRunEditSaving } from 
 import { readEnvironmentScope } from "./session";
 import { environmentThreadShells, threadEnvironment } from "./threads";
 import {
+  noteOwnThreadModelPick,
   releaseComposerDraftModelSelection,
+  settleOwnThreadModelPick,
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
-import { confirmedThreadModelSelection } from "./shell";
+import { confirmedThreadModelSelection } from "./confirmedThreadModel";
 
 /** Sets an existing thread's pick on the thread, so any next turn runs on it. */
 export function selectThreadModel(
@@ -48,15 +50,14 @@ export function selectThreadModel(
     modelSelection,
     ...(draftKey === threadKey && modelSelectionBase ? { modelSelectionBase } : {}),
   });
-  if (draftKey !== threadKey) return;
   // Another instance replaces the live session, which may hold an open question; that pick
   // still waits for a sent message.
-  if (
-    thread?.modelSelection.instanceId !== modelSelection.instanceId ||
-    !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
-  ) {
-    return;
-  }
+  const canSave =
+    draftKey === threadKey &&
+    thread?.modelSelection.instanceId === modelSelection.instanceId &&
+    Boolean(readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope));
+  noteOwnThreadModelPick(threadKey, modelSelection, canSave);
+  if (!canSave) return;
   void runAtomCommand(
     appAtomRegistry,
     threadEnvironment.setModelSelection,
@@ -64,6 +65,7 @@ export function selectThreadModel(
     { label: "change model", reportFailure: true, reportDefect: true },
   ).then((result) => {
     // A settled save that did not land ends the pick; reconciliation releases it on a live match.
+    settleOwnThreadModelPick(threadKey, modelSelection, result._tag === "Success");
     if (result._tag === "Failure") {
       releaseComposerDraftModelSelection(threadKey, modelSelection);
     }

@@ -7,26 +7,16 @@ import {
   type EnvironmentShellState,
 } from "@t3tools/client-runtime/state/shell";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId, ModelSelection, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import { Atom } from "effect/reactivity";
 
 import { environmentCatalog } from "../connection/catalog";
 import { connectionAtomRuntime } from "../connection/runtime";
-import { appAtomRegistry } from "./atom-registry";
 
 export const shellEnvironment = createShellEnvironmentAtoms(connectionAtomRuntime);
 export const environmentShell = createEnvironmentShellAtoms(connectionAtomRuntime);
 
-/** The model the server last confirmed for a chat, never the optimistic copy a pending save shows. */
-export function confirmedThreadModelSelection(
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-): ModelSelection | undefined {
-  const shell = appAtomRegistry.get(environmentShell.stateValueAtom(environmentId));
-  return Option.getOrNull(shell.snapshot)?.threads.find((thread) => thread.id === threadId)
-    ?.modelSelection;
-}
 export const environmentSnapshotAtom = createEnvironmentSnapshotAtom(environmentShell.stateAtom);
 
 const EMPTY_ENVIRONMENT_SHELL_STATE_ATOM = Atom.make<EnvironmentShellState>(EMPTY_SHELL_STATE);

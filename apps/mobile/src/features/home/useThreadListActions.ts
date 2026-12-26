@@ -20,7 +20,7 @@ import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "../../state/session";
 import { clearComposerDraft, readThreadWriterInput } from "../../state/use-composer-drafts";
-import { confirmedThreadModelSelection } from "../../state/shell";
+import { liveConfirmedThreadModelSelection } from "../../state/confirmedThreadModel";
 import {
   environmentThreadShells,
   showLatestThreadRows,
@@ -770,7 +770,7 @@ export function useThreadListActions(): {
     const writerInput = readThreadWriterInput(
       thread,
       environmentSupportsChatTextModelPick(thread.environmentId),
-      confirmedThreadModelSelection(thread.environmentId, thread.id),
+      liveConfirmedThreadModelSelection(thread.environmentId, thread.id),
     );
     if (!writerInput) {
       Dialog.alert(
@@ -1483,7 +1483,7 @@ export function useThreadListActions(): {
       const writerInput = readThreadWriterInput(
         thread,
         environmentSupportsChatTextModelPick(thread.environmentId),
-        confirmedThreadModelSelection(thread.environmentId, thread.id),
+        liveConfirmedThreadModelSelection(thread.environmentId, thread.id),
       );
       if (!writerInput) {
         failures.push(
