@@ -10,7 +10,7 @@ import { univerEditorSpec, univerFormulaHelperSha256 } from "@agent-native/shell
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import pdfcraftIcon from "./icons/pdfcraft.png";
 import { modIcon, modImages } from "./ModArtwork";
-import { ModCard } from "./ModCard";
+import { isPromoTile, ModCard, ModGrid } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import "~/index.css";
 
@@ -328,6 +328,44 @@ it.each([
   },
 );
 
+it.each([
+  [1, 0],
+  [3, 2],
+])("shows an app with %i mods as %i tiles, then rows", async (count, tiles) => {
+  await page.viewport(1100, 900);
+  const ids = [
+    "univer-split-rows",
+    "univer-quick-pivot",
+    "univer-keep-latest",
+    "univer-compare-sheets",
+  ].slice(0, count);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="@container" style={{ width: 1000 }}>
+        <ModGrid
+          items={ids.map((id) => ({
+            key: id,
+            promo: isPromoTile({ promoId: id }),
+            node: (
+              <ModCard
+                name={id}
+                appId="univer"
+                promoId={id}
+                summary={id}
+                installed={false}
+                onGet={vi.fn()}
+              />
+            ),
+          }))}
+        />
+      </div>
+    </GTProvider>,
+  );
+  expect(screen.container.querySelectorAll("[data-mod-card]")).toHaveLength(tiles);
+  for (const id of ids)
+    await expect.element(screen.getByRole("button", { name: "Get " + id })).toBeVisible();
+});
+
 it.each([320, 980])(
   "retains the full Picker conversation on the tile, strip and enlarged view at %i px",
   async (width) => {
@@ -359,18 +397,20 @@ it.each([320, 980])(
     )!;
     await lead.decode();
     expect(lead.naturalWidth / lead.naturalHeight).toBeCloseTo(1.6, 2);
-    expect(getComputedStyle(lead).objectFit).toBe("contain");
-    expect(lead.style.transform).toBe("scale(1)");
     const card = screen.getByRole("article").element();
     const cover = card.getBoundingClientRect();
-    const leadFrame = lead.parentElement!.getBoundingClientRect();
+    const leadFrame = lead.getBoundingClientRect();
+    expect(leadFrame.width / leadFrame.height).toBeCloseTo(
+      lead.naturalWidth / lead.naturalHeight,
+      2,
+    );
     const badge = card.querySelector<HTMLImageElement>("[aria-hidden] img")!;
     await badge.decode();
     const icon = badge.getBoundingClientRect();
     expect(icon.bottom).toBeLessThanOrEqual(cover.bottom);
-    expect(leadFrame.left - icon.left).toBeGreaterThan(0);
-    expect(leadFrame.left - icon.left).toBeCloseTo(icon.bottom - leadFrame.bottom, 0);
-    expect(icon.height / leadFrame.height).toBeCloseTo(0.15);
+    expect(icon.left - leadFrame.left).toBeCloseTo(16, 0);
+    expect(icon.bottom).toBeGreaterThan(leadFrame.bottom);
+    expect(icon.top).toBeLessThan(leadFrame.bottom);
     await page.screenshot({ element: card, path: `test-results/picker-${width}.png` });
     await screen.getByRole("button", { name, exact: true }).click();
     const frames = screen.getByRole("button", { name: /^Enlarge / }).elements();

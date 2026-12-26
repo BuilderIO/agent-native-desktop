@@ -1,6 +1,7 @@
 import { shuffled } from "@agent-native/shell/storeShuffle";
 import { storePalettes, type StorePalette } from "./storePalette";
 import { StoreVideo, type StoreClip } from "./StoreVideo";
+import { ModAppLabel } from "./ModListing";
 import { StoreTitle } from "./StoreTitle";
 import { useGT, T } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
@@ -11,7 +12,9 @@ import {
   useId,
   useRef,
   useState,
+  type ComponentProps,
   type ReactNode,
+  type Ref,
 } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { observeResize } from "~/lib/observeResize";
@@ -196,75 +199,96 @@ export function DiscoverGrid({ children, label }: { children: ReactNode; label: 
     </div>
   );
 }
-// The one promo tile for apps and mods: Discover, Apps and Mods all render this.
-export function PromoCard({
+// The one promo tile for apps and mods. Color sits behind the text only.
+export function StoreTile({
   id,
+  mod = false,
   name,
+  app,
   pitch,
   image,
   video,
-  modBadge,
+  badge,
   cta,
-  palette: assigned,
   ctaVisible = false,
+  palette: assigned,
   onSelect,
+  triggerRef,
   action,
 }: {
   readonly id: string;
+  readonly mod?: boolean;
   readonly name: string;
-  readonly pitch?: string | undefined;
+  readonly app?: string | undefined;
+  readonly pitch: string;
   readonly image?: string | undefined;
   readonly video?: StoreClip | undefined;
-  readonly modBadge?: ReactNode;
-  readonly cta: ReactNode;
-  readonly palette?: StorePalette | undefined;
+  readonly badge?: ReactNode;
+  readonly cta?: ReactNode;
   readonly ctaVisible?: boolean;
+  readonly palette?: StorePalette | undefined;
   readonly onSelect: (trigger: HTMLElement) => void;
+  readonly triggerRef?: Ref<HTMLButtonElement> | undefined;
   readonly action?: ReactNode;
 }) {
   const dom = useId();
   const palette = assigned ?? storePalettes([id])[0]!;
   return (
-    <article className="@container flex min-w-0 snap-start">
-      <div
-        className={cn(styles.cover, styles.promo, "w-full", video && "group")}
-        data-palette={palette.family}
-        style={palette.style}
-        {...(modBadge ? { "data-mod": id } : { "data-art": id })}
-      >
+    <div
+      className={cn(styles.tile, video && "group")}
+      {...(mod ? { "data-mod": id } : { "data-art": id })}
+    >
+      {image && (
+        <div className={styles.picture}>
+          <TilePicture src={image} video={video} />
+          {badge}
+        </div>
+      )}
+      <div className={styles.cover} data-palette={palette.family} style={palette.style}>
         <button
           type="button"
+          ref={triggerRef}
           className={styles.feature}
-          aria-labelledby={`${dom}-name ${dom}-action`}
+          aria-labelledby={cta ? `${dom}-name ${dom}-action` : `${dom}-name`}
           aria-describedby={`${dom}-pitch`}
           onClick={(event) => onSelect(event.currentTarget)}
         >
           <StoreTitle id={`${dom}-name`} className={styles.coverName}>
             {name}
           </StoreTitle>
-          <StoreTitle id={`${dom}-pitch`} className={styles.coverPitch}>
-            {pitch ?? ""}
-          </StoreTitle>
-          <span id={`${dom}-action`} className={ctaVisible ? styles.previewLink : "sr-only"}>
-            {cta}
-          </span>
-          {video ? null : image && modBadge ? (
-            <span className={styles.screen}>
-              <img className="block w-full rounded-[inherit]" src={image} alt="" />
-              {modBadge}
+          {app && (
+            <span className="mt-1 text-xs">
+              <ModAppLabel app={app} />
             </span>
-          ) : image ? (
-            <img className={styles.screen} src={image} alt="" />
-          ) : null}
+          )}
+          <StoreTitle id={`${dom}-pitch`} className={styles.coverPitch}>
+            {pitch}
+          </StoreTitle>
+          {cta && (
+            <span id={`${dom}-action`} className={ctaVisible ? styles.previewLink : "sr-only"}>
+              {cta}
+            </span>
+          )}
         </button>
-        {image && video && (
-          <span className={cn(styles.screen, "pointer-events-none")}>
-            <StoreVideo clip={video} poster={image} alt="" tile />
-            {modBadge}
-          </span>
-        )}
-        {action ? <div className={styles.action}>{action}</div> : null}
+        {action ? <div className={mod ? styles.modActions : styles.action}>{action}</div> : null}
       </div>
+    </div>
+  );
+}
+
+/** A tile's picture or clip, whole. */
+export function TilePicture({ src, video }: { src: string; video?: StoreClip | undefined }) {
+  return video ? (
+    <StoreVideo clip={video} poster={src} alt="" tile />
+  ) : (
+    <img className="block h-auto w-full rounded-[inherit]" src={src} alt="" />
+  );
+}
+
+export function PromoCard(props: ComponentProps<typeof StoreTile>) {
+  return (
+    <article className="@container flex min-w-0 snap-start">
+      <StoreTile {...props} />
     </article>
   );
 }

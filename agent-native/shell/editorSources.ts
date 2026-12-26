@@ -593,6 +593,11 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["photocraft-check-fringes"].patchId,
       },
       {
+        name: sourcePackages["photocraft-smooth-brush"].manifest.title,
+        description: sourcePackages["photocraft-smooth-brush"].manifest.description,
+        sha256: sourcePackages["photocraft-smooth-brush"].patchId,
+      },
+      {
         name: sourcePackages["photocraft-keep-the-warp"].manifest.title,
         description: sourcePackages["photocraft-keep-the-warp"].manifest.description,
         sha256: sourcePackages["photocraft-keep-the-warp"].patchId,
