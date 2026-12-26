@@ -1,4 +1,4 @@
-import { useLayoutEffect } from "react";
+import { useLayoutEffect, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
@@ -37,6 +37,7 @@ import { writeBrowserClientSettings } from "../clientPersistenceStorage";
 
 const mocks = vi.hoisted(() => ({
   voice: undefined as unknown as ReturnType<typeof useEnvironmentSpeechInput>,
+  otherView: undefined as unknown as ReturnType<typeof useEnvironmentSpeechInput>,
   settings: {} as Record<string, unknown>,
   connected: new Set<string>(),
   voiceCapable: new Set<string>(),
@@ -289,6 +290,8 @@ const chatScope = {
 } as const;
 
 function Probe(props: {
+  readonly otherView?: boolean;
+  readonly disabled?: boolean;
   readonly projectId?: string;
   readonly projectName?: string;
   readonly cleanup?: boolean;
@@ -319,6 +322,7 @@ function Probe(props: {
     projectName: props.projectName,
     cleanup: props.cleanup,
     ownerKey: props.ownerKey ?? "draft",
+    disabled: props.disabled,
     acceptsAudio: props.acceptsAudio === true,
     attachAudio: mocks.committed,
     persistentDraft: props.persistent
@@ -337,7 +341,8 @@ function Probe(props: {
     commitDraft: mocks.committed,
   });
   useLayoutEffect(() => {
-    mocks.voice = value;
+    if (props.otherView) mocks.otherView = value;
+    else mocks.voice = value;
     mocks.renders++;
   });
   return props.showWizard ? (
@@ -814,6 +819,148 @@ it("keeps the recording with its own picker when a second view opens", async () 
   } finally {
     removeSecond();
     removeFirst();
+  }
+});
+
+it.each(["after", "before"] as const)(
+  "keeps recording when a view opened %s the recording one is disabled, switched or closed",
+  async (opened) => {
+    setup({ destination: "env-a" });
+    const recorder = <Probe key="recorder" />;
+    const view = (second: ReactNode) => (
+      <>{opened === "before" ? [second, recorder] : [recorder, second]}</>
+    );
+    const other = <Probe key="other" otherView />;
+    await using screen = await render(opened === "before" ? <>{[other]}</> : view(null));
+    if (opened === "before") await screen.rerender(view(other));
+    await act(() => mocks.voice.start());
+    await screen.rerender(view(other));
+    await screen.rerender(view(<Probe key="other" otherView disabled />));
+    await screen.rerender(view(other));
+    await screen.rerender(view(<Probe key="other" otherView ownerKey="another-chat" />));
+    await screen.rerender(view(other));
+    await screen.rerender(view(null));
+    expect(mocks.voice.state.phase).toBe("recording");
+    await act(() => mocks.voice.stop());
+    expect(mocks.microphoneRequests).toHaveLength(1);
+    expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
+  },
+);
+
+it("discards the recording from a view that did not start it", async () => {
+  setup({ destination: "env-a" });
+  await using _screen = await render(
+    <>
+      <Probe otherView persistent />
+      <Probe persistent />
+    </>,
+  );
+  await act(() => mocks.voice.start());
+  await act(() => mocks.otherView.cancel());
+  expect(mocks.voice.state.phase).toBe("idle");
+  expect(mocks.transcribeCalls).toEqual([]);
+});
+
+it.each(["dictation", "raw audio"] as const)(
+  "finishes %s in the open view after the recording one closes",
+  async (kind) => {
+    setup({ destination: "env-a" });
+    const key = "t3code:voice-raw-audio:v1";
+    const raw = kind === "raw audio";
+    if (raw) localStorage.setItem(key, "true");
+    try {
+      const view = (recorder: boolean) => (
+        <>
+          {recorder && <Probe persistent acceptsAudio={raw} />}
+          <Probe otherView persistent acceptsAudio={raw} />
+          <GlobalVoiceInputIndicator />
+        </>
+      );
+      await using screen = await render(view(true));
+      await act(() => mocks.voice.start());
+      await screen.rerender(view(false));
+      expect(mocks.otherView.state.phase).toBe("recording");
+      expect(page.getByRole("button", { name: "Stop voice input" }).query()).toBeNull();
+      using _fetch = stubGlobal("fetch", async () => new Response(new Float32Array(160).buffer));
+      await act(() => mocks.otherView.stop());
+      await vi.waitFor(() => expect(mocks.otherView.state.phase).toBe("idle"));
+      expect(mocks.committed).toHaveBeenCalledOnce();
+      expect(mocks.storedDraft).toBe("");
+      expect(mocks.microphoneRequests).toHaveLength(1);
+    } finally {
+      localStorage.removeItem(key);
+    }
+  },
+);
+
+it("ends a recording it took over when the last view is disabled", async () => {
+  setup({ destination: "env-a" });
+  const view = (recorder: boolean, disabled: boolean) => (
+    <>
+      {recorder && <Probe />}
+      <Probe otherView disabled={disabled} />
+    </>
+  );
+  await using screen = await render(view(true, false));
+  await act(() => mocks.voice.start());
+  await screen.rerender(view(false, false));
+  expect(mocks.otherView.state.phase).toBe("recording");
+  await screen.rerender(view(false, true));
+  expect(mocks.otherView.state.phase).toBe("idle");
+  expect(mocks.transcribeCalls).toEqual([]);
+});
+
+it("keeps Stop and cancel reachable when only a disabled view remains", async () => {
+  setup({ destination: "env-a" });
+  const view = (recorder: boolean) => (
+    <>
+      {recorder && <Probe persistent />}
+      <Probe otherView persistent disabled />
+      <GlobalVoiceInputIndicator />
+    </>
+  );
+  await using screen = await render(view(true));
+  await act(() => mocks.voice.start());
+  await screen.rerender(view(false));
+  await expect.element(page.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+  await act(() => mocks.otherView.cancel());
+  expect(mocks.otherView.state.phase).toBe("idle");
+  expect(mocks.transcribeCalls).toEqual([]);
+});
+
+it.each([
+  ["dictation", "dismissed"],
+  ["raw audio", "replaced"],
+] as const)("lets a reopened chat have its failed %s %s", async (kind, action) => {
+  setup({ destination: "env-a" });
+  const key = "t3code:voice-raw-audio:v1";
+  const raw = kind === "raw audio";
+  if (raw) localStorage.setItem(key, "true");
+  else mocks.transcripts = [new Error("Offline")];
+  try {
+    const view = (visit: string) => (
+      <>
+        <Probe key={visit} persistent acceptsAudio={raw} />
+        <GlobalVoiceInputIndicator />
+      </>
+    );
+    await using screen = await render(view("first"));
+    await act(() => mocks.voice.start());
+    using _fetch = stubGlobal("fetch", async () => {
+      throw new Error("Recording unavailable");
+    });
+    await act(() => mocks.voice.stop());
+    await screen.rerender(view("second"));
+    expect(mocks.voice.state.phase).toBe("error");
+    if (action === "dismissed") {
+      await act(() => mocks.voice.cancel());
+      expect(mocks.voice.state.phase).toBe("idle");
+    }
+    await act(() => mocks.voice.start());
+    expect(mocks.voice.state.phase).toBe("recording");
+    expect(mocks.microphoneRequests).toHaveLength(2);
+  } finally {
+    localStorage.removeItem(key);
   }
 });
 

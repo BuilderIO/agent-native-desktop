@@ -63,6 +63,8 @@ export type VoiceRecordingContext = {
 };
 
 export type VoiceInputTarget = {
+  /** The editor that holds the recording. Only its leaving can end it. */
+  readonly view: symbol;
   readonly isLive: () => boolean;
   readonly attachRecording?: VoiceRecordingHandler | null;
   readonly ownerKey: string;
@@ -76,6 +78,13 @@ export type VoiceInputTarget = {
   readonly readDraft: () => DraftInput | null;
   readonly commitDraft: (text: string, selection: DraftInput["selection"]) => void;
   readonly readContext: () => VoiceRecordingContext;
+};
+
+/** An enabled editor that can take over its draft's recording. */
+type VoiceInputView = {
+  readonly ownerKey: string;
+  /** Null when the editor is about to leave the draft or be disabled. */
+  readonly createTarget: () => VoiceInputTarget | null;
 };
 
 export type VoiceInputSessionSnapshot = {
@@ -128,6 +137,7 @@ export class VoiceInputSession {
   readonly key: SessionKey;
   private readonly controller: VoiceInputController;
   private target: VoiceInputTarget | null = null;
+  private readonly views = new Map<symbol, VoiceInputView>();
   private pendingSubmission: {
     readonly ownerKey: string;
     readonly submit: (text: string) => void;
@@ -276,11 +286,13 @@ export class VoiceInputSession {
       recorder: platform.recorder,
       canStart: () => !this.target?.attachRecording || readRawAudioChoice() === true,
       getRecordingHandler: () => {
-        const target = this.target;
-        const attach = target?.attachRecording;
-        if (!target || !attach) return null;
+        const started = this.target;
+        const attach = started?.attachRecording;
+        if (!started || !attach) return null;
         return async (uri, options) => {
-          await attach(uri, options);
+          // Another view may hold the recording by now; the one that started it may be closed.
+          const target = this.target ?? started;
+          await (target.attachRecording ?? attach)(uri, options);
           const waiting = this.pendingSubmission && target.waitForSubmission?.(options.signal);
           if (waiting) await waiting;
           if (!options.signal.aborted && this.pendingSubmission?.ownerKey === target.ownerKey) {
@@ -396,11 +408,41 @@ export class VoiceInputSession {
     return this.controller.start();
   }
 
-  /** A remount can take over a detached editor. A second view cannot take its recording. */
-  adopt(target: VoiceInputTarget): void {
-    if (this.disposed || this.target?.ownerKey !== target.ownerKey || this.target.isLive()) return;
-    this.target = target;
-    this.publish({ ...this.snapshot, target });
+  /** A view that opens takes over a recording whose own view is gone, never one still held. */
+  join(id: symbol, view: VoiceInputView): void {
+    this.views.set(id, view);
+    if (this.target && !this.target.isLive()) this.handOver();
+  }
+
+  /**
+   * A view closed, switched drafts or was disabled. If it held the recording, another view of the
+   * draft takes over. Otherwise a stored draft keeps recording under the global Stop button.
+   */
+  leave(id: symbol, disabled: boolean): void {
+    const ownerKey = this.views.get(id)?.ownerKey;
+    this.views.delete(id);
+    const target = this.target;
+    if (!target || target.view !== id || target.ownerKey !== ownerKey || this.handOver()) return;
+    if (!disabled && target.persistent && target.readDraft() !== null) return;
+    this.cancel();
+  }
+
+  private handOver(): boolean {
+    const previous = this.target;
+    if (!previous || this.state.phase === "idle") return false;
+    for (const view of this.views.values()) {
+      const next = view.ownerKey === previous.ownerKey ? view.createTarget() : null;
+      if (!next) continue;
+      // The new view's model may differ, but this stays the kind of recording it started as.
+      const attachRecording = previous.attachRecording
+        ? (next.attachRecording ?? previous.attachRecording)
+        : null;
+      const target = { ...next, attachRecording };
+      this.target = target;
+      this.publish({ ...this.snapshot, target });
+      return true;
+    }
+    return false;
   }
 
   /** Only a successful transcript or recording attachment releases the queued send. */
@@ -431,14 +473,6 @@ export class VoiceInputSession {
 
   skipPostProcessing(): void {
     this.controller.skipPostProcessing();
-  }
-
-  /** The editor for `ownerKey` now shows another draft; only a persistent target whose stored draft still exists keeps going. */
-  ownerChanged(ownerKey: string): void {
-    if (this.target?.ownerKey !== ownerKey) return;
-    if (this.target.persistent && this.target.readDraft() !== null) return;
-    this.pendingSubmission = null;
-    this.controller.ownerChanged();
   }
 
   dispose(): void {
@@ -600,7 +634,7 @@ export function useVoiceInputSessionActivity<T>(
   );
 }
 
-// Editors register the owner they show, so the indicator appears only while its draft is off screen.
+// Enabled editors register the owner they show, so the indicator appears only while none can stop it.
 const presentedOwners = new Map<string, number>();
 const presentationListeners = new Set<() => void>();
 

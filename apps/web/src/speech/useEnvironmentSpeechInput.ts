@@ -252,6 +252,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     cloudModel,
   });
   const snapshot = useVoiceInputSessionSnapshot(session);
+  const [view] = useState(() => Symbol("voice view"));
+  const disabled = input.disabled === true;
   const owns = snapshot.target?.ownerKey === input.ownerKey;
   const preview = useVoiceInputSessionActivity(
     input.readsActivity === false ? null : session,
@@ -313,12 +315,10 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       startRequestRef.current += 1;
     };
   }, [destinationSession]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release a recording that cannot outlive its editor, even when it belongs to a previous destination
-  useEffect(() => () => session?.ownerChanged(latestRef.current.input.ownerKey), [session]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the global indicator this draft is on screen
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the global indicator this draft is on screen in an editor that can stop it
   useEffect(
-    () => (input.presented === false ? undefined : presentVoiceOwner(input.ownerKey)),
-    [input.ownerKey, input.presented],
+    () => (input.presented === false || disabled ? undefined : presentVoiceOwner(input.ownerKey)),
+    [input.ownerKey, input.presented, disabled],
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- probes the chosen environment's speech status once its connection is available
@@ -368,17 +368,6 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     };
   }, [prepared, setup.downloading, setup.inline, setup.open, setupModelId]);
 
-  const previousOwnerRef = useRef(input.ownerKey);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- abandons a recording that cannot outlive its editor when the draft's owner changes
-  useEffect(() => {
-    const previous = previousOwnerRef.current;
-    if (previous === input.ownerKey && !input.disabled) return;
-    previousOwnerRef.current = input.ownerKey;
-    startRequestRef.current += 1;
-    if (previous !== input.ownerKey) session?.ownerChanged(previous);
-    else if (session?.ownerKey === input.ownerKey) session.cancel();
-  }, [input.ownerKey, input.disabled, session]);
-
   const submitAfterDictation = useStableCallback((submit: (text: string) => void) => {
     if (latestRef.current.input.disabled || state.phase === "preparing") return;
     if (!session || !voiceInputBlocksSubmission(state)) {
@@ -411,6 +400,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     const live = () => mountedRef.current && latestRef.current.input.ownerKey === owner;
     return {
       ownerKey: owner,
+      view,
       isLive: live,
       attachRecording: rawAudio
         ? async (uri, { signal }) => {
@@ -450,11 +440,21 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     };
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a remounted editor takes over its draft's running recording so a queued Send still sees the transcript
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this editor with the shared recording while it is enabled and shows this draft
   useEffect(() => {
-    if (session?.ownerKey === input.ownerKey && voiceInputBlocksSubmission(session.state))
-      session.adopt(createTarget());
-  }, [session, input.ownerKey, createTarget]);
+    if (disabled) return;
+    const ownerKey = input.ownerKey;
+    const shows = () => latestRef.current.input.ownerKey === ownerKey;
+    const isDisabled = () => latestRef.current.input.disabled === true;
+    session?.join(view, {
+      ownerKey,
+      createTarget: () => (shows() && !isDisabled() ? createTarget() : null),
+    });
+    return () => {
+      if (!shows() || isDisabled()) startRequestRef.current += 1;
+      session?.leave(view, shows() && isDisabled());
+    };
+  }, [session, input.ownerKey, disabled, view, createTarget]);
   // `modelId` is passed when setup has only just chosen the model and state has not caught up.
   const downloadSetupModel = useStableCallback(async (chosenModelId?: string) => {
     const modelId = chosenModelId ?? setupModelId;
