@@ -13,6 +13,5 @@ const nativeAppIds = new Set(nativeApps.map((app) => app.id));
 const withheld = new Set<string>(["figcraft-explode-layers", "photocraft-smooth-brush"]);
 export const desktopSourcePackages = Object.values(sourcePackages).filter(
   ({ manifest }) =>
-    !(manifest.kind === "source" && nativeAppIds.has(manifest.app)) &&
-    !withheld.has(manifest.id),
+    !(manifest.kind === "source" && nativeAppIds.has(manifest.app)) && !withheld.has(manifest.id),
 );
