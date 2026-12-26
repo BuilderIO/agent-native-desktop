@@ -238,6 +238,14 @@ function readEnvironmentPresentation(environmentId: EnvironmentId) {
   return appAtomRegistry.get(environmentPresentations.presentationsAtom).get(environmentId);
 }
 
+/** Whether this server finds the default base branch itself when a launch names none. */
+function serverPicksWorktreeBase(environmentId: EnvironmentId) {
+  return (
+    readEnvironmentPresentation(environmentId)?.serverConfig?.environment.capabilities
+      .worktreeLaunchDefaultBaseRef === true
+  );
+}
+
 function liveAttachmentCapabilities(
   environmentId: EnvironmentId,
   files: ReadonlyArray<ComposerFileAttachment>,
@@ -510,7 +518,6 @@ export function useComposerSend(input: ComposerSendInput) {
     composerRef,
     promptRef,
     runtimeMode,
-    startFromOrigin,
     worktreeRepositories,
     resetLocalDispatch,
     setThreadError,
@@ -957,7 +964,8 @@ export function useComposerSend(input: ComposerSendInput) {
                 .capabilities.requiredWorktreeBootstrap === true,
             isLocalDraftThread,
             isGitRepo,
-            branch: activeThreadBranch,
+            hasBaseBranch:
+              activeThreadBranch !== null || serverPicksWorktreeBase(activeThread.environmentId),
           });
     if (multipleModelBlock === "server-outdated") {
       setThreadError(
@@ -1489,21 +1497,26 @@ export function useComposerSend(input: ComposerSendInput) {
       (activeThread.modelSelection.instanceId !== ctxSelectedModelSelection.instanceId ||
         activeThread.modelSelection.model !== ctxSelectedModelSelection.model);
     // The stored draft, never the composer on screen, says where this message starts: a branch
-    // picked after Send still counts, and the person may be in another chat by now.
+    // picked or cleared after Send still counts, and the person may be in another chat by now.
     const readStoredDraft = () =>
-      isLocalDraftThread && draftId && sendEnvMode === "worktree"
+      isLocalDraftThread &&
+      draftId &&
+      (sendEnvMode === "worktree" || multipleModelSelections !== null)
         ? useComposerDraftStore.getState().getDraftSession(draftId)
         : null;
-    const readStartBranch = () => readStoredDraft()?.branch ?? activeThreadBranch;
-    const serverPicksWorktreeBase =
-      readEnvironmentPresentation(environmentId)?.serverConfig?.environment.capabilities
-        .worktreeLaunchDefaultBaseRef === true;
+    const readWorktreeStart = () => {
+      const { branch, startFromOrigin: fromOrigin } = readStoredDraft() ?? {
+        branch: activeThreadBranch,
+        startFromOrigin,
+      };
+      return { branch, startFromOrigin: fromOrigin };
+    };
+    const serverPicksBase = serverPicksWorktreeBase(environmentId);
     // Without a branch, only a plain folder matters here: the server finds a repository's default.
-    let projectIsGitRepo =
-      serverPicksWorktreeBase && knownIsGitRepo === true ? undefined : knownIsGitRepo;
+    let projectIsGitRepo = serverPicksBase && knownIsGitRepo === true ? undefined : knownIsGitRepo;
     if (
       knownIsGitRepo === undefined &&
-      !serverPicksWorktreeBase &&
+      !serverPicksBase &&
       sendEnvMode === "worktree" &&
       !activeThreadBranch &&
       !activeThread.worktreePath &&
@@ -1545,7 +1558,7 @@ export function useComposerSend(input: ComposerSendInput) {
       activeMessageCount,
       sendEnvMode,
       worktreePath: activeThread.worktreePath,
-      activeThreadBranch: readStartBranch(),
+      activeThreadBranch: readWorktreeStart().branch,
       projectIsGitRepo,
       plainProjectBaseBranch,
       isScratchProject: activeProjectIsScratch,
@@ -1707,8 +1720,11 @@ export function useComposerSend(input: ComposerSendInput) {
       const stored = readStoredDraft();
       if (
         stored &&
-        (stored.envMode !== "worktree" ||
-          stored.worktreePath !== null ||
+        // Multiple models always get new worktrees, whatever the draft's own workspace is.
+        ((multipleModelSelections === null &&
+          (stored.envMode !== "worktree" || stored.worktreePath !== null)) ||
+          // An older server cannot start without the branch that was cleared.
+          (!serverPicksBase && turnPlanInput.activeThreadBranch !== null && !stored.branch) ||
           stored.environmentId !== environmentId ||
           stored.projectId !== activeProject.id)
       )
@@ -1949,10 +1965,10 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
-    const startBranch = readStartBranch();
+    const worktreeStart = readWorktreeStart();
     const worktreeBaseBranch = planComposerTurn({
       ...turnPlanInput,
-      activeThreadBranch: startBranch,
+      activeThreadBranch: worktreeStart.branch,
     }).baseBranchForWorktree;
     // Every check that can abort the send is behind us, so the pane state is now on its way.
     const undoPaneDelivery = appView?.markDelivered();
@@ -1991,7 +2007,7 @@ export function useComposerSend(input: ComposerSendInput) {
       await sendToMultipleModels({
         threadId: threadIdForSend,
         project: activeProject,
-        branch: startBranch!,
+        readWorktreeStart,
         selections: multipleModelSelections,
         targets: multipleTargets,
         sendSnapshot,
@@ -2171,7 +2187,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       modelSelection: threadCreateModelSelection,
                       runtimeMode,
                       interactionMode: DEFAULT_INTERACTION_MODE,
-                      branch: startBranch,
+                      branch: worktreeStart.branch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
                       // Per-app chats: the draft recorded the app it was started beside.
@@ -2194,7 +2210,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       ...(worktreeBaseBranch == null
                         ? plainProjectBaseBranch && { plainProjectBaseBranch }
                         : { baseBranch: worktreeBaseBranch }),
-                      ...(startFromOrigin ? { startFromOrigin: true } : {}),
+                      ...(worktreeStart.startFromOrigin ? { startFromOrigin: true } : {}),
                       ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
                     },
                     runSetupScript: true,
@@ -2267,8 +2283,7 @@ export function useComposerSend(input: ComposerSendInput) {
               scopeProjectRef(activeProject.environmentId, activeProject.id),
               resolveBackgroundDraftWorkspaceOptions({
                 envMode: sendEnvMode,
-                branch: startBranch,
-                startFromOrigin,
+                ...worktreeStart,
               }),
             ),
           );

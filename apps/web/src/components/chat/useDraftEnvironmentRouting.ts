@@ -299,8 +299,11 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
       const moved = changesProject(originalDraft, projectRef);
       const workspace = moved ? await readDestinationWorkspace(originalDraft, projectRef) : {};
       const isWorktree = (workspace.envMode ?? originalDraft.envMode) === "worktree";
+      const serverPicksBase =
+        environmentById.get(target.environmentId)?.serverConfig?.environment.capabilities
+          .worktreeLaunchDefaultBaseRef === true;
       const branch =
-        isWorktree && (moved || originalDraft.branch === null)
+        isWorktree && (originalDraft.branch === null ? !serverPicksBase : moved)
           ? await readWorktreeBase(projectRef, originalDraft.branch)
           : moved
             ? null

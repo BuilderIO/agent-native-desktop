@@ -361,6 +361,34 @@ it("refreshes a stored automatic choice before sending an unsent draft", async (
   expect(appAtomRegistry.get(destinationSelections)).toEqual(selections);
 });
 
+it("leaves the default base to a destination that finds it itself", async () => {
+  const { a, b, draftId, input, store } = fanoutSetup();
+  resources.refs = [{ name: "main", current: true, isDefault: true, worktreePath: null }];
+  store.setDraftThreadContext(draftId, {
+    branch: null,
+    workspaceExplicit: true,
+    environmentSelection: "auto",
+    loadBalancedEnvironmentId: a,
+  });
+  const environmentById = new Map(input.environmentById);
+  environmentById.set(b, {
+    ...environmentById.get(b)!,
+    serverConfig: {
+      environment: { capabilities: { worktreeLaunchDefaultBaseRef: true } },
+    } as never,
+  });
+  await using screen = await render(
+    <Harness input={{ ...input, environmentById, draftThread: store.getDraftSession(draftId) }} />,
+  );
+  await screen.getByRole("button", { name: "Send" }).click();
+  await expect.element(screen.getByText(b)).toBeInTheDocument();
+  expect(store.getDraftSession(draftId)).toMatchObject({
+    loadBalancedEnvironmentId: b,
+    branch: null,
+    envMode: "worktree",
+  });
+});
+
 it.each(["manual", "attachments", "promoted"] as const)(
   "keeps the machine for %s drafts",
   async (kind) => {

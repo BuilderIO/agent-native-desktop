@@ -35,6 +35,8 @@ import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
 import { rememberCheckoutIsRepo } from "~/components/ChatView.logic";
+import { draftFanoutSelectionsAtom } from "~/components/chat/chatViewSend";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
 import {
@@ -347,10 +349,12 @@ async function openWorktreeDraft(slug: string) {
   const lookups = Promise.withResolvers<void>();
   // Resolves at the first lookup a send makes, while it still waits to start.
   const sending = Promise.withResolvers<void>();
+  const checkingLayout = Promise.withResolvers<void>();
   disposables.defer(() => lookups.resolve());
   disposables.use(
     answerRpc(WS_METHODS.workspaceLayoutCommands, () => {
       sending.resolve();
+      checkingLayout.resolve();
       return Effect.promise(() => lookups.promise).pipe(Effect.as({ commands: [] }));
     }),
   );
@@ -404,6 +408,7 @@ async function openWorktreeDraft(slug: string) {
     editor,
     launch,
     sending: sending.promise,
+    checkingLayout: checkingLayout.promise,
     finishLookups: () => lookups.resolve(),
     [Symbol.asyncDispose]: () => disposables.disposeAsync(),
   };
@@ -435,6 +440,74 @@ it("a branch picked after a New worktree send starts still wins over the default
     type: "worktree",
     baseRef: "release",
   });
+});
+
+it("Start from origin turned on after a New worktree send starts still counts", async () => {
+  await using draft = await openWorktreeDraft("worktree-late-origin");
+  const store = useComposerDraftStore.getState();
+  await act(() => store.setDraftThreadContext(draft.draftId, { branch: "release" }));
+  await insertText("Start from the remote branch");
+  await userEvent.keyboard("{Enter}");
+  await draft.sending;
+  store.setDraftThreadContext(draft.draftId, { startFromOrigin: true });
+  draft.finishLookups();
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+  expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({
+    type: "worktree",
+    baseRef: "release",
+    startFromOrigin: true,
+  });
+});
+
+it.each(["current", "older"] as const)(
+  "a branch cleared after a New worktree send starts is not used (%s server)",
+  async (server) => {
+    await using draft = await openWorktreeDraft(`worktree-late-clear-${server}`);
+    if (server === "older")
+      await act(() => setFakeCapabilities({ worktreeLaunchDefaultBaseRef: false }));
+    const store = useComposerDraftStore.getState();
+    await act(() => store.setDraftThreadContext(draft.draftId, { branch: "release" }));
+    await insertText("Not from that branch");
+    await userEvent.keyboard("{Enter}");
+    await draft.sending;
+    store.setDraftThreadContext(draft.draftId, { branch: null });
+    draft.finishLookups();
+    if (server === "current") {
+      await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+      expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
+      return;
+    }
+    await expect
+      .element(
+        page.getByText("Draft changed while preparing this message. Review it and send again."),
+      )
+      .toBeVisible();
+    expect(draft.launch.calls).toHaveLength(0);
+    expect(readComposerDraftPrompt(draft.draftId)).toBe("Not from that branch");
+  },
+);
+
+it("multiple models start without a picked branch and follow a late Start from origin", async () => {
+  rememberCheckoutIsRepo(ENVIRONMENT_ID, "/workspace/render", true);
+  await using draft = await openWorktreeDraft("worktree-multiple-models");
+  await act(() => {
+    setFakeCapabilities({ requiredWorktreeBootstrap: true });
+    appAtomRegistry.set(
+      draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, draft.threadId))),
+      ["gpt-6.3-astra", "gpt-6.2-sol"].map((model) => ({
+        instanceId: ProviderInstanceId.make("codex"),
+        model,
+      })),
+    );
+  });
+  await insertText("Compare these models");
+  await userEvent.keyboard("{Enter}");
+  await draft.checkingLayout;
+  useComposerDraftStore.getState().setDraftThreadContext(draft.draftId, { startFromOrigin: true });
+  draft.finishLookups();
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(2));
+  for (const call of draft.launch.calls)
+    expect(call.workspaceStrategy).toEqual({ type: "worktree", startFromOrigin: true });
 });
 
 it.each(["message cleared", "current checkout chosen"] as const)(

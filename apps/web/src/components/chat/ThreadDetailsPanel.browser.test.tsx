@@ -26,6 +26,7 @@ const state = vi.hoisted(() => ({
   pullRequests: [] as unknown[],
   issues: [] as unknown[],
   configLoaded: true,
+  serverPicksWorktreeBase: false,
   configAtom: null as unknown,
   hasServerThread: true,
   statusAtom: null as unknown,
@@ -116,7 +117,12 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
                 EnvironmentId.make("environment"),
                 {
                   scratchWorkspaceRoot: SCRATCH_ROOT,
-                  environment: { capabilities: { pullRequests: true } },
+                  environment: {
+                    capabilities: {
+                      pullRequests: true,
+                      worktreeLaunchDefaultBaseRef: state.serverPicksWorktreeBase,
+                    },
+                  },
                 },
               ],
             ]
@@ -215,6 +221,7 @@ function setup(input: {
   pullRequests?: ThreadPullRequestLink[];
   issues?: ThreadIssueLink[];
   configLoaded?: boolean;
+  serverPicksWorktreeBase?: boolean;
   hasServerThread?: boolean;
   repo?: {
     currentBranch: string;
@@ -225,6 +232,7 @@ function setup(input: {
   draftId?: DraftId;
 }) {
   state.configLoaded = input.configLoaded ?? true;
+  state.serverPicksWorktreeBase = input.serverPicksWorktreeBase ?? false;
   if (state.configAtom === null) {
     state.configAtom = Atom.make<unknown>(undefined);
   }
@@ -472,6 +480,53 @@ it("updates the draft base branch instead of checking out a previous worktree wh
     envMode: "worktree",
   });
 });
+
+it.each([true, false])(
+  "suggests the default base branch and stores only a picked one, unless the server needs it (server picks: %s)",
+  async (serverPicksWorktreeBase) => {
+    const draftId = DraftId.make(`suggested-base-${serverPicksWorktreeBase}`);
+    using fixture = setup({
+      workspaceRoot: "/work/repo",
+      folder: "/work/repo",
+      hasServerThread: false,
+      serverPicksWorktreeBase,
+      repo: {
+        currentBranch: "feature",
+        refs: [
+          { name: "feature", current: true, isDefault: false, worktreePath: null },
+          { name: "main", current: false, isDefault: true, worktreePath: null },
+        ],
+      },
+      draftId,
+    });
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(
+      scopeProjectRef(threadRef.environmentId, ProjectId.make("project")),
+      draftId,
+    );
+    store.setDraftThreadContext(draftId, { envMode: "worktree" });
+    await using _screen = await render(
+      <Panel
+        fixture={fixture}
+        draftId={draftId}
+        draftEnvMode="worktree"
+        worktreePath={null}
+        isGitRepo
+        offersWorkspaceModes
+      />,
+    );
+
+    const branchTrigger = page.getByRole("combobox", { name: /^Branch:/ });
+    await expect.element(branchTrigger).toHaveAccessibleName("Branch: From main");
+    expect(store.getDraftSession(draftId)?.branch).toBe(serverPicksWorktreeBase ? null : "main");
+
+    // Picking the suggested branch makes it the person's choice.
+    await branchTrigger.click();
+    await page.getByRole("option", { name: /^main/ }).click();
+    await expect.element(branchTrigger).toHaveAccessibleName("Branch: From main");
+    expect(store.getDraftSession(draftId)?.branch).toBe("main");
+  },
+);
 
 it("names the Changes row's line counts in words for screen readers", async () => {
   using fixture = setup({
