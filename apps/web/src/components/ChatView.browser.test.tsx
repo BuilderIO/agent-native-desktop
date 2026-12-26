@@ -24,7 +24,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
-import "~/components/ChatView";
+import ChatView from "~/components/ChatView";
 import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import stylesheet from "~/index.css?inline";
@@ -34,7 +34,8 @@ import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
-import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
+import { chooseAudioDestination } from "~/speech/voiceConsent";
+import { openThreadPopout, threadPopoutWindow, useThreadPopoutStore } from "~/threadPopoutStore";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -1803,4 +1804,136 @@ it("F2 right after clicking the open thread's sidebar row still starts its renam
   );
   // The focused surface (a terminal, when one has focus) must not also receive the F2.
   expect(focusedKeys).toEqual([]);
+});
+
+/** One microphone and one voice server; the transcript arrives when the test says so. */
+function fakeDictation() {
+  const transcript = Promise.withResolvers<string>();
+  const resources = new DisposableStack();
+  const audio = new AudioContext();
+  resources.defer(() => void audio.close());
+  resources
+    .use(vi.spyOn(navigator.mediaDevices, "getUserMedia"))
+    .mockImplementation(async () => audio.createMediaStreamDestination().stream);
+  const { fetch } = globalThis;
+  resources.use(
+    stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.includes("/api/voice/status"))
+        return Response.json({
+          supported: true,
+          state: "ready",
+          modelId: "model",
+          model: "Model",
+          size: 1,
+          supportsStreaming: false,
+          supportsTranslation: false,
+          acceleration: "auto",
+          modelUnloadTimeout: "never",
+          gpuDevices: [],
+        });
+      if (url.includes("/api/voice/transcribe"))
+        return Response.json({ text: await transcript.promise });
+      return fetch(input, init);
+    }),
+  );
+  chooseAudioDestination({ kind: "environment", environmentId: ENVIRONMENT_ID });
+  resources.defer(() => chooseAudioDestination(null));
+  return { transcript, [Symbol.dispose]: () => resources.dispose() };
+}
+
+/** Shows the thread a second time, in the app's pop-out host, while the main window keeps it open. */
+function openSecondView(threadId: ThreadId) {
+  const root = document.createElement("div");
+  root.dataset.testid = "second-view";
+  const chat = root.appendChild(document.createElement("div"));
+  const popups = root.appendChild(document.createElement("div"));
+  document.body.append(root);
+  const show = (visible: boolean) =>
+    useThreadPopoutStore.setState({
+      popouts: visible
+        ? [
+            {
+              // Not the thread's own key, which would make the main window give the thread up.
+              key: "second-view",
+              name: "second-view",
+              threadRef: scopeThreadRef(ENVIRONMENT_ID, threadId),
+              window,
+              chat,
+              popups,
+              ChatView,
+              stopMirroringStyles() {},
+            },
+          ]
+        : [],
+    });
+  show(true);
+  return {
+    close: () => show(false),
+    [Symbol.dispose]: () => {
+      show(false);
+      root.remove();
+    },
+  };
+}
+
+it.each([
+  { from: "the only view", typed: "typed" },
+  { from: "the recording view", typed: "typed" },
+  { from: "another open view", typed: "typed" },
+  { from: "another open view", typed: "" },
+  { from: "a view that then closes", typed: "typed" },
+  { from: "a view that then closes", typed: "" },
+])("a send from $from during dictation has '$typed' and the transcript once", async (sent) => {
+  await page.viewport(1600, 900);
+  const { from, typed } = sent;
+  const thread = threadWithHistory(`dictation-${from}-${typed}`.replaceAll(" ", "-"), 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    voiceTranscription: true,
+  });
+  using dictation = fakeDictation();
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const recorder = page.getByRole("main").first();
+  const editor = recorder.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  if (typed) await insertText(typed);
+  await expect.element(editor).toHaveTextContent(typed);
+
+  using second = from === "the only view" ? null : openSecondView(thread.id);
+  const other = page.getByTestId("second-view");
+  if (second) await expect.element(other.getByTestId("composer-editor")).toHaveTextContent(typed);
+
+  await userEvent.click(recorder.getByRole("button", { name: "Start voice input" }));
+  await expect.element(recorder.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+  const sender = from.startsWith("the ") ? recorder : other;
+  await userEvent.click(sender.getByRole("button", { name: "Submit message" }));
+  await expect.element(sender.getByRole("button", { name: "Transcribing…" }).first()).toBeVisible();
+  if (from === "a view that then closes") second?.close();
+
+  const messages = () =>
+    dispatchedCommands().flatMap((command) =>
+      command.type === "message.dispatch" ? [command.text] : [],
+    );
+  expect(messages()).toEqual([]);
+  dictation.transcript.resolve("dictated");
+  const text = `${typed} dictated`.trim();
+  await vi.waitFor(() => expect(messages()).toEqual([text]));
+  expect(readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, thread.id)) ?? "").toBe("");
+
+  // The recording view must not keep the sent words: Enter in its empty editor sends nothing.
+  await expect.element(editor).not.toHaveTextContent("dictated");
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+  await insertText("next");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messages()).toEqual([text, "next"]));
 });

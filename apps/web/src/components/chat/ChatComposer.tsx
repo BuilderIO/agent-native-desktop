@@ -2338,11 +2338,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
     commitDraft: (text, selection) => {
       const snapshot = readComposerSnapshot();
-      applyPromptReplacement(0, snapshot.value.length, text, {
-        expectedText: snapshot.value,
-        selectionAfterReplace: selection,
-        focusEditorAfterReplace: false,
-      });
+      // A queued send in another view can clear the draft right after this. Rendering first lets that
+      // clear reach this view's prompt ref, so the same words are never sent twice.
+      flushSync(() =>
+        applyPromptReplacement(0, snapshot.value.length, text, {
+          expectedText: snapshot.value,
+          selectionAfterReplace: selection,
+          focusEditorAfterReplace: false,
+        }),
+      );
     },
   });
   const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
@@ -2870,6 +2874,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const stillLive =
           composerMountedRef.current && attachmentTargetKeyRef.current === queuedOwnerKey;
         if (stillLive) {
+          // Another view of this draft may have added the transcript, and this one has not rendered it yet.
+          promptRef.current = transcribedText;
           submitComposerRef.current(dispatchMode, submissionIntent, { afterDictation: true });
           return;
         }
