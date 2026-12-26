@@ -1714,12 +1714,10 @@ export function useComposerSend(input: ComposerSendInput) {
 
     const draftBeforePreparation =
       appDraft ?? useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
-    const draftChangedDuringPreparation = () => {
-      if (isCurrentRouteThread() && composerRef.current?.hasPendingAttachments() === true)
-        return true;
+    const worktreeStartChanged = () => {
       const stored = readStoredDraft();
-      if (
-        stored &&
+      return (
+        stored != null &&
         // Multiple models always get new worktrees, whatever the draft's own workspace is.
         ((multipleModelSelections === null &&
           (stored.envMode !== "worktree" || stored.worktreePath !== null)) ||
@@ -1727,8 +1725,12 @@ export function useComposerSend(input: ComposerSendInput) {
           (!serverPicksBase && turnPlanInput.activeThreadBranch !== null && !stored.branch) ||
           stored.environmentId !== environmentId ||
           stored.projectId !== activeProject.id)
-      )
+      );
+    };
+    const draftChangedDuringPreparation = () => {
+      if (isCurrentRouteThread() && composerRef.current?.hasPendingAttachments() === true)
         return true;
+      if (worktreeStartChanged()) return true;
       const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
       return composerDraftContentChanged(draftBeforePreparation, draft);
     };
@@ -1965,11 +1967,6 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
-    const worktreeStart = readWorktreeStart();
-    const worktreeBaseBranch = planComposerTurn({
-      ...turnPlanInput,
-      activeThreadBranch: worktreeStart.branch,
-    }).baseBranchForWorktree;
     // Every check that can abort the send is behind us, so the pane state is now on its way.
     const undoPaneDelivery = appView?.markDelivered();
     if (
@@ -2138,6 +2135,11 @@ export function useComposerSend(input: ComposerSendInput) {
       if (liveFileBlockReason !== null) {
         throw new Error(liveFileBlockReason);
       }
+      if (worktreeStartChanged()) {
+        throw new Error(
+          m(msg("Draft changed while preparing this message. Review it and send again.")),
+        );
+      }
       return turnAttachments;
     });
     if (failure === null && turnAttachmentsResult._tag === "Failure") {
@@ -2172,6 +2174,12 @@ export function useComposerSend(input: ComposerSendInput) {
       }
     }
 
+    // Read only now, so a base picked while the attachments were prepared still counts.
+    const worktreeStart = readWorktreeStart();
+    const worktreeBaseBranch = planComposerTurn({
+      ...turnPlanInput,
+      activeThreadBranch: worktreeStart.branch,
+    }).baseBranchForWorktree;
     let backgroundDraftOpened = false;
     let turnStartSucceeded = false;
     if (failure === null && turnAttachmentsResult._tag === "Success") {

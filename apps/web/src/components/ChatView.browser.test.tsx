@@ -459,6 +459,58 @@ it("Start from origin turned on after a New worktree send starts still counts", 
   });
 });
 
+it.each(["branch picked", "current checkout chosen"] as const)(
+  "a New worktree send follows its draft while a picture is prepared (%s)",
+  async (change) => {
+    await using draft = await openWorktreeDraft(`worktree-picture-${change.replaceAll(" ", "-")}`);
+    draft.finishLookups();
+    using _uploads = acceptAttachmentUploads();
+    await insertText("Look at this picture");
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+    draft.editor
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+    // The server confirms the upload only after the message already shows as sent.
+    const confirming = Promise.withResolvers<void>();
+    const confirmed = Promise.withResolvers<void>();
+    using _confirm = answerRpc(WS_METHODS.assetsCreateUrl, () => {
+      confirming.resolve();
+      return Effect.promise(() => confirmed.promise).pipe(
+        Effect.as({ relativeUrl: "/upload-1", expiresAt: 0 }),
+      );
+    });
+    await userEvent.keyboard("{Enter}");
+    await confirming.promise;
+    await vi.waitFor(() => expect(readComposerDraftPrompt(draft.draftId)).toBe(""));
+    useComposerDraftStore
+      .getState()
+      .setDraftThreadContext(
+        draft.draftId,
+        change === "branch picked" ? { branch: "release" } : { envMode: "local" },
+      );
+    confirmed.resolve();
+    if (change === "branch picked") {
+      await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+      expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({
+        type: "worktree",
+        baseRef: "release",
+      });
+      return;
+    }
+    await expect
+      .element(
+        page.getByText("Draft changed while preparing this message. Review it and send again."),
+      )
+      .toBeVisible();
+    expect(readComposerDraftPrompt(draft.draftId)).toContain("Look at this picture");
+    expect(draft.launch.calls).toHaveLength(0);
+  },
+);
+
 it.each(["current", "older"] as const)(
   "a branch cleared after a New worktree send starts is not used (%s server)",
   async (server) => {
