@@ -17,7 +17,8 @@ import { acquire, closeEditor, posthogApp, setEditor, useLibrary } from "./libra
 import type { SourceTurn } from "./requestedSourceEdit";
 import { rememberSourceDraft, settledSourceTurns, sourceBaseline } from "./sourceTurn";
 import { buildSourceEdits, type SourceBuild } from "./applySourceDraft";
-import { observeSourceTurn, settleSourceTurn } from "./sourceSettlement";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { observeSourceTurn, settleSourceTurn, stopPhoneTurn } from "./sourceSettlement";
 import { SourceTurnStatus } from "./SourceTurnStatus";
 import "~/index.css";
 
@@ -885,3 +886,25 @@ it.each(["queued", "running", "question", "waiting"])(
     }
   },
 );
+
+it("waits for the phone turn when Stop arrives before the reloaded chat", async () => {
+  const ref = { environmentId, threadId: ThreadId.make("reloading") };
+  const mac = { id: "mac", status: "running", userMessageId: "other" };
+  const atom = Atom.make({ projection: { runs: [mac] } });
+  using _detail = vi
+    .spyOn(environmentThreadDetails, "quietThreadAtom")
+    .mockReturnValue(atom as never);
+  commands.mockClear();
+  const stopped = stopPhoneTurn(ref, "phone", 1000);
+  expect(commands).not.toHaveBeenCalled();
+  appAtomRegistry.set(atom, {
+    projection: { runs: [mac, { id: "mine", status: "running", userMessageId: "phone" }] },
+  });
+  expect(await stopped).toBe(true);
+  expect(commands).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    threadEnvironment.interruptTurn,
+    { environmentId, input: { threadId: ref.threadId, runId: "mine", holdQueue: false } },
+    { reportFailure: false },
+  );
+});

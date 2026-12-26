@@ -176,7 +176,6 @@ const THREAD_POPOUT_SIZE = { width: 1080, height: 800 } as const;
 const DEVELOPMENT_LOAD_RETRY_DELAYS_MS = [100, 250, 500, 1_000, 2_000] as const;
 const RENDERER_RECOVERY_RELOAD_DELAY_MS = 500;
 const RENDERER_RECOVERY_MAX_ATTEMPTS = 3;
-const RENDERER_RECOVERY_WINDOW_MS = 60_000;
 const DEVELOPMENT_RETRYABLE_LOAD_ERROR_CODES = new Set([-2, -7, -9, -102, -105, -106, -118]);
 
 type WindowTitleBarOptions = Pick<
@@ -1580,7 +1579,7 @@ export const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           rendererRecoveryTimestamps = rendererRecoveryTimestamps.filter(
-            (timestamp) => now - timestamp < RENDERER_RECOVERY_WINDOW_MS,
+            (timestamp) => now - timestamp < ElectronWindow.RENDERER_RECOVERY_WINDOW_MS,
           );
           const shouldRecover = recoverable && !window.isDestroyed();
           // Past the budget, wait for the oldest attempt to leave the window instead of
@@ -1596,7 +1595,7 @@ export const make = Effect.gen(function* () {
               ? RENDERER_RECOVERY_RELOAD_DELAY_MS
               : Math.max(
                   RENDERER_RECOVERY_RELOAD_DELAY_MS,
-                  oldestAttempt + RENDERER_RECOVERY_WINDOW_MS - now,
+                  oldestAttempt + ElectronWindow.RENDERER_RECOVERY_WINDOW_MS - now,
                 );
           yield* logWindowWarning("main window render process gone", {
             reason: details.reason,

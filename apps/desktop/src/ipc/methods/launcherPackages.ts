@@ -588,8 +588,14 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                       const onLoad = () => {
                         if (ready()) finish();
                       };
+                      // Repeated crashes can delay the next reload by a full recovery window.
+                      const backoff =
+                        targetWindow.webContents.isCrashed() &&
+                        (input.action === "stop" || input.action === "recover")
+                          ? ElectronWindow.RENDERER_RECOVERY_WINDOW_MS
+                          : 0;
                       // oxlint-disable-next-line effecttsgo/global-timers -- Bounds wait for a hidden BrowserWindow main frame load.
-                      const timer = setTimeout(finish, 15_000);
+                      const timer = setTimeout(finish, backoff + 15_000);
                       targetWindow.webContents.on("did-finish-load", onLoad);
                       targetWindow.once("closed", finish);
                     });

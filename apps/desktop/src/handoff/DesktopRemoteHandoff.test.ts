@@ -864,6 +864,19 @@ describe("paired app requests", () => {
     t.store.remove("a");
     assert.deepEqual(t.open().snapshot(), []);
   });
+  it("keeps publication cancelled without claiming an unconfirmed Stop", async () => {
+    using t = fixture();
+    const row = await t.store.request(t.edit, t.send);
+    const op = t.store.operation("t3", row.messageId);
+    const result = await t.store.request(
+      { session: "a", input: { action: "stop", requestId: row.requestId } },
+      async () => ({ errorReason: "unavailable" }),
+    );
+    assert.isTrue(op.signal.aborted);
+    assert.equal(result.state, "failed");
+    assert.match(result.reason!, /Check the chat/);
+    assert.equal(t.open().snapshot()[0]?.request.state, "failed");
+  });
   it("reports Saved when the commit beat Stop", async () => {
     using t = fixture();
     const row = await t.store.request(t.edit, t.send);

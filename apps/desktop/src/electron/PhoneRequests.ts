@@ -198,7 +198,7 @@ export function createPhoneRequests(
   async function dispatch(r: Row, send: Dispatch, action: PhoneDispatch["action"]) {
     const operation = operations.get(r.messageId);
     if (operation && (action === "send" || action === "recover")) operation.send = send;
-    const reply = await send({
+    const input: PhoneDispatch = {
       id: r.id,
       version: r.version,
       action,
@@ -208,7 +208,29 @@ export function createPhoneRequests(
       ...(r.mod && { mod: r.mod }),
       ...((r.threadId || r.hint) && { threadId: r.threadId ?? r.hint! }),
       ...(r.viewport && { viewport: r.viewport }),
-    });
+    };
+    if (action === "stop") {
+      const ack = await send(input).catch(() => undefined);
+      const current = records.get(r.messageId);
+      // Publication is already cancelled. Don't claim the turn itself stopped
+      // when the replacement window couldn't load the chat or interrupt it.
+      if (
+        current?.state === "stopped" &&
+        (!ack || !("threadId" in ack) || ack.threadId !== r.threadId)
+      ) {
+        const failed: Row = {
+          ...current,
+          state: "failed",
+          reason: "Couldn’t confirm the agent stopped. Check the chat on your Mac.",
+          updated: Date.now(),
+        };
+        records.set(r.messageId, failed);
+        persist();
+        return failed;
+      }
+      return current ?? r;
+    }
+    const reply = await send(input);
     if (!reply || "errorReason" in reply)
       return update(r, {
         state: reply?.errorReason === "busy" ? "busy" : "failed",

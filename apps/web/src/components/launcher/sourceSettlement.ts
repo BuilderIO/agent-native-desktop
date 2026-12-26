@@ -9,6 +9,7 @@ import {
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { environmentThreadDetails, threadEnvironment } from "~/state/threads";
+import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { readThreadShell } from "~/state/entities";
 import { source } from "./sourceClient";
 import { buildSourceEdits } from "./applySourceDraft";
@@ -95,7 +96,30 @@ export function phoneProgress(messageId: string, progress: PhoneProgress) {
     (reply) => reply.applied === true,
   );
 }
-export async function interruptOwnedRun(ref: ScopedThreadRef, run: OrchestrationV2Run) {
+// After a reload the background chat may have no subscribers. Wait for this
+// message, even when the first snapshot already contains a different Mac run.
+export async function stopPhoneTurn(ref: ScopedThreadRef, messageId: string, timeoutMs: number) {
+  const atom = environmentThreadDetails.quietThreadAtom(ref);
+  const matches = (run: OrchestrationV2Run) => run.userMessageId === messageId;
+  const release = appAtomRegistry.mount(atom);
+  try {
+    await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      predicate: (detail) => !!detail?.projection.runs.some(matches),
+      timeoutMs,
+    });
+    const run = appAtomRegistry.get(atom)?.projection.runs.find(matches);
+    if (!run) return false;
+    if (["queued", "running", "preparing", "starting", "waiting"].includes(run.status))
+      await interruptOwnedRun(ref, run);
+    return true;
+  } finally {
+    release();
+  }
+}
+
+async function interruptOwnedRun(ref: ScopedThreadRef, run: OrchestrationV2Run) {
   // Legacy checkpoint capture can report waiting after the provider already
   // finished. The Mac cancelled publication, and there is no provider to stop.
   if (

@@ -21,7 +21,6 @@ import { readThreadShell, readThreadShells, waitForThreadShell } from "~/state/e
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { localEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { environmentServerConfigsAtom } from "~/state/server";
-import { environmentThreadDetails } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import { runModInstall } from "./modInstall";
 import { source } from "./sourceClient";
@@ -31,7 +30,7 @@ import { editorSourceBusy } from "./prepareAttachedSource";
 import { preferredAppChoice } from "./sourceAgent";
 import { sourceEditor } from "./editorFeatureRequest";
 import { registerBackgroundSourceThread } from "./sourceTurn";
-import { interruptOwnedRun, observeSourceTurn, phoneProgress } from "./sourceSettlement";
+import { observeSourceTurn, phoneProgress, stopPhoneTurn } from "./sourceSettlement";
 
 const isRequest = Schema.is(Schema.Struct({ input: PhoneDispatch, deadline: Schema.Number }));
 const fail = (errorDetail: string, errorReason = "failed") => ({ errorReason, errorDetail });
@@ -58,11 +57,7 @@ export async function startPhoneEdit(_router: AnyRouter, request: unknown) {
     if (!threadId) return fail("Couldn’t find this chat.");
     const ref = { environmentId, threadId: ThreadId.make(threadId) };
     if (input.action === "stop") {
-      const run = registry
-        .get(environmentThreadDetails.quietThreadAtom(ref))
-        ?.projection.runs.find((r) => r.userMessageId === messageId);
-      if (run && ["queued", "running", "preparing", "starting", "waiting"].includes(run.status))
-        await interruptOwnedRun(ref, run);
+      if (!(await stopPhoneTurn(ref, messageId, wait()))) return fail("Couldn’t find this change.");
     } else {
       registerBackgroundSourceThread(scopedThreadKey(ref), { messageId, appId: id });
       observeSourceTurn(ref, messageId, "recover");
