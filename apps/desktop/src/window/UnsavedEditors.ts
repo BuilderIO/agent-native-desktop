@@ -50,7 +50,8 @@ const pendingSaves = new Map<
   symbol,
   { window: BrowserWindow; title: string; onDiscard: (() => void) | undefined }
 >();
-let pendingConfirms = 0;
+/** Windows whose unsaved work the person is being asked about right now. */
+const confirming = new Map<BrowserWindow, number>();
 let deps: UnsavedEditorsDeps | undefined;
 
 async function defaultShowMessageBox(window: BrowserWindow, options: MessageBoxOptions) {
@@ -90,8 +91,8 @@ export function watchPendingSave(
   };
 }
 
-export function isConfirmingUnsavedEditors(): boolean {
-  return pendingConfirms > 0;
+export function isConfirmingUnsavedEditors(window: BrowserWindow): boolean {
+  return confirming.has(window);
 }
 
 /** Test seam: replaces the native dialog. */
@@ -154,11 +155,15 @@ export async function confirmDiscardUnsavedEditors(
   windows: readonly BrowserWindow[],
   action: "quit" | "close" | "restart" | "reload",
 ): Promise<boolean> {
-  pendingConfirms++;
+  for (const window of windows) confirming.set(window, (confirming.get(window) ?? 0) + 1);
   try {
     return await runConfirmDiscardUnsavedEditors(windows, action);
   } finally {
-    pendingConfirms--;
+    for (const window of windows) {
+      const left = (confirming.get(window) ?? 1) - 1;
+      if (left > 0) confirming.set(window, left);
+      else confirming.delete(window);
+    }
   }
 }
 
