@@ -70,6 +70,7 @@ export interface SettingsHostOptions {
   onOpenFolder?: (folder: "drafts" | "logs") => Promise<void> | void;
   services: SettingsServices;
   openPermission?: (pane: string) => Promise<void>;
+  login?: { get: () => boolean; set: (enabled: boolean) => void };
   accelerator?: {
     isRegistered: (value: string) => boolean;
     register: (value: string, callback: () => void) => boolean;
@@ -81,6 +82,10 @@ export function createSettingsHost(options: SettingsHostOptions) {
   const isCurrent = () => !disposed && options.isCurrent();
   const owned = new Map<ShortcutKey, string>();
   const accelerators = options.accelerator ?? Electron.globalShortcut;
+  const login = options.login ?? {
+    get: () => Electron.app.getLoginItemSettings().openAtLogin,
+    set: (enabled: boolean) => Electron.app.setLoginItemSettings({ openAtLogin: enabled }),
+  };
   const current = () => {
     if (!isCurrent()) throw new SettingsError("session_changed");
   };
@@ -169,6 +174,16 @@ export function createSettingsHost(options: SettingsHostOptions) {
     ...(options.requestWorkspaceApproval
       ? { requestWorkspaceApproval: options.requestWorkspaceApproval }
       : {}),
+    getLogin: async () => login.get(),
+    setLogin: async (enabled) => {
+      login.set(enabled);
+      try {
+        current();
+        if (login.get() !== enabled) throw new SettingsError("invalid_response");
+      } catch {
+        throw new SettingsError("outcome_uncertain");
+      }
+    },
     registerShortcut,
   });
   const appVersion = (() => {
@@ -285,7 +300,11 @@ export function createSettingsHost(options: SettingsHostOptions) {
    * here is either read from the real local store/Electron or the source's own
    * unknown representation; nothing invents an "off" for a state we cannot read.
    */
-  async function localSnapshot(session: Session, preferences: Preferences): Promise<LocalSnapshot> {
+  async function localSnapshot(
+    session: Session,
+    preferences: Preferences,
+    login: boolean,
+  ): Promise<LocalSnapshot> {
     const config = await readFeatureConfig(session);
     const signedInAs = await readSignedInEmail(session);
     const labs = await localLabs(signedInAs !== null);
@@ -312,6 +331,7 @@ export function createSettingsHost(options: SettingsHostOptions) {
           };
     return {
       general: {
+        launchAtLogin: login,
         hideWhenInactive:
           preferences.hideWhenInactive === true || config.autoHidePopoverEnabled === true,
         canOpenPrivacySettings: mac || options.platform === "win32",
@@ -371,15 +391,18 @@ export function createSettingsHost(options: SettingsHostOptions) {
     return services.fenced(async (session, check) => {
       const preferences = await backend.readPreferences();
       check();
+      const login = await backend.getLogin();
+      check();
       let observed: LocalSnapshot;
       try {
         observed = await options.services.readSnapshot(session);
       } catch (error) {
         if (!isUnavailable(error)) throw error;
-        observed = await localSnapshot(session, preferences);
+        observed = await localSnapshot(session, preferences, login);
       }
       check();
       validateSnapshot(observed);
+      if (observed.general.launchAtLogin !== login) throw new SettingsError("invalid_response");
       return { ...observed, preferences };
     });
   }
@@ -389,6 +412,7 @@ export function createSettingsHost(options: SettingsHostOptions) {
       snapshot: [],
       "signin.snapshot": [],
       "preference.set": ["key", "value"],
+      "login.set": ["enabled"],
       "feature.patch": ["patch"],
       "permission.open": ["key"],
       "auth.password": ["email", "password"],
@@ -447,6 +471,9 @@ export function createSettingsHost(options: SettingsHostOptions) {
       case "preference.set":
         if (typeof input.key !== "string") throw new SettingsError("invalid");
         return backend.setPreference(input.key as PreferenceKey, input.value);
+      case "login.set":
+        if (typeof input.enabled !== "boolean") throw new SettingsError("invalid");
+        return backend.setLogin(input.enabled);
       case "feature.patch":
         return services.patch(input.patch);
       case "permission.open": {

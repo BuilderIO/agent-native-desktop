@@ -113,6 +113,8 @@ export interface BackendOptions {
   providerStatus?: (
     session: Session,
   ) => Promise<{ native: boolean; builder: boolean; gemini: boolean; groq: boolean }>;
+  getLogin?: () => Promise<boolean>;
+  setLogin?: (enabled: boolean) => Promise<void>;
   registerShortcut?: (
     key: PreferenceKey,
     value: string,
@@ -544,7 +546,7 @@ export function createSettingsBackend(options: BackendOptions) {
     }
   }
 
-  async function localOperation<T>(fn: () => Promise<T>): Promise<T> {
+  async function localOperation<T>(fn: () => Promise<T>, mutating = false): Promise<T> {
     const s = session();
     let changed = false;
     const watcher = (_event: unknown, cookie: Cookie) => {
@@ -558,7 +560,12 @@ export function createSettingsBackend(options: BackendOptions) {
     try {
       check();
       const result = await fn();
-      check();
+      try {
+        check();
+      } catch (error) {
+        if (mutating) throw new SettingsError("outcome_uncertain");
+        throw error;
+      }
       return result;
     } finally {
       s.cookies.removeListener("changed", watcher);
@@ -898,6 +905,28 @@ export function createSettingsBackend(options: BackendOptions) {
   return {
     readPreferences: () => localOperation(readPreferencesFile),
     setPreference,
+    getLogin: async () => {
+      if (!options.getLogin) throw new SettingsError("unavailable");
+      return localOperation(async () => {
+        try {
+          return await options.getLogin!();
+        } catch {
+          throw new SettingsError("operation_failed");
+        }
+      });
+    },
+    setLogin: async (enabled: boolean) => {
+      if (typeof enabled !== "boolean") throw new SettingsError("invalid");
+      if (!options.setLogin) throw new SettingsError("unavailable");
+      return localOperation(async () => {
+        try {
+          await options.setLogin!(enabled);
+        } catch (error) {
+          if (error instanceof SettingsError) throw error;
+          throw new SettingsError("operation_failed");
+        }
+      }, true);
+    },
     native,
     getLabs: () => callLab("get-lab-states"),
     setLab: async (key: string, enabled: boolean) => {

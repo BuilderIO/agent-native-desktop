@@ -17,6 +17,7 @@ type SnapshotPart<T> = Omit<T, FunctionKeys<T>>;
 export interface SettingsSnapshot {
   preferences: Preferences;
   general: {
+    launchAtLogin: boolean;
     hideWhenInactive: boolean;
     canOpenPrivacySettings: boolean;
     accessRows: Array<{ key: string; label: string; description: string; granted: boolean | null }>;
@@ -59,6 +60,7 @@ export type SettingsOperation =
   | { operation: "snapshot" }
   | { operation: "signin.snapshot" }
   | { operation: "preference.set"; key: PreferenceKey; value: boolean | string }
+  | { operation: "login.set"; enabled: boolean }
   | { operation: "feature.patch"; patch: Record<string, unknown> }
   | { operation: "native"; command: NativeOperation; payload?: unknown }
   | { operation: "permission.open"; key: string }

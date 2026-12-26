@@ -27,6 +27,7 @@ async function hostFixture(openSignIn: SettingsHostOptions["openSignIn"] = async
     isCurrent: () => true,
     openSignIn,
     services,
+    login: { get: () => false, set: () => {} },
     accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
   });
   return { host, native, cleanup: () => NodeFSP.rm(dir, { recursive: true, force: true }) };
@@ -82,6 +83,7 @@ test("snapshot returns observed account, provider and Labs state", async () => {
   const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
   const snapshot = {
     general: {
+      launchAtLogin: true,
       hideWhenInactive: false,
       canOpenPrivacySettings: true,
       accessRows: [],
@@ -142,6 +144,7 @@ test("snapshot returns observed account, provider and Labs state", async () => {
     isCurrent: () => true,
     openSignIn: async () => {},
     services,
+    login: { get: () => true, set: () => {} },
     accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
   });
   try {
@@ -181,6 +184,40 @@ test("snapshot returns observed account, provider and Labs state", async () => {
   }
 });
 
+test("login write followed by failed readback reports an uncertain outcome", async () => {
+  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
+  const session = { cookies: { on() {}, removeListener() {} } } as unknown as Session;
+  let enabled = false;
+  const set = vi.fn((value: boolean) => {
+    enabled = value;
+  });
+  const host = createSettingsHost({
+    stateDir: dir,
+    platform: "darwin",
+    session: () => session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+    services: {} as SettingsServices,
+    login: {
+      get: () => {
+        throw Error("readback failed");
+      },
+      set,
+    },
+    accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
+  });
+  try {
+    await expect(host.dispatch({ operation: "login.set", enabled: true })).rejects.toEqual(
+      expect.objectContaining({ code: "outcome_uncertain" }),
+    );
+    expect(set).toHaveBeenCalledTimes(1);
+    expect(enabled).toBe(true);
+  } finally {
+    host.dispose();
+    await NodeFSP.rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("a saved shortcut cannot reuse a value an earlier row already saved", async () => {
   for (const persisted of [false, true]) {
     const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "settings-host-test-"));
@@ -200,6 +237,7 @@ test("a saved shortcut cannot reuse a value an earlier row already saved", async
       openSignIn: async () => {},
       services: {} as SettingsServices,
       shortcutAction: () => {},
+      login: { get: () => false, set: () => {} },
       // No OS registration at all: the port must refuse from its own table, like the source does
       // before it registers anything.
       accelerator: { isRegistered: () => false, register: () => true, unregister: () => {} },
@@ -243,6 +281,7 @@ test("a refused shortcut names the row, as the source's own sentence does", asyn
     openSignIn: async () => {},
     services: {} as SettingsServices,
     shortcutAction: () => {},
+    login: { get: () => false, set: () => {} },
     accelerator: {
       isRegistered: (value) => value === "Ctrl+R",
       register: () => true,
@@ -283,6 +322,7 @@ test("shortcut callbacks cannot act after session change or disposal", async () 
       openSignIn: async () => {},
       services: {} as SettingsServices,
       shortcutAction: action,
+      login: { get: () => false, set: () => {} },
       accelerator: {
         isRegistered: () => false,
         register: (_value, registered) => {
@@ -334,11 +374,13 @@ test("settings snapshot falls back to local truth when the settings service is u
     isCurrent: () => true,
     openSignIn: async () => {},
     services,
+    login: { get: () => true, set: () => {} },
     accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
   });
   try {
     const snapshot = (await host.dispatch({ operation: "snapshot" })) as {
       general: {
+        launchAtLogin: boolean;
         hideWhenInactive: boolean;
         accessRows: Array<{ key: string; granted: boolean | null }>;
       };
@@ -348,6 +390,7 @@ test("settings snapshot falls back to local truth when the settings service is u
       labs: { signedIn: boolean; values: unknown[] };
       preferences: { hideWhenInactive?: boolean; recordShortcut?: string };
     };
+    expect(snapshot.general.launchAtLogin).toBe(true);
     expect(snapshot.general.hideWhenInactive).toBe(true);
     expect(snapshot.recording.localRecordingMode).toBe("composed");
     expect(snapshot.recording.recordShortcut).toBe("Cmd+R");
@@ -385,6 +428,7 @@ test("sign-in snapshot reports the service origin when its service is unavailabl
     isCurrent: () => true,
     openSignIn: async () => {},
     services,
+    login: { get: () => false, set: () => {} },
     accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
   });
   try {

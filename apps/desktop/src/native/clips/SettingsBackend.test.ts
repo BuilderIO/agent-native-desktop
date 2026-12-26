@@ -722,6 +722,30 @@ test("cancelling magic link during token acceptance reports an uncertain outcome
   NodeAssert.equal(f.calls.filter((c) => c.url.includes("/auth/logout")).length, 0);
 });
 
+test("login setting reports uncertainty after a write and preserves adapter errors", async () => {
+  const f = fixture();
+  const b = createSettingsBackend({
+    stateDir: "/unused",
+    session: () => f.session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+    setLogin: async () => {
+      f.change();
+    },
+  });
+  await rejectsCode(b.setLogin(true), "outcome_uncertain");
+  const other = createSettingsBackend({
+    stateDir: "/unused",
+    session: () => f.session,
+    isCurrent: () => true,
+    openSignIn: async () => {},
+    setLogin: async () => {
+      throw new SettingsError("outcome_uncertain");
+    },
+  });
+  await rejectsCode(other.setLogin(true), "outcome_uncertain");
+});
+
 test("cancelling browser sign-in aborts its broker and rejects a late response", async () => {
   const f = fixture();
   let release!: () => void;

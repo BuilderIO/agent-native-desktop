@@ -27,6 +27,8 @@ export interface SettingsProps {
   onBack: () => void;
   meetingsEnabled?: boolean;
   dictationEnabled?: boolean;
+  launchAtLogin: boolean;
+  onLaunchAtLoginChange: (value: boolean) => void;
   hideWhenInactive: boolean;
   onHideWhenInactiveChange: (value: boolean) => void;
   accessRows: SystemAccessRow[];
@@ -125,6 +127,17 @@ export function Settings(props: SettingsProps) {
           {active.id === "general" ? (
             <div className="mx-auto grid w-full max-w-[620px] gap-7 pb-4">
               <SettingsGroup label="App">
+                <SettingsRow
+                  label="Open at login"
+                  description="Open Clips automatically on login"
+                  control={
+                    <Switch
+                      checked={props.launchAtLogin}
+                      onCheckedChange={props.onLaunchAtLoginChange}
+                      aria-label="Open at login"
+                    />
+                  }
+                />
                 <SettingsRow
                   label="Hide when inactive"
                   description="Close the Clips window when switching to another application"

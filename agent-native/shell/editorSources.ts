@@ -485,11 +485,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     entryMarker: "openDAW Studio",
     editableRoots: ["packages/app/studio/src/"],
     extraExtensions: [".sass"],
-    baseOnlyPaths: [
-      "packages/app/studio/src/boot.ts",
-      "packages/lib/dom/src/css-utils.ts",
-      "packages/lib/dom/src/files.ts",
-    ],
+    baseOnlyPaths: ["packages/app/studio/src/boot.ts", "packages/lib/dom/src/css-utils.ts"],
   },
   {
     kind: "rust-trunk",

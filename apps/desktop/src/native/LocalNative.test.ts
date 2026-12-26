@@ -32,6 +32,7 @@ vi.mock("electron", () => {
       destroy() {}
     },
     Menu: { buildFromTemplate: () => ({}) },
+    app: { getLoginItemSettings: () => ({ openAtLogin: false }), setLoginItemSettings: () => {} },
     dialog: { showMessageBox: async () => ({ response: 1 }) },
   };
 });

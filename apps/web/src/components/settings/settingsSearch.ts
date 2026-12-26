@@ -1156,14 +1156,6 @@ export const SETTINGS_SEARCH_ITEMS = [
     ],
   },
   {
-    id: "launch-at-login",
-    title: msg("Launch at login"),
-    to: "/settings/maintenance",
-    searchTerms: [msg("open start startup automatically login items restart mac")],
-    desktopOnly: true,
-    macOnly: true,
-  },
-  {
     id: "new-threads",
     title: msg("New threads"),
     to: "/settings/threads",

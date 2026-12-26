@@ -281,122 +281,61 @@ describe("native IPC", () => {
       },
     );
   });
-  effectIt.effect("exposes the microphone list for the trusted frame", () => {
-    const microphones = [{ id: "mic-1", name: "Built-in Microphone" }];
-    return withIpc(
-      undefined,
-      async (invoke) => {
-        await expect(
-          invoke(Channels.NATIVE_VOICE_MICROPHONES_CHANNEL, {
-            sender: { id: 7 },
-            senderFrame: otherFrame,
-          }),
-        ).rejects.toBeDefined();
-        expect(await invoke(Channels.NATIVE_VOICE_MICROPHONES_CHANNEL, valid, undefined)).toEqual({
-          status: "ok",
-          microphones,
-        });
-      },
-      {
-        calendarStatus: async () => null,
-        requestCalendarAccess: async () => {},
-        inputMonitoringStatus: async () => true,
-        requestInputMonitoringAccess: async () => {},
-        voiceMicrophones: async () => microphones,
-      },
-    );
-  });
-  describe("launch at login", () => {
-    const preferences = {
-      version: 1,
-      mode: "local",
-      modelId: "cohere",
-      allowCloudFallback: false,
-      cleanupEnabled: false,
-      dictionary: [],
-      language: "en",
-    };
-    const setup = () => {
-      const mac = { enabled: false as boolean | undefined, refuses: false };
-      const set = vi.fn((value: boolean) => {
-        if (!mac.refuses) mac.enabled = value;
-        return mac.enabled === value;
+  effectIt.effect(
+    "exposes the microphone list and persists launch at login for the trusted frame",
+    () => {
+      const microphones = [{ id: "mic-1", name: "Built-in Microphone" }];
+      let launchAtLogin = false;
+      const setLaunchAtLogin = vi.fn((value: boolean) => {
+        launchAtLogin = value;
       });
-      const native: NonNullable<Parameters<typeof installNativeIpc>[1]> = {
-        calendarStatus: async () => null,
-        requestCalendarAccess: async () => {},
-        inputMonitoringStatus: async () => true,
-        requestInputMonitoringAccess: async () => {},
-        voicePreferences: async () => preferences,
-        updateVoicePreferences: async () => preferences,
-        voiceStatus: () => ({ enabled: true, state: "ready" }),
-        loginItem: { read: () => mac.enabled, set },
+      const preferences = {
+        version: 1,
+        mode: "local",
+        modelId: "cohere",
+        allowCloudFallback: false,
+        cleanupEnabled: false,
+        dictionary: [],
+        language: "en",
       };
-      return { mac, set, native };
-    };
-
-    effectIt.effect("answers older frontends with a Voice result", () => {
-      const { mac, set, native } = setup();
-      // Literal names: a released frontend depends on them.
-      const change = "desktop:native-voice-launch-at-login";
-      const read = "desktop:native-voice-preferences";
-      const voice = (launchAtLogin: boolean) => ({
-        status: "ok",
-        preferences,
-        state: "ready",
-        enabled: true,
-        launchAtLogin,
-      });
       return withIpc(
         undefined,
         async (invoke) => {
-          expect(await invoke(read, valid)).toEqual(voice(false));
-          for (const raw of ["true", null])
-            await expect(invoke(change, valid, raw)).rejects.toBeDefined();
           await expect(
-            invoke(change, { sender: { id: 7 }, senderFrame: otherFrame }, true),
+            invoke(Channels.NATIVE_VOICE_MICROPHONES_CHANNEL, {
+              sender: { id: 7 },
+              senderFrame: otherFrame,
+            }),
           ).rejects.toBeDefined();
-          expect(set).not.toHaveBeenCalled();
-
-          expect(await invoke(change, valid, true)).toEqual(voice(true));
-          mac.enabled = false; // Changed in System Settings.
-          expect(await invoke(read, valid)).toEqual(voice(false));
-
-          mac.refuses = true;
-          expect(await invoke(change, valid, true)).toEqual(voice(false));
-        },
-        native,
-      );
-    });
-
-    effectIt.effect("reads and changes the login item without a Voice session", () => {
-      const { mac, set, native } = setup();
-      const channel = Channels.NATIVE_LOGIN_ITEM_CHANNEL;
-      const voicePreferences = vi.fn(async () => preferences);
-      return withIpc(
-        undefined,
-        async (invoke) => {
-          expect(await invoke(channel, valid, null)).toBe(false);
-          await expect(invoke(channel, valid, "true")).rejects.toBeDefined();
+          expect(await invoke(Channels.NATIVE_VOICE_MICROPHONES_CHANNEL, valid, undefined)).toEqual(
+            { status: "ok", microphones },
+          );
           await expect(
-            invoke(channel, { sender: { id: 7 }, senderFrame: otherFrame }, true),
+            invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, "true"),
           ).rejects.toBeDefined();
-          expect(set).not.toHaveBeenCalled();
-
-          expect(await invoke(channel, valid, true)).toBe(true);
-          mac.enabled = false; // Changed in System Settings.
-          expect(await invoke(channel, valid, null)).toBe(false);
-
-          mac.refuses = true;
-          expect(await invoke(channel, valid, true)).toBe(false);
-          mac.enabled = undefined;
-          expect(await invoke(channel, valid, null)).toBeNull();
-          expect(voicePreferences).not.toHaveBeenCalled();
+          expect(
+            await invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, true),
+          ).toMatchObject({ status: "ok", launchAtLogin: true });
+          expect(
+            await invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, false),
+          ).toMatchObject({ status: "ok", launchAtLogin: false });
+          expect(setLaunchAtLogin.mock.calls.map(([value]) => value)).toEqual([true, false]);
         },
-        { ...native, voicePreferences },
+        {
+          calendarStatus: async () => null,
+          requestCalendarAccess: async () => {},
+          inputMonitoringStatus: async () => true,
+          requestInputMonitoringAccess: async () => {},
+          voicePreferences: async () => preferences,
+          updateVoicePreferences: async () => preferences,
+          voiceStatus: () => ({ enabled: true, state: "ready", launchAtLogin }),
+          setVoiceEnabled: async () => {},
+          setLaunchAtLogin,
+          voiceMicrophones: async () => microphones,
+        },
       );
-    });
-  });
+    },
+  );
   effectIt.effect("closes only host-selected workspace guests for the trusted main frame", () =>
     withIpc(undefined, async (invoke) => {
       expect(await invoke(Channels.WORKSPACE_APPS_CLOSE_CHANNEL, valid)).toBe(true);

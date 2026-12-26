@@ -354,6 +354,8 @@ export function SettingsRoot({
         onBack={onBack}
         meetingsEnabled={snapshot.meetingsEnabled}
         dictationEnabled={snapshot.dictationEnabled}
+        launchAtLogin={general.launchAtLogin}
+        onLaunchAtLoginChange={(enabled) => run({ operation: "login.set", enabled })}
         hideWhenInactive={general.hideWhenInactive}
         onHideWhenInactiveChange={(value) => {
           void pref("hideWhenInactive", value).catch(() => {});

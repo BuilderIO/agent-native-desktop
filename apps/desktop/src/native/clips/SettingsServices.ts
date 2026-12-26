@@ -96,6 +96,7 @@ export function validateSnapshot(v: unknown): asserts v is Omit<SettingsSnapshot
     g = v.general;
   if (!obj(g.update)) throw new SettingsError("invalid_response");
   if (
+    typeof g.launchAtLogin !== "boolean" ||
     typeof g.hideWhenInactive !== "boolean" ||
     typeof g.canOpenPrivacySettings !== "boolean" ||
     !Array.isArray(g.accessRows) ||

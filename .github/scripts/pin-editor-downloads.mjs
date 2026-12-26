@@ -16,8 +16,6 @@ for (const id of [
   "filmcraft",
   "effectcraft",
   "gridcraft",
-  "deckcraft",
-  "wordcraft",
   "notecraft",
   "mailcraft",
   "lightcraft",

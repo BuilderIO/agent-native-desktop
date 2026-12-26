@@ -32,6 +32,8 @@ export type VoiceSettingsProps = {
   apps?: readonly { id: string; name: string }[];
   microphones?: readonly { id: string; name: string }[];
   onRefreshMicrophones?: () => void;
+  launchAtLogin?: boolean;
+  onLaunchAtLoginChange?: (enabled: boolean) => void;
 };
 
 const defaultSupportedModels: readonly VoiceModel[] = [
@@ -62,6 +64,8 @@ export function VoiceSettings({
   apps = [],
   microphones = [],
   onRefreshMicrophones,
+  launchAtLogin = false,
+  onLaunchAtLoginChange,
 }: VoiceSettingsProps) {
   const id = useId();
   const [spoken, setSpoken] = useState("");
@@ -148,6 +152,16 @@ export function VoiceSettings({
           <button type="button" onClick={onRefreshMicrophones}>
             Refresh microphones
           </button>
+        )}
+        {onLaunchAtLoginChange && (
+          <label className="voice-choice">
+            <input
+              type="checkbox"
+              checked={launchAtLogin}
+              onChange={(event) => onLaunchAtLoginChange(event.target.checked)}
+            />
+            <span>Launch at login</span>
+          </label>
         )}
       </fieldset>
       <fieldset className="voice-settings__section">
