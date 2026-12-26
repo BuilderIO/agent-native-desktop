@@ -1851,7 +1851,8 @@ it.each(["reviewedRemove", "reviewedUndo"] as const)(
       ensure: ensurePackage,
       rollback: vi.fn(),
       installedVersion: vi.fn(),
-      requireClosed: vi.fn(),
+      holdPage: vi.fn(),
+      servingEdition: vi.fn(),
     });
     const owner = windowOwner();
     const settled = async () => {

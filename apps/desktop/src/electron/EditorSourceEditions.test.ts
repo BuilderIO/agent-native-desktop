@@ -1374,42 +1374,54 @@ it("updates and restores the MailCraft package and both saved changes inside the
     onBeforeRollback: launcher.beforeEditorRollback,
     resolveEdition: launcher.editorEdition,
   });
+  const url = "t3code-dev://mailcraft.artcraft.invalid/";
+  const checkPage = async (version: string) => {
+    const wasm = await (await packages.serve(new Request(url + "app.wasm"))).text();
+    expect(wasm).toContain("built:" + version);
+    expect(wasm).toContain("Split inbox");
+    expect(wasm).toContain("Check audience");
+  };
   const check = async (version: string) => {
-    const { url } = await packages.ensure(id, "weekly");
-    expect(packages.version(id)).toBe(version);
     const installed = await NodeFSP.readFile(
       NodePath.join(h.pkgRoot, id, "installed.json"),
       "utf8",
     );
     expect(JSON.parse(installed)).toMatchObject({ version });
-    const wasm = await (await packages.serve(new Request(url + "app.wasm"))).text();
-    expect(wasm).toContain("built:" + version);
-    expect(wasm).toContain("Split inbox");
-    expect(wasm).toContain("Check audience");
+    await packages.ensure(id, "open");
+    expect(packages.version(id)).toBe(version);
+    const html = await (await packages.serve(new Request(url))).text();
+    expect(html).toContain("agent-native:dirty");
+    open = true;
+    await checkPage(version);
   };
   const update = () => launcher.handle({ action: "editorUpgrade", id });
   try {
     await check("0.17.1");
     fetch.mockResolvedValueOnce(new Response(h.zip2));
     await update();
+    await checkPage("0.17.1");
     await check("0.19.0");
-    open = true;
-    await expect(launcher.handle({ action: "editorRollback", id })).rejects.toThrow(/in use/);
-    open = false;
     await launcher.handle({ action: "editorRollback", id });
+    await checkPage("0.19.0");
     await check("0.17.1");
 
     fetch.mockResolvedValueOnce(new Response(h.zip1));
     await expect(update()).rejects.toThrow();
-    await check("0.17.1");
-    fetch.mockImplementationOnce(async () => {
-      open = true;
-      return new Response(h.zip2);
-    });
-    await expect(update()).rejects.toThrow(/in use/);
+    await checkPage("0.17.1");
+    fetch.mockResolvedValueOnce(new Response(h.zip2));
+    await update();
+    await checkPage("0.17.1");
+    packages.close();
+    open = false;
+    await check("0.19.0");
+    await launcher.handle({ action: "editorRollback", id });
+    await checkPage("0.19.0");
+    packages.close();
+    open = false;
     await check("0.17.1");
     open = false;
-    // A previous Desktop updated the edition alone. The verified download is available offline.
+    fetch.mockResolvedValueOnce(new Response(h.zip2));
+    // A previous Desktop updated the edition alone.
     await old.editions.upgrade(id, false);
     expect(await launcher.handle({ action: "editorStatus", id })).toMatchObject({
       updatePending: true,
@@ -1418,10 +1430,11 @@ it("updates and restores the MailCraft package and both saved changes inside the
     await check("0.19.0");
 
     // A source-only rollback left the newer package installed.
+    open = false;
     await old.editions.rollback(id);
     await update();
     await check("0.19.0");
-    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(fetch).toHaveBeenCalledTimes(5);
   } finally {
     await launcher.dispose();
     packages.close();

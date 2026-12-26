@@ -23,7 +23,7 @@ import { ModIntent, type IntentDetails } from "../customApps/ModTransfer";
 import { ModCode } from "./T3ModCard";
 import { TeamSourceLine } from "./TeamMods";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
-import { setEditor, showModsDrawer } from "./library";
+import { editors, noteModChanges, setEditor, showModsDrawer } from "./library";
 import { formatElapsed } from "./getProgress";
 import { source, type SourceStatus } from "./sourceClient";
 import { useModRequest } from "./useModRequest";
@@ -396,6 +396,7 @@ function SourceSession({
       action === "editorUpgrade" ? "upgrade" : "other",
       async () => {
         const snapshot = readSession(appId);
+        const packaged = editors.some((app) => app.id === appId && app.web);
         if (action === "editorUpgrade") {
           const result = await runBackgroundAction({
             appId,
@@ -421,6 +422,7 @@ function SourceSession({
             return;
           updateSession(appId, { status: fresh });
           if (
+            !packaged &&
             !document.querySelector(
               'iframe[data-editor-id="' + CSS.escape(appId) + '"][data-unsaved-changes="true"]',
             )
@@ -486,7 +488,9 @@ function SourceSession({
           previewPatch: "",
           note: action === "editorSave" ? gt`Saved version` : "",
         });
-        editionCallbacks.get(appId)?.();
+        if (packaged && action === "editorRollback")
+          noteModChanges([{ appId, id: "source-edition", update: true }]);
+        else editionCallbacks.get(appId)?.();
         window.dispatchEvent(new Event("launcher-mods-changed"));
       },
       action === "editorSave"

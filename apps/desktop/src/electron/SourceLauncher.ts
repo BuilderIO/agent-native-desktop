@@ -754,7 +754,7 @@ export function createSourceLauncher(
   },
   packages?: Pick<
     ReturnType<typeof createLauncherPackages>,
-    "ensure" | "rollback" | "installedVersion" | "requireClosed"
+    "ensure" | "rollback" | "installedVersion" | "holdPage" | "servingEdition"
   >,
   transport?: CommunityTransport,
   teamServiceFor?: (environmentId: string | undefined) => TeamModService | undefined,
@@ -954,6 +954,7 @@ export function createSourceLauncher(
       return dir && NodeFS.existsSync(NodePath.join(dir, "index.html")) ? { dir } : undefined;
     },
     onFallback: reportFallback,
+    servingEdition: packages?.servingEdition,
     onStage: reportGetStage,
     ...editorEditionsOptions,
   });
@@ -3475,7 +3476,7 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
         case "editorRollback": {
           if (web && packages) {
-            packages.requireClosed(id);
+            packages.holdPage(id);
             const previous = await editorEditions.rollbackVersion(id);
             if (previous && previous !== (await packages.installedVersion(id))) {
               await packages.rollback(id, previous);
