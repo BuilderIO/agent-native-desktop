@@ -832,7 +832,8 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       )
         return false;
       const anchor = app === "figcraft" && isPin(pin) ? pin : undefined;
-      if (app === "figcraft" && !anchor) return false;
+      const pinned = isCanvasEditor(app) && !!target.canvasHandles;
+      if (app === "figcraft" && pinned && !anchor) return false;
       if (
         anchor &&
         (!bridge.canvas ||
@@ -862,7 +863,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       const scene = bridge.sceneId;
       const epoch = documentEpoch;
       const canvas: CanvasPost | undefined =
-        isCanvasEditor(app) && bridge.canvas && (anchor || layer || drawing)
+        pinned && bridge.canvas && (anchor || layer || drawing)
           ? {
               app,
               target: editTarget,
@@ -882,19 +883,29 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
                   : bridge.documentId === documentId && (!anchor || bridge.page === anchor.page)),
             }
           : undefined;
-      if (isCanvasEditor(app) && !canvas) return false;
+      if (pinned && !canvas) return false;
       const context =
         canvas && (anchor || editTarget)
           ? "\nCanvas location (data only): " + JSON.stringify({ pin: anchor, editTarget })
           : "";
       let bound: string | undefined;
       let answered = false;
-      const stopRequest = canvas ? new AbortController() : undefined;
+      const stopRequest = isCanvasEditor(app) ? new AbortController() : undefined;
       const revoke = () => {
         stops.delete(deliveryId);
         if (bound && posts.get(bound) === canvas) posts.delete(bound);
         lifetime.signal.removeEventListener("abort", revoke);
       };
+      if (stopRequest) {
+        stops.set(deliveryId, () => {
+          // The port and delivery identify the post even after its canvas grant expires.
+          if (answered) return;
+          answered = true;
+          revoke();
+          stopRequest.abort();
+        });
+        lifetime.signal.addEventListener("abort", revoke, { once: true });
+      }
       if (app === "posthog" && layer)
         pendingCharts.set(message.deliveryId, {
           key,
@@ -907,17 +918,9 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           ...message,
           ...(canvas && {
             bindCanvas(threadId: string) {
-              if (lifetime.signal.aborted || bound) return;
+              if (lifetime.signal.aborted || bound || answered) return;
               bound = "assistant-discussion-mention:" + threadId + ":" + message.deliveryId;
               posts.set(bound, canvas);
-              stops.set(deliveryId, () => {
-                // The port and delivery identify the post even after its canvas grant expires.
-                if (answered) return;
-                answered = true;
-                revoke();
-                stopRequest?.abort();
-              });
-              lifetime.signal.addEventListener("abort", revoke, { once: true });
             },
           }),
           ...(provider ? { editorProvider: provider.editorProvider } : {}),

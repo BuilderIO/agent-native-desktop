@@ -49,8 +49,10 @@ const canvasDiscussionPrefix = `${ASSISTANT_DISCUSSION_THREAD_PREFIX}canvas-`;
 export const isCanvasDiscussion = (id: string) => id.startsWith(canvasDiscussionPrefix);
 // The installed Excalidraw comment mod only has permission to share text and labels.
 export const isCanvasEditor = (app: string) => app === "figcraft" || app === "photocraft";
+/** Off until a canvas turn can run with nothing but its own tools; comments start a normal chat. */
+export const canvasRepliesEnabled = (): boolean => false;
 export const assistantDiscussionThreadPrefix = (app: string) =>
-  isCanvasEditor(app)
+  canvasRepliesEnabled() && isCanvasEditor(app)
     ? canvasDiscussionPrefix
     : app === "posthog"
       ? `${ASSISTANT_DISCUSSION_THREAD_PREFIX}posthog-`

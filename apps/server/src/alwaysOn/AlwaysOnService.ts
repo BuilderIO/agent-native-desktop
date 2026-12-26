@@ -41,6 +41,7 @@ import {
 } from "@t3tools/contracts";
 import {
   assistantDiscussionThreadPrefix,
+  canvasRepliesEnabled,
   isCanvasEditor,
   supportsCanvas,
   editorRecipients,
@@ -522,7 +523,7 @@ const make = Effect.gen(function* () {
     function* (input) {
       const current = yield* getSettings;
       const bots = yield* store.listBots;
-      const canvas = isCanvasEditor(input.app) && !!input.source;
+      const canvas = canvasRepliesEnabled() && isCanvasEditor(input.app) && !!input.source;
       if (canvas && input.senderIsOwner !== true)
         return yield* failure("Only the author can send a canvas request.");
       let bot = bots.find((entry) => entry.handle === input.handle);
