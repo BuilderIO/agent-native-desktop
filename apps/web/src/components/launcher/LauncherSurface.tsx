@@ -78,10 +78,7 @@ import {
   waitForReloadPaint,
   type ReloadOutcome,
 } from "./appRestarts";
-import { changeGuestWindow } from "./guestWindow";
-import { SeparateWindowCard } from "./SeparateWindowCard";
-import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { hasSource, source, subscribeToT3Window, subscribeToTabStop } from "./sourceClient";
+import { hasSource, source, subscribeToTabStop } from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
 import { localWebMods } from "./localWebClient";
@@ -232,14 +229,17 @@ function ReviewResult({ text }: { text: string }) {
   );
 }
 
-function AppTab({ app, visible, hosted }: { hosted: boolean; app: ArtcraftApp; visible: boolean }) {
-  const { id, name } = app;
-  const [separate, setSeparate] = useState(false);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Follow the live guest even when the user closes its Mac window.
-  useLayoutEffect(
-    () => (id === "code-server" ? subscribeToT3Window(setSeparate, id) : undefined),
-    [id],
-  );
+function AppTab({
+  id,
+  name,
+  visible,
+  hosted,
+}: {
+  hosted: boolean;
+  id: string;
+  name: string;
+  visible: boolean;
+}) {
   const [feedback, setFeedback] = useState<string>();
   const gt = useGT();
   const stopped = useStableCallback(() =>
@@ -259,27 +259,21 @@ function AppTab({ app, visible, hosted }: { hosted: boolean; app: ArtcraftApp; v
     ),
   );
   const slot = useLocalTab(visible && feedback === undefined, stopped, null, id);
-  const separateReason = gt`Move ${{ appName: name }} back to this tab to capture its screen.`;
   const closedReason = gt`${{ name }} has already closed.`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- expose explicit-only capture target for active WebContentsView app tabs.
   useLayoutEffect(() => {
     if (!visible) return;
-    const placed = localTabPlaced(id);
-    if (placed)
-      void placed.then((ok) => {
-        if (ok && localTabPlaced(id) === placed) reportReloadPaint(id);
-      });
-    if (feedback !== undefined || separate) {
+    if (feedback !== undefined) {
       return registerAppCaptureTarget({
         key: "editor:" + id,
         appId: id,
         appName: name,
         kind: "unsupported",
-        token: separate ? `${id}:separate` : `${id}:closed`,
-        unsupportedReason: separate ? separateReason : closedReason,
+        token: `${id}:closed`,
+        unsupportedReason: closedReason,
       });
     }
-    return registerAppCaptureTarget({
+    const unregister = registerAppCaptureTarget({
       key: "editor:" + id,
       appId: id,
       appName: name,
@@ -287,31 +281,26 @@ function AppTab({ app, visible, hosted }: { hosted: boolean; app: ArtcraftApp; v
       routeKind: hosted ? "hosted" : "local",
       token: `${id}:open`,
     });
-  }, [visible, id, name, feedback, closedReason, hosted, separate, separateReason]);
+    const placed = localTabPlaced(id);
+    if (placed)
+      void placed.then((ok) => {
+        if (ok && localTabPlaced(id) === placed) reportReloadPaint(id);
+      });
+    return unregister;
+  }, [visible, id, name, feedback, closedReason, hosted]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A failed native process must also close a hidden tab.
   useEffect(
     () =>
       subscribeToTabStop((closed, result) => {
         if (closed !== id) return;
-        if (id === "code-server" && result === "") closeEditor(id, "", { skipSource: true });
-        else if (id !== "plannotator" || result === undefined) stopped();
+        if (id !== "plannotator" || result === undefined) stopped();
         else if (result) setFeedback(result);
         else closeEditor(id);
       }),
     [id, stopped],
   );
   if (feedback) return <ReviewResult text={feedback} />;
-  return (
-    <div ref={slot} className="size-full overflow-auto">
-      {visible && separate && id === "code-server" ? (
-        <SeparateWindowCard
-          app={app}
-          onBringToFront={() => changeGuestWindow(id, "pop")}
-          onOpenHere={() => changeGuestWindow(id, "dock")}
-        />
-      ) : null}
-    </div>
-  );
+  return <div ref={slot} className="size-full" />;
 }
 
 export function LauncherSurface({
@@ -842,7 +831,8 @@ export function LauncherSurface({
                             app.id === "worldmonitor" || (app.id === "drawdb" && version === "web")
                           }
                           key={editions[app.id] ?? 0}
-                          app={app}
+                          id={app.id}
+                          name={app.name}
                           visible={
                             show && !listing && !pickerOpen && !showingMods && active === app.id
                           }

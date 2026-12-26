@@ -106,10 +106,7 @@ interface SavedFocus {
 }
 
 const watched = new Set<BrowserWindow>();
-const views = new Map<WebContents, { window: BrowserWindow; title: string; check: string }>();
-function viewCheck(contents: WebContents) {
-  return views.get(contents)?.check ?? LEAVE_SCRIPT;
-}
+const views = new Map<WebContents, { window: BrowserWindow; title: string }>();
 const lastInputAt = new WeakMap<BrowserWindow, number>();
 const focusedGuests = new WeakMap<BrowserWindow, WebContents>();
 interface ConfirmKey {
@@ -183,13 +180,8 @@ export function watchUnsavedEditors(window: BrowserWindow): () => void {
 }
 
 /** Registers an app shown in its own view, whose page can tell whether leaving it would lose work. */
-export function watchUnsavedView(
-  window: BrowserWindow,
-  contents: WebContents,
-  title: string,
-  check = LEAVE_SCRIPT,
-) {
-  views.set(contents, { window, title, check });
+export function watchUnsavedView(window: BrowserWindow, contents: WebContents, title: string) {
+  views.set(contents, { window, title });
   contents.once("destroyed", () => views.delete(contents));
 }
 
@@ -217,10 +209,6 @@ export function noteWindowInput(
 ) {
   if (input.type !== "keyDown") return;
   if (isQuitShortcutInput(input, platform)) return;
-  noteEditorInput(window);
-}
-
-export function noteEditorInput(window: BrowserWindow) {
   clearRecentQuitView(window);
   lastInputAt.set(window, currentTime());
 }
@@ -272,11 +260,6 @@ function sleep(ms: number): Promise<void> {
 }
 
 function activeGuest(window: BrowserWindow): WebContents | undefined {
-  // A separate app window keeps its original owner for the single quit confirmation.
-  for (const [contents, view] of views) {
-    if (view.window === window && !contents.isDestroyed?.() && contents.isFocused?.())
-      return contents;
-  }
   const guest = focusedGuests.get(window);
   if (!guest || guest.isDestroyed?.()) {
     focusedGuests.delete(window);
@@ -374,7 +357,7 @@ function didBlurField(value: unknown) {
   return value === true || value === "field" || value === "app";
 }
 
-/** Queries isolated app views; explicit vetoes are known, timeouts are unknown. */
+/** Queries isolated app views via beforeunload; explicit vetoes are known, timeouts are unknown. */
 async function probeViews(
   targets: readonly UnsavedViewTarget[],
   deadline: number,
@@ -382,7 +365,7 @@ async function probeViews(
   const live = targets.filter(({ contents }) => !contents.isDestroyed?.());
   if (live.length === 0) return [];
   const leaving = await Promise.all(
-    live.map(({ contents }) => ask(contents, viewCheck(contents), remainingFor(deadline))),
+    live.map(({ contents }) => ask(contents, LEAVE_SCRIPT, remainingFor(deadline))),
   );
   const found: EditorProtection[] = [];
   for (let index = 0; index < live.length; index += 1) {
@@ -428,14 +411,13 @@ async function editorsToConfirm(window: BrowserWindow, deadline: number): Promis
     : [{ title: "Your open editors", known: false }, ...apps, ...saves];
 }
 
-async function promptDiscardUnsaved(
+function promptDiscardUnsaved(
   host: BrowserWindow,
   action: "quit" | "close" | "restart" | "reload",
   editors: readonly EditorProtection[],
   chatImages: boolean,
   installs?: ReadonlySet<string>,
 ): Promise<boolean> {
-  if (host.isDestroyed?.()) return false;
   revealConcealedWindow(host);
   const label = (editor: EditorProtection) => editor.title || "Untitled";
   const known = [...new Set(editors.filter((editor) => editor.known).map(label))];
@@ -458,27 +440,18 @@ async function promptDiscardUnsaved(
     .join(" ");
   const unsaved = chatImages || editors.length > 0;
   const show = deps?.showMessageBox ?? defaultShowMessageBox;
-  // A native sheet may never answer after its parent window disappears.
-  const closed = Promise.withResolvers<boolean>();
-  const cancel = () => closed.resolve(false);
-  host.on("closed", cancel);
-  try {
-    const answer = show(host, {
-      type: "warning",
-      buttons: ["Cancel", unsaved ? `Discard and ${verb}` : verb],
-      defaultId: 0,
-      cancelId: 0,
-      message: !unsaved
-        ? `${verb} during an install?`
-        : chatImages || known.length
-          ? `${verb} with unsaved changes?`
-          : `${verb} with possibly unsaved changes?`,
-      detail,
-    }).then(({ response }) => response === 1 && !host.isDestroyed?.());
-    return await Promise.race([closed.promise, answer]);
-  } finally {
-    host.removeListener("closed", cancel);
-  }
+  return show(host, {
+    type: "warning",
+    buttons: ["Cancel", unsaved ? `Discard and ${verb}` : verb],
+    defaultId: 0,
+    cancelId: 0,
+    message: !unsaved
+      ? `${verb} during an install?`
+      : chatImages || known.length
+        ? `${verb} with unsaved changes?`
+        : `${verb} with possibly unsaved changes?`,
+    detail,
+  }).then(({ response }) => response === 1);
 }
 
 async function runConfirmDiscardUnsavedEditors(
@@ -561,19 +534,18 @@ async function runConfirmDiscardUnsavedEditors(
 async function runConfirmCloseUnsavedViews(
   window: BrowserWindow,
   targets: readonly UnsavedViewTarget[],
-  action: "close" | "reload" | "flush",
+  action: "close" | "reload",
 ): Promise<boolean> {
-  if (window.isDestroyed?.()) return false;
+  if (window.isDestroyed?.()) return true;
   const live = targets.filter(({ contents }) => !contents.isDestroyed?.());
   if (live.length === 0) return true;
 
-  const launcher = views.get(live[0]!.contents)?.window ?? window;
   const start = currentTime();
   const totalDeadline = start + QUIT_TOTAL_WAIT_CAP_MS;
   let savingShown = false;
   const savingTimer = setTimeout(() => {
     savingShown = true;
-    sendSavingHint(launcher, { state: "saving" });
+    sendSavingHint(window, { state: "saving" });
   }, QUIT_SAVING_HINT_DELAY_MS);
 
   const blurred: WebContents[] = [];
@@ -590,28 +562,19 @@ async function runConfirmCloseUnsavedViews(
       }
     }
     const now = currentTime();
-    // A separate editor hosts its own dialog but inherits input tracking from its launcher.
-    let lastInput = lastInputAt.get(window) ?? 0;
-    for (const { contents } of live) {
-      const owner = views.get(contents)?.window;
-      if (owner) lastInput = Math.max(lastInput, lastInputAt.get(owner) ?? 0);
-    }
+    const lastInput = lastInputAt.get(window) ?? 0;
     const inputTarget = lastInput > 0 ? lastInput + QUIT_SETTLE_AFTER_INPUT_MS : 0;
-    const blurTarget =
-      action !== "flush" && lastInput > 0 && triggeredBlurSave
-        ? now + QUIT_SETTLE_AFTER_INPUT_MS
-        : 0;
+    const blurTarget = lastInput > 0 && triggeredBlurSave ? now + QUIT_SETTLE_AFTER_INPUT_MS : 0;
     const waitMs = Math.min(Math.max(inputTarget, blurTarget), totalDeadline) - now;
     if (waitMs > 0) await sleep(waitMs);
 
     editors = await probeViews(live, totalDeadline);
   } finally {
     clearTimeout(savingTimer);
-    if (savingShown) sendSavingHint(launcher, { state: "up" });
+    if (savingShown) sendSavingHint(window, { state: "up" });
   }
 
-  if (window.isDestroyed?.()) return false;
-  if (action === "flush" || editors.length === 0) return true;
+  if (editors.length === 0) return true;
   const confirmed = await promptDiscardUnsaved(window, action, editors, false);
   if (!confirmed) {
     for (const contents of blurred) {
@@ -625,7 +588,7 @@ async function runConfirmCloseUnsavedViews(
 }
 
 /**
- * Checks isolated app views before closing or reloading them.
+ * Checks isolated app views via beforeunload before closing or reloading them.
  * Same-question calls join; different questions wait and run a fresh check.
  */
 export function confirmCloseUnsavedViews(
@@ -634,8 +597,7 @@ export function confirmCloseUnsavedViews(
   action: "close" | "reload" = "close",
 ): Promise<boolean> {
   const live = targets.filter(({ contents }) => !contents.isDestroyed?.());
-  if (window.isDestroyed?.()) return Promise.resolve(false);
-  if (live.length === 0) return Promise.resolve(true);
+  if (live.length === 0 || window.isDestroyed?.()) return Promise.resolve(true);
   return enqueueConfirm(
     {
       kind: "views",
@@ -645,30 +607,31 @@ export function confirmCloseUnsavedViews(
     },
     () => {
       const remaining = live.filter(({ contents }) => !contents.isDestroyed?.());
-      if (window.isDestroyed?.()) return Promise.resolve(false);
-      if (remaining.length === 0) return Promise.resolve(true);
+      if (remaining.length === 0 || window.isDestroyed?.()) return Promise.resolve(true);
       return runConfirmCloseUnsavedViews(window, remaining, action);
     },
   );
 }
 
 /**
- * Gives an isolated app view one bounded chance to flush pending edits via blur and its registered check
+ * Gives an isolated app view one bounded chance to flush pending edits via blur + beforeunload
  * without prompting (used after an outer confirmation such as Uninstall or tab close).
  */
 export async function flushUnsavedView(contents: WebContents): Promise<void> {
-  const view = views.get(contents);
-  if (view)
-    await runConfirmCloseUnsavedViews(view.window, [{ contents, title: view.title }], "flush");
+  if (contents.isDestroyed?.()) return;
+  const deadline = currentTime() + QUIT_QUERY_TIMEOUT_MS;
+  await ask(contents, BLUR_ACTIVE_SCRIPT, remainingFor(deadline));
+  if (contents.isDestroyed?.()) return;
+  await ask(contents, LEAVE_SCRIPT, remainingFor(deadline));
 }
 
 /**
- * Probes an isolated app view without showing a dialog.
+ * Probes an isolated app view via beforeunload without showing a dialog.
  * Returns true if the view objects to leaving or does not answer.
  */
 export async function checkUnsavedView(contents: WebContents): Promise<boolean> {
   if (contents.isDestroyed?.()) return false;
-  const answer = await ask(contents, viewCheck(contents), QUIT_QUERY_TIMEOUT_MS);
+  const answer = await ask(contents, LEAVE_SCRIPT, QUIT_QUERY_TIMEOUT_MS);
   if (answer === false) return false;
   if (answer === true) return true;
   return !contents.isDestroyed?.();

@@ -73,10 +73,6 @@ export function canCheckBeforeUnload(id: string) {
   return !BEFOREUNLOAD_SIDE_EFFECT_APPS.has(id);
 }
 
-export function watchesAppEdits(id: string) {
-  return id === "code-server" || canCheckBeforeUnload(id);
-}
-
 /**
  * Editors that may hold work without telling the host: the Craft apps, PhotoCraft's copies, and the
  * source-built OpenPencil, Open Slide and Univer Sheets, which keep their unsaved state private.

@@ -233,23 +233,6 @@ it("defers during typing and checks the completed edit after its save", () => {
   expect(local.link.click).toHaveBeenCalledOnce();
 });
 
-it("waits for loading, a pending file and a late save as long as nobody edits", () => {
-  vi.useFakeTimers();
-  const local = drawing(preview, true);
-  const photo = { id: "photo", fileId: "used", status: "pending" };
-  local.elements.push(photo);
-  local.probe(shell, "excalidraw:reload-saved");
-  vi.advanceTimersByTime(1000);
-  local.state.isLoading = false;
-  vi.advanceTimersByTime(1000);
-  photo.status = "saved";
-  vi.advanceTimersByTime(2000);
-  expect(local.link.click).not.toHaveBeenCalled();
-  local.storage.set("excalidraw", JSON.stringify(local.elements));
-  vi.advanceTimersByTime(1000);
-  expect(local.link.click).toHaveBeenCalledOnce();
-});
-
 it.each(["new edit", "shell abort", "page hide", "resize", "unsaved"])(
   "abandons a deferred navigation on %s",
   (reason) => {
@@ -262,7 +245,7 @@ it.each(["new edit", "shell abort", "page hide", "resize", "unsaved"])(
     if (reason === "page hide") local.frame.dispatchEvent(new Event("pagehide"));
     if (reason === "resize") local.state.isResizing = true;
     if (reason !== "unsaved") local.storage.set("excalidraw", JSON.stringify(local.elements));
-    vi.advanceTimersByTime(reason === "unsaved" ? 6000 : 1000);
+    vi.advanceTimersByTime(1000);
     local.state.isResizing = false;
     local.storage.set("excalidraw", JSON.stringify(local.elements));
     vi.advanceTimersByTime(6000);

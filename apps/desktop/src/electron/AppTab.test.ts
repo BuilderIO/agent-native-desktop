@@ -1,13 +1,6 @@
 import * as NodeEvents from "node:events";
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import {
-  confirmUnsavedEditorsQuit,
-  confirmDiscardUnsavedEditors,
-  isConfirmingUnsavedEditors,
-  QUIT_SETTLE_AFTER_INPUT_MS,
-  watchUnsavedEditors,
-  setUnsavedEditorsDeps,
-} from "../window/UnsavedEditors.ts";
+import { setUnsavedEditorsDeps } from "../window/UnsavedEditors.ts";
 import { appTabStepError, createAppTab, formatAppTabFailureLog } from "./AppTab.ts";
 import { createLocalTab } from "./LocalTab.ts";
 
@@ -15,48 +8,14 @@ afterEach(() => {
   setUnsavedEditorsDeps(undefined);
 });
 
-const windows = await vi.hoisted(async () => {
-  const { EventEmitter } = await import("node:events");
-  class Window extends EventEmitter {
-    static fromWebContents = (_owner: Electron.WebContents) =>
-      Object.assign(new EventEmitter(), {
-        getContentBounds: () => ({ x: 30, y: 80, width: 1200, height: 800 }),
-      });
-    readonly options: Electron.BrowserWindowConstructorOptions;
-    constructor(options: Electron.BrowserWindowConstructorOptions) {
-      super();
-      this.options = options;
-      opened.push(this);
-    }
-    destroyed = false;
-    isDestroyed = () => this.destroyed;
-    isFullScreen = vi.fn(() => false);
-    isMinimized = () => false;
-    focus = vi.fn();
-    show = vi.fn();
-    close = () => {
-      const preventDefault = vi.fn();
-      this.emit("close", { preventDefault });
-      if (!preventDefault.mock.calls.length) this.destroy();
-    };
-    destroy = () => {
-      this.destroyed = true;
-      this.emit("closed");
-    };
-  }
-  const opened: Window[] = [];
-  return { Window, opened };
-});
-
-const page = new EventTarget();
-const send = vi.hoisted(() => vi.fn<(channel: string) => void>());
-vi.mock("electron", () => ({ BrowserWindow: windows.Window, ipcRenderer: { send } }));
-vi.mock("./ElectronWindow.ts", () => ({
-  isBackgroundProof: () => false,
-  registerAuxiliaryWindow: vi.fn(),
+vi.mock("electron", () => ({
+  BrowserWindow: {
+    fromWebContents: () => ({
+      getContentBounds: () => ({ x: 30, y: 80, width: 1200, height: 800 }),
+    }),
+  },
 }));
 vi.mock("./LocalTab.ts", () => ({
-  webPreferences: { sandbox: true },
   createLocalTab: vi.fn(),
   createWorldMonitorTab: vi.fn(),
   worldMonitorUrl: "https://www.worldmonitor.app/dashboard",
@@ -76,20 +35,14 @@ function fixture(guest?: { storage: string; headers: Record<string, string> }) {
     stop: vi.fn(async () => exit.resolve()),
   };
   const contents = Object.assign(new NodeEvents.EventEmitter(), {
-    ipc: new NodeEvents.EventEmitter(),
     loadURL: vi.fn<Electron.WebContents["loadURL"]>(async () => {}),
     getURL: () => origin + "/",
     executeJavaScriptInIsolatedWorld: vi.fn(async () => true),
     isDestroyed: () => false,
     close: vi.fn(),
-    focus: vi.fn(),
-    insertCSS: vi.fn(async (_css: string) => "workbench"),
-    removeInsertedCSS: vi.fn(async (_key: string) => {}),
-    setIgnoreMenuShortcuts: vi.fn(),
   });
   const tab = {
     view: { webContents: contents, setBounds: vi.fn() },
-    focused: () => true,
     detach: vi.fn(),
     place: vi.fn(),
     ready: ready.promise,
@@ -780,303 +733,3 @@ it("leaves a replacement session open if the tab was reopened while a close dial
   expect(views[1]!.close).toHaveBeenCalledOnce();
   views.forEach((v) => v.emit("destroyed"));
 });
-
-it("moves one editor between the pane and the Mac window without restarting it", async () => {
-  const { start, owner, contents, tab, ready, server } = fixture();
-  const app = createAppTab({
-    id: "code-server",
-    name: "VS Code (OSS)",
-    start,
-    remove: async () => {},
-  });
-  const rect = { x: 10, y: 60, width: 750, height: 500 };
-  ready.resolve();
-  await app.open(owner);
-  app.bounds(owner, rect);
-  expect(tab.place).toHaveBeenLastCalledWith(expect.anything(), rect);
-  expect(() => app.setSeparate(fixture().owner, true)).toThrow();
-  const before = windows.opened.length;
-  app.setSeparate(owner, true);
-  const popup = windows.opened.at(-1)!;
-  expect(popup.options).toMatchObject({
-    titleBarStyle: "hiddenInset",
-    trafficLightPosition: { x: 12, y: 10 },
-    webPreferences: { sandbox: true },
-  });
-  expect(tab.place).toHaveBeenLastCalledWith(popup, null);
-  expect(owner.send).toHaveBeenLastCalledWith("desktop:launcher-t3-window", true, "code-server");
-  app.bounds(owner, null);
-  app.setSeparate(owner, true);
-  await app.open(owner);
-  expect(windows.opened.length).toBe(before + 1);
-  expect(contents.insertCSS.mock.calls.at(-1)?.[0]).toContain("padding-left: 84px");
-  popup.isFullScreen.mockReturnValue(true);
-  popup.emit("enter-full-screen");
-  expect(contents.insertCSS.mock.calls.at(-1)?.[0]).toContain("padding-left: 0px");
-  popup.isFullScreen.mockReturnValue(false);
-  popup.emit("leave-full-screen");
-  contents.emit("dom-ready");
-  expect(contents.insertCSS.mock.calls.at(-1)?.[0]).toContain("padding-left: 84px");
-  for (const code of ["KeyW", "KeyP", "KeyS", "KeyQ", "KeyZ", "KeyV"]) {
-    contents.emit(
-      "before-input-event",
-      {},
-      { type: "keyDown", key: code.slice(3).toLowerCase(), code, meta: true },
-    );
-    expect(contents.setIgnoreMenuShortcuts).toHaveBeenLastCalledWith(
-      ["KeyW", "KeyP", "KeyS"].includes(code),
-    );
-  }
-  await Promise.resolve();
-  app.setSeparate(owner, false);
-  expect(contents.listenerCount("before-input-event")).toBe(0);
-  expect(contents.listenerCount("dom-ready")).toBe(0);
-  expect(contents.removeInsertedCSS).toHaveBeenCalledWith("workbench");
-  expect(owner.send).toHaveBeenLastCalledWith("desktop:launcher-t3-window", false, "code-server");
-  app.bounds(owner, rect, true);
-  expect(tab.place).toHaveBeenLastCalledWith(expect.anything(), rect);
-  expect(start).toHaveBeenCalledTimes(1);
-  expect(contents.loadURL).toHaveBeenCalledTimes(1);
-  expect(server.stop).not.toHaveBeenCalled();
-  await app.close();
-  expect(server.stop).toHaveBeenCalledTimes(1);
-});
-
-it("restores a preferred editor window only at the first visible placement", async () => {
-  const { start, owner, tab, ready, contents } = fixture();
-  const app = createAppTab({ id: "code-server", name: "Editor", start, remove: async () => {} });
-  const rect = { x: 0, y: 0, width: 600, height: 400 };
-  ready.resolve();
-  const before = windows.opened.length;
-  await app.open(owner);
-  app.bounds(owner, null);
-  expect(windows.opened.length).toBe(before);
-  app.bounds(owner, rect, true);
-  expect(windows.opened.length).toBe(before + 1);
-  app.setSeparate(owner, false);
-  app.bounds(owner, rect, true);
-  expect(tab.place).toHaveBeenLastCalledWith(expect.anything(), rect);
-  expect(windows.opened.length).toBe(before + 1);
-  app.setSeparate(owner, true);
-  await app.close();
-  expect(contents.listenerCount("before-input-event")).toBe(0);
-  expect(contents.close).toHaveBeenCalledTimes(1);
-});
-
-it("asks once on quit, cancels a repeated close, then closes only the editor and reopens", async () => {
-  const { owner, start, ready, contents, server } = fixture();
-  const host = Object.assign(new NodeEvents.EventEmitter(), {
-    getContentBounds: () => ({ x: 0, y: 0, width: 900, height: 600 }),
-    isDestroyed: () => false,
-    close: vi.fn(),
-    webContents: {
-      executeJavaScript: async () => ({ synced: true, frames: [], unsavedChatImages: true }),
-    },
-  });
-  using _lookup = vi.spyOn(windows.Window, "fromWebContents").mockReturnValue(host);
-  const stop = watchUnsavedEditors(host as unknown as Electron.BrowserWindow);
-  const probe = vi.fn(async (script: string) => script.includes(".tab.dirty"));
-  Object.assign(contents, { executeJavaScript: probe });
-  const box = vi.fn(async () => ({ response: 0, checkboxChecked: false }));
-  setUnsavedEditorsDeps({ showMessageBox: box });
-  const app = createAppTab({
-    id: "code-server",
-    name: "VS Code (OSS)",
-    start,
-    remove: async () => {},
-  });
-  const rect = { x: 0, y: 0, width: 600, height: 400 };
-  try {
-    ready.resolve();
-    await app.open(owner);
-    app.bounds(owner, rect, true);
-    const popup = windows.opened.at(-1)!;
-    expect(await confirmUnsavedEditorsQuit()).toBe(false);
-    expect(box).toHaveBeenCalledOnce();
-    expect(box).toHaveBeenCalledWith(
-      host,
-      expect.objectContaining({ detail: expect.stringContaining("VS Code (OSS)") }),
-    );
-    popup.close();
-    popup.close();
-    await vi.waitFor(() => expect(box).toHaveBeenCalledTimes(2));
-    expect(popup.isDestroyed()).toBe(false);
-    expect(contents.close).not.toHaveBeenCalled();
-    box.mockResolvedValueOnce({ response: 1, checkboxChecked: false });
-    popup.close();
-    await server.exited;
-    expect(popup.isDestroyed()).toBe(true);
-    expect(contents.close).toHaveBeenCalledOnce();
-    expect(host.close).not.toHaveBeenCalled();
-    expect(probe.mock.calls.some(([script]) => script.includes("BeforeUnloadEvent"))).toBe(false);
-    contents.emit("destroyed");
-    const next = fixture();
-    start.mockResolvedValueOnce(next.server);
-    next.ready.resolve();
-    await app.open(owner);
-    app.bounds(owner, rect, true);
-    expect(windows.opened.at(-1)).not.toBe(popup);
-    expect(start).toHaveBeenCalledTimes(2);
-  } finally {
-    stop();
-    await app.close();
-  }
-});
-
-it.each([
-  ["window", "textupdate"],
-  ["window", "beforeinput"],
-  ["window", "input"],
-  ["sidebar", "pointerdown"],
-  ["quit", "compositionend"],
-  ["quit", "keydown"],
-  ["window", ""],
-] as const)("respects the Auto Save deadline on %s after page event %s", async (route, event) => {
-  const { owner, start, ready, contents } = fixture({ storage: "/editor", headers: {} });
-  const host = Object.assign(windows.Window.fromWebContents(owner), {
-    isDestroyed: () => false,
-    webContents: {
-      executeJavaScript: async () => ({ synced: true, frames: [], unsavedChatImages: false }),
-    },
-  });
-  using _lookup = vi.spyOn(windows.Window, "fromWebContents").mockReturnValue(host);
-  const app = createAppTab({ id: "code-server", name: "Editor", start, remove: async () => {} });
-  Object.assign(contents, { executeJavaScript: async () => false });
-  ready.resolve();
-  await app.open(owner);
-  expect(createLocalTab).toHaveBeenCalledWith(
-    origin,
-    expect.stringMatching(/code-server-preload\.cjs$/),
-    expect.anything(),
-  );
-  app.setSeparate(owner, true);
-  const popup = windows.opened.at(-1)!;
-  vi.stubGlobal("window", page);
-  vi.stubGlobal("process", Object.create(process, { isMainFrame: { value: true } }));
-  try {
-    await import("../code-server-preload.ts");
-  } finally {
-    vi.unstubAllGlobals();
-  }
-  send.mockImplementation((channel) => contents.ipc.emit(channel));
-  vi.useFakeTimers();
-  try {
-    const notifySaving = vi.fn();
-    setUnsavedEditorsDeps({ notifySaving });
-    if (event === "textupdate") {
-      const editContext = new EventTarget();
-      Object.assign(page, { editContext });
-      page.dispatchEvent(new Event("focusin"));
-      editContext.dispatchEvent(new Event(event));
-    } else if (event) page.dispatchEvent(new Event(event));
-    const elapsed = 140;
-    await vi.advanceTimersByTimeAsync(elapsed);
-    const closing =
-      route === "window"
-        ? popup.close()
-        : route === "sidebar"
-          ? app.close({ flush: true })
-          : confirmDiscardUnsavedEditors([host as unknown as Electron.BrowserWindow], "quit");
-    if (event) {
-      await vi.advanceTimersByTimeAsync(QUIT_SETTLE_AFTER_INPUT_MS - elapsed - 1);
-      expect(contents.close).not.toHaveBeenCalled();
-      expect(popup.isDestroyed()).toBe(false);
-      expect(notifySaving).toHaveBeenCalledWith(host, { state: "saving" });
-      expect(notifySaving).not.toHaveBeenCalledWith(host, { state: "up" });
-    }
-    await vi.advanceTimersByTimeAsync(event ? 1 : 0);
-    const result = await closing;
-    if (event) expect(notifySaving).toHaveBeenLastCalledWith(host, { state: "up" });
-    else expect(notifySaving).not.toHaveBeenCalled();
-    if (route === "quit") expect(result).toBe(true);
-    else {
-      expect(contents.close).toHaveBeenCalledOnce();
-      expect(popup.isDestroyed()).toBe(true);
-    }
-  } finally {
-    send.mockReset();
-    vi.useRealTimers();
-    await app.close();
-    contents.emit("destroyed");
-  }
-});
-
-it("routes editor and menu shortcuts by character on AZERTY and Dvorak", async () => {
-  const { owner, start, ready, contents } = fixture();
-  const app = createAppTab({ id: "code-server", name: "Editor", start, remove: async () => {} });
-  ready.resolve();
-  await app.open(owner);
-  app.setSeparate(owner, true);
-  try {
-    for (const [key, code, ignore] of [
-      ["w", "KeyZ", true],
-      ["z", "KeyW", false],
-      ["c", "KeyI", false],
-      ["x", "KeyB", false],
-      ["v", "Period", false],
-      ["Q", "KeyX", false],
-      ["j", "KeyC", true],
-    ] as const) {
-      contents.emit("before-input-event", {}, { type: "keyDown", key, code, meta: true });
-      expect.soft(contents.setIgnoreMenuShortcuts, key).toHaveBeenLastCalledWith(ignore);
-    }
-  } finally {
-    await app.close();
-    contents.emit("destroyed");
-  }
-});
-
-it.each(["dock", "sidebar", "crash"])(
-  "cancels an unanswered close sheet on %s and releases quit and restart",
-  async (route) => {
-    const { owner, start, ready, contents } = fixture();
-    const app = createAppTab({ id: "code-server", name: "Editor", start, remove: async () => {} });
-    Object.assign(contents, {
-      executeJavaScript: async (script: string) => script.includes(".tab.dirty"),
-    });
-    const host = Object.assign(windows.Window.fromWebContents(owner), {
-      isDestroyed: () => false,
-      webContents: {
-        executeJavaScript: async () => ({ synced: true, frames: [], unsavedChatImages: true }),
-      },
-    });
-    using _lookup = vi.spyOn(windows.Window, "fromWebContents").mockReturnValue(host);
-    const chat = host as unknown as Electron.BrowserWindow;
-    const answer = Promise.withResolvers<{ response: number; checkboxChecked: boolean }>();
-    const showMessageBox = vi
-      .fn(async () => ({ response: 0, checkboxChecked: false }))
-      .mockReturnValueOnce(answer.promise);
-    setUnsavedEditorsDeps({ showMessageBox });
-    ready.resolve();
-    await app.open(owner);
-    app.setSeparate(owner, true);
-    const popup = windows.opened.at(-1)!;
-    vi.useFakeTimers();
-    try {
-      popup.close();
-      await vi.advanceTimersByTimeAsync(0);
-      expect(showMessageBox).toHaveBeenCalledOnce();
-      const pendingQuit = confirmDiscardUnsavedEditors([chat], "quit");
-      if (route === "dock") app.setSeparate(owner, false);
-      else if (route === "sidebar") await app.close({ flush: true });
-      else contents.emit("render-process-gone");
-      await vi.advanceTimersByTimeAsync(0);
-      expect(popup.isDestroyed()).toBe(true);
-      expect(isConfirmingUnsavedEditors()).toBe(false);
-      expect(await pendingQuit).toBe(false);
-      expect(showMessageBox).toHaveBeenCalledOnce();
-      answer.resolve({ response: 1, checkboxChecked: false });
-      for (const action of ["quit", "restart"] as const) {
-        expect(await confirmDiscardUnsavedEditors([chat], action)).toBe(false);
-      }
-      expect(showMessageBox).toHaveBeenCalledTimes(3);
-      if (route === "dock") expect(contents.close).not.toHaveBeenCalled();
-    } finally {
-      answer.resolve({ response: 0, checkboxChecked: false });
-      await vi.advanceTimersByTimeAsync(0);
-      vi.useRealTimers();
-      await app.close();
-      contents.emit("destroyed");
-    }
-  },
-);

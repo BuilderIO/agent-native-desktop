@@ -103,13 +103,6 @@ export const codeServer: LocalWebManifest = {
   guest: {
     allowedReadOrigins: ["https://open-vsx.org"],
     blobUrls: true,
-    allowBlobExport(name, mimeType) {
-      return (
-        /^[^/\\\p{Cc}\p{Bidi_Control}]+\.(?:txt|md|json|csv|ts|tsx|js|jsx|css|html|py|yaml|yml)$/iu.test(
-          name,
-        ) && /^(?:application\/(?:octet-stream|json|javascript)|text\/[a-z-]+)$/i.test(mimeType)
-      );
-    },
   },
   promptHint:
     "Code OSS is a browser-hosted VS Code workbench. Major shell regions use .monaco-workbench, .part.activitybar, .part.sidebar, .part.editor, .part.panel and .part.statusbar, and colors follow --vscode-* CSS custom properties. Keep shortcuts capture-safe so they never insert text into the active editor, and never alter files inside the open project folder.",

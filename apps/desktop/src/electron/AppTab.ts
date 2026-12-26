@@ -1,23 +1,18 @@
 import * as Electron from "electron";
-import { watchesAppEdits } from "@agent-native/shell/unsavedEditors";
+import { canCheckBeforeUnload } from "@agent-native/shell/unsavedEditors";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
 import {
-  CODE_SERVER_EDIT_CHANNEL,
   LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL,
   LAUNCHER_TAB_STOPPED_CHANNEL,
-  LAUNCHER_T3_WINDOW_CHANNEL,
 } from "../ipc/channels.ts";
 import {
   checkUnsavedView,
   confirmCloseUnsavedViews,
   flushUnsavedView,
-  noteEditorInput,
   watchUnsavedView,
   type UnsavedViewTarget,
 } from "../window/UnsavedEditors.ts";
-import { createGuestWindow } from "./GuestWindow.ts";
-import { codeServerWindow } from "./localWeb/codeServerWindow.ts";
 import type { LocalWebAssistantAction } from "./LocalWebManifest.ts";
 import {
   createDrawDBTab,
@@ -79,9 +74,6 @@ interface TabSession {
   loaded?: boolean;
   rect?: Electron.Rectangle | null;
   hidden?: boolean;
-  popup?: ReturnType<typeof createGuestWindow>;
-  placed?: boolean;
-  preferSeparate?: boolean;
 }
 
 interface AppTabCloseOptions {
@@ -618,7 +610,7 @@ export function createAppTab(app: TabApp) {
   let current: TabSession | undefined;
   let closing = Promise.resolve();
   let closingOwner: Electron.WebContents | undefined;
-  const watchesEdits = watchesAppEdits(app.id);
+  const watchesUnload = canCheckBeforeUnload(app.id);
   const title = appTabDisplayName(app);
 
   async function stopServer(session: TabSession) {
@@ -640,13 +632,12 @@ export function createAppTab(app: TabApp) {
     if (options?.expectedSession && initial.token !== options.expectedSession) {
       return false;
     }
-    if (watchesEdits && initial.loaded && initial.tab) {
+    if (watchesUnload && initial.loaded && initial.tab) {
       const contents = initial.tab.view.webContents;
       if (!contents.isDestroyed()) {
         if (options?.confirm) {
           const host =
-            initial.popup?.window ??
-            (!initial.owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(initial.owner));
+            !initial.owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(initial.owner);
           if (host) {
             const confirmed = await confirmCloseUnsavedViews(
               host,
@@ -674,7 +665,6 @@ export function createAppTab(app: TabApp) {
     session.owner.removeListener("render-process-gone", ownerGone);
     session.owner.removeListener("did-navigate", ownerGone);
     session.tab?.detach();
-    session.popup?.window?.destroy();
     const contents = session.tab?.view.webContents;
     if (contents && !contents.isDestroyed()) contents.close();
     closing = session.ready.catch(() => {}).then(() => stopServer(session));
@@ -686,20 +676,9 @@ export function createAppTab(app: TabApp) {
     void close();
   }
 
-  function reportWindow(session: TabSession) {
-    if (current === session && !session.owner.isDestroyed())
-      session.owner.send(LAUNCHER_T3_WINDOW_CHANNEL, !!session.popup?.window, app.id);
-  }
-
   function layout(session: TabSession) {
-    if (current !== session) return;
     const { rect, owner, tab } = session;
     if (!tab || !session.loaded) return;
-    if (session.popup?.window) return tab.place(session.popup.window, null);
-    if (rect && !session.placed) {
-      session.placed = true;
-      if (session.preferSeparate && session.popup) return session.popup.show();
-    }
     const window = rect && !owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(owner);
     if (window) tab.place(window, rect);
     else tab.detach();
@@ -712,8 +691,7 @@ export function createAppTab(app: TabApp) {
       if (
         app.id !== "code-server" ||
         current !== session ||
-        (action !== "theme" &&
-          (!session.loaded || (!session.rect && !session.popup?.window) || session.hidden)) ||
+        (action !== "theme" && (!session.loaded || !session.rect || session.hidden)) ||
         session.owner.isDestroyed()
       )
         return false;
@@ -733,11 +711,7 @@ export function createAppTab(app: TabApp) {
         ? app.createView(signal)
         : server
           ? server.guest
-            ? createLocalTab(
-                server.origin,
-                app.id === "code-server" ? codeServerWindow.preload : undefined,
-                server.guest,
-              )
+            ? createLocalTab(server.origin, undefined, server.guest)
             : createLocalTab(server.origin)
           : "profile" in app
             ? createDrawDBTab(app.profile)
@@ -810,40 +784,10 @@ export function createAppTab(app: TabApp) {
       );
     }
     signal.throwIfAborted();
-    if (app.id === "code-server") {
-      session.popup = createGuestWindow(
-        app.name,
-        () => (current === session ? tab : undefined),
-        () => layout(session),
-        () => reportWindow(session),
-        {
-          ...codeServerWindow,
-          owner: session.owner,
-          async close() {
-            const closed = await close({ confirm: true, expectedSession: session.token });
-            if (closed && !current && !session.owner.isDestroyed())
-              session.owner.send(LAUNCHER_TAB_STOPPED_CHANNEL, app.id, "");
-            return closed;
-          },
-        },
-      );
-    }
     session.loaded = true;
-    if (watchesEdits) {
+    if (watchesUnload) {
       const host = Electron.BrowserWindow.fromWebContents(session.owner);
-      if (host) {
-        if (app.id === "code-server") {
-          contents.ipc.on(CODE_SERVER_EDIT_CHANNEL, () => {
-            if (current === session) noteEditorInput(host);
-          });
-        }
-        watchUnsavedView(
-          host,
-          contents,
-          title,
-          app.id === "code-server" ? codeServerWindow.checkDirty : undefined,
-        );
-      }
+      if (host) watchUnsavedView(host, contents, title);
     }
     if (session.rect) layout(session);
     return {
@@ -877,7 +821,6 @@ export function createAppTab(app: TabApp) {
           session.owner.removeListener("render-process-gone", ownerGone);
           session.owner.removeListener("did-navigate", ownerGone);
           session.tab?.detach();
-          session.popup?.window?.destroy();
           const contents = session.tab?.view.webContents;
           if (contents && !contents.isDestroyed()) contents.close();
           closing = stopServer(session);
@@ -895,19 +838,11 @@ export function createAppTab(app: TabApp) {
       owner.once("did-navigate", ownerGone);
       return session.ready;
     },
-    setSeparate(owner: Electron.WebContents, separate: boolean) {
-      if (!current || current.owner !== owner || !current.popup) throw new Error("App is closed.");
-      current.placed = true;
-      if (separate) current.popup.show();
-      else current.popup.dock();
-    },
-    bounds(owner: Electron.WebContents, rect: Electron.Rectangle | null, separate = false) {
+    bounds(owner: Electron.WebContents, rect: Electron.Rectangle | null) {
       if (!current || current.owner !== owner) {
         if (rect && owner !== closingOwner) throw new Error("App is closed.");
         return;
       }
-      if (rect && !current.rect && current.placed && current.popup) reportWindow(current);
-      current.preferSeparate = separate;
       current.rect = rect;
       layout(current);
     },
@@ -934,13 +869,13 @@ export function createAppTab(app: TabApp) {
     },
     /** Returns the loaded view target for batched unload confirmation, when this app is watched. */
     unsavedTarget(): UnsavedViewTarget | undefined {
-      if (!watchesEdits || !current?.loaded || !current.tab) return undefined;
+      if (!watchesUnload || !current?.loaded || !current.tab) return undefined;
       const contents = current.tab.view.webContents;
       return contents.isDestroyed() ? undefined : { contents, title };
     },
-    /** Checks for edits without showing a dialog; true if the app objects or hangs. */
+    /** Probes beforeunload without showing a dialog; true if the app objects or hangs. */
     async checkUnsaved(): Promise<boolean> {
-      if (!watchesEdits || !current?.loaded || !current.tab) return false;
+      if (!watchesUnload || !current?.loaded || !current.tab) return false;
       const contents = current.tab.view.webContents;
       if (contents.isDestroyed()) return false;
       return checkUnsavedView(contents);

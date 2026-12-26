@@ -741,10 +741,7 @@ function installDrawing(origin: string, url: string) {
         retry = undefined;
         if (navigating || performance.now() >= deadline || !available() || board() !== root) return;
         const state = editor.state;
-        if (state.isLoading) {
-          retry = window.setTimeout(() => reload(deadline, expected), 400);
-          return;
-        }
+        if (state.isLoading) return;
         if (
           state.newElement ||
           state.multiElement ||
@@ -766,10 +763,7 @@ function installDrawing(origin: string, url: string) {
         }
         try {
           const elements = editor.scene.getNonDeletedElements();
-          if (elements.some((item) => item.fileId && item.status !== "saved")) {
-            retry = window.setTimeout(() => reload(deadline, expected), 500);
-            return;
-          }
+          if (elements.some((item) => item.fileId && item.status !== "saved")) return;
           const persisted = localStorage.getItem("excalidraw") ?? "[]";
           const live = elements.map((item) =>
             item.type === "arrow" || item.type === "line"
@@ -780,8 +774,9 @@ function installDrawing(origin: string, url: string) {
           if (expected !== undefined && snapshot !== expected) return;
           if (snapshot !== persisted) {
             // LocalData saves 300 ms after an edit, including a website copy.
-            // Give that exact scene until the deadline to reach storage.
-            retry = window.setTimeout(() => reload(deadline, snapshot), 500);
+            // Give that exact scene one chance to reach storage.
+            if (expected === undefined)
+              retry = window.setTimeout(() => reload(deadline, snapshot), 500);
             return;
           }
           // A reload sends the board's own URL as referrer, which Excalidraw

@@ -110,7 +110,6 @@ const keyboardViews = new WeakMap<BrowserWindow, { view?: WebContentsView | unde
 const quitShortcutHosts = new WeakMap<
   BrowserWindow,
   {
-    readonly auxiliary?: boolean;
     readonly onQuit: (event: ElectronEvent, input: Input) => void;
     readonly onInput?: ((input: Input) => void) | undefined;
   }
@@ -121,11 +120,6 @@ const pendingViewRestore = new WeakMap<
   WebContentsView,
   { readonly window: BrowserWindow; readonly onAttach?: (() => void) | undefined }
 >();
-
-export function inheritQuitShortcutHost(window: BrowserWindow, owner: BrowserWindow) {
-  const host = quitShortcutHosts.get(owner);
-  if (host) quitShortcutHosts.set(window, { ...host, auxiliary: true });
-}
 
 /** Registers the host window's quit shortcut and input tracker so embedded app views obey the same quit rule. */
 export function registerQuitShortcutHost(
@@ -217,7 +211,6 @@ export function attachAppView(window: BrowserWindow, view: WebContentsView) {
         input,
       );
       if (prevented) {
-        if (host.auxiliary) return;
         recentQuitViews.set(owner, view);
         pendingViewRestore.set(view, { window: owner });
         // The quit overlay detaches this view; focus the host so repeats and a second Cmd+Q

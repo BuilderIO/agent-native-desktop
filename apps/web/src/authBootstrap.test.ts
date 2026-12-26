@@ -399,14 +399,15 @@ describe("resolveInitialServerAuthGateState", () => {
     installTestBrowser("http://localhost/#token=rejected-token");
     const { resolveInitialServerAuthGateState } = await import("./environments/primary");
 
-    const rejected = {
+    await expect(resolveInitialServerAuthGateState()).resolves.toEqual({
       status: "requires-auth",
       auth: LOOPBACK_AUTH,
       errorMessage: "Invalid pairing token. Check the token and try again.",
-    };
-    await expect(resolveInitialServerAuthGateState()).resolves.toEqual(rejected);
-    // The redirect to the sign-in page asks again and must still get the explanation.
-    await expect(resolveInitialServerAuthGateState()).resolves.toEqual(rejected);
+    });
+    await expect(resolveInitialServerAuthGateState()).resolves.toEqual({
+      status: "requires-auth",
+      auth: LOOPBACK_AUTH,
+    });
     expect(testApi.calls.browserSession).toEqual([{ credential: "rejected-token" }]);
   });
 });
