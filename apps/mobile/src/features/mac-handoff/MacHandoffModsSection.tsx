@@ -3,7 +3,7 @@ import { useOpenEditor } from "../workspace-apps/useOpenEditor";
 import type {
   DesktopHandoffReviewSummary,
   DesktopHandoffReviewTargetKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/desktopHandoff";
 import { T, useGT, Var } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

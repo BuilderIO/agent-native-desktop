@@ -14,8 +14,8 @@ import {
   CustomAppSelectInput,
   CustomAppResyncResult,
   CustomAppRevertResult,
-  OrchestratorMcpFailure,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customApps";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { Tool, Toolkit } from "effect/ai";
 import * as CustomApps from "../../../customApps/CustomApps.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";

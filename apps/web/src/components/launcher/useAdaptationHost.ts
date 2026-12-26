@@ -10,7 +10,7 @@ import { useOrchestrationCommand } from "~/state/use-orchestration-command";
 import { projectEnvironment } from "~/state/projects";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { source } from "./sourceClient";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 export function useAdaptationHost(ref: ScopedThreadRef | null) {
   const thread = useQuietThreadShell(ref);

@@ -6,9 +6,8 @@ import {
   type AgentFeedbackModIdeaOffer,
   type AgentFeedbackModIdeaOfferInput,
   type AgentFeedbackModIdeaSendInput,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentFeedback";
+import { type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 
@@ -16,7 +15,7 @@ import { storeSearchCatalog } from "../agentNativeApps/storeSearch.ts";
 import * as Settings from "../serverSettings.ts";
 import { FeedbackStorageError } from "./FeedbackReport.ts";
 import * as Store from "./FeedbackStore.ts";
-import { scrubFeedback } from "./scrubFeedback.ts";
+import { scrubFeedback } from "@t3tools/shared/telemetryScrub";
 
 // Unsupported source editing this server refused, by run. In memory: after a restart, no offer.
 const gaps = new Map<RunId, { readonly threadId: ThreadId; readonly appId: string }>();

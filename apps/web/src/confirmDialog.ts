@@ -1,11 +1,11 @@
-import type {
-  ConfirmDialogOptions as SharedConfirmDialogOptions,
-  ConfirmDialogVariant,
-} from "@t3tools/contracts";
+import type { ConfirmDialogOptions, ConfirmDialogVariant } from "@t3tools/contracts/ipc";
+import type { ReactNode } from "react";
 
 import { useThreadPopoutStore } from "./threadPopoutStore";
 
-type ConfirmDialogOptions = SharedConfirmDialogOptions & {
+type ConfirmDialogRequestOptions = ConfirmDialogOptions & {
+  /** Scrolls between the question and the buttons. */
+  readonly details?: ReactNode;
   readonly confirmLabel?: string;
 };
 
@@ -14,6 +14,7 @@ type Confirmation = {
   readonly variant: ConfirmDialogVariant;
   readonly initialFocus: ConfirmDialogOptions["initialFocus"];
   readonly confirmLabel: string | undefined;
+  readonly details: ReactNode;
 };
 
 type ConfirmDialogState =
@@ -35,8 +36,8 @@ function createConfirmDialogQueue() {
   function showNext() {
     const next = pending[0];
     if (!next) return publish(idleState);
-    const { message, variant, initialFocus, confirmLabel } = next;
-    publish({ status: "confirming", message, variant, initialFocus, confirmLabel });
+    const { message, variant, initialFocus, confirmLabel, details } = next;
+    publish({ status: "confirming", message, variant, initialFocus, confirmLabel, details });
   }
 
   function reset() {
@@ -53,7 +54,7 @@ function createConfirmDialogQueue() {
         if (listeners.delete(listener) && listeners.size === 0) reset();
       };
     },
-    request(message: string, options?: ConfirmDialogOptions) {
+    request(message: string, options?: ConfirmDialogRequestOptions) {
       if (listeners.size === 0) return undefined;
       return new Promise<boolean>((resolve) => {
         pending.push({
@@ -61,6 +62,7 @@ function createConfirmDialogQueue() {
           variant: options?.variant ?? "default",
           initialFocus: options?.initialFocus,
           confirmLabel: options?.confirmLabel,
+          details: options?.details,
           resolve,
         });
         if (state.status === "idle") showNext();
@@ -101,7 +103,7 @@ function workingWindow() {
 /** Undefined means no themed host is available. */
 export function requestConfirmDialog(
   message: string,
-  options?: ConfirmDialogOptions,
+  options?: ConfirmDialogRequestOptions,
   view = workingWindow(),
 ): Promise<boolean> | undefined {
   if (view?.closed) return undefined;

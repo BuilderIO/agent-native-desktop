@@ -2,11 +2,12 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "jsx": "react-jsx",
-    "types": ["node", "electron"],
+    "types": ["node", "electron", "vite-plus/client"],
     "lib": ["ESNext", "DOM", "esnext.disposable"]
   },
   "include": [
     "src",
+    "scripts",
     "vite.config.ts",
     "../../scripts/lib",
     "../../agent-native/upstream/packages/mods/desktop/**/*.ts",

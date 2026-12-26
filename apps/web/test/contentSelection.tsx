@@ -1,7 +1,7 @@
 import { waitForProject } from "~/state/entities";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { expect, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

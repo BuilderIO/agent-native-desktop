@@ -2,7 +2,8 @@ import {
   registerAppCaptureTarget,
   registerWorkspaceAppAssistantMentions,
 } from "@agent-native/shell";
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { assistantDiscussionThreadPrefix } from "@t3tools/shared/alwaysOnPolicy";
 import { Atom, AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";

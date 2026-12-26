@@ -1,5 +1,5 @@
 import type { StoreMod } from "../launcher/storeModCatalog";
-import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 import { requestMentionedMod } from "../chat/composerMods";
 import { requestStoreGet } from "../launcher/storeGet";
 import { useNavigateToLauncher } from "../../hooks/useNavigateToLauncher";
@@ -86,7 +86,6 @@ import {
   DBeaverScriptRequest,
   EditorApplySourceRequest,
   EditorPrepareSourceRequest,
-  ThreadId,
   EditorBackgroundRequest,
   EditorChartReadRequest,
   EditorContentRequest,
@@ -94,8 +93,8 @@ import {
   EditorSceneUpdateRequest,
   EditorSelectionRequest,
   WorkspaceAppPaneInput,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { ThreadId, type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { runChatTabAction } from "../chat/chatTabControl";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";

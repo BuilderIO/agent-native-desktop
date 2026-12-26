@@ -8,6 +8,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
@@ -25,7 +26,7 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
-import type { ManagedPolicyDocument } from "@t3tools/contracts";
+import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 
 import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -38,7 +39,7 @@ interface RecordedRequest {
   readonly body: {
     readonly event?: string;
     readonly properties?: {
-      readonly index?: number;
+      readonly durationMs?: number;
       readonly clientType?: string;
       readonly serverOs?: string;
       readonly serverArch?: string;
@@ -62,7 +63,7 @@ const SentEventSchema = Schema.Struct({
     app: Schema.String,
     appVersion: Schema.String,
     clientType: Schema.String,
-    index: Schema.optionalKey(Schema.Number),
+    durationMs: Schema.optionalKey(Schema.Number),
     installId: Schema.optionalKey(Schema.String),
     ownerSource: Schema.optionalKey(Schema.String),
     observedBy: Schema.optionalKey(Schema.String),
@@ -82,7 +83,7 @@ const respondWithStatus =
 const recordTwentyEvents = Effect.gen(function* () {
   const analytics = yield* AnalyticsService.AnalyticsService;
   for (let index = 0; index < 20; index += 1) {
-    yield* analytics.record("test.retry", { index });
+    yield* analytics.record("desktop.app.install_unverified", { durationMs: index });
   }
 });
 
@@ -97,9 +98,7 @@ const analyticsLayerWith = (
   telemetryEnv: Readonly<Record<string, unknown>> = configuredTelemetryEnv,
 ) =>
   AnalyticsService.layer.pipe(
-    Layer.provideMerge(
-      ServerConfig.ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-retry-" }),
-    ),
+    Layer.provideMerge(ServerConfig.layerTest(process.cwd(), { prefix: "t3-telemetry-retry-" })),
     Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown(telemetryEnv))),
     Layer.provide(
       Layer.mergeAll(
@@ -116,12 +115,12 @@ const analyticsLayerWith = (
  * flushes run against a client that answers every send with `respond`.
  * Returns the sent batches.
  */
-const sendFor = (
+const sendFor = <E = never>(
   minutes: number,
   respond: Respond,
   record: Effect.Effect<
     void,
-    never,
+    E,
     AnalyticsService.AnalyticsService | Effect.Services<typeof getTelemetryIdentity>
   > = recordTwentyEvents,
   policy?: ManagedPolicyDocument,
@@ -152,6 +151,83 @@ const sendFor = (
   });
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService test", (it) => {
+  it.effect("stops the rest of a batch after an opt-out even if consent returns", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const resume = yield* Deferred.make<void>();
+      const sent = yield* sendFor(
+        0,
+        (request) =>
+          Effect.gen(function* () {
+            yield* Deferred.succeed(started, undefined);
+            yield* Deferred.await(resume);
+            return yield* respondWithStatus(204)(request);
+          }),
+        Effect.gen(function* () {
+          const analytics = yield* AnalyticsService.AnalyticsService;
+          yield* analytics.setTier({ tier: "minimal", raise: true });
+          yield* recordTwentyEvents;
+          const flush = yield* analytics.flush.pipe(Effect.forkChild);
+          yield* Deferred.await(started);
+          yield* analytics.setTier({ tier: "off" });
+          yield* analytics.setTier({ tier: "minimal", raise: true });
+          yield* Deferred.succeed(resume, undefined);
+          yield* Fiber.join(flush);
+        }),
+        undefined,
+        {},
+      ).pipe(Effect.provideService(HostProcess.Environment, {}));
+      // Only the requests already in flight when consent was withdrawn may finish.
+      assert.isAtMost(sent.length, 5);
+    }),
+  );
+
+  it.effect("discards queued events across opt-out and rejects an unapproved fleet raise", () =>
+    Effect.gen(function* () {
+      const sent = yield* sendFor(
+        0,
+        respondWithStatus(204),
+        Effect.gen(function* () {
+          const analytics = yield* AnalyticsService.AnalyticsService;
+          yield* analytics.setTier({ tier: "full", raise: true });
+          assert.isTrue(
+            yield* analytics.recordError({
+              runtime: "server",
+              source: "provider.run",
+              errorTag: "Failure",
+            }),
+          );
+          assert.isTrue(yield* analytics.record("feature.used", { feature: "discarded" }));
+          yield* analytics.setTier({ tier: "off" });
+          assert.isFalse(yield* analytics.isEnabled);
+          const status = yield* analytics.setTier({
+            tier: "full",
+            source: "fleet_sync",
+            raise: true,
+          });
+          assert.equal(status.effectiveTier, "off");
+          yield* analytics.setTier({ tier: "minimal", raise: true });
+          assert.isFalse(
+            yield* analytics.recordError({
+              runtime: "server",
+              source: "provider.run",
+              errorTag: "Failure",
+            }),
+          );
+          assert.isFalse(yield* analytics.record("not.a.listed.event"));
+          assert.isTrue(yield* analytics.record("client.turn.requested"));
+          yield* analytics.flush;
+        }),
+        undefined,
+        {},
+      ).pipe(Effect.provideService(HostProcess.Environment, {}));
+      assert.deepEqual(
+        sent.flat().map((entry) => entry.event),
+        ["client.turn.requested"],
+      );
+    }),
+  );
+
   it.effect("waits for desktop shell consent and honors a late telemetry opt-out", () =>
     Effect.gen(function* () {
       const env: NodeJS.ProcessEnv = { T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING: "1" };
@@ -160,20 +236,20 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         respondWithStatus(204),
         Effect.gen(function* () {
           const analytics = yield* AnalyticsService.AnalyticsService;
-          yield* analytics.record("test.before-discovery");
+          yield* analytics.record("onboarding.stage_viewed");
           yield* analytics.flush;
           env.T3CODE_TELEMETRY_ENABLED = "false";
           delete env.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING;
-          yield* analytics.record("test.opted-out");
+          yield* analytics.record("onboarding.skipped");
           yield* analytics.flush;
           env.T3CODE_TELEMETRY_ENABLED = "true";
-          yield* analytics.record("test.allowed");
+          yield* analytics.record("app_entered");
           yield* analytics.flush;
         }),
       ).pipe(Effect.provideService(HostProcess.Environment, env));
       assert.deepEqual(
         batches.flat().map((event) => event.event),
-        ["test.allowed"],
+        ["app_entered"],
       );
     }),
   );
@@ -186,16 +262,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         respondWithStatus(204),
         Effect.gen(function* () {
           const analytics = yield* AnalyticsService.AnalyticsService;
-          yield* analytics.record("test.do-not-track");
+          yield* analytics.record("onboarding.plan_connected");
           yield* analytics.flush;
           env.DO_NOT_TRACK = "0";
-          yield* analytics.record("test.allowed");
+          yield* analytics.record("app_entered");
           yield* analytics.flush;
         }),
       ).pipe(Effect.provideService(HostProcess.Environment, env));
       assert.deepEqual(
         batches.flat().map((event) => event.event),
-        ["test.allowed"],
+        ["app_entered"],
       );
     }),
   );
@@ -291,7 +367,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
   it.effect("flush drains all buffered events across multiple batches", () =>
     Effect.gen(function* () {
       const capturedRequests: Array<RecordedRequest> = [];
-      const layerServerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
+      const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
         prefix: "t3-telemetry-base-",
       });
 
@@ -341,7 +417,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         const analytics = yield* AnalyticsService.AnalyticsService;
 
         for (let index = 0; index < 45; index += 1) {
-          yield* analytics.record("test.flush.drain", { index });
+          yield* analytics.record("onboarding.account_action", { durationMs: index });
         }
 
         yield* analytics.flush;
@@ -351,7 +427,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         (
           request,
         ): request is RecordedRequest & { readonly body: NonNullable<RecordedRequest["body"]> } =>
-          request.body?.event === "test.flush.drain",
+          request.body?.event === "onboarding.account_action",
       );
       assert.equal(eventRequests.length, 45);
       assert.equal(
@@ -359,7 +435,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         true,
       );
       const sorted = eventRequests
-        .map((request) => request.body.properties?.index)
+        .map((request) => request.body.properties?.durationMs)
         .filter((index): index is number => typeof index === "number")
         .toSorted((a, b) => a - b);
       assert.deepEqual(
@@ -389,7 +465,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
   it.effect("does not send batch requests when telemetry is disabled", () =>
     Effect.gen(function* () {
       const capturedPaths: Array<string> = [];
-      const layerServerConfig = ServerConfig.ServerConfig.layerTest(process.cwd(), {
+      const layerServerConfig = ServerConfig.layerTest(process.cwd(), {
         prefix: "t3-telemetry-disabled-",
       });
       const layerTelemetry = AnalyticsService.layer.pipe(Layer.provideMerge(layerServerConfig));
@@ -421,7 +497,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       yield* Effect.gen(function* () {
         yield* Layer.launch(layerBatchServer).pipe(Effect.forkScoped);
         const analytics = yield* AnalyticsService.AnalyticsService;
-        yield* analytics.record("test.disabled", { index: 1 });
+        yield* analytics.record("onboarding.plan_selected", { index: 1 });
         yield* analytics.flush;
       }).pipe(Effect.provide(layerRuntime));
 
@@ -539,12 +615,16 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           },
           Effect.gen(function* () {
             const analytics = yield* AnalyticsService.AnalyticsService;
-            yield* analytics.record("test.linked");
-            yield* analytics.record("test.first", {}, { anonymous: true });
-            yield* analytics.record("test.second", {}, { anonymous: true });
+            yield* analytics.record("onboarding.app_connect_failed");
+            yield* analytics.record("onboarding.plan_failed", {}, { anonymous: true });
+            yield* analytics.record("desktop.app.open_failed", {}, { anonymous: true });
           }),
           (url, body) => {
-            if (!failedOnce && url.includes("amplitude.example") && body.includes("test.first")) {
+            if (
+              !failedOnce &&
+              url.includes("amplitude.example") &&
+              body.includes("onboarding.plan_failed")
+            ) {
               failedOnce = true;
               return 503;
             }
@@ -553,13 +633,15 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         );
         const linked = JSON.parse(
           requests.find(
-            (r) => r.url.includes("analytics.example") && r.body.includes("test.linked"),
+            (r) =>
+              r.url.includes("analytics.example") &&
+              r.body.includes("onboarding.app_connect_failed"),
           )!.body,
         ) as { anonymousId: string; sessionId: string };
         const reports = new Set<string>();
-        for (const name of ["test.first", "test.second"]) {
+        for (const name of ["onboarding.plan_failed", "desktop.app.open_failed"]) {
           const sends = requests.filter((r) => r.body.includes(name));
-          assert.equal(sends.length, name === "test.first" ? 4 : 3);
+          assert.equal(sends.length, name === "onboarding.plan_failed" ? 4 : 3);
           assert.equal(new Set(sends.map((r) => r.url)).size, 3);
           const first = JSON.parse(
             sends.find((r) => r.url.includes("analytics.example"))!.body,
@@ -584,17 +666,25 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
             ]) {
               assert.notInclude(body, JSON.stringify(field));
             }
-            assert.notInclude(body, "test.linked");
-            assert.notInclude(body, name === "test.first" ? "test.second" : "test.first");
+            assert.notInclude(body, "onboarding.app_connect_failed");
+            assert.notInclude(
+              body,
+              name === "onboarding.plan_failed"
+                ? "desktop.app.open_failed"
+                : "onboarding.plan_failed",
+            );
           }
         }
         assert.equal(reports.size, 2);
         const retries = requests.filter(
-          (r) => r.url.includes("amplitude.example") && r.body.includes("test.first"),
+          (r) => r.url.includes("amplitude.example") && r.body.includes("onboarding.plan_failed"),
         );
         assert.equal(retries.length, 2);
         assert.equal(retries[0]!.body, retries[1]!.body);
-        assert.equal(requests.filter((r) => r.body.includes("test.linked")).length, 3);
+        assert.equal(
+          requests.filter((r) => r.body.includes("onboarding.app_connect_failed")).length,
+          3,
+        );
       }),
   );
 
@@ -611,7 +701,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         Effect.gen(function* () {
           const analytics = yield* AnalyticsService.AnalyticsService;
           yield* TestClock.adjust("5 hours");
-          yield* analytics.record("test.linked");
+          yield* analytics.record("onboarding.app_connect_failed");
           yield* analytics.record(
             PRECISION_SHADOW_EVENT,
             { outcome: "abstain" },
@@ -799,7 +889,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
             const analytics = yield* AnalyticsService.AnalyticsService;
             const queued = yield* analytics.record("agent.feedback", report);
             assert.isTrue(queued);
-            yield* analytics.record("test.ordinary", { index: 1 });
+            yield* analytics.record("desktop.app.install_started", { index: 1 });
           }),
         );
         const carrying = requests.filter((request) => request.body.includes("agent.feedback"));
@@ -812,10 +902,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           const urls = requests
             .filter((request) => request.body.includes(marker))
             .map((request) => request.url);
-          assert.deepEqual(urls, [FIRST_PARTY], marker);
+          // Only the reviewed fields belong to a report. Extra caller fields reach no sink.
+          const allowed = marker !== markers.summary && marker !== markers.freeText;
+          assert.deepEqual(urls, allowed ? [FIRST_PARTY] : [], marker);
         }
         // Other events still reach every sink.
-        const ordinary = requests.filter((request) => request.body.includes("test.ordinary"));
+        const ordinary = requests.filter((request) =>
+          request.body.includes("desktop.app.install_started"),
+        );
         assert.equal(new Set(ordinary.map((request) => request.url)).size, 3);
       }),
     );
@@ -1067,13 +1161,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       Effect.gen(function* () {
         const { requests, forEvent } = yield* record(sinkEnv, (distinctId) => [
           {
-            name: "test.replay",
+            name: "desktop.app.install_failed",
             options: { replaySession: { sessionId: REPLAY, distinctId } },
           },
-          { name: "test.server-only" },
+          { name: "desktop.app.pinned" },
         ]);
 
-        const joined = forEvent("test.replay");
+        const joined = forEvent("desktop.app.install_failed");
         assert.equal(joined.posthog.length, 1);
         assert.equal(posthogSession(joined.posthog[0]!.body), REPLAY);
 
@@ -1081,7 +1175,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         const serverSession = (JSON.parse(joined.agentNative[0]!.body) as { sessionId: string })
           .sessionId;
         assert.notEqual(serverSession, REPLAY);
-        assert.equal(posthogSession(forEvent("test.server-only").posthog[0]!.body), serverSession);
+        assert.equal(
+          posthogSession(forEvent("desktop.app.pinned").posthog[0]!.body),
+          serverSession,
+        );
         for (const request of requests.filter((r) => !r.url.startsWith("https://posthog."))) {
           assert.notInclude(request.body, REPLAY);
         }
@@ -1094,11 +1191,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       Effect.gen(function* () {
         const { forEvent } = yield* record(sinkEnv, (distinctId) => [
           {
-            name: "test.other-install",
+            name: "desktop.app.install_cancelled",
             options: { replaySession: { sessionId: REPLAY, distinctId: `${distinctId}-other` } },
           },
           {
-            name: "test.uuid-v4",
+            name: "desktop.app.removed",
             options: {
               replaySession: {
                 sessionId: "0b1c2d3e-0000-4000-8000-00000000000a",
@@ -1107,22 +1204,24 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
             },
           },
           {
-            name: "test.uppercase",
+            name: "desktop.app.chat_sent",
             options: { replaySession: { sessionId: REPLAY.toUpperCase(), distinctId } },
           },
           {
-            name: "test.garbage",
+            name: "onboarding.app_connect_clicked",
             options: { replaySession: { sessionId: "../x", distinctId } },
           },
         ]);
         const baseline = (
-          JSON.parse(forEvent("test.garbage").agentNative[0]!.body) as { sessionId: string }
+          JSON.parse(forEvent("onboarding.app_connect_clicked").agentNative[0]!.body) as {
+            sessionId: string;
+          }
         ).sessionId;
         for (const name of [
-          "test.other-install",
-          "test.uuid-v4",
-          "test.uppercase",
-          "test.garbage",
+          "desktop.app.install_cancelled",
+          "desktop.app.removed",
+          "desktop.app.chat_sent",
+          "onboarding.app_connect_clicked",
         ]) {
           const event = forEvent(name);
           assert.equal(event.posthog.length, 1, name);
@@ -1152,11 +1251,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
       Effect.gen(function* () {
         const { forEvent } = yield* record(sinkEnv, (distinctId) => [
           {
-            name: "test.anonymous",
+            name: "onboarding.started",
             options: { anonymous: true, replaySession: { sessionId: REPLAY, distinctId } },
           },
         ]);
-        const event = forEvent("test.anonymous");
+        const event = forEvent("onboarding.started");
         assert.equal(event.posthog.length, 1);
         const body = JSON.parse(event.posthog[0]!.body) as {
           distinct_id: string;
@@ -1174,7 +1273,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
           { AGENT_NATIVE_ANALYTICS_ENDPOINT: "https://analytics.example.test/track" },
           () => [
             {
-              name: "test.no-posthog",
+              name: "onboarding.completed",
               options: { replaySession: { sessionId: REPLAY, distinctId: "any" } },
             },
           ],
@@ -1191,7 +1290,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         const client = HttpClient.make((request) => {
           const body =
             request.body._tag === "Uint8Array" ? new TextDecoder().decode(request.body.body) : "";
-          if (request.url.startsWith("https://posthog.") && body.includes("test.retry-replay")) {
+          if (request.url.startsWith("https://posthog.") && body.includes("desktop.app.opened")) {
             requests.push(body);
             if (failures-- > 0) return respondWithStatus(503)(request);
           }
@@ -1200,7 +1299,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("AnalyticsService
         yield* Effect.gen(function* () {
           const analytics = yield* AnalyticsService.AnalyticsService;
           const config = yield* analytics.recordingConfig;
-          yield* analytics.record("test.retry-replay", undefined, {
+          yield* analytics.record("desktop.app.opened", undefined, {
             replaySession: { sessionId: REPLAY, distinctId: config!.distinctId },
           });
           yield* analytics.flush;

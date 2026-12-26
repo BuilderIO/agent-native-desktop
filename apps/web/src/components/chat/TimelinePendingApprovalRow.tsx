@@ -1,3 +1,4 @@
+import type { WorkEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
 import {
   FULL_ACCESS_OVERRIDE_QUESTION,
   fullAccessOverrideExplanation,
@@ -15,7 +16,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ApprovalText } from "./ApprovalText";
 import { ComposerPendingApprovalActions } from "./ComposerPendingApprovalActions";
 import { PushHooksApprovalDetails } from "./PushHooksApprovalDetails";
-import { ToolActivityIconView, type WorkEntryIconName } from "./TimelineToolActivityIcon";
+import { ToolActivityIconView } from "./TimelineToolActivityIcon";
 import { TimelineRowCtx } from "./timelineRowContext";
 import { launcherApprovalPaths, modCommandSummary } from "../launcher/approvalPaths";
 import {

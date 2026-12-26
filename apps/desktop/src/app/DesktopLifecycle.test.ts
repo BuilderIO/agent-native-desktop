@@ -17,7 +17,7 @@ import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronPowerMonitor from "../electron/ElectronPowerMonitor.ts";
 import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import type { DatabaseMigrationProgress } from "@t3tools/contracts";
+import type { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopLifecycle from "./DesktopLifecycle.ts";
 import * as DesktopShutdown from "./DesktopShutdown.ts";
@@ -49,7 +49,6 @@ function layerElectronApp(
 
   return Layer.succeed(ElectronApp.ElectronApp, {
     metadata: Effect.die("unexpected metadata read"),
-    name: Effect.succeed("Agent-Native"),
     systemLocale: Effect.succeed("en-US"),
     preferredSystemLanguages: Effect.succeed(["en-US"]),
     whenReady,
@@ -63,8 +62,6 @@ function layerElectronApp(
     setAboutPanelOptions: () => Effect.void,
     setAppUserModelId: () => Effect.void,
     getAppMetrics: Effect.succeed([]),
-    setAsDefaultProtocolClient: () => Effect.succeed(true),
-    setDesktopName: () => Effect.void,
     setDockIcon: () => Effect.void,
     appendCommandLineSwitch: () => Effect.void,
     removeCommandLineSwitch: () => Effect.void,
@@ -196,6 +193,8 @@ describe("DesktopLifecycle", () => {
       });
       const state = {
         quitting: yield* Ref.make(false),
+        quitClosedWindows: yield* Ref.make(false),
+        closeToTray: yield* Ref.make(false),
         backendReady: yield* Ref.make(false),
         canInstallUpdates: yield* Ref.make(false),
         primaryBackendStartup: yield* SubscriptionRef.make<DesktopState.PrimaryBackendStartup>({
@@ -253,7 +252,7 @@ describe("DesktopLifecycle", () => {
             confirm: () => Promise.resolve(++confirmations === 1),
             hold: () => Promise.resolve(),
           });
-          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
           const quit = () =>
             listeners.get("before-quit")?.({ preventDefault: () => events.push("prevent") });
           quit();
@@ -275,7 +274,7 @@ describe("DesktopLifecycle", () => {
         Effect.gen(function* () {
           const window = yield* watchConcealedWindow;
           yield* useQuitOwner({ confirm: async () => false, hold: () => null });
-          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
           listeners.get("before-quit")?.({ preventDefault: () => {} });
           yield* Effect.yieldNow;
           assert.equal(window.opacity, 1);
@@ -318,7 +317,7 @@ describe("DesktopLifecycle", () => {
             ),
             (release) => Effect.sync(release),
           );
-          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
           const state = yield* DesktopState.DesktopState;
           const quit = () =>
             listeners.get("before-quit")?.({ preventDefault: () => events.push("prevent") });
@@ -386,7 +385,7 @@ describe("DesktopLifecycle", () => {
                 setUnsavedEditorsDeps(undefined);
               }),
           );
-          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
           const state = yield* DesktopState.DesktopState;
           const quit = () =>
             listeners.get("before-quit")?.({ preventDefault: () => events.push("prevent") });
@@ -406,7 +405,7 @@ describe("DesktopLifecycle", () => {
       ).pipe(Effect.provide(layer));
     }),
   );
-  it.effect.each(["darwin"] satisfies ReadonlyArray<NodeJS.Platform>)(
+  it.effect.each(["darwin", "linux"] satisfies ReadonlyArray<NodeJS.Platform>)(
     "lets the updater's quit event proceed on %s",
     (platform) => {
       const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
@@ -436,7 +435,7 @@ describe("DesktopLifecycle", () => {
       return Effect.scoped(
         Effect.gen(function* () {
           const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
-          yield* lifecycle.register;
+          yield* lifecycle.register(Effect.succeed(true));
 
           appListeners.get("before-quit-for-update")?.();
           yield* Effect.yieldNow;
@@ -457,6 +456,7 @@ describe("DesktopLifecycle", () => {
 
           const state = yield* DesktopState.DesktopState;
           assert.isTrue(yield* Ref.get(state.quitting));
+          assert.isFalse(yield* Ref.get(state.quitClosedWindows));
         }),
       ).pipe(Effect.provide(layer));
     },
@@ -491,8 +491,9 @@ describe("DesktopLifecycle", () => {
       });
 
       const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
-        platform: "darwin",
+        platform: "linux",
         isDevelopment: false,
+        appImagePath: Option.none(),
       } as DesktopEnvironment.DesktopEnvironment["Service"]);
 
       const layer = DesktopLifecycle.layer.pipe(
@@ -508,18 +509,24 @@ describe("DesktopLifecycle", () => {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
-          yield* lifecycle.register;
+          const installing = yield* Ref.make(true);
+          yield* lifecycle.register(Ref.get(installing));
 
-          const event = { preventDefault: () => undefined } as Electron.Event;
+          const event = { preventDefault: () => events.push("prevent") };
+          appListeners.get("before-quit")?.(event);
+          assert.deepEqual(events, ["prevent"]);
+
+          yield* Ref.set(installing, false);
           appListeners.get("before-quit")?.(event);
 
           yield* Deferred.await(shutdownRequested);
-          const eventsBeforeCleanup = [...events];
+          const beforeCleanup = [...events];
           yield* Deferred.succeed(allowShutdown, undefined);
           yield* Deferred.await(quitRequested);
 
-          assert.deepEqual(eventsBeforeCleanup, ["flush", "destroy", "request"]);
-          assert.deepEqual(events, ["flush", "destroy", "request", "quit"]);
+          assert.deepEqual(beforeCleanup, ["prevent", "prevent", "flush", "destroy", "request"]);
+          assert.isTrue(yield* Ref.get((yield* DesktopState.DesktopState).quitClosedWindows));
+          assert.deepEqual(events, [...beforeCleanup, "quit"]);
         }),
       ).pipe(Effect.provide(layer));
     }),
@@ -583,7 +590,7 @@ describe("DesktopLifecycle", () => {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const before = new Set(process.listeners("SIGTERM"));
-          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
           const sigterm = process.listeners("SIGTERM").find((listener) => !before.has(listener));
           assert.isDefined(sigterm);
 
@@ -633,7 +640,7 @@ describe("DesktopLifecycle", () => {
             const earlier = () => undefined;
             process.on("SIGTERM", earlier);
             process.on("SIGINT", earlier);
-            yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+            yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
             const ours = (signal: NodeJS.Signals) =>
               process.listeners(signal).filter((listener) => listener !== earlier);
             // Electron installs its handler while starting, so taking the signals back must wait.
@@ -765,7 +772,7 @@ describe("DesktopLifecycle", () => {
       yield* Effect.scoped(
         Effect.gen(function* () {
           const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
-          yield* lifecycle.register;
+          yield* lifecycle.register(Effect.succeed(true));
 
           let prevented = 0;
           const event = {
@@ -819,7 +826,7 @@ describe("DesktopLifecycle", () => {
               });
             },
           });
-          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
           const state = yield* DesktopState.DesktopState;
 
           listeners.get("before-quit")?.({ preventDefault: () => undefined });
@@ -895,7 +902,7 @@ describe("DesktopLifecycle", () => {
               return prepared.promise;
             },
           });
-          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
           yield* Effect.promise(() => registered.promise);
           const event = { preventDefault: () => prevented++ };
           const shutdown = listeners.get("shutdown");
@@ -943,7 +950,7 @@ describe("DesktopLifecycle", () => {
               return new Promise<void>(() => undefined);
             },
           });
-          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
           const quit = () => listeners.get("before-quit")?.({ preventDefault: () => undefined });
 
           quit();
@@ -974,7 +981,7 @@ describe("DesktopLifecycle", () => {
               return null;
             },
           });
-          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
 
           listeners.get("before-quit")?.({ preventDefault: () => undefined });
           yield* Deferred.await(destroyed);
@@ -1013,7 +1020,7 @@ describe("DesktopLifecycle", () => {
             confirm: () => Promise.resolve(true),
             hold: () => Promise.resolve(),
           });
-          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register(Effect.succeed(false));
 
           listeners.get("before-quit")?.({ preventDefault: () => undefined });
           yield* Deferred.await(revealed);

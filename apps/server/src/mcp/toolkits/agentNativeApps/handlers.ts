@@ -27,17 +27,20 @@ import {
   type EditorSceneUpdateRequest,
   type EditorSelectionRequest,
   AppUpdateSuggestion,
-  isRuntimeModeAbove,
-  resolveWorkspaceAppPath,
-  workspaceAppLocationMatches,
   type WorkspaceAppPaneResult,
   type WorkspaceAppTabClaimResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { isRuntimeModeAbove } from "@t3tools/contracts/providerPolicy";
+import {
+  resolveWorkspaceAppPath,
+  workspaceAppLocationMatches,
+} from "@t3tools/contracts/workspaceAppPath";
 import * as NodeUtil from "node:util";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import { isAbsolutePath } from "@t3tools/shared/path";
-import { OrchestratorMcpFailure, type PreviewAutomationError } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { type PreviewAutomationError } from "@t3tools/contracts/previewAutomation";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Equal from "effect/Equal";

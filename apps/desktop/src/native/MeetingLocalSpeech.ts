@@ -1,9 +1,6 @@
 // oxlint-disable effecttsgo/global-fetch -- Called from the meeting recorder's promise-based capture code.
-import {
-  AuthWebSocketTicketResult,
-  EnvironmentSpeechModels,
-  SPEECH_MEETING_STREAM_PATH,
-} from "@t3tools/contracts";
+import { AuthWebSocketTicketResult } from "@t3tools/contracts/auth";
+import { EnvironmentSpeechModels, SPEECH_MEETING_STREAM_PATH } from "@t3tools/contracts/speech";
 import {
   connectLocalSpeech,
   type OpenLocalSpeech,

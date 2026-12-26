@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useRouter } from "@tanstack/react-router";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { openModChat } from "./modAppChat";

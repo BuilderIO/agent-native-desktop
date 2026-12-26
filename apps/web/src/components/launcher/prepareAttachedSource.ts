@@ -1,10 +1,10 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
   type EditorPrepareSourceRequest,
   type AppSettingRequest,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isAbsolutePath, workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { useLauncherThreads } from "~/launcherThreadTabs";
 import { appAtomRegistry } from "~/rpc/atomRegistry";

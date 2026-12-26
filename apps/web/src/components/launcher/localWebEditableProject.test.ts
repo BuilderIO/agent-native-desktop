@@ -1,5 +1,5 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { editableAppProject, provideEditableAppProject } from "~/lib/editableAppProject";
 import { localWebEditableProject } from "./localWebEditableProject";

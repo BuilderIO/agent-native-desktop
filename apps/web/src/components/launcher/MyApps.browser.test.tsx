@@ -22,7 +22,7 @@ import { confirmDesktopAction } from "../desktopUpdate.toast";
 import * as environments from "~/state/environments";
 import { appControl } from "./liveAppState";
 import { acquireFromChat } from "./installChat";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { LauncherHome } from "./LauncherHome";
 import {
   acquire,

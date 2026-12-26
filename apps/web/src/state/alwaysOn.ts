@@ -1,4 +1,5 @@
-import type { AlwaysOnBotId, AlwaysOnState, EnvironmentId } from "@t3tools/contracts";
+import type { AlwaysOnBotId, AlwaysOnState } from "@t3tools/contracts/alwaysOn";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useMessages } from "gt-react";
 
 import { useAtomCommand } from "./use-atom-command";

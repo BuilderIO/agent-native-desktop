@@ -1,5 +1,6 @@
 import "~/index.css";
-import { EnvironmentId, ThreadId, type AlwaysOnBot } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type AlwaysOnBot } from "@t3tools/contracts/alwaysOn";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 

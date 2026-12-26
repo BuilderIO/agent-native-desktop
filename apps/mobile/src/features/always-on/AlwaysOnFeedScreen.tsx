@@ -1,7 +1,8 @@
 import { useAppCardFeed } from "./useAppCardFeed";
 import { useNavigation } from "@react-navigation/native";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { AlwaysOnFeedItemId, AlwaysOnState, EnvironmentId } from "@t3tools/contracts";
+import type { AlwaysOnFeedItemId, AlwaysOnState } from "@t3tools/contracts/alwaysOn";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { IconCheck, IconChevronLeft, IconChevronRight } from "@tabler/icons-react-native";
 import { T, useGT } from "gt-react-native";
 import { useState, type ReactNode } from "react";

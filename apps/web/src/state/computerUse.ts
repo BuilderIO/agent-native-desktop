@@ -1,11 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createComputerUseEnvironmentAtoms } from "@t3tools/client-runtime/state/computerUse";
-import {
-  type ComputerUseSession,
-  type ComputerUseState,
-  type EnvironmentId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { type ComputerUseSession, type ComputerUseState } from "@t3tools/contracts/computerUse";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { AsyncResult, Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";

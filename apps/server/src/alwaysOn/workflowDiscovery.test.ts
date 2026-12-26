@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import { ProactiveCard } from "@t3tools/contracts";
+import { ProactiveCard } from "@t3tools/contracts/alwaysOn";
 import * as Schema from "effect/Schema";
 
 import { WorkflowSuggestion, workflowSuggestionCard } from "./workflowDiscovery.ts";

@@ -10,9 +10,9 @@ import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type {
   OrchestrationV2Run,
-  ScopedThreadRef,
   OrchestrationV2ProjectedTurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 const ref = { threadId: "pin", environmentId: "local" } as ScopedThreadRef;
 function row(item: object, sourceThreadId = "pin") {

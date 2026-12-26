@@ -1,5 +1,5 @@
-import type { TelemetryRecordingConfig } from "@t3tools/contracts";
-import { EnvironmentId } from "@t3tools/contracts";
+import type { TelemetryRecordingConfig } from "@t3tools/contracts/telemetry";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {

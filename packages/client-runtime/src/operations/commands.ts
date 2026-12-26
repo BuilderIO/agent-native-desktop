@@ -1,39 +1,44 @@
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
 import { remapComposerContextAttachments } from "@t3tools/shared/composerContextReferences";
+import type { ThreadToolOverrides } from "@t3tools/contracts/agentTools";
 import {
-  type ThreadLinkedPullRequest,
   CommandId,
   CheckpointId,
   CheckpointScopeId,
+  MessageId,
+  type NodeId,
+  type PlanId,
+  type ProjectId,
+  type RunId,
+  type RuntimeRequestId,
+  type ThreadId,
+  type GuestMessageId,
+} from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment, UploadChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { ThreadEnvMode } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationV2CheckpointUnavailableError,
-  WS_METHODS,
-  type ChatAttachment,
-  MessageId,
-  type ModelSelection,
-  type NodeId,
   type OrchestrationV2Command,
   type OrchestrationV2CreationSource,
   type OrchestrationV2GetThreadProjectionInput,
-  type PlanId,
-  type ProjectId,
-  type ProjectIconOverride,
-  type ProjectScript,
-  type ProjectTrackedFolder,
-  type ProviderApprovalDecision,
-  type ProviderInteractionMode,
-  type ProviderUserInputAnswers,
-  type RunId,
-  type RuntimeMode,
-  type RuntimeRequestId,
   type ThreadGroup,
-  type ThreadId,
-  type ThreadToolOverrides,
-  type ThreadEnvMode,
-  type UploadChatAttachment,
-  type GuestMessageId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type {
+  ProjectIconOverride,
+  ProjectScript,
+  ProjectTrackedFolder,
+} from "@t3tools/contracts/project";
+import type {
+  ProviderApprovalDecision,
+  ProviderInteractionMode,
+  ProviderUserInputAnswers,
+  RuntimeMode,
+} from "@t3tools/contracts/providerPolicy";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import type { ThreadLinkedPullRequest } from "@t3tools/contracts/threadPullRequest";
 import { derivePendingBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -159,7 +164,9 @@ export interface VisitThreadInput extends ThreadCommandInput {
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
-  readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecoveryUpdate | null;
+  readonly limitRecovery?:
+    | import("@t3tools/contracts/orchestrationV2").OrchestrationV2LimitRecoveryUpdate
+    | null;
   readonly title?: string;
   readonly modelSelection?: ModelSelection;
   readonly branch?: string | null;
@@ -231,8 +238,8 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
     readonly role: "user";
     readonly text: string;
     readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
-    readonly context?: import("@t3tools/contracts").OrchestrationMessageContext;
-    readonly idleCompaction?: import("@t3tools/contracts").OrchestrationV2IdleCompaction;
+    readonly context?: import("@t3tools/contracts/composerContext").OrchestrationMessageContext;
+    readonly idleCompaction?: import("@t3tools/contracts/orchestrationV2").OrchestrationV2IdleCompaction;
   };
   readonly modelSelection?: ModelSelection;
   readonly titleSeed?: string;
@@ -245,11 +252,15 @@ export interface StartThreadTurnInput extends ThreadCommandInput {
   readonly freshContext?: boolean;
   /** Defaults to true. Callers with their own retry queue opt out so a dead socket fails fast. */
   readonly resendAfterSocketLoss?: boolean;
-  /**
-   * Resends a send whose reply was lost on every new socket until the server answers, for a
-   * caller that cannot otherwise learn whether it landed. Stops when the connection stops trying.
-   */
+  /** Retry until answered for callers that cannot otherwise detect a lost reply. */
   readonly resendUntilAnswered?: boolean;
+  /**
+   * Without a session, waits up to 15 seconds for the next one. Only for a sender that keeps the
+   * text until `onSent` and reports no failure before.
+   */
+  readonly waitForSession?: boolean;
+  /** Called when the message leaves. Until then only this client has its text. */
+  readonly onSent?: () => void;
 }
 
 export interface InterruptThreadTurnInput extends ThreadCommandInput {
@@ -270,7 +281,7 @@ export interface RespondToThreadUserInputInput extends ThreadCommandInput {
   readonly requestId: RuntimeRequestId;
   readonly answers: ProviderUserInputAnswers;
   readonly modelSelection?: ModelSelection;
-  readonly attachmentsByQuestionId?: import("@t3tools/contracts").UserInputAttachments;
+  readonly attachmentsByQuestionId?: import("@t3tools/contracts/providerPolicy").UserInputAttachments;
 }
 
 export interface DismissThreadUserInputInput extends ThreadCommandInput {
@@ -338,7 +349,7 @@ export interface EditQueuedRunInput extends ThreadCommandInput {
   readonly edit?: {
     readonly messageId: MessageId;
     readonly attachments: ReadonlyArray<ChatAttachment | UploadChatAttachment>;
-    readonly context?: import("@t3tools/contracts").OrchestrationMessageContext;
+    readonly context?: import("@t3tools/contracts/composerContext").OrchestrationMessageContext;
   };
 }
 
@@ -385,9 +396,39 @@ const dispatch = Effect.fnUntraced(function* (command: OrchestrationV2Command) {
 // stops a frame that kills the socket from looping.
 const MAX_LOST_TRANSPORT_RESENDS = 2;
 
+// Then the message goes back to its sender, so that a host that is gone does not keep the text.
+const UNSENT_MESSAGE_WAIT = "15 seconds";
+
 // A live socket can still carry a command the host never answers; the heartbeat
 // alone would leave the send pending forever.
 const MESSAGE_DISPATCH_TIMEOUT = "60 seconds";
+
+const nextSession = (
+  supervisor: EnvironmentSupervisor.EnvironmentSupervisor["Service"],
+  previous: Option.Option<RpcSession>,
+) =>
+  Effect.raceAllFirst([
+    SubscriptionRef.changes(supervisor.session).pipe(
+      Stream.filter(
+        (session) =>
+          Option.isSome(session) && !(Option.isSome(previous) && session.value === previous.value),
+      ),
+      Stream.runHead,
+    ),
+    SubscriptionRef.changes(supervisor.state).pipe(
+      Stream.filter((state) => state.phase === "available" || state.phase === "blocked"),
+      Stream.runHead,
+      Effect.as(Option.none()),
+    ),
+    (supervisor.closed ?? Effect.never).pipe(Effect.as(Option.none())),
+  ]);
+
+const awaitSession = Effect.fn("EnvironmentCommands.awaitSession")(function* () {
+  const supervisor = yield* EnvironmentSupervisor.EnvironmentSupervisor;
+  if (Option.isNone(yield* SubscriptionRef.get(supervisor.session)))
+    yield* nextSession(supervisor, Option.none()).pipe(Effect.timeoutOption(UNSENT_MESSAGE_WAIT));
+  return yield* currentSession();
+});
 
 const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLoss")(function* <
   A,
@@ -400,21 +441,7 @@ const resendAfterSocketLoss = Effect.fn("EnvironmentCommands.resendAfterSocketLo
     const exit = yield* Effect.exit(attempt);
     if (Exit.isSuccess(exit)) return exit.value;
     if (!isLostTransportCause(exit.cause) || resends >= maxResends) return yield* exit;
-    const replacement = yield* Effect.raceFirst(
-      SubscriptionRef.changes(supervisor.session).pipe(
-        Stream.filter(
-          (session) =>
-            Option.isSome(session) &&
-            !(Option.isSome(attemptSession) && session.value === attemptSession.value),
-        ),
-        Stream.runHead,
-      ),
-      SubscriptionRef.changes(supervisor.state).pipe(
-        Stream.filter((state) => state.phase === "available" || state.phase === "blocked"),
-        Stream.runHead,
-        Effect.as(Option.none()),
-      ),
-    );
+    const replacement = yield* nextSession(supervisor, attemptSession);
     if (Option.isNone(replacement)) return yield* exit;
   }
 });
@@ -433,6 +460,7 @@ const sendTurnRequest = Effect.fn("EnvironmentCommands.sendTurnRequest")(functio
         Effect.fail(
           new EnvironmentRpcUnavailableError({
             environmentId: supervisor.target.environmentId,
+            outcomeUnknown: true,
             ...translatableMessage(
               msg`${{ host: supervisor.target.label }} did not confirm the message within 60 seconds.`,
             ),
@@ -458,6 +486,22 @@ const getProjection = (
     acceptPrunedOffWindowMessages: true,
     ...options,
   });
+
+// A dispatch uses the mode at commit time. Replaying after a lost reply could start a
+// new run under permissions another client raised, so recovery only reads the original run.
+export const confirmSideChatTurn = Effect.fn("EnvironmentCommands.confirmSideChatTurn")(
+  function* (input: { readonly threadId: ThreadId; readonly messageId: MessageId }) {
+    const { thread, runs } = yield* getProjection(input.threadId, { fields: ["runs"] }).pipe(
+      Effect.timeout(2_000),
+    );
+    return (
+      thread.id === input.threadId &&
+      thread.archivedAt === null &&
+      thread.deletedAt === null &&
+      runs.some((run) => run.userMessageId === input.messageId)
+    );
+  },
+);
 
 const persistAttachments = Effect.fn("EnvironmentCommands.persistAttachments")(function* (
   threadId: ThreadId,
@@ -899,6 +943,7 @@ const MANUAL_CONTINUATION_FALLBACK_TEXT = "Continue where you left off.";
 export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(function* (
   input: StartThreadTurnInput,
 ) {
+  if (input.waitForSession) yield* awaitSession();
   const commandId = yield* allocateCommandId(input);
   const attachments = yield* persistAttachments(
     input.threadId,
@@ -912,6 +957,7 @@ export const startThreadTurn = Effect.fn("EnvironmentCommands.startThreadTurn")(
   );
   const resend = input.resendAfterSocketLoss ?? true;
   const maxResends = input.resendUntilAnswered ? Infinity : undefined;
+  input.onSent?.();
   const bootstrap = input.bootstrap?.createThread;
   const existingThread = input.bootstrap?.existingThread;
   const prepareWorktree = input.bootstrap?.prepareWorktree;

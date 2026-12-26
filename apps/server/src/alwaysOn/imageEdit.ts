@@ -2,8 +2,8 @@ import type {
   ImageEditError,
   ImageEditRequest,
   ImageEditResponse,
-  ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentHttp";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { editorDownloads } from "../../../../agent-native/shell/artcraftCatalog.ts";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

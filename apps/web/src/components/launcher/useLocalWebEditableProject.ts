@@ -2,8 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import {
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationPlatform,
-  type ScopedProjectRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/desktopAppActivation";
+import { type ScopedProjectRef } from "@t3tools/contracts/environment";
 import * as Schema from "effect/Schema";
 import { useEffect } from "react";
 import { useOpenLocalWorkspace } from "~/hooks/useOpenLocalWorkspace";

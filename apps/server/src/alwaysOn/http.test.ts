@@ -4,14 +4,15 @@ import {
   AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
-  AuthSessionId,
   type AuthEnvironmentScope,
+} from "@t3tools/contracts/auth";
+import { AuthSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
   EnvironmentAssistantsHttpApi,
   EnvironmentAuthenticatedAuth,
   EnvironmentAuthenticatedPrincipal,
-  ServerProvider,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentHttp";
+import { ServerProvider } from "@t3tools/contracts/server";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { PNG } from "pngjs";
 import * as Effect from "effect/Effect";

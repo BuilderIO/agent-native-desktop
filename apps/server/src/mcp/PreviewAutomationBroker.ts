@@ -1,3 +1,4 @@
+import { PreviewTabId } from "@t3tools/contracts/preview";
 import {
   BROWSER_ORIGIN_APP,
   PREVIEW_AUTOMATION_V1_OPERATIONS,
@@ -22,14 +23,13 @@ import {
   PreviewAutomationTimeoutError,
   PreviewAutomationTimeoutDetail,
   PreviewAutomationUnsupportedClientError,
-  PreviewTabId,
   type PreviewAutomationError,
   type PreviewAutomationOperation,
   type PreviewAutomationHost,
   type PreviewAutomationHostFocus,
   type PreviewAutomationResponse,
   type PreviewAutomationStreamEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/previewAutomation";
 import * as Context from "effect/Context";
 import type * as Cause from "effect/Cause";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -45,6 +45,9 @@ import * as SynchronizedRef from "effect/SynchronizedRef";
 import * as McpInvocationContext from "./McpInvocationContext.ts";
 
 const HOST_RESPONSE_GRACE_MS = 1_000;
+
+// Carry an explicit preview_open reveal through navigation only on the in-process host.
+export const explicitReveal = Symbol("explicitReveal");
 
 export interface PreviewAutomationInvokeInput {
   readonly scope: McpInvocationContext.McpThreadInvocationScope;

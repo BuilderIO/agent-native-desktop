@@ -1,12 +1,13 @@
+import { configuredHostedAppUrl } from "../../hostedPairing";
 import {
   AuthAccessReadScope,
   AuthAccessWriteScope,
   AuthEnvironmentMaintainScope,
   AuthStandardClientScopes,
   AuthTerminalOperateScope,
-  type AdvertisedEndpoint,
   type AuthPairingCredentialResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { type AdvertisedEndpoint } from "@t3tools/contracts/remoteAccess";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -48,12 +49,12 @@ import { QRCodeSvg } from "../ui/qr-code";
 import { Spinner } from "../ui/spinner";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
-  isQrShareableEndpoint,
+  resolveDirectPairingUrl as resolveDesktopPairingUrl,
+  resolveHostedPairingUrl,
   resolveAdvertisedEndpointPairingUrl,
   resolveCurrentOriginPairingUrl,
   selectPairingEndpoint,
-} from "./ConnectionsSettings.logic";
-import { resolveDesktopPairingUrl, resolveHostedPairingUrl } from "./pairingUrls";
+} from "@t3tools/client-runtime/environment-access";
 
 const EMPTY_ENDPOINTS: ReadonlyArray<AdvertisedEndpoint> = [];
 
@@ -181,7 +182,7 @@ function PairMobileQrDialogBody({
 
   const endpoints = desktopNetworkAccess.data?.advertisedEndpoints ?? EMPTY_ENDPOINTS;
   const shareableEndpoints = endpoints.filter(
-    (endpoint) => endpoint.status !== "unavailable" && isQrShareableEndpoint(endpoint),
+    (endpoint) => endpoint.status !== "unavailable" && endpoint.reachability !== "loopback",
   );
   const selectedEndpoint = selectPairingEndpoint(shareableEndpoints, defaultAdvertisedEndpointKey);
   const endpointUrl = desktopNetworkAccess.data?.serverExposureState?.endpointUrl ?? null;
@@ -192,17 +193,21 @@ function PairMobileQrDialogBody({
   const qrPairingUrl = (() => {
     if (!credential) return null;
     if (selectedEndpoint) {
-      return resolveAdvertisedEndpointPairingUrl(selectedEndpoint, credential);
+      return resolveAdvertisedEndpointPairingUrl(
+        selectedEndpoint,
+        credential,
+        configuredHostedAppUrl(),
+      );
     }
     if (endpointUrl) {
-      const hosted = resolveHostedPairingUrl(endpointUrl, credential);
+      const hosted = resolveHostedPairingUrl(endpointUrl, credential, configuredHostedAppUrl());
       if (hosted) return hosted;
       const direct = resolveDesktopPairingUrl(endpointUrl, credential);
       if (direct && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(direct)) {
         return direct;
       }
     }
-    const currentOrigin = resolveCurrentOriginPairingUrl(credential);
+    const currentOrigin = resolveCurrentOriginPairingUrl(credential, configuredHostedAppUrl());
     if (
       currentOrigin &&
       !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/i.test(currentOrigin)

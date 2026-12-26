@@ -7,7 +7,8 @@ import {
   describeAppActionApproval,
 } from "@t3tools/client-runtime/app-action-approval";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { PendingAppActionApproval, ScopedThreadRef } from "@t3tools/contracts";
+import type { PendingAppActionApproval } from "@t3tools/contracts/agentNativeApps";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { AsyncResult } from "effect/reactivity";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { Linking, ScrollView, View } from "react-native";

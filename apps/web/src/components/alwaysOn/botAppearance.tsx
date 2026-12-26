@@ -3,7 +3,7 @@ import {
   type AlwaysOnBot,
   type AlwaysOnBotColor,
   type AlwaysOnExternalProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
 
 import { cn } from "../../lib/utils";
 

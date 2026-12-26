@@ -1,6 +1,6 @@
-import type { ProviderDriverKind } from "@t3tools/contracts";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import type { ReactNode } from "react";
-import { SCRATCH_PROJECT_TITLE } from "@t3tools/client-runtime/state/project-grouping";
+import { SCRATCH_PROJECT_TITLE } from "@t3tools/client-runtime/state/scratch-project-title";
 import { T } from "gt-react";
 import { FolderGit2Icon, FolderIcon, GitBranchIcon } from "lucide-react";
 import { ProjectFavicon, type ProjectFaviconProject } from "./ProjectFavicon";
@@ -35,6 +35,7 @@ function WorkspaceIcon(props: { variant: ThreadCommandSubtitleVariant; isWorktre
 
 export function ThreadCommandSubtitle(props: {
   project: ProjectFaviconProject | null;
+  projectIconFallbacks?: ReadonlyArray<ProjectFaviconProject>;
   projectTitle: string | null;
   /** The workspace app this thread came from (Steve 11/4): it replaces the project label. */
   originAppIcon?: ReactNode;

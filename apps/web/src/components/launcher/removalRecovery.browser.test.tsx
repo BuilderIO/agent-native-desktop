@@ -2,7 +2,7 @@ import "~/index.css";
 import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ToastProvider } from "../ui/toast";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";

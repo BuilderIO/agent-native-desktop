@@ -1,4 +1,5 @@
-import type { AlwaysOnBot, EnvironmentId } from "@t3tools/contracts";
+import type { AlwaysOnBot } from "@t3tools/contracts/alwaysOn";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate } from "@tanstack/react-router";
 
 import { useAlwaysOnCommands } from "../../state/alwaysOn";

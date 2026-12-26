@@ -1,5 +1,9 @@
-import type { BrowserApprovalDecision, BrowserPendingApproval } from "@t3tools/contracts";
-import { BrowserApprovalId, ThreadId } from "@t3tools/contracts";
+import type {
+  BrowserApprovalDecision,
+  BrowserPendingApproval,
+} from "@t3tools/contracts/browserApproval";
+import { BrowserApprovalId } from "@t3tools/contracts/browserApproval";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 

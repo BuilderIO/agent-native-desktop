@@ -1,5 +1,5 @@
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { COMPOSER_DRAFT_STORAGE_KEY, hydrateImagesFromPersisted } from "./composerDraftStore";
 import { createMemoryStorage } from "./lib/storage";

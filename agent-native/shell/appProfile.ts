@@ -1,4 +1,4 @@
-import type { PreviewOpenInput } from "@t3tools/contracts";
+import type { PreviewOpenInput } from "@t3tools/contracts/preview";
 import { fallbackAppIconKey } from "./appIconKeys.ts";
 
 const PROFILE_PREFIX = "anapp";

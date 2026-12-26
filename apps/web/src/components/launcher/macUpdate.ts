@@ -1,4 +1,4 @@
-import type { AppManageResult } from "@t3tools/contracts";
+import type { AppManageResult } from "@t3tools/contracts/agentNativeApps";
 import { source } from "./sourceClient";
 const messages = {
   missing: "The custom Mac app is not installed. Do not install it without permission.",

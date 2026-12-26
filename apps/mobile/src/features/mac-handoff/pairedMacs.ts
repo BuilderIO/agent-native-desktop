@@ -1,9 +1,9 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   ExecutionEnvironmentCapabilities,
   ExecutionEnvironmentPlatformOs,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
 
 export type PairedMacAvailability = "ready" | "offline" | "read_only" | "unsupported";
 

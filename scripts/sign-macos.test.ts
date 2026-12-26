@@ -43,7 +43,12 @@ it.each([missingTimestamp, untrustedTimestamp, unavailableTimestamp])(
       .mockResolvedValueOnce(undefined);
     const result = expect(sign(options)).resolves.toBeUndefined();
     await Promise.all([result, vi.runAllTimersAsync()]);
-    const batch = { ...options, optionsForFile: expect.any(Function), batchCodesignCalls: true };
+    const batch = {
+      ...options,
+      ignore: expect.any(Function),
+      optionsForFile: expect.any(Function),
+      batchCodesignCalls: true,
+    };
     expect(vi.mocked(signApplication).mock.calls).toEqual([[batch], [batch]]);
   },
 );
@@ -63,7 +68,12 @@ it("retries a second missing timestamp with a longer delay and unchanged signing
   expect(signApplication).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(1);
   await expect(result).resolves.toBeUndefined();
-  const batch = { ...options, optionsForFile: expect.any(Function), batchCodesignCalls: true };
+  const batch = {
+    ...options,
+    ignore: expect.any(Function),
+    optionsForFile: expect.any(Function),
+    batchCodesignCalls: true,
+  };
   expect(vi.mocked(signApplication).mock.calls).toEqual([[batch], [batch], [batch]]);
 });
 

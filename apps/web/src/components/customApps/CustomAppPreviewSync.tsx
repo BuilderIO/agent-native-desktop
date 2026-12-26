@@ -1,6 +1,6 @@
 import { isElectron } from "~/env";
 import { LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
 import { useEffect, useEffectEvent } from "react";
 import { toastManager } from "~/components/ui/toast";

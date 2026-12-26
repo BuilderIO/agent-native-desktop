@@ -1,20 +1,24 @@
 // Context tags are runtime singletons; drivers need multiple instances.
 import type {
-  ImageEditError,
-  ProviderConsumeResetCreditOutcome,
   AcpRegistryListSessionsResult,
   AcpRegistryListProvidersResult,
   AcpRegistryOperationError,
   AcpRegistrySetProviderInput,
-  ModelSelection,
+} from "@t3tools/contracts/acpRegistry";
+import type {
   ProviderDriverKind,
   ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
+import type { ProviderConsumeResetCreditOutcome } from "@t3tools/contracts/providerUsageLimits";
+import type {
   ProviderRuntimeModeLimit,
   ServerProvider,
   ServerProviderWorkspaceSnapshot,
-  TextGenerationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
+import type { ImageEditError } from "@t3tools/contracts/environmentHttp";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { TextGenerationError } from "@t3tools/contracts/git";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -55,6 +59,8 @@ export interface ProviderInstance {
   readonly snapshotForCwd?: (
     cwd: string,
   ) => Effect.Effect<ProviderWorkspaceSnapshot, ProviderDriverError>;
+  /** `snapshotForCwd` can return `workspaceModels`. Without it, model lookups skip the scan. */
+  readonly listsWorkspaceModels?: boolean;
   /**
    * Modes this instance offers that cannot run in `cwd`. Must stay cheap: clients ask whenever a
    * mode picker opens, so read configuration and never start the provider.

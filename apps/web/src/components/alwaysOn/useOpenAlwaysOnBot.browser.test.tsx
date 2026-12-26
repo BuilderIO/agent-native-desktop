@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, AlwaysOnBot } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { AlwaysOnBot } from "@t3tools/contracts/alwaysOn";
 import * as Schema from "effect/Schema";
 import { describe, expect, it, vi } from "vite-plus/test";
 

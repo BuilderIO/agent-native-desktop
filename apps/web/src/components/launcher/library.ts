@@ -1,6 +1,7 @@
 import { photoFillAccess } from "./photoFillAccess";
 import { plannotatorHint } from "~/lib/plannotatorHint";
-import type { AppManageResult, ClientTelemetryProperties } from "@t3tools/contracts";
+import type { AppManageResult } from "@t3tools/contracts/agentNativeApps";
+import type { ClientTelemetryProperties } from "@t3tools/contracts/telemetry";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { CatalogInstall } from "./installSession";
 import {

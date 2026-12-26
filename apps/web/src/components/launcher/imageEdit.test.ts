@@ -1,5 +1,6 @@
-import { EnvironmentId, type ImageEditRequest, type ImageEditResponse } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ImageEditRequest, type ImageEditResponse } from "@t3tools/contracts/environmentHttp";
+import * as Atom from "effect/reactivity/Atom";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import * as environments from "~/state/environments";

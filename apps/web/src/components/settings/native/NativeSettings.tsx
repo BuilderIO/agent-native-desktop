@@ -10,7 +10,7 @@ import type {
   DesktopWorkspaceMetadata,
   NativePermission,
   NativePermissionList,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { m, type MessageResolver } from "../../../i18n/messages";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { Button } from "../../ui/button";

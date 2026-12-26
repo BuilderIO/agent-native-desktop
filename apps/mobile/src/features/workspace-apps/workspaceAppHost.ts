@@ -1,9 +1,9 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   WorkspaceAppPaneInput,
-  type EnvironmentId,
   type WorkspaceAppPaneResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 

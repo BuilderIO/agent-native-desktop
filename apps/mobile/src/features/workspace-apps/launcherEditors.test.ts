@@ -96,7 +96,11 @@ describe("mobile editor launcher", () => {
           payload: '{"launcherApps":{"solidcraft":"unexpected"}}',
           updatedAt: 0,
         });
-        expect((yield* prefs.load).launcherApps).toBeUndefined();
+        const reopened = yield* MobilePreferencesStore.pipe(
+          Effect.flatMap((store) => store.load),
+          Effect.provide(layer.pipe(Layer.provide(storage), Layer.fresh)),
+        );
+        expect(reopened.launcherApps).toBeUndefined();
       }).pipe(Effect.provide(layer.pipe(Layer.provide(storage))));
     },
   );

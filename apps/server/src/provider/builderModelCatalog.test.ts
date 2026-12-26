@@ -1,10 +1,6 @@
 import { assert, describe, it } from "@effect/vitest";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerProvider, type ServerProviderModel } from "@t3tools/contracts/server";
 import type { ModelManifestData } from "./ModelManifest.ts";
 import { applyBuilderModelCatalog } from "./builderModelCatalog.ts";
 

@@ -1,3 +1,4 @@
+import { settingsNavGroups } from "./settingsSearch";
 import { describe, expect, it } from "vite-plus/test";
 import { mSource, type Msg } from "gt-react";
 
@@ -6,7 +7,6 @@ import {
   getSettingsSearchTargetScope,
   isSettingsSearchScopeAvailable,
   searchSettings,
-  settingsNavGroups,
   SETTINGS_NAV_LABELS,
   SETTINGS_SEARCH_ITEMS,
   SETTINGS_SECTION_LABELS,
@@ -170,6 +170,8 @@ describe("searchSettings", () => {
     expect(ids("confirmations")).toEqual(
       expect.arrayContaining(["unpin-confirmation", "terminal-close-confirmation"]),
     );
+    expect(ids("opening threads")).toEqual(["open-threads-at-last-user-message"]);
+    expect(ids("checkouts")).toContain("project-overview");
   });
 
   it("matches query words across fields and ranks the strongest result first", () => {
@@ -266,7 +268,6 @@ describe("searchSettings", () => {
       hasAgentFeedbackEnvironment: true,
       hasTextGeneratorsEnvironment: true,
       hasSecretProvidersEnvironment: true,
-      hasMcpGatewayEnvironment: true,
     }).filter((item) => item.to === "/settings/labs");
 
     const blockedInAllScope = labsItems

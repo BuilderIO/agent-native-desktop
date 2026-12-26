@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Image } from "expo-image";
 import { useGT } from "gt-react-native";
 import { StyleSheet, View } from "react-native";

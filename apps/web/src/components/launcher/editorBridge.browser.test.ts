@@ -1,11 +1,8 @@
 import { createElement } from "react";
 import { act, fakeTimers, render } from "../../../test/render";
-import {
-  EditorChartReadRequest,
-  EditorChartReadResult,
-  EnvironmentId,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { EditorChartReadRequest, EditorChartReadResult } from "@t3tools/contracts/agentNativeApps";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { assistantDiscussionThreadPrefix } from "@t3tools/shared/alwaysOnPolicy";
 import * as Schema from "effect/Schema";
 import { bindSelectedItem } from "~/lib/selectedItem";

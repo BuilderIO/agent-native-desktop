@@ -1,4 +1,5 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import { useTurnItemDetail } from "~/state/queries";
 import { T, useGT } from "gt-react";

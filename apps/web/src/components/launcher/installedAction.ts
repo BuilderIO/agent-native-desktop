@@ -1,6 +1,7 @@
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { source, hasSource } from "./sourceClient";
-import type { AppManageRequest, AppManageResult, ScopedThreadRef } from "@t3tools/contracts";
+import type { AppManageRequest, AppManageResult } from "@t3tools/contracts/agentNativeApps";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   applyPackageChange,
   confirmPackageRestore,

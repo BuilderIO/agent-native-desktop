@@ -5,7 +5,8 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
-import { isRuntimeModeAbove, type EnvironmentId, type RuntimeRequestId } from "@t3tools/contracts";
+import { isRuntimeModeAbove } from "@t3tools/contracts/providerPolicy";
+import { type EnvironmentId, type RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 
 import { readAppLaunch, readThreadLayout, rememberAppLaunch } from "~/appChatStore";
 import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";

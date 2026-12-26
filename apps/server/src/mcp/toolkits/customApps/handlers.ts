@@ -1,4 +1,5 @@
-import { OrchestratorMcpFailure, type CustomAppError } from "@t3tools/contracts";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { type CustomAppError } from "@t3tools/contracts/customApps";
 import * as Effect from "effect/Effect";
 import * as CustomApps from "../../../customApps/CustomApps.ts";
 import { requireHostTarget } from "../../appTurn.ts";

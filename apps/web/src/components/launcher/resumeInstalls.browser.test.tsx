@@ -1,12 +1,8 @@
 import "~/index.css";
 import { CHECK_INSTALLS_EVENT, QUITTING_EVENT } from "@agent-native/shell/unsavedEditors";
-import {
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  type MessageId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, type MessageId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
 import { Atom } from "effect/reactivity";
 import { GTProvider } from "gt-react";

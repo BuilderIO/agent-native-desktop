@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigation } from "@react-navigation/native";
 import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import { useGT } from "gt-react-native";

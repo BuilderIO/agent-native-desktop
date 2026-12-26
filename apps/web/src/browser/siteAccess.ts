@@ -1,4 +1,4 @@
-import { BrowserSitePolicy } from "@t3tools/contracts";
+import { BrowserSitePolicy } from "@t3tools/contracts/browserApproval";
 import { msg } from "gt-react";
 
 export const BROWSER_SITE_POLICIES = BrowserSitePolicy.literals;

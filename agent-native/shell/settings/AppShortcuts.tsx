@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { IconAlertTriangle, IconKeyboard, IconX } from "@tabler/icons-react";
-import type { AppShortcutRow, AppShortcutsBridge } from "@t3tools/contracts";
+import type { AppShortcutRow, AppShortcutsBridge } from "@t3tools/contracts/appShortcuts";
 
 import { acceleratorFromKeyEvent } from "../appShortcuts";
 

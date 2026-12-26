@@ -1,10 +1,7 @@
 import "../../../test/storeAgent";
-import {
-  EnvironmentId,
-  ThreadId,
-  type ReviewedCommand,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ReviewedCommand } from "@t3tools/contracts/reviewedMods";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { AnyRouter } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import { modJobStore } from "./modJobs";

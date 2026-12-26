@@ -1,8 +1,6 @@
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  SourceControlProviderKind,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import * as Equal from "effect/Equal";

@@ -1,6 +1,6 @@
 import { createPortal } from "react-dom";
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { SavedDraft, SourceDraftReview, FixRequest, modAppName } from "./SourceDraftReview";
 import { buildSourceEdits, runningSourceBuild, type SourceBuild } from "./applySourceDraft";
 import { Button } from "../ui/button";

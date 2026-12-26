@@ -10,8 +10,8 @@ import {
   type CustomAppRecord,
   type CustomAppTransferModInput,
   type CustomAppTransferModResult,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customApps";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Atom } from "effect/reactivity";
 import { msg, T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, CopyIcon, TriangleAlertIcon } from "lucide-react";

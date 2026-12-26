@@ -1,6 +1,6 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { DateTime } from "effect";
 import { Atom, AsyncResult } from "effect/reactivity";

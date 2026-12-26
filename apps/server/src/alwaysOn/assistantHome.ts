@@ -21,7 +21,7 @@ import {
   type AlwaysOnSkillReadInput,
   type AlwaysOnSkillSource,
   type AlwaysOnSkillSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { WORKFLOW_DISCOVERY_PROMPT } from "@t3tools/shared/workflowDiscovery";
 import * as DateTime from "effect/DateTime";

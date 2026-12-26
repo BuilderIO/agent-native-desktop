@@ -1,4 +1,4 @@
-import type { AppCardSpec } from "@t3tools/contracts";
+import type { AppCardSpec } from "@t3tools/contracts/appCard";
 
 export function appCardPayloadText(card: AppCardSpec, key: "draft" | "context" | "avatarUrl") {
   if (typeof card.draftPayload !== "object" || card.draftPayload === null) return "";

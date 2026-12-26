@@ -5,18 +5,17 @@ import {
   createEnvironmentRpcSubscriptionAtomFamily,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import { AuthEnvironmentMaintainScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
-  AuthEnvironmentMaintainScope,
-  AuthTerminalOperateScope,
-  WS_METHODS,
   type DesktopHandoffAction,
   type DesktopHandoffRequestState,
   type DesktopHandoffReviewSummary,
   type DesktopHandoffReviewTargetKind,
   type DesktopHandoffSnapshot,
   type DesktopHandoffTargetKind,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/desktopHandoff";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-react-native";
 import { useState } from "react";

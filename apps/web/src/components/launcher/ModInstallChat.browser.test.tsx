@@ -1,12 +1,9 @@
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import {
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Atom } from "effect/reactivity";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";

@@ -3,7 +3,7 @@ import {
   type FleetBoardConnectionStatus,
   formatFleetBoardProvenance,
   parseFleetBoardJoinCommand,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/fleetBoard";
 
 export interface FleetBoardJoinPreview {
   readonly valid: boolean;

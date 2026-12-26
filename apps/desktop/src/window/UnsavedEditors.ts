@@ -7,7 +7,7 @@ import {
   protectedEditors,
   type EditorProtection,
 } from "@agent-native/shell/unsavedEditors";
-import type { QuitShortcutHintEvent } from "@t3tools/contracts";
+import type { QuitShortcutHintEvent } from "@t3tools/contracts/ipc";
 import type {
   BrowserWindow,
   MessageBoxOptions,

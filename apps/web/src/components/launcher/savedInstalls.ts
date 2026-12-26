@@ -1,4 +1,5 @@
-import type { EnvironmentId, MessageId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { APP_VERSION } from "~/branding";
 import { randomUUID } from "~/lib/utils";
 

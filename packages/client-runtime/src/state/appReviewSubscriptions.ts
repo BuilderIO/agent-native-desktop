@@ -1,4 +1,6 @@
-import type { EnvironmentId, PendingAppActionApproval, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PendingAppActionApproval } from "@t3tools/contracts/agentNativeApps";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
 import { AsyncResult, type Atom, type AtomRegistry } from "effect/reactivity";
 import type { EnvironmentShellState } from "./shell.ts";

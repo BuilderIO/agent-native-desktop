@@ -1,10 +1,10 @@
 import {
   BUILDER_PROVIDER_DISPLAY_NAME,
   ProviderDriverKind,
-  type EnvironmentId,
   type ProviderInstanceConfig,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

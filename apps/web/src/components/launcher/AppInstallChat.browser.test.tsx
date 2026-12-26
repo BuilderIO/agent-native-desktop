@@ -8,7 +8,8 @@ import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { configureDesktopAnalytics, setDesktopEventTransportForTest } from "~/lib/analytics";
-import { EnvironmentId, ThreadId, type TelemetryTrackInput } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type TelemetryTrackInput } from "@t3tools/contracts/telemetry";
 import { Atom } from "effect/reactivity";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
@@ -29,7 +30,7 @@ import {
 } from "~/appChatStore";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { setExploringWithoutAI, exploringWithoutAI } from "~/lib/appLauncher";
 import { modContext } from "~/lib/appViewContext";
 import { InstallTurnStatus, PendingInstalls } from "./InstallStatus";

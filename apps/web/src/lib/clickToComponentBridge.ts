@@ -1,4 +1,5 @@
-import type { PreviewAnnotationPayload, ScopedThreadRef } from "@t3tools/contracts";
+import type { PreviewAnnotationPayload } from "@t3tools/contracts/ipc";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useEffect, useEffectEvent } from "react";
 
 import { useComposerDraftStore } from "~/composerDraftStore";

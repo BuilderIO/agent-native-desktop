@@ -1,8 +1,5 @@
-import type {
-  AppControlRequest,
-  AppControlResult,
-  OrchestrationV2ConversationMessage,
-} from "@t3tools/contracts";
+import type { AppControlRequest, AppControlResult } from "@t3tools/contracts/agentNativeApps";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 import { createStoreSearch } from "@t3tools/shared/storeSearch";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";

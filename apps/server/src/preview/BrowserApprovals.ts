@@ -6,8 +6,8 @@ import {
   type BrowserApprovalState,
   type BrowserPendingApproval,
   type BrowserSitePolicy,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/browserApproval";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

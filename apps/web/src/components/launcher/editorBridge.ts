@@ -20,8 +20,8 @@ import {
   type EditorSceneReadRequest,
   EditorSceneUpdateRequest,
   EditorSelectionRequest,
-  decodeAlwaysOnDiscussionMention,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { decodeAlwaysOnDiscussionMention } from "@t3tools/contracts/alwaysOn";
 import {
   type SelectedItem,
   publishAppSelection,

@@ -3,7 +3,7 @@ import {
   type AlwaysOnBot,
   type AlwaysOnExternalProviderSpec,
   type AlwaysOnUpsertBotInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
 import { useGT } from "gt-react";
 import { ArrowUpRightIcon, PlusIcon } from "lucide-react";
 import { useState } from "react";

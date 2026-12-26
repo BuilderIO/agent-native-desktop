@@ -7,7 +7,8 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
-import { ProviderDriverKind, ProviderThreadId, ThreadId } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ProviderThreadId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as ProviderContinuationRequests from "@t3tools/provider-core/server/ProviderContinuationRequests";
 import * as AppActionApprovalState from "../agentNativeApps/AppActionApprovalState.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -189,9 +190,10 @@ it.effect("waits for a provider follow-up until the worker has settled it", () =
       detail: null,
     });
     assert.isFalse(yield* restartsNow, "queued");
-    yield* followUps.take;
+    const tracked = yield* followUps.take;
+    tracked.release();
     assert.isFalse(yield* restartsNow, "taken but not yet dispatched");
-    yield* followUps.settle ?? Effect.void;
+    tracked.settle();
     assert.isTrue(yield* restartsNow);
   }).pipe(
     Effect.provide(

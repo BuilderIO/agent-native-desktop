@@ -8,14 +8,16 @@ import {
   PublishIntentEntry,
   InstallAttempts,
   InstallRecovery,
+  ClientTelemetryProperties,
+  type TelemetryTrackInput,
+} from "@t3tools/contracts/telemetry";
+import {
   ReviewedFailure,
   ReviewedFailureCause,
   ReviewedFailureStage,
-  ClientTelemetryProperties,
-  type DesktopProcessExit,
-  type EnvironmentId,
-  type TelemetryTrackInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reviewedMods";
+import { type DesktopProcessExit } from "@t3tools/contracts/ipc";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { currentReplaySession } from "./sessionRecording";
 
 type DesktopEventTransport = (environmentId: EnvironmentId, input: TelemetryTrackInput) => void;
@@ -41,6 +43,12 @@ export function configureDesktopAnalytics(config: {
   if (environmentId !== null) {
     flushPending(environmentId);
   }
+}
+
+export function stopDesktopAnalytics(): void {
+  transport = null;
+  readEnvironmentId = () => null;
+  pendingQueue.length = 0;
 }
 
 export function setDesktopEventTransportForTest(next: DesktopEventTransport | null): void {
@@ -275,6 +283,7 @@ export function trackDesktopEvent(
   properties?: ClientTelemetryProperties,
   explicitEnvironmentId?: EnvironmentId | null,
 ): void {
+  if (transport === null) return;
   const sanitized = sanitizeProperties(event, properties);
   const environmentId = explicitEnvironmentId ?? readEnvironmentId();
   // A queued event may flush to a different host. Only attach a pair for its immediate recipient.

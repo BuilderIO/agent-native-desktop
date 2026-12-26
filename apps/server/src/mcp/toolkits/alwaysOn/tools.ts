@@ -1,9 +1,6 @@
-import {
-  AlwaysOnMemoryDocument,
-  OrchestratorMcpFailure,
-  ProactiveCard,
-  ThreadId,
-} from "@t3tools/contracts";
+import { AlwaysOnMemoryDocument, ProactiveCard } from "@t3tools/contracts/alwaysOn";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   SHARE_WORKFLOW_SUGGESTIONS_TOOL_NAME,
   WorkflowCards,

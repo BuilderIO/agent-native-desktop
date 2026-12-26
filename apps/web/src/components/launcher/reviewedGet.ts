@@ -1,14 +1,14 @@
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
+import { DesktopAppActivationPlatform } from "@t3tools/contracts/desktopAppActivation";
 import {
-  DesktopAppActivationPlatform,
   EnvironmentId,
   ThreadId,
   type MessageId,
-  type OrchestrationV2Run,
-  type ProviderInstanceId,
   type RunId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { isAbsolutePath } from "@t3tools/shared/path";
 import { msg } from "gt-react";

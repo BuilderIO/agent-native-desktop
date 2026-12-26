@@ -1,7 +1,9 @@
-import { AppActionApprovalError } from "@t3tools/contracts";
+import {
+  AppActionApprovalError,
+  type AppActionApprovalDecisionInput,
+} from "@t3tools/contracts/agentNativeApps";
 import * as Cause from "effect/Cause";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { AppActionApprovalDecisionInput } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import { appReviewClearer, clearPreClearedAppReview } from "./appReviewClearer.ts";
 

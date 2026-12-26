@@ -1,11 +1,10 @@
 import {
   ALWAYS_ON_DEFAULT_BOT_ID,
   AlwaysOnFeedItemId,
-  EnvironmentId,
-  ThreadId,
   type AlwaysOnFeedItem,
   type ProactiveCard,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vite-plus/test";

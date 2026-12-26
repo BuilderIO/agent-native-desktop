@@ -1,6 +1,6 @@
 import * as NodeEvents from "node:events";
 import type { BrowserWindow, WebContents, WebContentsView } from "electron";
-import type { PreviewForwardedShortcut } from "@t3tools/contracts";
+import type { PreviewForwardedShortcut } from "@t3tools/contracts/keybindings";
 import { expect, it, vi } from "vite-plus/test";
 import { PRINT_EDITORS } from "../electron/EditorPrintGuest.ts";
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";

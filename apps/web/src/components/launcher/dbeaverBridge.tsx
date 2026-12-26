@@ -1,5 +1,6 @@
 import * as Shell from "@agent-native/shell";
-import { decodeAlwaysOnDiscussionMention, type EnvironmentId } from "@t3tools/contracts";
+import { decodeAlwaysOnDiscussionMention } from "@t3tools/contracts/alwaysOn";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { msg } from "gt-react";
 import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import { m } from "~/i18n/messages";

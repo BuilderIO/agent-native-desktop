@@ -1,13 +1,10 @@
 import { expect, it } from "@effect/vitest";
 import {
   ComposerContextId,
-  EnvironmentId,
-  MessageId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
   type OrchestrationMessageContext,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/composerContext";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";

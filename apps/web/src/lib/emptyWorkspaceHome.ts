@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 export type EmptyWorkspaceHome =
   /** Shell state is still arriving, so the workspace cannot be called empty. */

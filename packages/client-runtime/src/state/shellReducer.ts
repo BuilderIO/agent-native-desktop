@@ -1,10 +1,10 @@
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import type {
-  OrchestrationProjectShell,
   OrchestrationV2ShellSnapshot,
   OrchestrationV2ShellStreamItem,
   OrchestrationV2ThreadShell,
   OrchestrationV2ThreadShellPatch,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { sameData } from "./sameData.ts";
 
 export function sameThreadPullRequests(
@@ -70,7 +70,12 @@ function findIndexById<T extends { readonly id: unknown }>(
   return -1;
 }
 
-function replaceAt<T>(items: ReadonlyArray<T>, index: number, item: T): ReadonlyArray<T> {
+/** Copies `items` with `item` at `index` and records the replacement for derived atoms. */
+export function replaceShellArrayAt<T>(
+  items: ReadonlyArray<T>,
+  index: number,
+  item: T,
+): ReadonlyArray<T> {
   const next = items.slice();
   next[index] = item;
   let transitions = shellArrayReplacements.get(items);
@@ -199,7 +204,7 @@ function applyActiveThreadPatch(
   }
   return {
     ...snapshot,
-    threads: replaceAt(snapshot.threads, existingIndex, patched),
+    threads: replaceShellArrayAt(snapshot.threads, existingIndex, patched),
     archivedThreads: removeById(snapshot.archivedThreads, event.threadId),
     snapshotSequence: event.sequence,
   };
@@ -255,7 +260,7 @@ export function applyShellStreamEvent(
         projects:
           previousIndex === -1
             ? [...snapshot.projects, project]
-            : replaceAt(snapshot.projects, previousIndex, project),
+            : replaceShellArrayAt(snapshot.projects, previousIndex, project),
         snapshotSequence: event.sequence,
       };
     }
@@ -282,7 +287,7 @@ export function applyShellStreamEvent(
           event.location === "active"
             ? existingIndex === -1
               ? [...snapshot.threads, thread]
-              : replaceAt(snapshot.threads, existingIndex, thread)
+              : replaceShellArrayAt(snapshot.threads, existingIndex, thread)
             : removeById(snapshot.threads, event.thread.id),
         // The archive has its own bounded query/subscription. Older servers may
         // still send archive-located deltas here; remove them from the normal
@@ -338,18 +343,22 @@ function batchRows<T extends { readonly id: unknown }>(rows: ReadonlyArray<T>) {
   };
 }
 
-export type ShellStreamEvent =
-  | Extract<OrchestrationV2ShellStreamItem, { readonly sequence: number }>
-  | Extract<
-      OrchestrationV2ShellStreamItem,
-      { readonly kind: "thread.app-approvals" | "app-approvals.snapshot" }
-    >;
+export type ShellStreamEvent = Extract<
+  OrchestrationV2ShellStreamItem,
+  { readonly sequence: number }
+>;
 
 /** Unsequenced items that overlay pending app approvals on the shell. */
 export type ShellAppApprovalsEvent = Extract<
   OrchestrationV2ShellStreamItem,
   { readonly kind: "thread.app-approvals" | "app-approvals.snapshot" }
 >;
+
+function hasSingleRowEvent(events: ReadonlyArray<ShellStreamEvent>) {
+  const changesRow = (event: ShellStreamEvent) => event.kind !== "cursor";
+  const first = events.findIndex(changesRow);
+  return first !== -1 && first === events.findLastIndex(changesRow);
+}
 
 /** Apply ordered deltas and report if a patch arrived for a thread absent from the local snapshot. */
 export function applyShellStreamEventsWithStatus(
@@ -359,37 +368,22 @@ export function applyShellStreamEventsWithStatus(
   readonly snapshot: OrchestrationV2ShellSnapshot;
   readonly missingPatchTarget: boolean;
 } {
-  if (events.length === 1) {
-    const event = events[0]!;
-    if (
-      event.kind === "thread.patched" &&
-      event.location === "active" &&
-      event.sequence > snapshot.snapshotSequence
-    ) {
-      const next = applyActiveThreadPatch(snapshot, event);
-      return next === null
-        ? { snapshot, missingPatchTarget: true }
-        : { snapshot: next, missingPatchTarget: false };
-    }
-    return { snapshot: applyShellStreamEvent(snapshot, event), missingPatchTarget: false };
-  }
-  // Approval overlays carry no sequence, so a batch holding one applies in order.
-  if (events.some((event) => !("sequence" in event))) {
+  if (events.length === 1 || hasSingleRowEvent(events)) {
     let current = snapshot;
-    let missingPatchTarget = false;
     for (const event of events) {
       if (
         event.kind === "thread.patched" &&
         event.location === "active" &&
-        event.sequence > current.snapshotSequence &&
-        !current.threads.some((thread) => thread.id === event.threadId)
+        event.sequence > current.snapshotSequence
       ) {
-        missingPatchTarget = true;
-        continue;
+        const next = applyActiveThreadPatch(current, event);
+        if (next === null) return { snapshot: current, missingPatchTarget: true };
+        current = next;
+      } else {
+        current = applyShellStreamEvent(current, event);
       }
-      current = applyShellStreamEvent(current, event);
     }
-    return { snapshot: current, missingPatchTarget };
+    return { snapshot: current, missingPatchTarget: false };
   }
   const projects = batchRows(snapshot.projects);
   const threads = batchRows(snapshot.threads);
@@ -397,7 +391,7 @@ export function applyShellStreamEventsWithStatus(
   let sequence = snapshot.snapshotSequence;
   let missingPatchTarget = false;
   for (const event of events) {
-    if (!("sequence" in event) || event.sequence <= sequence) continue;
+    if (event.sequence <= sequence) continue;
     switch (event.kind) {
       case "cursor":
         break;

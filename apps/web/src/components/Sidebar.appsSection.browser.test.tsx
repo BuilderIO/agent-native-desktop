@@ -5,7 +5,7 @@ import { showThreadTab, useLauncherThreads } from "../launcherThreadTabs";
 import { rememberAppLaunch } from "../appChatStore";
 import { page, userEvent } from "vite-plus/test/browser";
 import { artcraftIcons } from "./launcher/icons";
-import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { selectLauncherPage } from "./launcher/library";

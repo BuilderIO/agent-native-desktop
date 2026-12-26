@@ -1,4 +1,5 @@
-import { ComputerUseError, ComputerUseState, OrchestratorMcpFailure } from "@t3tools/contracts";
+import { ComputerUseError, ComputerUseState } from "@t3tools/contracts/computerUse";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 

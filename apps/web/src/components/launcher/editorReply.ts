@@ -1,9 +1,9 @@
 import { Atom } from "effect/reactivity";
 import type {
   OrchestrationV2Run,
-  ScopedThreadRef,
   OrchestrationV2ProjectedTurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 

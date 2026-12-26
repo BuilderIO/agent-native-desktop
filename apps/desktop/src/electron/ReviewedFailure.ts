@@ -1,4 +1,4 @@
-import type { ReviewedFailure } from "@t3tools/contracts";
+import type { ReviewedFailure } from "@t3tools/contracts/reviewedMods";
 
 /**
  * Which tool step stopped and how, recorded where the process runner knows it. It travels beside

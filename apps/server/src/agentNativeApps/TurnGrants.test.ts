@@ -13,25 +13,26 @@ import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
 import { layer as handlersLayer } from "../mcp/toolkits/agentNativeApps/handlers.ts";
 import { AgentNativeAppsToolkit } from "../mcp/toolkits/agentNativeApps/tools.ts";
 import { describe, expect, it } from "@effect/vitest";
+import { isTurnGrantTool } from "@t3tools/contracts/agentNativeApps";
 import {
-  isTurnGrantTool,
   EnvironmentId,
   EventId,
-  OrchestrationV2Run,
-  OrchestrationV2ConversationMessage,
-  OrchestrationV2ProviderSession,
-  OrchestrationV2TurnItem,
-  OrchestrationV2ProviderThread,
-  ProviderInstanceId,
-  ProviderDriverKind,
   ProviderSessionId,
   RunId,
   NodeId,
   ScheduledTaskId,
   ThreadId,
   TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  OrchestrationV2Run,
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2ProviderSession,
+  OrchestrationV2TurnItem,
+  OrchestrationV2ProviderThread,
   type OrchestrationV2StoredEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";

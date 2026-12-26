@@ -1,4 +1,5 @@
-import type { BrowserSitePolicy, ScopedThreadRef } from "@t3tools/contracts";
+import type { BrowserSitePolicy } from "@t3tools/contracts/browserApproval";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { policyFor, siteOf, withSitePolicy } from "@t3tools/shared/browserSitePolicy";
 import { useGT, useMessages } from "gt-react";
 import { Shield, ShieldBan, ShieldCheck } from "lucide-react";

@@ -1,4 +1,5 @@
-import { AuthSettingsWriteScope, type ScopedThreadRef } from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import * as Haptics from "expo-haptics";
 import { useGT } from "gt-react-native";

@@ -1,4 +1,4 @@
-import type { ProactiveCard, ProactiveCardAction } from "@t3tools/contracts";
+import type { ProactiveCard, ProactiveCardAction } from "@t3tools/contracts/alwaysOn";
 import { isWorkflowSuggestion } from "@t3tools/shared/workflowDiscovery";
 import { useGT } from "gt-react-native";
 import type { ReactNode } from "react";

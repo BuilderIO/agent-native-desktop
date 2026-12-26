@@ -146,6 +146,8 @@ it.effect("preserves a joint diagnostics opt-out and keeps later changes indepen
     yield* store.savePatch({ connectionTracesEnabled: true, crashReportsEnabled: false });
     expect((yield* store.load).connectionTracesEnabled).toBe(true);
     prefs.clear();
+    const verified = yield* store.update((current) => current, { verify: true });
+    expect(verified.connectionTracesEnabled).toBeUndefined();
     expect((yield* store.load).connectionTracesEnabled).toBeUndefined();
     yield* store.savePatch({ crashReportsEnabled: false });
     expect((yield* store.load).connectionTracesEnabled).toBe(true);

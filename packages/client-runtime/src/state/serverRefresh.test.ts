@@ -1,9 +1,7 @@
-import {
-  EnvironmentId,
-  WS_METHODS,
-  type AuthSessionState,
-  type ServerConfig,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { type AuthSessionState } from "@t3tools/contracts/auth";
+import { type ServerConfig } from "@t3tools/contracts/server";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

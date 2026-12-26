@@ -1,9 +1,8 @@
 import {
   AppActionApprovalId,
-  EnvironmentId,
-  ThreadId,
   type PendingAppActionApproval,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { createAppReviewCoordinator } from "./appReviewCoordinator.ts";

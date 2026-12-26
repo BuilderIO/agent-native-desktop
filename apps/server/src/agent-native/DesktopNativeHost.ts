@@ -8,7 +8,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import * as ThreadIdSchema from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as ServerConfig from "../config.ts";
 import { AgentNativeApps } from "../agentNativeApps/AgentNativeApps.ts";
 import { desktopNotes } from "../agentNativeApps/desktopNotes.ts";
@@ -64,7 +64,7 @@ export function makeDesktopNativeBridge(input: {
       if (!scope) return { status: "unauthenticated" };
       const threadId = scope.thread.threadId;
       const shell = await Effect.runPromise(
-        input.projections.getThreadShell(ThreadIdSchema.ThreadId.make(threadId)),
+        input.projections.getThreadShell(ThreadId.make(threadId)),
       );
       const runId = shell?.activeRunId;
       if (!runId) return { status: "revoked" };

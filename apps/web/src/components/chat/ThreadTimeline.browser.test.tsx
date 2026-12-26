@@ -1,6 +1,6 @@
 import { createRef, type ComponentProps } from "react";
 import { expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { Atom } from "effect/reactivity";
 import { modContext } from "~/lib/appViewContext";

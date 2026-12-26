@@ -5,12 +5,8 @@ import {
   pendingBrowserApproval,
   unmarkBrowserApprovalAnswered,
 } from "@t3tools/client-runtime/state/browserApprovals";
-import type {
-  BrowserApprovalId,
-  BrowserPendingApproval,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { BrowserApprovalId, BrowserPendingApproval } from "@t3tools/contracts/browserApproval";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";

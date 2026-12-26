@@ -1,4 +1,4 @@
-import type { BrowserApprovalKind } from "@t3tools/contracts";
+import type { BrowserApprovalKind } from "@t3tools/contracts/browserApproval";
 import { describe, expect, it } from "vite-plus/test";
 
 import { m } from "~/i18n/messages";

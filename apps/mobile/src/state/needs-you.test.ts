@@ -1,6 +1,11 @@
 import type { NeedsYouShell } from "@t3tools/client-runtime/state/needs-you";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
-import { EnvironmentId, ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { AtomRegistry, type Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";

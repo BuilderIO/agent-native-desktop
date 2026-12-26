@@ -1,11 +1,8 @@
 import { act, fakeTimers, render } from "../../../../test/render";
 import { RegistryProvider } from "@effect/atom-react";
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  type DesktopNativeApproval,
-  type DesktopVoiceResult,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { type DesktopNativeApproval, type DesktopVoiceResult } from "@t3tools/contracts/ipc";
+import * as Atom from "effect/reactivity/Atom";
 import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

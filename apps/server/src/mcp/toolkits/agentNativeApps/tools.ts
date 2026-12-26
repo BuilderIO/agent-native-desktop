@@ -24,8 +24,9 @@ import {
   ActionReceipt,
   AppUpdateSuggestion,
   WorkspaceAppPaneResult,
-} from "@t3tools/contracts";
-import { ApplySourceReason, CanvasCreateReason, OrchestratorMcpFailure } from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { ApplySourceReason, CanvasCreateReason } from "@t3tools/contracts/agentNativeApps";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 

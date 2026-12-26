@@ -1,8 +1,7 @@
-import {
-  DEFAULT_MODEL_BY_PROVIDER,
-  type ModelSelection,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerProviderModel } from "@t3tools/contracts/server";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { availableModelSelection } from "./lib/chatThreadActions";
 import { isProviderInstanceHealthy, type ProviderInstanceEntry } from "./providerInstances";

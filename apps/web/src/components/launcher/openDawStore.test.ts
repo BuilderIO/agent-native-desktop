@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { AppInstall } from "./installChat";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 

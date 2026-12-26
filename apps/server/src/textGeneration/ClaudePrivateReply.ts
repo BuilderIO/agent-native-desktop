@@ -6,7 +6,9 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
-import { type ClaudeSettings, type ModelSelection, TextGenerationError } from "@t3tools/contracts";
+import { type ClaudeSettings } from "@t3tools/contracts/settings";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { TextGenerationError } from "@t3tools/contracts/git";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
 
 import {

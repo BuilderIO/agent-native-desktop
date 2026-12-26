@@ -1,9 +1,9 @@
 import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   OrchestrationV2Run,
   OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 export type FileEdit = Extract<OrchestrationV2TurnItem, { type: "file_change" }>;
 

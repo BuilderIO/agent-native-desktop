@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { AnyRouter } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import { chatTabsFor, useChatSidebarTabs } from "~/chatSidebarTabs";
@@ -888,7 +888,7 @@ it("admits a sibling Get while an agent owns a private copy", async () => {
 it("keeps an explicit account that is still loading its models and ignores a stale completion", async () => {
   const { enqueueGet, getQueueSnapshot } = await import("./reviewedGetQueue");
   const { readConnectAi, completeConnectAi } = await import("~/lib/connectAi");
-  const { ProviderInstanceId } = await import("@t3tools/contracts");
+  const { ProviderInstanceId } = await import("@t3tools/contracts/providerInstance");
   const { rows, options } = burst("pinned");
   const item = { ...rows[0]!, canAdapt: true };
   rows[0] = item;

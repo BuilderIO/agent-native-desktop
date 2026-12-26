@@ -3,7 +3,7 @@ import {
   closeWorkspaceApp,
   selectedWorkspaceAppKey,
 } from "@agent-native/shell";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { useNavigate } from "@tanstack/react-router";
 
 type Navigate = ReturnType<typeof useNavigate>;

@@ -20,7 +20,8 @@ import {
   codexAuthDeliveryUrl,
   readCodexAuthDelivery,
 } from "@t3tools/shared/codexAuthHandoff";
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   cancelCodexAuthCallback,
   hasActiveCodexAuthCallback,

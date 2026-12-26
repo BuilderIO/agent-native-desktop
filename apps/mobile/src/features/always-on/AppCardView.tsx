@@ -1,6 +1,6 @@
 import { appCardPayloadText, slackCardAvatarUrl } from "@t3tools/client-runtime/app-card-feed";
 import { Image } from "expo-image";
-import type { AppCardSpec } from "@t3tools/contracts";
+import type { AppCardSpec } from "@t3tools/contracts/appCard";
 import { inlineCardPreviewUrl } from "@t3tools/shared/alwaysOnPolicy";
 import {
   clampInlineAppHeight,
