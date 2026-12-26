@@ -68,6 +68,7 @@ const testLayer = AdapterHarness.testLayer();
 const ok = <A>(data: A) => ({ data });
 const sess = (id: string, extra: Record<string, unknown> = {}) => ({
   id,
+  title: "Named session",
   time: { created: 1, updated: 1 },
   ...extra,
 });
@@ -729,6 +730,51 @@ const openWakeFixture = Effect.fn("openWakeFixture")(function* (
 });
 
 it.layer(testLayer)("OpenCodeAdapter", (it) => {
+  it.effect.each([
+    { title: undefined, repair: true },
+    { title: "", repair: true },
+    { title: " \t ", repair: true },
+    { title: "New session - 2026-12-25T23:00:00.000Z", repair: true },
+    { title: "Child session - 2026-12-25T23:00:00.000Z", repair: true },
+    { title: "Orchid notes", repair: false },
+    { title: "New session - 2026-12-25T23:00:00.000Z (fork #1)", repair: false },
+  ])("only repairs unnamed sessions on resume and fork ($title)", ({ title, repair }) =>
+    Effect.gen(function* () {
+      const updates: string[] = [];
+      const { thread, harness, push } = yield* openHarness({
+        suffix: "resume-title",
+        session: {
+          get: async () => ok(sess("root", { directory: "/workspace", title })),
+          fork: async () => ok(sess("copy", { title })),
+          update: async (input: { sessionID: string; title?: string }) => {
+            if (input.title) {
+              assert.equal(input.title, "Chat");
+              updates.push(input.sessionID);
+            }
+            return ok(sess(input.sessionID));
+          },
+        },
+      });
+      yield* thread.resume({});
+      assert.deepEqual(updates, repair ? ["root"] : []);
+      yield* thread.fork({ targetThreadId: ThreadId.make("thread-opencode-copy") });
+      assert.deepEqual(updates, repair ? ["root", "copy"] : []);
+      yield* push(
+        {
+          type: "session.updated",
+          properties: { info: sess("root", { title: repair ? "Chat" : title }) },
+        },
+        ev.status("busy"),
+      );
+      yield* harness.awaitEventOf(
+        "provider_thread.updated",
+        (e) => e.providerThread.status === "active",
+      );
+      assert.equal(thread.appThread.title, "resume-title");
+      assert.notInclude(JSON.stringify(harness.events()), '"Chat"');
+    }),
+  );
+
   it.effect.each([
     ["empty", "prompt"],
     ["unsupported", "command"],
@@ -3158,10 +3204,11 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         assert.equal(adopted.nativeThreadRef?.nativeId, "ses_native_1");
         const minted = (yield* c.harness.ensureThread({
           threadId: c.threadId,
+          title: "New session - 2026-12-25T23:00:00.000Z",
         })).currentProviderThread();
         assert.notEqual(minted.id, placeholder.id);
         assert.equal(minted.nativeThreadRef?.nativeId, "ses_native_2");
-        for (const input of createInputs) assert.notProperty(input, "title");
+        for (const input of createInputs) assert.propertyVal(input, "title", "Chat");
       }),
   );
 

@@ -36,9 +36,8 @@ export function useApplyThreadModelPick() {
       environmentId: target.environmentId,
       input: { threadId: target.threadId, modelSelection: pick },
     });
-    if (result._tag === "Success") {
-      useComposerDraftStore.getState().releaseModelSelection(target, pick);
-    } else if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    // The ACK can precede the shell event. Only live shell reconciliation releases the pick.
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       toastManager.add(
         stackedThreadToast({
