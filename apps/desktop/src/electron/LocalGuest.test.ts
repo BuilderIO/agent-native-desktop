@@ -4,6 +4,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
+import { codeServer } from "./localWeb/codeServer.ts";
 import { comfyui } from "./localWeb/comfyui.ts";
 import { memos } from "./localWeb/memos.ts";
 import { openWebui } from "./localWeb/openWebui.ts";
@@ -243,6 +244,7 @@ it("stages each app’s own exports and the enabled patch download without addin
   const frame = { origin, isDestroyed: () => false, send: vi.fn() };
   try {
     for (const [app, name, url] of [
+      [codeServer, "example.txt", blob],
       [jsoncrack, "jsoncrack.json", blob],
       [jsoncrack, "jsoncrack.yaml", blob],
       [jsoncrack, "jsoncrack.xml", blob],
@@ -288,6 +290,7 @@ it("stages each app’s own exports and the enabled patch download without addin
           getURL: () => url,
           getURLChain: () => [url],
           getFilename: () => name,
+          getMimeType: () => "application/octet-stream",
           setSavePath,
           once,
           getReceivedBytes: () => bytes.length,
@@ -414,6 +417,9 @@ it("refuses unsupported downloads once per attempt, including after a relaunch",
     disposition = `filename="${name}"`,
     length = 100,
   ] of [
+    [codeServer.guest, "example.app", blob, frame, [blob], "application/octet-stream"],
+    [codeServer.guest, "../example.txt", blob, frame, [blob], "text/plain"],
+    [codeServer.guest, "example.txt", blob, frame, [origin + "/redirect", blob], "text/plain"],
     [comfyui.guest, picture, output.replace("34567", "34568")],
     [comfyui.guest, picture, output.replace("127.0.0.1", "user@127.0.0.1")],
     [comfyui.guest, picture, output.replace("/view", "/viewer")],

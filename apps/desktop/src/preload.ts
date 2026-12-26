@@ -137,7 +137,8 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     },
     onAppTabStopped: (listener: (id: string, feedback?: string) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, id: unknown, feedback?: unknown) => {
-        if (id === "plannotator") listener(id, typeof feedback === "string" ? feedback : undefined);
+        if (id === "plannotator" || id === "code-server")
+          listener(id, typeof feedback === "string" ? feedback : undefined);
         else if (
           id === "hyperframes" ||
           id === "opencode" ||
@@ -207,9 +208,13 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
       ipcRenderer.on(IpcChannels.LAUNCHER_GET_STAGE_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_GET_STAGE_CHANNEL, handler);
     },
-    onT3WindowChange: (listener: (separate: boolean) => void) => {
-      const handler = (_event: Electron.IpcRendererEvent, separate: unknown) => {
-        if (typeof separate === "boolean") listener(separate);
+    onT3WindowChange: (listener: (separate: boolean) => void, appId = "t3") => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        separate: unknown,
+        id: unknown = "t3",
+      ) => {
+        if (id === appId && typeof separate === "boolean") listener(separate);
       };
       ipcRenderer.on(IpcChannels.LAUNCHER_T3_WINDOW_CHANNEL, handler);
       return () => ipcRenderer.removeListener(IpcChannels.LAUNCHER_T3_WINDOW_CHANNEL, handler);
