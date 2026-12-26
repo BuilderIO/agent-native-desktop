@@ -88,6 +88,7 @@ export function DraftThreadHeader(props: {
             ...input,
             projectId: props.project.id,
             threadId: props.thread.id,
+            pickedModelSelection: props.thread.modelSelection,
             actionId: uuidv4(),
           });
           if (AsyncResult.isFailure(result)) {

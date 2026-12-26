@@ -137,7 +137,7 @@ it("never sends the saved model during or after a failed picker save", async () 
     providerAvailable: true,
     multipleModelSelections: null as readonly (typeof stored)[] | null,
   };
-  const ref = { current: { getAttachmentTargetKey: () => key, getSendContext: () => context } };
+  const ref = { current: { getSendContext: () => context } };
   const unregister = registerChatPicker(key, ref);
   try {
     await using _screen = await render(
@@ -145,6 +145,9 @@ it("never sends the saved model during or after a failed picker save", async () 
         <Picker thread={thread} runtime={null} model={next.model} />
       </AppAtomRegistryProvider>,
     );
+    context.providerAvailable = false;
+    expect(chatWriterInput(target)).toEqual({ threadId: target.threadId });
+    context.providerAvailable = true;
     expect(readPickedChatModel(target)).toEqual(stored);
     await page.getByRole("button", { name: "Pick the model" }).click();
     expect(setModelSelection).toHaveBeenCalledTimes(1);
@@ -158,17 +161,21 @@ it("never sends the saved model during or after a failed picker save", async () 
     expect(readPickedChatModel(target)).toBeNull();
     context.multipleModelSelections = null;
     context.providerAvailable = false;
-    expect(chatWriterInput(target).pickedModelSelection).toBeNull();
+    expect(chatWriterInput(target).pickedModelSelection).toEqual(next);
     context.providerAvailable = true;
     useComposerDraftStore.getState().setModelSelection(target, local, { explicit: true });
-    expect(chatWriterInput(target).pickedModelSelection).toBeNull();
+    expect(readPickedChatModel(target, ref)).toBeNull();
     context.selectedModelSelection = local;
     expect(chatWriterInput(target).pickedModelSelection).toEqual(local);
-    ref.current.getAttachmentTargetKey = () => "another";
-    expect(chatWriterInput(target).pickedModelSelection).toBeNull();
-    ref.current.getAttachmentTargetKey = () => key;
-    using _second = { [Symbol.dispose]: registerChatPicker(key, ref) };
+    const other = { ...context };
+    const second = { current: { getSendContext: () => other } };
+    expect(readPickedChatModel(target, second)).toBeNull();
+    using _second = { [Symbol.dispose]: registerChatPicker(key, second) };
+    expect(readPickedChatModel(target)).toEqual(local);
+    expect(chatWriterInput(target).pickedModelSelection).toEqual(local);
+    other.selectedModelSelection = stored;
     expect(readPickedChatModel(target)).toBeNull();
+    expect(readPickedChatModel(target, ref)).toEqual(local);
   } finally {
     unregister();
   }

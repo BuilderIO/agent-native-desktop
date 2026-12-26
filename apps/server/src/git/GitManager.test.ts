@@ -3571,10 +3571,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
               ? writer
               : DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
           sourceControlWriterModelSelection:
-            mode === "local chat" ||
-            mode === "unavailable chat" ||
-            mode === "dedicated Codex" ||
-            mode === "draft chat"
+            mode === "dedicated Codex" || mode === "draft chat"
               ? DEFAULT_SERVER_SETTINGS.textGenerationModelSelection
               : null,
         },
@@ -3639,6 +3636,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
   );
 
   const codexPick = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.1-codex" };
+  const canonicalCodex = { ...codexPick, model: "gpt-5.4" };
   const claudePick = {
     instanceId: ProviderInstanceId.make("claudeAgent"),
     model: "claude-sonnet-4-6",
@@ -3658,10 +3656,26 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     launchArgs?: string;
     environment?: boolean;
     missingThread?: boolean;
+    config?: Record<string, unknown>;
+    pending?: boolean;
+    refreshFailed?: boolean;
+    unlisted?: boolean;
     custom?: boolean;
     failPr?: boolean;
   }> = [
     { name: "legacy Codex", stored: codexPick, expected: codexPick },
+    {
+      name: "saved Codex alias and current slug",
+      stored: { ...codexPick, model: "gpt-5-codex" },
+      pick: canonicalCodex,
+      expected: canonicalCodex,
+    },
+    {
+      name: "unknown slug without a default substitution",
+      stored: { ...codexPick, model: "unknown" },
+      pick: canonicalCodex,
+      expected: null,
+    },
     {
       name: "Cursor writer",
       stored: cursorPick,
@@ -3685,26 +3699,103 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       expected: null,
     },
     {
-      name: "missing thread",
+      name: "Codex draft",
       stored: codexPick,
       pick: codexPick,
-      writer: codexPick,
       missingThread: true,
+      expected: codexPick,
+    },
+    {
+      name: "Claude draft",
+      stored: claudePick,
+      pick: claudePick,
+      missingThread: true,
+      expected: claudePick,
+    },
+    {
+      name: "OpenCode draft with a different writer",
+      stored: localPick,
+      pick: localPick,
+      writer: remotePick,
+      missingThread: true,
+      expected: null,
+    },
+    {
+      name: "local draft",
+      stored: localPick,
+      pick: localPick,
+      missingThread: true,
+      expected: localPick,
+    },
+    {
+      name: "matching local writer after the shell catches up",
+      stored: localPick,
+      writer: localPick,
+      expected: localPick,
+    },
+    { name: "stale hosted client", stored: localPick, pick: remotePick, expected: null },
+    {
+      name: "pending Codex probe",
+      stored: codexPick,
+      pending: true,
+      writer: localPick,
+      expected: localPick,
+    },
+    {
+      name: "failed Claude refresh",
+      stored: claudePick,
+      refreshFailed: true,
+      writer: localPick,
+      expected: localPick,
+    },
+    {
+      name: "older Codex alias",
+      stored: codexPick,
+      unlisted: true,
+      writer: localPick,
+      expected: localPick,
+    },
+    {
+      name: "old Cursor binary",
+      stored: cursorPick,
+      config: { binaryPath: "/bin/cursor-agent", apiEndpoint: undefined },
+      writer: localPick,
+      expected: localPick,
+    },
+    {
+      name: "Codex account with a shadow home",
+      stored: codexPick,
+      config: { shadowHomePath: "/account", launchArgs: undefined },
+      writer: localPick,
+      expected: localPick,
+    },
+    {
+      name: "configured custom slug while unlisted",
+      stored: codexPick,
+      unlisted: true,
+      config: { customModels: [codexPick.model] },
+      writer: localPick,
+      expected: null,
+    },
+    {
+      name: "saved local chat and different writer",
+      stored: localPick,
+      writer: remotePick,
       expected: null,
     },
     { name: "legacy Claude", stored: claudePick, expected: claudePick },
     { name: "Codex default settings", stored: codexPick, pick: codexPick, expected: codexPick },
     { name: "Claude default settings", stored: claudePick, pick: claudePick, expected: claudePick },
-    { name: "cross-provider pick", stored: codexPick, pick: localPick, expected: localPick },
-    { name: "same-provider pick", stored: remotePick, pick: localPick, expected: localPick },
+    { name: "cross-provider disagreement", stored: codexPick, pick: localPick, expected: null },
+    { name: "same-provider disagreement", stored: remotePick, pick: localPick, expected: null },
     {
       name: "local writer and new local pick",
       stored: codexPick,
       pick: localPick,
       writer: localPick,
-      expected: localPick,
+      expected: null,
     },
-    { name: "new hosted pick", stored: localPick, pick: codexPick, expected: codexPick },
+    { name: "new hosted pick", stored: localPick, pick: codexPick, expected: null },
     {
       name: "Codex with chosen local writer",
       stored: codexPick,
@@ -3767,7 +3858,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     },
     {
       name: "failed PR writer",
-      stored: codexPick,
+      stored: localPick,
       pick: localPick,
       failPr: true,
       expected: localPick,
@@ -3795,7 +3886,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
               [pick.instanceId]: {
                 driver,
                 enabled: true,
-                config: { launchArgs: test.launchArgs ?? "" },
+                config: { launchArgs: test.launchArgs ?? "", ...test.config },
                 ...(test.environment
                   ? {
                       environment: [
@@ -3819,14 +3910,26 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
                 status: "authenticated",
                 ...(test.endpoint ? { endpoint: test.endpoint } : {}),
               },
-              models: [
-                {
-                  slug: pick.model,
-                  name: pick.model,
-                  isCustom: test.custom === true,
-                  capabilities: null,
-                },
-              ],
+              ...(test.pending
+                ? {
+                    installed: false,
+                    awaitingFirstCheck: true,
+                    status: "warning" as const,
+                    auth: { status: "unknown" as const },
+                  }
+                : {}),
+              ...(test.refreshFailed ? { modelsRetained: true, status: "warning" as const } : {}),
+              models:
+                test.unlisted || test.pending
+                  ? []
+                  : [
+                      {
+                        slug: pick.model,
+                        name: pick.model,
+                        isCustom: test.custom === true,
+                        capabilities: null,
+                      },
+                    ],
             },
           ],
           seed: seedPrThread({
@@ -3870,7 +3973,16 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
           const failure = yield* Effect.flip(
             manager.runStackedAction({ ...request, action: "commit", featureBranch: true }),
           );
-          expect(failure.message).toContain("by hand");
+          const message =
+            test.pick === null
+              ? "Choose one available chat model or write the message by hand."
+              : test.pick &&
+                  !test.missingThread &&
+                  (test.pick.model !== test.stored.model ||
+                    test.pick.instanceId !== test.stored.instanceId)
+                ? "Send a message with the selected model or write the commit message by hand."
+                : "Choose the same model for chat and source control, or write the message by hand.";
+          expect(failure).toMatchObject({ operation: "generateCommitMessage", detail: message });
           yield* manager.runStackedAction({
             ...request,
             action: "commit_push",
@@ -3931,6 +4043,9 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     });
     const { manager } = yield* makeManager({
       serverSettings: {
+        providerInstances: {
+          [claudeWorkProvider.instanceId]: { driver: claudeWorkProvider.driver, enabled: true },
+        },
         textGenerationModelSelection: {
           instanceId: ProviderInstanceId.make("codex"),
           model: "gpt-6.1-terra",

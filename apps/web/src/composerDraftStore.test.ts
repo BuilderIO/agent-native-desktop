@@ -1871,9 +1871,12 @@ describe("composerDraftStore modelSelection", () => {
       select();
       const latest = draftFor(threadId, TEST_ENVIRONMENT_ID)!;
 
-      store.releaseModelSelection(threadRef, first);
+      const h = modelReconciliationHarness(TEST_ENVIRONMENT_ID, threadId);
+      h.showInFlightPick(latest.modelSelectionByProvider[CODEX_INSTANCE]!);
+      h.update({ modelSelection: first });
       expect(draftFor(threadId, TEST_ENVIRONMENT_ID)).toBe(latest);
-      store.releaseModelSelection(threadRef, latest.modelSelectionByProvider[CODEX_INSTANCE]!);
+      h.update({ modelSelection: latest.modelSelectionByProvider[CODEX_INSTANCE]! });
+      h.showInFlightPick(null);
       expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionExplicit).toBeUndefined();
       expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.modelSelectionByProvider).toEqual({});
       expect(draftFor(threadId, TEST_ENVIRONMENT_ID)?.prompt).toBe("keep this follow-up");

@@ -73,7 +73,18 @@ function makeHarness(
     : adapter;
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-title-regeneration" },
-    ProviderAdapterRegistry.layerFromAdapters([selectedAdapter]),
+    Layer.effect(
+      ProviderAdapterRegistry.ProviderAdapterRegistryV2,
+      Effect.map(ProviderAdapterRegistry.ProviderAdapterRegistryV2, (registry) => ({
+        ...registry,
+        getModelCatalog: (instanceId) =>
+          Effect.succeed({
+            instanceId,
+            driver: selectedAdapter.driver,
+            models: [{ slug: "gpt-5.4", name: "Codex", isCustom: false, capabilities: null }],
+          }),
+      })),
+    ).pipe(Layer.provide(ProviderAdapterRegistry.layerFromAdapters([selectedAdapter]))),
     {
       databaseLayer: layerDatabase,
       settings: ProviderReplayHarness.enabledInstanceSettings({
@@ -654,14 +665,17 @@ describe("ThreadTitleRegenerationService", () => {
     }),
   );
 
-  it.effect.each(["codex", "claudeAgent"])(
-    "regenerates a saved %s chat on the pick without changing the chat",
+  it.effect.each(["codex", "claudeAgent", "alias"])(
+    "regenerates a saved %s chat only when the pick agrees with the saved model",
     (id) =>
       Effect.gen(function* () {
         const stored =
-          id === "codex"
-            ? modelSelection
-            : { instanceId: ProviderInstanceId.make(id), model: "claude-sonnet-4-6" };
+          id === "alias"
+            ? { ...modelSelection, model: "gpt-5-codex" }
+            : id === "codex"
+              ? modelSelection
+              : { instanceId: ProviderInstanceId.make(id), model: "claude-sonnet-4-6" };
+        const current = id === "alias" ? { ...stored, model: "gpt-5.4" } : stored;
         const local = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" };
         const harness = makeHarness({ selection: stored });
         yield* Effect.gen(function* () {
@@ -679,7 +693,13 @@ describe("ThreadTitleRegenerationService", () => {
             text: "Private note",
             selection: stored,
           });
-          for (const [index, pick] of [undefined, stored, local, null].entries()) {
+          for (const [index, pick] of [
+            undefined,
+            current,
+            local,
+            { ...stored, model: "another" },
+            null,
+          ].entries()) {
             const requestId = CommandId.make("pick-" + index);
             yield* threads.dispatch({
               type: "thread.metadata.update",
@@ -691,7 +711,7 @@ describe("ThreadTitleRegenerationService", () => {
             const request = (yield* outbox.listByCommandId(requestId)).find(
               (e) => e.request.type === "thread-title.generate",
             )?.request;
-            if (pick === null) {
+            if (pick !== undefined && pick !== current) {
               assert.isUndefined(request);
               const projection = yield* threads.getThreadProjection(threadId);
               assert.equal(projection.thread.lastTitleRegeneration?.status, "failed");
@@ -704,7 +724,7 @@ describe("ThreadTitleRegenerationService", () => {
           }
           assert.deepEqual(
             harness.generateThreadTitle.mock.calls.map(([input]) => input?.modelSelection),
-            [stored, stored, local],
+            [stored, current],
           );
           assert.deepEqual(
             (yield* threads.getThreadProjection(threadId)).thread.modelSelection,

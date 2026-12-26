@@ -214,8 +214,6 @@ vi.mock(import("~/state/sourceControlActions"), async (original) => ({
   }),
 }));
 
-import { composerTargetKey } from "../../composerDraftStore";
-import { registerChatPicker, chatWriterInput } from "./pickedChatModel";
 import ThreadGitActionsControl from "../GitActionsControl";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
@@ -244,6 +242,7 @@ function setup(input: {
   repo?: {
     currentBranch: string;
     aheadOfDefaultCount?: number;
+    openPr?: boolean;
     refs: readonly VcsRef[];
     branchChanges?: { baseRef: string; insertions: number; deletions: number };
   };
@@ -289,7 +288,9 @@ function setup(input: {
           aheadCount: 0,
           behindCount: 0,
           aheadOfDefaultCount: input.repo.aheadOfDefaultCount ?? 0,
-          pr: null,
+          pr: input.repo.openPr
+            ? { state: "open", number: 1, title: "Example", url: "https://example.com/pull/1" }
+            : null,
         }),
       )
     : null;
@@ -554,19 +555,10 @@ it.each(["claudeAgent", "codex", "opencode"])(
       repo: { currentBranch: "feature", refs: [] },
       workingTree: { insertions: 1, deletions: 0 },
     });
-    const key = composerTargetKey(threadRef);
     const current: ModelSelection = {
       instanceId: ProviderInstanceId.make(id),
       model:
         id === "opencode" ? "lab/local" : id === "codex" ? "gpt-5.1-codex" : "claude-sonnet-4-6",
-    };
-    const handle = {
-      getAttachmentTargetKey: () => key,
-      getSendContext: () => ({
-        selectedModelSelection: current,
-        providerAvailable: true,
-        multipleModelSelections: null,
-      }),
     };
     const hint = "Choose the same model or write the text by hand.";
     state.stacked.mockReset();
@@ -602,9 +594,11 @@ it.each(["claudeAgent", "codex", "opencode"])(
       .click();
     const dialog = page.getByRole("dialog", { name: "Commit changes" });
     // The model can change after opening the dialog.
-    using _picker = { [Symbol.dispose]: registerChatPicker(key, { current: handle }) };
+    useComposerDraftStore.getState().setModelSelection(threadRef, current, { explicit: true });
+    using _clear = {
+      [Symbol.dispose]: () => useComposerDraftStore.getState().setModelSelection(threadRef, null),
+    };
     const selected = { threadId: threadRef.threadId, pickedModelSelection: current };
-    expect(chatWriterInput(threadRef)).toEqual(selected);
     await expect.element(dialog).toBeVisible();
     const commit = dialog.getByRole("button", { name: "Commit", exact: true });
     await commit.click();
@@ -625,7 +619,7 @@ it.each(["claudeAgent", "codex", "opencode"])(
 );
 
 it.each(["claudeAgent", "codex", "opencode"])(
-  "sends the saved %s pick when opening a PR without a mounted composer",
+  "leaves a saved %s selection to the server when opening a PR",
   async (id) => {
     await page.viewport(1280, 900);
     const modelSelection = {
@@ -659,9 +653,66 @@ it.each(["claudeAgent", "codex", "opencode"])(
     expect(state.stacked.mock.calls[0]?.[0]).toMatchObject({
       action: "create_pr",
       threadId: threadRef.threadId,
-      pickedModelSelection: modelSelection,
     });
+    expect(state.stacked.mock.calls[0]?.[0]).not.toHaveProperty("pickedModelSelection");
     if (id === "opencode") await expect.element(page.getByText(notice)).toBeVisible();
+  },
+);
+
+it.each([true, false])(
+  "keeps the quick action after a manual retry (open PR: %s)",
+  async (openPr) => {
+    await page.viewport(1280, 900);
+    using _fixture = setup({
+      workspaceRoot: "/work/repo",
+      folder: "/work/repo",
+      repo: { currentBranch: "feature", refs: [], openPr },
+      workingTree: { insertions: 1, deletions: 0 },
+    });
+    const hint = "Write the commit message by hand.";
+    const failure = AsyncResult.failure(
+      Cause.fail(new TextGenerationError({ operation: "generateCommitMessage", detail: hint })),
+    );
+    state.stacked
+      .mockReset()
+      .mockResolvedValueOnce(failure)
+      .mockResolvedValueOnce(failure)
+      .mockResolvedValueOnce(
+        AsyncResult.success({
+          branch: { status: "skipped_not_requested" },
+          commit: { status: "created" },
+          pr: { status: "skipped_not_requested" },
+          push: { status: "pushed" },
+          toast: { title: "Pushed" },
+        }),
+      );
+    await using _screen = await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <ThreadGitActionsControl gitCwd="/work/repo" name="repo" activeThreadRef={threadRef} />
+      </RegistryContext.Provider>,
+    );
+    const label = openPr ? "Commit & push" : "Commit, push & PR";
+    const quick = page.getByRole("button", { name: label, exact: true });
+    const dialog = page.getByRole("dialog", { name: "Commit changes" });
+    await quick.click();
+    await expect.element(dialog.getByText(hint)).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Git action options" }).click();
+    await page
+      .getByRole("menuitem", { name: /^Commit/ })
+      .first()
+      .click();
+    await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByText(hint)).not.toBeInTheDocument();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await quick.click();
+    await dialog.getByRole("textbox").fill("By hand");
+    await dialog.getByRole("button", { name: label, exact: true }).click();
+    expect(state.stacked.mock.calls[2]?.[0]).toMatchObject({
+      action: openPr ? "commit_push" : "commit_push_pr",
+      commitMessage: "By hand",
+      expectedBranch: "feature",
+    });
   },
 );
 
