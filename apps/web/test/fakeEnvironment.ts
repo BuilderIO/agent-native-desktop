@@ -71,6 +71,7 @@ const descriptor = {
     sideChats: true,
     freshContext: true,
     worktreeLaunchWithoutBaseRef: true,
+    worktreeLaunchDefaultBaseRef: true,
     fileAttachments: { maxUploadBytes: 10_000_000 },
     threadStop: true,
   },
@@ -725,6 +726,21 @@ export function setFakeProviders(
     ...(providerInstances === undefined
       ? {}
       : { settings: { ...baseServerConfig.settings, providerInstances } }),
+  };
+  pushServerConfigSnapshot();
+}
+
+/** Changes what the server says it supports, as an older server does. */
+export function setFakeCapabilities(
+  capabilities: Partial<ServerConfig["environment"]["capabilities"]>,
+): void {
+  const { environment } = baseServerConfig;
+  baseServerConfig = {
+    ...baseServerConfig,
+    environment: {
+      ...environment,
+      capabilities: { ...environment.capabilities, ...capabilities },
+    },
   };
   pushServerConfigSnapshot();
 }

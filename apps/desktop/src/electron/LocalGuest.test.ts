@@ -8,6 +8,7 @@ import { codeServer } from "./localWeb/codeServer.ts";
 import { comfyui } from "./localWeb/comfyui.ts";
 import { memos } from "./localWeb/memos.ts";
 import { openWebui } from "./localWeb/openWebui.ts";
+import { mermaidDownloads } from "./localWeb/staticEditors.ts";
 import { graphviz } from "./localWeb/graphviz.ts";
 import { jsoncrack } from "./localWeb/jsoncrack.ts";
 import { createLocalTab } from "./LocalTab.ts";
@@ -235,6 +236,7 @@ it("hides native file pickers even in guests with no export permission", () => {
   expect(webPreferences.preload).toBeUndefined();
 });
 
+const mermaid = { guest: mermaidDownloads };
 const png = "data:image/png;base64,iVBORw0KGgo=";
 const svg = "data:image/svg+xml;charset=utf-8,%3Csvg%2F%3E";
 const blob = "blob:" + origin + "/export";
@@ -255,12 +257,17 @@ it("stages each app’s own exports and the enabled patch download without addin
       [jsoncrack, "chart.svg", svg],
       [graphviz, "graphviz.png", png],
       [graphviz, "graphviz.svg", svg],
+      [mermaid, "diagram.svg", "data:image/svg+xml;base64,PHN2Zy8+"],
+      [mermaid, "diagram.png", "data:image/octet-stream;base64,iVBORw0KGgo="],
+      [mermaid, "diagram.mmd", "data:text/plain;charset=utf-8,graph%20TD%0AA--%3EB"],
     ] as const) {
       createLocalTab(origin, undefined, {
         ...guest,
         ...app.guest,
         downloadFilenames: [
-          ...(app.guest?.downloadFilenames ?? []),
+          ...(app.guest && "downloadFilenames" in app.guest
+            ? (app.guest.downloadFilenames ?? [])
+            : []),
           ...(name === "patch.json" ? ["patch.json"] : []),
         ],
       });
@@ -277,8 +284,8 @@ it("stages each app’s own exports and the enabled patch download without addin
       const bytes =
         url === blob
           ? Buffer.from('{"title":"é"}')
-          : url === svg
-            ? Buffer.from("<svg/>")
+          : url.includes(";charset=utf-8,")
+            ? Buffer.from(decodeURIComponent(url.split(",")[1]!))
             : Buffer.from(url.split(",")[1]!, "base64");
       const setSavePath = vi.fn();
       const once = vi.fn();
@@ -459,6 +466,10 @@ it("refuses unsupported downloads once per attempt, including after a relaunch",
     [jsoncrack.guest, "chart.png.js", png],
     [graphviz.guest, "graphviz.jpeg", "data:image/jpeg;base64,/9j/2Q=="],
     [graphviz.guest, "graphviz.png", blob],
+    [mermaid.guest, "diagram.mmd", "data:text/html,hello"],
+    [mermaid.guest, "diagram.svg", "data:image/octet-stream;base64,iVBORw0KGgo="],
+    [mermaid.guest, "diagram.png", "data:image/octet-stream;base64,iVBORw0KGgo=", { ...frame }],
+    [graphviz.guest, "diagram.png", "data:image/octet-stream;base64,iVBORw0KGgo="],
     [{ savePicker: { extension: "svg" }, exportExtensions: ["svg"] }, "drawing.svg", svg],
     [{}, "chart.png", png],
     [{}, "other.json", blob],
