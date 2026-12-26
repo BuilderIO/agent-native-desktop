@@ -338,6 +338,8 @@ export class ElectronUpdater extends Context.Service<
     readonly quitAndInstall: (options: {
       readonly isSilent: boolean;
       readonly isForceRunAfter: boolean;
+      readonly canProceed?: Effect.Effect<boolean>;
+      readonly onDeferred?: Effect.Effect<void>;
     }) => Effect.Effect<void, ElectronUpdaterQuitAndInstallError, Scope.Scope>;
     readonly on: <Args extends ReadonlyArray<unknown>>(
       eventName: string,
@@ -503,10 +505,16 @@ export const make = ElectronUpdater.of({
   quitAndInstall: Effect.fn("ElectronUpdater.quitAndInstall")(function* ({
     isSilent,
     isForceRunAfter,
+    canProceed,
+    onDeferred,
   }) {
     const platform = yield* HostProcess.Platform;
     const channel = autoUpdater.channel;
     yield* Effect.promise(drainT3Writes);
+    if (canProceed && !(yield* canProceed)) {
+      if (onDeferred) yield* onDeferred;
+      return;
+    }
     const { marked, pending } = yield* Effect.tryPromise({
       try: async () => {
         const applied = applyQaUpdaterConfig();

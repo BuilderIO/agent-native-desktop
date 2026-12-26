@@ -20,6 +20,20 @@ afterEach(() => {
   vi.resetAllMocks();
 });
 
+it("sandboxes only the bundled cutout executable without network or file entitlements", async () => {
+  vi.mocked(signApplication).mockResolvedValueOnce(undefined);
+  const original = { entitlements: ["com.apple.security.network.client"] };
+  await sign({ ...options, optionsForFile: () => original });
+  const perFile = vi.mocked(signApplication).mock.calls[0]?.[0].optionsForFile;
+  const path = "Desktop.app/Contents/Resources/native/agent-native-cutout";
+  expect(perFile?.(path, { platform: "darwin" })).toEqual({
+    hardenedRuntime: true,
+    entitlements: ["com.apple.security.app-sandbox"],
+  });
+  expect(perFile?.(path + "-other", { platform: "darwin" })).toEqual(original);
+  expect(perFile?.("Desktop.app", { platform: "darwin" })).toEqual(original);
+});
+
 it.each([missingTimestamp, untrustedTimestamp, unavailableTimestamp])(
   "retries signing with the same options for %s",
   async (reason) => {
@@ -29,7 +43,7 @@ it.each([missingTimestamp, untrustedTimestamp, unavailableTimestamp])(
       .mockResolvedValueOnce(undefined);
     const result = expect(sign(options)).resolves.toBeUndefined();
     await Promise.all([result, vi.runAllTimersAsync()]);
-    const batch = { ...options, batchCodesignCalls: true };
+    const batch = { ...options, optionsForFile: expect.any(Function), batchCodesignCalls: true };
     expect(vi.mocked(signApplication).mock.calls).toEqual([[batch], [batch]]);
   },
 );
@@ -49,7 +63,7 @@ it("retries a second missing timestamp with a longer delay and unchanged signing
   expect(signApplication).toHaveBeenCalledTimes(2);
   await vi.advanceTimersByTimeAsync(1);
   await expect(result).resolves.toBeUndefined();
-  const batch = { ...options, batchCodesignCalls: true };
+  const batch = { ...options, optionsForFile: expect.any(Function), batchCodesignCalls: true };
   expect(vi.mocked(signApplication).mock.calls).toEqual([[batch], [batch], [batch]]);
 });
 

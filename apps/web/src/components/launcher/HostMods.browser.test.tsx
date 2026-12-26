@@ -1,5 +1,7 @@
 import "../../../test/storeAgent";
 import "~/index.css";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { saveInstall, readSavedInstall, forgetSavedInstall } from "./savedInstalls";
 import { GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../../test/render";
@@ -52,6 +54,7 @@ function host({ app, mod, name }: { app: string; mod: string; name: string }) {
   source.mockImplementation(async ({ action, id, enabled: on }) => {
     if (action === "catalog") return { mods: [], editorPatches: [] };
     if (action === "reviewedList") return { reviewedStatus: { items: [], busy: false } };
+    if (action === "close") return { closed: true };
     if (id !== app) return {};
     if (action === "localWebRemove" || action === "nativeExternalRemove") {
       installed = false;
@@ -110,6 +113,35 @@ describe.each(cases)("$app", (item) => {
       </TooltipProvider>
     </GTProvider>
   );
+
+  it("drops interrupted Gets only for the removed app", async () => {
+    await using fixture = host(item);
+    const parent = editors.find((entry) => entry.id === app)!;
+    await acquire(parent, "get");
+    expect(fixture.writes).toEqual([prepare]);
+    expect(isAppInstalled(app)).toBe(true);
+    const thread = {
+      environmentId: EnvironmentId.make("local"),
+      threadId: ThreadId.make("request"),
+    };
+    const interrupted = async (appId: string) => {
+      const held = (await saveInstall({ appId, modId: mod, name }, thread))!;
+      held.release();
+      return held.record.id;
+    };
+    const id = await interrupted(app);
+    const other = await interrupted("other");
+    try {
+      expect(await removeEditor(parent, async () => false)).toBe(false);
+      expect(readSavedInstall(id)).toBeDefined();
+      expect(await removeEditor(parent)).toBe(true);
+      expect(readSavedInstall(id)).toBeUndefined();
+      expect(readSavedInstall(other)).toBeDefined();
+    } finally {
+      forgetSavedInstall(id);
+      forgetSavedInstall(other);
+    }
+  });
 
   it("clears Manage when the parent is removed while the Store stays open", async () => {
     await using fixture = host(item);

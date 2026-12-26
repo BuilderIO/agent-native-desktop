@@ -24,6 +24,7 @@ import {
 } from "@agent-native/workspaces/host";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import { withLocalModWork } from "../../electron/LocalModActivity.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
 import { installWorkspaceIpc } from "./workspaces.ts";
@@ -347,9 +348,11 @@ export const installAgentNativeRuntime = Effect.fn("desktop.ipc.installAgentNati
             trusted(event);
             const folder = options.pickLocalFolder
               ? await options.pickLocalFolder()
-              : await Electron.dialog
-                  .showOpenDialog(getWindow()!, { properties: ["openDirectory"] })
-                  .then((result) => (result.canceled ? null : (result.filePaths[0] ?? null)));
+              : await withLocalModWork(() =>
+                  Electron.dialog
+                    .showOpenDialog(getWindow()!, { properties: ["openDirectory"] })
+                    .then((result) => (result.canceled ? null : (result.filePaths[0] ?? null))),
+                );
             trusted(event);
             if (!folder) return "cancelled" as const;
             const result = await locals.add(folder);

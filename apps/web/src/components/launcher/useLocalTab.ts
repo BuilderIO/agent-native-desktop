@@ -54,7 +54,7 @@ export function useLocalTab(
       const { x, y, width, height } = node.getBoundingClientRect();
       const blocked = Array.from(
         document.querySelectorAll(
-          '[role="dialog"],[role="alertdialog"],[aria-modal="true"],[role="menu"]',
+          '[role="dialog"],[role="alertdialog"],[aria-modal="true"],[role="menu"],[data-quit-overlay]',
         ),
       ).some((item) => item.getClientRects().length > 0);
       const rect = blocked || !width || !height ? null : { x, y, width, height };

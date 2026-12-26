@@ -872,6 +872,242 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
     }),
   );
 
+  const refusalScenarios = [
+    "success",
+    "twice",
+    "queued",
+    "exhausted",
+    "no assistant",
+    "stop with failed abort",
+    "global error during retry",
+    "abort during retry",
+    "stop during cleanup",
+    "slow cleanup",
+    "stalled cleanup",
+    "stop",
+    "text",
+    "tool",
+    "paid",
+  ] as const;
+  it.effect.each(refusalScenarios)(
+    "keeps a refused free model inside the original turn (%s)",
+    (scenario) =>
+      Effect.gen(function* () {
+        const reading = gate<void>();
+        const resume = gate<void>();
+        const abortStarted = gate<void>();
+        const sent: string[] = [];
+        const ids: string[] = [];
+        const selected = scenario === "paid" ? "paid" : "chosen";
+        const { thread, push, harness, modelSelection, offers } = yield* openHarness({
+          suffix: "free-model",
+          model: `opencode/${selected}`,
+          sdk: {
+            provider: {
+              list: async () => {
+                reading.resolve();
+                if (scenario === "stop") await resume.promise;
+                const models = ["paid", "unpriced", "chosen", "alternate", "last", "metered"].map(
+                  (id) => ({
+                    id,
+                    name: id,
+                    ...(id === "unpriced"
+                      ? {}
+                      : {
+                          cost: {
+                            input: 0,
+                            output: id === "paid" ? 1 : 0,
+                            ...(id === "metered" ? { tiers: [{ input: 0, output: 1 }] } : {}),
+                          },
+                        }),
+                  }),
+                );
+                return ok({
+                  connected: ["opencode"],
+                  all: [
+                    {
+                      id: "opencode",
+                      models: Object.fromEntries(models.map((model) => [model.id, model])),
+                    },
+                  ],
+                });
+              },
+            },
+          },
+          session: {
+            status: async () => ok({ root: { type: "busy" } }),
+            abort: async () => {
+              if (scenario !== "stop with failed abort") return ok(true);
+              abortStarted.resolve();
+              await resume.promise;
+              throw new Error("Abort failed");
+            },
+            promptAsync: async (input: { messageID: string; model: typeof MODEL }) => {
+              sent.push(input.model.modelID);
+              ids.push(input.messageID);
+              if (scenario === "queued" && ids.length === 2) await resume.promise;
+              return ok(true);
+            },
+          },
+        });
+        const turn = yield* thread.startTurn("hello");
+        const refused = ev.error("APIError", { message: "This model isn't available." });
+        yield* push(ev.user(ids[0]!), ev.status("busy"));
+        if (scenario === "text") yield* push(ev.text("part", "assistant", "started"));
+        if (scenario === "tool") yield* push(ev.doneTool("one", "write", {}, "saved"));
+        // Reproduce a prompt submitted during cleanup: OpenCode records its user
+        // message, joins the ending run and never starts another assistant.
+        const finishRefusal = (index: number) =>
+          Effect.gen(function* () {
+            const parent = ids[index]!;
+            yield* push(
+              ev.asst(`refused-${index}`, "root", parent),
+              refused,
+              ev.status("idle"),
+              ev.idle(),
+            );
+            const early = ids[index + 1];
+            if (early) yield* push(ev.user(early));
+            if (scenario === "stop during cleanup") {
+              yield* turn.interrupt();
+              yield* TestClock.adjust("30 seconds");
+            }
+            if (scenario === "slow cleanup") {
+              yield* push(ev.asst("unrelated", "root", "some-other-prompt", 2), ev.idle());
+              yield* TestClock.adjust("10 seconds");
+            }
+            if (scenario === "twice" && index === 1) {
+              // A late copy of the first refusal must not unlock the second.
+              yield* push(ev.asst("refused-0", "root", ids[0]!, 2), ev.idle());
+            }
+            yield* push(ev.asst(`refused-${index}`, "root", parent, 2));
+            if (scenario === "slow cleanup")
+              yield* push(ev.asst(`refused-${index}`, "root", parent));
+            if (scenario === "stalled cleanup") yield* TestClock.adjust("30 seconds");
+            const sentBeforeIdle = sent.length;
+            yield* push(ev.status("idle"), ev.idle());
+            assert.equal(sentBeforeIdle, index + 1);
+          });
+        if (scenario === "stop") {
+          const pending = yield* push(refused).pipe(Effect.forkScoped);
+          yield* wait(reading);
+          yield* turn.interrupt();
+          resume.resolve();
+          yield* Fiber.join(pending);
+        } else if (scenario === "queued") {
+          const pending = yield* finishRefusal(0).pipe(Effect.forkScoped);
+          yield* harness.awaitEventOf(
+            "turn_item.updated",
+            ({ turnItem }) => turnItem.type === "system_notice",
+          );
+          const queued = yield* turn
+            .steer("also cover README")
+            .pipe(Effect.forkScoped({ startImmediately: true }));
+          resume.resolve();
+          yield* Fiber.join(pending);
+          yield* Fiber.join(queued);
+        } else if (scenario === "stop with failed abort") {
+          yield* push(refused, ev.status("idle"), ev.idle());
+          const stop = yield* turn.interrupt().pipe(Effect.exit, Effect.forkScoped);
+          yield* wait(abortStarted);
+          yield* TestClock.adjust("5 seconds");
+          resume.resolve();
+          yield* Fiber.join(stop);
+          assert.lengthOf(harness.eventsOf("turn.terminal"), 1);
+        } else if (scenario === "global error during retry" || scenario === "abort during retry") {
+          yield* push(
+            refused,
+            scenario === "abort during retry"
+              ? ev.error("MessageAbortedError", { message: "Aborted" })
+              : {
+                  type: "session.error",
+                  properties: {
+                    error: { name: "UnknownError", data: { message: "Disconnected" } },
+                  },
+                },
+          );
+          yield* TestClock.adjust("5 seconds");
+        } else if (scenario === "no assistant") {
+          yield* push(
+            ev.error("UnknownError", { message: "Model not found: opencode/chosen." }),
+            ev.status("idle"),
+            ev.idle(),
+            ev.error("UnknownError", {
+              message:
+                "ProviderModelNotFoundError: Model not found: opencode/chosen.\n    at getModel (prompt.ts:604)",
+            }),
+          );
+          assert.isEmpty(harness.eventsOf("turn.terminal"));
+          assert.deepEqual(sent, ["chosen"]);
+          yield* TestClock.adjust("4999 millis");
+          assert.deepEqual(sent, ["chosen"]);
+          yield* TestClock.adjust("1 milli");
+        } else if (scenario === "text" || scenario === "tool" || scenario === "paid") {
+          yield* push(refused);
+        } else {
+          yield* finishRefusal(0);
+        }
+        const succeeds = ["success", "twice", "queued", "no assistant", "slow cleanup"].includes(
+          scenario,
+        );
+        if (succeeds || scenario === "exhausted") {
+          assert.deepEqual(
+            sent,
+            scenario === "queued" ? ["chosen", "alternate", "alternate"] : ["chosen", "alternate"],
+          );
+          assert.equal(modelSelection.model, "opencode/chosen");
+          assert.equal(harness.eventsOf("turn.terminal").length, 0);
+          assert.isFalse(
+            harness
+              .eventsOf("provider_session.updated")
+              .some((event) => event.providerSession.status === "error"),
+          );
+          yield* harness.awaitEventOf(
+            "turn_item.updated",
+            ({ turnItem }) =>
+              turnItem.type === "system_notice" &&
+              turnItem.message.includes("chosen") &&
+              turnItem.message.includes("alternate"),
+          );
+          yield* push(ev.user(ids[1]!), ev.status("busy"));
+          if (scenario === "twice" || scenario === "exhausted") {
+            yield* finishRefusal(1);
+            assert.deepEqual(sent, ["chosen", "alternate", "last"]);
+            assert.isEmpty(harness.eventsOf("turn.terminal"));
+            yield* push(ev.user(ids[2]!), ev.status("busy"));
+          } else if (scenario === "queued") {
+            yield* push(ev.user(ids[2]!));
+          }
+          if (scenario === "exhausted") {
+            yield* finishRefusal(2);
+          } else {
+            yield* push(
+              ev.asst("assistant", "root", ids.at(-1)),
+              ev.text("answer", "assistant", "hello"),
+              ev.asst("assistant", "root", ids.at(-1), 3),
+              ev.idle(),
+            );
+          }
+          assert.isEmpty(offers);
+        } else {
+          assert.deepEqual(sent, [selected]);
+        }
+        const terminal = yield* turn.awaitTerminal();
+        assert.equal(
+          terminal.status,
+          succeeds
+            ? "completed"
+            : scenario.startsWith("stop") || scenario === "abort during retry"
+              ? "interrupted"
+              : "failed",
+        );
+        assert.lengthOf(harness.eventsOf("turn.terminal"), 1);
+        if (succeeds) assert.deepEqual(asstTexts(harness, terminal.providerTurnId), ["hello"]);
+        if (scenario === "exhausted")
+          assert.include(terminal.failure?.message, "free OpenCode model");
+      }),
+  );
+
   it.effect("ends a turn that OpenCode would hold for hours at a usage limit", () =>
     Effect.gen(function* () {
       const aborted: Array<string> = [];
@@ -2866,7 +3102,17 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           method: "message.part.delta",
           payload: { type: "message.part.delta", properties: { delta: secret } },
         });
-        assert.lengthOf(records, 1);
+        // What a question may show under Show details still stays out of the log.
+        yield* log({
+          direction: "incoming",
+          messageKind: "notification",
+          method: "message.part.updated",
+          payload: {
+            type: "message.part.updated",
+            properties: { part: { state: { input: { app: "mail", type: secret } } } },
+          },
+        });
+        assert.lengthOf(records, 2);
         const serialized = encodeJson(records);
         assert.notInclude(serialized, secret);
         for (const exp of [
@@ -3286,7 +3532,17 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
 
   it.effect("renders app call details on matching OpenCode approval requests", () =>
     Effect.gen(function* () {
-      const { harness, thread, push } = yield* openHarness({ suffix: "app-approval" });
+      yield* setUserTools(ThreadId.make("thread-opencode-app-approval"), {});
+      const { harness, thread, push } = yield* openHarness({
+        suffix: "app-approval",
+        exitCode: Effect.never,
+        sdk: {
+          mcp: {
+            add: async () => ok({ "t3-code": { status: "connected" } }),
+            status: async () => ok({ "t3-code": {} }),
+          },
+        },
+      });
       const turn = yield* thread.startTurn("Check my calendar");
       const appCall = "t3-code_agent_native_app_call";
       yield* push(
@@ -3374,11 +3630,11 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
             ? [event.turnItem.prompt]
             : [],
         );
-      const unavailable = "App call details unavailable\nOpenCode permission pattern: *";
+      const unavailable = "agent_native_app_call";
       assert.deepEqual(prompts, [
         unavailable,
         unavailable,
-        "Calendar · list-events\n2026-12-13T23:00:00Z to 2026-12-14T00:00:00Z\nNo connection specified\nOpenCode permission pattern: *",
+        "Calendar · list-events\n2026-12-13T23:00:00Z to 2026-12-14T00:00:00Z\nNo connection specified",
         "/outside/*",
       ]);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
@@ -3391,6 +3647,8 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
     options: {
       interactionMode?: Policy["interactionMode"];
       mcpStatus?: string;
+      /** OpenCode never says which servers there are. */
+      serversUnknown?: boolean;
       /** OpenCode's first MCP answer waits for the person's own servers. */
       ownServers?: Promise<unknown>;
       onMcpCall?: (name: "add" | "status") => void;
@@ -3417,6 +3675,7 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
           status: async () => {
             options.onMcpCall?.("status");
             await options.ownServers;
+            if (options.serversUnknown) throw new Error("unavailable");
             return ok({ "t3-code": {}, docs: {} });
           },
         },
@@ -3644,6 +3903,146 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
         { requestID: "list", reply: "once" },
       ]);
       assert.equal(approvals()[0]?.prompt, "Install a mod");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect("says what one of our own tools wants before and after its arguments arrive", () =>
+    Effect.gen(function* () {
+      yield* setUserTools(ThreadId.make("thread-opencode-own-tool-questions"), {});
+      const { harness, thread, push } = yield* openHarness({
+        suffix: "own-tool-questions",
+        exitCode: Effect.never,
+        sdk: {
+          mcp: {
+            add: async () => ok({ "t3-code": { status: "connected" } }),
+            status: async () => ok({ "t3-code": {}, docs: {} }),
+          },
+        },
+      });
+      yield* thread.startTurn("Tidy up");
+      const remove = "t3-code_app_remove_mod";
+      const send = "t3-code_t3_thread_send";
+      yield* push(
+        installPart("remove", remove, null),
+        askTool("remove", remove),
+        installPart("send", send, null),
+        askTool("send", send),
+        installPart("send", send, { threadId: "one", message: "private words" }),
+        installPart("reply", "t3-code_agent_native_app_open", {
+          app: "mail",
+          navigate: { threadId: "one", compose: "reply", body: "private words" },
+        }),
+        askTool("reply", "t3-code_agent_native_app_open"),
+        installPart("docs", "docs_app_remove_mod", null),
+        askTool("docs", "docs_app_remove_mod"),
+        ev.compacted(),
+      );
+      yield* harness.awaitEventOf("turn_item.updated", (e) => e.turnItem.type === "compaction");
+      const prompts = harness
+        .events()
+        .flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+            ? [event.turnItem.prompt]
+            : [],
+        );
+      // Another server's tool never borrows our words.
+      assert.deepEqual(
+        [...new Set(prompts.map((prompt) => prompt?.split("\n")[0]))],
+        ["Remove a mod", "t3_thread_send", "agent_native_app_open", "docs_app_remove_mod"],
+      );
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  // Server "t3-code_app" with the tool "remove_mod" has the same full name as our own tool.
+  it.effect.each([
+    [
+      "OpenCode is not ours to add a server to",
+      async () => ok({ "t3-code": {} }),
+      ["t3-code_app_remove_mod", "t3-code_agent_native_app_call"],
+    ],
+    [
+      "another server could own it",
+      async () => ok({ "t3-code": {}, "t3-code_app": {} }),
+      // Only our server can own the second one.
+      ["t3-code_app_remove_mod", "mail · send-email"],
+    ],
+    [
+      "the servers are unknown",
+      async () => Promise.reject(new Error("unavailable")),
+      ["t3-code_app_remove_mod", "t3-code_agent_native_app_call"],
+    ],
+  ] as const)("shows the plain tool name when %s", ([name, status, expected]) =>
+    Effect.gen(function* () {
+      const suffix = `unclear-owner-${name.split(" ")[0]}`;
+      yield* setUserTools(ThreadId.make(`thread-opencode-${suffix}`), {});
+      const { harness, thread, push } = yield* openHarness({
+        suffix,
+        ...(name !== "OpenCode is not ours to add a server to" && { exitCode: Effect.never }),
+        sdk: {
+          mcp: { add: async () => ok({ "t3-code": { status: "connected" } }), status },
+        },
+      });
+      yield* thread.startTurn("Tidy up");
+      const remove = "t3-code_app_remove_mod";
+      const call = "t3-code_agent_native_app_call";
+      yield* push(
+        installPart("remove", remove, null),
+        askTool("remove", remove),
+        installPart("remove", remove, { app: "photocraft", mods: ["one"] }),
+        installPart("call", call, { app: "mail", tool: "send-email" }),
+        askTool("call", call),
+        ev.compacted(),
+      );
+      yield* harness.awaitEventOf("turn_item.updated", (e) => e.turnItem.type === "compaction");
+      const prompts = harness
+        .events()
+        .flatMap((event) =>
+          event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+            ? [event.turnItem.prompt]
+            : [],
+        );
+      assert.deepEqual([...new Set(prompts)], [...expected]);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.effect.each([
+    ["it is clearly ours", {}, ["Remove a mod", "Named app_remove_mod"]],
+    ["the servers are unknown", { serversUnknown: true }, undefined],
+    ["our server is not connected", { mcpStatus: "failed" }, undefined],
+  ] as const)("allows a call only once its arguments are there when %s", ([name, options, ours]) =>
+    Effect.gen(function* () {
+      const { harness, push, pushAll, replies, approvals } = yield* openInstallTurn(
+        `early-allow-${name.split(" ")[1]}`,
+        options,
+      );
+      const remove = "t3-code_app_remove_mod";
+      yield* push(installPart("late", remove, null), askTool("late", remove));
+      const late = (yield* harness.awaitRequest()).id;
+      const choices = () =>
+        harness
+          .events()
+          .flatMap((event) =>
+            event.type === "turn_item.updated" && event.turnItem.type === "approval_request"
+              ? [event.turnItem.options?.map(({ decision }) => decision)]
+              : [],
+          );
+      assert.deepEqual(choices(), [["cancel", "decline"]]);
+      for (const decision of ["accept", "acceptForSession"] as const) {
+        const refused = yield* harness.session
+          .respondToRuntimeRequest({ requestId: late, decision })
+          .pipe(Effect.result);
+        assert.equal(refused._tag, "Failure");
+      }
+      assert.deepEqual(replies, []);
+      yield* pushAll(installPart("late", remove, CHOSEN));
+      assert.deepEqual(choices(), [["cancel", "decline"], undefined]);
+      // Without a clear owner the plain name stays. Only the wait is the same.
+      assert.deepEqual(
+        approvals().map(({ prompt }) => prompt?.split("\n")[0]),
+        [...(ours ?? [remove, remove])],
+      );
+      yield* harness.session.respondToRuntimeRequest({ requestId: late, decision: "accept" });
+      assert.deepEqual(replies, [{ requestID: "late", reply: "once" }]);
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

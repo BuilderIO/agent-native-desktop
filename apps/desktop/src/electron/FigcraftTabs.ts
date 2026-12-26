@@ -48,6 +48,7 @@ function installTabs(origin: string) {
   const channel = "figcraft:tabs";
   let enabled = false;
   let visible = true;
+  let focusCanvasOnWindowFocus = false;
   let pending = Promise.resolve();
   let timer: number | undefined;
   let last = "";
@@ -145,6 +146,13 @@ function installTabs(origin: string) {
     }
   }
 
+  function focusCanvasIfIdle() {
+    const active = document.activeElement;
+    if (!active || active === document.body || active === document.documentElement) {
+      document.getElementById("figcraft_canvas")?.focus({ preventScroll: true });
+    }
+  }
+
   async function update(action: string, id?: number, syncId?: number) {
     if (!enabled || (!visible && action === "sync")) return;
     const api = (window as Window & { figcraft?: Figcraft }).figcraft;
@@ -194,12 +202,6 @@ function installTabs(origin: string) {
       }
     }
     if (
-      enabled &&
-      (declined || action === "duplicate" || action === "new" || action === "switch")
-    ) {
-      document.getElementById("figcraft_canvas")?.focus({ preventScroll: true });
-    }
-    if (
       (action === "new" || action === "switch" || action === "duplicate" || closed) &&
       typeof window.dispatchEvent === "function" &&
       typeof CustomEvent === "function"
@@ -210,6 +212,17 @@ function installTabs(origin: string) {
     if (enabled && closed && tabs.length === 0) {
       window.parent.postMessage({ channel, closedLastDocument: true }, origin);
       return;
+    }
+    if (
+      enabled &&
+      (declined || closed || action === "duplicate" || action === "new" || action === "switch")
+    ) {
+      if (typeof document.hasFocus === "function" && document.hasFocus()) {
+        focusCanvasOnWindowFocus = false;
+        focusCanvasIfIdle();
+      } else {
+        focusCanvasOnWindowFocus = true;
+      }
     }
     const editor =
       ui.home === false && ui.presenting === false && !ui.viewOnly && ui.presentTabs.length === 0;
@@ -228,6 +241,13 @@ function installTabs(origin: string) {
         if (visible) publish(null);
       });
   }
+
+  window.addEventListener("focus", () => {
+    if (!enabled || !focusCanvasOnWindowFocus) return;
+    if (typeof document.hasFocus === "function" && !document.hasFocus()) return;
+    focusCanvasOnWindowFocus = false;
+    focusCanvasIfIdle();
+  });
 
   window.addEventListener("message", (event) => {
     if (
@@ -263,6 +283,7 @@ function installTabs(origin: string) {
     }
     if (action === "off" || action === "sync") {
       enabled = action === "sync";
+      if (!enabled) focusCanvasOnWindowFocus = false;
       last = "";
       if (enabled) enqueue("sync", undefined, syncId);
     } else if (

@@ -111,7 +111,17 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
       provider: {
         list: async () => ({
           data: {
-            all: [{ id: "openai", models: { "gpt-5": { id: "gpt-5" } } }],
+            connected: ["opencode"],
+            all: [
+              { id: "openai", models: { "gpt-5": { id: "gpt-5" } } },
+              {
+                id: "opencode",
+                models: {
+                  paid: { id: "paid", name: "A", cost: { input: 1, output: 1 } },
+                  available: { id: "available", name: "B", cost: { input: 0, output: 0 } },
+                },
+              },
+            ],
           },
         }),
       },
@@ -258,6 +268,20 @@ const advanceIdleClock = Effect.gen(function* () {
 });
 
 it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
+  it.effect("resolves the small-task default from free models in the current directory", () =>
+    withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
+      Effect.gen(function* () {
+        yield* textGeneration.generateCommitMessage({
+          ...DEFAULT_COMMIT_MESSAGE_INPUT,
+          modelSelection: { ...DEFAULT_TEST_MODEL_SELECTION, model: "default" },
+        });
+        expect(runtimeMock.state.promptInputs.map((input) => input.model)).toEqual([
+          { providerID: "opencode", modelID: "available" },
+        ]);
+      }),
+    ),
+  );
+
   it.effect("omits stale reasoning variants when generating commit messages", () =>
     withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {

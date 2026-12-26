@@ -6,8 +6,30 @@ import { buildLocalVoiceResources } from "./build-local-voice.ts";
 import { extensionPublicKey } from "../chrome/installation.ts";
 const root = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "../..");
 const output = process.argv[2];
+const arch = process.argv[3] ?? process.arch;
+if (arch !== "arm64" && arch !== "x64") throw new Error("Unsupported Mac architecture");
 if (!output) throw new Error("A macOS output directory is required");
 await NodeFSP.mkdir(output, { recursive: true, mode: 0o700 });
+NodeChildProcess.execFileSync(
+  "/usr/bin/swiftc",
+  [
+    NodePath.join(root, "agent-native/native/PhotoCutout.swift"),
+    "-target",
+    (arch === "x64" ? "x86_64" : "arm64") + "-apple-macosx14.0",
+    "-Xlinker",
+    "-sectcreate",
+    "-Xlinker",
+    "__TEXT",
+    "-Xlinker",
+    "__info_plist",
+    "-Xlinker",
+    NodePath.join(root, "agent-native/native/PhotoCutout.plist"),
+    "-O",
+    "-o",
+    NodePath.join(output, "agent-native-cutout"),
+  ],
+  { stdio: "inherit" },
+);
 await buildLocalVoiceResources({
   source: process.env.AGENT_NATIVE_VOICE_RUNTIME_SOURCE,
   output,
@@ -176,6 +198,7 @@ for (const file of [
     NodePath.join(output, file),
   );
 for (const file of [
+  "agent-native-cutout",
   "agent-native-input-helper",
   "agent-native-capture-helper",
   "agent-native-observe-helper",

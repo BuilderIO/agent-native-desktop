@@ -23,7 +23,7 @@ export function editorAnswer(
       row.item.messageId === messageId,
   );
   const run = request?.item.runId;
-  if (!run || replaced(runs, ref, run, messageId)) return null;
+  if (!run || replaced(rows, runs, ref, run, messageId)) return null;
   const addressed = (row: OrchestrationV2ProjectedTurnItem) =>
     row.sourceThreadId === ref.threadId &&
     row.item.threadId === ref.threadId &&
@@ -68,13 +68,24 @@ export function editorAnswer(
 
 // A steered run keeps its id but answers another message, which must not reach the document.
 function replaced(
+  rows: readonly OrchestrationV2ProjectedTurnItem[],
   runs: readonly OrchestrationV2Run[],
   ref: ScopedThreadRef,
   run: string,
   messageId: string,
 ) {
   const current = runs.find((r) => r.id === run && r.threadId === ref.threadId);
-  return current !== undefined && current.userMessageId !== messageId;
+  return (
+    (current !== undefined && current.userMessageId !== messageId) ||
+    rows.some(
+      (row) =>
+        row.sourceThreadId === ref.threadId &&
+        row.item.threadId === ref.threadId &&
+        row.item.runId === run &&
+        row.item.type === "user_message" &&
+        row.item.messageId !== messageId,
+    )
+  );
 }
 
 const TRAILING_NOISE = new Set(["checkpoint", "system_notice", "notification"]);
@@ -100,7 +111,7 @@ export function editorFailure(
       row.item.type === "user_message" &&
       row.item.messageId === messageId,
   )?.item.runId;
-  if (run && replaced(runs, ref, run, messageId)) return true;
+  if (run && replaced(rows, runs, ref, run, messageId)) return true;
   return runs.some(
     (r) =>
       r.threadId === ref.threadId &&
@@ -155,7 +166,12 @@ export function watchEditorAnswer(
     if (!cancellation || interrupting) return;
     const run = addressedRun();
     if (!run) return;
-    if (run.status === "completed" || ENDED_WITHOUT_ANSWER.has(run.status)) return stop();
+    if (
+      run.status === "completed" ||
+      ENDED_WITHOUT_ANSWER.has(run.status) ||
+      replaced(appAtomRegistry.get(rows), [run], ref, run.id, messageId)
+    )
+      return stop();
     interrupting = true;
     attempts++;
     const settle = (ok: boolean) => {

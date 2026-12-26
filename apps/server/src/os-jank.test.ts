@@ -17,12 +17,13 @@ it.effect("hydrates PATH when the desktop handoff is absent", () =>
       Effect.provideService(HostProcess.Environment, env),
       Effect.provideService(PosixShellProbeExecFile, () => {
         calls += 1;
-        return "__T3CODE_ENV_PATH_START__\n/opt/tools/bin\n__T3CODE_ENV_PATH_END__\n";
+        return "__T3CODE_ENV_PATH_START__\n/opt/tools/bin\n__T3CODE_ENV_PATH_END__\n__T3CODE_ENV_OPENCODE_CONFIG_START__\n/home/config.json\n__T3CODE_ENV_OPENCODE_CONFIG_END__\n";
       }),
       Effect.provide(NodeServices.layer),
     );
 
     assert.equal(calls, 1);
+    assert.equal(env.OPENCODE_CONFIG, "/home/config.json");
     assert.equal(env.PATH, "/opt/tools/bin:/usr/bin");
   }),
 );

@@ -7,6 +7,7 @@ import * as buildTools from "./T3BuildTools.ts";
 import { exportEnvironment, installExportTools } from "./HyperFramesExport.ts";
 import { intelMac } from "./MacToolReleases.ts";
 import { expect, it, vi } from "vite-plus/test";
+import { readAppTabStepMeta } from "./AppTab.ts";
 import { installStudioRuntime, startStudio, studioUrl } from "./HyperFramesRuntime.ts";
 
 it("accepts only the ready foreground child for the requested Studio project", () => {
@@ -180,3 +181,56 @@ it("keeps repeated renders on the bound IPv4 address when upgrading a single-por
   expect(pinned).toContain("http://127.0.0.1:");
   expect(pinned).not.toContain("localhost:");
 });
+
+it.runIf(HostProcess.Platform.defaultValue() === "darwin")(
+  "tags the failing step and captures bounded sandbox stderr when Studio stops before opening",
+  async () => {
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "studio-"));
+    const base = await NodeFSP.realpath(root.path);
+    const { runtime, producer } = await existingStudio(base);
+    await NodeFSP.mkdir(NodePath.dirname(exportEnvironment(runtime).HYPERFRAMES_FFMPEG_PATH));
+
+    // Render server step failure is tagged cleanly while keeping its message.
+    await NodeFSP.writeFile(producer, "unexpected producer");
+    let renderFailure: unknown;
+    try {
+      await installStudioRuntime(base, new AbortController().signal, vi.fn());
+    } catch (error) {
+      renderFailure = error;
+    }
+    expect(renderFailure).toBeInstanceOf(Error);
+    expect((renderFailure as Error).message).toBe("Unexpected Studio render server.");
+    expect(readAppTabStepMeta(renderFailure)?.step).toBe("render server");
+
+    // Restore valid producer and make the sandboxed child write stderr and exit immediately.
+    await NodeFSP.writeFile(
+      producer,
+      "function createFileServer(options) { return { url: `http://localhost:${boundPort}` }; }",
+    );
+    const project = NodePath.join(base, "project");
+    await NodeFSP.mkdir(project);
+    await NodeFSP.writeFile(NodePath.join(project, "index.html"), "");
+    await NodeFSP.mkdir(NodePath.join(runtime, "bin"));
+    await NodeFSP.symlink("/bin/sh", NodePath.join(runtime, "bin/node"));
+    await NodeFSP.writeFile(
+      NodePath.join(runtime, "node_modules/hyperframes/dist/cli.js"),
+      `
+      printf 'studio-boom %s\\n' "$(printf 'z%.0s' $(seq 1 3000))" >&2
+      exit 1
+      `,
+    );
+    let startFailure: unknown;
+    try {
+      await startStudio(base, new AbortController().signal);
+    } catch (error) {
+      startFailure = error;
+    }
+    expect(startFailure).toBeInstanceOf(Error);
+    expect((startFailure as Error).message).toBe("Studio stopped before opening.");
+    const meta = readAppTabStepMeta(startFailure);
+    expect(meta?.step).toBe("start");
+    expect(meta?.stderr).toContain("studio-boom");
+    expect(meta?.stderr?.endsWith("…")).toBe(true);
+    expect(meta?.stderr?.length).toBeLessThanOrEqual(2050);
+  },
+);

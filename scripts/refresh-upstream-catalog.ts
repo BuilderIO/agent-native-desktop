@@ -266,6 +266,7 @@ export function checkPinConsistency(
       "effectcraft",
       "notecraft",
       "mailcraft",
+      "lightcraft",
     ] as const) {
       const pin = artcraftPins.find((p) => p.id === editorId);
       if (!pin) continue;

@@ -2,11 +2,16 @@ import * as NodeEvents from "node:events";
 import type { BrowserWindow, WebContents, WebContentsView } from "electron";
 import type { PreviewForwardedShortcut } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { PRINT_EDITORS } from "../electron/EditorPrintGuest.ts";
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
+import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import {
   attachAppView,
+  focusedAppView,
   forwardPaletteShortcuts,
   forwardWorkspaceAppShortcuts,
+  registerPaletteHost,
+  registerQuitShortcutHost,
 } from "./WorkspaceAppShortcuts.ts";
 
 it.each([
@@ -327,6 +332,107 @@ it.each(["k", "i", "p"])("takes Cmd+%s once from an embedded guest only", (key) 
   expect(host.send).toHaveBeenCalledExactlyOnceWith(MENU_ACTION_CHANNEL, "commandPalette.toggle");
 });
 
+it.each(PRINT_EDITORS)(
+  "routes Cmd+P, Cmd+K and Cmd+I to the command palette inside the %s editor",
+  (editorId) => {
+    const mainFrame = { origin: "t3code://app", url: "t3code://app/" };
+    const editorFrame = {
+      origin: `t3code://${editorId}.artcraft.invalid`,
+      url: `t3code://${editorId}.artcraft.invalid/?control`,
+    };
+    const host = Object.assign(new NodeEvents.EventEmitter(), {
+      isDestroyed: () => false,
+      mainFrame,
+      focusedFrame: editorFrame,
+      getURL: () => mainFrame.url,
+      focus: vi.fn(),
+      send: vi.fn(),
+    });
+    registerPaletteHost({ webContents: host } as unknown as BrowserWindow);
+
+    for (const key of ["p", "k", "i"] as const) {
+      const paletteEvent = { defaultPrevented: false, preventDefault: vi.fn() };
+      host.emit("before-input-event", paletteEvent, {
+        type: "keyDown",
+        key,
+        meta: true,
+        control: false,
+        alt: false,
+        shift: false,
+        isComposing: false,
+        isAutoRepeat: false,
+      });
+      expect(paletteEvent.preventDefault).toHaveBeenCalledOnce();
+    }
+    expect(host.send).toHaveBeenCalledTimes(3);
+    expect(host.send).toHaveBeenNthCalledWith(1, MENU_ACTION_CHANNEL, "commandPalette.toggle");
+    expect(host.send).toHaveBeenNthCalledWith(2, MENU_ACTION_CHANNEL, "commandPalette.toggle");
+    expect(host.send).toHaveBeenNthCalledWith(3, MENU_ACTION_CHANNEL, "commandPalette.toggle");
+  },
+);
+
+it("keeps Cmd+P opening the palette in non-print editors, in chat beside WordCraft, and on untrusted origins", () => {
+  const mainFrame = { origin: "t3code://app", url: "t3code://app/" };
+  const wordcraftFrame = {
+    origin: "t3code://wordcraft.artcraft.invalid",
+    url: "t3code://wordcraft.artcraft.invalid/",
+  };
+  const host = Object.assign(new NodeEvents.EventEmitter(), {
+    isDestroyed: () => false,
+    mainFrame: { ...mainFrame, framesInSubtree: [mainFrame, wordcraftFrame] },
+    focusedFrame: {
+      origin: "t3code://figcraft.artcraft.invalid",
+      url: "t3code://figcraft.artcraft.invalid/",
+    },
+    getURL: () => mainFrame.url,
+    focus: vi.fn(),
+    send: vi.fn(),
+  });
+  registerPaletteHost({ webContents: host } as unknown as BrowserWindow);
+
+  const emitCmdP = () => {
+    const event = { defaultPrevented: false, preventDefault: vi.fn() };
+    host.emit("before-input-event", event, {
+      type: "keyDown",
+      key: "p",
+      meta: true,
+      control: false,
+      alt: false,
+      shift: false,
+      isComposing: false,
+      isAutoRepeat: false,
+    });
+    return event;
+  };
+
+  // Another editor (FigCraft) still forwards Cmd+P to the palette.
+  const otherEditorEvent = emitCmdP();
+  expect(otherEditorEvent.preventDefault).toHaveBeenCalledOnce();
+  expect(host.send).toHaveBeenCalledTimes(1);
+
+  // Wrong scheme, non-default port, or opaque origin cannot bypass palette forwarding.
+  for (const untrusted of [
+    { origin: "https://wordcraft.artcraft.invalid", url: "https://wordcraft.artcraft.invalid/" },
+    {
+      origin: "t3code://wordcraft.artcraft.invalid:8080",
+      url: "t3code://wordcraft.artcraft.invalid:8080/",
+    },
+    { origin: "null", url: "t3code://wordcraft.artcraft.invalid/" },
+  ]) {
+    host.focusedFrame = untrusted;
+    const event = emitCmdP();
+    expect(event.preventDefault).toHaveBeenCalledOnce();
+  }
+  expect(host.send).toHaveBeenCalledTimes(4);
+
+  // Chat focused beside an open WordCraft frame: focusedFrame is mainFrame, so before-input-event
+  // leaves Cmd+P for the host renderer's command palette handler (not swallowed by subframe logic).
+  host.focusedFrame = host.mainFrame;
+  const chatEvent = emitCmdP();
+  expect(chatEvent.preventDefault).not.toHaveBeenCalled();
+  expect(host.send).toHaveBeenCalledTimes(4);
+});
+
 it("returns the keyboard to the app view that had it when the window is active again", () => {
   const children: unknown[] = [];
   const host = new NodeEvents.EventEmitter();
@@ -360,5 +466,90 @@ it("returns the keyboard to the app view that had it when the window is active a
   window.emit("blur");
   children.length = 0;
   window.emit("focus");
+  expect(guest.focus).toHaveBeenCalledOnce();
+});
+
+it("applies the hold-or-double-press Cmd+Q rule inside an attached app view, focuses host while detached, and restores focus on re-attach", async () => {
+  const children: unknown[] = [];
+  const host = Object.assign(new NodeEvents.EventEmitter(), { focus: vi.fn() });
+  const window = Object.assign(new NodeEvents.EventEmitter(), {
+    isDestroyed: () => false,
+    webContents: host,
+    contentView: {
+      children,
+      addChildView: (view: unknown) => {
+        if (!children.includes(view)) children.push(view);
+      },
+    },
+  });
+  const guest = Object.assign(new NodeEvents.EventEmitter(), {
+    isDestroyed: () => false,
+    focus: vi.fn(),
+  });
+  const view = { webContents: guest } as unknown as WebContentsView;
+
+  const quit = vi.fn();
+  const notifications: unknown[] = [];
+  const inputs: string[] = [];
+  const quitHandler = makeQuitShortcutHandler({
+    platform: "darwin",
+    getMode: () => Promise.resolve("hold"),
+    notify: (hint) => notifications.push(hint),
+    concealWindow: vi.fn(),
+    quit,
+  });
+  host.on("before-input-event", quitHandler);
+  registerQuitShortcutHost(window as unknown as BrowserWindow, quitHandler, (input) =>
+    inputs.push(input.key),
+  );
+  attachAppView(window as unknown as BrowserWindow, view);
+  guest.emit("focus");
+
+  const cmdQ = {
+    type: "keyDown",
+    key: "q",
+    code: "KeyQ",
+    meta: true,
+    control: false,
+    alt: false,
+    shift: false,
+    isAutoRepeat: false,
+  };
+  const firstEvent = { defaultPrevented: false, preventDefault: vi.fn() };
+  guest.emit("before-input-event", firstEvent, cmdQ);
+  await Promise.resolve();
+  await Promise.resolve();
+
+  expect(firstEvent.preventDefault).toHaveBeenCalledOnce();
+  expect(host.focus).toHaveBeenCalledOnce();
+  expect(quit).not.toHaveBeenCalled();
+  expect(notifications).toEqual([{ state: "down", mode: "hold" }]);
+  expect(inputs).toEqual(["q"]);
+
+  // The quit overlay now detaches the view; repeats and a second Cmd+Q go to the focused host
+  // while the view is detached, so holding stays enforced and double-press still quits.
+  children.length = 0;
+  expect(focusedAppView(window as unknown as BrowserWindow)).toBe(view);
+
+  const repeatEvent = { defaultPrevented: false, preventDefault: vi.fn() };
+  host.emit("before-input-event", repeatEvent, { ...cmdQ, isAutoRepeat: true });
+  await Promise.resolve();
+  expect(repeatEvent.preventDefault).toHaveBeenCalledOnce();
+  expect(quit).not.toHaveBeenCalled();
+
+  host.emit(
+    "before-input-event",
+    { defaultPrevented: false, preventDefault: vi.fn() },
+    { ...cmdQ, type: "keyUp" },
+  );
+  const secondEvent = { defaultPrevented: false, preventDefault: vi.fn() };
+  host.emit("before-input-event", secondEvent, cmdQ);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(secondEvent.preventDefault).toHaveBeenCalledOnce();
+  expect(quit).toHaveBeenCalledOnce();
+
+  // Re-attaching the view after the overlay closes gives keyboard focus back.
+  attachAppView(window as unknown as BrowserWindow, view);
   expect(guest.focus).toHaveBeenCalledOnce();
 });

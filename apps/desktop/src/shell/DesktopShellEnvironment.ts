@@ -133,6 +133,7 @@ const LOGIN_SHELL_ENV_NAMES = [
   "__MISE_DIFF",
   "JAVA_HOME",
   "PNPM_HOME",
+  "OPENCODE_CONFIG",
   "AZURE_CONFIG_DIR",
   "GH_CONFIG_DIR",
   "GLAB_CONFIG_DIR",
@@ -607,6 +608,7 @@ const installPosixEnvironment = Effect.fn("desktop.shellEnvironment.installPosix
       "NODE_EXTRA_CA_CERTS",
       "JAVA_HOME",
       "PNPM_HOME",
+      "OPENCODE_CONFIG",
       // Source-control CLIs read their login and defaults from these.
       "AZURE_CONFIG_DIR",
       "GH_CONFIG_DIR",

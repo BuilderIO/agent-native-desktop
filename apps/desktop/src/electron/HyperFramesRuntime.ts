@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeReadline from "node:readline";
 import * as NodeUtil from "node:util";
 import lock from "./hyperframes.lock.json" with { type: "json" };
+import { appTabStepError } from "./AppTab.ts";
 import {
   exportEnvironment,
   installExportTools,
@@ -17,7 +18,18 @@ import { unpackNodeWithNpm } from "./T3BuildTools.ts";
 
 const version = lock.packages[""].dependencies.hyperframes;
 const setupTimeoutMs = 30 * 60_000;
+const maxStartStderrBytes = 2048;
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
+
+type StudioStep = "node" | "npm" | "render server" | "export tools" | "start";
+
+async function runStep<T>(step: StudioStep, work: () => Promise<T>): Promise<T> {
+  try {
+    return await work();
+  } catch (error) {
+    throw appTabStepError(step, error);
+  }
+}
 const cli = "node_modules/hyperframes/dist/cli.js";
 const starter = `<!doctype html>
 <html><head><meta charset="utf-8"><title>My first video</title>
@@ -55,34 +67,39 @@ async function install(root: string, signal: AbortSignal, beforePublish?: () => 
   const runtime = NodePath.join(root, "runtime", intelMac ? version + "-x64" : version);
   if (await NodeFSP.stat(NodePath.join(runtime, cli)).catch(() => false)) {
     try {
-      await prepareRenderServer(runtime, signal);
+      await runStep("render server", () => prepareRenderServer(runtime, signal));
     } catch (error) {
       if (beforePublish || signal.aborted) throw error;
       return { runtime, tools: undefined };
     }
-    if (beforePublish) await installExportTools(runtime, signal);
+    if (beforePublish) await runStep("export tools", () => installExportTools(runtime, signal));
     return { runtime, tools: exportEnvironment(runtime) };
   }
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, ".setup-"));
   try {
-    const cwd = await unpackNodeWithNpm(stage, signal);
-    await NodeFSP.writeFile(NodePath.join(cwd, "package.json"), JSON.stringify(lock.packages[""]));
-    await NodeFSP.writeFile(NodePath.join(cwd, "package-lock.json"), JSON.stringify(lock));
-    await execFile(
-      NodePath.join(cwd, "bin/node"),
-      [
-        "lib/node_modules/npm/bin/npm-cli.js",
-        "ci",
-        "--ignore-scripts",
-        "--no-audit",
-        "--no-fund",
-        "--no-update-notifier",
-      ],
-      { cwd, env: { HOME: stage, PATH: "/usr/bin:/bin" }, signal },
-    );
-    await NodeFSP.access(NodePath.join(cwd, cli));
-    await prepareRenderServer(cwd, signal);
-    await installExportTools(cwd, signal);
+    const cwd = await runStep("node", () => unpackNodeWithNpm(stage, signal));
+    await runStep("npm", async () => {
+      await NodeFSP.writeFile(
+        NodePath.join(cwd, "package.json"),
+        JSON.stringify(lock.packages[""]),
+      );
+      await NodeFSP.writeFile(NodePath.join(cwd, "package-lock.json"), JSON.stringify(lock));
+      await execFile(
+        NodePath.join(cwd, "bin/node"),
+        [
+          "lib/node_modules/npm/bin/npm-cli.js",
+          "ci",
+          "--ignore-scripts",
+          "--no-audit",
+          "--no-fund",
+          "--no-update-notifier",
+        ],
+        { cwd, env: { HOME: stage, PATH: "/usr/bin:/bin" }, signal },
+      );
+      await NodeFSP.access(NodePath.join(cwd, cli));
+    });
+    await runStep("render server", () => prepareRenderServer(cwd, signal));
+    await runStep("export tools", () => installExportTools(cwd, signal));
     await directory(NodePath.dirname(runtime));
     signal.throwIfAborted();
     beforePublish?.();
@@ -146,26 +163,35 @@ export async function startStudio(base: string, signal: AbortSignal) {
     root,
     AbortSignal.any([signal, AbortSignal.timeout(setupTimeoutMs)]),
   );
-  const home = await directory(NodePath.join(root, "profile"));
-  const tmp = await directory(NodePath.join(home, "tmp"));
-  const project = await directory(NodePath.join(root, "project"));
-  const index = NodePath.join(project, "index.html");
-  if (!(await NodeFSP.lstat(index).catch(() => false))) {
-    await NodeFSP.copyFile(
-      NodePath.join(
-        runtime,
-        "node_modules/hyperframes/dist/vendor/npm/gsap@3.15.0/dist/gsap.min.js",
-      ),
-      NodePath.join(project, "gsap.min.js"),
-      NodeFSP.constants.COPYFILE_EXCL,
-    ).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "EEXIST") throw error;
-    });
-    await NodeFSP.writeFile(index, starter, { flag: "wx" });
-  }
-  const { editorPort, renderPort } = await studioPorts();
-  signal.throwIfAborted();
-  let release = tools ? await retainExportTools(runtime).catch(() => undefined) : undefined;
+  const { home, tmp, project, editorPort, renderPort, initialRelease } = await runStep(
+    "start",
+    async () => {
+      const home = await directory(NodePath.join(root, "profile"));
+      const tmp = await directory(NodePath.join(home, "tmp"));
+      const project = await directory(NodePath.join(root, "project"));
+      const index = NodePath.join(project, "index.html");
+      if (!(await NodeFSP.lstat(index).catch(() => false))) {
+        await NodeFSP.copyFile(
+          NodePath.join(
+            runtime,
+            "node_modules/hyperframes/dist/vendor/npm/gsap@3.15.0/dist/gsap.min.js",
+          ),
+          NodePath.join(project, "gsap.min.js"),
+          NodeFSP.constants.COPYFILE_EXCL,
+        ).catch((error: NodeJS.ErrnoException) => {
+          if (error.code !== "EEXIST") throw error;
+        });
+        await NodeFSP.writeFile(index, starter, { flag: "wx" });
+      }
+      const { editorPort, renderPort } = await studioPorts();
+      signal.throwIfAborted();
+      const initialRelease = tools
+        ? await retainExportTools(runtime).catch(() => undefined)
+        : undefined;
+      return { home, tmp, project, editorPort, renderPort, initialRelease };
+    },
+  );
+  let release = initialRelease;
   const child = NodeChildProcess.spawn(
     "/usr/bin/sandbox-exec",
     [
@@ -192,7 +218,7 @@ export async function startStudio(base: string, signal: AbortSignal) {
     ],
     {
       cwd: root,
-      stdio: ["ignore", "pipe", "ignore"],
+      stdio: ["ignore", "pipe", "pipe"],
       env: {
         ...tools,
         STUDIO_RENDER_PORT: renderPort,
@@ -207,6 +233,34 @@ export async function startStudio(base: string, signal: AbortSignal) {
       },
     },
   );
+  const stderrChunks: Buffer[] = [];
+  let stderrBytes = 0;
+  let stderrTruncated = false;
+  child.stderr?.on("data", (chunk: Buffer | string) => {
+    const buffer = typeof chunk === "string" ? Buffer.from(chunk) : chunk;
+    if (stderrBytes >= maxStartStderrBytes) {
+      stderrTruncated = true;
+      return;
+    }
+    const remaining = maxStartStderrBytes - stderrBytes;
+    const slice = buffer.length > remaining ? buffer.subarray(0, remaining) : buffer;
+    if (buffer.length > remaining) stderrTruncated = true;
+    stderrChunks.push(slice);
+    stderrBytes += slice.length;
+  });
+  const stderrDone = new Promise<void>((resolve) => {
+    if (!child.stderr) {
+      resolve();
+      return;
+    }
+    child.stderr.once("end", resolve);
+    child.stderr.once("close", resolve);
+  });
+  const readStderr = () => {
+    const text = Buffer.concat(stderrChunks).toString("utf8").trim();
+    if (!text) return undefined;
+    return stderrTruncated ? `${text}…` : text;
+  };
   const lines = NodeReadline.createInterface({ input: child.stdout });
   const setup = new AbortController();
   let pending: Promise<void> | undefined;
@@ -214,6 +268,7 @@ export async function startStudio(base: string, signal: AbortSignal) {
     child.once("error", () => resolve());
     child.once("exit", () => resolve());
   }).finally(async () => {
+    lines.close();
     setup.abort();
     await pending;
     await release?.();
@@ -265,6 +320,15 @@ export async function startStudio(base: string, signal: AbortSignal) {
     return { ...target, version, exited, stop };
   } catch (error) {
     await stop();
-    throw error;
+    await new Promise<void>((resolve) => {
+      // oxlint-disable-next-line effecttsgo/global-timers -- Bound waiting for trailing stderr if a descendant inherited the fd.
+      const timer = setTimeout(resolve, 100);
+      timer.unref();
+      void stderrDone.then(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+    throw appTabStepError("start", error, readStderr());
   }
 }

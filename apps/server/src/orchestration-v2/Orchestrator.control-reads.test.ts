@@ -320,7 +320,7 @@ it.effect(
           lastError: null,
         },
       });
-      for (const name of ["child", "other"]) {
+      for (const name of ["child", "other", "early"]) {
         yield* projections.apply({
           id: EventId.make(`request:${name}`),
           type: "runtime-request.updated",
@@ -343,40 +343,51 @@ it.effect(
           },
         });
       }
-      yield* projections.apply({
-        id: EventId.make("item:project-approval"),
-        type: "turn-item.updated",
-        threadId,
-        occurredAt: now,
-        payload: {
-          id: TurnItemId.make("item:project-approval"),
+      const offered = {
+        child: [
+          { decision: "acceptAlways", label: "Always allow in this project", scope: "project" },
+        ],
+        // It cannot say yet what it is for, so there is nothing to approve.
+        early: [
+          { decision: "cancel", label: "Cancel" },
+          { decision: "decline", label: "Decline" },
+        ],
+      } as const;
+      for (const [index, name] of (["child", "early"] as const).entries())
+        yield* projections.apply({
+          id: EventId.make(`item:${name}-approval`),
+          type: "turn-item.updated",
           threadId,
-          runId: null,
-          nodeId: NodeId.make("node:child"),
-          providerThreadId: null,
-          providerTurnId: null,
-          nativeItemRef: null,
-          parentItemId: null,
-          ordinal: 1,
-          title: null,
-          status: "waiting",
-          startedAt: now,
-          completedAt: null,
-          updatedAt: now,
-          type: "approval_request",
-          requestId: RuntimeRequestId.make("child"),
-          requestKind: "mcp-elicitation",
-          options: [
-            { decision: "acceptAlways", label: "Always allow in this project", scope: "project" },
-          ],
-        },
-      });
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`item:${name}-approval`),
+            threadId,
+            runId: null,
+            nodeId: NodeId.make(`node:${name}`),
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: index + 1,
+            title: null,
+            status: "waiting",
+            startedAt: now,
+            completedAt: null,
+            updatedAt: now,
+            type: "approval_request",
+            requestId: RuntimeRequestId.make(name),
+            requestKind: "mcp-elicitation",
+            options: offered[name],
+          },
+        });
       const commandId = CommandId.make("respond:approval-feedback");
       const feedback = "Run it in a safer manner.";
       for (const [index, invalid] of [
         { requestId: RuntimeRequestId.make("other"), decision: "decline" as const, feedback },
         { requestId: RuntimeRequestId.make("child"), decision: "accept" as const, feedback },
         { requestId: RuntimeRequestId.make("child"), decision: "decline" as const, feedback: "  " },
+        { requestId: RuntimeRequestId.make("early"), decision: "accept" as const },
+        { requestId: RuntimeRequestId.make("early"), decision: "acceptForSession" as const },
       ].entries()) {
         const rejectedId = CommandId.make(`invalid-feedback:${index}`);
         const rejected = yield* orchestrator
@@ -410,7 +421,18 @@ it.effect(
         decision: "decline",
         feedback,
       });
+      yield* orchestrator.dispatch({
+        type: "runtime-request.respond",
+        commandId: CommandId.make("respond:early"),
+        threadId,
+        requestId: RuntimeRequestId.make("early"),
+        decision: "decline",
+      });
       const projection = yield* projections.getThreadProjection(threadId);
+      assert.notEqual(
+        projection.runtimeRequests.find((request) => request.id === "early")?.status,
+        "pending",
+      );
       assert.equal(
         projection.runtimeRequests.find((request) => request.id === "child")?.feedback,
         feedback,

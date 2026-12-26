@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
+  isQuitShortcutInput,
   makeQuitShortcutHandler,
   QUIT_DOUBLE_PRESS_MS,
   QUIT_HOLD_DURATION_MS,
@@ -26,6 +27,7 @@ function makeHarness(options?: {
   mode?: QuitConfirmationMode;
   platform?: NodeJS.Platform;
   getMode?: () => Promise<QuitConfirmationMode>;
+  isBusy?: () => boolean;
 }) {
   const notifications: Array<QuitShortcutHintEvent> = [];
   const concealWindow = vi.fn();
@@ -36,6 +38,7 @@ function makeHarness(options?: {
     notify: (event) => notifications.push(event),
     concealWindow,
     quit,
+    ...(options?.isBusy ? { isBusy: options.isBusy } : {}),
   });
   const preventDefault = vi.fn();
   const send = async (input: QuitHoldKeyInput) => {
@@ -177,4 +180,54 @@ describe("makeQuitShortcutHandler", () => {
       expect(harness.notifications).toEqual([]);
     },
   );
+
+  it("ignores extra Cmd+Q presses while a quit save wait is already in progress", async () => {
+    let busy = true;
+    const harness = makeHarness({ mode: "hold", isBusy: () => busy });
+    await harness.send(makeInput({}));
+    await harness.send(makeInput({ type: "keyUp" }));
+    await harness.send(makeInput({}));
+
+    expect(harness.preventDefault).toHaveBeenCalledTimes(2);
+    expect(harness.quit).not.toHaveBeenCalled();
+    expect(harness.concealWindow).not.toHaveBeenCalled();
+    expect(harness.notifications).toEqual([]);
+
+    busy = false;
+    await harness.send(makeInput({}));
+    expect(harness.notifications).toEqual([{ state: "down", mode: "hold" }]);
+  });
+
+  it("identifies quit shortcut keys so they do not count as editing input", () => {
+    expect(
+      isQuitShortcutInput(makeInput({ key: "Meta", code: "MetaLeft", meta: true }), "darwin"),
+    ).toBe(true);
+    expect(isQuitShortcutInput(makeInput({ key: "q", code: "KeyQ", meta: true }), "darwin")).toBe(
+      true,
+    );
+    expect(isQuitShortcutInput(makeInput({ key: "q", code: "KeyQ", meta: false }), "darwin")).toBe(
+      false,
+    );
+    expect(
+      isQuitShortcutInput(makeInput({ key: "q", code: "KeyQ", meta: true, shift: true }), "darwin"),
+    ).toBe(false);
+    expect(
+      isQuitShortcutInput(
+        makeInput({ key: "Control", code: "ControlLeft", meta: false, control: true }),
+        "linux",
+      ),
+    ).toBe(true);
+    expect(
+      isQuitShortcutInput(
+        makeInput({ key: "q", code: "KeyQ", meta: false, control: true }),
+        "linux",
+      ),
+    ).toBe(true);
+    expect(
+      isQuitShortcutInput(
+        makeInput({ key: "Meta", code: "MetaLeft", meta: true, control: false }),
+        "linux",
+      ),
+    ).toBe(false);
+  });
 });

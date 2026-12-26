@@ -6,6 +6,11 @@ import type * as Context from "effect/Context";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
+import {
+  cancelGuestFrameFocus,
+  fulfillGuestFrameFocus,
+  hasPendingGuestFrameFocus,
+} from "@agent-native/shell/workspaceAppFocus";
 import { confirmDialogsFor } from "~/confirmDialog";
 
 const readConfirmDialogState = () => confirmDialogsFor(window).read();
@@ -481,4 +486,68 @@ it("reopens PhotoCraft with unsaved work once the user confirms", async () => {
     await vi.waitFor(() => expect(liveTab("photocraft")).toBeDefined());
     expect(liveTab("photocraft")).not.toBe(live);
   });
+});
+
+it("keeps focus in the chat when clicked during a slow saved check", async () => {
+  using _environment = installFakeEnvironment([], { providers: [], acceptCommands: true });
+  const url = URL.createObjectURL(
+    new Blob(["<!doctype html><body>Saved work</body>"], { type: "text/html" }),
+  );
+  try {
+    const { app } = await mount();
+    await using _app = app;
+    await acquire({ ...photo, url: "about:blank" }, "open");
+    const live = liveTab("photocraft");
+    await using screen = await render(
+      <>
+        {notice(reviewed(true))}
+        <div data-testid="composer-editor" tabIndex={0}>
+          Chat
+        </div>
+        <iframe
+          sandbox="allow-same-origin"
+          title="PhotoCraft"
+          data-editor-id="photocraft"
+          src={url}
+        />
+      </>,
+    );
+    const frame = screen.container.querySelector("iframe")!;
+    const composer = screen.container.querySelector<HTMLElement>("[data-testid=composer-editor]")!;
+    await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("Saved work"));
+    let sawPendingBeforeChat = false;
+    let sawActiveDuringCheck = false;
+    let sawPendingAfterChat = true;
+    vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation((message) => {
+      sawPendingBeforeChat = hasPendingGuestFrameFocus("photocraft");
+      composer.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      composer.focus();
+      sawActiveDuringCheck = document.activeElement === composer;
+      sawPendingAfterChat = hasPendingGuestFrameFocus();
+      queueMicrotask(() => {
+        window.dispatchEvent(
+          new MessageEvent("message", {
+            source: frame.contentWindow,
+            origin: location.origin,
+            data: { ...message, dirty: false },
+          }),
+        );
+      });
+    });
+    await screen.getByRole("button", { name: "Reopen" }).click();
+    await vi.mocked(reopenEditor).mock.results.at(-1)?.value;
+    expect(sawPendingBeforeChat).toBe(true);
+    expect(sawActiveDuringCheck).toBe(true);
+    expect(sawPendingAfterChat).toBe(false);
+    expect(readConfirmDialogState().status).toBe("idle");
+    await vi.waitFor(() => expect(liveTab("photocraft")).toBeDefined());
+    expect(liveTab("photocraft")).not.toBe(live);
+    expect(hasPendingGuestFrameFocus()).toBe(false);
+    expect(fulfillGuestFrameFocus("photocraft", frame, "load")).toBe(false);
+    expect(document.activeElement).toBe(composer);
+  } finally {
+    cancelGuestFrameFocus();
+    URL.revokeObjectURL(url);
+    cleanup("photocraft");
+  }
 });
