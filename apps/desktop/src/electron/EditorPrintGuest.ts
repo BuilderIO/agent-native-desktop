@@ -38,7 +38,6 @@ function installEditorPrint(id: string, origin: string) {
   const gestureThrottleMs = 250;
   const trackedMime = id === "pdfcraft" ? "image/png" : "application/pdf";
   const blobs = new Map<string, Blob>();
-  const disarmed = new WeakSet<HTMLIFrameElement>();
   const pending = new Map<number, () => void>();
   let nextJobId = 0;
   let lastGestureAt = -gestureThrottleMs;
@@ -89,22 +88,11 @@ function installEditorPrint(id: string, origin: string) {
   };
 
   const iframeProto = HTMLIFrameElement.prototype;
-  const nativeAddEventListener = iframeProto.addEventListener;
-  if (typeof nativeAddEventListener === "function") {
-    iframeProto.addEventListener = function (
-      type: string,
-      listener: EventListenerOrEventListenerObject | null,
-      options?: boolean | AddEventListenerOptions,
-    ) {
-      if (type === "load" && disarmed.has(this)) return;
-      if (!listener) return;
-      nativeAddEventListener.call(this, type, listener, options);
-    };
-  }
-
   const beginJob = (frame: HTMLIFrameElement, urls: readonly string[]) => {
     const jobId = ++nextJobId;
-    disarmed.add(frame);
+    // PdfCraft registers a bubbling listener before assigning srcdoc. The empty
+    // frame fires load as soon as it is attached, before our microtask removes it.
+    frame.addEventListener("load", (event) => event.stopImmediatePropagation(), true);
     frame.onload = null;
     let urlsRevoked = false;
     let finished = false;

@@ -21,7 +21,7 @@ const MIN_SHEET_PT = 1;
 const MAX_RENDER_PIXELS = 8_000_000;
 // PNG header dimension caps block decompression bombs before images are decoded.
 const MAX_PNG_SIDE = 16_384;
-const MAX_PNG_SHEET_PIXELS = 25_000_000;
+const MAX_PNG_SHEET_PIXELS = 64_000_000;
 const MAX_JOB_PIXELS = 512_000_000;
 const MAX_TITLE_CHARS = 120;
 
@@ -248,7 +248,6 @@ export function parsePrintMessage(editorId: string, data: unknown): ParsedPrintM
     }
     const sheets: PrintableSheet[] = [];
     let totalBytes = 0;
-    let totalPixels = 0;
     for (const item of record.sheets) {
       if (!item || typeof item !== "object") return { ok: false, reason: "damaged", jobId };
       const candidate = item as Record<string, unknown>;
@@ -269,10 +268,6 @@ export function parsePrintMessage(editorId: string, data: unknown): ParsedPrintM
         dims.height > MAX_PNG_SIDE ||
         pixels > MAX_PNG_SHEET_PIXELS
       ) {
-        return { ok: false, reason: "image-too-large", jobId };
-      }
-      totalPixels += pixels;
-      if (totalPixels > MAX_JOB_PIXELS) {
         return { ok: false, reason: "image-too-large", jobId };
       }
       totalBytes += png.byteLength;

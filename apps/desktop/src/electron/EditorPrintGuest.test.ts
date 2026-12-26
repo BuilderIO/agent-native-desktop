@@ -28,7 +28,8 @@ function runGuest(id: string, framed = true, perfNow?: () => number) {
     onload: (() => void) | null = null;
     removed = false;
     attributes = new Map<string, string>();
-    listeners = new Map<string, Array<EventListenerOrEventListenerObject>>();
+    capture = new EventTarget();
+    bubble = new EventTarget();
     get src() {
       return this._src;
     }
@@ -46,11 +47,18 @@ function runGuest(id: string, framed = true, perfNow?: () => number) {
     setAttribute(name: string, value: string) {
       this.attributes.set(name, value);
     }
-    addEventListener(type: string, listener: EventListenerOrEventListenerObject | null) {
-      if (!listener) return;
-      const list = this.listeners.get(type) ?? [];
-      list.push(listener);
-      this.listeners.set(type, list);
+    addEventListener(
+      type: string,
+      listener: EventListenerOrEventListenerObject | null,
+      capture = false,
+    ) {
+      (capture ? this.capture : this.bubble).addEventListener(type, listener);
+    }
+    attach() {
+      const event = new Event("load");
+      const stopped = vi.spyOn(event, "stopImmediatePropagation");
+      this.capture.dispatchEvent(event);
+      if (!stopped.mock.calls.length) this.bubble.dispatchEvent(event);
     }
     remove() {
       this.removed = true;
@@ -351,11 +359,11 @@ it("intercepts PdfCraft srcdoc sheet HTML, disarms load listeners, and posts PNG
     `</body></html>`;
 
   const frame = new FakeIframe();
-  frame.srcdoc = html;
-  // PdfCraft attaches its load listener after set_srcdoc; it must be disarmed.
-  const onLoad = () => {};
+  const onLoad = vi.fn();
   frame.addEventListener("load", onLoad);
-  expect(frame.listeners.get("load")).toBeUndefined();
+  frame.srcdoc = html;
+  frame.attach();
+  expect(onLoad).not.toHaveBeenCalled();
   await flushMicrotasks();
 
   expect(nativeSrcdocCalls).toEqual([]);

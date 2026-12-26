@@ -138,8 +138,7 @@ it("reads PNG IHDR dimensions and rejects decompression bombs before decoding", 
     }),
   ).toEqual({ ok: false, reason: "image-too-large", jobId: 7 });
 
-  // Single sheet over the per-page pixel limit (6,000 x 6,000 = 36 MP > 25 MP) is rejected.
-  const oversizePage = makePngHeader(6_000, 6_000);
+  const oversizePage = makePngHeader(8_001, 8_000);
   expect(
     parsePrintMessage("pdfcraft", {
       channel: "artcraft:print",
@@ -150,24 +149,33 @@ it("reads PNG IHDR dimensions and rejects decompression bombs before decoding", 
       sheets: [{ widthPt: 612, heightPt: 792, turned: false, png: oversizePage.buffer }],
     }),
   ).toEqual({ ok: false, reason: "image-too-large", jobId: undefined });
+});
 
-  // Multi-page job exceeding the whole-job decoded pixel budget (25 * 25 MP = 625 MP > 512 MP).
-  const maxSheet = makePngHeader(5_000, 5_000);
-  expect(
+it("accepts A2 and long PdfCraft jobs within the sheet, page and byte limits", () => {
+  const parse = (count: number, png: Uint8Array) =>
     parsePrintMessage("pdfcraft", {
       channel: "artcraft:print",
       kind: "sheets",
       title: "Many",
       paperWidthPt: 612,
       paperHeightPt: 792,
-      sheets: Array.from({ length: 25 }, () => ({
+      sheets: Array.from({ length: count }, () => ({
         widthPt: 612,
         heightPt: 792,
         turned: false,
-        png: maxSheet.buffer.slice(0),
+        png: png.buffer,
       })),
-    }),
-  ).toEqual({ ok: false, reason: "image-too-large", jobId: undefined });
+    });
+  expect(parse(1, makePngHeader(4961, 7016))?.ok).toBe(true);
+  expect(parse(1, makePngHeader(8000, 8000))?.ok).toBe(true);
+  for (const count of [61, 100]) expect(parse(count, makePngHeader(2550, 3300))?.ok).toBe(true);
+  const page = makePngHeader(1700, 2200);
+  for (const count of [137, 300, 1000]) expect(parse(count, page)?.ok).toBe(true);
+  expect(parse(1001, page)).toMatchObject({ ok: false, reason: "too-many-pages" });
+  const megabyte = new Uint8Array(1024 * 1024);
+  megabyte.set(page);
+  expect(parse(256, megabyte)?.ok).toBe(true);
+  expect(parse(257, megabyte)).toMatchObject({ ok: false, reason: "too-large" });
 });
 
 it("validates print payloads strictly by editor, magic bytes, and bounds", () => {
