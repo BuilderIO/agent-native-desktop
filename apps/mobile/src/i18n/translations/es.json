@@ -10585,7 +10585,10 @@
   "7ecfc36e54bf413d": "Ese mensaje ya empezó. Tu edición ha vuelto al cuadro de mensaje.",
   "0bb45e49433354bd": "Ese mensaje ya empezó, así que se descartó la edición.",
   "463fcb12d9b63828": "No se pudo aplicar la selección de modelo",
-  "7e29ccd5cb6fa639": ["No se guardó esta selección de modelo. ", ["detail"]],
+  "f6c3d08c5e325650": [
+    "El chat aún no ha cambiado a este modelo. Tu próximo mensaje lo seguirá usando. ",
+    ["detail"]
+  ],
   "9d0c24b338fe5036": [
     [
       "term",

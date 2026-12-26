@@ -11371,7 +11371,10 @@
   "7ecfc36e54bf413d": "Ta wiadomość już się zaczęła. Twoja edycja wróciła do kompozytora.",
   "0bb45e49433354bd": "Ta wiadomość już się zaczęła, więc edycja została odrzucona.",
   "463fcb12d9b63828": "Nie udało się zastosować wyboru modelu",
-  "7e29ccd5cb6fa639": ["Ten wybór modelu nie został zapisany. ", ["detail"]],
+  "f6c3d08c5e325650": [
+    "Czat nie przełączył się jeszcze na ten model. Następna wiadomość nadal go użyje. ",
+    ["detail"]
+  ],
   "9d0c24b338fe5036": [
     [
       "term",

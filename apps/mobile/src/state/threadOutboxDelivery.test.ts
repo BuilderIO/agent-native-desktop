@@ -426,6 +426,51 @@ describe("thread outbox recovery rollback", () => {
     }),
   );
 
+  it.effect("keeps a model picked while delivering when a rejected message is restored", () =>
+    Effect.gen(function* () {
+      const message: QueuedThreadMessage = {
+        ...queuedMessage({ messageId: "message-restore-pick", text: "queued text" }),
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      };
+      const pickedB = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
+      const draftKey = `${message.environmentId}:${message.threadId}`;
+      appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
+        [draftKey]: { text: "", attachments: [], modelSelection: pickedB },
+      });
+      yield* Effect.promise(() => harness.manager.enqueue(message));
+
+      expect(yield* restoreRejectedQueuedMessage(message, "rejected by server")).toBe("restored");
+
+      expect(composerDrafts.getComposerDraftSnapshot(draftKey)).toMatchObject({
+        text: "queued text",
+        modelSelection: pickedB,
+      });
+      expect(remainingMessages()).toEqual([]);
+    }),
+  );
+
+  it.effect("restores the message model when the draft has no pick", () =>
+    Effect.gen(function* () {
+      const message: QueuedThreadMessage = {
+        ...queuedMessage({ messageId: "message-restore-model", text: "queued text" }),
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      };
+      const draftKey = `${message.environmentId}:${message.threadId}`;
+      appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
+        [draftKey]: { text: "typed offline", attachments: [] },
+      });
+      yield* Effect.promise(() => harness.manager.enqueue(message));
+
+      expect(yield* restoreRejectedQueuedMessage(message, "rejected by server")).toBe("restored");
+
+      expect(composerDrafts.getComposerDraftSnapshot(draftKey)).toMatchObject({
+        text: "typed offline\n\nqueued text",
+        modelSelection: message.modelSelection,
+      });
+      expect(remainingMessages()).toEqual([]);
+    }),
+  );
+
   it.effect("rolls a failed recovery merge back so the retry cannot duplicate the text", () =>
     Effect.gen(function* () {
       const message = queuedMessage({ messageId: "message-restore", text: "queued text" });

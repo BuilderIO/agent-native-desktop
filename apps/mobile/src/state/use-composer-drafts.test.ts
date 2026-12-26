@@ -458,7 +458,7 @@ function optimisticModelHarness(environmentId: EnvironmentId, threadId: ThreadId
       flush();
       return entry;
     },
-    settle(entry: ThreadCommandQueue.PendingThreadUpdate, _landed = true) {
+    settle(entry: ThreadCommandQueue.PendingThreadUpdate) {
       registry.set(
         pendingAtom,
         registry.get(pendingAtom).filter((candidate) => candidate !== entry),
@@ -829,7 +829,7 @@ describe("mobile composer drafts", () => {
     h.pick(modelC, false);
     h.advance({ modelSelection: modelD });
     expect(h.draft().modelSelection).toEqual(modelC);
-    h.settle(bSave, false);
+    h.settle(bSave);
     expect(h.draft().modelSelection).toEqual(modelC);
     expect(h.draft().text).toBe("keep this text");
   });
@@ -879,7 +879,7 @@ describe("mobile composer drafts", () => {
     setComposerDraftText(h.key, "keep this text");
     const bSave = h.pick(modelB, true)!;
     const aSave = h.pick(modelA, true)!;
-    h.settle(bSave, false);
+    h.settle(bSave);
     expect(h.draft().modelSelection).toEqual(modelA);
     h.settle(aSave);
     expect(h.draft().modelSelection).toBeUndefined();
@@ -924,7 +924,7 @@ describe("mobile composer drafts", () => {
     };
     setComposerDraftText(h.key, "keep this text");
     const bSave = h.pick(modelB, true)!;
-    h.settle(bSave, false);
+    h.settle(bSave);
     expect(h.draft().modelSelection).toEqual(modelB);
     h.advance({ modelSelection: modelB });
     expect(h.draft().modelSelection).toBeUndefined();

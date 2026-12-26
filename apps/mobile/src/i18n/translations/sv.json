@@ -10505,7 +10505,10 @@
   "7ecfc36e54bf413d": "Meddelandet har redan startat. Din redigering finns kvar i inmatningsfältet.",
   "0bb45e49433354bd": "Meddelandet har redan startat, så redigeringen kastades.",
   "463fcb12d9b63828": "Kunde inte tillämpa modellvalet",
-  "7e29ccd5cb6fa639": ["Det här modellvalet sparades inte. ", ["detail"]],
+  "f6c3d08c5e325650": [
+    "Chatten har ännu inte bytt till den här modellen. Ditt nästa meddelande kommer fortfarande att använda den. ",
+    ["detail"]
+  ],
   "9d0c24b338fe5036": [
     [
       "term",

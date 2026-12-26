@@ -363,6 +363,7 @@ describe("thread Git mutation permissions", () => {
       selectThreadModel(ref, modelA, mSource);
       selectThreadModel(ref, sharedB, mSource);
       expect(getComposerDraftSnapshot("environment:thread").modelSelection).toEqual(sharedB);
+      expect(getComposerDraftSnapshot("environment:thread").modelSelection).not.toBe(sharedB);
       await actions.onRunSelectedThreadGitAction({ action: "commit" });
       firstReply.resolve(AsyncResult.failure(Cause.fail(new Error("offline"))));
       await firstReply.promise;

@@ -69,7 +69,7 @@ export function selectThreadModel(
       Dialog.alert(
         m(msg("Could not apply model selection")),
         m(
-          msg`This model pick was not saved. ${{ detail: errorDisplayMessage(error, m) ?? m(msg("Try again.")) }}`,
+          msg`The chat hasn't switched to this model yet. Your next message will still use it. ${{ detail: errorDisplayMessage(error, m) ?? m(msg("Try again.")) }}`,
         ),
       );
     }
