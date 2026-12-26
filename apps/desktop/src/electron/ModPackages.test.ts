@@ -40,7 +40,7 @@ it("keeps source mods for native apps out of the Store and ships their other mod
   expect(offered.has("zed-test-screenshot")).toBe(false);
   expect([...offered].some((id) => id.startsWith("vscode-"))).toBe(false);
   // Only source mods for native apps and the withheld ones leave; presets stay.
-  const withheld = ["figcraft-explode-layers", "photocraft-smooth-brush"];
+  const withheld = ["figcraft-explode-layers"];
   const removed = Object.values(sourcePackages)
     .map(({ manifest }) => manifest)
     .filter(({ id }) => !offered.has(id));

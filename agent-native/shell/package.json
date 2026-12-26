@@ -40,7 +40,9 @@
     "./sourcePackages": "./sourcePackages.ts",
     "./runtimeMods": "./runtimeMods.ts",
     "./editorSources": "./editorSources.ts",
-    "./unsavedEditors": "./unsavedEditors.ts"
+    "./photoCutout": "./photoCutout.ts",
+    "./unsavedEditors": "./unsavedEditors.ts",
+    "./workspaceAppFocus": "./workspaceAppFocus.logic.ts"
   },
   "scripts": {
     "typecheck": "effect-tsgo tsrs --noEmit",

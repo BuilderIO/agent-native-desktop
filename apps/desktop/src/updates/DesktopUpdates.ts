@@ -2,6 +2,7 @@ import { cancelForcedQuit, prepareForcedQuit } from "../app/QuitConfirmation.ts"
 import {
   confirmUnsavedEditorsQuit,
   flushWatchedEditors,
+  withdrawQuit,
   hasWatchedEditorWindows,
 } from "../window/UnsavedEditors.ts";
 import { localModWorkActive } from "../electron/LocalModActivity.ts";
@@ -1149,6 +1150,7 @@ export const make = Effect.gen(function* () {
     }
 
     yield* Ref.set(desktopState.quitting, false);
+    withdrawQuit();
     yield* Effect.all(
       [
         cancelForcedQuit,
@@ -1350,10 +1352,21 @@ export const make = Effect.gen(function* () {
             yield* recoverInstall();
             return { accepted: false, completed: false, failed: false };
           }
+          // Backends are already stopped here, so only re-check local activity / idle time —
+          // never confirmPause (which talks to those stopped backends and already ran pre-stop).
+          let deferredBeforeHandoff = false;
           yield* electronUpdater
             .quitAndInstall({
               isSilent: allowsSilentAutoInstall,
               isForceRunAfter: true,
+              ...(automatic
+                ? {
+                    canProceed: canAutoApply,
+                    onDeferred: Effect.sync(() => {
+                      deferredBeforeHandoff = true;
+                    }).pipe(Effect.andThen(recoverInstall())),
+                  }
+                : {}),
             })
             .pipe(
               Scope.provide(installScope),
@@ -1362,6 +1375,9 @@ export const make = Effect.gen(function* () {
                 orElse: () => Effect.die("Installer handoff timed out"),
               }),
             );
+          if (deferredBeforeHandoff) {
+            return { accepted: false, completed: false, failed: false };
+          }
           return { accepted: true, completed: false, failed: false };
         }).pipe(
           Effect.catchTags({

@@ -1,3 +1,4 @@
+import { describeStoreCall } from "../../agentNativeApps/storeSearch.ts";
 import { isCanvasDiscussion } from "@t3tools/shared/alwaysOnPolicy";
 import { makeWorkspaceConnectorPreference } from "../../agentNativeApps/workspaceConnectorPreference.ts";
 import { appUrlOverrideGuardActive } from "@agent-native/shell/appUrlOverrides";
@@ -24,7 +25,7 @@ import {
   formatReadToolLabel,
   formatSearchToolLabel,
 } from "@t3tools/shared/toolActivity";
-import { summarizeAgentNativeToolCall } from "@t3tools/shared/appActionApproval";
+import { ownToolSummary } from "@t3tools/shared/appActionApproval";
 import { field, text } from "../unknownField.ts";
 import { shouldPrepareBackgroundCompaction } from "../BackgroundCompaction.ts";
 import { mergeWorkflowAgentMetadata, type WorkflowAgentMetadata } from "../workflowAgentAnswers.ts";
@@ -4928,16 +4929,22 @@ function withoutTrailingHighSurrogate(text: string): string {
   return last >= 0xd800 && last <= 0xdbff ? text.slice(0, -1) : text;
 }
 
+/** A tool of our own server, without that server's name. */
+const claudeOwnTool = (toolName: string) => {
+  const prefix = `mcp__${CLAUDE_T3_MCP_SERVER}__`;
+  return toolName.startsWith(prefix) ? toolName.slice(prefix.length) : undefined;
+};
+
 function summarizeClaudeToolRequest(toolName: string, input: ClaudeNativeToolInput): string {
   const rawInput = claudeNativeToolInputValue(input);
-  const agentNativeSummary = summarizeAgentNativeToolCall(toolName, rawInput);
-  if (agentNativeSummary !== null) {
+  const ownTool = claudeOwnTool(toolName);
+  if (ownTool !== undefined) {
     const serialized = jsonStringifyForTool(rawInput);
     const body =
       serialized.length <= 400
         ? serialized
         : `${withoutTrailingHighSurrogate(serialized.slice(0, 397))}...`;
-    return `${agentNativeSummary}\n\n${body}`;
+    return `${ownToolSummary(ownTool, rawInput, describeStoreCall)}\n\n${body}`;
   }
   const command = firstStringInputField(input, ["command", "cmd", "script"]);
   if (command !== undefined) {
@@ -14875,6 +14882,10 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           const command = inputRecordValue(nativeToolInput, "command");
           const prompt =
             (typeof command === "string" && command.trim() !== "" ? command : undefined) ??
+            // Claude's own title only names the tool. Ours says what the call does.
+            (claudeOwnTool(toolName) === undefined
+              ? undefined
+              : summarizeClaudeToolRequest(toolName, nativeToolInput)) ??
             callbackOptions.title ??
             callbackOptions.description ??
             callbackOptions.decisionReason ??

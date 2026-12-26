@@ -6,6 +6,7 @@ import {
 } from "@agent-native/shell/editorSources";
 import {
   installRuntime,
+  placeTool,
   managedLinker,
   linkerRelease,
   nightlyRelease,
@@ -14,6 +15,7 @@ import {
 } from "./OpenDawTools.ts";
 import { createT3BuildTools, nodeWithNpm, downloadPinned, verifyTool } from "./T3BuildTools.ts";
 import { gitRelease, intelMac } from "./MacToolReleases.ts";
+import { hasAppleTools } from "./AppleTools.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -31,6 +33,9 @@ export class EditorPrerequisiteError extends Error {
     this.name = "EditorPrerequisiteError";
   }
 }
+
+/** The mod list translates this exact text. */
+export const appleToolsNeeded = "This needs Apple’s developer tools.";
 
 export interface EditorSetupPlan {
   readonly appId: string;
@@ -469,6 +474,7 @@ async function installRust(
   root: string,
   destination: string,
   release: typeof rustRelease | typeof nightlyRelease,
+  valid: () => Promise<unknown>,
   signal?: AbortSignal,
 ) {
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-rust-"));
@@ -498,8 +504,7 @@ async function installRust(
     }
     if (release === nightlyRelease) await prepareNightly(out, signal);
     signal?.throwIfAborted();
-    await NodeFSP.rm(destination, { recursive: true, force: true });
-    await NodeFSP.rename(out, destination);
+    await placeTool(out, destination, valid);
   } finally {
     await NodeFSP.rm(stage, { recursive: true, force: true });
   }
@@ -508,7 +513,10 @@ async function installRust(
 export function createEditorBuildTools(
   root: string,
   env: NodeJS.ProcessEnv,
-  options: { readonly autoInstall?: boolean } = {},
+  options: {
+    readonly autoInstall?: boolean;
+    readonly hasAppleTools?: typeof hasAppleTools;
+  } = {},
 ) {
   const search = [...new Set(env.PATH?.split(NodePath.delimiter).filter(NodePath.isAbsolute))];
   const gitDir = () => NodePath.join(root, `tool-git-${gitRelease.hash.slice(0, 12)}`);
@@ -642,12 +650,14 @@ export function createEditorBuildTools(
     }
   }
 
+  async function managedRust(minMinor: number) {
+    const rustc = NodePath.join(rustDir(), "bin/rustc");
+    const cargo = NodePath.join(rustDir(), "bin/cargo");
+    return validRustPair(rustc, cargo, minMinor);
+  }
+
   async function findRust(minMinor: number): Promise<{ rustc: string; cargo: string } | undefined> {
-    const managed = await validRustPair(
-      NodePath.join(rustDir(), "bin/rustc"),
-      NodePath.join(rustDir(), "bin/cargo"),
-      minMinor,
-    );
+    const managed = await managedRust(minMinor);
     if (managed) return managed;
     for (const bin of search) {
       const found = await validRustPair(
@@ -837,22 +847,17 @@ export function createEditorBuildTools(
     return undefined;
   }
 
-  async function openDawLinker(signal?: AbortSignal) {
+  async function macLinker(spec: EditorSourceSpec, signal?: AbortSignal) {
     // Rust runs native build scripts even for a WASM target. Avoid invoking Apple's
     // cc shim without the command line tools, which would prompt for a global install.
-    if (HostProcess.Platform.defaultValue() !== "darwin") return {};
-    try {
-      const { stdout } = await execFile("/usr/bin/xcode-select", ["-p"], {
-        timeout: 4000,
-        env,
-        signal,
-      });
-      await NodeFSP.access(stdout.trim(), NodeFS.constants.X_OK);
-      return {};
-    } catch {
+    const check = options.hasAppleTools ?? hasAppleTools;
+    if (HostProcess.Platform.defaultValue() !== "darwin" || (await check(env, signal))) return {};
+    if (spec.kind === "rust-trunk" && spec.needsAppleTools)
+      throw new EditorPrerequisiteError(appleToolsNeeded);
+    return managedLinker(linkerDir, signal).catch(() => {
       signal?.throwIfAborted();
-      return managedLinker(linkerDir, signal).catch(() => undefined);
-    }
+      return undefined;
+    });
   }
 
   async function openDawRust(signal?: AbortSignal) {
@@ -1035,7 +1040,7 @@ export function createEditorBuildTools(
         findGit("probe", signal),
         findNpmNode(spec, signal),
         daw ? openDawRust(signal) : undefined,
-        daw ? openDawLinker(signal) : undefined,
+        daw ? macLinker(spec, signal) : undefined,
       ]);
       signal?.throwIfAborted();
       const missing = [];
@@ -1063,7 +1068,13 @@ export function createEditorBuildTools(
         try {
           if (item === gitRelease) await installGit(root, gitDir(), stop);
           else if (item === nightlyRelease)
-            await installRust(root, nightlyDir, nightlyRelease, stop);
+            await installRust(
+              root,
+              nightlyDir,
+              nightlyRelease,
+              () => verifyNightly(nightlyDir),
+              stop,
+            );
           else if (item === nodeWithNpm)
             await installRuntime(root, openDawNodeDir, nodeWithNpm, stop);
           else await installRuntime(root, linkerDir, linkerRelease, stop);
@@ -1203,20 +1214,24 @@ export function createEditorBuildTools(
     }
 
     const needsTrunk = requiresTrunk(spec);
-    const [git, rust, trunk, bindgen] = await Promise.all([
+    const [git, rust, trunk, bindgen, linker] = await Promise.all([
       findGit(),
       findRust(spec.minRustMinor),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
+      macLinker(spec, signal),
     ]);
-    const missing: Array<"git" | "rust" | "trunk" | "wasm-bindgen"> = [];
+    signal?.throwIfAborted();
+    const missing: Array<"git" | "rust" | "trunk" | "wasm-bindgen" | "linker"> = [];
     if (!git) missing.push("git");
     if (!rust) missing.push("rust");
     if (needsTrunk && !trunk) missing.push("trunk");
     if (!bindgen) missing.push("wasm-bindgen");
+    if (!linker) missing.push("linker");
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
       const needed: Record<(typeof missing)[number], string> = {
+        linker: linkerRelease.title,
         git: "git 2.38+",
         rust: `Rust 1.${spec.minRustMinor}+ with wasm32-unknown-unknown target`,
         trunk: "trunk 0.21+",
@@ -1232,12 +1247,14 @@ export function createEditorBuildTools(
       rust: rustRelease.title,
       trunk: trunkRelease.title,
       "wasm-bindgen": wbSpec.title,
+      linker: linkerRelease.title,
     };
     const sizes: Record<(typeof missing)[number], number> = {
       git: gitRelease.bytes,
       rust: rustTotalBytes,
       trunk: trunkRelease.bytes,
       "wasm-bindgen": wbSpec.bytes,
+      linker: linkerRelease.bytes,
     };
     const approved = await confirm({
       appId: spec.id,
@@ -1252,11 +1269,20 @@ export function createEditorBuildTools(
         case "git":
           return installGit(root, gitDir());
         case "rust":
-          return installRust(root, rustDir(), rustRelease);
+          return installRust(root, rustDir(), rustRelease, () => managedRust(spec.minRustMinor));
         case "trunk":
           return installSingleBinary(root, trunkRelease, "trunk", trunkDir());
         case "wasm-bindgen":
           return installSingleBinary(root, wbSpec, "wasm-bindgen", bindgenDir(spec.wasmBindgen));
+        case "linker": {
+          const timeout = AbortSignal.timeout(300_000);
+          return installRuntime(
+            root,
+            linkerDir,
+            linkerRelease,
+            signal ? AbortSignal.any([signal, timeout]) : timeout,
+          );
+        }
       }
     });
     const results = await Promise.allSettled(tasks);
@@ -1300,7 +1326,7 @@ export function createEditorBuildTools(
         throw new EditorPrerequisiteError(
           "Set up Rust nightly with rust-src and wasm32 for openDAW.",
         );
-      const linker = nightly ? await openDawLinker() : {};
+      const linker = nightly ? await macLinker(spec) : {};
       if (!linker) throw new EditorPrerequisiteError("Set up the Mac linker for openDAW.");
       return {
         program: node,
@@ -1422,12 +1448,13 @@ export function createEditorBuildTools(
       throw new Error(`trunk is not used for ${spec.name}.`);
     }
     const needsTrunk = requiresTrunk(spec);
-    const [rust, trunk, bindgen] = await Promise.all([
+    const [rust, trunk, bindgen, linker] = await Promise.all([
       findRust(spec.minRustMinor),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
+      macLinker(spec),
     ]);
-    if (!rust || (needsTrunk && !trunk) || !bindgen || (program === "trunk" && !trunk)) {
+    if (!rust || (needsTrunk && !trunk) || !bindgen || !linker || (program === "trunk" && !trunk)) {
       throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
     }
     // The selected Rust binaries come first and every cargo bin directory (rustup proxies)
@@ -1458,6 +1485,7 @@ export function createEditorBuildTools(
         RUSTC_BOOTSTRAP: "1",
         RUSTUP_TOOLCHAIN: undefined,
         RUSTUP_AUTO_INSTALL: "0",
+        ...linker,
         ...(NodePath.dirname(git) === gitDir()
           ? { GIT_EXEC_PATH: gitDir(), GIT_TEMPLATE_DIR: "" }
           : {}),

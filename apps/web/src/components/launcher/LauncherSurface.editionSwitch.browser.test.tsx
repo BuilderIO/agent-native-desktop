@@ -294,6 +294,7 @@ it("reports a placed app tab and propagates a failed host open", async () => {
   let fail = "";
   mocks.source.mockImplementation(async ({ action }) => {
     if (action === fail) throw new Error("host failure");
+    if (action === "close") return { closed: true };
     if (action !== "open") return {};
     return { version: "1" };
   });
@@ -595,7 +596,7 @@ it("reloads HyperFrames Studio via close/open AppTab lifecycle without a website
       return { version: "0.10.42" };
     }
     if (request.action === "close" && request.id === "hyperframes") {
-      return {};
+      return { closed: true };
     }
     if (request.action === "bounds") return {};
     if (request.action === "editorStatus" && request.id === "hyperframes") {
@@ -739,10 +740,6 @@ it("keeps the editor chat pane resizable by keyboard within its limits and remem
     expect(start).toBeGreaterThanOrEqual(300);
     expect(start).toBeLessThanOrEqual(limit());
 
-    // Opening the editor focuses its frame on the next paint. Let that handoff finish
-    // before moving the keyboard to the divider.
-    const frame = screen.container.querySelector('[data-testid="frame-excalidraw"] iframe')!;
-    await expect.poll(() => document.activeElement).toBe(frame);
     handle.element().focus();
     await userEvent.keyboard("{ArrowRight}");
     await vi.waitFor(() => expect(width()).toBe(Math.min(start + 16, limit())));
@@ -1052,7 +1049,7 @@ it("keeps the VS Code (OSS) pane when a second folder is picked while the first 
     if (request.action === "close") {
       session?.abort();
       session = undefined;
-      return {};
+      return { closed: true };
     }
     if (request.action === "open") {
       if (session) return session.promise;
@@ -1122,7 +1119,7 @@ it("keeps the VS Code (OSS) pane when a bounds update fails with App is closed d
     if (request.id !== "code-server") return {};
     if (request.action === "close") {
       live = false;
-      return {};
+      return { closed: true };
     }
     if (request.action === "open") {
       if (hold) {

@@ -44,6 +44,7 @@ export function connectEditorDirty(
     probe.disconnect();
     host.removeEventListener(FLUSH_EDITORS_EVENT, onFlush);
     frame.removeAttribute("data-unsaved-changes");
+    frame.removeAttribute("data-unsaved-sync");
   };
 }
 
@@ -117,8 +118,13 @@ function dirtyProbe(host: Window, frame: HTMLIFrameElement, origin: string, chan
       const settle = (dirty: boolean | undefined) => {
         clearTimeout(timer);
         waiting.delete(syncId);
-        if (dirty === undefined) frame.removeAttribute("data-unsaved-changes");
-        else frame.dataset.unsavedChanges = String(dirty);
+        if (dirty === undefined) {
+          frame.removeAttribute("data-unsaved-changes");
+          frame.dataset.unsavedSync = "stale";
+        } else {
+          frame.dataset.unsavedChanges = String(dirty);
+          frame.dataset.unsavedSync = "ok";
+        }
         resolve(dirty !== undefined);
       };
       const timer = setTimeout(() => settle(undefined), TIMEOUT_MS);

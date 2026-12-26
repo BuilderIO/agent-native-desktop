@@ -32,6 +32,7 @@ import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopWebLinks from "../../app/DesktopWebLinks.ts";
+import { createPhotoCutout, photoCutoutExecutable } from "../../electron/PhotoCutout.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -71,7 +72,9 @@ export interface DesktopLauncherHandoffRuntime {
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
     readonly status: (id: string) => Promise<{
       readonly version?: string;
+      readonly sha256?: string;
       readonly previousVersion?: string;
+      readonly previousSha256?: string;
       readonly canRollback: boolean;
       readonly skippedSha256?: string;
       readonly skippedVersion?: string;
@@ -81,6 +84,7 @@ export interface DesktopLauncherHandoffRuntime {
     readonly rollback: (
       id: string,
       expectedVersion: string,
+      expectedSha256?: string,
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
   };
   readonly source?: {
@@ -110,6 +114,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
   let resolveEditorEdition: LauncherPackageHooks["resolveEdition"];
+  let isOpen: LauncherPackageHooks["isOpen"];
   let beforeEditorRemove: LauncherPackageHooks["onBeforeRemove"];
   let beforeEditorUpgrade: LauncherPackageHooks["onBeforeUpgrade"];
   let beforeEditorRollback:
@@ -190,6 +195,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     posthogHost,
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
+    isOpen: (id) => isOpen?.(id) ?? false,
     onBeforeRemove: async (id) => {
       if (!beforeEditorRemove) throw new Error("Editor cleanup is unavailable.");
       await beforeEditorRemove(id);
@@ -248,7 +254,9 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       payload: Schema.String,
       result: Schema.Struct({
         version: Schema.optional(Schema.String),
+        sha256: Schema.optional(Schema.String),
         previousVersion: Schema.optional(Schema.String),
+        previousSha256: Schema.optional(Schema.String),
         canRollback: Schema.Boolean,
         skippedSha256: Schema.optional(Schema.String),
         skippedVersion: Schema.optional(Schema.String),
@@ -261,14 +269,18 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: Channels.LAUNCHER_ROLLBACK_CHANNEL,
-      payload: Schema.Struct({ id: Schema.String, expectedVersion: Schema.NonEmptyString }),
+      payload: Schema.Struct({
+        id: Schema.String,
+        expectedVersion: Schema.NonEmptyString,
+        expectedSha256: Schema.optional(Schema.NonEmptyString),
+      }),
       result: Schema.Struct({
         url: Schema.String,
         version: Schema.String,
         checkedAt: Schema.Number,
       }),
-      handler: ({ id, expectedVersion }, event) =>
-        invoke(event, () => packages.rollback(id, expectedVersion)),
+      handler: ({ id, expectedVersion, expectedSha256 }, event) =>
+        invoke(event, () => packages.rollback(id, expectedVersion, expectedSha256)),
     }),
   );
   yield* ipc.handle(
@@ -280,7 +292,23 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     }),
   );
   if (process.versions.electron) {
+    const release = yield* HostProcess.KernelRelease;
+    const cutout = createPhotoCutout(
+      Option.isSome(environment) ? photoCutoutExecutable(environment.value, release) : undefined,
+    );
+    yield* Effect.addFinalizer(() => Effect.sync(cutout.close));
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: Channels.LAUNCHER_CUTOUT_CHANNEL,
+        // Validate binary lengths in the handler before allocating, without reflecting pixels in errors.
+        payload: Schema.Unknown,
+        result: Schema.Unknown,
+        handler: (payload, event) =>
+          invoke(event, () => cutout.handle(payload, event?.sender as Electron.WebContents)),
+      }),
+    );
     const Electron = yield* Effect.promise(() => import("electron"));
+    isOpen = (id) => editionScope(Electron.webContents.getAllWebContents(), id).views > 0;
     const { attachEditorDownloadBridge } = yield* Effect.promise(
       () => import("../../electron/EditorDownloadBridge.ts"),
     );

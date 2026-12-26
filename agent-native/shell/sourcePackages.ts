@@ -5,8 +5,8 @@ export * from "../upstream/packages/mods/desktop/sourcePackages.ts";
 
 const nativeAppIds = new Set(nativeApps.map((app) => app.id));
 
-// Bundled but not offered: an unverified keyboard flow, and lines that end short of the pointer.
-const withheld = new Set<string>(["figcraft-explode-layers", "photocraft-smooth-brush"]);
+// The Explode layers keyboard flow still needs verification.
+const withheld = new Set<string>(["figcraft-explode-layers"]);
 
 // The CLI can build standalone repositories that have no Desktop installer.
 // Source mods for native apps are built on the person's own computer with `npx an-mod`;

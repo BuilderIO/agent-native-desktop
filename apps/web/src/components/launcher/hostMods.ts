@@ -160,6 +160,7 @@ export async function changeRuntimeMod(
   modId: string,
   enabled: boolean,
   signal = new AbortController().signal,
+  saving?: () => void,
 ) {
   const mod = Object.values(runtimeMods).find((item) => item.id === modId && item.supports(appId));
   const app = editors.find((item) => item.id === appId);
@@ -171,6 +172,7 @@ export async function changeRuntimeMod(
   )
     return false;
   if (signal.aborted || !isAppInstalled(appId)) return false;
+  saving?.();
   toggleMod(appId, mod.id, enabled !== mod.inverted);
   return runtimeModEnabled(mod, appModFlags(appId)) === enabled;
 }

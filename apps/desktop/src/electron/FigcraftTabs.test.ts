@@ -59,6 +59,10 @@ function editor() {
     },
   };
   const uiInspect = vi.fn(async () => ui);
+  const canvasFocus = vi.fn();
+  let focused = false;
+  let activeElement: unknown = null;
+  const focusListeners: (() => void)[] = [];
   const script = figcraftTabsScript(url, pin, origin)!;
   NodeVM.runInNewContext(script.slice("<script>".length, -"</script>".length), {
     window: {
@@ -71,12 +75,20 @@ function editor() {
       clearTimeout: (fn: () => void) => scheduled.delete(fn),
       addEventListener: (name: string, cb: typeof receive) => {
         if (name === "message") receive = cb;
+        if (name === "focus") focusListeners.push(() => cb({}));
         if (name === "agentNative.download")
           downloadDone = () => cb({ detail: { state: "completed" } });
         if (name === "pointerup") pointerUp = () => cb({});
       },
     },
-    document: { getElementById: () => null },
+    document: {
+      body: {},
+      get activeElement() {
+        return activeElement;
+      },
+      hasFocus: () => focused,
+      getElementById: (id: string) => (id === "figcraft_canvas" ? { focus: canvasFocus } : null),
+    },
     IntersectionObserver: class {
       constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
         setVisible = (visible) => callback([{ isIntersecting: visible }]);
@@ -127,6 +139,17 @@ function editor() {
     scheduled,
     nextReply,
     posted,
+    canvasFocus,
+    setFocused: (next: boolean) => {
+      focused = next;
+    },
+    setActiveElement: (next: unknown) => {
+      activeElement = next;
+    },
+    focusWindow: () => {
+      focused = true;
+      for (const listener of focusListeners) listener();
+    },
   };
 }
 
@@ -218,18 +241,42 @@ it("duplicates the right-clicked document even when it was in the background", a
   expect(docs[0]?.dirty).toBe(true);
 });
 
-it("only retires the app after the last file actually closes", async () => {
-  const { check, send, nextReply, docs } = editor();
+it("only retires the app after the last file actually closes, and never focuses the canvas unless the host focuses the frame", async () => {
+  const { check, send, nextReply, docs, canvasFocus, setFocused, setActiveElement, focusWindow } =
+    editor();
   await check("sync");
+  canvasFocus.mockClear();
+  // Saved close while unfocused (user moved to chat or app is in background) must not steal focus.
+  setFocused(false);
   await check("close", 65);
+  expect(canvasFocus).not.toHaveBeenCalled();
+  // When Desktop fulfills the shared wish and focuses the frame, the canvas takes focus inside it.
+  focusWindow();
+  expect(canvasFocus).toHaveBeenCalledOnce();
+  // When a text field inside FigCraft is already active, tab actions must not move focus to the canvas.
+  canvasFocus.mockClear();
+  setFocused(true);
+  setActiveElement({ tagName: "INPUT" });
+  await check("switch", 42);
+  expect(canvasFocus).not.toHaveBeenCalled();
+  setActiveElement(null);
+  // Declined unsaved close while unfocused must not steal focus either.
+  setFocused(false);
+  canvasFocus.mockClear();
   await check("close", 42, true);
+  expect(canvasFocus).not.toHaveBeenCalled();
+  focusWindow();
+  expect(canvasFocus).toHaveBeenCalledOnce();
+  // Closing the last file retires the app without focusing the canvas.
   docs[0]!.dirty = false;
+  canvasFocus.mockClear();
   const reply = nextReply();
   send("close", 42);
   expect(await reply).toEqual({
     target: origin,
     message: { channel: "figcraft:tabs", closedLastDocument: true },
   });
+  expect(canvasFocus).not.toHaveBeenCalled();
 });
 
 function freshEditor() {

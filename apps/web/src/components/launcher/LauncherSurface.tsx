@@ -412,7 +412,12 @@ export function LauncherSurface({
       if (!current()) return "blocked";
       let closed = false;
       try {
-        await source({ action: "close", id });
+        const closeReply = await source({
+          action: "close",
+          id,
+          ...(agent ? { force: true } : { reload: true }),
+        });
+        if (closeReply?.closed !== true) return current() ? "declined" : "blocked";
         closed = true;
         if (!current()) return "blocked";
         const reply = await source({ action: "open", id });
@@ -607,7 +612,6 @@ export function LauncherSurface({
     (request?.signal === expandedSetup ||
       request?.state === "storage" ||
       request?.state === "connecting" ||
-      request?.state === "model" ||
       installShell?.hasPendingApprovals ||
       installShell?.hasPendingUserInput);
   const native =
@@ -740,7 +744,13 @@ export function LauncherSurface({
             {modsApp ? (
               <div key={modsApp.id} data-style-tab={modsApp.id} className="absolute inset-0">
                 {installing ? (
-                  <EditorModStore fullPane preparing={installing} resume={setup?.resume} />
+                  <EditorModStore
+                    fullPane
+                    preparing={installing}
+                    retry={setup?.retry}
+                    resume={setup?.resume}
+                    failureMessage={setup?.failureMessage}
+                  />
                 ) : native ? (
                   <EditorModStore tab={native} />
                 ) : null}
@@ -833,7 +843,9 @@ export function LauncherSurface({
                         pending={pendingMods}
                         url={url}
                         edition={editions[app.id] ?? 0}
-                        visible={show && !listing && !pickerOpen && active === app.id}
+                        visible={
+                          show && !listing && !pickerOpen && !showingMods && active === app.id
+                        }
                       />
                     ) : app.id === "t3" ? (
                       <T3Editor
@@ -849,7 +861,9 @@ export function LauncherSurface({
                       <>
                         <EditorFrame
                           key={editions[app.id] ?? 0}
-                          visible={show && !listing && !pickerOpen && active === app.id}
+                          visible={
+                            show && !listing && !pickerOpen && !showingMods && active === app.id
+                          }
                           editorId={app.id}
                           pending={pendingMods}
                           photo={photo}

@@ -10,6 +10,12 @@ import { Button } from "../ui/button";
 import { acquireFromChat } from "./installChat";
 import { sessionForThread, subscribeInstalls } from "./installSession";
 import {
+  forgetSavedInstall,
+  savedInstalls,
+  subscribeSavedInstalls,
+  type SavedInstall,
+} from "./savedInstalls";
+import {
   editors,
   useLibrary,
   startLocalApp,
@@ -140,23 +146,31 @@ export function useHasPendingInstalls(thread: ScopedThreadRef | null) {
   const session = useSyncExternalStore(subscribeInstalls, () =>
     thread ? sessionForThread(thread)?.snapshot : undefined,
   );
-  return !!session?.items.some((item) => waiting(item));
+  const saved = useSyncExternalStore(subscribeSavedInstalls, savedInstalls);
+  return (
+    !!session?.items.some((item) => waiting(item)) ||
+    (!!thread && saved.some((row) => endedIn(row, thread)))
+  );
+}
+
+/** A Get that ended around a restart, where no turn is left to say so. */
+function endedIn(row: SavedInstall, thread: ScopedThreadRef) {
+  return (
+    !!row.ended && row.environmentId === thread.environmentId && row.threadId === thread.threadId
+  );
 }
 
 function waiting(item: SnapshotItem) {
-  return (
-    item.state === "queued" ||
-    item.state === "connecting" ||
-    item.state === "storage" ||
-    item.state === "model"
-  );
+  return item.state === "queued" || item.state === "connecting" || item.state === "storage";
 }
 
 export function PendingInstalls({ thread }: { thread: ScopedThreadRef }) {
   const gt = useGT();
   const session = useSnapshot(thread);
   const rows = session?.items.filter(waiting) ?? [];
-  if (!rows.length) return null;
+  const saved = useSyncExternalStore(subscribeSavedInstalls, savedInstalls);
+  const ended = saved.filter((row) => endedIn(row, thread));
+  if (!rows.length && !ended.length) return null;
   return (
     <div className="chat-content-lane flex flex-col gap-0.5 py-1 text-sm text-muted-foreground">
       {rows.map((item) => (
@@ -170,17 +184,11 @@ export function PendingInstalls({ thread }: { thread: ScopedThreadRef }) {
               ? gt`Connect AI to finish installing ${{ name: item.name }}`
               : item.state === "storage"
                 ? gt`Local storage is unavailable or full.` + " · " + item.name
-                : item.state === "model" && item.offer
-                  ? gt`${{ model: item.offer.refused }} isn’t available.` + " · " + item.name
-                  : gt`Queued` + " · " + item.name}
+                : gt`Queued` + " · " + item.name}
           </span>
           {item.proceed && (
             <Button size="xs" variant="outline" onClick={item.proceed}>
-              {item.state === "storage"
-                ? gt`Continue`
-                : item.state === "model" && item.offer
-                  ? gt`Use ${{ model: item.offer.model }}`
-                  : gt`Connect AI`}
+              {item.state === "storage" ? gt`Continue` : gt`Connect AI`}
             </Button>
           )}
           <Button
@@ -188,6 +196,27 @@ export function PendingInstalls({ thread }: { thread: ScopedThreadRef }) {
             variant="ghost"
             aria-label={gt`Cancel ${{ name: item.name }}`}
             onClick={item.cancel}
+          >
+            <XIcon />
+          </Button>
+        </div>
+      ))}
+      {ended.map((row) => (
+        <div key={row.id} className="flex min-h-7 min-w-0 items-center gap-2" role="status">
+          <span className="min-w-0 flex-1 wrap-anywhere">
+            {row.ended === "installed"
+              ? gt`${{ name: row.name }} is installed.`
+              : row.ended === "expired"
+                ? gt`${{ name: row.name }} wasn’t installed because too much time passed. Choose Get to try again.`
+                : row.ended === "changed"
+                  ? gt`${{ name: row.name }} wasn’t installed because it changed since you chose Get. Choose Get to try again.`
+                  : gt`${{ name: row.name }} wasn’t installed because Agent-Native closed. Choose Get to try again.`}
+          </span>
+          <Button
+            size="icon-xs"
+            variant="ghost"
+            aria-label={gt`Dismiss`}
+            onClick={() => forgetSavedInstall(row.id)}
           >
             <XIcon />
           </Button>

@@ -12,6 +12,7 @@ export function runRecorderRuntime(nativeUi) {
     "selectRegion",
     "recording",
     "status",
+    "captureEnded",
     "finishing",
     "idle",
     "discardPending",
@@ -1035,6 +1036,10 @@ export function runRecorderRuntime(nativeUi) {
     clearInterval(timer);
     timer = undefined;
     const wasDiscarded = discardRequested;
+    // Report capture end before waiting for pending disk writes so a hung write cannot hold live status forever.
+    try {
+      await bridge.request("captureEnded");
+    } catch {}
     if (window.recorderUi) await appendQueue;
     const restart = restartSetup;
     restartSetup = undefined;

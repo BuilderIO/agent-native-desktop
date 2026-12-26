@@ -1,7 +1,14 @@
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Real local HTTP server verifying DesktopUpdateSafety against a stopped backend.
+import * as NodeHttp from "node:http";
+import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE, DesktopUpdateStateSchema } from "@t3tools/contracts";
+import {
+  DESKTOP_UPDATE_IDLE_PATH,
+  DESKTOP_UPDATE_RESTART_MARKER_FILE,
+  DesktopUpdateStateSchema,
+} from "@t3tools/contracts";
 import { AppImageUpdater } from "electron-updater";
 import type { AppAdapter } from "electron-updater/out/AppAdapter.js";
 import * as Deferred from "effect/Deferred";
@@ -21,11 +28,13 @@ import { trackLocalModWork } from "../electron/LocalModActivity.ts";
 import { createReviewedInstaller } from "../electron/ReviewedInstaller.ts";
 import * as ElectronUpdater from "../electron/ElectronUpdater.ts";
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
+import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import * as DesktopState from "../app/DesktopState.ts";
 import { setQuitConfirmation } from "../app/QuitConfirmation.ts";
 import * as DesktopUpdatePolicy from "./DesktopUpdatePolicy.ts";
+import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import * as DesktopUpdates from "./DesktopUpdates.ts";
 import { flushCallbacks, makeHarness } from "./updatesTestHarness.ts";
 
@@ -592,6 +601,220 @@ describe("DesktopUpdates", () => {
         Effect.provide(harness.layer),
       );
     });
+
+    it.effect(
+      "checks captures before prepareForcedQuit when a capture starts during marker writes",
+      () => {
+        let capturing = false;
+        let first = true;
+        let forcedQuitCalls = 0;
+        const release = trackLocalModWork(() => capturing);
+        const harness = makeHarness({
+          idleSeconds: 600,
+          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+          pauseBackends: Effect.succeed(true),
+          beforeWriteInstallRecord: Effect.sync(() => {
+            if (first) {
+              first = false;
+              capturing = true;
+            }
+          }),
+        });
+        return Effect.scoped(
+          Effect.gen(function* () {
+            yield* Effect.acquireRelease(
+              Effect.sync(() =>
+                setQuitConfirmation({
+                  confirm: () => null,
+                  hold: () => null,
+                  prepareForcedQuit: async () => {
+                    forcedQuitCalls += 1;
+                  },
+                }),
+              ),
+              (stop) => Effect.sync(stop),
+            );
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            harness.emit("update-downloaded", { version: "1.2.4" });
+            yield* flushCallbacks;
+
+            yield* TestClock.adjust("1 minute");
+            assert.equal(forcedQuitCalls, 0);
+            assert.equal(harness.quitAndInstalls(), 0);
+            assert.equal((yield* updates.getState).status, "downloaded");
+
+            capturing = false;
+            yield* TestClock.adjust("1 minute");
+            assert.equal(forcedQuitCalls, 1);
+            assert.equal(harness.quitAndInstalls(), 1);
+          }),
+        ).pipe(Effect.ensuring(Effect.sync(release)), Effect.provide(harness.layer));
+      },
+    );
+
+    const makeRealBackendServer = () => {
+      let server: NodeHttp.Server | undefined;
+      let port = 0;
+      let leaseSeq = 0;
+      let currentLease: string | null = null;
+      const requests: Array<string> = [];
+
+      const startServer = () =>
+        new Promise<void>((resolve, reject) => {
+          if (server?.listening) return resolve();
+          const next = NodeHttp.createServer((req, res) => {
+            const method = req.method ?? "GET";
+            requests.push(`${method} ${req.url ?? ""}`);
+            if (req.url === DESKTOP_UPDATE_IDLE_PATH) {
+              if (method === "POST") currentLease = `lease-${++leaseSeq}`;
+              if (method === "POST" || method === "PUT") {
+                res.writeHead(200, { "content-type": "application/json" });
+                res.end(JSON.stringify({ token: currentLease }));
+                return;
+              }
+              if (method === "DELETE") {
+                currentLease = null;
+                res.writeHead(204);
+                res.end();
+                return;
+              }
+            }
+            res.writeHead(404);
+            res.end();
+          });
+          next.once("error", reject);
+          next.listen(0, "127.0.0.1", () => {
+            const addr = next.address();
+            port = typeof addr === "object" && addr ? addr.port : 0;
+            server = next;
+            resolve();
+          });
+        });
+
+      const stopServer = () =>
+        new Promise<void>((resolve) => {
+          const active = server;
+          server = undefined;
+          if (!active) return resolve();
+          active.closeAllConnections();
+          active.close(() => resolve());
+        });
+
+      const instance: DesktopBackendPool.DesktopBackendInstance = {
+        id: DesktopBackendPool.PRIMARY_INSTANCE_ID,
+        label: Effect.succeed("Primary"),
+        start: Effect.promise(startServer),
+        stop: () => Effect.promise(stopServer),
+        currentConfig: Effect.sync(() =>
+          port > 0
+            ? Option.some({ httpBaseUrl: new URL(`http://127.0.0.1:${port}`) } as never)
+            : Option.none(),
+        ),
+        snapshot: Effect.sync(() => ({
+          desiredRunning: server?.listening === true,
+          ready: server?.listening === true,
+          activePid: Option.none(),
+          restartAttempt: 0,
+          restartScheduled: false,
+        })),
+        waitForReady: () => Effect.succeed(true),
+      };
+
+      const updateSafetyLayer = DesktopUpdateSafety.layer.pipe(
+        Layer.provide(
+          Layer.succeed(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
+            getBearerTokenFor: () => Effect.succeed("fixture-token"),
+            getBearerToken: Effect.succeed("fixture-token"),
+          }),
+        ),
+        Layer.provide(NodeHttpClient.layerUndici),
+      );
+
+      return {
+        instance,
+        updateSafetyLayer,
+        requests,
+        startServer,
+        stopServer,
+        isListening: () => server?.listening === true,
+      };
+    };
+
+    it.effect.each([false, true])(
+      "real DesktopUpdateSafety with stopped local server (captureAfterStop=%s)",
+      (captureAfterStop) => {
+        const backend = makeRealBackendServer();
+        const firstDone = Deferred.makeUnsafe<void>();
+        const secondDone = Deferred.makeUnsafe<void>();
+        let capturing = false;
+        let first = true;
+        let handoffs = 0;
+        const release = trackLocalModWork(() => capturing);
+        const harness = makeHarness({
+          platform: "darwin",
+          idleSeconds: 600,
+          checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+          backendInstances: [backend.instance],
+          updateSafetyLayer: backend.updateSafetyLayer,
+          quitAndInstall: (installOptions) =>
+            Effect.gen(function* () {
+              assert.isFalse(backend.isListening());
+              if (captureAfterStop && first) {
+                first = false;
+                capturing = true;
+              }
+              if (installOptions.canProceed && !(yield* installOptions.canProceed)) {
+                if (installOptions.onDeferred) yield* installOptions.onDeferred;
+                yield* Deferred.succeed(firstDone, undefined);
+                return;
+              }
+              handoffs += 1;
+              yield* Deferred.succeed(
+                handoffs === 1 && !captureAfterStop ? firstDone : secondDone,
+                undefined,
+              );
+            }),
+        });
+        return Effect.scoped(
+          Effect.gen(function* () {
+            yield* Effect.acquireRelease(Effect.promise(backend.startServer), () =>
+              Effect.promise(backend.stopServer),
+            );
+            const updates = yield* DesktopUpdates.DesktopUpdates;
+            yield* updates.configure;
+            harness.emit("update-downloaded", { version: "1.2.4" });
+            yield* flushCallbacks;
+
+            yield* TestClock.adjust("1 minute");
+            yield* Deferred.await(firstDone);
+            if (!captureAfterStop) {
+              assert.equal(handoffs, 1);
+              assert.isFalse(backend.isListening());
+              assert.include(backend.requests, `POST ${DESKTOP_UPDATE_IDLE_PATH}`);
+              assert.include(backend.requests, `PUT ${DESKTOP_UPDATE_IDLE_PATH}`);
+              return;
+            }
+            for (let turn = 0; turn < 4; turn++) {
+              yield* Effect.promise(() => Promise.resolve());
+              yield* flushCallbacks;
+            }
+            assert.equal(handoffs, 0);
+            assert.isTrue(backend.isListening());
+            assert.equal((yield* updates.getState).status, "downloaded");
+
+            capturing = false;
+            yield* TestClock.adjust("1 minute");
+            yield* Deferred.await(secondDone);
+            assert.equal(handoffs, 1);
+            assert.isFalse(backend.isListening());
+          }),
+        ).pipe(
+          Effect.ensuring(Effect.sync(release)),
+          Effect.provide(Layer.merge(TestClock.layer(), harness.layer)),
+        );
+      },
+    );
   });
 
   it.effect("keeps the disabled reason available after configuration and channel changes", () => {

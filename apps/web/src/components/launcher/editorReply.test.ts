@@ -272,6 +272,35 @@ it("interrupts a pin that started while its queued cancel was pending", async ()
   }
 });
 
+it("ends a pin when another request steers the same run without changing its first message", () => {
+  const steer = row({ type: "user_message", messageId: "chat" });
+  const final = row({ ...plain.item, phase: "final_answer", text: "Unrelated" });
+  const steered = [request, steer, final];
+  expect(editorAnswer(steered, ref, "delivery", [run])).toBeNull();
+  expect(editorFailure(steered, ref, "delivery", [run])).toBe(true);
+  expect(editorAnswer([request, row(steer.item, "other"), final], ref, "delivery", [run])).toBe(
+    "Unrelated",
+  );
+  const controller = new AbortController();
+  const cancel = new AbortController();
+  const interrupt = vi.fn(async () => true);
+  const send = vi.fn();
+  appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status: "running" }] } });
+  appAtomRegistry.set(visible, [request]);
+  try {
+    watchEditorAnswer(ref, "delivery", controller.signal, send, {
+      signal: cancel.signal,
+      interrupt,
+    });
+    appAtomRegistry.set(visible, [request, steer]);
+    cancel.abort();
+    expect(interrupt).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledExactlyOnceWith(REPLY_FAILED);
+  } finally {
+    controller.abort();
+  }
+});
+
 it("never sends the answer of a restarted run back to the pin", () => {
   const final = row({ ...plain.item, phase: "final_answer", text: "Unrelated" });
   const restarted = { ...run, userMessageId: "chat" } as OrchestrationV2Run;

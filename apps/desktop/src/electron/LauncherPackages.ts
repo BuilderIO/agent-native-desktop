@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified zip entries directly into Electron responses.
-import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { hostPrintingEnabled, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isOpenDesignBackendPath } from "./OpenDesignRuntime.ts";
 import { PRESENTON_FRAME_HEADER, presentonRequestGate } from "./PosthogRequestGate.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
@@ -30,6 +30,7 @@ import { editorKeysScript } from "./EditorKeysGuest.ts";
 import { editorLibraryScript, libraryRestoreBlocked } from "./EditorLibraryGuest.ts";
 import { editorDialogsScript } from "./EditorDialogsGuest.ts";
 import { editorSaveScript } from "./EditorSaveGuest.ts";
+import { editorPrintScript } from "./EditorPrintGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
 import { editorCopyScript } from "./EditorCopyGuest.ts";
 import { noteFilesScript } from "./NoteFilesGuest.ts";
@@ -81,6 +82,7 @@ export interface LauncherPackageHooks {
     readonly root: string;
     readonly readEntryText: (path: string, maxBytes?: number) => Promise<string>;
   }) => void | Promise<void>;
+  readonly isOpen?: (id: string) => boolean;
   readonly onBeforeRemove?: (id: string) => Promise<void>;
   readonly onBeforeUpgrade?: (context: LauncherPackageUpgrade) => void | Promise<void>;
   readonly onBeforeRollback?: (context: {
@@ -169,12 +171,7 @@ function validPrevious(
   active: { readonly version: string; readonly sha256: string },
   previous: PinnedRef | undefined,
 ): PinnedRef | undefined {
-  if (
-    !previous ||
-    previous.version.trim().length === 0 ||
-    previous.sha256 === active.sha256 ||
-    previous.version === active.version
-  ) {
+  if (!previous || previous.version.trim().length === 0 || previous.sha256 === active.sha256) {
     return undefined;
   }
   return previous;
@@ -411,7 +408,10 @@ async function settleRollback(
       ...selected,
       checkedAt: metadata.checkedAt,
       ...(switched
-        ? { skippedSha256: from.sha256, skippedVersion: from.version }
+        ? {
+            skippedSha256: from.sha256,
+            ...(from.version !== to.version ? { skippedVersion: from.version } : {}),
+          }
         : {
             previous: to,
             ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
@@ -849,7 +849,8 @@ export function createLauncherPackages(
         undefined);
     return {
       version: active.version,
-      ...(previous ? { previousVersion: previous.version } : {}),
+      sha256: active.sha256,
+      ...(previous ? { previousVersion: previous.version, previousSha256: previous.sha256 } : {}),
       canRollback: Boolean(previous) && !rollbackBlockedReason,
       ...(active.skippedSha256 ? { skippedSha256: active.skippedSha256 } : {}),
       ...(active.skippedVersion ? { skippedVersion: active.skippedVersion } : {}),
@@ -962,7 +963,7 @@ export function createLauncherPackages(
             (frequency !== "now" &&
               (frequency === "manual" ||
                 (frequency === "open" && !allowSameVersion) ||
-                stagingJob ||
+                (stagingJob && !closedVersion) ||
                 current.skippedSha256 === release.sha256 ||
                 current.skippedVersion === release.version ||
                 (checkedAt >= existing.checkedAt &&
@@ -999,7 +1000,7 @@ export function createLauncherPackages(
                 verifyArchive: hooks?.verifyArchive,
               }));
         // An open document can still load files, so never swap a background rebuild underneath it.
-        if (existing && sameVersion && frequency !== "now" && staged && inUse) {
+        if (existing && sameVersion && frequency !== "now" && staged && inUse && !closedVersion) {
           staged.zip.close();
           return existing;
         }
@@ -1011,7 +1012,18 @@ export function createLauncherPackages(
           const done = withLocalModWork(() =>
             download(directory, release, id, hooks?.verifyArchive, controller.signal),
           )
-            .then((archive) => archive.zip.close())
+            .then(async (archive) => {
+              archive.zip.close();
+              if (controller.signal.aborted) return;
+              const active = mounted.get(id) ?? current;
+              const previous = validPrevious(active, active.previous);
+              const keep = new Set<string>([
+                active.sha256,
+                ...(previous ? [previous.sha256] : []),
+                release.sha256,
+              ]);
+              await pruneOldZips(directory, keep, priorZips);
+            })
             .catch(() => {
               // A failed automatic check leaves the working edition and timestamp untouched.
             })
@@ -1035,6 +1047,12 @@ export function createLauncherPackages(
             if (!release.teamOnly || transfer?.signal.aborted) throw cause;
             throw new Error("The Agent Native download failed. Try again.", { cause });
           }));
+        // A closed tab only speaks for its window. Check every frame after the download,
+        // inside the queue that holds back subsequent opens until the swap finishes.
+        if (closedVersion && current && next !== current && hooks?.isOpen?.(id)) {
+          next.zip.close();
+          throw new Error("The package is still in use.");
+        }
         if (current && request) {
           try {
             await request.beforeApply?.();
@@ -1046,8 +1064,8 @@ export function createLauncherPackages(
         }
         request?.onProgress("Applying the verified package");
         const upgrading = prior && prior.sha256 !== sha256;
-        // Customized editors do not get base fixes automatically; the person must press Update.
-        if (upgrading && !sameVersion && hooks?.onBeforeUpgrade) {
+        // A staged rebuild opens on the next launch without replaying source changes.
+        if (upgrading && (!sameVersion || frequency !== "open") && hooks?.onBeforeUpgrade) {
           try {
             await hooks.onBeforeUpgrade({
               id,
@@ -1057,25 +1075,42 @@ export function createLauncherPackages(
             });
           } catch (error) {
             next.zip.close();
-            if (current && existing && frequency !== "now") {
-              current.skippedSha256 = sha256;
-              await writeMetadata(directory, {
-                version: current.version,
-                sha256: current.sha256,
-                checkedAt: current.checkedAt,
-                ...(current.previous ? { previous: current.previous } : {}),
-                skippedSha256: sha256,
-                ...(current.skippedVersion ? { skippedVersion: current.skippedVersion } : {}),
-                ...(current.desktopVersion ? { desktopVersion: current.desktopVersion } : {}),
-              }).catch(() => {});
-              return existing;
+            if (current) {
+              const previous = validPrevious(current, current.previous);
+              if (existing && frequency !== "now") {
+                current.skippedSha256 = sha256;
+                await writeMetadata(directory, {
+                  version: current.version,
+                  sha256: current.sha256,
+                  checkedAt: current.checkedAt,
+                  ...(previous ? { previous } : {}),
+                  skippedSha256: sha256,
+                  ...(current.skippedVersion ? { skippedVersion: current.skippedVersion } : {}),
+                  ...(current.desktopVersion ? { desktopVersion: current.desktopVersion } : {}),
+                }).catch(() => {});
+                const keep = new Set<string>([
+                  current.sha256,
+                  ...(previous ? [previous.sha256] : []),
+                ]);
+                await pruneOldZips(directory, keep, [...(priorZips ?? []), sha256 + ".zip"]);
+                return existing;
+              }
+              const keep = new Set<string>([
+                current.sha256,
+                ...(previous ? [previous.sha256] : []),
+                sha256,
+              ]);
+              await pruneOldZips(directory, keep, priorZips);
             }
             throw error;
           }
         }
+        // Keep a rollback across versions in preference to a second build of the current version.
+        const keepEarlierVersion =
+          sameVersion && current.previous && current.previous.version !== version;
         const previous = validPrevious(
           { version, sha256 },
-          upgrading && current && !sameVersion && !release.teamOnly
+          upgrading && current && !keepEarlierVersion && !release.teamOnly
             ? { version: current.version, sha256: current.sha256 }
             : current?.previous,
         );
@@ -1116,7 +1151,7 @@ export function createLauncherPackages(
       });
     },
 
-    rollback(id: string, expectedVersion?: string) {
+    rollback(id: string, expectedVersion?: string, expectedSha256?: string) {
       return serialize(id, undefined, async (directory, release) => {
         const job = staging.get(id);
         job?.controller.abort();
@@ -1125,7 +1160,12 @@ export function createLauncherPackages(
         const wasMounted = mounted.has(id);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
         const target = current ? validPrevious(current, current.previous) : undefined;
-        if (!current || !target || (expectedVersion && target.version !== expectedVersion)) {
+        if (
+          !current ||
+          !target ||
+          (expectedVersion && target.version !== expectedVersion) ||
+          (expectedSha256 && target.sha256 !== expectedSha256)
+        ) {
           if (!wasMounted && current) current.zip.close();
           throw new Error("No previous package version available to roll back.");
         }
@@ -1294,6 +1334,7 @@ export function createLauncherPackages(
           (app ? editorDirtyScript(url, app, origin) : "") +
           (app ? editorDialogsScript(url, app, origin) : "") +
           (app ? editorSaveScript(url, app, origin) : "") +
+          (hostPrintingEnabled ? editorPrintScript(id, origin) : "") +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
           (figcraftSessionScript(url, app, origin) ?? "") +
           (app ? photoImportScript(url, app, origin) : "");

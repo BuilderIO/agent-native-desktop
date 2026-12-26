@@ -213,6 +213,7 @@ export const HOSTED_WORKSPACES_SYNC_CHANNEL = "desktop:hosted-workspaces-sync";
 export const LAUNCHER_PHONE_EDIT_CHANNEL = "desktop:launcher-phone-edit";
 export const LAUNCHER_CONTROL_CHANNEL = "desktop:launcher-control";
 export const LAUNCHER_ENSURE_CHANNEL = "desktop:launcher-ensure";
+export const LAUNCHER_CUTOUT_CHANNEL = "desktop:launcher-cutout";
 export const LAUNCHER_STATUS_CHANNEL = "desktop:launcher-status";
 export const LAUNCHER_ROLLBACK_CHANNEL = "desktop:launcher-rollback";
 export const LAUNCHER_REMOVE_CHANNEL = "desktop:launcher-remove";

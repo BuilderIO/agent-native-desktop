@@ -313,8 +313,19 @@ interface OpenCodeRelease {
   readonly price?: string | undefined;
 }
 
-export const openCodePrice = (cost: { readonly input: number; readonly output: number }) =>
-  `${cost.input}/${cost.output}`;
+type Price = {
+  readonly input: number;
+  readonly output: number;
+  readonly cache?: { readonly read: number; readonly write: number };
+};
+
+export function openCodePrice(cost: Price, tiers: ReadonlyArray<Price> = []) {
+  const free = (price: Price) =>
+    price.input === 0 && price.output === 0 && !price.cache?.read && !price.cache?.write;
+  if (cost.input === 0 && cost.output === 0 && (!free(cost) || !tiers.every(free)))
+    return undefined;
+  return `${cost.input}/${cost.output}`;
+}
 
 /** OpenCode reports a missing price as 0, so a 0 means free only for its own service. */
 function openCodeCost(
@@ -382,6 +393,20 @@ function markOpenCodeLegacy(
   });
 }
 
+export const isFreeOpenCodeModel = (model: ServerProviderModel) =>
+  !model.isLegacy &&
+  !model.isCustom &&
+  model.slug.startsWith("opencode/") &&
+  model.cost?.input === 0 &&
+  model.cost.output === 0;
+
+function withFreeDefault(models: ReadonlyArray<ServerProviderModel>) {
+  const preferred = models.find(isFreeOpenCodeModel);
+  return preferred
+    ? models.map((model) => (model === preferred ? { ...model, isDefault: true } : model))
+    : models;
+}
+
 function flattenOpenCodeModels(
   input: Pick<OpenCodeRuntime.OpenCodeInventory, "providerList" | "agents">,
 ): ReadonlyArray<ServerProviderModel> {
@@ -401,7 +426,12 @@ function flattenOpenCodeModels(
 
       const subProvider = nonEmptyTrimmed(provider.name);
       const released = Date.parse(model.release_date);
-      const price = model.cost ? openCodePrice(model.cost) : undefined;
+      const price =
+        model.cost &&
+        openCodePrice(model.cost, [
+          ...(model.cost.tiers ?? []),
+          ...(model.cost.experimentalOver200K ? [model.cost.experimentalOver200K] : []),
+        ]);
       entries.push({
         model: {
           slug: `${provider.id}/${model.id}`,
@@ -427,7 +457,9 @@ function flattenOpenCodeModels(
     }
   }
 
-  return markOpenCodeLegacy(entries).toSorted((left, right) => left.name.localeCompare(right.name));
+  return withFreeDefault(
+    markOpenCodeLegacy(entries).toSorted((left, right) => left.name.localeCompare(right.name)),
+  );
 }
 
 /** Undefined when OpenCode lists no models, so callers can keep the catalog they have. */
@@ -934,22 +966,24 @@ export function openCode2ProviderModels(
   catalog: ReadonlyArray<OpenCode2Model>,
 ): ReadonlyArray<ServerProviderModel> {
   return providerModelsFromSettings(
-    markOpenCodeLegacy(
-      catalog.map((model) => {
-        const subProvider = subProviderLabelFor(model);
-        return {
-          model: {
-            slug: `${model.providerID}/${model.id}`,
-            name: model.name,
-            ...(subProvider ? { subProvider } : {}),
-            isCustom: false,
-            ...openCodeCost(model.providerID, model.price),
-            capabilities: openCode2ModelCapabilities(model),
-          },
-          release: model,
-        };
-      }),
-    ).toSorted((left, right) => left.name.localeCompare(right.name)),
+    withFreeDefault(
+      markOpenCodeLegacy(
+        catalog.map((model) => {
+          const subProvider = subProviderLabelFor(model);
+          return {
+            model: {
+              slug: `${model.providerID}/${model.id}`,
+              name: model.name,
+              ...(subProvider ? { subProvider } : {}),
+              isCustom: false,
+              ...openCodeCost(model.providerID, model.price),
+              capabilities: openCode2ModelCapabilities(model),
+            },
+            release: model,
+          };
+        }),
+      ).toSorted((left, right) => left.name.localeCompare(right.name)),
+    ),
     settings.customModels,
     DEFAULT_OPENCODE_MODEL_CAPABILITIES,
   );

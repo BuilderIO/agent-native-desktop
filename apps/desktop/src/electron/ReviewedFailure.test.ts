@@ -50,6 +50,11 @@ it("lets a specific reason win over the step that was running", () => {
       withFailureEvidence(new Error("git failed.", { cause: offline }), { stage: "download" }),
     ),
   ).toEqual({ kind: "network", stage: "download" });
+  // How fetch and a stream report a download that ran out of time.
+  const slow = new Error("aborted", {
+    cause: AbortSignal.abort(new DOMException("", "TimeoutError")).reason,
+  });
+  expect(reviewedFailure(slow)).toEqual({ kind: "network" });
 });
 
 it("never lets wrapping hide a typed review reason, nor attaches the step to it", () => {

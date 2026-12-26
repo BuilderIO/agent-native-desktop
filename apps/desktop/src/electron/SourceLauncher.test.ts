@@ -108,6 +108,11 @@ const desktop = vi.hoisted(() => ({
   preview: vi.fn(async () => "candidate"),
   save: vi.fn(async () => {}),
 }));
+const appleTools = vi.hoisted(() => ({ present: true }));
+vi.mock("./AppleTools.ts", () => ({
+  hasAppleTools: async () => appleTools.present,
+  installAppleTools: async (ask: () => Promise<boolean>) => appleTools.present || ask(),
+}));
 vi.mock("electron", () => ({
   dialog: desktop,
   shell: { openPath: desktop.openPath },
@@ -1171,7 +1176,7 @@ it("keeps portable Windows tabs and mod choices available across restart", async
       "chrome-devtools",
       "storybook",
     ])
-      await expect(first.handle({ action: "close", id: app })).resolves.toEqual({});
+      await expect(first.handle({ action: "close", id: app })).resolves.toEqual({ closed: true });
     await expect(first.handle({ action: "close", id: "openclaw" })).rejects.toThrow();
     await first.handle({ action: "localWebSetMod", id, modId, enabled: true });
   } finally {
@@ -1200,7 +1205,7 @@ it("allows Intel tab teardown without opening the unsupported T3 guest", async (
   const launcher = createSourceLauncher(root.path, "t3code://app", () => undefined, false);
   try {
     for (const id of ["hyperframes", "plannotator", "opencode"])
-      await expect(launcher.handle({ action: "close", id })).resolves.toEqual({});
+      await expect(launcher.handle({ action: "close", id })).resolves.toEqual({ closed: true });
     for (const action of ["studioRemove", "reviewRemove", "opencodeRemove"] as const)
       await expect(launcher.handle({ action })).resolves.toEqual({});
     await expect(launcher.handle({ action: "open" })).rejects.toThrow("Apple silicon");
@@ -1867,7 +1872,7 @@ it.each(["reviewedRemove", "reviewedUndo"] as const)(
 
 describe("progress of a reviewed Get", () => {
   const apps = ["figcraft", "pdfcraft"] as const;
-  async function standIn() {
+  async function standIn(realSetup = false) {
     const emit = (app: string, stage: "downloading" | "building" | null) =>
       editorHooks.options!.onStage!(app, stage, 1);
     const gates = new Map(apps.map((app) => [app, Promise.withResolvers<void>()]));
@@ -1879,7 +1884,7 @@ describe("progress of a reviewed Get", () => {
           ? ({ text: "patch " + id, drift: false, installed: false, prepared: false } as never)
           : undefined,
       ensureReviewed: async () => {},
-      ensureTools: async () => {},
+      ensureTools: realSetup ? editions.ensureTools : async () => {},
       prepare: (async (id: string) => {
         emit(id, "downloading");
         await gates.get(id as (typeof apps)[number])!.promise;
@@ -1933,6 +1938,70 @@ describe("progress of a reviewed Get", () => {
       ["figcraft", "building"],
       ["figcraft", null],
     ]);
+  });
+
+  it.each([false, true])(
+    "asks for Apple's tools before a Get downloads anything and says why it stopped (agent=%s)",
+    async (authorized) => {
+      using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+      await using stand = await standIn();
+      const { app } = stand;
+      const owner = windowOwner();
+      const key = await ids(app, owner);
+      appleTools.present = false;
+      desktop.showMessageBox.mockClear().mockResolvedValueOnce({ response: 1 });
+      try {
+        await app.handle(
+          { action: "reviewedInstall", ids: [key.pdfcraft!], authorized } as never,
+          owner,
+        );
+        await vi.waitFor(async () => {
+          const list = (await app.handle({ action: "reviewedList" } as never, owner)) as {
+            reviewedStatus: { items: { id: string }[] };
+          };
+          expect(list.reviewedStatus.items.find((row) => row.id === key.pdfcraft)).toMatchObject({
+            phase: "failed",
+            error: "This needs Apple’s developer tools.",
+          });
+        });
+        expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+        expect(stagesOf(owner)).toEqual([]);
+      } finally {
+        appleTools.present = true;
+      }
+    },
+  );
+
+  it("keeps the Apple tools question cancellable during a quiet check for the same app", async () => {
+    using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+    await using stand = await standIn(true);
+    const owner = windowOwner();
+    const dialog = Promise.withResolvers<{ response: number }>();
+    appleTools.present = false;
+    desktop.showMessageBox.mockClear().mockReturnValueOnce(dialog.promise);
+    const prepare = stand.app.handle(
+      { action: "editorPrepare", id: "pdfcraft", background: true },
+      owner,
+    );
+    try {
+      await vi.waitFor(() => expect(desktop.showMessageBox).toHaveBeenCalledOnce());
+      const preview = await stand.app.handle(
+        { action: "editorPreview", id: "pdfcraft", reviewedPatch: "patch", background: true },
+        windowOwner(),
+      );
+      expect(preview).toMatchObject({
+        setupIssue: "failed",
+        setupError: "This needs Apple’s developer tools.",
+      });
+      expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+      await expect(
+        stand.app.handle({ action: "cancelApproval", id: "pdfcraft" }, owner),
+      ).resolves.toEqual({ cancelled: true });
+      await expect(prepare).resolves.toMatchObject({ setupIssue: "cancelled" });
+    } finally {
+      dialog.resolve({ response: 1 });
+      appleTools.present = true;
+    }
   });
 
   it("sends each window only the progress of the app it asked for", async () => {
