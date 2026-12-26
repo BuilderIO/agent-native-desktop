@@ -14,11 +14,7 @@ type Save = {
 type VectorCraft = {
   docInspect(args: { ids: number[] }): Promise<{ uid: number; title: string }>;
   execute(command: "file.save", args: object): Promise<unknown>;
-  uiInspect(): Promise<{
-    dialogs: unknown[];
-    activeDocument?: number;
-    documents: { title: string; dirty: boolean }[];
-  }>;
+  uiInspect(): Promise<{ activeDocument?: number; documents: { title: string; dirty: boolean }[] }>;
   execute(command: "document.setSaved", args: { index: number; saved: false }): Promise<unknown>;
 };
 
@@ -52,31 +48,12 @@ function installSaveResult(id: string, canConfirm: boolean) {
     );
     window.addEventListener(
       "keydown",
-      async (event) => {
+      (event) => {
         // Latin layouts can move S. Fall back to the physical key for other scripts.
         const saveKey =
           event.key.toLowerCase() === "s" || (event.code === "KeyS" && !/^[a-z]$/i.test(event.key));
         const shortcut = (event.metaKey || event.ctrlKey) && saveKey;
         source = shortcut || event.key === "Enter" || event.key === " " ? drawing() : undefined;
-        // The canvas consumes Tab. Let dialogs and normal browser tabbing take priority.
-        if (
-          event.key === "Tab" &&
-          !event.shiftKey &&
-          notices.size &&
-          event.target instanceof HTMLCanvasElement
-        ) {
-          try {
-            const { dialogs } = await vector().uiInspect();
-            if (
-              event.defaultPrevented &&
-              document.activeElement === event.target &&
-              !dialogs.length
-            )
-              stack.querySelector("button")?.focus({ preventScroll: true });
-          } catch {
-            // Leave focus alone if the editor can't report its open dialogs.
-          }
-        }
       },
       true,
     );
