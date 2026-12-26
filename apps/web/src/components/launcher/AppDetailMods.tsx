@@ -119,7 +119,7 @@ function AppModList({ app, reviewed, customizeSlot }: DetailModsProps) {
     canLaunch(app)
   )
     return <LocalWebDetailMods appId={app.id} />;
-  if (isNativeApp(app) && canLaunch(app)) {
+  if (app.id !== "mailcraft" && isNativeApp(app) && canLaunch(app)) {
     if (isExternalNativeApp(app))
       return (
         <NativeExternalDetailMods

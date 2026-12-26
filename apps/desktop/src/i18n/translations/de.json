@@ -271,6 +271,15 @@
   "03881846339df35b": "Apples Installationsprogramm öffnen",
   "79c32e1b62187b36": ["Could not load the selected build of ", ["name"], "."],
   "4596eaaece41ed69": "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
+  "e1259233057dfa8d": "MailCraft für Mac erstellen?",
+  "2911d5fa15bc2a39": "Beim ersten Erstellen werden Quellcode, Abhängigkeiten und fehlende Werkzeuge geladen. Plane etwa 2 GB Downloads, 11 GB freien Speicherplatz und bis zu 40 Minuten ein.",
+  "1a1f6c37865a03ce": "Erstellen",
+  "e886e30cd733c749": "MailCraft für Mac benötigt ein Mac-Fenster.",
+  "dfd822211ad2ee20": "Installiere zuerst MailCraft.",
+  "c47a2a8f75dad5ce": "Behalte oder verwirf deine Änderungen an MailCraft, bevor du die App öffnest.",
+  "ca9a878d9b5b286f": "Stattdessen eine Kopie dieses Postfachs verwenden?",
+  "40d33eaafd005d27": "Dein aktuelles Postfach bleibt auf diesem Mac erhalten.",
+  "9a4bf5d87cee109b": "Kopie verwenden",
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",
   "90299b5abb6fab51": ["Remove ", ["mods"], " from ", ["name"], " with an-mod?"],
@@ -319,5 +328,11 @@
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
   "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
-  "d77c43c169931811": "Diese App kann diese Datei in Agent-Native noch nicht speichern."
+  "d77c43c169931811": "Diese App kann diese Datei in Agent-Native noch nicht speichern.",
+  "cd77838e7bccb0ef": "Beende zuerst MailCraft, damit deine Arbeit gespeichert wird.",
+  "958706a073deea9e": "MailCraft wird bereits geöffnet.",
+  "8a90c5a0c0eaa0d4": "Beende MailCraft, bevor du ein Postfach auswählst.",
+  "fc32d5aee9d67144": "Das vorherige Postfach wurde nicht gefunden.",
+  "40c4de87b5a08653": "MailCraft konnte diese Kopie nicht öffnen. Dein aktuelles Postfach ist unverändert.",
+  "9175cedbc2313d03": "MailCraft konnte nicht gestartet werden."
 }

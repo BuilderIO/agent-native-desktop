@@ -414,8 +414,18 @@ const dbeaverApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/dbeaver/dbeaver",
 };
+const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
+const nativeMailCraft = (id: string) => id === "mailcraft" && hasMacTools;
+export async function browserMailbox() {
+  if (!runtime || !nativeMailCraft("mailcraft")) throw new Error("MailCraft is unavailable.");
+  const cached = await runtime.ensure("mailcraft", "manual");
+  const url = new URL(cached.url);
+  url.searchParams.set("mailboxCopy", "1");
+  return { ...cached, url: url.href };
+}
 export function isNativeApp(app: ArtcraftApp) {
   return (
+    nativeMailCraft(app.id) ||
     app.id === appflowyApp.id ||
     app.id === dbeaverApp.id ||
     app.id === mailspringApp.id ||
@@ -450,7 +460,16 @@ export const editors = [
   openWebuiApp,
   comfyuiApp,
   ...openApps,
-  ...artcraftCatalog.slice(2),
+  ...artcraftCatalog.slice(2).map((app): ArtcraftApp => {
+    if (!nativeMailCraft(app.id)) return app;
+    const { web: _web, ...native } = app;
+    return {
+      ...native,
+      get summary() {
+        return m(msg("Manage email, calendars and contacts in a separate Mac window."));
+      },
+    };
+  }),
 ].filter((app) => !isDesktopHostId(app.id));
 
 // Only editors with a static web build can fall back to GitHub import.
@@ -459,7 +478,6 @@ function isGitHubEditor(id: string) {
 }
 
 const hasWindowsRuntime = hasSource && runtime?.windowsSupported === true;
-const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 
 // Desktop only downloads build tools for Macs. Static sources have no build step.
 function canUseSource(id: string) {
@@ -511,6 +529,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (app.id === "worldmonitor" || app.id === "drawdb") return hasSource;
   if (needsAppleSilicon(app.id)) return hasMacTools && hasT3;
   if (isAppTab(app.id)) return hasWebRuntime(app.id);
+  if (nativeMailCraft(app.id)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   // Local editors open their release build, or build from pinned source on this device.
   if (isLocalBuild(app)) return canOpenSourceEdition(app);
@@ -528,6 +547,7 @@ export function canGet(app: ArtcraftApp) {
   )
     return false;
   if (localPackage(app) || opensWebsite(app)) return true;
+  if (nativeMailCraft(app.id)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   if (usesLocalWeb(app.id)) return canLaunch(app);
   if (isAppTab(app.id))
@@ -2620,9 +2640,12 @@ export async function acquire(
   if (!foreground && current) return "superseded" as const;
   const rememberStore = request === "storeOpen" || continuing ? captureStore?.(app.id) : undefined;
   // AppFlowy's external window can close independently of its retained launcher tab.
-  const reopenAppFlowy = current && app.id === appflowyApp.id && action === "open";
+  const reopenNative =
+    current &&
+    ((app.id === appflowyApp.id && action === "open") ||
+      (nativeMailCraft(app.id) && action !== "check"));
   // A package update replaces the files behind a stable origin. Keep its open document intact.
-  if (current && !reopenAppFlowy && !isExternalNativeApp(app)) {
+  if (current && !reopenNative && !isExternalNativeApp(app)) {
     if (action === "get" && opensWebsite(app)) {
       rememberNativeInstall(app.id, "hosted");
       if (isAppInstalled(app.id)) setEditor(app.id);
@@ -2750,6 +2773,30 @@ export async function acquire(
     if (guest?.setupIssue && action === "get") throw new Error("Setup failed");
     if (!background && app.id === t3App.id)
       window.dispatchEvent(new Event("launcher-source-updated"));
+    let mailVersion: string | undefined;
+    if (nativeMailCraft(app.id)) {
+      let status = await source({ action: "editorStatus", id: app.id });
+      if (!status.nativeReady && action === "open") {
+        // Open never starts a build. The browser tab survives a failed or cancelled Get.
+        if (current) {
+          setEditor(app.id);
+          return;
+        }
+        const cached = await browserMailbox();
+        if (stillHere()) {
+          rememberStore?.();
+          openTab(app, cached);
+        }
+        return;
+      }
+      if (!status.nativeReady && action === "get") {
+        status = await installEditor(app.id, signal);
+        if (status.setupIssue === "cancelled" || signal?.aborted) return "declined" as const;
+        if (!status.nativeReady)
+          throw new Error(status.setupError || m(msg("Could not install MailCraft.")));
+      }
+      mailVersion = status.activeVersion ?? status.version ?? editorSourceById(app.id)?.version;
+    }
     const appFlowyVersion =
       app.id === appflowyApp.id
         ? action === "check"
@@ -2847,7 +2894,7 @@ export async function acquire(
       present(launched.nativeExternal.version ?? listing?.version ?? "");
       return;
     }
-    const sourceEditable = !rustPackage && canOpenSourceEdition(app);
+    const sourceEditable = !nativeMailCraft(app.id) && !rustPackage && canOpenSourceEdition(app);
     // A verified production build ships with the release. Opening it needs no checkout;
     // source setup waits until the user edits or adds a mod.
     const stockStatus =
@@ -2963,10 +3010,10 @@ export async function acquire(
     }
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
-      : appFlowyVersion || nativeDBeaver
+      : mailVersion || appFlowyVersion || nativeDBeaver
         ? {
             url: "",
-            version: appFlowyVersion ?? nativeDBeaver?.dbeaver?.version ?? "26.3.0",
+            version: mailVersion ?? appFlowyVersion ?? nativeDBeaver?.dbeaver?.version ?? "26.3.0",
             checkedAt: Date.now(),
           }
         : nativeMailspring
@@ -3040,7 +3087,11 @@ export async function acquire(
       (localPackage(app) || opensWebsite(app) || isNativeApp(app) || appTab || sourceEditable);
     if (action === "open" || openAfterGet || app.id === t3App.id) {
       rememberStore?.();
-      if (reopenAppFlowy) {
+      if (reopenNative) {
+        if (nativeMailCraft(app.id)) {
+          if (current.url) setTabEdition(app.id, "", result.version);
+          else window.dispatchEvent(new Event("mailcraft-open"));
+        }
         recordLaunch(app.id);
         setEditor(app.id);
       } else {

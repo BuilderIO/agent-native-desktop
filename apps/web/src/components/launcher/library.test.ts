@@ -2707,3 +2707,68 @@ it("treats any non-closed reply or error as not closed and aborts Remove on an o
   expect(source).toHaveBeenCalledWith({ action: "localWebRemove", id: memos.id });
   expect(library.liveTab(memos.id)).toBeUndefined();
 });
+
+it.each(["get", "open"] as const)(
+  "MailCraft %s builds only on Get and opens a previous browser install from cache",
+  async (action) => {
+    const { saved, ensure, remove } = setup();
+    if (action === "open")
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          installed: {
+            mailcraft: { version: "0.17.1", checkedAt: 123, schedule: "manual", mods: [] },
+          },
+        }),
+      );
+    let ready = false;
+    const source = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "editorInstall") ready = true;
+      return { nativeReady: ready, activeVersion: "0.19.0" };
+    });
+    vi.stubGlobal("launcherPackages", {
+      source,
+      ensure,
+      remove,
+      macToolsSupported: true,
+      t3Supported: false,
+    });
+    const library = await import("./library");
+    const app = library.editors.find((entry) => entry.id === "mailcraft")!;
+    expect(library.canGet(app)).toBe(true);
+    expect(library.isNativeApp(app)).toBe(true);
+    await library.acquire(app, action);
+    if (action === "open") {
+      expect(ready).toBe(false);
+      expect(ensure).toHaveBeenCalledWith("mailcraft", "manual");
+      expect(saved().installed.mailcraft.version).toBe("0.17.1");
+      expect(library.liveTab(app.id)?.url).toContain("mailboxCopy");
+      source
+        .mockImplementationOnce(async () => ({ nativeReady: false, activeVersion: "0.17.1" }))
+        .mockRejectedValueOnce(new Error("offline"));
+      await library.acquire(app, "get");
+      expect(library.liveTab(app.id)?.url).toContain("mailboxCopy");
+      return;
+    }
+    expect(ready).toBe(true);
+    expect(saved().installed.mailcraft.version).toBe("0.19.0");
+    expect(library.activeEditor()).toBe("mailcraft");
+    expect(ensure).not.toHaveBeenCalled();
+    library.closeEditor(app.id);
+    await library.acquire(app, "open");
+    expect(source.mock.calls.filter(([r]) => r.action === "editorInstall")).toHaveLength(1);
+  },
+);
+it("leaves the browser edition on hosts without Mac tools", async () => {
+  const { ensure } = setup();
+  vi.stubGlobal("launcherPackages", {
+    source: vi.fn(),
+    ensure,
+    macToolsSupported: false,
+    t3Supported: false,
+  });
+  const library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "mailcraft")!;
+  expect(library.isNativeApp(app)).toBe(false);
+  expect(app.web?.version).toBe("0.19.0");
+});

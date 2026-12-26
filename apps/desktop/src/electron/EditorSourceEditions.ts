@@ -1,4 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
+import { mailCraftSourcePatch } from "./MailCraftSource.ts";
+import { bundleMailCraft, mailCraftBinary } from "./MailCraftApp.ts";
+import { defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import {
   composeEditorChange,
@@ -235,6 +238,7 @@ export interface EditorPackageStatusInfo {
 }
 
 export interface EditorSourceEditionsOptions {
+  readonly beforeEditionSwitch?: (id: string) => Promise<void>;
   readonly onFallback?: (name: string) => void;
   /** A first build moves from download to install to build; null when the job ends. */
   readonly onStage?: (app: string, stage: GetStage | null, startedAt: number) => void;
@@ -557,6 +561,14 @@ function specReviewedMods(spec: EditorSourceSpec): ConfiguredReviewedMod[] {
 }
 
 async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
+  if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") {
+    if (!validEditorPatch(spec, mailCraftSourcePatch, "base"))
+      throw new Error("Invalid MailCraft source patch.");
+    return {
+      patches: [mailCraftSourcePatch],
+      digest: NodeCrypto.hash("sha256", mailCraftSourcePatch),
+    };
+  }
   if (!dir || !(await exists(dir))?.isDirectory()) {
     return { patches: [] as string[], digest: NodeCrypto.hash("sha256", "") };
   }
@@ -649,10 +661,14 @@ function workspaceGuide(spec: EditorSourceSpec) {
     "",
     `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
     "",
-    "You are editing real upstream Rust/WebAssembly + web source for this app.",
+    spec.build === "mailcraft-mac"
+      ? "You are editing upstream Rust for the macOS app."
+      : "You are editing real upstream Rust/WebAssembly + web source for this app.",
     `- Allowed paths: \`${spec.webDir}/**\` and \`crates/*/src/**\`.`,
     "- Do NOT edit `Cargo.toml`, `Cargo.lock`, `Trunk.toml`, `build.rs`, or files outside those paths.",
-    `- Preserve \`<canvas id="${spec.canvasId}"></canvas>\` in \`${spec.webDir}/index.html\` so launcher mods keep working.`,
+    spec.build === "mailcraft-mac"
+      ? "- Keep the native mailbox and sign-in behavior intact."
+      : `- Preserve \`<canvas id="${spec.canvasId}"></canvas>\` in \`${spec.webDir}/index.html\` so launcher mods keep working.`,
     modEditingGuide(".rs, .html, .js, .mjs, .css, .json, .svg, .wgsl, .txt or .md"),
     "",
     proposal,
@@ -961,7 +977,11 @@ export function createEditorSourceEditions(
   }
 
   function appPaths(id: string) {
-    const appDir = NodePath.join(root, id);
+    const spec = resolveSpec(id);
+    const appDir = NodePath.join(
+      root,
+      spec?.kind === "rust-trunk" && spec.build === "mailcraft-mac" ? "mailcraft-mac" : id,
+    );
     const stateFile = NodePath.join(appDir, "editions.json");
     const targetDir = NodePath.join(appDir, "target");
     const dir = (edition: Edition) => NodePath.join(appDir, edition.id);
@@ -1108,6 +1128,8 @@ export function createEditorSourceEditions(
       next: State,
       opts: { readonly deferCleanup?: boolean } = {},
     ) {
+      // The app may have reopened while a build was running.
+      if (old?.saved && old.saved.id !== next.saved?.id) await options.beforeEditionSwitch?.(id);
       // Only later, independent changes can be shared from a private restore.
       if (
         old?.saved?.personal &&
@@ -1404,15 +1426,17 @@ export function createEditorSourceEditions(
       const webDir = NodePath.join(workspace, spec.webDir);
       const entryFile = NodePath.join(
         webDir,
-        spec.kind === "node-rollup"
-          ? "rollup.config.js"
-          : spec.kind === "node-angular" || spec.kind === "pnpm-esbuild"
-            ? "src/index.html"
-            : spec.kind === "pnpm-next" || spec.kind === "npm-next-standalone"
-              ? "app/layout.tsx"
-              : spec.id === "openslide"
-                ? "open-slide.config.ts"
-                : "index.html",
+        spec.kind === "rust-trunk" && spec.build === "mailcraft-mac"
+          ? "main.rs"
+          : spec.kind === "node-rollup"
+            ? "rollup.config.js"
+            : spec.kind === "node-angular" || spec.kind === "pnpm-esbuild"
+              ? "src/index.html"
+              : spec.kind === "pnpm-next" || spec.kind === "npm-next-standalone"
+                ? "app/layout.tsx"
+                : spec.id === "openslide"
+                  ? "open-slide.config.ts"
+                  : "index.html",
       );
       const index = NodePath.join(scratch ?? NodePath.join(workspace, ".git"), indexName);
       const inspectEnv = scratch
@@ -2184,6 +2208,30 @@ export function createEditorSourceEditions(
               await NodeFSP.rm(outDir, { recursive: true, force: true });
               await NodeFSP.rename(NodePath.join(webDir, "dist"), outDir);
             }
+          } else if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") {
+            await run(
+              spec,
+              workspace,
+              "cargo",
+              ["build", "--release", "--locked", "-p", "mailcraft"],
+              {
+                env: {
+                  ...buildEnv,
+                  MAILCRAFT_EDITION_ROOT: NodePath.join(NodePath.dirname(root), "mailcraft"),
+                  MACOSX_DEPLOYMENT_TARGET: "11.0",
+                },
+                timeout: 3_600_000,
+                ...(latest && { source: { workspace, delta: latest } }),
+              },
+            );
+            await bundleMailCraft(
+              workspace,
+              paths.targetDir,
+              outDir,
+              spec.version,
+              spec.revision,
+              defaultAppFlowyRunner().execFile,
+            );
           } else if (spec.kind === "rust-trunk" && spec.build === "xtask-web") {
             // The repository's own bundler writes its site under the Cargo target directory.
             const site = NodePath.join(buildEnv.CARGO_TARGET_DIR ?? paths.targetDir, "web-site");
@@ -2233,7 +2281,10 @@ export function createEditorSourceEditions(
               },
             );
           }
-          if (spec.kind === "npm-next-standalone") {
+          if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") {
+            if (!(await exists(NodePath.join(outDir, mailCraftBinary)))?.isFile())
+              throw new Error("Missing MailCraft executable.");
+          } else if (spec.kind === "npm-next-standalone") {
             if (
               !(await exists(NodePath.join(outDir, "server.js")))?.isFile() ||
               !(await exists(NodePath.join(outDir, ".next-build/BUILD_ID")))?.isFile()
@@ -2383,6 +2434,8 @@ export function createEditorSourceEditions(
       }
       if (spec.kind === "static") return false;
       if (spec.kind !== "rust-trunk") return true;
+      if (spec.build === "mailcraft-mac")
+        return !(await exists(NodePath.join(paths.targetDir, "release/mailcraft")))?.isFile();
       // Only a finished compile is warm. An interrupted one can leave the target with no output.
       const out = NodePath.join(paths.targetDir, "wasm32-unknown-unknown", spec.cargoProfile);
       for (const name of new Set([spec.cargoBin, spec.cargoBin.replaceAll("-", "_")])) {
@@ -3069,6 +3122,7 @@ export function createEditorSourceEditions(
       addition?: AdaptedMod,
       expectedOriginal?: string,
     ) {
+      await options.beforeEditionSwitch?.(id);
       const state = await read();
       const trusted = await Promise.all(
         change.patches.map((item) => reviewedPatch(spec, NodeCrypto.hash("sha256", item.patch))),
@@ -3299,6 +3353,7 @@ export function createEditorSourceEditions(
     }
 
     async function restoreCheckpoint(target: RestoreTarget) {
+      await options.beforeEditionSwitch?.(id);
       const existing = await read();
       if (!existing) throw new Error(`Open ${spec.name} before restoring a version.`);
       const state = typeof target === "string" ? await recoverPending(existing) : existing;
@@ -3527,6 +3582,7 @@ export function createEditorSourceEditions(
       chatSave?: ChatSave,
       personal?: State,
     ) {
+      await options.beforeEditionSwitch?.(id);
       if (!personal) await prepare();
       const state = personal ?? (await read());
       if (!state) throw new Error(`Prepare ${spec.name} source before building a preview.`);
@@ -3627,6 +3683,7 @@ export function createEditorSourceEditions(
     }
 
     async function save() {
+      await options.beforeEditionSwitch?.(id);
       const state = await read();
       const shown = state?.preview;
       if (!state || !shown || !previewing.has(id)) {
@@ -3690,6 +3747,7 @@ export function createEditorSourceEditions(
     }
 
     async function rollback(failedUpgrade?: string) {
+      await options.beforeEditionSwitch?.(id);
       const existing = await read();
       if (!existing?.saved) return status();
       const state = await recoverPending(existing);
@@ -3745,6 +3803,7 @@ export function createEditorSourceEditions(
       },
       signal?: AbortSignal,
     ) {
+      await options.beforeEditionSwitch?.(id);
       const existing = request?.state ?? (await read());
       if (!existing) return;
       const install = request?.change;
@@ -4346,6 +4405,7 @@ export function createEditorSourceEditions(
     }
 
     async function remove() {
+      await options.beforeEditionSwitch?.(id);
       if (!(await exists(root))) return;
       await checkDirectory(root);
       if (!(await exists(paths.appDir))) return;
@@ -4441,7 +4501,8 @@ export function createEditorSourceEditions(
         ...(rb.reason ? { rollbackUnavailableReason: rb.reason } : {}),
         preview: !!state?.preview,
         previewing: previewing.has(id) && !!state?.preview,
-        ...(state?.saved &&
+        ...(!(spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") &&
+        state?.saved &&
         !(previewing.has(id) && state.preview) &&
         (hasOriginal(state) || (prepared && !state.stock && !state.preview && !state.pendingTree))
           ? { canViewOriginal: true, ...(showingOriginal.has(id) ? { viewingOriginal: true } : {}) }
@@ -4902,7 +4963,7 @@ export function createEditorSourceEditions(
   }
 
   for (const { id } of editorSourceSpecs)
-    registerModProposalHost(NodePath.join(root, id), () => appManager(id).proposalHost());
+    registerModProposalHost(appPaths(id).appDir, () => appManager(id).proposalHost());
 
   const queues = new Map<string, Promise<unknown>>();
   const originalInFlight = new Map<

@@ -69,6 +69,17 @@ export function ManagedAppMenu({
   );
   const sync = listed && canSync(listed) ? <SyncMenu app={listed} /> : null;
   const sections = [
+    [
+      "browser",
+      open &&
+        listed?.id === "mailcraft" &&
+        isNativeApp(listed) &&
+        localStorage.getItem("mailcraft.hasBrowserMailbox") === "true" && (
+          <MenuItem
+            onClick={() => window.dispatchEvent(new Event("mailcraft-browser-mailbox"))}
+          >{gt`Browser mailbox`}</MenuItem>
+        ),
+    ],
     ["sync", sync],
     ["store", storeActions],
     ["editing", editing?.items],

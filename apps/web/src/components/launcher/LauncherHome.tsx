@@ -34,7 +34,11 @@ import {
   type ShellAppEntry,
 } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { isolatedSourceTabs, isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import {
+  editorSourceById,
+  isolatedSourceTabs,
+  isSourceEditableEditor,
+} from "@agent-native/shell/editorSources";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
 import { T, useGT, useMessages, plural, part } from "gt-react";
 import {
@@ -659,9 +663,9 @@ function Detail({
                         ? canLaunch(app)
                           ? gt`One local project · No thumbnails`
                           : gt`Requires Agent-Native on an Apple silicon Mac`
-                        : app.id === "appflowy"
+                        : app.id === "appflowy" || (nativeApp && app.id === "mailcraft")
                           ? canLaunch(app)
-                            ? gt`Built on this device · ${{ version: "0.15.3" }}`
+                            ? gt`Built on this device · ${{ version: editorSourceById(app.id)?.version ?? "0.15.3" }}`
                             : gt`Requires Agent-Native on an Apple silicon Mac`
                           : nativeApp
                             ? canLaunch(app)

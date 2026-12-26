@@ -263,6 +263,15 @@
   "03881846339df35b": "打开 Apple 的安装程序",
   "79c32e1b62187b36": ["Could not load the selected build of ", ["name"], "."],
   "4596eaaece41ed69": "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
+  "e1259233057dfa8d": "构建 Mac 版 MailCraft？",
+  "2911d5fa15bc2a39": "首次构建会下载源代码、依赖项和缺少的工具。预计需要下载约 2 GB 的数据，请预留 11 GB 可用空间和最多 40 分钟时间。",
+  "1a1f6c37865a03ce": "构建",
+  "e886e30cd733c749": "Mac 版 MailCraft 需要 Mac 窗口。",
+  "dfd822211ad2ee20": "请先安装 MailCraft。",
+  "c47a2a8f75dad5ce": "请先保留或放弃对 MailCraft 的更改，再打开应用。",
+  "ca9a878d9b5b286f": "改用此邮箱的副本？",
+  "40d33eaafd005d27": "当前邮箱将保留在这台 Mac 上。",
+  "9a4bf5d87cee109b": "使用副本",
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",
   "90299b5abb6fab51": ["Remove ", ["mods"], " from ", ["name"], " with an-mod?"],
@@ -311,5 +320,11 @@
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
   "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
-  "d77c43c169931811": "此应用暂时无法在 Agent-Native 中保存此文件。"
+  "d77c43c169931811": "此应用暂时无法在 Agent-Native 中保存此文件。",
+  "cd77838e7bccb0ef": "请先退出 MailCraft，以便保存你的工作。",
+  "958706a073deea9e": "MailCraft 正在打开。",
+  "8a90c5a0c0eaa0d4": "请先退出 MailCraft，再选择邮箱。",
+  "fc32d5aee9d67144": "找不到上一个邮箱。",
+  "40c4de87b5a08653": "MailCraft 无法打开此副本。当前邮箱未更改。",
+  "9175cedbc2313d03": "MailCraft 未能启动。"
 }
