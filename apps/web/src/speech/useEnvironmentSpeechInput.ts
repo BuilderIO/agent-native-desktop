@@ -317,11 +317,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   }, [destinationSession]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release a recording that cannot outlive its editor, even when it belongs to a previous destination
   useEffect(() => () => session?.ownerChanged(latestRef.current.input.ownerKey), [session]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the global indicator this draft is on screen
-  useEffect(
-    () => (input.presented === false ? undefined : presentVoiceOwner(input.ownerKey)),
-    [input.ownerKey, input.presented],
-  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only a visible, enabled editor can replace the global Stop button
+  useEffect(() => {
+    if (input.presented === false || input.disabled) return;
+    return presentVoiceOwner(input.ownerKey);
+  }, [input.ownerKey, input.presented, input.disabled]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- probes the chosen environment's speech status once its connection is available
   useEffect(() => {

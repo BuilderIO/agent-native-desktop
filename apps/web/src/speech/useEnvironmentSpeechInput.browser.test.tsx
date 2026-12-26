@@ -822,6 +822,43 @@ it.each(["disable", "cancel", "bound cancel", "close", "switch"] as const)(
   },
 );
 
+it.each(["already disabled", "disabled during recording", "enabled again"] as const)(
+  "keeps Stop reachable when the remaining editor is %s",
+  async (change) => {
+    setup({ destination: "env-a" });
+    const view = (owner: boolean, disabled: boolean) => (
+      <>
+        {owner && <Probe persistent />}
+        <Probe otherView persistent disabled={disabled} />
+        <GlobalVoiceInputIndicator />
+      </>
+    );
+    await using screen = await render(view(true, change !== "disabled during recording"));
+    await act(() => mocks.voice.start());
+    expect(mocks.voice.state.phase).toBe("recording");
+    const stop = page.getByRole("button", { name: "Stop voice input" });
+    await screen.rerender(view(true, true));
+    expect(stop.query()).toBeNull();
+
+    await screen.rerender(view(false, true));
+    await expect.element(stop).toBeVisible();
+    if (change === "enabled again") {
+      await screen.rerender(view(false, false));
+      await expect.element(stop).not.toBeInTheDocument();
+      expect(mocks.otherView.state.phase).toBe("recording");
+      await act(() => mocks.otherView.stop());
+      expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
+    } else {
+      await stop.click();
+      await vi.waitFor(() => expect(mocks.storedDraft).toBe("dictated"));
+      expect(mocks.committed).not.toHaveBeenCalled();
+    }
+    await vi.waitFor(() => expect(mocks.otherView.state.phase).toBe("idle"));
+    expect(mocks.microphoneRequests).toHaveLength(1);
+    expect(mocks.transcribeCalls).toEqual(["env-a"]);
+  },
+);
+
 it("cancels when the recording editor itself becomes disabled", async () => {
   setup({ destination: "env-a" });
   await using screen = await render(<Probe persistent />);
