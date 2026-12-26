@@ -39,14 +39,14 @@ it("keeps source mods for native apps out of the Store and ships their other mod
   expect(offered.has("ghostty-tag-agent")).toBe(false);
   expect(offered.has("zed-test-screenshot")).toBe(false);
   expect([...offered].some((id) => id.startsWith("vscode-"))).toBe(false);
-  // Native source mods and the two explicitly withheld editor mods leave. Presets stay.
+  // Only source mods for native apps and the withheld ones leave; presets stay.
+  const withheld = ["figcraft-explode-layers", "photocraft-smooth-brush"];
   const removed = Object.values(sourcePackages)
     .map(({ manifest }) => manifest)
     .filter(({ id }) => !offered.has(id));
   for (const manifest of removed) {
     expect(
-      manifest.id === "figcraft-explode-layers" ||
-        manifest.id === "photocraft-smooth-brush" ||
+      withheld.includes(manifest.id) ||
         (manifest.kind === "source" && nativeIds.has(manifest.app)),
     ).toBe(true);
   }
