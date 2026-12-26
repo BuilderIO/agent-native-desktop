@@ -3689,6 +3689,11 @@ export function createEditorSourceEditions(
       return status();
     }
 
+    async function rollbackVersion() {
+      const state = await read();
+      return state?.prior && state.saved ? checkoutVersion(state.prior) : undefined;
+    }
+
     async function rollback(failedUpgrade?: string) {
       const existing = await read();
       if (!existing?.saved) return status();
@@ -4882,6 +4887,7 @@ export function createEditorSourceEditions(
       personalEdition: async () => personalEdition(await read()),
       upgrade,
       nativeBaseChanged,
+      rollbackVersion,
       inspectPackageStatus,
       preparePackageRollback,
       reconcilePackageRollback,
@@ -5061,6 +5067,7 @@ export function createEditorSourceEditions(
     upgrade: (id: string, automatic = false, signal?: AbortSignal) =>
       serial(id, () => appManager(id).upgrade(automatic, undefined, signal)),
     nativeBaseChanged: (id: string) => serial(id, () => appManager(id).nativeBaseChanged()),
+    rollbackVersion: (id: string) => appManager(id).rollbackVersion(),
     inspectPackageStatus: (
       id: string,
       context: { readonly version: string; readonly previousVersion?: string },

@@ -910,7 +910,12 @@ export function createLauncherPackages(
     };
   }
 
+  function requireClosed(id: string) {
+    if (hooks?.isOpen?.(id)) throw new Error("The package is still in use.");
+  }
+
   return {
+    requireClosed,
     servedEditor(id: string) {
       const entry = served.get(id);
       if (entry && entry.archive === mounted.get(id))
@@ -919,6 +924,10 @@ export function createLauncherPackages(
     },
     version(id: string) {
       return mounted.get(id)?.version;
+    },
+    async installedVersion(id: string) {
+      if (!/^[a-z0-9-]+$/.test(id)) throw new Error("Unknown launcher package");
+      return mounted.get(id)?.version ?? (await readMetadata(NodePath.join(base, id)))?.version;
     },
     status(id: string) {
       if (!/^[a-z0-9-]+$/.test(id)) throw new Error("Unknown launcher package");
@@ -983,6 +992,15 @@ export function createLauncherPackages(
           checkedAt: current.checkedAt,
         };
         const stagingJob = staging.get(id);
+        const beforeUpgrade = async () => {
+          const { version, sha256 } = release;
+          await hooks?.onBeforeUpgrade?.({
+            id,
+            automatic: frequency !== "now",
+            from: prior ? { version: prior.version, sha256: prior.sha256 } : { version, sha256 },
+            to: { version, sha256 },
+          });
+        };
         const desktopVersion =
           hooks?.desktopVersion && parseSemver(hooks.desktopVersion)
             ? hooks.desktopVersion
@@ -1020,6 +1038,10 @@ export function createLauncherPackages(
                 (checkedAt >= existing.checkedAt &&
                   checkedAt - existing.checkedAt < intervals[frequency]))))
         ) {
+          if (frequency === "now") {
+            requireClosed(id);
+            await beforeUpgrade();
+          }
           if (raisedDesktopVersion) {
             await writeMetadata(directory, {
               version: current.version,
@@ -1100,8 +1122,9 @@ export function createLauncherPackages(
           }));
         // A closed tab only speaks for its window. Check every frame after the download,
         // inside the queue that holds back subsequent opens until the swap finishes.
-        if (closedVersion && current && next !== current && hooks?.isOpen?.(id)) {
-          next.close();
+        if ((frequency === "now" || (current && next !== current)) && hooks?.isOpen?.(id)) {
+          if (next !== current) next.close();
+          if (existing && !closedVersion && frequency !== "now") return existing;
           throw new Error("The package is still in use.");
         }
         if (current && request) {
@@ -1116,16 +1139,11 @@ export function createLauncherPackages(
         request?.onProgress("Applying the verified package");
         const upgrading = prior && prior.sha256 !== sha256;
         // A staged rebuild opens on the next launch without replaying source changes.
-        if (upgrading && (!sameVersion || frequency !== "open") && hooks?.onBeforeUpgrade) {
+        if (frequency === "now" || (upgrading && (!sameVersion || frequency !== "open"))) {
           try {
-            await hooks.onBeforeUpgrade({
-              id,
-              automatic: frequency !== "now",
-              from: { version: prior.version, sha256: prior.sha256 },
-              to: { version, sha256 },
-            });
+            await beforeUpgrade();
           } catch (error) {
-            next.close();
+            if (next !== current) next.close();
             if (current) {
               const previous = validPrevious(current, current.previous);
               if (existing && frequency !== "now") {
@@ -1241,6 +1259,7 @@ export function createLauncherPackages(
         };
         let transaction: RollbackTransaction | undefined;
         try {
+          requireClosed(id);
           transaction = (await hooks?.onBeforeRollback?.(rollbackContext)) ?? undefined;
           if (transaction) {
             await writeMetadata(directory, {

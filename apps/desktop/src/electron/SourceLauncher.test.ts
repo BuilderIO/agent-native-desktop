@@ -362,7 +362,7 @@ it("cancels the PhotoCraft parent download before publishing its package", async
     packages.version,
     true,
     undefined,
-    (app, transfer) => packages.ensure(app, "manual", transfer),
+    packages,
   );
   const owner = windowOwner();
   const requestId = "photo";
@@ -1846,8 +1846,13 @@ it.each(["reviewedRemove", "reviewedUndo"] as const)(
         installed = change.operation === "install";
       },
     });
-    const ensurePackage = vi.fn(async () => ({ version: "0.0.34" }));
-    await using app = await fixture(undefined, ensurePackage);
+    const ensurePackage = vi.fn(async () => ({ version: "0.0.34", url: "", checkedAt: 0 }));
+    await using app = await fixture(undefined, {
+      ensure: ensurePackage,
+      rollback: vi.fn(),
+      installedVersion: vi.fn(),
+      requireClosed: vi.fn(),
+    });
     const owner = windowOwner();
     const settled = async () => {
       const result = await app.handle({ action: "reviewedList" }, owner);
