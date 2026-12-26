@@ -9,6 +9,7 @@ import {
 import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationDispatchCommandError,
+  ProviderInstanceId,
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
@@ -44,6 +45,7 @@ import {
   emitThreadEvent,
   installFakeEnvironment,
   rejectPendingCommand,
+  setFakeCapabilities,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -94,6 +96,29 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
     prepareImageForAttachment: async (...args) => {
       await compression.gate;
       return actual.prepareImageForAttachment(...args);
+    },
+  };
+});
+
+// While active, the composer is dictating and `finish` delivers the transcript to a queued send.
+const dictation = vi.hoisted(() => ({
+  active: false,
+  finish: null as ((text: string) => void) | null,
+}));
+vi.mock(import("~/speech/useEnvironmentSpeechInput"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useEnvironmentSpeechInput: (input) => {
+      const speech = actual.useEnvironmentSpeechInput(input);
+      if (!dictation.active) return speech;
+      return {
+        ...speech,
+        blocksSubmission: true,
+        submitAfterDictation: (submit) => {
+          dictation.finish = submit;
+        },
+      };
     },
   };
 });
@@ -275,15 +300,6 @@ it("a first New worktree send reaches launch while Git status is pending", async
   using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
     Effect.succeed({ commands: [] }),
   );
-  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
-    Effect.succeed({
-      refs: [{ name: "main", current: true, isDefault: true, worktreePath: null }],
-      isRepo: true,
-      hasPrimaryRemote: true,
-      nextCursor: null,
-      totalCount: 1,
-    }),
-  );
   using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
     ORCHESTRATION_V2_WS_METHODS.launchThread,
     Effect.fail(new LaunchRefused()),
@@ -310,10 +326,194 @@ it("a first New worktree send reaches launch while Git status is pending", async
   await insertText("Start without waiting for status");
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
-  expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree", baseRef: "main" });
+  expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
+  const projectCheck = page.getByText("Check project and base branch", { exact: true }).first();
+  await expect.element(projectCheck).toBeVisible();
+  const setup = page.getByRole("region", { name: "Worktree setup" });
+  await expect.element(setup.getByText("Check out files")).toBeVisible();
+  await expect.element(setup.getByText("Start agent")).toBeVisible();
+  await userEvent.click(setup.getByRole("button", { name: "Details" }));
+  await expect.element(setup.getByText("Project", { exact: true })).toBeVisible();
   launch.release();
+  await expect.element(projectCheck).not.toBeInTheDocument();
   await expect.element(editor).toHaveTextContent("Start without waiting for status");
 });
+
+/** Opens a New worktree draft that has no base branch yet, with its launch and lookups held. */
+async function openWorktreeDraft(slug: string) {
+  await page.viewport(1280, 800);
+  const disposables = new AsyncDisposableStack();
+  disposables.use(installFakeEnvironment([]));
+  const lookups = Promise.withResolvers<void>();
+  // Resolves at the first lookup a send makes, while it still waits to start.
+  const sending = Promise.withResolvers<void>();
+  disposables.defer(() => lookups.resolve());
+  disposables.use(
+    answerRpc(WS_METHODS.workspaceLayoutCommands, () => {
+      sending.resolve();
+      return Effect.promise(() => lookups.promise).pipe(Effect.as({ commands: [] }));
+    }),
+  );
+  disposables.use(
+    answerRpc(WS_METHODS.vcsListRefs, () => {
+      sending.resolve();
+      return Effect.promise(() => lookups.promise).pipe(
+        Effect.as({
+          refs: [
+            { name: "feature-x", current: true, isDefault: false, worktreePath: null },
+            { name: "main", current: false, isDefault: true, worktreePath: null },
+          ],
+          isRepo: true,
+          hasPrimaryRemote: true,
+          nextCursor: null,
+          totalCount: 2,
+        }),
+      );
+    }),
+  );
+  const launch = disposables.use(
+    holdRpc<OrchestrationV2ThreadLaunchInput>(
+      ORCHESTRATION_V2_WS_METHODS.launchThread,
+      Effect.fail(new LaunchRefused()),
+    ),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make(`draft-${slug}`);
+  const threadId = ThreadId.make(`thread-${slug}`);
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId,
+      envMode: "worktree",
+      workspaceExplicit: true,
+    });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  disposables.use(await render(<AppRoot router={router} />, { router: false }));
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+  await userEvent.click(editor);
+  return {
+    draftId,
+    threadId,
+    router,
+    editor,
+    launch,
+    sending: sending.promise,
+    finishLookups: () => lookups.resolve(),
+    [Symbol.asyncDispose]: () => disposables.disposeAsync(),
+  };
+}
+
+it("a New worktree send leaves the default branch to the server and shows the branch controls if it is refused", async () => {
+  // The repository is known here, as after its status has loaded.
+  rememberCheckoutIsRepo(ENVIRONMENT_ID, "/workspace/render", true);
+  await using draft = await openWorktreeDraft("worktree-default-base");
+  await insertText("Start from the default branch");
+  draft.finishLookups();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+  expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
+  draft.launch.release();
+  await expect.element(draft.editor).toHaveTextContent("Start from the default branch");
+  await expect.element(page.getByRole("combobox", { name: /^Branch:/ })).toBeVisible();
+});
+
+it("a branch picked after a New worktree send starts still wins over the default", async () => {
+  await using draft = await openWorktreeDraft("worktree-late-pick");
+  await insertText("Start from my branch");
+  await userEvent.keyboard("{Enter}");
+  await draft.sending;
+  useComposerDraftStore.getState().setDraftThreadContext(draft.draftId, { branch: "release" });
+  draft.finishLookups();
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+  expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({
+    type: "worktree",
+    baseRef: "release",
+  });
+});
+
+it.each(["message cleared", "current checkout chosen"] as const)(
+  "a New worktree send stops when its draft changes before it starts (%s)",
+  async (change) => {
+    await using draft = await openWorktreeDraft(`worktree-${change.replaceAll(" ", "-")}`);
+    await insertText("Do not start this");
+    await userEvent.keyboard("{Enter}");
+    await draft.sending;
+    const store = useComposerDraftStore.getState();
+    if (change === "message cleared") store.clearComposerContent(draft.draftId);
+    else store.setDraftThreadContext(draft.draftId, { envMode: "local" });
+    draft.finishLookups();
+    await expect
+      .element(
+        page.getByText("Draft changed while preparing this message. Review it and send again."),
+      )
+      .toBeVisible();
+    expect(draft.launch.calls).toHaveLength(0);
+    expect(readComposerDraftPrompt(draft.draftId)).toBe(
+      change === "message cleared" ? "" : "Do not start this",
+    );
+  },
+);
+
+it("a dictated New worktree message starts its own thread after the person leaves the chat", async () => {
+  dictation.active = true;
+  using _dictation = {
+    [Symbol.dispose]: () => Object.assign(dictation, { active: false, finish: null }),
+  };
+  await using draft = await openWorktreeDraft("worktree-dictated");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(dictation.finish).not.toBeNull());
+  const otherDraftId = DraftId.make("draft-opened-meanwhile");
+  const store = useComposerDraftStore.getState();
+  store.setLogicalProjectDraftThreadId(
+    "opened-meanwhile",
+    scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID),
+    otherDraftId,
+    { threadId: ThreadId.make("thread-opened-meanwhile") },
+  );
+  // The composer on screen then has another model, which says nothing about the message left behind.
+  store.setModelSelection(otherDraftId, {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-6.3-astra",
+  });
+  await act(() =>
+    draft.router.navigate({ to: "/draft/$draftId", params: { draftId: otherDraftId } }),
+  );
+  await expect
+    .element(page.getByRole("button", { name: "GPT-6.3 Astra", exact: true }))
+    .toBeVisible();
+  store.setPrompt(draft.draftId, "Dictated words");
+  dictation.finish!("Dictated words");
+  draft.finishLookups();
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+  expect(draft.launch.calls[0]).toMatchObject({
+    threadId: draft.threadId,
+    workspaceStrategy: { type: "worktree" },
+    initialMessage: { text: "Dictated words" },
+  });
+  expect(readComposerDraftPrompt(otherDraftId)).toBe("");
+  await expect.element(page.getByText(/Draft changed while preparing/)).not.toBeInTheDocument();
+});
+
+it("an older server that needs a base branch keeps a New worktree message and shows the branch controls", async () => {
+  rememberCheckoutIsRepo(ENVIRONMENT_ID, "/workspace/render", true);
+  await using draft = await openWorktreeDraft("worktree-older-server");
+  await act(() => setFakeCapabilities({ worktreeLaunchDefaultBaseRef: false }));
+  await insertText("Start on an older server");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByText("Select a base branch before sending in New worktree mode."))
+    .toBeVisible();
+  expect(draft.launch.calls).toHaveLength(0);
+  await expect.element(page.getByRole("combobox", { name: /^Branch:/ })).toBeVisible();
+  await expect.element(draft.editor).toHaveTextContent("Start on an older server");
+});
+
 it.each(["image only", "text with an image"] as const)(
   "a failed first send (%s) keeps the new draft and lets the user copy any failed message text",
   async (kind) => {
@@ -1805,174 +2005,4 @@ it("F2 right after clicking the open thread's sidebar row still starts its renam
   );
   // The focused surface (a terminal, when one has focus) must not also receive the F2.
   expect(focusedKeys).toEqual([]);
-});
-
-it("a first New worktree send defaults its base branch while Git status is still pending", async () => {
-  using _environment = installFakeEnvironment([]);
-  using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
-    Effect.succeed({ commands: [] }),
-  );
-  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
-    Effect.succeed({
-      refs: [
-        { name: "feature-x", current: true, isDefault: false, worktreePath: null },
-        { name: "main", current: false, isDefault: true, worktreePath: null },
-      ],
-      isRepo: true,
-      hasPrimaryRemote: true,
-      nextCursor: null,
-      totalCount: 2,
-    }),
-  );
-  using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
-    ORCHESTRATION_V2_WS_METHODS.launchThread,
-    Effect.fail(new LaunchRefused()),
-  );
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  // No repository-cache seeding: Git status has not arrived yet, as on first open.
-  const draftId = DraftId.make("draft-worktree-pending-base");
-  useComposerDraftStore
-    .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-      threadId: ThreadId.make("thread-worktree-pending-base"),
-      envMode: "worktree",
-      workspaceExplicit: true,
-    });
-  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, { router: false });
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(editor).toBeVisible();
-  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
-  await userEvent.click(editor);
-  await insertText("Start before Git status arrives");
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
-  expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree", baseRef: "main" });
-  launch.release();
-});
-
-it("changing the model while a New worktree base branch is looked up stops the send", async () => {
-  using _environment = installFakeEnvironment([]);
-  using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
-    Effect.succeed({ commands: [] }),
-  );
-  const gate = Promise.withResolvers<void>();
-  using _releaseRefs = {
-    [Symbol.dispose]: () => gate.resolve(),
-  };
-  let refsCalls = 0;
-  using _refs = answerRpc(WS_METHODS.vcsListRefs, () => {
-    refsCalls += 1;
-    return Effect.promise(() => gate.promise).pipe(
-      Effect.andThen(
-        Effect.succeed({
-          refs: [
-            { name: "feature-x", current: true, isDefault: false, worktreePath: null },
-            { name: "main", current: false, isDefault: true, worktreePath: null },
-          ],
-          isRepo: true,
-          hasPrimaryRemote: true,
-          nextCursor: null,
-          totalCount: 2,
-        }),
-      ),
-    );
-  });
-  using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
-    ORCHESTRATION_V2_WS_METHODS.launchThread,
-    Effect.fail(new LaunchRefused()),
-  );
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  rememberCheckoutIsRepo(ENVIRONMENT_ID, "/workspace/render", true);
-  const draftId = DraftId.make("draft-worktree-model-changed");
-  useComposerDraftStore
-    .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-      threadId: ThreadId.make("thread-worktree-model-changed"),
-      envMode: "worktree",
-      workspaceExplicit: true,
-    });
-  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, { router: false });
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(editor).toBeVisible();
-  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
-  await userEvent.click(editor);
-  await insertText("Wait for the branch lookup");
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(refsCalls).toBe(1));
-  await page.getByRole("button", { name: "GPT-6.2 Sol", exact: true }).click();
-  await expect.element(page.getByRole("option", { name: /GPT-6\.3/ })).toBeVisible();
-  await page.getByRole("option", { name: /GPT-6\.3/ }).click();
-  await expect
-    .element(page.getByRole("button", { name: "GPT-6.3 Astra", exact: true }))
-    .toBeVisible();
-  gate.resolve();
-  await expect
-    .element(
-      page.getByText("Draft changed while preparing this message. Review it and send again."),
-    )
-    .toBeVisible();
-  expect(launch.calls).toHaveLength(0);
-  launch.release();
-});
-
-it("an Agent-Native New worktree draft sends from the repository default branch without branch controls", async () => {
-  using _environment = installFakeEnvironment([]);
-  using _layoutCommands = answerRpc(WS_METHODS.workspaceLayoutCommands, () =>
-    Effect.succeed({ commands: [] }),
-  );
-  using _refs = answerRpc(WS_METHODS.vcsListRefs, () =>
-    Effect.succeed({
-      refs: [
-        { name: "feature-x", current: true, isDefault: false, worktreePath: null },
-        { name: "main", current: false, isDefault: true, worktreePath: null },
-      ],
-      isRepo: true,
-      hasPrimaryRemote: true,
-      nextCursor: null,
-      totalCount: 2,
-    }),
-  );
-  using launch = holdRpc<OrchestrationV2ThreadLaunchInput>(
-    ORCHESTRATION_V2_WS_METHODS.launchThread,
-    Effect.fail(new LaunchRefused()),
-  );
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  // Git status is known for this checkout, as after it has loaded in a real session.
-  rememberCheckoutIsRepo(ENVIRONMENT_ID, "/workspace/render", true);
-  const draftId = DraftId.make("draft-worktree-default-base");
-  useComposerDraftStore
-    .getState()
-    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
-      threadId: ThreadId.make("thread-worktree-default-base"),
-      envMode: "worktree",
-      workspaceExplicit: true,
-    });
-  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, { router: false });
-  const editor = page.getByTestId("composer-editor");
-  await expect.element(editor).toBeVisible();
-  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
-  await userEvent.click(editor);
-  await insertText("Start from the default branch");
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() => expect(launch.calls).toHaveLength(1));
-  expect(launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree", baseRef: "main" });
-  await expect
-    .element(page.getByText("Select a base branch before sending in New worktree mode."))
-    .not.toBeInTheDocument();
-  launch.release();
 });

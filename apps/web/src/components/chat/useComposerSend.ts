@@ -53,7 +53,6 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
 import { isClearComposerCommand, parseSideChatCommand } from "@t3tools/shared/composerTrigger";
 import { readWorktreeBaseBranch } from "../../worktreeRepositoryChoiceStore";
-import { resolveDefaultWorktreeBaseBranch } from "../BranchToolbar.logic";
 import { armFreshSession, disarmFreshSession, readFreshSessionArm } from "./freshSessionArms";
 import {
   mergeDirectPreviewAnnotation,
@@ -383,8 +382,8 @@ interface ComposerSendInput {
   }) => Promise<AtomCommandResult<void, unknown>>;
   /** Links a checked-out pull request to its thread; best effort, failures only logged. */
   readonly linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void;
-  /** Reveals the branch controls when a New worktree send has no base branch to default to. */
-  readonly onWorktreeBaseBranchMissing?: (() => void) | undefined;
+  /** Shows a draft's branch controls, for a New worktree send that found no base branch. */
+  readonly setDraftGitControlsThreadKey: (threadKey: string | null) => void;
 }
 
 /**
@@ -471,7 +470,7 @@ export function useComposerSend(input: ComposerSendInput) {
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
-    onWorktreeBaseBranchMissing,
+    setDraftGitControlsThreadKey,
   } = input;
   const gt = useGT();
   const { styleWorkspace, proposalWorkspace, proposalMessage, panel } = useLibrary();
@@ -500,7 +499,6 @@ export function useComposerSend(input: ComposerSendInput) {
   const refreshLocalStatus = useAtomCommand(vcsEnvironment.refreshLocalStatusForPicker, {
     reportFailure: false,
   });
-  const readRefs = useAtomCommand(vcsEnvironment.readRefs, { reportFailure: false });
   const setComposerDraftPrompt = useComposerDraftStore((store) => store.setPrompt);
   const clearComposerDraftContent = useComposerDraftStore((store) => store.clearComposerContent);
   const sendToMultipleModels = useMultipleModelSend({
@@ -1490,17 +1488,28 @@ export function useComposerSend(input: ComposerSendInput) {
       composerImages.length > 0 &&
       (activeThread.modelSelection.instanceId !== ctxSelectedModelSelection.instanceId ||
         activeThread.modelSelection.model !== ctxSelectedModelSelection.model);
-    let projectIsGitRepo = knownIsGitRepo;
+    // The stored draft, never the composer on screen, says where this message starts: a branch
+    // picked after Send still counts, and the person may be in another chat by now.
+    const readStoredDraft = () =>
+      isLocalDraftThread && draftId && sendEnvMode === "worktree"
+        ? useComposerDraftStore.getState().getDraftSession(draftId)
+        : null;
+    const readStartBranch = () => readStoredDraft()?.branch ?? activeThreadBranch;
+    const serverPicksWorktreeBase =
+      readEnvironmentPresentation(environmentId)?.serverConfig?.environment.capabilities
+        .worktreeLaunchDefaultBaseRef === true;
+    // Without a branch, only a plain folder matters here: the server finds a repository's default.
+    let projectIsGitRepo =
+      serverPicksWorktreeBase && knownIsGitRepo === true ? undefined : knownIsGitRepo;
     if (
       knownIsGitRepo === undefined &&
-      readEnvironmentPresentation(environmentId)?.serverConfig?.environment.capabilities
-        .worktreeLaunchWithoutBaseRef !== true &&
+      !serverPicksWorktreeBase &&
       sendEnvMode === "worktree" &&
       !activeThreadBranch &&
       !activeThread.worktreePath &&
       !activeProjectIsScratch
     ) {
-      // Older environments require a base ref in every worktree launch.
+      // Older environments require a base ref to start a worktree in a repository.
       projectIsGitRepo = true;
       const draftBeforeStatus = useComposerDraftStore
         .getState()
@@ -1536,7 +1545,7 @@ export function useComposerSend(input: ComposerSendInput) {
       activeMessageCount,
       sendEnvMode,
       worktreePath: activeThread.worktreePath,
-      activeThreadBranch,
+      activeThreadBranch: readStartBranch(),
       projectIsGitRepo,
       plainProjectBaseBranch,
       isScratchProject: activeProjectIsScratch,
@@ -1547,94 +1556,13 @@ export function useComposerSend(input: ComposerSendInput) {
       freshContext: freshArm !== undefined,
       queueBehindModelSwitch: switchesModelWithImageDuringRun,
     };
-    let {
+    const {
       missingWorktreeBaseBranch,
       baseBranchForWorktree,
       compactBeforeSend,
       turnDispatchMode,
       shouldQueueBehindActiveRun,
     } = planComposerTurn(turnPlanInput);
-    let sendActiveThreadBranch = activeThreadBranch;
-    // Git status may still be pending (baseBranchForWorktree is then undefined and the launch
-    // would carry no base), so look the base up whenever the plan has none to start from. A
-    // hidden branch selector (Agent-Native drafts hide it) never defaulted the base either.
-    if (missingWorktreeBaseBranch || baseBranchForWorktree === undefined) {
-      // Resolve the same default the visible selector picks: the repository's default branch,
-      // else the branch checked out now.
-      const draftBeforeRefs = useComposerDraftStore
-        .getState()
-        .getComposerDraft(composerDraftTarget);
-      const modelSelectionBeforeLookup = ctxSelectedModelSelection;
-      const runtimeModeBeforeLookup = runtimeMode;
-      sendInFlightRef.current = true;
-      const refsResult = await readRefs(
-        {
-          environmentId,
-          input: { cwd: activeProject.workspaceRoot, limit: 2 },
-        },
-        { signal: AbortSignal.timeout(5_000) },
-      ).finally(() => {
-        sendInFlightRef.current = false;
-      });
-      const liveModelSelection = composerRef.current?.getSendContext()?.selectedModelSelection;
-      if (
-        composerDraftContentChanged(
-          draftBeforeRefs,
-          useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
-        ) ||
-        currentChat().runtimeMode !== runtimeModeBeforeLookup ||
-        liveModelSelection?.instanceId !== modelSelectionBeforeLookup.instanceId ||
-        liveModelSelection?.model !== modelSelectionBeforeLookup.model
-      ) {
-        setThreadError(
-          threadIdForSend,
-          m(msg("Draft changed while preparing this message. Review it and send again.")),
-        );
-        return;
-      }
-      if (refsResult._tag === "Success" && !refsResult.value.isRepo) {
-        // Status was still pending: a plain folder starts its repositories from HEAD.
-        projectIsGitRepo = false;
-        ({
-          missingWorktreeBaseBranch,
-          baseBranchForWorktree,
-          compactBeforeSend,
-          turnDispatchMode,
-          shouldQueueBehindActiveRun,
-        } = planComposerTurn({ ...turnPlanInput, projectIsGitRepo: false }));
-      } else if (refsResult._tag === "Success") {
-        const defaultBaseBranch = resolveDefaultWorktreeBaseBranch(refsResult.value.refs);
-        if (defaultBaseBranch) {
-          sendActiveThreadBranch = defaultBaseBranch;
-          if (isLocalDraftThread) {
-            useComposerDraftStore.getState().setDraftThreadContext(composerDraftTarget, {
-              branch: defaultBaseBranch,
-              projectRef: scopeProjectRef(environmentId, activeProject.id),
-            });
-          }
-          ({
-            missingWorktreeBaseBranch,
-            baseBranchForWorktree,
-            compactBeforeSend,
-            turnDispatchMode,
-            shouldQueueBehindActiveRun,
-          } = planComposerTurn({
-            ...turnPlanInput,
-            activeThreadBranch: defaultBaseBranch,
-            projectIsGitRepo: true,
-          }));
-        } else if (projectIsGitRepo === undefined) {
-          // A repository with no default or current branch has no base to default to.
-          ({
-            missingWorktreeBaseBranch,
-            baseBranchForWorktree,
-            compactBeforeSend,
-            turnDispatchMode,
-            shouldQueueBehindActiveRun,
-          } = planComposerTurn({ ...turnPlanInput, projectIsGitRepo: true }));
-        }
-      }
-    }
     if (
       switchesModelWithImageDuringRun &&
       (dispatchMode === "auto" || dispatchMode === "steer") &&
@@ -1651,7 +1579,7 @@ export function useComposerSend(input: ComposerSendInput) {
       );
     }
     if (missingWorktreeBaseBranch) {
-      onWorktreeBaseBranchMissing?.();
+      setDraftGitControlsThreadKey(activeThreadKey);
       setThreadError(
         threadIdForSend,
         m(msg("Select a base branch before sending in New worktree mode.")),
@@ -1775,6 +1703,15 @@ export function useComposerSend(input: ComposerSendInput) {
       appDraft ?? useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
     const draftChangedDuringPreparation = () => {
       if (isCurrentRouteThread() && composerRef.current?.hasPendingAttachments() === true)
+        return true;
+      const stored = readStoredDraft();
+      if (
+        stored &&
+        (stored.envMode !== "worktree" ||
+          stored.worktreePath !== null ||
+          stored.environmentId !== environmentId ||
+          stored.projectId !== activeProject.id)
+      )
         return true;
       const draft = useComposerDraftStore.getState().getComposerDraft(composerDraftTarget);
       return composerDraftContentChanged(draftBeforePreparation, draft);
@@ -2012,6 +1949,11 @@ export function useComposerSend(input: ComposerSendInput) {
         return;
       }
     }
+    const startBranch = readStartBranch();
+    const worktreeBaseBranch = planComposerTurn({
+      ...turnPlanInput,
+      activeThreadBranch: startBranch,
+    }).baseBranchForWorktree;
     // Every check that can abort the send is behind us, so the pane state is now on its way.
     const undoPaneDelivery = appView?.markDelivered();
     if (
@@ -2049,7 +1991,7 @@ export function useComposerSend(input: ComposerSendInput) {
       await sendToMultipleModels({
         threadId: threadIdForSend,
         project: activeProject,
-        branch: sendActiveThreadBranch!,
+        branch: startBranch!,
         selections: multipleModelSelections,
         targets: multipleTargets,
         sendSnapshot,
@@ -2229,7 +2171,7 @@ export function useComposerSend(input: ComposerSendInput) {
                       modelSelection: threadCreateModelSelection,
                       runtimeMode,
                       interactionMode: DEFAULT_INTERACTION_MODE,
-                      branch: sendActiveThreadBranch,
+                      branch: startBranch,
                       worktreePath: activeThread.worktreePath,
                       createdAt: activeThread.createdAt,
                       // Per-app chats: the draft recorded the app it was started beside.
@@ -2249,11 +2191,9 @@ export function useComposerSend(input: ComposerSendInput) {
                 ? {
                     prepareWorktree: {
                       projectCwd: activeProject.workspaceRoot,
-                      ...(baseBranchForWorktree === undefined
+                      ...(worktreeBaseBranch == null
                         ? plainProjectBaseBranch && { plainProjectBaseBranch }
-                        : baseBranchForWorktree !== null && {
-                            baseBranch: baseBranchForWorktree,
-                          }),
+                        : { baseBranch: worktreeBaseBranch }),
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
                       ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),
                     },
@@ -2291,7 +2231,7 @@ export function useComposerSend(input: ComposerSendInput) {
         );
       }
       const finishProjectCheck =
-        baseBranchForWorktree === undefined && !sendQueuesBehindSetup && isCurrentRouteThread()
+        worktreeBaseBranch === undefined && !sendQueuesBehindSetup && isCurrentRouteThread()
           ? beginWorktreeSetup({ environmentId, threadId: threadIdForSend }, true)
           : undefined;
       const launch = startThreadTurn({
@@ -2327,7 +2267,7 @@ export function useComposerSend(input: ComposerSendInput) {
               scopeProjectRef(activeProject.environmentId, activeProject.id),
               resolveBackgroundDraftWorkspaceOptions({
                 envMode: sendEnvMode,
-                branch: sendActiveThreadBranch,
+                branch: startBranch,
                 startFromOrigin,
               }),
             ),
@@ -2418,6 +2358,7 @@ export function useComposerSend(input: ComposerSendInput) {
     if (failure !== null) {
       // The agent may never have seen the pane state, so the next send carries it again.
       undoPaneDelivery?.();
+      if (worktreeBaseBranch === undefined) setDraftGitControlsThreadKey(activeThreadKey);
       let recoveryThreadId = threadIdForSend;
       if (isLocalDraftThread && draftId && draftThread) {
         const failureError = squashAtomCommandFailure(failure);

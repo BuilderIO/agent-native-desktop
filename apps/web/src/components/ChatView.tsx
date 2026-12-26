@@ -3929,9 +3929,6 @@ export default function ChatView(props: ChatViewProps) {
     scrollToEnd,
     setThreadError,
   });
-  const onWorktreeBaseBranchMissingStable = useStableCallback(() => {
-    if (activeThreadKey) setDraftGitControlsThreadKey(activeThreadKey);
-  });
   const { onSend: onSendUntracked, captureDetachedSend } = useComposerSend({
     launcherChat,
     appChatName,
@@ -4014,7 +4011,7 @@ export default function ChatView(props: ChatViewProps) {
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
-    onWorktreeBaseBranchMissing: onWorktreeBaseBranchMissingStable,
+    setDraftGitControlsThreadKey,
   });
 
   const onWorktreeSetupWorkLocally = () => {
