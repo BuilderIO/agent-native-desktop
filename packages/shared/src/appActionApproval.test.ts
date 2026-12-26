@@ -7,6 +7,8 @@ import {
   needsReviewNotice,
   hidesCallText,
   readMailNotice,
+  ownToolQuestion,
+  questionDetails,
   splitApprovalSummaryDetail,
   summarizeAgentNativeToolCall,
   unlistedEvents,
@@ -426,9 +428,7 @@ describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
           { type: "text", text: "Hello" },
         ],
       }),
-    ).toBe(
-      "Create 1 frame (Winter Cottage) with 1 rectangle, 1 ellipse, 1 circle, 1 text item in the open app.",
-    );
+    ).toBe("Create 1 frame with 1 rectangle, 1 ellipse, 1 circle, 1 text item in the open app.");
 
     expect(
       summarizeAgentNativeToolCall("agent_native_create_content", {
@@ -449,7 +449,7 @@ describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
         fill: "#22c55e",
         opacity: 0.5,
       }),
-    ).toBe('Edit the selected object (rename to "Header", fill #22c55e, opacity 50%).');
+    ).toBe("Edit the selected object (rename, fill #22c55e, opacity 50%).");
 
     expect(
       summarizeAgentNativeToolCall("mcp__t3-code__agent_native_update_elements", {
@@ -467,6 +467,127 @@ describe("summarizeAgentNativeToolCall and splitApprovalSummaryDetail", () => {
     ).toBe("Change the canvas background to #0f172a.");
 
     expect(summarizeAgentNativeToolCall("bash", { command: "rm -rf /tmp/x" })).toBeNull();
+  });
+
+  const headline = (question: string) => question.split("\n")[0];
+
+  it("says Open only for a call that just opens the app", () => {
+    const calls = [
+      { type: "New words" },
+      { click: "Subject", type: "New words" },
+      { click: "Archive" },
+      { path: "/settings" },
+      { navigate: { threadId: "one", compose: "reply", body: "private words" } },
+    ];
+    for (const extra of calls) {
+      const input = { app: "mail", ...extra };
+      const question = ownToolQuestion("agent_native_app_open", input);
+      expect(headline(question)).toBe("agent_native_app_open");
+      expect(question).toContain(JSON.stringify(input));
+      expect(summarizeAgentNativeToolCall("mcp__t3-code__agent_native_app_open", input)).toBe(
+        "agent_native_app_open",
+      );
+    }
+    expect(headline(ownToolQuestion("agent_native_app_open", { app: "mail" }))).toBe("Open Mail");
+    expect(summarizeAgentNativeToolCall("agent_native_app_open", { app: "mail" })).toBe(
+      "Open Mail",
+    );
+    // Cut off before its last argument.
+    expect(
+      splitApprovalSummaryDetail(
+        'mcp__t3-code__agent_native_app_open: {"app":"mail","navigate":{"compose":"rep...',
+      )?.summary,
+    ).toBe("agent_native_app_open");
+  });
+
+  it("names a connected app's action and operation, with or without the app", () => {
+    const call = (input: object) => ownToolQuestion("agent_native_app_call", input);
+    const remove = { tool: "manage-event", arguments: { operation: "delete", title: "private" } };
+    expect(call(remove)).toBe("manage-event: delete");
+    expect(call({ app: "calendar", ...remove })).toBe("calendar · manage-event: delete");
+    expect(
+      call({
+        app: "calendar",
+        tool: "manage-event",
+        arguments: { operation: "update", updates: [{ eventId: "one" }, { eventId: "two" }] },
+      }),
+    ).toBe("calendar · manage-event: update");
+    expect(call({ tool: "manage-event", arguments: { operation: { type: "delete" } } })).toBe(
+      "manage-event: delete",
+    );
+    expect(call({ tool: "manage-event", arguments: { operation: "get", action: "delete" } })).toBe(
+      "manage-event: get, delete",
+    );
+    // Only words we know. Any other one could be private.
+    for (const word of ["ProjectOrchid", "private words", "deleted"])
+      expect(
+        call({ tool: "manage-event", arguments: { operation: word, action: word, type: word } }),
+      ).toBe("manage-event");
+    expect(ownToolQuestion("agent_native_tabs", { action: "ProjectOrchid" }).split("\n")[0]).toBe(
+      "agent_native_tabs",
+    );
+    expect(call({ tool: "not a name", arguments: {} })).toBe("agent_native_app_call");
+  });
+
+  it("uses our words only when every argument is one it knows", () => {
+    const known: ReadonlyArray<readonly [string, object, string]> = [
+      ["agent_native_apps", {}, "List your apps"],
+      ["agent_native_screenshot", {}, "Take a picture of the open app"],
+      ["agent_native_app_open", { app: "mail" }, "Open Mail"],
+      ["agent_native_app_get", { app: "mail", action: "get" }, "Install Mail"],
+      ["agent_native_app_get", { app: "mail", action: "open" }, "Open Mail"],
+      ["agent_native_app_pin_to_dock", { app: "mail" }, "Pin Mail to the Dock"],
+      ["app_get_state", {}, "Check this app"],
+      ["app_list_mods", { app: "mail" }, "List the mods for Mail"],
+      ["app_install_mod", { app: "mail", mods: ["one", "two"] }, "Install 2 mods in Mail"],
+      ["app_remove_mod", { app: "mail", mods: ["one"] }, "Remove 1 mod from Mail"],
+      ["app_rebuild_and_reload", { app: "mail" }, "Rebuild and reload Mail"],
+    ];
+    for (const [tool, input, words] of known) {
+      expect(headline(ownToolQuestion(tool, input))).toBe(words);
+      // Its own name, at most with the operation.
+      const plain = new RegExp(`^${tool}(: (get|open))?$`);
+      for (const extra of ["surprise", { compose: "reply" }, ["private words"], true, null])
+        expect(headline(ownToolQuestion(tool, { ...input, unknown: extra }))).toMatch(plain);
+      expect(headline(ownToolQuestion(tool, { ...input, app: { id: "mail" } }))).toMatch(plain);
+    }
+    expect(headline(ownToolQuestion("app_remove_mod", { app: "mail", mods: [] }))).toBe(
+      "app_remove_mod",
+    );
+    expect(headline(ownToolQuestion("agent_native_app_get", { app: "mail" }))).toBe(
+      "agent_native_app_get",
+    );
+    // Before a call reports its arguments, nobody knows what else it holds.
+    expect(ownToolQuestion("agent_native_app_open")).toBe("agent_native_app_open");
+    expect(ownToolQuestion("app_remove_mod")).toBe("Remove a mod");
+  });
+
+  it("keeps what someone wrote out of the question and shortens it in the details", () => {
+    const words = "private words";
+    for (const [tool, input] of [
+      ["agent_native_create_content", { elements: [{ type: "frame", name: words }] }],
+      ["agent_native_edit_selection", { name: words }],
+      ["agent_native_app_open_recent", { query: words }],
+    ] as const) {
+      const question = ownToolQuestion(tool, input);
+      expect(splitApprovalSummaryDetail(question)?.summary).not.toContain(words);
+      expect(summarizeAgentNativeToolCall(tool, input)).not.toContain(words);
+      expect(question).toContain(JSON.stringify(input));
+    }
+    // These arguments can hold private messages, a secret or a one-time confirmation.
+    expect(ownToolQuestion("agent_native_app_call", { app: "mail", arguments: { words } })).toBe(
+      "mail · agent_native_app_call",
+    );
+    expect(ownToolQuestion("t3_thread_send", { message: words })).toBe("t3_thread_send");
+    expect(ownToolQuestion("app_open_publish_mod", { app: "mail", confirmation: words })).toBe(
+      "app_open_publish_mod",
+    );
+    const details = questionDetails({ app: "mail", type: "x".repeat(600) });
+    expect(JSON.parse(details)).toEqual({
+      app: "mail",
+      type: "x".repeat(500) + "… (100 more characters)",
+    });
+    expect(questionDetails({ mods: Array(2_000).fill("mod") })).toHaveLength(4_001);
   });
 
   it("splits summary+JSON, prefixed tool JSON, and raw app JSON while ignoring shell commands", () => {

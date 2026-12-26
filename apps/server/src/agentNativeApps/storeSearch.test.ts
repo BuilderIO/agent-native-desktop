@@ -135,7 +135,14 @@ describe("store search", () => {
     expect(summary("agent_native_app_get", { app: "photocraft", action: "get" })).toBe(
       "Install PhotoCraft",
     );
-    expect(describeStoreCall("app_remove_mod", install)).toBeUndefined();
+    expect(describeStoreCall("app_remove_mod", install)).toBe(
+      `Remove Darkroom Layout from PhotoCraft\n\n${JSON.stringify(install)}`,
+    );
+    expect(summary("agent_native_app_open", { app: "photocraft" })).toBe("Open PhotoCraft");
+    expect(summary("agent_native_app_open", { app: "photocraft", type: "New words" })).toBe(
+      "agent_native_app_open",
+    );
+    expect(summary("app_remove_mod", { ...install, force: true })).toBe("app_remove_mod");
   });
 
   it("ranks every eligible full name first and never expands the selected category", () => {
