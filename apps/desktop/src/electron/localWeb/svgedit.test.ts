@@ -81,7 +81,12 @@ it("counts a saved SVG as saved until the next change, and saves on Cmd+S", () =
     });
   NodeVM.runInNewContext(svgedit.pageFix!, {
     Element,
-    window: { svgEditor: editor },
+    window: {
+      svgEditor: editor,
+      addEventListener: (type: string, listener: (event: object) => void) => {
+        listeners[type] = listener;
+      },
+    },
     document: {
       activeElement: null,
       getElementById: () => button,
@@ -100,6 +105,13 @@ it("counts a saved SVG as saved until the next change, and saves on Cmd+S", () =
   editor.svgCanvas.runExtensions("onSavedDocument");
   expect(editor.showSaveWarning).toBe(false);
   expect(calls).toEqual(["onSavedDocument"]);
+  listeners.beforeunload!({});
+  expect(editor.showSaveWarning).toBe(false);
+  // Undo and typed text change the drawing without SVG-Edit marking it.
+  undoMgr.undoStackPointer -= 1;
+  listeners.beforeunload!({});
+  expect(editor.showSaveWarning).toBe(true);
+  undoMgr.undoStackPointer += 1;
   change();
   expect(editor.showSaveWarning).toBe(true);
   // Changed while the save window was open.
