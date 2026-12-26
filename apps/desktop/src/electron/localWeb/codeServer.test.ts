@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+import { afterEach, describe, expect, it, onTestFinished, vi } from "vite-plus/test";
 import {
   CODE_SERVER_SESSION_COOKIE,
   CODE_SERVER_VERSION,
@@ -129,15 +129,30 @@ describe("codeServer manifest", () => {
     });
   });
 
+  function workbenchPage(marker: string) {
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    onTestFinished(() => frame.remove());
+    const page = frame.contentDocument!;
+    page.head.innerHTML = `<style>.monaco-workbench .tab.${marker} { color: red; }</style>`;
+    page.body.innerHTML = `<div class="monaco-workbench"><div class="part editor"><div class="tab active"></div><div class="tab ${marker}"></div></div></div>`;
+    return page;
+  }
+
   it("checks inactive tabs without starting workbench shutdown", () => {
     const check = new Function("document", "return " + codeServerWindow.checkDirty);
-    const page = document.implementation.createHTMLDocument();
-    expect(check(page)).toBeNull();
-    page.body.innerHTML =
-      '<div class="monaco-workbench"><div class="part editor"><div class="tab active"></div><div class="tab dirty"></div></div></div>';
+    expect(check(document.implementation.createHTMLDocument())).toBeNull();
+    const page = workbenchPage("dirty");
     expect(check(page)).toBe(true);
     page.querySelector(".dirty")!.classList.remove("dirty");
     expect(check(page)).toBe(false);
+  });
+
+  it("returns unknown when tabs remain but the dirty marker has changed", () => {
+    const check = new Function("document", "return " + codeServerWindow.checkDirty);
+    const page = workbenchPage("modified");
+    page.head.insertAdjacentHTML("beforeend", "<style>.other .tab.dirty { color: red; }</style>");
+    expect(check(page)).toBeNull();
   });
 
   it("ships independent starter mods with gateway-safe ids and valid JS", () => {

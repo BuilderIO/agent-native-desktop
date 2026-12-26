@@ -575,7 +575,12 @@ async function runConfirmCloseUnsavedViews(
       }
     }
     const now = currentTime();
-    const lastInput = lastInputAt.get(window) ?? 0;
+    // A separate editor hosts its own dialog but inherits input tracking from its launcher.
+    let lastInput = lastInputAt.get(window) ?? 0;
+    for (const { contents } of live) {
+      const owner = views.get(contents)?.window;
+      if (owner) lastInput = Math.max(lastInput, lastInputAt.get(owner) ?? 0);
+    }
     const inputTarget = lastInput > 0 ? lastInput + QUIT_SETTLE_AFTER_INPUT_MS : 0;
     const blurTarget = lastInput > 0 && triggeredBlurSave ? now + QUIT_SETTLE_AFTER_INPUT_MS : 0;
     const waitMs = Math.min(Math.max(inputTarget, blurTarget), totalDeadline) - now;

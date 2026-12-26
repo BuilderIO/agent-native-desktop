@@ -2,6 +2,8 @@ import * as NodeEvents from "node:events";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 import {
   confirmUnsavedEditorsQuit,
+  noteWindowInput,
+  QUIT_SETTLE_AFTER_INPUT_MS,
   watchUnsavedEditors,
   setUnsavedEditorsDeps,
 } from "../window/UnsavedEditors.ts";
@@ -811,7 +813,11 @@ it("moves one editor between the pane and the Mac window without restarting it",
   contents.emit("dom-ready");
   expect(contents.insertCSS.mock.calls.at(-1)?.[0]).toContain("padding-left: 84px");
   for (const code of ["KeyW", "KeyP", "KeyS", "KeyQ", "KeyZ", "KeyV"]) {
-    contents.emit("before-input-event", {}, { type: "keyDown", code, meta: true });
+    contents.emit(
+      "before-input-event",
+      {},
+      { type: "keyDown", key: code.slice(3).toLowerCase(), code, meta: true },
+    );
     expect(contents.setIgnoreMenuShortcuts).toHaveBeenLastCalledWith(
       ["KeyW", "KeyP", "KeyS"].includes(code),
     );
@@ -909,5 +915,74 @@ it("asks once on quit, cancels a repeated close, then closes only the editor and
   } finally {
     stop();
     await app.close();
+  }
+});
+
+it.each(["window", "sidebar"])(
+  "waits for Auto Save when closing the separate editor from the %s",
+  async (route) => {
+    const { owner, start, ready, contents } = fixture();
+    const host = windows.Window.fromWebContents(owner);
+    using _lookup = vi.spyOn(windows.Window, "fromWebContents").mockReturnValue(host);
+    const app = createAppTab({ id: "code-server", name: "Editor", start, remove: async () => {} });
+    Object.assign(contents, { executeJavaScript: async () => false });
+    ready.resolve();
+    await app.open(owner);
+    app.setSeparate(owner, true);
+    const popup = windows.opened.at(-1)!;
+    vi.useFakeTimers();
+    try {
+      noteWindowInput(
+        host as Electron.BrowserWindow,
+        {
+          type: "keyDown",
+          key: "a",
+          code: "KeyA",
+          meta: false,
+          control: false,
+          alt: false,
+          shift: false,
+          isAutoRepeat: false,
+        },
+        "darwin",
+      );
+      const closing = route === "window" ? popup.close() : app.close({ confirm: true });
+      await vi.advanceTimersByTimeAsync(999);
+      expect(contents.close).not.toHaveBeenCalled();
+      expect(popup.isDestroyed()).toBe(false);
+      await vi.advanceTimersByTimeAsync(QUIT_SETTLE_AFTER_INPUT_MS);
+      await closing;
+      expect(contents.close).toHaveBeenCalledOnce();
+      expect(popup.isDestroyed()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      await app.close();
+      contents.emit("destroyed");
+    }
+  },
+);
+
+it("routes editor and menu shortcuts by character on AZERTY and Dvorak", async () => {
+  const { owner, start, ready, contents } = fixture();
+  const app = createAppTab({ id: "code-server", name: "Editor", start, remove: async () => {} });
+  ready.resolve();
+  await app.open(owner);
+  app.setSeparate(owner, true);
+  try {
+    for (const [key, code, ignore] of [
+      ["w", "KeyZ", true],
+      ["z", "KeyW", false],
+      ["c", "KeyI", false],
+      ["x", "KeyB", false],
+      ["v", "Period", false],
+      ["Q", "KeyX", false],
+      ["j", "KeyC", true],
+    ] as const) {
+      contents.emit("before-input-event", {}, { type: "keyDown", key, code, meta: true });
+      expect.soft(contents.setIgnoreMenuShortcuts, key).toHaveBeenLastCalledWith(ignore);
+    }
+  } finally {
+    await app.close();
+    contents.emit("destroyed");
   }
 });

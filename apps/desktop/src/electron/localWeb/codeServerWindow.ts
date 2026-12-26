@@ -4,12 +4,22 @@ import type * as Electron from "electron";
 // three macOS window buttons only while those buttons are on top of the editor.
 export const codeServerWindow = {
   // VS Code starts shutdown even on a synthetic beforeunload. Check inactive tabs too.
-  checkDirty: `(() => {
+  checkDirty: String.raw`(() => {
     const workbench = document.querySelector(".monaco-workbench");
     if (!workbench) return null;
     if (workbench.querySelector(".part.editor .tab.dirty, .open-editors .dirty") || document.title.startsWith("●")) return true;
     if (workbench.querySelector(".editor-instance") && !workbench.querySelector(".part.editor .tab")) return null;
-    return false;
+    // A tab alone does not establish that this workbench still uses the dirty class.
+    for (const sheet of document.styleSheets) {
+      try {
+        for (const rule of sheet.cssRules) {
+          if (rule.selectorText?.match(/\.monaco-workbench\b[^,]*\.tab\.dirty(?![\w-])/)) return false;
+        }
+      } catch {
+        // Cross-origin stylesheets cannot be inspected.
+      }
+    }
+    return null;
   })()`,
   frame: {
     titleBarStyle: "hiddenInset",
@@ -50,18 +60,17 @@ export const codeServerWindow = {
     // Keep the Mac Edit menu and system shortcuts. Other commands belong to the workbench.
     function shortcuts(_event: Electron.Event, input: Electron.Input) {
       if (input.type !== "keyDown") return;
+      const key = input.key.toLowerCase();
       const system =
         input.meta &&
         !input.shift &&
         !input.alt &&
-        (input.control ? input.code === "KeyF" : ["KeyQ", "KeyH", "KeyM"].includes(input.code));
+        (input.control ? key === "f" : ["q", "h", "m"].includes(key));
       const edit =
         input.meta &&
         !input.control &&
         !input.alt &&
-        (input.shift ? ["KeyZ", "KeyV"] : ["KeyA", "KeyZ", "KeyX", "KeyC", "KeyV"]).includes(
-          input.code,
-        );
+        (input.shift ? ["z", "v"] : ["a", "z", "x", "c", "v"]).includes(key);
       contents.setIgnoreMenuShortcuts(input.meta && !system && !edit);
     }
     contents.on("before-input-event", shortcuts);
