@@ -341,6 +341,35 @@ describe("thread Git mutation permissions", () => {
     }
   });
 
+  it("shows no error when an older save fails after a newer pick", async () => {
+    state.scopes.add(AuthOrchestrationOperateScope);
+    const firstReply = Promise.withResolvers<AsyncResult.AsyncResult<void, Error>>();
+    const secondReply = Promise.withResolvers<AsyncResult.AsyncResult<void, Error>>();
+    state.savePick.mockReturnValueOnce(firstReply.promise).mockReturnValueOnce(secondReply.promise);
+    const modelB = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/b" };
+    const modelC = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/c" };
+    const ref = {
+      environmentId: EnvironmentId.make("environment"),
+      threadId: ThreadId.make("thread"),
+    };
+    vi.useFakeTimers();
+    try {
+      selectThreadModel(ref, modelB, mSource);
+      selectThreadModel(ref, modelC, mSource);
+      firstReply.resolve(AsyncResult.failure(Cause.fail(new Error("offline"))));
+      await firstReply.promise;
+      expect(Dialog.alert).not.toHaveBeenCalled();
+      expect(getComposerDraftSnapshot("environment:thread").modelSelection).toEqual(modelC);
+      secondReply.resolve(AsyncResult.success(undefined));
+      await secondReply.promise;
+      expect(Dialog.alert).not.toHaveBeenCalled();
+      expect(getComposerDraftSnapshot("environment:thread").modelSelection).toEqual(modelC);
+    } finally {
+      vi.useRealTimers();
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
   it("keeps the newest pick when an earlier save for the same shared pick object fails", async () => {
     state.scopes.add(AuthOrchestrationOperateScope);
     const actions = useSelectedThreadGitActions();
@@ -368,7 +397,7 @@ describe("thread Git mutation permissions", () => {
       firstReply.resolve(AsyncResult.failure(Cause.fail(new Error("offline"))));
       await firstReply.promise;
       expect(getComposerDraftSnapshot("environment:thread").modelSelection).toEqual(sharedB);
-      expect(vi.mocked(Dialog.alert)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(Dialog.alert)).toHaveBeenCalledTimes(0);
       await actions.onRunSelectedThreadGitAction({ action: "push" });
       expect(state.runAction.mock.calls.map(([input]) => input.pickedModelSelection)).toEqual([
         sharedB,

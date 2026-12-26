@@ -20,6 +20,7 @@ import { readEnvironmentScope } from "./session";
 import { environmentThreadShells, threadEnvironment } from "./threads";
 import {
   beginThreadModelSave,
+  getComposerDraftSnapshot,
   settleThreadModelSave,
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
@@ -64,7 +65,11 @@ export function selectThreadModel(
   ).then((result) => {
     // A failed save never removes the pick; it is released when the live chat shows it.
     settleThreadModelSave(threadKey, ownModelSelection);
-    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
+    if (
+      result._tag === "Failure" &&
+      !isAtomCommandInterrupted(result) &&
+      getComposerDraftSnapshot(threadKey).modelSelection === ownModelSelection
+    ) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
         m(msg("Could not apply model selection")),

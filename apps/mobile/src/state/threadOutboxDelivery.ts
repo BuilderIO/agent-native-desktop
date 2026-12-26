@@ -543,8 +543,9 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
         ),
       );
       if (editing()) return yield* withdraw(getComposerDraftSnapshot(draftKey));
+      const draftPick = getComposerDraftSnapshot(draftKey).modelSelection;
       updateComposerDraftSettings(draftKey, {
-        ...(queuedMessage.modelSelection && originalDraft.modelSelection === undefined
+        ...(queuedMessage.modelSelection && draftPick === undefined
           ? { modelSelection: queuedMessage.modelSelection }
           : {}),
         ...(queuedMessage.runtimeMode ? { runtimeMode: queuedMessage.runtimeMode } : {}),

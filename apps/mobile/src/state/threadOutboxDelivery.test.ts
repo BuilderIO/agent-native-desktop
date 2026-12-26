@@ -3,6 +3,7 @@ import {
   pruneCaughtUpAcknowledgedThreadMessages,
 } from "./acknowledged-thread-messages";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import {
   CommandId,
   EnvironmentId,
@@ -32,12 +33,21 @@ const harness = vi.hoisted(() => ({
   draftFile: (() => {
     let document = "";
     let writeError: Error | null = null;
+    let writeGate: Promise<void> | null = null;
+    let writeStarted: PromiseWithResolvers<void> | null = null;
     return {
       setDocument(value: unknown) {
         document = JSON.stringify(value);
       },
       setWriteError(error: Error | null) {
         writeError = error;
+      },
+      setWriteGate(gate: Promise<void> | null) {
+        writeGate = gate;
+        writeStarted = gate ? Promise.withResolvers<void>() : null;
+      },
+      writeStarted() {
+        return writeStarted?.promise;
       },
       Directory: class {
         create() {}
@@ -55,6 +65,12 @@ const harness = vi.hoisted(() => ({
         }
 
         write(value: string) {
+          if (writeGate) {
+            writeStarted?.resolve();
+            return writeGate.then(() => {
+              document = value;
+            });
+          }
           if (writeError) {
             throw writeError;
           }
@@ -218,6 +234,7 @@ afterEach(() => {
   appAtomRegistry.set(pendingThreadCreationOutcomesAtom, {});
   appAtomRegistry.set(threadComposerErrorsAtom, {});
   harness.draftFile.setWriteError(null);
+  harness.draftFile.setWriteGate(null);
   harness.removePersistedFile.mockClear();
   harness.removeOutboxMessage.mockClear();
   harness.prepareTurnAttachments.mockReset();
@@ -466,6 +483,38 @@ describe("thread outbox recovery rollback", () => {
       expect(composerDrafts.getComposerDraftSnapshot(draftKey)).toMatchObject({
         text: "typed offline\n\nqueued text",
         modelSelection: message.modelSelection,
+      });
+      expect(remainingMessages()).toEqual([]);
+    }),
+  );
+
+  it.effect("keeps a model picked while a rejected message waits on storage to be restored", () =>
+    Effect.gen(function* () {
+      const message: QueuedThreadMessage = {
+        ...queuedMessage({ messageId: "message-restore-late-pick", text: "queued text" }),
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      };
+      const pickedB = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
+      const draftKey = `${message.environmentId}:${message.threadId}`;
+      appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
+        [draftKey]: { text: "", attachments: [] },
+      });
+      yield* Effect.promise(() => harness.manager.enqueue(message));
+      const gate = Promise.withResolvers<void>();
+      harness.draftFile.setWriteGate(gate.promise);
+      const restoring = yield* Effect.forkChild(
+        restoreRejectedQueuedMessage(message, "rejected by server"),
+      );
+      yield* Effect.promise(() => harness.draftFile.writeStarted()!);
+      expect(composerDrafts.getComposerDraftSnapshot(draftKey).text).toContain("queued text");
+      composerDrafts.updateComposerDraftSettings(draftKey, { modelSelection: pickedB });
+      gate.resolve();
+      harness.draftFile.setWriteGate(null);
+
+      expect(yield* Fiber.join(restoring)).toBe("restored");
+      expect(composerDrafts.getComposerDraftSnapshot(draftKey)).toMatchObject({
+        text: "queued text",
+        modelSelection: pickedB,
       });
       expect(remainingMessages()).toEqual([]);
     }),
