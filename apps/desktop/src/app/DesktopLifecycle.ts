@@ -22,7 +22,7 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
-import { confirmUnsavedEditorsQuit } from "../window/UnsavedEditors.ts";
+import { confirmUnsavedEditorsQuit, revealWatchedWindows } from "../window/UnsavedEditors.ts";
 import { closeWorkspaceGuests, hasWorkspaceGuests } from "../window/WorkspaceAppClose.ts";
 import { confirmQuit, holdQuit, prepareForcedQuit } from "./QuitConfirmation.ts";
 
@@ -157,20 +157,26 @@ function handleBeforeQuit(
   event.preventDefault();
   if (quit.phase === "checking" || quit.phase === "waiting") return;
   if (quit.phase === "holding") quit.phase = "running";
+  const cancelQuit = () => {
+    if (quit.phase !== "checking") return;
+    quit.phase = "running";
+    revealWatchedWindows();
+    if (quit.held) void runEffect(revealAfterVetoedQuit);
+    quit.held = false;
+    quit.confirmed = false;
+  };
   const asking = quit.confirmed ? null : confirmQuit();
   if (asking) {
     quit.phase = "checking";
     void asking
       .then((confirmed) => {
         if (quit.phase !== "checking") return;
+        if (!confirmed) return cancelQuit();
         quit.phase = "running";
-        if (!confirmed) return;
         quit.confirmed = true;
         handleBeforeQuit(event, runEffect, quit);
       })
-      .catch(() => {
-        if (quit.phase === "checking") quit.phase = "running";
-      });
+      .catch(cancelQuit);
     return;
   }
   // Before closing guests: a held note page may be one of them.
@@ -192,17 +198,11 @@ function handleBeforeQuit(
     void closeWorkspaceGuests()
       .then((closed) => {
         if (quit.phase !== "checking") return;
+        if (!closed) return cancelQuit();
         quit.phase = "running";
-        if (closed) handleBeforeQuit(event, runEffect, quit);
-        else {
-          if (quit.held) void runEffect(revealAfterVetoedQuit);
-          quit.held = false;
-          quit.confirmed = false;
-        }
+        handleBeforeQuit(event, runEffect, quit);
       })
-      .catch(() => {
-        if (quit.phase === "checking") quit.phase = "running";
-      });
+      .catch(cancelQuit);
     return;
   }
   quit.phase = "waiting";

@@ -1,7 +1,12 @@
 import * as NodeEvents from "node:events";
-import { expect, it, vi } from "vite-plus/test";
+import { afterEach, expect, it, vi } from "vite-plus/test";
+import { setUnsavedEditorsDeps } from "../window/UnsavedEditors.ts";
 import { appTabStepError, createAppTab, formatAppTabFailureLog } from "./AppTab.ts";
 import { createLocalTab } from "./LocalTab.ts";
+
+afterEach(() => {
+  setUnsavedEditorsDeps(undefined);
+});
 
 vi.mock("electron", () => ({
   BrowserWindow: {
@@ -77,6 +82,23 @@ it("opens a server without a guest as before", async () => {
   ready.resolve();
   await app.open(owner);
   expect(createLocalTab).toHaveBeenCalledExactlyOnceWith(origin);
+  await app.close();
+});
+
+it("ignores late placement while closing and reopens after a failed server stop", async () => {
+  const { app, owner, ready, server, start } = fixture();
+  ready.resolve();
+  await app.open(owner);
+  using log = vi.spyOn(console, "error").mockImplementation(() => {});
+  server.stop.mockRejectedValueOnce(new Error("stop failed"));
+  const closing = app.close();
+  const rect = { x: 0, y: 0, width: 400, height: 300 };
+  app.bounds(owner, rect);
+  expect(await closing).toBe(true);
+  expect(log).toHaveBeenCalledOnce();
+  expect(() => app.bounds(owner, rect)).toThrow("App is closed.");
+  await app.open(owner);
+  expect(start).toHaveBeenCalledTimes(2);
   await app.close();
 });
 
@@ -602,4 +624,112 @@ it("does not log cancelled starts as failures while still logging timeouts", asy
   );
   void contents;
   void ready;
+});
+
+it("confirms beforeunload on watched AppTab close/reload and skips side-effect-excluded apps", async () => {
+  const { owner, ready } = fixture();
+  const makeContents = (veto: boolean) =>
+    Object.assign(new NodeEvents.EventEmitter(), {
+      loadURL: vi.fn(async () => {}),
+      getURL: () => origin + "/",
+      executeJavaScript: vi.fn(async (script: string) =>
+        script.includes("BeforeUnloadEvent") ? veto : false,
+      ),
+      executeJavaScriptInIsolatedWorld: vi.fn(async () => true),
+      isDestroyed: () => false,
+      close: vi.fn(),
+    });
+
+  // Watched app (Pireel): prompts once on veto, keeps open on Cancel, closes on Discard.
+  const pireelContents = makeContents(true);
+  const pireel = createAppTab({
+    id: "pireel",
+    name: "Pireel",
+    url: origin + "/",
+    createView: () =>
+      ({
+        view: { webContents: pireelContents, setBounds: vi.fn() },
+        detach: vi.fn(),
+        place: vi.fn(),
+        ready: Promise.resolve(),
+      }) as unknown as ReturnType<typeof createLocalTab>,
+  });
+  await pireel.open(owner);
+  expect(await pireel.checkUnsaved()).toBe(true);
+
+  const showMessageBox = vi.fn(async () => ({ response: 0, checkboxChecked: false }));
+  setUnsavedEditorsDeps({ showMessageBox });
+  expect(await pireel.close({ confirm: true })).toBe(false);
+  expect(showMessageBox).toHaveBeenCalledOnce();
+  expect(pireelContents.close).not.toHaveBeenCalled();
+
+  showMessageBox.mockResolvedValueOnce({ response: 1, checkboxChecked: false });
+  expect(await pireel.close({ confirm: true, action: "reload" })).toBe(true);
+  expect(showMessageBox).toHaveBeenCalledTimes(2);
+  expect(pireelContents.close).toHaveBeenCalledOnce();
+  pireelContents.emit("destroyed");
+
+  // Side-effect-excluded app (Actual Budget): never probes beforeunload on close or checkUnsaved.
+  const actualContents = makeContents(true);
+  const actual = createAppTab({
+    id: "actual-budget",
+    name: "Actual Budget",
+    url: origin + "/",
+    createView: () =>
+      ({
+        view: { webContents: actualContents, setBounds: vi.fn() },
+        detach: vi.fn(),
+        place: vi.fn(),
+        ready: Promise.resolve(),
+      }) as unknown as ReturnType<typeof createLocalTab>,
+  });
+  ready.resolve();
+  await actual.open(owner);
+  expect(await actual.checkUnsaved()).toBe(false);
+  expect(await actual.close({ confirm: true })).toBe(true);
+  expect(actualContents.executeJavaScript).not.toHaveBeenCalled();
+  expect(actualContents.close).toHaveBeenCalledOnce();
+});
+
+it("leaves a replacement session open if the tab was reopened while a close dialog was open", async () => {
+  const { owner } = fixture();
+  const views: Array<{ close: ReturnType<typeof vi.fn>; emit: (e: string) => void }> = [];
+  const makeView = () => {
+    const contents = Object.assign(new NodeEvents.EventEmitter(), {
+      loadURL: vi.fn(async () => {}),
+      getURL: () => origin + "/",
+      executeJavaScript: vi.fn(async (script: string) => script.includes("BeforeUnloadEvent")),
+      executeJavaScriptInIsolatedWorld: vi.fn(async () => true),
+      isDestroyed: () => false,
+      close: vi.fn(),
+    });
+    views.push(contents);
+    return {
+      view: { webContents: contents, setBounds: vi.fn() },
+      detach: vi.fn(),
+      place: vi.fn(),
+      ready: Promise.resolve(),
+    } as unknown as ReturnType<typeof createLocalTab>;
+  };
+
+  const tab = createAppTab({
+    id: "pireel",
+    name: "Pireel",
+    url: origin + "/",
+    createView: () => makeView(),
+  });
+  await tab.open(owner);
+  const firstToken = tab.sessionToken();
+  expect(firstToken).toBeDefined();
+
+  // Simulate session replaced while a batch confirmation was open.
+  await tab.close();
+  await tab.open(owner);
+  expect(tab.sessionToken()).not.toBe(firstToken);
+  expect(await tab.close({ expectedSession: firstToken! })).toBe(false);
+  expect(views[1]!.close).not.toHaveBeenCalled();
+
+  await tab.close();
+  expect(views[1]!.close).toHaveBeenCalledOnce();
+  views.forEach((v) => v.emit("destroyed"));
 });

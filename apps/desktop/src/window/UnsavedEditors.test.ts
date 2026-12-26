@@ -1,17 +1,27 @@
 import * as NodeEvents from "node:events";
 import * as NodeVM from "node:vm";
-import type { BrowserWindow, MessageBoxOptions, WebContents } from "electron";
+import type { BrowserWindow, MessageBoxOptions, WebContents, WebContentsView } from "electron";
+import type { QuitShortcutHintEvent } from "@t3tools/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { confirmQuit, setQuitConfirmation } from "../app/QuitConfirmation.ts";
 import {
+  confirmCloseUnsavedViews,
   confirmDiscardUnsavedEditors,
   confirmUnsavedEditorsQuit,
   flushWatchedEditors,
+  isConfirmingUnsavedEditors,
+  noteWindowInput,
+  QUIT_BLUR_INPUT_WINDOW_MS,
+  QUIT_SAVING_HINT_DELAY_MS,
+  QUIT_SETTLE_AFTER_INPUT_MS,
+  QUIT_TOTAL_WAIT_CAP_MS,
   setUnsavedEditorsDeps,
+  watchPendingSave,
   watchUnsavedEditors,
   watchUnsavedView,
 } from "./UnsavedEditors.ts";
 import { protectWorkspaceWindowClose } from "./WorkspaceAppClose.ts";
+import { attachAppView } from "./WorkspaceAppShortcuts.ts";
 
 const cleanup: (() => void)[] = [];
 afterEach(() => {
@@ -20,7 +30,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-type Frame = { id: string; title: string; unsaved: string | null };
+type Frame = { id: string; title: string; unsaved: string | null; synced?: boolean };
 type Reply =
   | Frame[]
   | { synced: boolean; frames: Frame[]; unsavedChatImages?: boolean }
@@ -72,7 +82,7 @@ const choose = (response: number) => {
   setUnsavedEditorsDeps({ showMessageBox });
   return showMessageBox;
 };
-const asked = (box: ReturnType<typeof choose>) => box.mock.calls[0]![1];
+const asked = (box: ReturnType<typeof choose>, index = 0) => box.mock.calls[index]![1];
 
 it.each(["reload", "close", "restart", "quit"] as const)(
   "keeps unsaved chat images on cancel and checks again before %s",
@@ -132,7 +142,8 @@ describe("quit with unsaved work in an app's own view", () => {
     });
     const box = choose(0);
     expect(await confirmQuit()).toBe(false);
-    expect(asked(box).detail).toContain("openDAW, SVG-Edit, Stuck may have changes");
+    expect(asked(box).detail).toContain("openDAW, SVG-Edit have changes that are not saved.");
+    expect(asked(box).detail).toContain("Desktop couldn't check Stuck for unsaved changes.");
   });
 
   it("forgets a closed view", async () => {
@@ -195,7 +206,7 @@ describe("quit with unsaved editors", () => {
       message: "Quit with possibly unsaved changes?",
       defaultId: 0,
       cancelId: 0,
-      detail: expect.stringMatching(/may have changes that are not saved\./),
+      detail: expect.stringMatching(/Desktop couldn't check .+ for unsaved changes\./),
     });
     expect(asked(cancel).detail).not.toMatch(/\bhas changes|(?<!may )have changes/);
     const discard = choose(1);
@@ -210,7 +221,7 @@ describe("quit with unsaved editors", () => {
     expect(asked(box)).toMatchObject({
       message: "Quit with unsaved changes?",
       detail: expect.stringContaining(
-        "FigCraft has changes that are not saved. Selection.png may also have changes",
+        "FigCraft has changes that are not saved. Desktop couldn't check Selection.png for unsaved changes.",
       ),
     });
   });
@@ -243,7 +254,7 @@ describe("a frame that has not reported yet", () => {
     expect(await confirmQuit()).toBe(false);
     expect(asked(box)).toMatchObject({
       message: "Quit with possibly unsaved changes?",
-      detail: expect.stringContaining("FigCraft may have changes"),
+      detail: expect.stringContaining("Desktop couldn't check FigCraft for unsaved changes."),
     });
   });
 
@@ -306,7 +317,9 @@ describe("an unreadable window", () => {
     expect(box).toHaveBeenCalledOnce();
     expect(asked(box)).toMatchObject({
       message: "Quit with possibly unsaved changes?",
-      detail: expect.stringContaining("Your open editors may have changes"),
+      detail: expect.stringContaining(
+        "Desktop couldn't check Your open editors for unsaved changes.",
+      ),
     });
   });
 
@@ -394,5 +407,589 @@ describe("window close with unsaved editors", () => {
     window.emit("close", { preventDefault: vi.fn() });
     await vi.waitFor(() => expect(window.close).toHaveBeenCalledOnce());
     expect(box).not.toHaveBeenCalled();
+  });
+});
+
+describe("shared quit settle, focus restore, and per-frame checks", () => {
+  const key = (overrides: Partial<Parameters<typeof noteWindowInput>[1]> = {}) => ({
+    type: "keyDown" as const,
+    key: "a",
+    code: "KeyA",
+    meta: false,
+    control: false,
+    alt: false,
+    shift: false,
+    isAutoRepeat: false,
+    ...overrides,
+  });
+
+  function makeScriptedWindow(options: {
+    frames?: () => Frame[];
+    synced?: () => boolean;
+    blurResult?: () => boolean | Promise<boolean>;
+    hangHost?: boolean;
+  }) {
+    const children: unknown[] = [];
+    const scripts: string[] = [];
+    const hostContents = Object.assign(new NodeEvents.EventEmitter(), {
+      focus: vi.fn(),
+      isFocused: vi.fn(() => false),
+      send: vi.fn(),
+      executeJavaScript: vi.fn((script: string) => {
+        scripts.push(script);
+        if (options.hangHost) return new Promise<never>(() => {});
+        if (script.includes("active.blur")) return Promise.resolve(options.blurResult?.() ?? false);
+        if (script.includes("target.focus")) return Promise.resolve(true);
+        return Promise.resolve({
+          synced: options.synced?.() ?? true,
+          frames: options.frames?.() ?? [],
+        });
+      }),
+    });
+    const window = Object.assign(new NodeEvents.EventEmitter(), {
+      isDestroyed: () => false,
+      setOpacity: vi.fn(),
+      webContents: hostContents,
+      contentView: {
+        children,
+        addChildView: (view: unknown) => {
+          if (!children.includes(view)) children.push(view);
+        },
+      },
+      close: vi.fn(),
+    });
+    cleanup.push(watchUnsavedEditors(window as unknown as BrowserWindow));
+    return { window, hostContents, children, scripts };
+  }
+
+  it("waits after recent typing so a 500 ms debounced save finishes before quitting", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(10_000);
+    const hints: QuitShortcutHintEvent[] = [];
+    const { window } = makeScriptedWindow({ frames: () => [] });
+    setUnsavedEditorsDeps({
+      showMessageBox: vi.fn(async () => ({ response: 0, checkboxChecked: false })),
+      notifySaving: (_win, hint) => hints.push(hint),
+    });
+
+    let saved = false;
+    noteWindowInput(window as unknown as BrowserWindow, key(), "darwin");
+    // App schedules a 500 ms debounced save on typing.
+    // oxlint-disable-next-line effecttsgo/global-timers -- Simulates a debounced app save under fake timers.
+    setTimeout(() => {
+      saved = true;
+    }, 500);
+
+    // Person quits 300 ms after typing (before the 500 ms debounce fires).
+    await vi.advanceTimersByTimeAsync(300);
+    expect(saved).toBe(false);
+
+    let done = false;
+    const result = confirmQuit()!.then((ok) => {
+      done = true;
+      return ok;
+    });
+    expect(isConfirmingUnsavedEditors()).toBe(true);
+
+    // A second quit call while waiting coalesces instead of restarting or skipping.
+    expect(confirmQuit()).toBe(confirmUnsavedEditorsQuit());
+
+    await vi.advanceTimersByTimeAsync(QUIT_SAVING_HINT_DELAY_MS + 50);
+    expect(saved).toBe(true);
+    expect(done).toBe(false);
+    expect(hints).toEqual([{ state: "saving" }]);
+
+    await vi.advanceTimersByTimeAsync(QUIT_SETTLE_AFTER_INPUT_MS);
+    expect(await result).toBe(true);
+    expect(isConfirmingUnsavedEditors()).toBe(false);
+    expect(hints).toEqual([{ state: "saving" }, { state: "up" }]);
+  });
+
+  it("blurs a focused app view and waits for a blur-triggered save even 10 s after typing", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(20_000);
+    const { window } = makeScriptedWindow({ frames: () => [] });
+    let savedOnBlur = false;
+    const guestContents = Object.assign(new NodeEvents.EventEmitter(), {
+      isDestroyed: () => false,
+      focus: vi.fn(),
+      executeJavaScript: vi.fn((script: string) => {
+        if (script.includes("active.blur")) {
+          // oxlint-disable-next-line effecttsgo/global-timers -- Simulates a blur-triggered app save under fake timers.
+          setTimeout(() => {
+            savedOnBlur = true;
+          }, 500);
+          return Promise.resolve(true);
+        }
+        return Promise.resolve(false);
+      }),
+    });
+    const appView = { webContents: guestContents } as unknown as WebContentsView;
+    attachAppView(window as unknown as BrowserWindow, appView);
+    guestContents.emit("focus");
+
+    noteWindowInput(window as unknown as BrowserWindow, key(), "darwin");
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(savedOnBlur).toBe(false);
+
+    const result = confirmQuit()!;
+    await vi.advanceTimersByTimeAsync(QUIT_SETTLE_AFTER_INPUT_MS + 100);
+    expect(savedOnBlur).toBe(true);
+    expect(await result).toBe(true);
+  });
+
+  it("does not count Cmd, Q, or a second Cmd+Q as editing input", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(30_000);
+    const hints: QuitShortcutHintEvent[] = [];
+    const { window } = makeScriptedWindow({ frames: () => [] });
+    setUnsavedEditorsDeps({
+      showMessageBox: vi.fn(async () => ({ response: 0, checkboxChecked: false })),
+      notifySaving: (_win, hint) => hints.push(hint),
+    });
+
+    noteWindowInput(
+      window as unknown as BrowserWindow,
+      key({ key: "Meta", code: "MetaLeft", meta: true }),
+      "darwin",
+    );
+    noteWindowInput(
+      window as unknown as BrowserWindow,
+      key({ key: "q", code: "KeyQ", meta: true }),
+      "darwin",
+    );
+    noteWindowInput(
+      window as unknown as BrowserWindow,
+      key({ key: "q", code: "KeyQ", meta: true }),
+      "darwin",
+    );
+
+    expect(await confirmQuit()).toBe(true);
+    expect(hints).toEqual([]);
+  });
+
+  it("expires old keystrokes for host fields so typing long ago in chat does not wait 2.5 s on quit", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(35_000);
+    const hints: QuitShortcutHintEvent[] = [];
+    const { window, hostContents } = makeScriptedWindow({
+      frames: () => [],
+      blurResult: () => true,
+    });
+    hostContents.isFocused.mockReturnValue(true);
+    setUnsavedEditorsDeps({
+      showMessageBox: vi.fn(async () => ({ response: 0, checkboxChecked: false })),
+      notifySaving: (_win, hint) => hints.push(hint),
+    });
+
+    noteWindowInput(window as unknown as BrowserWindow, key(), "darwin");
+    await vi.advanceTimersByTimeAsync(QUIT_BLUR_INPUT_WINDOW_MS + 60_000);
+
+    expect(await confirmQuit()).toBe(true);
+    expect(hints).toEqual([]);
+  });
+
+  it("still waits 2.5 s when blurring a field inside an app view even two minutes after typing", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(38_000);
+    const { window } = makeScriptedWindow({ frames: () => [] });
+    let savedOnBlur = false;
+    const guestContents = Object.assign(new NodeEvents.EventEmitter(), {
+      isDestroyed: () => false,
+      focus: vi.fn(),
+      executeJavaScript: vi.fn((script: string) => {
+        if (script.includes("active.blur")) {
+          // oxlint-disable-next-line effecttsgo/global-timers -- Simulates a blur-triggered app save under fake timers.
+          setTimeout(() => {
+            savedOnBlur = true;
+          }, 500);
+          return Promise.resolve("field");
+        }
+        return Promise.resolve(false);
+      }),
+    });
+    const appView = { webContents: guestContents } as unknown as WebContentsView;
+    attachAppView(window as unknown as BrowserWindow, appView);
+    guestContents.emit("focus");
+
+    noteWindowInput(window as unknown as BrowserWindow, key(), "darwin");
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(savedOnBlur).toBe(false);
+
+    const result = confirmQuit()!;
+    await vi.advanceTimersByTimeAsync(QUIT_SETTLE_AFTER_INPUT_MS + 100);
+    expect(savedOnBlur).toBe(true);
+    expect(await result).toBe(true);
+  });
+
+  it("caps a hung app so Discard and Quit still works and clears the saving hint", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(40_000);
+    const hints: QuitShortcutHintEvent[] = [];
+    const { window } = makeScriptedWindow({ hangHost: true });
+    const hungView = Object.assign(new NodeEvents.EventEmitter(), {
+      executeJavaScript: () => new Promise<never>(() => {}),
+    });
+    cleanup.push(() => void hungView.emit("destroyed"));
+    watchUnsavedView(
+      window as unknown as BrowserWindow,
+      hungView as unknown as WebContents,
+      "HungApp",
+    );
+    const showMessageBox = vi.fn(async () => ({ response: 1, checkboxChecked: false }));
+    setUnsavedEditorsDeps({
+      showMessageBox,
+      notifySaving: (_win, hint) => hints.push(hint),
+    });
+
+    const result = confirmQuit()!;
+    await vi.advanceTimersByTimeAsync(QUIT_TOTAL_WAIT_CAP_MS + 100);
+    expect(await result).toBe(true);
+    expect(showMessageBox).toHaveBeenCalledOnce();
+    expect(hints).toEqual([{ state: "saving" }, { state: "up" }]);
+  });
+
+  it("restores focus to the focused app view and reveals a concealed window when quit is cancelled", async () => {
+    const { window, children } = makeScriptedWindow({ frames: () => [figcraft("true")] });
+    const guestScripts: string[] = [];
+    const guestContents = Object.assign(new NodeEvents.EventEmitter(), {
+      isDestroyed: () => false,
+      focus: vi.fn(),
+      executeJavaScript: vi.fn((script: string) => {
+        guestScripts.push(script);
+        return Promise.resolve(true);
+      }),
+    });
+    const appView = { webContents: guestContents } as unknown as WebContentsView;
+    attachAppView(window as unknown as BrowserWindow, appView);
+    guestContents.emit("focus");
+    choose(0);
+
+    expect(await confirmQuit()).toBe(false);
+    expect(window.setOpacity).toHaveBeenCalledWith(1);
+    expect(guestContents.focus).toHaveBeenCalledOnce();
+    expect(guestScripts.some((script) => script.includes("target.focus"))).toBe(true);
+
+    // Also restore focus on re-attach if the quit overlay temporarily detached the view.
+    guestContents.focus.mockClear();
+    guestScripts.length = 0;
+    children.length = 0;
+    guestContents.emit("focus");
+    attachAppView(window as unknown as BrowserWindow, appView);
+    guestContents.emit("focus");
+    // Simulate detach before cancel resolves.
+    const box = vi.fn(async () => {
+      children.length = 0;
+      return { response: 0, checkboxChecked: false };
+    });
+    setUnsavedEditorsDeps({ showMessageBox: box });
+    expect(await confirmQuit()).toBe(false);
+    expect(guestContents.focus).not.toHaveBeenCalled();
+
+    attachAppView(window as unknown as BrowserWindow, appView);
+    expect(guestContents.focus).toHaveBeenCalledOnce();
+    await Promise.resolve();
+    expect(guestScripts.some((script) => script.includes("target.focus"))).toBe(true);
+  });
+
+  it("names only the editor Desktop could not check when another editor confirmed clean", async () => {
+    host({
+      synced: false,
+      frames: [
+        { id: "figcraft", title: "FigCraft", unsaved: "false", synced: true },
+        { id: "photocraft", title: "PhotoCraft", unsaved: "false", synced: false },
+      ],
+    });
+    const box = choose(0);
+    expect(await confirmQuit()).toBe(false);
+    expect(asked(box).detail).toContain("Desktop couldn't check PhotoCraft for unsaved changes.");
+    expect(asked(box).detail).not.toContain("FigCraft");
+  });
+
+  it("still warns about an editor modified without keyboard input when it reports dirty", async () => {
+    host({
+      synced: true,
+      frames: [{ id: "figcraft", title: "FigCraft", unsaved: "true", synced: true }],
+    });
+    const box = choose(0);
+    expect(await confirmQuit()).toBe(false);
+    expect(asked(box).detail).toContain("FigCraft has changes that are not saved.");
+  });
+});
+
+describe("isolated view unload across quit, tab close, reload, and automatic update", () => {
+  function makeView(mode: "clean" | "veto" | "silent" | "destroyed", onBeforeUnload?: () => void) {
+    let destroyed = mode === "destroyed";
+    const scripts: string[] = [];
+    const contents = Object.assign(new NodeEvents.EventEmitter(), {
+      isDestroyed: () => destroyed,
+      focus: vi.fn(),
+      executeJavaScript: vi.fn((script: string) => {
+        scripts.push(script);
+        if (script.includes("BeforeUnloadEvent")) {
+          onBeforeUnload?.();
+          if (mode === "silent") return new Promise<never>(() => {});
+          return Promise.resolve(mode === "veto");
+        }
+        if (script.includes("active.blur")) {
+          if (mode === "silent") return new Promise<never>(() => {});
+          return Promise.resolve("field");
+        }
+        return Promise.resolve(true);
+      }),
+      destroyNow() {
+        destroyed = true;
+        contents.emit("destroyed");
+      },
+    });
+    cleanup.push(() => {
+      if (!destroyed) contents.destroyNow();
+    });
+    return { contents: contents as unknown as WebContents, raw: contents, scripts };
+  }
+
+  it.each(["quit", "reload"] as const)(
+    "handles clean, destroyed, vetoing, and silent views on %s",
+    async (action) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(10_000);
+      const window = host([]);
+      const clean = makeView("clean");
+      const destroyed = makeView("destroyed");
+      watchUnsavedView(window as unknown as BrowserWindow, clean.contents, "Pireel");
+      watchUnsavedView(window as unknown as BrowserWindow, destroyed.contents, "ClosedApp");
+      const cleanBox = choose(0);
+      expect(await confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], action)).toBe(
+        true,
+      );
+      expect(cleanBox).not.toHaveBeenCalled();
+
+      const veto = makeView("veto");
+      const silent = makeView("silent");
+      watchUnsavedView(window as unknown as BrowserWindow, veto.contents, "Graphviz Online");
+      watchUnsavedView(window as unknown as BrowserWindow, silent.contents, "HungApp");
+      const verb = action === "quit" ? "Quit" : "Reload";
+      const cancelBox = choose(0);
+      const cancelled = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], action);
+      await vi.advanceTimersByTimeAsync(QUIT_TOTAL_WAIT_CAP_MS + 100);
+      expect(await cancelled).toBe(false);
+      expect(cancelBox).toHaveBeenCalledOnce();
+      expect(asked(cancelBox)).toMatchObject({
+        message: `${verb} with unsaved changes?`,
+        buttons: ["Cancel", `Discard and ${verb}`],
+        detail: expect.stringContaining("Graphviz Online has changes that are not saved."),
+      });
+      expect(asked(cancelBox).detail).toContain(
+        "Desktop couldn't check HungApp for unsaved changes.",
+      );
+
+      const discardBox = choose(1);
+      const discarded = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], action);
+      await vi.advanceTimersByTimeAsync(QUIT_TOTAL_WAIT_CAP_MS + 100);
+      expect(await discarded).toBe(true);
+      expect(discardBox).toHaveBeenCalledOnce();
+    },
+  );
+
+  it.each(["close", "reload"] as const)(
+    "handles clean, destroyed, vetoing, silent, and batched views on tab %s with one dialog",
+    async (action) => {
+      vi.useFakeTimers();
+      vi.setSystemTime(20_000);
+      const window = host([]);
+      const flushed = vi.fn();
+      const clean = makeView("clean", flushed);
+      const destroyed = makeView("destroyed");
+      const box = choose(0);
+      expect(
+        await confirmCloseUnsavedViews(
+          window as unknown as BrowserWindow,
+          [
+            { contents: clean.contents, title: "Pireel" },
+            { contents: destroyed.contents, title: "ClosedApp" },
+          ],
+          action,
+        ),
+      ).toBe(true);
+      expect(flushed).toHaveBeenCalledOnce();
+      expect(box).not.toHaveBeenCalled();
+
+      const veto = makeView("veto");
+      const silent = makeView("silent");
+      const verb = action === "close" ? "Close" : "Reload";
+      const cancelBox = choose(0);
+      const cancelled = confirmCloseUnsavedViews(
+        window as unknown as BrowserWindow,
+        [
+          { contents: veto.contents, title: "Pireel" },
+          { contents: silent.contents, title: "HungApp" },
+        ],
+        action,
+      );
+      await vi.advanceTimersByTimeAsync(QUIT_TOTAL_WAIT_CAP_MS + 100);
+      expect(await cancelled).toBe(false);
+      expect(cancelBox).toHaveBeenCalledOnce();
+      expect(asked(cancelBox)).toMatchObject({
+        message: `${verb} with unsaved changes?`,
+        buttons: ["Cancel", `Discard and ${verb}`],
+        detail: expect.stringContaining("Pireel has changes that are not saved."),
+      });
+      expect(asked(cancelBox).detail).toContain(
+        "Desktop couldn't check HungApp for unsaved changes.",
+      );
+      expect(veto.raw.focus).toHaveBeenCalledOnce();
+      expect(veto.scripts.some((script) => script.includes("target.focus"))).toBe(true);
+
+      const discardBox = choose(1);
+      const discarded = confirmCloseUnsavedViews(
+        window as unknown as BrowserWindow,
+        [{ contents: silent.contents, title: "HungApp" }],
+        action,
+      );
+      await vi.advanceTimersByTimeAsync(QUIT_TOTAL_WAIT_CAP_MS + 100);
+      expect(await discarded).toBe(true);
+      expect(discardBox).toHaveBeenCalledOnce();
+      expect(asked(discardBox)).toMatchObject({
+        message: `${verb} with possibly unsaved changes?`,
+        buttons: ["Cancel", `Discard and ${verb}`],
+      });
+    },
+  );
+
+  it("keeps deferring automatic updates for both vetoing and unresponsive views", async () => {
+    vi.useFakeTimers();
+    let now = 100_000;
+    const window = host([]);
+    const clean = makeView("clean");
+    const destroyed = makeView("destroyed");
+    watchUnsavedView(window as unknown as BrowserWindow, clean.contents, "Pireel");
+    watchUnsavedView(window as unknown as BrowserWindow, destroyed.contents, "ClosedApp");
+    const box = vi.fn(async () => ({ response: 0, checkboxChecked: false }));
+    setUnsavedEditorsDeps({ showMessageBox: box, now: () => now });
+    expect(await flushWatchedEditors()).toBe(true);
+    expect(box).not.toHaveBeenCalled();
+
+    const silent = makeView("silent");
+    watchUnsavedView(window as unknown as BrowserWindow, silent.contents, "HungApp");
+    const firstTry = flushWatchedEditors();
+    await vi.advanceTimersByTimeAsync(QUIT_TOTAL_WAIT_CAP_MS + 100);
+    expect(await firstTry).toBe(false);
+
+    // Even after 15 minutes, a silent view never triggers a silent restart over unsaved work.
+    now += 15 * 60_000;
+    const laterTry = flushWatchedEditors();
+    await vi.advanceTimersByTimeAsync(QUIT_TOTAL_WAIT_CAP_MS + 100);
+    expect(await laterTry).toBe(false);
+
+    const veto = makeView("veto");
+    watchUnsavedView(window as unknown as BrowserWindow, veto.contents, "Pireel");
+    const vetoTry = flushWatchedEditors();
+    await vi.advanceTimersByTimeAsync(QUIT_TOTAL_WAIT_CAP_MS + 100);
+    expect(await vetoTry).toBe(false);
+    expect(box).not.toHaveBeenCalled();
+  });
+
+  it("never inherits Discard from tab A's close dialog for a waiting quit with dirty editor B", async () => {
+    const window = host([{ id: "vectorcraft", title: "VectorCraft", unsaved: "true" }]);
+    const viewA = makeView("veto");
+    const dialogs: Array<PromiseWithResolvers<{ response: number; checkboxChecked: boolean }>> = [];
+    const showMessageBox = vi.fn((_window: BrowserWindow, _options: MessageBoxOptions) => {
+      const resolver = Promise.withResolvers<{ response: number; checkboxChecked: boolean }>();
+      dialogs.push(resolver);
+      return resolver.promise;
+    });
+    setUnsavedEditorsDeps({ showMessageBox });
+
+    const closeA = confirmCloseUnsavedViews(
+      window as unknown as BrowserWindow,
+      [{ contents: viewA.contents, title: "Pireel" }],
+      "close",
+    );
+    const quit = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], "quit");
+
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledTimes(1));
+    expect(asked(showMessageBox, 0).detail).toContain("Pireel");
+
+    // Discard on A must NOT let quit bypass VectorCraft (editor B).
+    dialogs[0]!.resolve({ response: 1, checkboxChecked: false });
+    expect(await closeA).toBe(true);
+
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledTimes(2));
+    expect(asked(showMessageBox, 1)).toMatchObject({
+      message: "Quit with unsaved changes?",
+      detail: expect.stringContaining("VectorCraft"),
+    });
+    dialogs[1]!.resolve({ response: 0, checkboxChecked: false });
+    expect(await quit).toBe(false);
+
+    // Cancel on A's close dialog drops a waiting quit without popping a second dialog.
+    const closeA2 = confirmCloseUnsavedViews(
+      window as unknown as BrowserWindow,
+      [{ contents: viewA.contents, title: "Pireel" }],
+      "close",
+    );
+    const quit2 = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], "quit");
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledTimes(3));
+    dialogs[2]!.resolve({ response: 0, checkboxChecked: false });
+    expect(await Promise.all([closeA2, quit2])).toEqual([false, false]);
+    expect(showMessageBox).toHaveBeenCalledTimes(3);
+  });
+
+  it("queues a different tab's close question behind tab A and asks about tab B fresh", async () => {
+    const window = host([]);
+    const viewA = makeView("veto");
+    const viewB = makeView("veto");
+    const dialogs: Array<PromiseWithResolvers<{ response: number; checkboxChecked: boolean }>> = [];
+    const showMessageBox = vi.fn((_window: BrowserWindow, _options: MessageBoxOptions) => {
+      const resolver = Promise.withResolvers<{ response: number; checkboxChecked: boolean }>();
+      dialogs.push(resolver);
+      return resolver.promise;
+    });
+    setUnsavedEditorsDeps({ showMessageBox });
+
+    const closeA = confirmCloseUnsavedViews(
+      window as unknown as BrowserWindow,
+      [{ contents: viewA.contents, title: "Pireel" }],
+      "close",
+    );
+    const closeB = confirmCloseUnsavedViews(
+      window as unknown as BrowserWindow,
+      [{ contents: viewB.contents, title: "Graphviz Online" }],
+      "close",
+    );
+
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledTimes(1));
+    expect(asked(showMessageBox, 0).detail).toContain("Pireel");
+
+    dialogs[0]!.resolve({ response: 1, checkboxChecked: false });
+    expect(await closeA).toBe(true);
+
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledTimes(2));
+    expect(asked(showMessageBox, 1).detail).toContain("Graphviz Online");
+    dialogs[1]!.resolve({ response: 0, checkboxChecked: false });
+    expect(await closeB).toBe(false);
+  });
+
+  it("joins duplicate Cmd+Q requests into a single dialog", async () => {
+    const window = host([{ id: "vectorcraft", title: "VectorCraft", unsaved: "true" }]);
+    cleanup.push(watchPendingSave(window as unknown as BrowserWindow, "Budget.xlsx"));
+    view(window, "SVG-Edit", (event) => void (event.returnValue = "Unsaved"));
+    const pendingDialog = Promise.withResolvers<{ response: number; checkboxChecked: boolean }>();
+    const showMessageBox = vi.fn(
+      (_window: BrowserWindow, _options: MessageBoxOptions) => pendingDialog.promise,
+    );
+    setUnsavedEditorsDeps({ showMessageBox });
+
+    const first = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], "quit");
+    const second = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], "quit");
+
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledOnce());
+    const detail = asked(showMessageBox).detail;
+    expect(detail).toContain("Budget.xlsx");
+    expect(detail).toContain("VectorCraft");
+    expect(detail).toContain("SVG-Edit");
+    pendingDialog.resolve({ response: 0, checkboxChecked: false });
+    expect(await Promise.all([first, second])).toEqual([false, false]);
+    expect(showMessageBox).toHaveBeenCalledOnce();
   });
 });

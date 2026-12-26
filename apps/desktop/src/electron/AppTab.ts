@@ -1,11 +1,18 @@
 import * as Electron from "electron";
+import { canCheckBeforeUnload } from "@agent-native/shell/unsavedEditors";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
 import {
   LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL,
   LAUNCHER_TAB_STOPPED_CHANNEL,
 } from "../ipc/channels.ts";
-import { watchUnsavedView } from "../window/UnsavedEditors.ts";
+import {
+  checkUnsavedView,
+  confirmCloseUnsavedViews,
+  flushUnsavedView,
+  watchUnsavedView,
+  type UnsavedViewTarget,
+} from "../window/UnsavedEditors.ts";
 import type { LocalWebAssistantAction } from "./LocalWebManifest.ts";
 import {
   createDrawDBTab,
@@ -58,6 +65,7 @@ type TabApp =
   | { id: "drawdb"; profile: string };
 
 interface TabSession {
+  readonly token: symbol;
   owner: Electron.WebContents;
   controller: AbortController;
   ready: Promise<{ version: string }>;
@@ -66,6 +74,13 @@ interface TabSession {
   loaded?: boolean;
   rect?: Electron.Rectangle | null;
   hidden?: boolean;
+}
+
+interface AppTabCloseOptions {
+  readonly confirm?: boolean;
+  readonly flush?: boolean;
+  readonly action?: "close" | "reload";
+  readonly expectedSession?: symbol;
 }
 
 const APP_TAB_STEP_META = Symbol("appTabStepMeta");
@@ -591,17 +606,59 @@ function appTabFailureMessage(app: TabApp, cause: unknown): string {
   return `Could not start ${label}. Try again.`;
 }
 
-// These lose unsaved work when they close, and only answer beforeunload with it. Others may shut
-// parts of themselves down on that event, so read an app's handler before adding it.
-const asksBeforeLeaving = new Set<string>(["opendaw", "svgedit", "jsoncrack"]);
-
 export function createAppTab(app: TabApp) {
   let current: TabSession | undefined;
   let closing = Promise.resolve();
+  let closingOwner: Electron.WebContents | undefined;
+  const watchesUnload = canCheckBeforeUnload(app.id);
+  const title = appTabDisplayName(app);
 
-  function close() {
+  async function stopServer(session: TabSession) {
+    try {
+      await session.server?.stop();
+    } catch {
+      // The view is already gone. A failed shutdown must not block the next open.
+      // oxlint-disable-next-line effecttsgo/global-console -- Main process diagnostic without server error details.
+      console.error("[app-tab] local server failed to stop");
+    }
+  }
+
+  async function close(options?: AppTabCloseOptions): Promise<boolean> {
+    const initial = current;
+    if (!initial) {
+      await closing;
+      return true;
+    }
+    if (options?.expectedSession && initial.token !== options.expectedSession) {
+      return false;
+    }
+    if (watchesUnload && initial.loaded && initial.tab) {
+      const contents = initial.tab.view.webContents;
+      if (!contents.isDestroyed()) {
+        if (options?.confirm) {
+          const host =
+            !initial.owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(initial.owner);
+          if (host) {
+            const confirmed = await confirmCloseUnsavedViews(
+              host,
+              [{ contents, title }],
+              options.action ?? "close",
+            );
+            if (!confirmed) return false;
+          }
+        } else if (options?.flush) {
+          await flushUnsavedView(contents);
+        }
+      }
+    }
     const session = current;
-    if (!session) return closing;
+    if (!session) {
+      await closing;
+      return true;
+    }
+    // A newer session replaced this tab while we were waiting; leave the new one open.
+    if (session !== initial) return false;
+    closingOwner = session.owner;
     current = undefined;
     session.controller.abort();
     session.owner.removeListener("destroyed", ownerGone);
@@ -610,8 +667,10 @@ export function createAppTab(app: TabApp) {
     session.tab?.detach();
     const contents = session.tab?.view.webContents;
     if (contents && !contents.isDestroyed()) contents.close();
-    closing = session.ready.catch(() => {}).then(() => session.server?.stop());
-    return closing;
+    closing = session.ready.catch(() => {}).then(() => stopServer(session));
+    await closing;
+    closingOwner = undefined;
+    return true;
   }
   function ownerGone() {
     void close();
@@ -726,9 +785,9 @@ export function createAppTab(app: TabApp) {
     }
     signal.throwIfAborted();
     session.loaded = true;
-    if ("name" in app && asksBeforeLeaving.has(app.id)) {
+    if (watchesUnload) {
       const host = Electron.BrowserWindow.fromWebContents(session.owner);
-      if (host) watchUnsavedView(host, contents, app.name);
+      if (host) watchUnsavedView(host, contents, title);
     }
     if (session.rect) layout(session);
     return {
@@ -745,6 +804,7 @@ export function createAppTab(app: TabApp) {
       }
       const controller = new AbortController();
       const session: TabSession = {
+        token: Symbol("app-tab-session"),
         owner,
         controller,
         ready: Promise.resolve({ version: "" }),
@@ -763,9 +823,8 @@ export function createAppTab(app: TabApp) {
           session.tab?.detach();
           const contents = session.tab?.view.webContents;
           if (contents && !contents.isDestroyed()) contents.close();
-          const stopping = Promise.resolve().then(() => session.server?.stop());
-          closing = stopping;
-          await stopping;
+          closing = stopServer(session);
+          await closing;
         }
         if (!cancelled) {
           // oxlint-disable-next-line effecttsgo/global-console -- Electron main process diagnostic log outside Effect runtime.
@@ -781,7 +840,7 @@ export function createAppTab(app: TabApp) {
     },
     bounds(owner: Electron.WebContents, rect: Electron.Rectangle | null) {
       if (!current || current.owner !== owner) {
-        if (rect) throw new Error("App is closed.");
+        if (rect && owner !== closingOwner) throw new Error("App is closed.");
         return;
       }
       current.rect = rect;
@@ -803,6 +862,23 @@ export function createAppTab(app: TabApp) {
       if (!session?.loaded || !session.server?.health) return "unknown";
       const answer = await session.server.health();
       return current === session ? answer : "unknown";
+    },
+    /** Current session identity token, so callers never close a replacement session. */
+    sessionToken(): symbol | undefined {
+      return current?.token;
+    },
+    /** Returns the loaded view target for batched unload confirmation, when this app is watched. */
+    unsavedTarget(): UnsavedViewTarget | undefined {
+      if (!watchesUnload || !current?.loaded || !current.tab) return undefined;
+      const contents = current.tab.view.webContents;
+      return contents.isDestroyed() ? undefined : { contents, title };
+    },
+    /** Probes beforeunload without showing a dialog; true if the app objects or hangs. */
+    async checkUnsaved(): Promise<boolean> {
+      if (!watchesUnload || !current?.loaded || !current.tab) return false;
+      const contents = current.tab.view.webContents;
+      if (contents.isDestroyed()) return false;
+      return checkUnsavedView(contents);
     },
     close,
     remove() {

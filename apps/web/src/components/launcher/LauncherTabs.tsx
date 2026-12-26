@@ -59,7 +59,9 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { tabKey, useLauncherTabOrder, type Tab } from "./useLauncherTabOrder";
 import {
+  closeAppTab,
   closeEditor,
+  isAppTab,
   isChatShown,
   isLocalApp,
   setAppPaneHidden,
@@ -217,6 +219,8 @@ export function LauncherTabs({
       if (!shared) {
         if ("appId" in app) {
           if (!(await closeWorkspaceAppTab(app))) return;
+        } else if (isAppTab(app.id)) {
+          if (!(await closeAppTab(app.id, { force: true }))) return;
         } else closeEditor(app.id);
       }
       const wasActive = useLauncherThreads.getState().get(owner)?.active === key;
@@ -232,12 +236,17 @@ export function LauncherTabs({
       return;
     }
     if (
+      !confirmed &&
       !(await requestConfirmDialog(
         gt`Close ${{ name: app.name }}? Save your work first. Unsaved changes may be lost.`,
       ))
     )
       return;
-    closeEditor(app.id);
+    if (isAppTab(app.id)) {
+      if (!(await closeAppTab(app.id, { force: true }))) return;
+    } else {
+      closeEditor(app.id);
+    }
     if (app === current && !index) void router.navigate({ to: "/", search: {} });
   }
 
@@ -303,6 +312,7 @@ export function LauncherTabs({
     if (returnToTarget && !("appId" in target.app)) requestGuestFrameFocus(target.app.id);
     for (const item of closing) {
       if (owned || item.doc || "appId" in item.app) await closeTab(item, true, !returnToTarget);
+      else if (isAppTab(item.app.id)) await closeAppTab(item.app.id, { force: true });
       else closeEditor(item.app.id);
     }
     if (returnToTarget) {
