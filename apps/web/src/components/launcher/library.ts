@@ -29,7 +29,7 @@ import type { LauncherControl, LauncherResult } from "@agent-native/shell/launch
 import { randomUUID } from "~/lib/utils";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
-import { canCheckBeforeUnload } from "@agent-native/shell/unsavedEditors";
+import { watchesAppEdits } from "@agent-native/shell/unsavedEditors";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import {
@@ -414,7 +414,7 @@ const dbeaverApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/dbeaver/dbeaver",
 };
-const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
+export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 const nativeMailCraft = (id: string) => id === "mailcraft" && hasMacTools;
 export async function browserMailbox() {
   if (!runtime || !nativeMailCraft("mailcraft")) throw new Error("MailCraft is unavailable.");
@@ -507,7 +507,7 @@ export function isAppTab(id: string) {
   );
 }
 export function watchesBeforeUnload(id: string) {
-  return isAppTab(id) && !isDeveloperToolApp(id) && canCheckBeforeUnload(id);
+  return isAppTab(id) && !isDeveloperToolApp(id) && watchesAppEdits(id);
 }
 export function canOpenSourceEdition(app: ArtcraftApp) {
   return !app.web && !isAppTab(app.id) && canUseSource(app.id);
@@ -2774,7 +2774,7 @@ export async function acquire(
     if (!background && app.id === t3App.id)
       window.dispatchEvent(new Event("launcher-source-updated"));
     let mailVersion: string | undefined;
-    if (nativeMailCraft(app.id)) {
+    if (runtime && nativeMailCraft(app.id)) {
       let status = await source({ action: "editorStatus", id: app.id });
       if (!status.nativeReady && action === "open") {
         // Open never starts a build. The browser tab survives a failed or cancelled Get.
@@ -2782,7 +2782,7 @@ export async function acquire(
           setEditor(app.id);
           return;
         }
-        const cached = await browserMailbox();
+        const cached = await runtime.ensure(app.id, "manual");
         if (stillHere()) {
           rememberStore?.();
           openTab(app, cached);
@@ -3088,10 +3088,9 @@ export async function acquire(
     if (action === "open" || openAfterGet || app.id === t3App.id) {
       rememberStore?.();
       if (reopenNative) {
-        if (nativeMailCraft(app.id)) {
-          if (current.url) setTabEdition(app.id, "", result.version);
-          else window.dispatchEvent(new Event("mailcraft-open"));
-        }
+        // A browser draft may have changed while Get was running. Keep its frame mounted.
+        if (nativeMailCraft(app.id) && !current.url)
+          window.dispatchEvent(new Event("mailcraft-open"));
         recordLaunch(app.id);
         setEditor(app.id);
       } else {

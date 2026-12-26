@@ -36,6 +36,8 @@ import type * as NetAddress from "effect/net/NetAddress";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as SpeechService from "./SpeechService.ts";
 import * as CloudSpeech from "./CloudSpeech.ts";
 import * as LocalSpeechSynthesis from "./LocalSpeechSynthesis.ts";
@@ -156,6 +158,10 @@ const sourceControlRegistryLayer = Layer.effect(
   Layer.provide(nodeLayer),
 );
 const baseDependencies = Layer.mergeAll(
+  ProjectionStore.layer.pipe(
+    Layer.provide(SqlitePersistence.layerMemory),
+    Layer.provide(nodeLayer),
+  ),
   ProviderRegistry.layerEmpty,
   serverSettingsLayer,
   MathSpeech.layer,
@@ -166,7 +172,7 @@ const baseDependencies = Layer.mergeAll(
     Layer.provide(nodeLayer),
   ),
   TextGeneration.layer.pipe(
-    Layer.provide(ProviderInstanceRegistry.layerEmpty),
+    Layer.provideMerge(ProviderInstanceRegistry.layerEmpty),
     Layer.provide(sourceControlRegistryLayer),
     Layer.provide(ProviderInstallationGate.layer),
     Layer.provide(FetchHttpClient.layer),

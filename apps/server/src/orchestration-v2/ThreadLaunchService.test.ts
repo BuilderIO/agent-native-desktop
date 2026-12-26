@@ -347,9 +347,9 @@ it.live("bounds concurrent first launches to one thread per command and replays 
 );
 
 it.live(
-  "a client without a base can launch in a plain folder but must choose a branch in a Git repository",
+  "a client without a base launches in a plain folder or from a repository's default branch",
   () =>
-    withGitRepo("launch-check-project-", ({ tmp, repo }) =>
+    withGitRepo("launch-check-project-", ({ tmp, repo, git }) =>
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const plain = (yield* Path.Path).join(tmp, "plain");
@@ -362,10 +362,24 @@ it.live(
           yield* resolve.pipe(Effect.provide(makeLaunchFixture({ workspaceRoot: plain }).layer)),
           { type: "root" },
         );
-        const error = yield* resolve.pipe(
-          Effect.provide(makeLaunchFixture({ workspaceRoot: repo }).layer),
-          Effect.flip,
-        );
+        const run = (cwd: string, ...args: ReadonlyArray<string>) =>
+          git.execute({ operation: "launch-test", cwd, args });
+        const resolveIn = (workspaceRoot: string) =>
+          resolve.pipe(Effect.provide(makeLaunchFixture({ workspaceRoot }).layer));
+        yield* run(repo, "checkout", "-b", "feature");
+        const cloned = (yield* Path.Path).join(tmp, "cloned");
+        const detached = (yield* Path.Path).join(tmp, "detached");
+        yield* run(tmp, "clone", repo, cloned);
+        yield* run(cloned, "checkout", "-b", "topic");
+        yield* run(tmp, "clone", repo, detached);
+        yield* run(detached, "checkout", "--detach");
+        yield* run(detached, "remote", "remove", "origin");
+        yield* run(detached, "branch", "-D", "feature");
+        yield* run(detached, "branch", "other");
+        // The clone's default is the branch its remote had checked out; without a remote there is none.
+        assert.deepEqual(yield* resolveIn(cloned), { type: "worktree", baseRef: "feature" });
+        assert.deepEqual(yield* resolveIn(repo), { type: "worktree", baseRef: "feature" });
+        const error = yield* resolveIn(detached).pipe(Effect.flip);
         assert.instanceOf(error, ThreadLaunch.ThreadLaunchBaseRefRequiredError);
         const selected = yield* Effect.flatMap(ThreadLaunch.ThreadLaunchService, (launches) =>
           launches.resolveClientWorkspaceStrategy({

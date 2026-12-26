@@ -982,6 +982,18 @@ describe("workspace app guidance contract", () => {
     }).t3_code_workspace_app_bindings!.value;
     const callDesc = AgentNativeAppsToolkit.tools.agent_native_app_call.description ?? "";
     const openDesc = AgentNativeAppsToolkit.tools.agent_native_app_open.description ?? "";
+    const toolsDesc = AgentNativeAppsToolkit.tools.agent_native_app_tools.description ?? "";
+
+    // Workspace tools say so up front and point at the tools that reach an app
+    // running on this computer, so a local app chat never starts with a refused call.
+    for (const desc of [toolsDesc, callDesc, openDesc]) {
+      expect(desc).toMatch(/workspace/i);
+      expect(desc).toContain("app_get_state");
+      expect(desc).toContain("agent_native_app_get");
+      // Editor content tools only work in a supported editor that is visible, so
+      // the scoping sentence must not promise them for every local app.
+      expect(desc).not.toContain("agent_native_read_elements");
+    }
 
     // Unified contract in runtime instructions (no per-app tool/route exceptions).
     expect(runtime).toMatch(/reads? never move/i);

@@ -361,6 +361,120 @@ it("refreshes a stored automatic choice before sending an unsent draft", async (
   expect(appAtomRegistry.get(destinationSelections)).toEqual(selections);
 });
 
+it.each(["the machine is chosen", "its base is looked up"] as const)(
+  "sends from a remote base picked while %s",
+  async (moment) => {
+    const { a, b, draftId, input, store } = fanoutSetup();
+    resources.refs = [
+      { name: "main", current: true, isDefault: true, worktreePath: null },
+      {
+        name: "origin/release",
+        isRemote: true,
+        current: false,
+        isDefault: false,
+        worktreePath: null,
+      },
+    ];
+    store.setDraftThreadContext(draftId, {
+      branch: moment === "the machine is chosen" ? null : "main",
+      workspaceExplicit: true,
+      environmentSelection: "auto",
+      loadBalancedEnvironmentId: a,
+    });
+    const waiting = Promise.withResolvers<void>();
+    const picked = Promise.withResolvers<void>();
+    const hold = () => {
+      waiting.resolve();
+      return picked.promise;
+    };
+    if (moment === "the machine is chosen")
+      resources.refreshSelection.mockImplementation(() => hold().then(() => b));
+    else resources.beforeRefs.mockImplementation(hold);
+    const onPrepared = vi.fn();
+    await using screen = await render(
+      <Harness
+        input={{ ...input, draftThread: store.getDraftSession(draftId) }}
+        onPrepared={onPrepared}
+      />,
+    );
+    await screen.getByRole("button", { name: "Send" }).click();
+    await waiting.promise;
+    // As the branch picker stores a remote base, which any machine may have.
+    await act(() =>
+      store.setDraftThreadContext(draftId, {
+        branch: "origin/release",
+        environmentSelection: "auto",
+      }),
+    );
+    picked.resolve();
+    await vi.waitFor(() => expect(onPrepared).toHaveBeenCalledWith(true));
+    expect(store.getDraftSession(draftId)).toMatchObject({
+      environmentId: b,
+      branch: "origin/release",
+    });
+  },
+);
+
+it("keeps a base picked in another view while the draft switches machine by hand", async () => {
+  const { b, draftId, input, store } = fanoutSetup();
+  resources.refs = [
+    { name: "main", current: true, isDefault: true, worktreePath: null },
+    {
+      name: "origin/release",
+      isRemote: true,
+      current: false,
+      isDefault: false,
+      worktreePath: null,
+    },
+  ];
+  store.setDraftThreadContext(draftId, { workspaceExplicit: true });
+  const waiting = Promise.withResolvers<void>();
+  const picked = Promise.withResolvers<void>();
+  resources.beforeRefs.mockImplementation(() => {
+    waiting.resolve();
+    return picked.promise;
+  });
+  await using screen = await render(
+    <Harness
+      input={{ ...input, automaticEnvironment: false, draftThread: store.getDraftSession(draftId) }}
+    />,
+  );
+  await screen.getByRole("button", { name: `Switch to ${b}` }).click();
+  await waiting.promise;
+  await act(() => store.setDraftThreadContext(draftId, { branch: "origin/release" }));
+  picked.resolve();
+  await expect.element(screen.getByText(b)).toBeInTheDocument();
+  expect(store.getDraftSession(draftId)?.branch).toBe("origin/release");
+});
+
+it("leaves the default base to a destination that finds it itself", async () => {
+  const { a, b, draftId, input, store } = fanoutSetup();
+  resources.refs = [{ name: "main", current: true, isDefault: true, worktreePath: null }];
+  store.setDraftThreadContext(draftId, {
+    branch: null,
+    workspaceExplicit: true,
+    environmentSelection: "auto",
+    loadBalancedEnvironmentId: a,
+  });
+  const environmentById = new Map(input.environmentById);
+  environmentById.set(b, {
+    ...environmentById.get(b)!,
+    serverConfig: {
+      environment: { capabilities: { worktreeLaunchDefaultBaseRef: true } },
+    } as never,
+  });
+  await using screen = await render(
+    <Harness input={{ ...input, environmentById, draftThread: store.getDraftSession(draftId) }} />,
+  );
+  await screen.getByRole("button", { name: "Send" }).click();
+  await expect.element(screen.getByText(b)).toBeInTheDocument();
+  expect(store.getDraftSession(draftId)).toMatchObject({
+    loadBalancedEnvironmentId: b,
+    branch: null,
+    envMode: "worktree",
+  });
+});
+
 it.each(["manual", "attachments", "promoted"] as const)(
   "keeps the machine for %s drafts",
   async (kind) => {
@@ -610,6 +724,25 @@ it("takes the destination's default base when the picked one is missing there", 
   await screen.getByRole("button", { name: `Switch to ${b}` }).click();
   await expect.element(screen.getByText(b)).toBeInTheDocument();
   expect(store.getDraftSession(draftId)?.branch).toBe("main");
+});
+
+it("keeps the picked base when looking it up on the destination fails", async () => {
+  const { b, draftId, input, store } = fanoutSetup();
+  resources.refs = [{ name: "main", current: true, isDefault: true, worktreePath: null }];
+  resources.beforeRefs.mockRejectedValueOnce(new Error("connection lost"));
+  store.setDraftThreadContext(draftId, {
+    envMode: "worktree",
+    workspaceExplicit: true,
+    branch: "origin/release/next",
+  });
+  await using screen = await render(
+    <Harness
+      input={{ ...input, automaticEnvironment: false, draftThread: store.getDraftSession(draftId) }}
+    />,
+  );
+  await screen.getByRole("button", { name: `Switch to ${b}` }).click();
+  await expect.element(screen.getByText(b)).toBeInTheDocument();
+  expect(store.getDraftSession(draftId)?.branch).toBe("origin/release/next");
 });
 
 it("keeps a remote base the user picked when the draft switches to Auto balance", async () => {

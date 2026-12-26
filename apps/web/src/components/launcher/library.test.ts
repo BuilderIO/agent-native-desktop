@@ -2742,12 +2742,19 @@ it.each(["get", "open"] as const)(
       expect(ready).toBe(false);
       expect(ensure).toHaveBeenCalledWith("mailcraft", "manual");
       expect(saved().installed.mailcraft.version).toBe("0.17.1");
-      expect(library.liveTab(app.id)?.url).toContain("mailboxCopy");
+      const browser = library.liveTab(app.id);
+      expect(browser?.url).toBeTruthy();
+      expect(browser?.url).not.toContain("mailboxCopy");
       source
         .mockImplementationOnce(async () => ({ nativeReady: false, activeVersion: "0.17.1" }))
         .mockRejectedValueOnce(new Error("offline"));
       await library.acquire(app, "get");
-      expect(library.liveTab(app.id)?.url).toContain("mailboxCopy");
+      expect(library.liveTab(app.id)).toBe(browser);
+      await library.acquire(app, "get");
+      expect(ready).toBe(true);
+      expect(library.liveTab(app.id)).toBe(browser);
+      await library.acquire(app, "open");
+      expect(library.liveTab(app.id)).toBe(browser);
       return;
     }
     expect(ready).toBe(true);

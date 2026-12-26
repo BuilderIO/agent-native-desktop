@@ -12,7 +12,8 @@ import type {
   ThreadPullRequestLink,
 } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { lazy, Suspense } from "react";
+import { lazy, type ReactNode, Suspense } from "react";
+import { outsideChat, SpeechCleanupContext } from "../../speech/cleanupScope";
 import { ThreadVisualPanel } from "./ThreadVisualPanel";
 import { LinkedThreadPane } from "./LinkedThreadPane";
 import SideThreadPane from "./SideThreadPane";
@@ -51,6 +52,15 @@ const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
 const PullRequestDetailPanel = lazy(() => trackRequiredChunkLoad(loadPullRequestDetailPanel));
 const IssueDetailPanel = lazy(() => trackRequiredChunkLoad(loadIssueDetailPanel));
 const ThreadPullRequestsPanel = lazy(() => trackRequiredChunkLoad(loadThreadPullRequestsPanel));
+
+// Issue and pull request comments belong to the reference, even beside a chat.
+function ReferencePanel({ children }: { readonly children: ReactNode }) {
+  return (
+    <SpeechCleanupContext.Provider value={outsideChat}>
+      <Suspense fallback={null}>{children}</Suspense>
+    </SpeechCleanupContext.Provider>
+  );
+}
 
 type RightPanelTerminalProps = Omit<
   PersistentThreadTerminalPanelProps,
@@ -184,7 +194,7 @@ export function RightPanelSurfaceContent(props: {
         );
       }
       return (
-        <Suspense fallback={null}>
+        <ReferencePanel>
           <PullRequestDetailPanel
             getShortcutContext={props.getShortcutContext}
             shortcutsEnabled={visible && props.activeSurfaceId === surface.id}
@@ -232,7 +242,7 @@ export function RightPanelSurfaceContent(props: {
             composerDraftTarget={props.composerDraftTarget}
             onBack={pullRequest.onBack}
           />
-        </Suspense>
+        </ReferencePanel>
       );
     }
     case "issue":
@@ -246,7 +256,7 @@ export function RightPanelSurfaceContent(props: {
         );
       }
       return (
-        <Suspense fallback={null}>
+        <ReferencePanel>
           <IssueDetailPanel
             key={`${surface.environmentId ?? props.environmentId}:${surface.id}`}
             environmentId={
@@ -281,7 +291,7 @@ export function RightPanelSurfaceContent(props: {
               });
             }}
           />
-        </Suspense>
+        </ReferencePanel>
       );
     case "pull-requests":
       return (

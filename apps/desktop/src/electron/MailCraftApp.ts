@@ -7,7 +7,6 @@ import type {
   RustTrunkEditorSourceSpec,
 } from "@agent-native/shell/editorSources";
 import { msg } from "gt-i18n";
-import { m } from "../i18n/messages.ts";
 import type { AppFlowyRunner } from "./AppFlowyApp.ts";
 
 const mailCraftBundleId = "com.agentnative.mailcraft.edition";
@@ -100,7 +99,7 @@ export function createMailCraftApp(
   root: string,
   runner: Pick<AppFlowyRunner, "execFile" | "spawn">,
 ) {
-  const mailboxes = NodePath.join(root, "mailboxes");
+  const mailboxes = NodePath.join(root, "MailCraft", "mailboxes");
   const pidFile = NodePath.join(root, "running");
   let starting = false;
   async function running() {
@@ -112,6 +111,7 @@ export function createMailCraftApp(
     if (result && NodePath.basename(result.stdout.trim()) === "MailCraft") return pid;
   }
   async function requireClosed() {
+    const { m } = await import("../i18n/messages.ts");
     if (starting || (await running()))
       throw new Error(m(msg("Quit MailCraft first so it can save your work.")));
   }
@@ -130,6 +130,7 @@ export function createMailCraftApp(
     choose?: "previous" | (() => Promise<string | undefined>),
     confirm?: () => Promise<boolean>,
   ) {
+    const { m } = await import("../i18n/messages.ts");
     if (starting) throw new Error(m(msg("MailCraft is already opening.")));
     starting = true;
     try {

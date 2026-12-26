@@ -694,6 +694,7 @@ export const sourceRequest = Schema.Struct({
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
   // bounds: answer a picture of the placed app view instead of moving it.
   still: Schema.optional(Schema.Literal(true)),
+  separate: Schema.optional(Schema.Literal(true)),
   rect: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
@@ -948,6 +949,12 @@ export function createSourceLauncher(
     HostProcess.Platform.defaultValue() === "darwin"
       ? createMailCraftApp(NodePath.join(root, "mailcraft"), defaultAppFlowyRunner())
       : undefined;
+  // Serve saved browser mods from their original checkout, even during a Mac build.
+  const browserMail = mailcraft
+    ? createEditorSourceEditions(NodePath.join(root, "editor-source"), {
+        basePatchesDir: editorModsDir,
+      })
+    : undefined;
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     resolveSpec(id) {
       const spec = editorSourceById(id);
@@ -2174,6 +2181,7 @@ export function createSourceLauncher(
       ids,
       rect,
       still,
+      separate,
       theme,
       nativeWindowMode: requestedNativeMode,
       nativeProcess,
@@ -3749,6 +3757,12 @@ export function createSourceLauncher(
       );
       return { closed: results.every((result) => result !== false) };
     }
+    if (id && (action === "pop" || action === "dock")) {
+      const editor = id === "code-server" && macToolsSupported && localWeb.tabs.get(id);
+      if (!owner || !editor) throw new Error("Invalid app window request.");
+      editor.setSeparate(owner, action === "pop");
+      return {};
+    }
     const tab = id && tabs.get(id);
     if (tab) {
       if (action === "close") {
@@ -3763,7 +3777,8 @@ export function createSourceLauncher(
         return tab.open(owner);
       } else if (action === "bounds" && owner) {
         if (still) return { still: await pictureOf(tab.capture(owner)) };
-        tab.bounds(owner, rect ?? null);
+        if (separate && id === "code-server") tab.bounds(owner, rect ?? null, true);
+        else tab.bounds(owner, rect ?? null);
       } else throw new Error("Invalid app tab request.");
       return {};
     }
@@ -4345,9 +4360,10 @@ export function createSourceLauncher(
       });
     },
     async editorEdition(id: string, packageVersion?: string) {
-      if ((mailcraft && id === "mailcraft") || isolatedEditions.has(id)) return undefined;
-      if (editorEditions.supported(id)) {
-        const active = await editorEditions.activeDist(id);
+      if (isolatedEditions.has(id)) return undefined;
+      const editions = id === "mailcraft" && browserMail ? browserMail : editorEditions;
+      if (editions.supported(id)) {
+        const active = await editions.activeDist(id);
         if (active) {
           if (packageVersion && active.version && active.version !== packageVersion) {
             reportFallback(id);

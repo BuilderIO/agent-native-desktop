@@ -7,7 +7,7 @@ import { bundleMailCraft, createMailCraftApp, mailCraftBinary } from "./MailCraf
 
 it("uses an inline codesign requirement, preserves HOME and always launches the same way", async () => {
   await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mailcraft-"));
-  const root = NodePath.join(dir.path, "mailboxes");
+  const root = NodePath.join(dir.path, "MailCraft", "mailboxes");
   const old = NodePath.join(root, "default", "mailbox.mailcraft");
   const selected = NodePath.join(root, "selected");
   const file = NodePath.join(dir.path, "sample.mailcraft");

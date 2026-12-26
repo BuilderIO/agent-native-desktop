@@ -1,6 +1,7 @@
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
+import { EditorFrame } from "./FigcraftTabs";
 import { AppGetProgress } from "./AppGetProgress";
 import { acquire, editors, useLibrary, browserMailbox } from "./library";
 import { source } from "./sourceClient";
@@ -23,45 +24,80 @@ function BrowserMailbox({ url }: { url: string }) {
     </>
   );
 }
-function BrowserEdition({ url }: { url: string }) {
-  const gt = useGT();
-  const app = editors.find((item) => item.id === "mailcraft")!;
-  const { getting, cancelEditorGet } = useLibrary();
-  return (
-    <div className="flex h-full flex-col items-center gap-2 p-3">
-      {getting.includes(app.id) ? (
-        <AppGetProgress
-          appId={app.id}
-          name={app.name}
-          actionLabel={gt`Get MailCraft for Mac`}
-          label={gt`Preparing…`}
-          onCancel={cancelEditorGet.get(app.id)}
-        />
-      ) : (
-        <Button onClick={() => void acquire(app, "get")}>{gt`Get MailCraft for Mac`}</Button>
-      )}
-      <BrowserMailbox url={url} />
-    </div>
-  );
-}
 export function MailCraftSurface({
   visible,
   browserUrl,
+  pending,
 }: {
   readonly visible: boolean;
   readonly browserUrl?: string;
+  readonly pending?: ReadonlySet<string> | undefined;
 }) {
-  return browserUrl ? <BrowserEdition url={browserUrl} /> : <NativeEdition visible={visible} />;
-}
-function NativeEdition({ visible }: { visible: boolean }) {
   const gt = useGT();
-  const [present, setPresent] = useState<boolean>();
+  const app = editors.find((item) => item.id === "mailcraft")!;
+  const { getting, cancelEditorGet } = useLibrary();
+  const building = getting.includes(app.id);
+  const [ready, setReady] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Recheck the installed bundle after Get finishes or is cancelled.
+  useEffect(() => {
+    if (!browserUrl || building) return;
+    let current = true;
+    void source({ action: "editorStatus", id: "mailcraft" })
+      .then((status) => {
+        if (current) setReady(!!status.nativeReady);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [browserUrl, building]);
+  if (!browserUrl) return <NativeEdition visible={visible} />;
+  return (
+    <div className="flex h-full flex-col">
+      <div className="flex flex-wrap items-center justify-center gap-2 p-2">
+        {building ? (
+          <AppGetProgress
+            appId={app.id}
+            name={app.name}
+            actionLabel={gt`Get MailCraft for Mac`}
+            label={gt`Preparing…`}
+            onCancel={cancelEditorGet.get(app.id)}
+          />
+        ) : ready ? (
+          <NativeEdition visible={visible} besideBrowser />
+        ) : (
+          <Button onClick={() => void acquire(app, "get")}>{gt`Get MailCraft for Mac`}</Button>
+        )}
+      </div>
+      <div className="relative min-h-0 flex-1">
+        <EditorFrame
+          visible={visible}
+          editorId={app.id}
+          pending={pending}
+          name={app.name}
+          url={browserUrl}
+          unified={false}
+          appearance={undefined}
+        />
+      </div>
+    </div>
+  );
+}
+function NativeEdition({
+  visible,
+  besideBrowser = false,
+}: {
+  visible: boolean;
+  besideBrowser?: boolean;
+}) {
+  const gt = useGT();
+  const [present, setPresent] = useState<boolean | undefined>(besideBrowser || undefined);
   const [transfer, setTransfer] = useState(() => !localStorage.getItem(dismissed));
   const [previous, setPrevious] = useState(false);
   const [legacy, setLegacy] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const started = useRef(false);
+  const started = useRef(besideBrowser);
   const probe = useRef<HTMLIFrameElement>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Ask the guest storage partition once, without starting the editor.
   useEffect(() => {
@@ -135,6 +171,19 @@ function NativeEdition({ visible }: { visible: boolean }) {
       window.removeEventListener("mailcraft-browser-mailbox", showTransfer);
     };
   });
+  if (besideBrowser) {
+    return (
+      <>
+        <Button disabled={busy} onClick={() => void open("native")}>
+          <T>Open MailCraft for Mac</T>
+        </Button>
+        <Button disabled={busy} variant="outline" onClick={() => void open("choose")}>
+          <T>Choose saved copy</T>
+        </Button>
+        {error && <p role="alert">{error}</p>}
+      </>
+    );
+  }
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-4">
       {present === undefined ? (

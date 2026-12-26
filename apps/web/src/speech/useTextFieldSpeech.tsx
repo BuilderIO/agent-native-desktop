@@ -10,6 +10,7 @@ import {
 import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
 import { cn } from "~/lib/utils";
 import { primaryServerKeybindingsAtom } from "~/state/server";
+import { useSpeechCleanupScope } from "./cleanupScope";
 import { useDictationShortcut } from "./useDictationShortcut";
 import {
   useEnvironmentSpeechInput,
@@ -35,6 +36,7 @@ export function useTextFieldSpeech(input: {
   });
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const speech = useEnvironmentSpeechInput({
+    readCleanupScope: useSpeechCleanupScope(),
     environmentId: input.environmentId,
     projectId: input.projectId,
     ownerKey: input.ownerKey,

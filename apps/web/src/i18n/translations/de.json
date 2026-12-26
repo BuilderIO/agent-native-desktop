@@ -1,4 +1,8 @@
 {
+  "2b56a5d7f20ad88d": [
+    ["appName"],
+    " braucht länger als üblich zum Starten. Es öffnet sich, sobald es bereit ist."
+  ],
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",
   "86e2b95d33827ca8": "Spracheinstellungen",
   "fb3692e31c480e22": "Audio aufnehmen",
@@ -20271,7 +20275,7 @@
   "d2ab60edcbe5bf62": "gemeinsames Wörterbuch",
   "a723a1d6aaf921e4": "Bereinigungsmodell nicht gespeichert",
   "cd9b1c1e88f7f0e7": "Bereinigungsmodell",
-  "d3b8e536205dde84": "Modell für die Bereinigung von Transkripten, etwa ein günstigeres oder schnelleres. Wenn deaktiviert, wird das für diese Umgebung konfigurierte Modell für Textgenerierung verwendet.",
+  "441af4d34c5fbabd": "Außerhalb von Chats verwendet die Bereinigung dieses Modell oder das ausgewählte Modell zur Texterzeugung.",
   "cb68cc443bde7c35": "Separates Bereinigungsmodell verwenden",
   "75449ad90d0c0de2": "Transkriptionsmodelle konnten nicht geladen werden",
   "64b7380f4187297c": "Die Spracherkennung ist gerade beschäftigt.",
@@ -20361,7 +20365,7 @@
   "855880dd1df18bb9": "Dein Wörterbuch",
   "4aff6a945816a99f": "Namen und Begriffe in deiner Schreibweise, auf diesem Gerät gespeichert.",
   "745975a3581da25c": "Transkripte bereinigen",
-  "5d9225bd1bc83965": "Standardmäßig aus. Sendet das Transkript und angrenzenden Entwurfstext, nie Audio, an das Bereinigungsmodell.",
+  "95488e2de60b9d3d": "Im Chat übernimmt das Modell des Chats die Bereinigung. Nur das Transkript und der umgebende Text werden gesendet, niemals Audio.",
   "0e41d5b23fff4d46": "Anweisungen",
   "ce53e96e7b145637": "Deine eigenen Anweisungen für die Bereinigung.",
   "0c21176a74dca79a": "Zeichensetzung, Zahlen, Listen und gesprochene Korrekturen beheben.",
@@ -24548,6 +24552,7 @@
   "cd896b51c7da028a": "MailCraft konnte nicht geöffnet werden.",
   "a816049e083a7943": "Nach E-Mails im Browser suchen",
   "1ad60dfd43729291": "Speichere mit „Speichern unter“ eine Kopie. Änderungen hier sind vorübergehend.",
+  "bda9a66bf50729f4": "MailCraft für Mac öffnen",
   "6d0c033ed26fc19f": "Du hast MailCraft schon im Browser verwendet. Speichere eine Kopie und wähle sie aus, um deine E-Mails in MailCraft für Mac zu übernehmen.",
   "6f7e2d281faf2e07": "Browser-Postfach",
   "709b2e0ba85cdb5d": "MailCraft für Mac laden",

@@ -1,15 +1,16 @@
 // Applied only to the pinned native checkout. Keep the real home for Keychain.
-// Startup from Finder uses the same edition settings and mailbox as Desktop.
+// Keep mail under the settings root that the upstream removal command checks.
+// Opened attachments and Keychain entries must not overlap the official app.
 // The private validation command reads a browser export without opening a window.
 export const mailCraftSourcePatch = `diff --git a/apps/mailcraft/src/main.rs b/apps/mailcraft/src/main.rs
-index dfbfd43..b1af60a 100644
+index dfbfd43..7bef57f 100644
 --- a/apps/mailcraft/src/main.rs
 +++ b/apps/mailcraft/src/main.rs
 @@ -1868,5 +1868,18 @@ fn already_open() {
  }
 
 +fn edition_mailbox(root: &std::path::Path) -> PathBuf {
-+    let dir = root.join("mailboxes");
++    let dir = root.join("MailCraft/mailboxes");
 +    let selected = std::fs::read_to_string(dir.join("selected")).unwrap_or_default();
 +    let key = selected.lines().next().filter(|s| s.len() == 36 && s.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-')).unwrap_or("default");
 +    dir.join(key).join("mailbox.mailcraft")
@@ -55,8 +56,48 @@ index dfbfd43..b1af60a 100644
 +    let _ = std::fs::write(root.join("running"), std::process::id().to_string());
      // A start of a new version is counted, and one whose window lasts a minute worked. Only now that
      // this start makes a window of its own: one that handed its files to the window already open is
+diff --git a/apps/mailcraft/src/opened_files.rs b/apps/mailcraft/src/opened_files.rs
+index a23347a..2dc124c 100644
+--- a/apps/mailcraft/src/opened_files.rs
++++ b/apps/mailcraft/src/opened_files.rs
+@@ -47,14 +47,5 @@ const DEPTH: usize = 3;
+ /// The folder for all runs: in this user's cache folder.
+ pub fn base() -> Option<PathBuf> {
+-    let cache = if cfg!(windows) {
+-        std::env::var_os("LOCALAPPDATA").map(PathBuf::from)
+-    } else if cfg!(target_os = "macos") {
+-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join("Library/Caches"))
+-    } else {
+-        std::env::var_os("XDG_CACHE_HOME")
+-            .map(PathBuf::from)
+-            .filter(|p| p.is_absolute())
+-            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
+-    }?;
++    let cache = PathBuf::from(env!("MAILCRAFT_EDITION_ROOT")).join("cache");
+     cache.is_absolute().then(|| cache.join("MailCraft").join("Attachments"))
+ }
+diff --git a/apps/mailcraft/src/secrets.rs b/apps/mailcraft/src/secrets.rs
+index 5fc6276..d93001b 100644
+--- a/apps/mailcraft/src/secrets.rs
++++ b/apps/mailcraft/src/secrets.rs
+@@ -56,5 +56,5 @@ mod os {
+     /// \`service\` and \`username\` attributes are the two. (keyring 3, which 0.4 used, filed them
+     /// alike; the attributes it added in the Secret Service are not searched on.)
+-    pub(super) const SERVICE: &str = "MailCraft";
++    pub(super) const SERVICE: &str = "com.agentnative.mailcraft.edition";
+
+     /// Opens the system's store.
+@@ -482,6 +482,6 @@ mod tests {
+             os::OsStore::with(Box::new(move || Ok(mock.clone())))
+         };
+-        let entry = |user: &str| mock.build("MailCraft", user, None).unwrap();
+-        assert_eq!(os::SERVICE, "MailCraft");
++        let entry = |user: &str| mock.build(os::SERVICE, user, None).unwrap();
++        assert_ne!(os::SERVICE, "MailCraft");
+
+         // Kept by an earlier version, in two pieces: found and put back together.
 diff --git a/crates/control-key/src/lib.rs b/crates/control-key/src/lib.rs
-index be2beb9..33ecead 100644
+index be2beb9..9975be3 100644
 --- a/crates/control-key/src/lib.rs
 +++ b/crates/control-key/src/lib.rs
 @@ -18,14 +18,5 @@ mod tests;
@@ -72,7 +113,7 @@ index be2beb9..33ecead 100644
 -            .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))
 -            .map(|c| c.join("mailcraft"))
 -    }
-+    Some(PathBuf::from(env!("MAILCRAFT_EDITION_ROOT")).join("settings"))
++    Some(PathBuf::from(env!("MAILCRAFT_EDITION_ROOT")).join("MailCraft"))
  }
 
 diff --git a/crates/engine/src/io.rs b/crates/engine/src/io.rs

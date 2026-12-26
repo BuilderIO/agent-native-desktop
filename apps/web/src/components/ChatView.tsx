@@ -270,6 +270,7 @@ import { useTheme } from "../hooks/useTheme";
 import { copyActiveReference } from "../lib/copyThreadReference";
 import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { SpeechCleanupContext } from "../speech/cleanupScope";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
 import { BROWSER_APP_SPLIT_MIN_WIDTH_MEDIA_QUERY } from "../rightPanelLayout";
 import { useRightPanelSheetLayout } from "../hooks/useRightPanelSheetLayout";
@@ -416,7 +417,7 @@ import {
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
-import { registerChatPicker } from "./chat/pickedChatModel";
+import { readPickedChatModel, registerChatPicker } from "./chat/pickedChatModel";
 import {
   buildComposerPromptHistoryEntries,
   type ComposerPromptHistory,
@@ -2233,6 +2234,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const onCancelWorktreeSetupStable = useStableCallback(() => void cancelWorktreeSetup());
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
+  const [draftGitControlsThreadKey, setDraftGitControlsThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
   const buildHero = buildDraft === draftId && timelineEmpty && !isWorking;
@@ -4016,6 +4018,7 @@ export default function ChatView(props: ChatViewProps) {
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
+    setDraftGitControlsThreadKey,
   });
 
   const onWorktreeSetupWorkLocally = () => {
@@ -5333,7 +5336,9 @@ export default function ChatView(props: ChatViewProps) {
                                     workspaceModesOffered &&
                                     (!IS_AGENT_NATIVE ||
                                       !isDraftHeroState ||
-                                      multipleModelSelections !== null)
+                                      multipleModelSelections !== null ||
+                                      (draftGitControlsThreadKey !== null &&
+                                        draftGitControlsThreadKey === activeThreadKey))
                                   }
                                   showBranchControls={isGitRepo}
                                   {...(routeKind === "draft" && draftId ? { draftId } : {})}
@@ -5670,7 +5675,24 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      {content}
+      <SpeechCleanupContext.Provider
+        value={(targetEnvironment) => {
+          if (targetEnvironment !== environmentId) return null;
+          return {
+            owner:
+              routeKind === "server"
+                ? { kind: "chat", threadId }
+                : {
+                    kind: "draft",
+                    draftKey: composerDraftTargetKey,
+                    projectId: activeProject?.id ?? null,
+                  },
+            readModel: () => readPickedChatModel(composerDraftTarget, composerRef),
+          };
+        }}
+      >
+        {content}
+      </SpeechCleanupContext.Provider>
     </FileMetadataThreadProvider>
   );
 }

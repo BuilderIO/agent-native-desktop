@@ -40,7 +40,12 @@ import { readLocalApi } from "../localApi";
 import { useOpenPrLink } from "../lib/openPullRequestLink";
 import { usePaginatedBranches } from "../state/queries";
 import { useProjectClone } from "../state/projectClones";
-import { readThreadShell, useProject, useQuietThreadShell } from "../state/entities";
+import {
+  readThreadShell,
+  useProject,
+  useQuietThreadShell,
+  useServerConfigs,
+} from "../state/entities";
 import { useEnvironmentQuery } from "../state/query";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { threadEnvironment, useBranchPullRequestLinkedElsewhere } from "../state/threads";
@@ -279,6 +284,10 @@ export function BranchToolbarBranchSelector({
   const [branchQuery, setBranchQuery] = useState("");
   // The server sets started threads' branches; defaulting here would detach the agent from its worktree.
   const threadStarted = serverSession !== null;
+  // Such a server finds the default itself, so a draft holds a branch only once a person picks one.
+  const serverPicksWorktreeBase =
+    useServerConfigs().get(environmentId)?.environment.capabilities.worktreeLaunchDefaultBaseRef ===
+    true;
   const needsDefaultWorktreeBaseBranch =
     !threadStarted && effectiveEnvMode === "worktree" && !activeWorktreePath && !activeThreadBranch;
   const shouldLoadBranches = isBranchMenuOpen || needsDefaultWorktreeBaseBranch;
@@ -308,6 +317,12 @@ export function BranchToolbarBranchSelector({
     },
     messages,
   );
+  // Unfiltered, so a search in the picker never changes the suggestion. Shares its first page.
+  const defaultBaseRefs = usePaginatedBranches(
+    { environmentId, cwd: needsDefaultWorktreeBaseBranch ? branchCwd : null },
+    messages,
+  ).refs;
+  const worktreeBaseBranchCandidate = resolveDefaultWorktreeBaseBranch(defaultBaseRefs);
   const refs = branchRefState.refs;
   const branchByName = new Map(refs.map((refName) => [refName.name, refName] as const));
   const normalizedBranchQuery = trimmedBranchQuery.toLowerCase();
@@ -370,7 +385,8 @@ export function BranchToolbarBranchSelector({
   const canonicalActiveBranch = resolveBranchToolbarValue({
     envMode: effectiveEnvMode,
     activeWorktreePath,
-    activeThreadBranch,
+    activeThreadBranch:
+      activeThreadBranch ?? (needsDefaultWorktreeBaseBranch ? worktreeBaseBranchCandidate : null),
     currentGitBranch,
   });
   const [branchHold, setBranchHold] = useState<BranchHold | null>(null);
@@ -702,10 +718,6 @@ export function BranchToolbarBranchSelector({
     });
   };
 
-  const worktreeBaseBranchCandidate = isInitialBranchesLoadPending
-    ? null
-    : resolveDefaultWorktreeBaseBranch(refs);
-
   const projectCloneDone = useProjectClone(activeProjectRef)?.phase === "done";
   const refreshStaleRefs = useEffectEvent(() => {
     if (branchCwd === null || !shouldLoadBranches) return;
@@ -737,9 +749,10 @@ export function BranchToolbarBranchSelector({
     refreshRefsMissingStatusBranch(statusBranch);
   }, [statusBranch]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a default base branch to the server thread or draft once branches load for a new worktree thread
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes a default base branch to a server thread, or a draft on an older server, once branches load for a new worktree thread
   useEffect(() => {
     if (
+      (serverPicksWorktreeBase && !hasServerThread) ||
       threadStarted ||
       effectiveEnvMode !== "worktree" ||
       activeWorktreePath ||
@@ -753,6 +766,8 @@ export function BranchToolbarBranchSelector({
     activeThreadBranch,
     activeWorktreePath,
     effectiveEnvMode,
+    hasServerThread,
+    serverPicksWorktreeBase,
     setThreadBranch,
     threadStarted,
     worktreeBaseBranchCandidate,

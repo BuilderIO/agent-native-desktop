@@ -1,4 +1,8 @@
 {
+  "2b56a5d7f20ad88d": [
+    ["appName"],
+    " tar längre tid än vanligt att starta. Den öppnas så snart den är redo."
+  ],
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",
   "86e2b95d33827ca8": "Röstinställningar",
   "fb3692e31c480e22": "Spela in ljud",
@@ -20124,7 +20128,7 @@
   "d2ab60edcbe5bf62": "den gemensamma ordlistan",
   "a723a1d6aaf921e4": "Rensningsmodellen sparades inte",
   "cd9b1c1e88f7f0e7": "Rensningsmodell",
-  "d3b8e536205dde84": "Modell för rensning av transkriptioner, till exempel en billigare eller snabbare. När den är inaktiverad används modellen för textgenerering som konfigurerats för miljön.",
+  "441af4d34c5fbabd": "Utanför chattar används den här modellen eller den du valt för textgenerering för att bearbeta transkriptionen.",
   "cb68cc443bde7c35": "Använd en separat rensningsmodell",
   "75449ad90d0c0de2": "Kunde inte läsa in transkriberingsmodeller",
   "64b7380f4187297c": "Taligenkänningen är upptagen.",
@@ -20211,7 +20215,7 @@
   "855880dd1df18bb9": "Din ordlista",
   "4aff6a945816a99f": "Namn och termer som ska stavas på ditt sätt, sparade på den här enheten.",
   "745975a3581da25c": "Rensa transkriptioner",
-  "5d9225bd1bc83965": "Av som standard. Skickar transkriptionen och närliggande utkasttext, aldrig ljud, till rensningsmodellen.",
+  "95488e2de60b9d3d": "I en chatt bearbetas transkriptionen av chattens egen modell. Bara transkriptionen och den omgivande texten skickas, aldrig ljudet.",
   "0e41d5b23fff4d46": "Instruktioner",
   "ce53e96e7b145637": "Dina egna instruktioner för rensning.",
   "0c21176a74dca79a": "Rätta skiljetecken, siffror, listor och muntliga rättelser.",
@@ -24345,6 +24349,7 @@
   "cd896b51c7da028a": "Det gick inte att öppna MailCraft.",
   "a816049e083a7943": "Sök efter e-post i webbläsaren",
   "1ad60dfd43729291": "Välj Spara som för att spara en kopia. Ändringar här är tillfälliga.",
+  "bda9a66bf50729f4": "Öppna MailCraft för Mac",
   "6d0c033ed26fc19f": "Du har använt MailCraft i webbläsaren. Spara en kopia och välj den för att flytta din e-post till MailCraft för Mac.",
   "6f7e2d281faf2e07": "Brevlåda i webbläsaren",
   "709b2e0ba85cdb5d": "Hämta MailCraft för Mac",

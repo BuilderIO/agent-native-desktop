@@ -1,4 +1,8 @@
 {
+  "2b56a5d7f20ad88d": [
+    ["appName"],
+    " está tardando más de lo habitual en iniciarse. Se abrirá en cuanto esté listo."
+  ],
   "a412efdadf33bfca": "Este modelo admite audio. Puedes activar el audio original en los ajustes de voz.",
   "86e2b95d33827ca8": "Ajustes de voz",
   "fb3692e31c480e22": "Grabar audio",
@@ -20204,7 +20208,7 @@
   "d2ab60edcbe5bf62": "diccionario compartido",
   "a723a1d6aaf921e4": "No se guardó el modelo de limpieza",
   "cd9b1c1e88f7f0e7": "Modelo de limpieza",
-  "d3b8e536205dde84": "Modelo para limpiar las transcripciones, como uno más barato o más rápido. Si está desactivado, se usa el modelo de generación de texto configurado para este entorno.",
+  "441af4d34c5fbabd": "Fuera de los chats, la limpieza usa este modelo o el que elegiste para generar texto.",
   "cb68cc443bde7c35": "Usar un modelo de limpieza distinto",
   "75449ad90d0c0de2": "No se pudieron cargar los modelos de transcripción",
   "64b7380f4187297c": "El motor de reconocimiento de voz está ocupado.",
@@ -20291,7 +20295,7 @@
   "855880dd1df18bb9": "Tu diccionario",
   "4aff6a945816a99f": "Nombres y términos que se escriben a tu manera, guardados en este dispositivo.",
   "745975a3581da25c": "Limpiar transcripciones",
-  "5d9225bd1bc83965": "Desactivado por defecto. Envía la transcripción y el texto cercano del borrador, nunca el audio, al modelo de limpieza.",
+  "95488e2de60b9d3d": "En un chat, la limpieza usa el modelo de ese chat. Solo se envían la transcripción y el texto cercano, nunca el audio.",
   "0e41d5b23fff4d46": "Instrucciones",
   "ce53e96e7b145637": "Tus propias instrucciones para la limpieza.",
   "0c21176a74dca79a": "Corrige la puntuación, los números, las listas y las correcciones habladas.",
@@ -24498,6 +24502,7 @@
   "cd896b51c7da028a": "No se pudo abrir MailCraft.",
   "a816049e083a7943": "Buscar correo en el navegador",
   "1ad60dfd43729291": "Usa Guardar como para guardar una copia. Los cambios aquí son temporales.",
+  "bda9a66bf50729f4": "Abrir MailCraft para Mac",
   "6d0c033ed26fc19f": "Ya usaste MailCraft en el navegador. Para llevar tu correo a MailCraft para Mac, guarda una copia y selecciónala.",
   "6f7e2d281faf2e07": "Buzón del navegador",
   "709b2e0ba85cdb5d": "Obtener MailCraft para Mac",

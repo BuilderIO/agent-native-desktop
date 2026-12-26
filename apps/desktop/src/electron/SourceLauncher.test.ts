@@ -5139,3 +5139,23 @@ it("rolls back to a downloaded mod after its replacement fails to download, or a
     await app.dispose();
   }
 });
+
+it("serves a saved browser MailCraft mod independently of the Mac edition", async () => {
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mail-mod-"));
+  const { dir, entry } = await damagedEdition(root.path, "mailcraft");
+  await NodeFSP.rename(NodePath.join(dir, "held"), entry);
+  const app = createSourceLauncher(root.path);
+  try {
+    const browser = await app.editorEdition("mailcraft", "0.17.1");
+    expect(browser?.id).toBe("edition-latest");
+    expect(await NodeFSP.readFile(NodePath.join(browser!.dir, "app.js"), "utf8")).toBe(
+      "edition-latest/app.js",
+    );
+    expect(await app.handle({ action: "editorStatus", id: "mailcraft" })).toMatchObject({
+      nativeReady: false,
+    });
+  } finally {
+    await app.dispose();
+  }
+});
