@@ -1941,7 +1941,10 @@ export function codexThreadRuntimeParams(input: {
       ...mcpServerConfig,
       ...(canvas
         ? {
+            notify: [],
             "features.shell_tool": false,
+            "features.view_image": false,
+            "features.image_generation": false,
             "features.unified_exec": false,
             "features.apps": false,
             "features.multi_agent": false,
@@ -2764,7 +2767,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               }),
             );
         // Read per thread: a workspace's project config can add its own servers.
-        const readMcpServerNames = (cwd: string | null | undefined) =>
+        const readMcpServerNames = (
+          cwd: string | null | undefined,
+          threadId: string | null | undefined,
+        ) =>
           ensureInitialized.pipe(
             Effect.andThen(
               client.request("config/read", {
@@ -2774,7 +2780,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             ),
             Effect.map((response) => codexMcpServerNames(response.config)),
             Effect.catch((cause) =>
-              desktopSmokeOverridesActive()
+              // Without the names, a canvas turn could not switch the other servers off.
+              desktopSmokeOverridesActive() || (threadId != null && isCanvasDiscussion(threadId))
                 ? Effect.fail(cause)
                 : Effect.logDebug("Codex config read failed.").pipe(
                     Effect.as(NO_CODEX_MCP_SERVER_NAMES),
@@ -2783,8 +2790,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             withAppServerDeadline("config/read"),
           );
         // Desktop's PostHog sign-in covers Codex too, through a loopback proxy it keeps open.
-        const readMcpServers = (cwd: string | null | undefined) =>
-          readMcpServerNames(cwd).pipe(
+        const readMcpServers = (
+          cwd: string | null | undefined,
+          threadId: string | null | undefined,
+        ) =>
+          readMcpServerNames(cwd, threadId).pipe(
             Effect.zipWith(
               Effect.promise(() => readPosthogMcpEndpoint(serverConfig.stateDir)),
               (mcpServerNames, posthogMcpUrl) =>
@@ -9702,7 +9712,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   Effect.map(({ cwd }) => cwd),
                   Effect.orElseSucceed(() => undefined),
                   withAppServerDeadline("thread/read"),
-                  Effect.flatMap(readMcpServers),
+                  Effect.flatMap((cwd) => readMcpServers(cwd, providerThread.appThreadId)),
                 ),
                 backgroundCompactionEnabled,
               ]).pipe(
@@ -9900,7 +9910,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               Effect.andThen(
                 Effect.all([
                   mcpSessions.read(threadInput.threadId),
-                  readMcpServers(threadInput.runtimePolicy.cwd),
+                  readMcpServers(threadInput.runtimePolicy.cwd, threadInput.threadId),
                   readConnectorOverrides(),
                   adapterOptions.models ?? Effect.succeed([]),
                   backgroundCompactionEnabled,
@@ -9970,7 +9980,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               const nativeThreadId = yield* getNativeThreadId(threadInput.providerThread);
               const appThreadId = threadInput.threadId ?? threadInput.providerThread.appThreadId;
               if (appThreadId != null) appThreadByNativeThread.set(nativeThreadId, appThreadId);
-              const mcpServers = yield* readMcpServers(threadInput.runtimePolicy?.cwd);
+              const mcpServers = yield* readMcpServers(threadInput.runtimePolicy?.cwd, appThreadId);
               const asyncCompaction = yield* backgroundCompactionEnabled;
               const resume = resumeNativeThread(nativeThreadId, mcpServers.mcpServerNames, {
                 excludeTurns: true,
@@ -11307,7 +11317,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               // thread/revert requires the thread loaded in this app-server; resume after restart or idle release.
               // Like withLoadedThread, resume with the thread's saved model and cwd, not the session's.
               if (!loaded) {
-                const mcpServers = yield* readMcpServers(cwd);
+                const mcpServers = yield* readMcpServers(
+                  cwd,
+                  threadInput.providerThread.appThreadId,
+                );
                 const asyncCompaction = yield* backgroundCompactionEnabled;
                 yield* resumeNativeThread(threadId, mcpServers.mcpServerNames, {
                   excludeTurns: true,
@@ -11362,7 +11375,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             function* (threadInput) {
               const threadId = yield* getNativeThreadId(threadInput.sourceProviderThread);
               const boundary = yield* resolveCodexForkBoundary(threadInput);
-              const mcpServers = yield* readMcpServers(threadInput.runtimePolicy?.cwd);
+              const mcpServers = yield* readMcpServers(
+                threadInput.runtimePolicy?.cwd,
+                threadInput.targetThreadId,
+              );
               const forkBackgroundCompaction = yield* backgroundCompactionEnabled;
               const mcpSession = yield* mcpSessions.read(threadInput.targetThreadId);
               const fork = client.request("thread/fork", {

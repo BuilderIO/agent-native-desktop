@@ -474,6 +474,9 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       // A canvas chat never follows the assistant's own chat to a provider without isolation.
       yield* assistants.receiveMention({ ...input, app: "figcraft" });
       assert.strictEqual((yield* Ref.get(launches)).at(-1)?.modelSelection.instanceId, "codex");
+      const delivered = yield* Ref.get(sends);
+      assert.isUndefined(delivered.at(-2)?.modelSelection);
+      assert.strictEqual(delivered.at(-1)?.modelSelection?.instanceId, "codex");
       assert.strictEqual((yield* store.getBot(bot.id))?.threadId, THREAD);
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(dependencies))));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

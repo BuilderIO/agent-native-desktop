@@ -239,6 +239,42 @@ it("cancels a queued pin, or interrupts it when it started first", async () => {
   }
 });
 
+it("interrupts a pin that started while its queued cancel was pending", async () => {
+  const lifetime = new AbortController();
+  const cancel = new AbortController();
+  let refuse = () => {};
+  const refused = new Promise<boolean>((resolve) => {
+    refuse = () => resolve(false);
+  });
+  const interrupt = vi.fn((_runId: unknown, queued: boolean) =>
+    queued ? refused : Promise.resolve(true),
+  );
+  appAtomRegistry.set(visible, [request]);
+  appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status: "queued" }] } });
+  try {
+    watchEditorAnswer(ref, "delivery", lifetime.signal, vi.fn(), {
+      signal: cancel.signal,
+      interrupt,
+    });
+    cancel.abort();
+    appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status: "running" }] } });
+    expect(interrupt).toHaveBeenCalledTimes(1);
+    refuse();
+    await vi.waitFor(() => expect(interrupt).toHaveBeenLastCalledWith(run.id, false));
+    expect(interrupt).toHaveBeenCalledTimes(2);
+  } finally {
+    lifetime.abort();
+  }
+});
+
+it("never sends the answer of a restarted run back to the pin", () => {
+  const final = row({ ...plain.item, phase: "final_answer", text: "Unrelated" });
+  const restarted = { ...run, userMessageId: "chat" } as OrchestrationV2Run;
+  expect(editorAnswer([request, final], ref, "delivery", [run])).toBe("Unrelated");
+  expect(editorAnswer([request, final], ref, "delivery", [restarted])).toBeNull();
+  expect(editorFailure([request, final], ref, "delivery", [restarted])).toBe(true);
+});
+
 it("retries a failed pin interrupt on the next update only once", async () => {
   const lifetime = new AbortController();
   const cancel = new AbortController();
