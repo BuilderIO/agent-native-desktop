@@ -222,7 +222,7 @@ it("keeps the export format across Open, Save and Save As in the built preload",
   }
 });
 
-it("records mouse edits in the VS Code preload without sending file or clipboard data", async () => {
+it("records page edits in the VS Code preload without sending file or clipboard data", async () => {
   const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "editor-input-"));
   try {
     const config = desktopConfig.pack.find((item) =>
@@ -241,7 +241,7 @@ it("records mouse edits in the VS Code preload without sending file or clipboard
       NodePath.join(directory, "code-server-preload.cjs"),
       "utf8",
     );
-    const { window } = new JSDOM('<button role="menuitem">Undo</button>');
+    const { window } = new JSDOM("<button>Replace All</button>");
     const messages = [];
     NodeVM.runInNewContext(source, {
       window,
@@ -256,7 +256,10 @@ it("records mouse edits in the VS Code preload without sending file or clipboard
       new window.Event("cut"),
       new window.Event("drop"),
       new window.InputEvent("beforeinput", { inputType: "historyUndo" }),
-      new window.KeyboardEvent("keydown", { key: "z", metaKey: true }),
+      new window.InputEvent("beforeinput", { inputType: "insertText", data: "abc" }),
+      new window.InputEvent("input", { inputType: "insertText", data: "abc" }),
+      new window.CompositionEvent("compositionend", { data: "abc" }),
+      new window.KeyboardEvent("keydown", { key: "a" }),
       new window.MouseEvent("pointerdown"),
     ]) {
       window.document.querySelector("button").dispatchEvent(event);

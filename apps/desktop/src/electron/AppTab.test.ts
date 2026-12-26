@@ -4,7 +4,6 @@ import {
   confirmUnsavedEditorsQuit,
   confirmDiscardUnsavedEditors,
   isConfirmingUnsavedEditors,
-  noteWindowInput,
   QUIT_SETTLE_AFTER_INPUT_MS,
   watchUnsavedEditors,
   setUnsavedEditorsDeps,
@@ -49,7 +48,9 @@ const windows = await vi.hoisted(async () => {
   return { Window, opened };
 });
 
-vi.mock("electron", () => ({ BrowserWindow: windows.Window }));
+const page = new EventTarget();
+const send = vi.hoisted(() => vi.fn<(channel: string) => void>());
+vi.mock("electron", () => ({ BrowserWindow: windows.Window, ipcRenderer: { send } }));
 vi.mock("./ElectronWindow.ts", () => ({
   isBackgroundProof: () => false,
   registerAuxiliaryWindow: vi.fn(),
@@ -922,62 +923,83 @@ it("asks once on quit, cancels a repeated close, then closes only the editor and
   }
 });
 
-it.each(["window", "sidebar", "mouse"])(
-  "waits for Auto Save on separate editor close (%s)",
-  async (route) => {
-    const { owner, start, ready, contents } = fixture({ storage: "/editor", headers: {} });
-    const host = windows.Window.fromWebContents(owner);
-    using _lookup = vi.spyOn(windows.Window, "fromWebContents").mockReturnValue(host);
-    const app = createAppTab({ id: "code-server", name: "Editor", start, remove: async () => {} });
-    Object.assign(contents, { executeJavaScript: async () => false });
-    ready.resolve();
-    await app.open(owner);
-    expect(createLocalTab).toHaveBeenCalledWith(
-      origin,
-      expect.stringMatching(/code-server-preload\.cjs$/),
-      expect.anything(),
-    );
-    app.setSeparate(owner, true);
-    const popup = windows.opened.at(-1)!;
-    vi.useFakeTimers();
-    try {
-      const notifySaving = vi.fn();
-      setUnsavedEditorsDeps({ notifySaving });
-      if (route === "mouse") contents.ipc.emit("desktop:code-server-edit");
-      else
-        noteWindowInput(
-          host as unknown as Electron.BrowserWindow,
-          {
-            type: "keyDown",
-            key: "a",
-            code: "KeyA",
-            meta: false,
-            control: false,
-            alt: false,
-            shift: false,
-            isAutoRepeat: false,
-          },
-          "darwin",
-        );
-      const elapsed = 300;
-      await vi.advanceTimersByTimeAsync(elapsed);
-      const closing = route === "window" ? popup.close() : app.close({ flush: true });
+it.each([
+  ["window", "textupdate"],
+  ["window", "beforeinput"],
+  ["window", "input"],
+  ["sidebar", "pointerdown"],
+  ["quit", "compositionend"],
+  ["quit", "keydown"],
+  ["window", ""],
+] as const)("respects the Auto Save deadline on %s after page event %s", async (route, event) => {
+  const { owner, start, ready, contents } = fixture({ storage: "/editor", headers: {} });
+  const host = Object.assign(windows.Window.fromWebContents(owner), {
+    isDestroyed: () => false,
+    webContents: {
+      executeJavaScript: async () => ({ synced: true, frames: [], unsavedChatImages: false }),
+    },
+  });
+  using _lookup = vi.spyOn(windows.Window, "fromWebContents").mockReturnValue(host);
+  const app = createAppTab({ id: "code-server", name: "Editor", start, remove: async () => {} });
+  Object.assign(contents, { executeJavaScript: async () => false });
+  ready.resolve();
+  await app.open(owner);
+  expect(createLocalTab).toHaveBeenCalledWith(
+    origin,
+    expect.stringMatching(/code-server-preload\.cjs$/),
+    expect.anything(),
+  );
+  app.setSeparate(owner, true);
+  const popup = windows.opened.at(-1)!;
+  vi.stubGlobal("window", page);
+  vi.stubGlobal("process", Object.create(process, { isMainFrame: { value: true } }));
+  try {
+    await import("../code-server-preload.ts");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+  send.mockImplementation((channel) => contents.ipc.emit(channel));
+  vi.useFakeTimers();
+  try {
+    const notifySaving = vi.fn();
+    setUnsavedEditorsDeps({ notifySaving });
+    if (event === "textupdate") {
+      const editContext = new EventTarget();
+      Object.assign(page, { editContext });
+      page.dispatchEvent(new Event("focusin"));
+      editContext.dispatchEvent(new Event(event));
+    } else if (event) page.dispatchEvent(new Event(event));
+    const elapsed = 140;
+    await vi.advanceTimersByTimeAsync(elapsed);
+    const closing =
+      route === "window"
+        ? popup.close()
+        : route === "sidebar"
+          ? app.close({ flush: true })
+          : confirmDiscardUnsavedEditors([host as unknown as Electron.BrowserWindow], "quit");
+    if (event) {
       await vi.advanceTimersByTimeAsync(QUIT_SETTLE_AFTER_INPUT_MS - elapsed - 1);
       expect(contents.close).not.toHaveBeenCalled();
       expect(popup.isDestroyed()).toBe(false);
       expect(notifySaving).toHaveBeenCalledWith(host, { state: "saving" });
-      await vi.advanceTimersByTimeAsync(1);
-      await closing;
-      expect(notifySaving).toHaveBeenLastCalledWith(host, { state: "up" });
+      expect(notifySaving).not.toHaveBeenCalledWith(host, { state: "up" });
+    }
+    await vi.advanceTimersByTimeAsync(event ? 1 : 0);
+    const result = await closing;
+    if (event) expect(notifySaving).toHaveBeenLastCalledWith(host, { state: "up" });
+    else expect(notifySaving).not.toHaveBeenCalled();
+    if (route === "quit") expect(result).toBe(true);
+    else {
       expect(contents.close).toHaveBeenCalledOnce();
       expect(popup.isDestroyed()).toBe(true);
-    } finally {
-      vi.useRealTimers();
-      await app.close();
-      contents.emit("destroyed");
     }
-  },
-);
+  } finally {
+    send.mockReset();
+    vi.useRealTimers();
+    await app.close();
+    contents.emit("destroyed");
+  }
+});
 
 it("routes editor and menu shortcuts by character on AZERTY and Dvorak", async () => {
   const { owner, start, ready, contents } = fixture();

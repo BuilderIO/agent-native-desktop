@@ -3,31 +3,24 @@ import { CODE_SERVER_EDIT_CHANNEL } from "./ipc/channels.ts";
 
 if (process.isMainFrame) {
   const edited = () => ipcRenderer.send(CODE_SERVER_EDIT_CHANNEL);
-  for (const event of ["paste", "cut", "drop"]) window.addEventListener(event, edited, true);
-  window.addEventListener(
+  for (const event of [
     "beforeinput",
-    (event) => {
-      if (
-        ["historyUndo", "historyRedo", "insertFromPaste", "insertFromDrop", "deleteByCut"].includes(
-          event.inputType,
-        )
-      )
-        edited();
-    },
-    true,
-  );
-  // The Mac Edit menu dispatches Undo as a shortcut. Workbench menus can edit Monaco directly.
-  window.addEventListener(
+    "input",
     "keydown",
-    (event) => {
-      if (event.metaKey && event.key.toLowerCase() === "z") edited();
-    },
-    true,
-  );
-  window.addEventListener(
     "pointerdown",
+    "paste",
+    "cut",
+    "drop",
+    "compositionend",
+  ])
+    window.addEventListener(event, edited, true);
+
+  // Monaco can receive inserted text only on Chromium's EditContext, outside the DOM event path.
+  window.addEventListener(
+    "focusin",
     (event) => {
-      if ((event.target as Element | null)?.closest?.('[role="menuitem"]')) edited();
+      const target = event.target as (EventTarget & { editContext?: EventTarget | null }) | null;
+      target?.editContext?.addEventListener("textupdate", edited, true);
     },
     true,
   );
