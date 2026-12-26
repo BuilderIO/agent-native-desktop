@@ -4126,13 +4126,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
     const unread = turnItems.filter(isUnreadSteer);
     if (unread.length === 0) return;
-    const messageIds = unread.flatMap((item) =>
-      item.type === "user_message" ? [item.messageId] : [],
-    );
     const projection = yield* projectionStore.getThreadRecords(threadId, ["runs", "messages"], {
-      messageIds,
+      messageIds: unread.flatMap((item) => (item.type === "user_message" ? [item.messageId] : [])),
     });
-    const firstSteers = yield* effectOutbox.firstSteers(threadId, messageIds);
     const placed = [];
     for (const item of unread) {
       const run = projection.runs.find((candidate) => candidate.id === item.runId);
@@ -4197,7 +4193,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       // The message's first steer effect recorded which runs were queued before it was sent; a
       // queued message that was promoted also stays behind only the runs queued before its own.
-      const firstSteer = firstSteers.get(message.id)?.request;
+      const firstSteer = Option.getOrUndefined(
+        yield* effectOutbox.firstSteer(threadId, message.id),
+      )?.request;
       const steer = firstSteer?.type === "provider-turn.steer" ? firstSteer : undefined;
       const afterRunOrdinal = Math.max(
         0,
@@ -14176,7 +14174,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
   ) {
     const projection = yield* projectionStore
-      .getThreadRecords(command.threadId, ["runs"], { runIds: [command.runId] })
+      .getThreadRecords(command.threadId, ["runs"])
       .pipe(mapDispatchError(command));
     if (projection.thread.deletedAt !== null || projection.thread.archivedAt !== null) {
       return yield* new OrchestratorDispatchError({
@@ -14188,7 +14186,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             : `Thread ${command.threadId} is archived.`,
       });
     }
-    const run = projection.runs[0];
+    const run = projection.runs.find((candidate) => candidate.id === command.runId);
     if (run?.outputSchema === undefined) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -19813,7 +19811,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           exceededDispatchModeLimit(records.thread, turnStartedModes(records.attempts, run)) !==
             undefined ||
           // A message this turn declined waits for the next one.
-          (yield* effectOutbox.firstSteers(threadId, [message.id], runningTurn.id)).has(message.id))
+          Option.isSome(yield* effectOutbox.firstSteer(threadId, message.id, runningTurn.id)))
       ) {
         if (message !== undefined) stillQueued.push(message);
         continue;
