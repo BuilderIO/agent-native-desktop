@@ -634,6 +634,8 @@ const make = Effect.gen(function* () {
           text,
           attachments: [],
           mode: "queue",
+          // A queued canvas request keeps the checked model whatever the chat switches to first.
+          ...(model === undefined ? {} : { modelSelection: model }),
           createdBy: "system",
           creationSource: "server",
         })

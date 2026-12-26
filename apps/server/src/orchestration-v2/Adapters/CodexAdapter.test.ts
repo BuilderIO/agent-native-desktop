@@ -170,9 +170,13 @@ describe("CodexAdapter canvas isolation", () => {
     assert.isUndefined(canvas["mcp_servers.posthog"]);
     assert.equal(canvas.web_search, "disabled");
     assert.equal(canvas["agents.enabled"], false);
+    assert.deepEqual(canvas.notify, []);
+    assert.isUndefined(config("ordinary").notify);
     assert.isUndefined(config("ordinary")["agents.enabled"]);
     for (const key of [
       "shell_tool",
+      "view_image",
+      "image_generation",
       "unified_exec",
       "apps",
       "multi_agent",

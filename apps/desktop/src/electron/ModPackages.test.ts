@@ -46,8 +46,7 @@ it("keeps source mods for native apps out of the Store and ships their other mod
     .filter(({ id }) => !offered.has(id));
   for (const manifest of removed) {
     expect(
-      withheld.includes(manifest.id) ||
-        (manifest.kind === "source" && nativeIds.has(manifest.app)),
+      withheld.includes(manifest.id) || (manifest.kind === "source" && nativeIds.has(manifest.app)),
     ).toBe(true);
   }
   expect(removed.length).toBeGreaterThan(0);
