@@ -872,6 +872,109 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
     }),
   );
 
+  it.effect.each(["success", "exhausted", "stop", "text", "tool", "paid"] as const)(
+    "keeps a refused free model inside the original turn (%s)",
+    (scenario) =>
+      Effect.gen(function* () {
+        const reading = gate<void>();
+        const resume = gate<void>();
+        const sent: string[] = [];
+        const ids: string[] = [];
+        const selected = scenario === "paid" ? "paid" : "chosen";
+        const { thread, push, harness, modelSelection } = yield* openHarness({
+          suffix: "free-model",
+          model: `opencode/${selected}`,
+          sdk: {
+            provider: {
+              list: async () => {
+                reading.resolve();
+                if (scenario === "stop") await resume.promise;
+                const models = ["paid", "unpriced", "chosen", "alternate", "last", "metered"].map(
+                  (id) => ({
+                    id,
+                    name: id,
+                    ...(id === "unpriced"
+                      ? {}
+                      : {
+                          cost: {
+                            input: 0,
+                            output: id === "paid" ? 1 : 0,
+                            ...(id === "metered" ? { tiers: [{ input: 0, output: 1 }] } : {}),
+                          },
+                        }),
+                  }),
+                );
+                return ok({
+                  connected: ["opencode"],
+                  all: [
+                    {
+                      id: "opencode",
+                      models: Object.fromEntries(models.map((model) => [model.id, model])),
+                    },
+                  ],
+                });
+              },
+            },
+          },
+          session: {
+            promptAsync: async (input: { messageID: string; model: typeof MODEL }) => {
+              sent.push(input.model.modelID);
+              ids.push(input.messageID);
+              return ok(true);
+            },
+          },
+        });
+        const turn = yield* thread.startTurn("hello");
+        const refused = ev.error("APIError", { message: "This model isn't available." });
+        yield* push(ev.user(ids[0]!), ev.status("busy"));
+        if (scenario === "text") yield* push(ev.text("part", "assistant", "started"));
+        if (scenario === "tool") yield* push(ev.doneTool("one", "write", {}, "saved"));
+        if (scenario === "stop") {
+          const pending = yield* push(refused).pipe(Effect.forkScoped);
+          yield* wait(reading);
+          yield* turn.interrupt();
+          resume.resolve();
+          yield* Fiber.join(pending);
+        } else {
+          yield* push(refused);
+        }
+        if (scenario === "success" || scenario === "exhausted") {
+          assert.deepEqual(sent, ["chosen", "alternate"]);
+          assert.equal(modelSelection.model, "opencode/chosen");
+          assert.equal(harness.eventsOf("turn.terminal").length, 0);
+          assert.isFalse(
+            harness
+              .eventsOf("provider_session.updated")
+              .some((event) => event.providerSession.status === "error"),
+          );
+          yield* harness.awaitEventOf(
+            "turn_item.updated",
+            ({ turnItem }) =>
+              turnItem.type === "system_notice" &&
+              turnItem.message.includes("chosen") &&
+              turnItem.message.includes("alternate"),
+          );
+          yield* push(ev.idle(), ev.user(ids[1]!), ev.status("busy"));
+          if (scenario === "exhausted") {
+            yield* push(refused, ev.user(ids[2]!), refused);
+            assert.deepEqual(sent, ["chosen", "alternate", "last"]);
+          } else {
+            yield* push(ev.text("answer", "assistant", "hello"), ev.idle());
+          }
+        } else {
+          assert.deepEqual(sent, [selected]);
+        }
+        const terminal = yield* turn.awaitTerminal();
+        assert.equal(
+          terminal.status,
+          scenario === "success" ? "completed" : scenario === "stop" ? "interrupted" : "failed",
+        );
+        assert.lengthOf(harness.eventsOf("turn.terminal"), 1);
+        if (scenario === "exhausted")
+          assert.include(terminal.failure?.message, "free OpenCode model");
+      }),
+  );
+
   it.effect("ends a turn that OpenCode would hold for hours at a usage limit", () =>
     Effect.gen(function* () {
       const aborted: Array<string> = [];

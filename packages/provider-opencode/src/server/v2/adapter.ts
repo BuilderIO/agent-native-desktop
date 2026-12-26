@@ -67,6 +67,13 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as OpenCode2Client from "./OpenCode2Client.ts";
 import * as OpenCode2Server from "./OpenCode2Server.ts";
+import {
+  catalogForPromptV2,
+  exhaustedMessage,
+  standInModel,
+  type RetryModel,
+  unavailableResponse,
+} from "../modelFallback.ts";
 import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "../providerErrorMessage.ts";
 import * as McpProviderSession from "@t3tools/provider-core/server/mcpSession";
@@ -157,6 +164,7 @@ interface TurnOwner {
 }
 
 interface ActiveTurn {
+  retryModel?: RetryModel | undefined;
   readonly input: TurnOwner;
   providerTurn: OrchestrationV2ProviderTurn;
   readonly texts: Map<string, OpenBlock>;
@@ -3085,6 +3093,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       if (state === undefined) return;
       const target = requestTurn(asking);
       if (target !== undefined && !target.turn.awaitingStart) {
+        target.turn.retryModel = undefined;
         if (asked.type === "permission") return yield* onPermissionAsked(asked.request);
         return yield* onFormCreated(asked.form);
       }
@@ -3147,6 +3156,13 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       turn: ActiveTurn,
       event: OpenCode2Client.OpenCode2StreamEvent,
     ) {
+      if (
+        event.type.startsWith("session.tool.") ||
+        event.type.startsWith("session.text.") ||
+        event.type.startsWith("session.reasoning.")
+      ) {
+        turn.retryModel = undefined;
+      }
       // OpenCode sends nothing when a retry goes through; the provider's first output marks it.
       if (
         turn.retry !== undefined &&
@@ -3350,6 +3366,26 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           return yield* endExecution(state, turn, { status: "interrupted" });
         case "session.execution.failed": {
           const { type, message, status, response } = event.data.error;
+          if (
+            turn.retryModel &&
+            !turn.interrupted &&
+            !turn.missedEvents &&
+            !turn.usedSubagents &&
+            (type === "provider.no-route" || unavailableResponse(response?.body, message))
+          ) {
+            const retry = yield* turn.retryModel;
+            if (retry === "sent" || state.active !== turn || turn.interrupted) return;
+            if (retry === "exhausted") {
+              return yield* endExecution(state, turn, {
+                status: "failed",
+                failure: makeProviderFailure({
+                  message: exhaustedMessage,
+                  class: "provider_error",
+                  code: type,
+                }),
+              });
+            }
+          }
           return yield* endExecution(state, turn, {
             status: "failed",
             failure: makeProviderFailure({
@@ -5450,17 +5486,63 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       const files = yield* promptFiles(turnInput.message.attachments);
       const messageText = turnInput.resume ? "" : yield* promptText(turnInput);
       if (!sending()) return;
-      return yield* client.session
-        .prompt({
-          sessionID,
-          id,
-          text: messageText,
-          ...(files.length === 0 ? {} : { files }),
-          ...(skills.length === 0
-            ? {}
-            : { skills: skills.map((id) => ({ id: Skill.ID.make(id) })) }),
-        })
-        .pipe(Effect.asVoid);
+      const prompt = {
+        sessionID,
+        text: messageText,
+        ...(files.length === 0 ? {} : { files }),
+        ...(skills.length === 0 ? {} : { skills: skills.map((id) => ({ id: Skill.ID.make(id) })) }),
+      };
+      if (
+        turnInput.modelSelection.model.startsWith("opencode/") &&
+        !turnInput.resume &&
+        !text.startsWith("/")
+      ) {
+        const nextModel = standInModel(
+          turnInput.modelSelection.model,
+          catalogForPromptV2(client, location.directory),
+        );
+        let sequence = 0;
+        turn.retryModel = Effect.gen(function* () {
+          turn.unsent = true;
+          const next = yield* nextModel;
+          if (next === undefined) return undefined;
+          if (next === null) return "exhausted" as const;
+          const model = modelRef({ instanceId, model: next.slug }, undefined);
+          if (!model || turn.interrupted || state.active !== turn || !turn.retryModel)
+            return undefined;
+          yield* client.session.switchModel({ sessionID, model });
+          state.model = model;
+          if (!turn.retryModel || turn.interrupted || state.active !== turn) return undefined;
+          const now = yield* DateTime.now;
+          const nativeId = `${turn.providerTurn.id}:model`;
+          yield* emit({
+            type: "turn_item.updated",
+            driver,
+            turnItem: {
+              ...itemBase(state, turn, nativeId, "completed", now, now, now),
+              nodeId: turn.input.rootNodeId,
+              type: "system_notice",
+              level: "info",
+              message: next.message,
+            },
+          });
+          if (sending()) {
+            yield* client.session.prompt({
+              ...prompt,
+              id: SessionMessage.ID.make(`${id}:retry:${++sequence}`),
+            });
+          }
+          return "sent" as const;
+        }).pipe(
+          Effect.catch((cause) =>
+            finishTurn(state, {
+              status: turn.interrupted ? ("interrupted" as const) : ("failed" as const),
+              failure: makeProviderFailure({ cause, class: "provider_error" }),
+            }).pipe(Effect.as("sent" as const)),
+          ),
+        );
+      }
+      return yield* client.session.prompt({ ...prompt, id }).pipe(Effect.asVoid);
     });
 
     const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
@@ -5801,6 +5883,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             messageId: steerInput.message.messageId,
             status: "pending",
           } as const;
+          turn.retryModel = undefined;
           turn.steers.set(inboxID, steer);
           const previouslyUnconfirmed = state.strandedSteers.delete(inboxID);
           const releaseSubmission = (uncertain: boolean) => {

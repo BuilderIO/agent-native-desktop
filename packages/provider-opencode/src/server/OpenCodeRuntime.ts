@@ -236,7 +236,7 @@ export const loadOpenCodeCommands = (client: OpencodeClient, requestSignal?: Abo
     ),
   );
 
-const loadOpenCodeProviders = (client: OpencodeClient) =>
+export const loadOpenCodeProviders = (client: OpencodeClient) =>
   runOpenCodeSdk("provider.list", (signal) => client.provider.list(undefined, { signal })).pipe(
     Effect.filterMapOrFail(
       (list) =>

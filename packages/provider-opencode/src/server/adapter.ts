@@ -77,6 +77,13 @@ import {
 import { mergeProviderInstanceEnvironment } from "@t3tools/provider-core/server/instanceEnvironment";
 import { t3OrchestrationSystemPrompt } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { buildRuntimeInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
+import {
+  catalogForPrompt,
+  exhaustedMessage,
+  standInModel,
+  type RetryModel,
+  unavailableResponse,
+} from "./modelFallback.ts";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { readableProviderErrorMessage } from "./providerErrorMessage.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -395,13 +402,14 @@ const openCodeTokenEstimate = (text: string) => Math.round(text.length / 4);
 const OPENCODE_BACKGROUND_COMPACTION_TIMEOUT = "20 minutes";
 
 interface ActiveOpenCodeTurn {
+  retryModel?: RetryModel | undefined;
   readonly usage: OpenCodeTurnTokenUsageAccumulator;
   readonly isRoot: boolean;
   readonly threadId: ThreadId;
   readonly runId: ProviderAdapter.ProviderAdapterTurnInput["runId"] | null;
   readonly rootNodeId: ProviderAdapter.ProviderAdapterTurnInput["rootNodeId"];
   readonly appThread: OrchestrationV2AppThread;
-  readonly modelSelection: ModelSelection;
+  modelSelection: ModelSelection;
   readonly workspaceApps?: string | undefined;
   readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
   readonly agentFeedback: AgentFeedbackMode;
@@ -1132,9 +1140,10 @@ function unavailableModelMessage(
         )?.[1]
       : undefined;
   const refused =
-    error.name === "APIError" &&
-    /"(?:type|code)"\s*:\s*"(?:ModelError|model_not_found)"/u.test(
-      recordString(error.data, "responseBody") ?? "",
+    (error.name === "APIError" || error.name === "UnknownError") &&
+    unavailableResponse(
+      recordString(error.data, "responseBody"),
+      recordString(error.data, "message"),
     );
   if (missing === undefined && !refused) return undefined;
   return `${missing === undefined ? "This model" : `The model ${missing}`} isn't available. Choose another model and try again.`;
@@ -3181,6 +3190,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             yield* emitProviderTurn(state, turn, "running", null);
           }
           if (turn !== null && matchesAdmission && turn.admissionPending) {
+            // A refusal's trailing idle can arrive before the replacement user message.
+            if (turn.retryModel && turn.usage.promptMessageIds.size > 1)
+              turn.idleDuringAdmission = false;
             if (advanceOpenCodePromptAdmission(turn, "user-message") === "reconcile-idle") {
               yield* reconcilePromptAdmission(state, turn);
             }
@@ -3197,6 +3209,12 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           if (part.type === "text" && state.messageRoles.get(part.messageID) === "user") {
             if (!turn.isRoot) yield* projectChildUserPart(state, turn, part);
             return;
+          }
+          if (
+            part.type === "tool" ||
+            ((part.type === "text" || part.type === "reasoning") && part.text)
+          ) {
+            turn.retryModel = undefined;
           }
           if (part.type === "step-finish") {
             const usage = turn.usage;
@@ -3302,6 +3320,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           if (event.properties.field !== "text") return;
           const state = threads.get(event.properties.sessionID);
           const turn = state?.activeTurn;
+          if (turn && event.properties.delta) turn.retryModel = undefined;
           const current = turn?.parts.get(event.properties.partID);
           if (
             state === undefined ||
@@ -3547,6 +3566,10 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               event.type === "session.error")
           )
             return;
+          if (event.type === "permission.asked" || event.type === "question.asked") {
+            const owner = threads.get(event.properties.sessionID)?.activeTurn;
+            if (owner) owner.retryModel = undefined;
+          }
           switch (event.type) {
             case "server.connected":
               if (hasConnected) {
@@ -3731,6 +3754,23 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 });
                 return;
               }
+              let modelUnavailable = unavailableModelMessage(event);
+              if (modelUnavailable && event.properties.sessionID !== undefined) {
+                const state = threads.get(event.properties.sessionID);
+                const turn = state?.activeTurn;
+                if (
+                  state &&
+                  turn?.retryModel &&
+                  !turn.stopRequested &&
+                  turn.usage.complete &&
+                  !turn.usage.hasSubagents
+                ) {
+                  const retry = yield* turn.retryModel;
+                  if (retry === "sent" || turn.finalized) return;
+                  if (turn.stopRequested) return yield* finalizeTurn(state, turn, "interrupted");
+                  if (retry === "exhausted") modelUnavailable = exhaustedMessage;
+                }
+              }
               if (event.properties.sessionID !== undefined) {
                 sessionErrorOutcomes.set(
                   event.properties.sessionID,
@@ -3745,7 +3785,6 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                     );
               const error = event.properties.error;
               const usageLimit = error?.name === "APIError" && error.data.statusCode === 429;
-              const modelUnavailable = unavailableModelMessage(event);
               const failure = makeProviderFailure({
                 message: modelUnavailable ?? openCodeErrorMessage(event),
                 code:
@@ -5165,46 +5204,113 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 );
                 return;
               }
-              yield* submitPrompt(
-                state,
-                turn,
-                {
-                  sessionID: sessionId,
-                  messageID: turn.admissionMessageId!,
-                  model: parsedModel,
-                  ...turnPromptOptions(turn),
-                  parts,
-                },
-                admissionAbortController!,
-                turnInput.message.text,
-              ).pipe(
-                Effect.tapError((cause) =>
-                  admissionAbortController!.signal.aborted
-                    ? Effect.void
-                    : finalizeTurn(state, turn, "failed", {
-                        failure: makeProviderFailure({ cause, class: "provider_error" }),
+              const send = Effect.fnUntraced(function* (
+                model: OpenCodeRuntime.ParsedOpenCodeModelSlug,
+              ) {
+                const controller = turn.admissionAbortController!;
+                const settled = turn.admissionSettled;
+                yield* submitPrompt(
+                  state,
+                  turn,
+                  {
+                    sessionID: sessionId,
+                    messageID: turn.admissionMessageId!,
+                    model,
+                    ...turnPromptOptions(turn),
+                    parts,
+                  },
+                  controller,
+                  turnInput.message.text,
+                ).pipe(
+                  Effect.tapError((cause) =>
+                    controller.signal.aborted
+                      ? Effect.void
+                      : finalizeTurn(state, turn, "failed", {
+                          failure: makeProviderFailure({ cause, class: "provider_error" }),
+                        }),
+                  ),
+                  Effect.catch((cause) =>
+                    controller.signal.aborted ? Effect.void : Effect.fail(cause),
+                  ),
+                  Effect.ensuring(
+                    Effect.all([
+                      Deferred.succeed(settled, undefined).pipe(Effect.ignore),
+                      Effect.sync(() => {
+                        if (turn.admissionAbortController === controller) {
+                          turn.admissionAbortController = null;
+                        }
                       }),
-                ),
-                Effect.catch((cause) =>
-                  admissionAbortController!.signal.aborted ? Effect.void : Effect.fail(cause),
-                ),
-                Effect.ensuring(
-                  Effect.all([
-                    Deferred.succeed(admissionSettled, undefined).pipe(Effect.ignore),
-                    Effect.sync(() => {
-                      if (turn.admissionAbortController === admissionAbortController) {
-                        turn.admissionAbortController = null;
-                      }
-                    }),
-                  ]).pipe(Effect.asVoid),
-                ),
-              );
-              if (turnIsLive(state, turn)) {
-                const admissionAction = advanceOpenCodePromptAdmission(turn, "accepted");
-                if (admissionAction === "reconcile-idle") {
-                  yield* reconcilePromptAdmission(state, turn);
+                    ]).pipe(Effect.asVoid),
+                  ),
+                );
+                if (turnIsLive(state, turn)) {
+                  const admissionAction = advanceOpenCodePromptAdmission(turn, "accepted");
+                  if (admissionAction === "reconcile-idle") {
+                    yield* reconcilePromptAdmission(state, turn);
+                  }
                 }
+              });
+              if (
+                parsedModel.providerID === "opencode" &&
+                !turnInput.resume &&
+                !turnInput.message.text.trimStart().startsWith("/")
+              ) {
+                const nextModel = standInModel(turn.modelSelection.model, catalogForPrompt(client));
+                turn.retryModel = Effect.gen(function* () {
+                  const next = yield* nextModel;
+                  if (next === undefined) return undefined;
+                  if (next === null) return "exhausted" as const;
+                  const model = OpenCodeRuntime.parseOpenCodeModelSlug(next.slug);
+                  if (!model) return undefined;
+                  yield* Deferred.await(turn.admissionSettled);
+                  const messageID = yield* makeOpenCodeMessageId(messageIdClock);
+                  if (!turnIsLive(state, turn) || turn.stopRequested || !turn.retryModel)
+                    return undefined;
+                  turn.modelSelection = { ...turn.modelSelection, model: next.slug };
+                  state.compactionModel = next.slug;
+                  turn.admissionGeneration = state.nextAdmissionGeneration++;
+                  turn.admissionMessageId = messageID;
+                  turn.usage.promptMessageIds.add(messageID);
+                  turn.admissionPending = true;
+                  turn.admissionAccepted = false;
+                  turn.admissionMessageObserved = false;
+                  turn.idleDuringAdmission = false;
+                  turn.admissionSettled = Deferred.makeUnsafe<void>();
+                  // oxlint-disable-next-line effecttsgo/abort-controller-in-effect -- Stop cancels this admission independently of the event stream.
+                  turn.admissionAbortController = new AbortController();
+                  const now = yield* DateTime.now;
+                  const nativeItemId = `${providerTurnId}:model`;
+                  yield* emitProviderEvent({
+                    type: "turn_item.updated",
+                    driver: OPENCODE_PROVIDER,
+                    turnItem: {
+                      id: idAllocator.derive.turnItemFromProviderItem({
+                        driver: OPENCODE_PROVIDER,
+                        nativeItemId,
+                      }),
+                      threadId: turn.threadId,
+                      runId: turn.runId,
+                      nodeId: turn.rootNodeId,
+                      providerThreadId: turn.providerThreadId,
+                      providerTurnId,
+                      nativeItemRef: null,
+                      parentItemId: null,
+                      ordinal: itemOrdinal(turn, nativeItemId),
+                      type: "system_notice",
+                      level: "info",
+                      message: next.message,
+                      status: "completed",
+                      title: null,
+                      startedAt: now,
+                      completedAt: now,
+                      updatedAt: now,
+                    },
+                  });
+                  yield* send(model).pipe(Effect.ignore);
+                  return "sent" as const;
+                });
               }
+              yield* send(parsedModel);
             },
             (effect, turnInput) =>
               Effect.suspend(() => {
@@ -5291,6 +5397,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   `OpenCode turn ${steerInput.providerTurnId} is not active`,
                 );
               }
+              turn.retryModel = undefined;
               // A retry of a steer whose earlier attempt may have reached OpenCode stays uncertain.
               if (!turn.admissionPending) turn.admissionUncertain = false;
               turn.admissionGeneration = state.nextAdmissionGeneration++;
