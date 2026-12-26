@@ -392,7 +392,6 @@ export function LauncherSurface({
       });
     };
     const confirm = async () => {
-      if (id !== "figcraft" && !isAppTab(id) && (await editorSaved(id))) return current();
       return current() && confirmEditorReopen(id, currentTab.app.name, current);
     };
     // Background activation may only remount the exact saved build the user

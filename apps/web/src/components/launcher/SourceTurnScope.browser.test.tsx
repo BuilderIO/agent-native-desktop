@@ -852,7 +852,14 @@ it.each(["queued", "running", "question", "waiting"])(
         expect(commands).toHaveBeenCalledExactlyOnceWith(
           expect.anything(),
           status === "queued" ? threadEnvironment.cancelQueuedRun : threadEnvironment.interruptTurn,
-          { environmentId, input: { threadId: ref.threadId, runId: "mine", onlyRun: true } },
+          {
+            environmentId,
+            input: {
+              threadId: ref.threadId,
+              runId: "mine",
+              ...(status !== "queued" && { holdQueue: false }),
+            },
+          },
           { reportFailure: false },
         ),
       );

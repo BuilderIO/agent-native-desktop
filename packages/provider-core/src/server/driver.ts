@@ -1,5 +1,6 @@
 // Context tags are runtime singletons; drivers need multiple instances.
 import type {
+  ImageEditError,
   ProviderConsumeResetCreditOutcome,
   AcpRegistryListSessionsResult,
   AcpRegistryListProvidersResult,
@@ -77,6 +78,12 @@ export interface ProviderInstance {
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
   readonly orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"];
   readonly textGeneration: ProviderTextGeneration;
+  readonly editImage?: (input: {
+    readonly image: Uint8Array;
+    readonly mask: Uint8Array;
+    readonly prompt: string;
+    readonly signal: AbortSignal;
+  }) => Effect.Effect<Uint8Array, ImageEditError>;
   /**
    * One reply to one typed message with no tools, MCP servers, files, history or project context.
    * A driver that cannot guarantee that leaves it out, and the request is refused.

@@ -107,12 +107,13 @@ export async function interruptOwnedRun(ref: ScopedThreadRef, run: Orchestration
       )
   )
     return;
+  const queued = run.status === "queued";
   const result = await runAtomCommand(
     appAtomRegistry,
-    run.status === "queued" ? threadEnvironment.cancelQueuedRun : threadEnvironment.interruptTurn,
+    queued ? threadEnvironment.cancelQueuedRun : threadEnvironment.interruptTurn,
     {
       environmentId: ref.environmentId,
-      input: { threadId: ref.threadId, runId: run.id, onlyRun: true },
+      input: { threadId: ref.threadId, runId: run.id, ...(!queued && { holdQueue: false }) },
     },
     { reportFailure: false },
   );
