@@ -59,7 +59,7 @@ export function createPhoneRequests(
 ) {
   const file = NodePath.join(root, "phone-requests.json");
   const records = new Map<string, Row>();
-  const operations = new Map<string, AbortController>();
+  const operations = new Map<string, { controller: AbortController; send?: Dispatch }>();
   let error: string | undefined;
   let checkAccess: (session: string) => Promise<boolean> = async () => false;
   try {
@@ -90,7 +90,12 @@ export function createPhoneRequests(
     } catch {
       // Stop all outstanding work without making a temporary disk error permanent.
       for (const row of rows) {
-        if (pending(row)) replace(row, { state: "failed", reason: writeFailure });
+        if (!pending(row)) continue;
+        const send = operations.get(row.messageId)?.send;
+        replace(row, { state: "failed", reason: writeFailure });
+        if (send && active(row) && row.threadId) {
+          void dispatch(row, send, "stop").catch(() => {});
+        }
       }
       savedAppsChanged();
       throw new Error(writeFailure);
@@ -102,8 +107,8 @@ export function createPhoneRequests(
   function arm(row: Row) {
     const { messageId, deadline } = row;
     const op = new AbortController();
-    operations.get(messageId)?.abort();
-    operations.set(messageId, op);
+    operations.get(messageId)?.controller.abort();
+    operations.set(messageId, { controller: op });
     // oxlint-disable-next-line effecttsgo/global-timers -- Expire the pending sheet or turn even when the renderer exits.
     const timer = setTimeout(
       () => {
@@ -131,7 +136,7 @@ export function createPhoneRequests(
       delete next.prompt;
       delete next.viewport;
       delete next.setup;
-      operations.get(next.messageId)?.abort();
+      operations.get(next.messageId)?.controller.abort();
       operations.delete(next.messageId);
     }
     if (next.state === "needs_setup") arm(next);
@@ -162,7 +167,7 @@ export function createPhoneRequests(
   }
   function operation(id: string, messageId: string): PhoneCommit {
     const r = records.get(messageId);
-    const op = operations.get(messageId);
+    const op = operations.get(messageId)?.controller;
     if (error || !r || r.id !== id || !active(r) || !op) throw new Error("This change has ended.");
     function check(version: string | undefined) {
       op!.signal.throwIfAborted();
@@ -191,6 +196,8 @@ export function createPhoneRequests(
     };
   }
   async function dispatch(r: Row, send: Dispatch, action: PhoneDispatch["action"]) {
+    const operation = operations.get(r.messageId);
+    if (operation && (action === "send" || action === "recover")) operation.send = send;
     const reply = await send({
       id: r.id,
       version: r.version,
@@ -217,8 +224,13 @@ export function createPhoneRequests(
     if (input.action === "stop") {
       if (!prior) throw new Error("This change is unavailable.");
       if (!pending(prior)) return visible(prior);
-      const stopped = update(prior, { state: "stopped" });
-      if (prior.threadId && active(prior)) await dispatch(prior, send, "stop");
+      // Cancel locally before notifying the renderer, even if recording Stop fails.
+      const stopped = replace(prior, { state: "stopped" });
+      try {
+        persist();
+      } finally {
+        if (prior.threadId && active(prior)) await dispatch(prior, send, "stop");
+      }
       return visible(records.get(messageId) ?? stopped);
     }
     if (prior && input.action !== "confirm") {
@@ -327,7 +339,7 @@ export function createPhoneRequests(
     let changed = false;
     for (const [id, r] of records)
       if (r.session === session) {
-        operations.get(id)?.abort();
+        operations.get(id)?.controller.abort();
         operations.delete(id);
         records.delete(id);
         changed = true;

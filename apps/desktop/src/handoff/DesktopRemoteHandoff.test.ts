@@ -995,6 +995,24 @@ describe("paired app requests", () => {
     assert.deepEqual(t.actions, ["send", "recover", "stop"]);
   });
 
+  it("interrupts the stopped turn and other active turns when writing Stop fails", async () => {
+    using t = fixture();
+    const first = await t.store.request(t.edit, t.send);
+    const second = await t.store.request(
+      { ...t.edit, input: { ...t.edit.input, id: "other", requestId: "other" } },
+      t.send,
+    );
+    const one = t.store.operation("t3", first.messageId);
+    const two = t.store.operation("other", second.messageId);
+    const file = NodePath.join(t.root, "phone-requests.json");
+    NodeFS.unlinkSync(file);
+    NodeFS.mkdirSync(file);
+    await NodeAssert.rejects(t.stop(), /free space/);
+    assert.isTrue(one.signal.aborted);
+    assert.isTrue(two.signal.aborted);
+    assert.equal((await t.stop()).state, "stopped");
+    assert.deepEqual(t.actions, ["send", "send", "stop", "stop"]);
+  });
   it("allows a new edit after a storage failure without reviving the old one", async () => {
     using t = fixture();
     const file = NodePath.join(t.root, "phone-requests.json");

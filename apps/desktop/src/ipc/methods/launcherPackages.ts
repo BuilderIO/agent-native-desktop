@@ -568,20 +568,15 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                   }
                   // Minimized or closed-window background edits must not stall under Chromium throttling.
                   keepPhoneEditUnthrottled(main.webContents);
-                  if (
-                    main.webContents.isLoadingMainFrame() ||
-                    !main.webContents.mainFrame.url.startsWith(origin + "/")
-                  ) {
-                    const targetWindow = main;
+                  const targetWindow = main;
+                  const ready = () =>
+                    !targetWindow.isDestroyed() &&
+                    !targetWindow.webContents.isDestroyed() &&
+                    !targetWindow.webContents.isCrashed() &&
+                    !targetWindow.webContents.isLoadingMainFrame() &&
+                    targetWindow.webContents.mainFrame.url.startsWith(origin + "/");
+                  if (!ready()) {
                     await new Promise<void>((resolve) => {
-                      const ready = () =>
-                        !targetWindow.isDestroyed() &&
-                        !targetWindow.webContents.isLoadingMainFrame() &&
-                        targetWindow.webContents.mainFrame.url.startsWith(origin + "/");
-                      if (ready()) {
-                        resolve();
-                        return;
-                      }
                       const finish = () => {
                         clearTimeout(timer);
                         if (!targetWindow.isDestroyed()) {
@@ -599,10 +594,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                       targetWindow.once("closed", finish);
                     });
                   }
-                  if (
-                    main.isDestroyed() ||
-                    !main.webContents.mainFrame.url.startsWith(origin + "/")
-                  )
+                  if (!ready())
                     return {
                       errorReason: "unavailable" as const,
                       errorDetail: "Agent Native is not open on this Mac.",
@@ -622,7 +614,10 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                   >((resolve) => {
                     const stop = () => resolve(undefined);
                     timeout.addEventListener("abort", stop, { once: true });
-                    port1.once("close", stop);
+                    // The old port can close before Electron announces the lost document.
+                    // For observed turns, let that event or the bounded timeout settle the call.
+                    if (input.action !== "send" && input.action !== "recover")
+                      port1.once("close", stop);
                     port1.once("message", ({ data }) => {
                       if (typeof data === "string" && data.length && data.length <= 256) {
                         resolve({ threadId: data });
@@ -667,6 +662,8 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                       };
                       const lost = () => {
                         detach();
+                        // Transfer ownership before a late close or timeout can fail the new observer.
+                        resolve({ ready: true });
                         if (isQuitting() || signal.aborted) return;
                         void requests.rendererLost(input.messageId, editApp).catch(() => {});
                       };
@@ -674,6 +671,10 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                       contents.once("render-process-gone", lost);
                       contents.once("did-navigate", lost);
                       signal.addEventListener("abort", detach, { once: true });
+                    }
+                    if (!ready()) {
+                      stop();
+                      return;
                     }
                     port1.start();
                     main.webContents.mainFrame.postMessage(

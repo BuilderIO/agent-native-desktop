@@ -209,7 +209,16 @@ export function observeSourceTurn(
     if (run.status === "completed" && !recover)
       await settleSourceTurn({ environmentId: ref.environmentId, projection, run }, messageId);
     const receipt = turnSaveReceipt(messageId);
-    if (receipt?.status !== "saved")
+    // A replacement renderer has no pre-edit baseline. Never adopt unrelated
+    // checkout changes by treating the current files as the original baseline.
+    if (recover && run.status === "completed" && receipt?.status !== "saved") {
+      await phoneProgress(messageId, {
+        threadId,
+        runId,
+        state: "not_saved",
+        reason: "No changes saved. Check the app on your Mac for unfinished changes.",
+      });
+    } else if (receipt?.status !== "saved")
       await report(
         run.status === "failed" ? "failed" : run.status === "completed" ? "not_saved" : "stopped",
       );

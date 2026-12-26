@@ -393,7 +393,7 @@ export function AgentNativeChatScreen() {
             {isNoSave ? (
               <View className="gap-2 rounded-2xl border border-border bg-card px-4 py-3">
                 <Text className="text-sm font-t3-medium text-foreground">
-                  {gt`No changes saved`}
+                  {editSession?.reason ?? gt`No changes saved`}
                 </Text>
               </View>
             ) : null}
