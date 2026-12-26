@@ -1,14 +1,17 @@
+import * as Schema from "effect/Schema";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { sourceControlInstallHintText } from "@t3tools/client-runtime/contract-labels";
 import { mSource, msg, T, useGT, useMessages, Var, select } from "gt-react";
 import type { MessageResolver } from "../i18n/messages";
 import { changeRequestTermKind } from "./pullRequest/changeRequestTerm";
 import { useDiffTotalFormat } from "./chat/DiffStatLabel";
+import { chatWriterInput } from "./chat/pickedChatModel";
 import { ThreadDetailsControl } from "./chat/ThreadDetailsControl";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
+  TextGenerationError,
   SourceControlProviderKind,
   type ProjectId,
   type ScopedThreadRef,
@@ -282,6 +285,7 @@ function getPublishProviderReadiness(
   return { ready: true, hint: null };
 }
 
+const isTextGenerationError = Schema.is(TextGenerationError);
 const COMMIT_DIALOG_TITLE = msg("Commit changes");
 const COMMIT_DIALOG_DESCRIPTION = msg(
   "Review and confirm your commit. Leave the message blank to auto-generate one.",
@@ -1038,6 +1042,7 @@ function CheckoutGitActionsControl({
   const canCreateFeatureBranch = canWriteSourceControl && (branchFollower?.canFollow() ?? true);
   const [isCommitDialogOpen, setIsCommitDialogOpen] = useState(false);
   const [dialogCommitMessage, setDialogCommitMessage] = useState("");
+  const [commitHint, setCommitHint] = useState<string | null>(null);
   const [excludedFiles, setExcludedFiles] = useState<ReadonlySet<string>>(new Set());
   const [featureCommitSelection, setFeatureCommitSelection] = useState<{
     readonly createdBranch: string | null;
@@ -1299,7 +1304,11 @@ function CheckoutGitActionsControl({
       ...(featureBranch ? { featureBranch } : {}),
       ...(expectedBranch !== undefined ? { expectedBranch } : {}),
       ...(filePaths ? { filePaths } : {}),
-      ...(owner?.threadId ? { threadId: owner.threadId } : {}),
+      ...(owner?.threadId
+        ? activeThreadRef?.threadId === owner.threadId
+          ? chatWriterInput(activeThreadRef)
+          : { threadId: owner.threadId, pickedModelSelection: null }
+        : {}),
       ...(owner?.projectId ? { projectId: owner.projectId } : {}),
       onProgress: (event) => {
         if (action !== "commit_push" && event.kind !== "action_failed") return;
@@ -1337,6 +1346,11 @@ function CheckoutGitActionsControl({
       }
 
       const error = squashAtomCommandFailure(result);
+      if (isTextGenerationError(error) && error.operation === "generateCommitMessage") {
+        setCommitHint(error.detail);
+        setIsCommitDialogOpen(true);
+        return false;
+      }
       const errorToastTiming = resolveGitActionResultToastTiming("error");
       toastManager.add(
         stackedThreadToast({
@@ -1368,7 +1382,9 @@ function CheckoutGitActionsControl({
             },
           )}`
         : actionResult.toast.title,
-      description: createdPullRequest ? null : (actionResult.toast.description ?? null),
+      description: createdPullRequest
+        ? (actionResult.pr.notice ?? null)
+        : (actionResult.toast.description ?? null),
       expiresAtMs: inlineSuccessExpiresAt(),
     });
     return true;
@@ -1397,6 +1413,7 @@ function CheckoutGitActionsControl({
     const commitMessage = dialogCommitMessage.trim();
 
     setIsCommitDialogOpen(false);
+    setCommitHint(null);
     setDialogCommitMessage("");
     setIsEditingFiles(false);
 
@@ -1483,6 +1500,7 @@ function CheckoutGitActionsControl({
       return;
     }
     setIsEditingFiles(false);
+    setCommitHint(null);
     setIsCommitDialogOpen(true);
   };
 
@@ -2071,6 +2089,11 @@ function CheckoutGitActionsControl({
                 placeholder={gt`Leave empty to auto-generate`}
                 size="sm"
               />
+              {commitHint && (
+                <p role="status" className="text-xs text-muted-foreground">
+                  {commitHint}
+                </p>
+              )}
             </div>
           </DialogPanel>
           <DialogFooter variant="bare">

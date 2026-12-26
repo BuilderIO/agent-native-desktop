@@ -6040,7 +6040,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ],
                 }),
             ...(command.regenerateTitle === true
-              ? { titleRegeneration: { requestId: command.commandId, startedAt: now } }
+              ? command.pickedModelSelection === null
+                ? {
+                    titleRegeneration: null,
+                    lastTitleRegeneration: {
+                      requestId: command.commandId,
+                      completedAt: now,
+                      status: "failed" as const,
+                      message: "Choose one available model to regenerate this title.",
+                    },
+                  }
+                : { titleRegeneration: { requestId: command.commandId, startedAt: now } }
               : command.regenerateTitle === false || command.title !== undefined
                 ? { titleRegeneration: null }
                 : {}),
@@ -6588,12 +6598,16 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
     }
 
-    if (command.type === "thread.metadata.update" && command.regenerateTitle === true) {
+    if (
+      command.type === "thread.metadata.update" &&
+      command.regenerateTitle === true &&
+      command.pickedModelSelection !== null
+    ) {
       yield* Ref.update(effects, (existing) => [
         ...existing,
         pendingThreadTitleGenerationEffect(command.commandId, command.threadId, {
           type: "regenerate",
-          modelSelection: updatedThread.modelSelection,
+          modelSelection: command.pickedModelSelection ?? updatedThread.modelSelection,
         }),
       ]);
     }

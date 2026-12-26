@@ -37,7 +37,12 @@ vi.mock(import("../../state/threads"), async (original) => {
 });
 
 import { render } from "../../../test/render";
-import { queuedRunEditDraftId, useComposerDraftStore } from "../../composerDraftStore";
+import { readPickedChatModel, registerChatPicker, chatWriterInput } from "./pickedChatModel";
+import {
+  composerTargetKey,
+  queuedRunEditDraftId,
+  useComposerDraftStore,
+} from "../../composerDraftStore";
 import { AppAtomRegistryProvider, appAtomRegistry } from "../../rpc/atomRegistry";
 import { useComposerSelection } from "./useComposerSelection";
 
@@ -116,6 +121,59 @@ function Picker(props: {
     </button>
   );
 }
+
+it("never sends the saved model during or after a failed picker save", async () => {
+  const { setModelSelection } = setup();
+  const pending = Promise.withResolvers<AtomCommandResult<void, unknown>>();
+  setModelSelection.mockReturnValue(pending.promise);
+  const thread = cursorThread("thread-pick");
+  appAtomRegistry.set(shellAtom(thread.id), thread);
+  const target = scopeThreadRef(environmentId, thread.id);
+  const key = composerTargetKey(target);
+  const next = createModelSelection(cursor, "auto-smart");
+  const local = createModelSelection(ProviderInstanceId.make("opencode"), "lab/local");
+  const context = {
+    selectedModelSelection: stored,
+    providerAvailable: true,
+    multipleModelSelections: null as readonly (typeof stored)[] | null,
+  };
+  const ref = { current: { getAttachmentTargetKey: () => key, getSendContext: () => context } };
+  const unregister = registerChatPicker(key, ref);
+  try {
+    await using _screen = await render(
+      <AppAtomRegistryProvider>
+        <Picker thread={thread} runtime={null} model={next.model} />
+      </AppAtomRegistryProvider>,
+    );
+    expect(readPickedChatModel(target)).toEqual(stored);
+    await page.getByRole("button", { name: "Pick the model" }).click();
+    expect(setModelSelection).toHaveBeenCalledTimes(1);
+    expect(readPickedChatModel(target)).toBeNull();
+    context.selectedModelSelection = next;
+    expect(readPickedChatModel(target)).toEqual(next);
+    pending.resolve(AsyncResult.failure(Cause.fail(new Error("offline"))));
+    await pending.promise;
+    expect(chatWriterInput(target).pickedModelSelection).toEqual(next);
+    context.multipleModelSelections = [stored, next];
+    expect(readPickedChatModel(target)).toBeNull();
+    context.multipleModelSelections = null;
+    context.providerAvailable = false;
+    expect(chatWriterInput(target).pickedModelSelection).toBeNull();
+    context.providerAvailable = true;
+    useComposerDraftStore.getState().setModelSelection(target, local, { explicit: true });
+    expect(chatWriterInput(target).pickedModelSelection).toBeNull();
+    context.selectedModelSelection = local;
+    expect(chatWriterInput(target).pickedModelSelection).toEqual(local);
+    ref.current.getAttachmentTargetKey = () => "another";
+    expect(chatWriterInput(target).pickedModelSelection).toBeNull();
+    ref.current.getAttachmentTargetKey = () => key;
+    using _second = { [Symbol.dispose]: registerChatPicker(key, ref) };
+    expect(readPickedChatModel(target)).toBeNull();
+  } finally {
+    unregister();
+  }
+  expect(chatWriterInput(target).pickedModelSelection).toEqual(local);
+});
 
 it("saves a re-picked model again when its first save failed", async () => {
   const { setModelSelection } = setup();

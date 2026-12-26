@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -40,6 +41,11 @@ import {
   type ProjectId,
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
+  type ProviderInstanceConfig,
+  type ServerProvider,
+  isProviderAvailable,
+  resolveProjectProviderInstanceEnabled,
+  TextGenerationError,
   type PullRequestDetail,
   type PullRequestDiffResult,
   type PullRequestRef,
@@ -139,9 +145,80 @@ export type GitBranchPullRequest = NonNullable<VcsStatusResult["pr"]> & {
   readonly headSha?: string | null;
 };
 
+const PICK_WRITER_MESSAGE =
+  "Choose the same model for chat and source control, or write the message by hand.";
+
+const hasEndpointOverride = Effect.fnUntraced(function* (driver: ProviderDriverKind) {
+  const names: Readonly<Record<string, readonly string[]>> = {
+    codex: ["OPENAI_BASE_URL", "OPENAI_API_BASE"],
+    claudeAgent: ["ANTHROPIC_BASE_URL"],
+    cursor: ["CURSOR_BACKEND_URL"],
+    antigravity: ["GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL"],
+  };
+  for (const name of names[driver] ?? []) {
+    if (
+      yield* Config.String(name).pipe(
+        Config.withDefault(""),
+        Effect.orElseSucceed(() => "unknown"),
+      )
+    )
+      return true;
+  }
+  return false;
+});
+
+// A provider name alone cannot distinguish a hosted model from a gateway or local server.
+function usesStockHostedModel(
+  pick: ModelSelection,
+  provider: ServerProvider,
+  instance: ProviderInstanceConfig | undefined,
+) {
+  if (
+    !["codex", "claudeAgent", "cursor", "antigravity"].includes(provider.driver) ||
+    !provider.enabled ||
+    !provider.installed ||
+    !isProviderAvailable(provider) ||
+    provider.status !== "ready" ||
+    provider.auth.status !== "authenticated" ||
+    provider.auth.endpoint ||
+    provider.auth.type === "customEndpoint" ||
+    provider.awaitingFirstCheck ||
+    provider.modelsRetained ||
+    provider.configurableProviders ||
+    (instance && instance.driver !== provider.driver) ||
+    instance?.environment?.length ||
+    !provider.models.some((model) => model.slug === pick.model && !model.isCustom) ||
+    (provider.driver === "codex" && /gpt[-_ ]?oss/iu.test(pick.model))
+  )
+    return false;
+
+  const config = instance?.config;
+  if (config === undefined) return true;
+  if (!Predicate.isObject(config)) return false;
+  const binary = provider.driver === "claudeAgent" ? "claude" : provider.driver;
+  return Object.entries(config).every(
+    ([key, value]) =>
+      value === "" ||
+      (key === "binaryPath" && value === binary) ||
+      [
+        "enabled",
+        "setupMode",
+        "customModels",
+        "autoCompactWindow",
+        "idleCompaction",
+        "authMethod",
+        "apiKey",
+        "gcpProject",
+        "gcpLocation",
+      ].includes(key),
+  );
+}
+
 interface SourceControlTextGenerationSettings {
   readonly modelSelection: ModelSelection | null;
   readonly fromChat: boolean;
+  readonly hasPicker: boolean;
+  readonly missingPick: boolean;
   readonly projectId: ProjectId | null;
   readonly style: SourceControlWritingStyleSettings;
 }
@@ -2932,6 +3009,14 @@ export const make = Effect.gen(function* () {
       }
 
       if (!input.settings.modelSelection) {
+        if (input.settings.hasPicker) {
+          return yield* new TextGenerationError({
+            operation: "generateCommitMessage",
+            detail: input.settings.missingPick
+              ? "Choose one available chat model or write the message by hand."
+              : PICK_WRITER_MESSAGE,
+          });
+        }
         return yield* new GitManagerError({
           operation: "runStackedAction",
           cwd: input.cwd,
@@ -2955,6 +3040,14 @@ export const make = Effect.gen(function* () {
           projectId: input.settings.projectId,
         })
         .pipe(
+          Effect.mapError((error) =>
+            input.settings.hasPicker
+              ? new TextGenerationError({
+                  operation: "generateCommitMessage",
+                  detail: "Enter a commit message by hand or choose another model.",
+                })
+              : error,
+          ),
           Effect.map((result) =>
             sanitizeCommitMessage(result, policy?.kind === "conventional_commits"),
           ),
@@ -3195,7 +3288,10 @@ export const make = Effect.gen(function* () {
       readonly baseBranch: string;
       readonly baseRef: string;
       readonly headBranch: string;
-    }) => Effect.Effect<{ readonly title: string; readonly body: string }, E>,
+    }) => Effect.Effect<
+      { readonly title: string; readonly body: string; readonly notice?: string },
+      E
+    >,
     expectedBranch?: string,
   ) {
     const provider = yield* sourceControlProvider(cwd);
@@ -3322,6 +3418,7 @@ export const make = Effect.gen(function* () {
         baseBranch,
         headBranch: headContext.headBranch,
         title: generated.title,
+        ...(generated.notice ? { notice: generated.notice } : {}),
       };
     }
 
@@ -3332,6 +3429,7 @@ export const make = Effect.gen(function* () {
       baseBranch: created.baseRefName,
       headBranch: created.headRefName,
       title: created.title,
+      ...(generated.notice ? { notice: generated.notice } : {}),
     };
   });
 
@@ -3372,6 +3470,9 @@ export const make = Effect.gen(function* () {
               .map((line) => line.replace(/^[0-9a-f]+\s+/u, "").trim())
               .filter(Boolean);
             return {
+              ...(settings.hasPicker
+                ? { notice: "Used commit subjects because the selected writer was unavailable." }
+                : {}),
               title: subjects[0] ?? headBranch,
               body: limitContext(subjects.map((subject) => "- " + subject).join("\n"), 20_000),
             };
@@ -4981,20 +5082,7 @@ export const make = Effect.gen(function* () {
         let commitMessageForStep = input.commitMessage;
         let preResolvedCommitSuggestion: CommitAndBranchSuggestion | undefined = undefined;
 
-        const textGenerationSettings = yield* projectSettingsFor(input).pipe(
-          // Even a hosted instance can route one model locally. Keep chat data on its own model.
-          Effect.map(({ settings, projectId, thread }) => ({
-            modelSelection:
-              input.threadId === undefined
-                ? ServerSettings.chosenTextModel(
-                    settings,
-                    settings.sourceControlWriterModelSelection,
-                  )
-                : (thread?.modelSelection ?? null),
-            fromChat: input.threadId !== undefined,
-            projectId,
-            style: settings.sourceControlWritingStyle,
-          })),
+        const { settings, projectId, thread } = yield* projectSettingsFor(input).pipe(
           Effect.mapError(
             (cause) =>
               new GitManagerError({
@@ -5005,6 +5093,43 @@ export const make = Effect.gen(function* () {
               }),
           ),
         );
+
+        const writer = ServerSettings.chosenTextModel(
+          settings,
+          settings.sourceControlWriterModelSelection,
+        );
+        const pick = input.pickedModelSelection;
+        const fromChat = input.threadId !== undefined;
+        let selection = fromChat ? (thread?.modelSelection ?? null) : writer;
+        let useChatProvider = fromChat;
+        if (pick !== undefined) {
+          selection = thread ? pick : null;
+          if (
+            thread &&
+            pick &&
+            writer &&
+            (writer.instanceId !== pick.instanceId || writer.model !== pick.model)
+          ) {
+            const provider = (yield* providerRegistry.getProviders).find(
+              (candidate) => candidate.instanceId === pick.instanceId,
+            );
+            const hosted =
+              provider !== undefined &&
+              resolveProjectProviderInstanceEnabled(settings, projectId, pick.instanceId) &&
+              usesStockHostedModel(pick, provider, settings.providerInstances[pick.instanceId]) &&
+              !(yield* hasEndpointOverride(provider.driver));
+            selection = hosted ? writer : null;
+            useChatProvider = false;
+          }
+        }
+        const textGenerationSettings: SourceControlTextGenerationSettings = {
+          modelSelection: selection,
+          fromChat: useChatProvider,
+          hasPicker: pick !== undefined,
+          missingPick: !pick || !thread,
+          projectId,
+          style: settings.sourceControlWritingStyle,
+        };
 
         if (input.featureBranch) {
           yield* Ref.set(currentPhase, Option.some("branch"));

@@ -416,6 +416,7 @@ import {
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
+import { registerChatPicker } from "./chat/pickedChatModel";
 import {
   buildComposerPromptHistoryEntries,
   type ComposerPromptHistory,
@@ -3347,6 +3348,17 @@ export default function ChatView(props: ChatViewProps) {
     pendingUserInputs.length === 0 &&
     !queuedRunEdit.isEditing;
   const composerDraftTargetKey = composerTargetKey(composerDraftTarget);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Register the mounted picker for commands outside this view.
+  useLayoutEffect(() => {
+    const unregister = registerChatPicker(composerDraftTargetKey, composerRef);
+    if (routeThreadKey === composerDraftTargetKey) return unregister;
+    // A queued edit owns the composer. The open thread must not look like a closed chat.
+    const unregisterThread = registerChatPicker(routeThreadKey, composerRef);
+    return () => {
+      unregisterThread();
+      unregister();
+    };
+  }, [composerDraftTargetKey, composerRef, routeThreadKey]);
   const composerSendHeld = useComposerSendHeld(composerDraftTargetKey);
   const cancelHeldSendStable = useStableCallback(() => {
     cancelHeldComposerSend(composerDraftTargetKey);

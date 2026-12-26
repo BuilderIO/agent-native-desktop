@@ -65,7 +65,9 @@ function makeHarness(
         ...adapter,
         instanceId: options.selection.instanceId,
         driver: ProviderDriverKind.make(
-          options.selection.instanceId === "codex" ? "codex" : "opencode",
+          options.selection.instanceId === "opencode-local"
+            ? "opencode"
+            : options.selection.instanceId,
         ),
       }
     : adapter;
@@ -123,6 +125,7 @@ function createThread(input: {
   readonly command: string;
   readonly thread: string;
   readonly worktreePath?: string;
+  readonly selection?: ModelSelection;
 }) {
   return Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
@@ -133,7 +136,7 @@ function createThread(input: {
       threadId,
       projectId,
       title: "Seed title",
-      modelSelection,
+      modelSelection: input.selection ?? modelSelection,
       runtimeMode: "full-access",
       interactionMode: "default",
       branch: null,
@@ -150,6 +153,7 @@ function dispatchUserMessage(input: {
   readonly threadId: ThreadId;
   readonly text: string;
   readonly attachments?: ReadonlyArray<ChatAttachment>;
+  readonly selection?: ModelSelection;
 }) {
   return Effect.gen(function* () {
     const threads = yield* ThreadManagement.ThreadManagementService;
@@ -160,7 +164,7 @@ function dispatchUserMessage(input: {
       messageId: MessageId.make(`${input.command}:message`),
       text: input.text,
       attachments: input.attachments ?? [],
-      modelSelection,
+      modelSelection: input.selection ?? modelSelection,
       dispatchMode: { type: "defer_start" },
       createdBy: "user",
       creationSource: "web",
@@ -648,6 +652,66 @@ describe("ThreadTitleRegenerationService", () => {
         assert.isNotOk(renamed.thread.titleRegeneration);
       }).pipe(Effect.provide(harness.layer));
     }),
+  );
+
+  it.effect.each(["codex", "claudeAgent"])(
+    "regenerates a saved %s chat on the pick without changing the chat",
+    (id) =>
+      Effect.gen(function* () {
+        const stored =
+          id === "codex"
+            ? modelSelection
+            : { instanceId: ProviderInstanceId.make(id), model: "claude-sonnet-4-6" };
+        const local = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" };
+        const harness = makeHarness({ selection: stored });
+        yield* Effect.gen(function* () {
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+          const threadId = yield* createThread({
+            command: "create",
+            thread: "picked",
+            selection: stored,
+          });
+          yield* dispatchUserMessage({
+            command: "first",
+            threadId,
+            text: "Private note",
+            selection: stored,
+          });
+          for (const [index, pick] of [undefined, stored, local, null].entries()) {
+            const requestId = CommandId.make("pick-" + index);
+            yield* threads.dispatch({
+              type: "thread.metadata.update",
+              commandId: requestId,
+              threadId,
+              regenerateTitle: true,
+              ...(pick === undefined ? {} : { pickedModelSelection: pick }),
+            });
+            const request = (yield* outbox.listByCommandId(requestId)).find(
+              (e) => e.request.type === "thread-title.generate",
+            )?.request;
+            if (pick === null) {
+              assert.isUndefined(request);
+              const projection = yield* threads.getThreadProjection(threadId);
+              assert.equal(projection.thread.lastTitleRegeneration?.status, "failed");
+              assert.isNotOk(projection.thread.titleRegeneration);
+            } else {
+              if (request?.type !== "thread-title.generate")
+                return assert.fail("Missing title request");
+              yield* service.execute({ threadId, requestId, kind: request.kind });
+            }
+          }
+          assert.deepEqual(
+            harness.generateThreadTitle.mock.calls.map(([input]) => input?.modelSelection),
+            [stored, stored, local],
+          );
+          assert.deepEqual(
+            (yield* threads.getThreadProjection(threadId)).thread.modelSelection,
+            stored,
+          );
+        }).pipe(Effect.provide(harness.layer));
+      }),
   );
 
   it.effect("lands the regenerated title from the conversation digest", () =>
