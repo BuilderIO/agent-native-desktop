@@ -119,6 +119,7 @@ it.each(editorSourceSpecs.filter((entry) => entry.previousReviewedPatchSha256?.l
 it("offers every pinned source mod for installable editors unless deliberately withheld", () => {
   const withheld = new Map([
     ["figcraft-explode-layers", "The keyboard flow still needs verification."],
+    ["photocraft-smooth-brush", "Lines end short of the pointer."],
   ]);
   const listed = new Set<string>(desktopSourcePackages.map(({ manifest }) => manifest.id));
   for (const spec of editorSourceSpecs) {

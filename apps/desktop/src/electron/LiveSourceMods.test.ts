@@ -362,7 +362,6 @@ it("does not ask to remove a mod for a version that needs an app update first", 
 });
 
 it.each([
-  ["photocraft-smooth-brush", "93ffccfe304d4324114606ba76caa954d308a8e8d992e8b56a2bc2c4173059fb"],
   ["photocraft-keep-the-warp", "e0e849e365e67882613b121b72f3b0d67779252ea57936e66f7f3c3ac6998440"],
 ] as const)("keeps one installed card when Desktop first bundles %s", async (id, sha256) => {
   const photo = editorSourceById("photocraft")!;
