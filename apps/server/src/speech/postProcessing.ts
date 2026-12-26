@@ -39,7 +39,7 @@ const make = Effect.gen(function* () {
         if (!modelSelection)
           return yield* new TextGenerationError({
             operation: "generateTranscriptionPostProcessing",
-            detail: "Choose a text model in Settings to clean up transcripts.",
+            detail: "Turn on “Cleanup model” in Settings to clean up transcripts.",
           });
         const { mode, customInstructions } = input.options.speechPostProcessingPrompt;
         const instructions =

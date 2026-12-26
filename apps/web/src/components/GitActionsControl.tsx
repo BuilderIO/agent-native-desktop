@@ -996,6 +996,7 @@ function PublishRepositoryDialog(props: PublishRepositoryDialogProps) {
 export const GitActionsControl = memo(function GitActionsControl(props: GitActionsControlProps) {
   const checkoutKey = JSON.stringify([
     props.threadRef?.environmentId ?? null,
+    props.threadRef?.threadId ?? null,
     props.target?.key ?? null,
     props.target?.cwd ?? null,
   ]);
@@ -2302,7 +2303,7 @@ export default function ThreadGitActionsControl({
       target={gitCwd === null ? null : { key: gitCwd, cwd: gitCwd, name }}
       threadRef={activeThreadRef}
       owner={{
-        ...(activeServerThread ? { threadId: activeServerThread.id } : {}),
+        ...(activeThreadRef ? { threadId: activeThreadRef.threadId } : {}),
         ...(activeDraftThread ? { projectId: activeDraftThread.projectId } : {}),
       }}
       branchFollower={{

@@ -387,9 +387,16 @@ export function parseServerUrlFromOutput(output: string): string | null {
 
 // OpenCode treats its timestamp placeholders as untitled, even when supplied by the caller.
 // A first message matching one must not trigger a separate small-model request.
+export function isOpenCodePlaceholder(title: string | undefined): boolean {
+  return (
+    title !== undefined &&
+    /^(?:New|Child) session - \d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/u.test(title)
+  );
+}
+
 export function openCodeSessionTitle(seed: string | undefined): string {
   const title = seed?.trim();
-  return !title || /^(?:New|Child) session - /u.test(title) ? "Chat" : title;
+  return !title || isOpenCodePlaceholder(title) ? "Chat" : title;
 }
 
 export function parseOpenCodeModelSlug(

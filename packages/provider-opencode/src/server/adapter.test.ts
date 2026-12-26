@@ -729,6 +729,30 @@ const openWakeFixture = Effect.fn("openWakeFixture")(function* (
 });
 
 it.layer(testLayer)("OpenCodeAdapter", (it) => {
+  it.effect.each(["New", "Child"])("repairs an old %s session title before resuming", (prefix) =>
+    Effect.gen(function* () {
+      const titles: string[] = [];
+      const { thread } = yield* openHarness({
+        suffix: "resume-title",
+        session: {
+          get: async () =>
+            ok(
+              sess("root", {
+                directory: "/workspace",
+                title: prefix + " session - 2026-12-25T23:00:00.000Z",
+              }),
+            ),
+          update: async (input: { sessionID: string; title?: string }) => {
+            if (input.title) titles.push(input.title);
+            return ok(sess(input.sessionID));
+          },
+        },
+      });
+      yield* thread.resume({});
+      assert.deepEqual(titles, ["Chat"]);
+    }),
+  );
+
   it.effect.each([
     ["empty", "prompt"],
     ["unsupported", "command"],

@@ -98,7 +98,9 @@ export const make = Effect.gen(function* () {
       !instance ||
       !selected ||
       !selected.enabled ||
-      !selected.installed ||
+      // The chat can start before its provider's first status probe finishes.
+      (!selected.installed &&
+        !(fromChat && selected.status === "warning" && selected.auth.status === "unknown")) ||
       !resolveProjectProviderInstanceEnabled(settings, projectId ?? null, selection.instanceId) ||
       !isProviderAvailable(selected) ||
       !isProviderTextGenerationCapable(selected) ||

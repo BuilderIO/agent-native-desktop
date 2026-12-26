@@ -2935,8 +2935,9 @@ export const make = Effect.gen(function* () {
         return yield* new GitManagerError({
           operation: "runStackedAction",
           cwd: input.cwd,
-          detail:
-            "No model is available for this commit. Enter a commit message or choose a text model in Settings.",
+          detail: input.settings.fromChat
+            ? "Enter a commit message or send a first message in this chat."
+            : "No model is available for this commit. Enter a commit message or turn on “Source control writer model” in Settings.",
         });
       }
       const policy = yield* resolveStylePolicy(input.cwd, input.settings);
@@ -3358,16 +3359,24 @@ export const make = Effect.gen(function* () {
             phase: "pr",
             label: `Generating ${terms.shortLabel} content...`,
           });
-          if (!settings.modelSelection) {
-            return yield* new GitManagerError({
-              operation: "runStackedAction",
-              cwd,
-              detail:
-                "No model is available for this change request. Write it manually or choose a text model in Settings.",
-            });
-          }
           const baseRangeRef = yield* resolveBaseRangeRef(cwd, baseRef);
           const rangeContext = yield* gitCore.readRangeContext(cwd, baseRangeRef);
+          const fromCommits = Effect.gen(function* () {
+            yield* emit({
+              kind: "phase_started",
+              phase: "pr",
+              label: "Using commit subjects. You can edit the title and description after opening.",
+            });
+            const subjects = rangeContext.commitSummary
+              .split("\n")
+              .map((line) => line.replace(/^[0-9a-f]+\s+/u, "").trim())
+              .filter(Boolean);
+            return {
+              title: subjects[0] ?? headBranch,
+              body: limitContext(subjects.map((subject) => "- " + subject).join("\n"), 20_000),
+            };
+          });
+          if (!settings.modelSelection) return yield* fromCommits;
           const policy = yield* resolveStylePolicy(cwd, settings);
           const changeRequestTemplate =
             settings.style.followChangeRequestTemplates && provider.readChangeRequestTemplate
@@ -3377,21 +3386,23 @@ export const make = Effect.gen(function* () {
               : undefined;
           const { history: threadContext, producedBy } = yield* readThreadContext(threadId);
 
-          return yield* textGeneration.generatePrContent({
-            cwd,
-            baseBranch,
-            headBranch,
-            commitSummary: limitContext(rangeContext.commitSummary, 20_000),
-            diffSummary: limitContext(rangeContext.diffSummary, 20_000),
-            diffPatch: limitContext(rangeContext.diffPatch, 60_000),
-            ...(changeRequestTemplate ? { changeRequestTemplate } : {}),
-            ...(threadContext ? { threadContext } : {}),
-            producedBy,
-            ...(policy ? { policy } : {}),
-            modelSelection: settings.modelSelection,
-            fromChat: settings.fromChat,
-            projectId: settings.projectId,
-          });
+          return yield* textGeneration
+            .generatePrContent({
+              cwd,
+              baseBranch,
+              headBranch,
+              commitSummary: limitContext(rangeContext.commitSummary, 20_000),
+              diffSummary: limitContext(rangeContext.diffSummary, 20_000),
+              diffPatch: limitContext(rangeContext.diffPatch, 60_000),
+              ...(changeRequestTemplate ? { changeRequestTemplate } : {}),
+              ...(threadContext ? { threadContext } : {}),
+              producedBy,
+              ...(policy ? { policy } : {}),
+              modelSelection: settings.modelSelection,
+              fromChat: settings.fromChat,
+              projectId: settings.projectId,
+            })
+            .pipe(Effect.catch(() => fromCommits));
         }),
       expectedBranch,
     );

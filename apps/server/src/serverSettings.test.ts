@@ -297,6 +297,31 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
+  it.effect("persists dedicated model choices even when they match the built-in text model", () =>
+    Effect.gen(function* () {
+      const service = yield* ServerSettingsModule.ServerSettingsService;
+      const config = yield* ServerConfig.ServerConfig;
+      const fs = yield* FileSystem.FileSystem;
+      const builtin = DEFAULT_SERVER_SETTINGS.textGenerationModelSelection;
+      for (const key of [
+        "sourceControlWriterModelSelection",
+        "reviewGuideModelSelection",
+        "speechPostProcessingModelSelection",
+      ] as const) {
+        const before = yield* service.getSettings;
+        assert.isNull(before[key]);
+        assert.isNull(ServerSettingsModule.chosenTextModel(before, before[key]));
+        yield* service.updateSettings({ [key]: builtin });
+        const saved = yield* decodeServerSettingsJson(
+          yield* fs.readFileString(config.settingsPath),
+        );
+        assert.deepEqual(saved[key], builtin);
+        assert.deepEqual(ServerSettingsModule.chosenTextModel(saved, saved[key]), builtin);
+        yield* service.updateSettings({ [key]: null });
+      }
+    }).pipe(Effect.provide(layerServerSettings())),
+  );
+
   it.effect("deep merges nested settings updates without dropping siblings", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;

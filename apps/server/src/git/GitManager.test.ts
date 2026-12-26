@@ -134,6 +134,7 @@ type FakeProviderCall =
       readonly baseRefName: string;
       readonly headSelector: string;
       readonly title: string;
+      readonly body: string;
       readonly draft: unknown;
       readonly private?: boolean;
     }
@@ -509,6 +510,7 @@ function createFakeSourceControlProvider(scenario: FakeProviderScenario = {}): {
           baseRefName: input.baseRefName,
           headSelector: input.headSelector,
           title: input.title,
+          body: NodeFS.readFileSync(input.bodyFile, "utf8"),
           draft: "draft" in input ? input.draft : undefined,
           ...(input.private === undefined ? {} : { private: input.private }),
         }),
@@ -3539,71 +3541,100 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }
   });
 
-  it.effect.each(["local chat", "chosen writer", "no writer"] as const)(
-    "routes commit and PR text without an implicit writer: %s",
-    (mode) =>
-      Effect.gen(function* () {
-        const cwd = yield* makeTempDir("t3-writer-");
-        yield* initRepo(cwd);
-        yield* runGit(cwd, ["checkout", "-b", "feature/writer"]);
-        const bare = yield* createBareRemote();
-        yield* runGit(cwd, ["remote", "add", "origin", bare]);
-        NodeFS.writeFileSync(NodePath.join(cwd, "README.md"), "Private change\n");
-        const local = {
-          instanceId: ProviderInstanceId.make("local-opencode"),
-          model: "ollama/local",
-        };
-        const writer = { instanceId: ProviderInstanceId.make("codex"), model: "custom-writer" };
-        const threadId = ThreadId.make("thread:private");
-        const calls: ModelSelection[] = [];
-        const { manager } = yield* makeManager({
-          serverSettings: {
-            textGenerationModelSelection:
-              mode === "no writer" ? DEFAULT_SERVER_SETTINGS.textGenerationModelSelection : writer,
+  it.effect.each([
+    "local chat",
+    "chosen writer",
+    "dedicated Codex",
+    "no writer",
+    "unavailable chat",
+    "draft chat",
+  ] as const)("routes commit and PR text without an implicit writer: %s", (mode) =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTempDir("t3-writer-");
+      yield* initRepo(cwd);
+      yield* runGit(cwd, ["checkout", "-b", "feature/writer"]);
+      const bare = yield* createBareRemote();
+      yield* runGit(cwd, ["remote", "add", "origin", bare]);
+      NodeFS.writeFileSync(NodePath.join(cwd, "README.md"), "Private change\n");
+      const local = {
+        instanceId: ProviderInstanceId.make("local-opencode"),
+        model: "ollama/local",
+      };
+      const writer = { instanceId: ProviderInstanceId.make("codex"), model: "custom-writer" };
+      const threadId = ThreadId.make("thread:private");
+      const calls: ModelSelection[] = [];
+      const { manager, providerCalls } = yield* makeManager({
+        serverSettings: {
+          textGenerationModelSelection:
+            mode === "chosen writer"
+              ? writer
+              : DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
+          sourceControlWriterModelSelection:
+            mode === "local chat" ||
+            mode === "unavailable chat" ||
+            mode === "dedicated Codex" ||
+            mode === "draft chat"
+              ? DEFAULT_SERVER_SETTINGS.textGenerationModelSelection
+              : null,
+        },
+        seed: seedPrThread({
+          threadId,
+          worktreePath: cwd,
+          runs: [{ modelSelection: local, text: "Private note" }],
+        }),
+        textGeneration: {
+          generateCommitMessage: (input) => {
+            calls.push(input.modelSelection);
+            return Effect.succeed({ subject: "Local change", body: "" });
           },
-          seed: seedPrThread({
-            threadId,
-            worktreePath: cwd,
-            runs: [{ modelSelection: local, text: "Private note" }],
-          }),
-          textGeneration: {
-            generateCommitMessage: (input) => {
-              calls.push(input.modelSelection);
-              return Effect.succeed({ subject: "Local change", body: "" });
-            },
-            generatePrContent: (input) => {
-              calls.push(input.modelSelection);
-              return Effect.succeed({ title: "Local change", body: "Description" });
-            },
+          generatePrContent: (input) => {
+            calls.push(input.modelSelection);
+            if (mode === "unavailable chat")
+              return Effect.fail(
+                new TextGenerationError({ operation: "generatePrContent", detail: "Unavailable" }),
+              );
+            return Effect.succeed({ title: "Local change", body: "Description" });
           },
+        },
+      });
+      const request = {
+        cwd,
+        actionId: "private",
+        ...(mode === "local chat" || mode === "unavailable chat" ? { threadId } : {}),
+        ...(mode === "draft chat" ? { threadId: ThreadId.make("draft:unsent") } : {}),
+      };
+      if (mode === "no writer" || mode === "draft chat") {
+        const failure = yield* Effect.flip(
+          manager.runStackedAction({ ...request, action: "commit" }),
+        );
+        expect(failure.message).toContain("Enter a commit message");
+        expect(failure.message).toContain(
+          mode === "draft chat" ? "send a first message" : "Source control writer model",
+        );
+      }
+      if (mode === "no writer" || mode === "unavailable chat" || mode === "draft chat") {
+        yield* runGit(cwd, ["commit", "--allow-empty", "-m", "Older change"]);
+        yield* manager.runStackedAction({
+          ...request,
+          actionId: "manual",
+          action: "commit_push_pr",
+          commitMessage: "Manual change",
         });
-        const request = {
-          cwd,
-          actionId: "private",
-          ...(mode === "local chat" ? { threadId } : {}),
-        };
-        if (mode === "no writer") {
-          const failure = yield* Effect.flip(
-            manager.runStackedAction({ ...request, action: "commit" }),
-          );
-          expect(failure.message).toContain("Enter a commit message");
-          yield* manager.runStackedAction({
-            ...request,
-            actionId: "manual",
-            action: "commit",
-            commitMessage: "Manual change",
-          });
-          const pr = yield* Effect.flip(
-            manager.runStackedAction({ ...request, actionId: "manual-pr", action: "create_pr" }),
-          );
-          expect(pr.message).toContain("Write it manually");
-          expect(calls).toEqual([]);
-        } else {
-          yield* manager.runStackedAction({ ...request, action: "commit_push_pr" });
-          const selected = mode === "local chat" ? local : writer;
-          expect(calls).toMatchObject([selected, selected]);
-        }
-      }),
+        expect(
+          providerCalls.find((call) => call.operation === "createChangeRequest"),
+        ).toMatchObject({ title: "Manual change", body: "- Manual change\n- Older change" });
+        expect(calls).toEqual(mode === "unavailable chat" ? [local] : []);
+      } else {
+        yield* manager.runStackedAction({ ...request, action: "commit_push_pr" });
+        const selected =
+          mode === "local chat"
+            ? local
+            : mode === "dedicated Codex"
+              ? DEFAULT_SERVER_SETTINGS.textGenerationModelSelection
+              : writer;
+        expect(calls).toMatchObject([selected, selected]);
+      }
+    }),
   );
 
   const createPrPrompt = Effect.fnUntraced(function* (

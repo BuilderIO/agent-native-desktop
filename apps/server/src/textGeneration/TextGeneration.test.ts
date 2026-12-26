@@ -2,6 +2,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import {
+  DEFAULT_SERVER_SETTINGS,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
@@ -30,6 +31,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as SpeechPostProcessing from "../speech/postProcessing.ts";
 import * as TextGeneration from "./TextGeneration.ts";
 import * as TextGenerators from "./TextGenerators.ts";
 
@@ -252,9 +254,28 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         projectId,
       })
       .pipe(Effect.exit);
-    const ready = primaryState.endsWith("ready");
+    const ready = primaryState.endsWith("ready") || primaryState === "pending";
     expect(Exit.isSuccess(generated)).toBe(ready);
     expect(calls.splice(0)).toEqual(ready ? [selection] : []);
+    if (primaryState === "pending") {
+      yield* service.generateBranchName({
+        cwd: "/tmp",
+        message: "private",
+        modelSelection: selection,
+        projectId,
+      });
+      yield* Effect.flip(
+        service.generateCommitMessage({
+          cwd: "/tmp",
+          branch: "main",
+          stagedPatch: "private",
+          stagedSummary: "summary",
+          modelSelection: selection,
+          projectId,
+        }),
+      );
+      expect(calls).toEqual([selection]);
+    }
     if (local) {
       const common = { cwd: "/tmp", modelSelection: selection, projectId };
       const attempts: Effect.Effect<unknown, TextGenerationError>[] = [
@@ -399,4 +420,43 @@ it.effect.each(["openrouter", "opencode"] as const)(
         /^Review guides need a coding agent that can read the checkout/,
       );
     }),
+);
+
+it.effect(
+  "cleans up a transcript only after the built-in model is explicitly selected for cleanup",
+  () => {
+    const calls: ModelSelection[] = [];
+    return Effect.gen(function* () {
+      const settings = yield* ServerSettings.ServerSettingsService;
+      const cleanup = yield* SpeechPostProcessing.SpeechPostProcessing;
+      const input = {
+        transcript: "orchid",
+        draft: { text: "", selection: { start: 0, end: 0 } },
+        options: {
+          speechCustomWords: [],
+          speechPostProcessingPrompt: { mode: "default" as const, customInstructions: "" },
+        },
+      };
+      const failure = yield* Effect.flip(cleanup.process(input));
+      expect(failure.cause).toMatchObject({ detail: expect.stringContaining("Cleanup model") });
+      expect(calls).toEqual([]);
+      const model = DEFAULT_SERVER_SETTINGS.textGenerationModelSelection;
+      yield* settings.updateSettings({ speechPostProcessingModelSelection: model });
+      expect(yield* cleanup.process(input)).toEqual({ text: "Orchid." });
+      expect(calls).toEqual([model]);
+    }).pipe(
+      Effect.provide(
+        SpeechPostProcessing.layer.pipe(
+          Layer.provideMerge(ServerSettings.layerTest()),
+          Layer.provide(
+            Layer.succeed(
+              TextGeneration.TextGeneration,
+              makeRecordingTextGeneration(calls, JSON.stringify({ transcription: "Orchid." })),
+            ),
+          ),
+          Layer.provide(NodeServices.layer),
+        ),
+      ),
+    );
+  },
 );

@@ -4830,6 +4830,11 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   );
                 }
               }
+              if (OpenCodeRuntime.isOpenCodePlaceholder(nativeSession.title)) {
+                yield* sdkCall("session.update", { sessionID: sessionId }, () =>
+                  client.session.update({ sessionID: sessionId, title: "Chat" }),
+                );
+              }
               const resumedAt = yield* DateTime.now;
               const providerThread = {
                 ...threadInput.providerThread,

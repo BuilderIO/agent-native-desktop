@@ -4510,9 +4510,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     });
 
     const writeTitle = Effect.fnUntraced(function* (state: ThreadState, title: string) {
-      const next = title.trim();
-      // An empty title asks OpenCode to generate one.
-      if (next === "" || next === state.title) return;
+      const next = OpenCodeRuntime.openCodeSessionTitle(title);
+      if (next === state.title) return;
       yield* client.session.update({ sessionID: Session.ID.make(state.sessionId), title: next });
       state.title = next;
     });
@@ -5522,6 +5521,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           const cwd = threadInput.runtimePolicy?.cwd;
           const loaded = threads.has(sessionId);
           const state = register(providerThread, native, cwd ?? native.location.directory);
+          if (OpenCodeRuntime.isOpenCodePlaceholder(native.title)) yield* writeTitle(state, "Chat");
           if (!loaded) yield* stopLeftoverRequests(state);
           if (!loaded && supportsNativeGoals()) {
             yield* readGoal(state).pipe(

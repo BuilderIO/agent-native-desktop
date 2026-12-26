@@ -420,7 +420,7 @@ const make = Effect.gen(function* () {
     if (!modelSelection)
       return yield* new PullRequestOperationError({
         operation: "generateReviewGuide",
-        detail: "Choose a review guide model in Settings to generate a guide.",
+        detail: "Turn on “Review guide model” in Settings to generate a guide.",
       });
     const { generated, change } = yield* checkoutHead(
       workspaceRoot,
