@@ -813,7 +813,11 @@ export function LauncherSurface({
                       />
                     ) : isNativeApp(app) ? (
                       app.id === "mailcraft" ? (
-                        <MailCraftSurface visible={show && !listing && active === app.id} />
+                        <MailCraftSurface
+                          key={url}
+                          browserUrl={url}
+                          visible={show && !listing && active === app.id}
+                        />
                       ) : app.id === "appflowy" ? (
                         <AppFlowySurface visible={show && !listing && active === app.id} />
                       ) : app.id === "mailspring" ? (

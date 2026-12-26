@@ -1,58 +1,105 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Exercise import and launch against a temporary profile.
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise launch and transfer in an isolated profile.
 import * as NodeFSP from "node:fs/promises";
-import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
-import { it, expect, vi } from "vite-plus/test";
-import { createMailCraftApp, selectMailbox, mailCraftBinary } from "./MailCraftApp.ts";
+import * as NodePath from "node:path";
+import { expect, it, vi } from "vite-plus/test";
+import { bundleMailCraft, createMailCraftApp, mailCraftBinary } from "./MailCraftApp.ts";
 
-it("switches only after confirmation and keeps both the old mailbox and the chosen file", async ({
-  onTestFinished,
-}) => {
-  const dir = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "mailcraft-"));
-  onTestFinished(() => NodeFSP.rm(dir, { recursive: true, force: true }));
-  const root = NodePath.join(dir, "mailboxes");
-  const old = (await selectMailbox(root))!;
-  const file = NodePath.join(dir, "saved.mailcraft");
-  const sample = JSON.stringify({ version: 1, accounts: [], folders: [], messages: [] });
+it("uses an inline codesign requirement, preserves HOME and always launches the same way", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mailcraft-"));
+  const root = NodePath.join(dir.path, "mailboxes");
+  const old = NodePath.join(root, "default", "mailbox.mailcraft");
+  const selected = NodePath.join(root, "selected");
+  const file = NodePath.join(dir.path, "sample.mailcraft");
+  await NodeFSP.mkdir(NodePath.dirname(old), { recursive: true });
   await NodeFSP.writeFile(old, "old draft");
-  await NodeFSP.writeFile(file, sample);
+  await NodeFSP.writeFile(selected, "");
+  await NodeFSP.writeFile(file, "export");
+  const spawn = vi.fn(() => ({ pid: 433 }));
+  let running = false;
+  const execFile = vi.fn(async (program: string, args: readonly string[]) => {
+    if (program === "/usr/bin/codesign") {
+      expect(args).toEqual([
+        "--verify",
+        "--deep",
+        "--strict",
+        "-R",
+        '=identifier "com.agentnative.mailcraft.edition"',
+        "/edition/MailCraft.app",
+      ]);
+    } else if (program === "/edition/" + mailCraftBinary) {
+      expect(args[0]).toBe("--check-browser-mailbox");
+      expect(args[1]).not.toBe(file);
+      if ((await NodeFSP.readFile(args[1]!, "utf8")) !== "export")
+        throw new Error("reader rejected invalid message");
+    } else expect(program).toBe("/bin/ps");
+    return { stdout: running ? "/edition/" + mailCraftBinary : "", stderr: "" };
+  });
+  const app = createMailCraftApp(dir.path, { spawn, execFile });
+  await app.launch("/edition");
+  expect(execFile.mock.calls[0]?.[0]).toBe("/usr/bin/codesign");
+  expect(spawn).toHaveBeenCalledWith("/edition/" + mailCraftBinary, [], {
+    HOME: process.env.HOME,
+    PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+  });
+  running = true;
+  await expect(app.requireClosed()).rejects.toThrow("Quit MailCraft");
+  running = false;
   expect(
-    await selectMailbox(
-      root,
+    await app.launch(
+      "/edition",
       async () => file,
       async () => false,
     ),
   ).toBeUndefined();
-  expect(await selectMailbox(root)).toBe(old);
-  const copy = (await selectMailbox(
-    root,
+  expect(await NodeFSP.readFile(selected, "utf8")).toBe("");
+  await app.launch(
+    "/edition",
     async () => file,
     async () => true,
-  ))!;
-  expect(await selectMailbox(root)).toBe(copy);
-  expect(await NodeFSP.readFile(copy, "utf8")).toBe(sample);
-  await NodeFSP.writeFile(copy, "native draft");
-  expect(await NodeFSP.readFile(file, "utf8")).toBe(sample);
-  expect(await NodeFSP.readFile(old, "utf8")).toBe("old draft");
-  const spawn = vi.fn(() => ({ pid: 433 }));
-  let running = false;
-  const app = createMailCraftApp(dir, {
-    spawn,
-    execFile: async () => ({ stdout: running ? "/edition/" + mailCraftBinary : "", stderr: "" }),
-  });
-  await app.launch("/edition");
-  running = true;
-  await expect(app.requireClosed()).rejects.toThrow("Quit MailCraft");
-  await app.launch("/edition");
-  expect(spawn).toHaveBeenCalledTimes(1);
-  running = false;
-  await app.launch("/rollback");
-  expect(spawn).toHaveBeenLastCalledWith(
-    "/rollback/" + mailCraftBinary,
-    ["--mailbox", copy],
-    expect.anything(),
   );
+  const [key, prior] = (await NodeFSP.readFile(selected, "utf8")).split("\n");
+  expect(prior).toBe("default");
+  const copy = NodePath.join(root, key!, "mailbox.mailcraft");
+  await NodeFSP.writeFile(copy, "native draft");
+  expect(await NodeFSP.readFile(file, "utf8")).toBe("export");
+  expect(await NodeFSP.readFile(old, "utf8")).toBe("old draft");
+  const restart = createMailCraftApp(dir.path, { spawn, execFile });
+  await restart.launch("/edition");
+  expect(await restart.hasPrevious()).toBe(true);
+  await NodeFSP.writeFile(
+    file,
+    JSON.stringify({ version: 1, accounts: [], folders: [], messages: { 1: { id: {} } } }),
+  );
+  await expect(
+    restart.launch(
+      "/edition",
+      async () => file,
+      async () => true,
+    ),
+  ).rejects.toThrow("Your current mailbox hasn’t changed.");
+  expect(await NodeFSP.readFile(selected, "utf8")).toBe(key + "\ndefault");
+  await restart.launch("/edition", "previous");
+  expect(await NodeFSP.readFile(selected, "utf8")).toBe("default\n" + key);
   expect(await NodeFSP.readFile(copy, "utf8")).toBe("native draft");
+});
+it("does not register mailto or file types", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mailcraft-"));
+  for (const name of ["packaging/macos", "release", "assets/app-icon"])
+    await NodeFSP.mkdir(NodePath.join(dir.path, name), { recursive: true });
+  await NodeFSP.writeFile(
+    NodePath.join(dir.path, "packaging/macos/Info.plist.in"),
+    "<plist><dict><string>io.github.billsecond.mailcraft</string><!-- Files MailCraft opens: --><key>CFBundleURLTypes</key><array/><key>CFBundleDocumentTypes</key><array/></dict></plist>",
+  );
+  for (const name of ["release/mailcraft", "assets/app-icon/mailcraft.icns"])
+    await NodeFSP.writeFile(NodePath.join(dir.path, name), "file");
+  await bundleMailCraft(dir.path, dir.path, dir.path, "0.19.0", "revision", async () => ({
+    stdout: "",
+    stderr: "",
+  }));
+  expect(
+    await NodeFSP.readFile(NodePath.join(dir.path, "MailCraft.app/Contents/Info.plist"), "utf8"),
+  ).toBe("<plist><dict><string>com.agentnative.mailcraft.edition</string></dict></plist>");
 });
 it("refuses a failed signature check before choosing a file or starting a process", async () => {
   const spawn = vi.fn();

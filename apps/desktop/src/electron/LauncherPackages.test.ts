@@ -2454,3 +2454,28 @@ it("checks the browser mailbox without a package and isolates the export view be
     packages.close();
   }
 });
+
+it("keeps the cached 0.17.1 MailCraft export page available offline after a failed build", async () => {
+  await using cache = await tempCache();
+  const old = zip({ "index.html": "<html><head></head><body>old mailbox</body></html>" });
+  const app = { id: "mailcraft", web: pin(old, "0.17.1") };
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(old))
+    .mockRejectedValue(new Error("offline"));
+  const installed = createLauncherPackages(cache.path, origin, [app]);
+  await installed.ensure(app.id, "now");
+  installed.close();
+  app.web = pin(Buffer.from("new release"), "0.19.0");
+  const packages = createLauncherPackages(cache.path, origin, [app]);
+  try {
+    const cached = await packages.ensure(app.id, "manual");
+    expect(cached.version).toBe("0.17.1");
+    expect(
+      await (await packages.serve(new Request(cached.url + "?mailboxCopy=1"))).text(),
+    ).toContain("old mailbox");
+    expect(download).toHaveBeenCalledTimes(1);
+  } finally {
+    packages.close();
+  }
+});

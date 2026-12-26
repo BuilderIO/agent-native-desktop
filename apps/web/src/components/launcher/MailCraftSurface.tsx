@@ -1,14 +1,63 @@
 import { T, useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../ui/button";
-import { browserMailbox } from "./library";
+import { AppGetProgress } from "./AppGetProgress";
+import { acquire, editors, useLibrary, browserMailbox } from "./library";
 import { source } from "./sourceClient";
 
 const dismissed = "mailcraft.browserMailbox.dismissed";
-export function MailCraftSurface({ visible }: { readonly visible: boolean }) {
+function BrowserMailbox({ url }: { url: string }) {
+  const gt = useGT();
+  return (
+    <>
+      <p className="text-sm">
+        <T>Use Save As to save a copy. Changes here are temporary.</T>
+      </p>
+      <iframe
+        // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate origin with a temporary copy of browser storage.
+        sandbox="allow-same-origin allow-scripts allow-downloads"
+        className="min-h-0 w-full flex-1"
+        title={gt`Browser mailbox`}
+        src={url}
+      />
+    </>
+  );
+}
+function BrowserEdition({ url }: { url: string }) {
+  const gt = useGT();
+  const app = editors.find((item) => item.id === "mailcraft")!;
+  const { getting, cancelEditorGet } = useLibrary();
+  return (
+    <div className="flex h-full flex-col items-center gap-2 p-3">
+      {getting.includes(app.id) ? (
+        <AppGetProgress
+          appId={app.id}
+          name={app.name}
+          actionLabel={gt`Get MailCraft for Mac`}
+          label={gt`Preparing…`}
+          onCancel={cancelEditorGet.get(app.id)}
+        />
+      ) : (
+        <Button onClick={() => void acquire(app, "get")}>{gt`Get MailCraft for Mac`}</Button>
+      )}
+      <BrowserMailbox url={url} />
+    </div>
+  );
+}
+export function MailCraftSurface({
+  visible,
+  browserUrl,
+}: {
+  readonly visible: boolean;
+  readonly browserUrl?: string;
+}) {
+  return browserUrl ? <BrowserEdition url={browserUrl} /> : <NativeEdition visible={visible} />;
+}
+function NativeEdition({ visible }: { visible: boolean }) {
   const gt = useGT();
   const [present, setPresent] = useState<boolean>();
   const [transfer, setTransfer] = useState(() => !localStorage.getItem(dismissed));
+  const [previous, setPrevious] = useState(false);
   const [legacy, setLegacy] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -32,18 +81,22 @@ export function MailCraftSurface({ visible }: { readonly visible: boolean }) {
       window.removeEventListener("message", receive);
     };
   }, [present]);
-  async function open(action: "native" | "choose" | "browser") {
+  async function open(action: "native" | "choose" | "browser" | "previous") {
     setBusy(true);
     setError("");
     try {
       if (action === "browser") {
-        const url = new URL(await browserMailbox());
-        url.searchParams.set("mailboxCopy", "1");
-        setLegacy(url.href);
+        setLegacy((await browserMailbox()).url);
       } else {
         const result = await source({
-          action: action === "choose" ? "mailcraftChooseMailbox" : "mailcraftLaunch",
+          action:
+            action === "previous"
+              ? "mailcraftPreviousMailbox"
+              : action === "choose"
+                ? "mailcraftChooseMailbox"
+                : "mailcraftLaunch",
         });
+        setPrevious(!!result.mailcraftPrevious);
         if (result.mailcraftRunning) {
           if (present) localStorage.setItem(dismissed, "1");
           setTransfer(false);
@@ -61,9 +114,11 @@ export function MailCraftSurface({ visible }: { readonly visible: boolean }) {
     if (!visible || present === undefined || started.current) return;
     started.current = true;
     if (!present || !transfer)
-      void source({ action: "mailcraftLaunch" }).catch((cause: unknown) =>
-        setError(cause instanceof Error ? cause.message : gt`Could not open MailCraft.`),
-      );
+      void source({ action: "mailcraftLaunch" })
+        .then((result) => setPrevious(!!result.mailcraftPrevious))
+        .catch((cause: unknown) =>
+          setError(cause instanceof Error ? cause.message : gt`Could not open MailCraft.`),
+        );
   }, [visible, present, transfer, gt]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The native window can close while this tab stays mounted.
   useEffect(() => {
@@ -94,8 +149,8 @@ export function MailCraftSurface({ visible }: { readonly visible: boolean }) {
         <>
           <p className="text-sm">
             <T>
-              Your mail from the browser version is still here. To use it in MailCraft for Mac, save
-              a copy and choose it.
+              You used MailCraft in the browser before. To bring your mail to MailCraft for Mac,
+              save a copy and choose it.
             </T>
           </p>
           <div className="flex flex-wrap gap-2">
@@ -111,20 +166,7 @@ export function MailCraftSurface({ visible }: { readonly visible: boolean }) {
               <T>Skip</T>
             </Button>
           </div>
-          {legacy && (
-            <>
-              <p className="text-sm">
-                <T>Press ⇧⌘S to save a copy. Changes here are temporary.</T>
-              </p>
-              <iframe
-                // oxlint-disable-next-line react/iframe-missing-sandbox -- The separate MailCraft origin needs scripts and its own browser storage.
-                sandbox="allow-same-origin allow-scripts allow-downloads"
-                className="min-h-0 w-full flex-1"
-                title={gt`Browser mailbox`}
-                src={legacy}
-              />
-            </>
-          )}
+          {legacy && <BrowserMailbox url={legacy} />}
         </>
       ) : (
         <>
@@ -137,6 +179,11 @@ export function MailCraftSurface({ visible }: { readonly visible: boolean }) {
             </Button>
           )}
         </>
+      )}
+      {previous && (
+        <Button disabled={busy} variant="outline" onClick={() => void open("previous")}>
+          <T>Use previous mailbox</T>
+        </Button>
       )}
       {error && <p role="alert">{error}</p>}
     </div>

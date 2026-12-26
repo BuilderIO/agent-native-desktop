@@ -418,7 +418,10 @@ const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 const nativeMailCraft = (id: string) => id === "mailcraft" && hasMacTools;
 export async function browserMailbox() {
   if (!runtime || !nativeMailCraft("mailcraft")) throw new Error("MailCraft is unavailable.");
-  return (await runtime.ensure("mailcraft", "now")).url;
+  const cached = await runtime.ensure("mailcraft", "manual");
+  const url = new URL(cached.url);
+  url.searchParams.set("mailboxCopy", "1");
+  return { ...cached, url: url.href };
 }
 export function isNativeApp(app: ArtcraftApp) {
   return (
@@ -2638,7 +2641,9 @@ export async function acquire(
   const rememberStore = request === "storeOpen" || continuing ? captureStore?.(app.id) : undefined;
   // AppFlowy's external window can close independently of its retained launcher tab.
   const reopenNative =
-    current && (app.id === appflowyApp.id || nativeMailCraft(app.id)) && action === "open";
+    current &&
+    ((app.id === appflowyApp.id && action === "open") ||
+      (nativeMailCraft(app.id) && action !== "check"));
   // A package update replaces the files behind a stable origin. Keep its open document intact.
   if (current && !reopenNative && !isExternalNativeApp(app)) {
     if (action === "get" && opensWebsite(app)) {
@@ -2771,7 +2776,20 @@ export async function acquire(
     let mailVersion: string | undefined;
     if (nativeMailCraft(app.id)) {
       let status = await source({ action: "editorStatus", id: app.id });
-      if (!status.nativeReady && action !== "check") {
+      if (!status.nativeReady && action === "open") {
+        // Open never starts a build. The browser tab survives a failed or cancelled Get.
+        if (current) {
+          setEditor(app.id);
+          return;
+        }
+        const cached = await browserMailbox();
+        if (stillHere()) {
+          rememberStore?.();
+          openTab(app, cached);
+        }
+        return;
+      }
+      if (!status.nativeReady && action === "get") {
         status = await installEditor(app.id, signal);
         if (status.setupIssue === "cancelled" || signal?.aborted) return "declined" as const;
         if (!status.nativeReady)
@@ -3070,7 +3088,10 @@ export async function acquire(
     if (action === "open" || openAfterGet || app.id === t3App.id) {
       rememberStore?.();
       if (reopenNative) {
-        if (nativeMailCraft(app.id)) window.dispatchEvent(new Event("mailcraft-open"));
+        if (nativeMailCraft(app.id)) {
+          if (current.url) setTabEdition(app.id, "", result.version);
+          else window.dispatchEvent(new Event("mailcraft-open"));
+        }
         recordLaunch(app.id);
         setEditor(app.id);
       } else {

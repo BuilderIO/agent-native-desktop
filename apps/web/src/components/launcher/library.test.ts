@@ -2709,7 +2709,7 @@ it("treats any non-closed reply or error as not closed and aborts Remove on an o
 });
 
 it.each(["get", "open"] as const)(
-  "builds MailCraft for Mac on %s without downloading the web package",
+  "MailCraft %s builds only on Get and opens a previous browser install from cache",
   async (action) => {
     const { saved, ensure, remove } = setup();
     if (action === "open")
@@ -2738,6 +2738,18 @@ it.each(["get", "open"] as const)(
     expect(library.canGet(app)).toBe(true);
     expect(library.isNativeApp(app)).toBe(true);
     await library.acquire(app, action);
+    if (action === "open") {
+      expect(ready).toBe(false);
+      expect(ensure).toHaveBeenCalledWith("mailcraft", "manual");
+      expect(saved().installed.mailcraft.version).toBe("0.17.1");
+      expect(library.liveTab(app.id)?.url).toContain("mailboxCopy");
+      source
+        .mockImplementationOnce(async () => ({ nativeReady: false, activeVersion: "0.17.1" }))
+        .mockRejectedValueOnce(new Error("offline"));
+      await library.acquire(app, "get");
+      expect(library.liveTab(app.id)?.url).toContain("mailboxCopy");
+      return;
+    }
     expect(ready).toBe(true);
     expect(saved().installed.mailcraft.version).toBe("0.19.0");
     expect(library.activeEditor()).toBe("mailcraft");

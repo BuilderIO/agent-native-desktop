@@ -13,6 +13,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
 import * as NodeZlib from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import { nativeMailCraftSpec } from "./MailCraftApp.ts";
 import type { GetStage } from "./BackgroundGet.ts";
 import {
@@ -8396,7 +8397,7 @@ it("verifies the native MailCraft edition separately from its retained browser e
   );
   const source = NodePath.join(tmp.path, "source");
   const revision = await makeFixtureRepo(source, {
-    "apps/mailcraft/src/main.rs": "fn main() {}",
+    ...renderPreimages([mailCraftSourcePatch], {}),
     "crates/core/src/lib.rs": "",
     "Cargo.toml": "[workspace]",
   });
@@ -8408,7 +8409,11 @@ it("verifies the native MailCraft edition separately from its retained browser e
   const browser = NodePath.join(profile, "mailcraft", "editions.json");
   await NodeFSP.mkdir(NodePath.dirname(browser), { recursive: true });
   await NodeFSP.writeFile(browser, "retained browser edition");
+  let running = false;
   const editions = createEditorSourceEditions(profile, {
+    beforeEditionSwitch: async () => {
+      if (running) throw new Error("Quit MailCraft first.");
+    },
     resolveSpec: (id) =>
       id === "mailcraft"
         ? nativeMailCraftSpec({ ...upstream, revision, source, fontsSource, fontsRevision })
@@ -8425,8 +8430,27 @@ it("verifies the native MailCraft edition separately from its retained browser e
   });
   await editions.ensureTools("mailcraft", async () => true);
   await editions.installBase("mailcraft");
+  const file = NodePath.join(await editions.prepare("mailcraft"), "crates/core/src/lib.rs");
+  await NodeFSP.writeFile(file, "pub fn changed() {}\n");
+  await editions.preview("mailcraft", await editions.diff("mailcraft"));
+  await editions.save("mailcraft");
   const active = await editions.activeDist("mailcraft");
   expect(active?.dir).toContain("mailcraft-mac");
+  expect((await editions.status("mailcraft")).canViewOriginal).toBeFalsy();
+  const before = await editions.diff("mailcraft");
+  running = true;
+  await expect(editions.rollback("mailcraft")).rejects.toThrow("Quit MailCraft");
+  await expect(
+    editions.applyReviewed("mailcraft", {
+      operation: "install",
+      patches: [],
+      signal: new AbortController().signal,
+    }),
+  ).rejects.toThrow("Quit MailCraft");
+  expect(await editions.diff("mailcraft")).toEqual(before);
+  expect(await NodeFSP.readFile(file, "utf8")).toContain("changed");
+  expect((await editions.activeDist("mailcraft"))?.id).toBe(active?.id);
+  running = false;
   await NodeFSP.writeFile(
     NodePath.join(active!.dir, "MailCraft.app/Contents/MacOS/MailCraft"),
     "changed",

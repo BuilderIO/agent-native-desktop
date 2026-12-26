@@ -1390,9 +1390,9 @@ export function createLauncherPackages(
             (() => {
               try {
                 const mailbox = localStorage.getItem("mailcraft.mailbox.v1");
-                if (mailbox === null) throw new Error();
+                sessionStorage.removeItem("mailcraft.mailbox.v1");
                 Object.defineProperty(window, "localStorage", { value: sessionStorage });
-                sessionStorage.setItem("mailcraft.mailbox.v1", mailbox);
+                if(mailbox!==null)sessionStorage.setItem("mailcraft.mailbox.v1", mailbox);
               } catch {
                 window.stop();
                 location.replace("about:blank");

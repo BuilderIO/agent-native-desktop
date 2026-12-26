@@ -311,7 +311,9 @@ async function confirmEditorSetup(
             msg`The source checkout and build cache need about ${{ size: String(setupFreeGB(editorSourceById(plan.appId)!)) }} GB of free space during setup.`,
           )
         : "",
-      m(msg("Your installed editor stays available if setup fails.")),
+      plan.appId === "mailcraft"
+        ? ""
+        : m(msg("Your installed editor stays available if setup fails.")),
     ]
       .filter(Boolean)
       .join(" "),
@@ -563,6 +565,7 @@ export const sourceRequest = Schema.Struct({
     "appflowyStatus",
     "mailcraftLaunch",
     "mailcraftChooseMailbox",
+    "mailcraftPreviousMailbox",
     "appflowyLaunch",
     "appflowyLaunchPreview",
     "appflowySetAssistant",
@@ -1522,6 +1525,35 @@ export function createSourceLauncher(
     return result.sort((a, b) => a.id.localeCompare(b.id));
   }
   let editorSetup = Promise.resolve();
+  async function confirmFirstMailBuild(
+    owner: Electron.WebContents | undefined,
+    signal: AbortSignal,
+  ) {
+    if (!mailcraft) return true;
+    await mailcraft.requireClosed();
+    if ((await editorEditions.status("mailcraft")).saved) return true;
+    const { m } = await import("../i18n/messages.ts");
+    return (
+      !!owner &&
+      showSetupDialog(
+        {
+          type: "question",
+          message: m(msg("Build MailCraft for Mac?")),
+          detail: m(
+            msg(
+              "The first build downloads the source, dependencies and any missing tools. Allow about 2 GB of downloads, 11 GB of free space and up to 40 minutes.",
+            ),
+          ),
+          buttons: [m(msg("Build")), m(msg("Cancel"))],
+          defaultId: 0,
+          cancelId: 1,
+        },
+        owner,
+        signal,
+      )
+    );
+  }
+
   async function prepareReviewed(
     appId: string,
     signal: AbortSignal,
@@ -1542,6 +1574,8 @@ export function createSourceLauncher(
     if (!spec) throw new Error("Unknown editor.");
     // Apple's installer can take many minutes. Wait here so that other apps' setups don't.
     const owner = gets.ownerOf(appId) ?? requesters.get(appId) ?? shellWindow;
+    if (appId === "mailcraft" && !(await confirmFirstMailBuild(owner, signal)))
+      throw new DOMException("Cancelled", "AbortError");
     if (!(await appleToolsReady(appId, owner, signal)))
       throw new EditorPrerequisiteError(appleToolsNeeded);
     signal.throwIfAborted();
@@ -2659,12 +2693,17 @@ export function createSourceLauncher(
       return { setupIssue: result.tag === "Failed" ? "failed" : "cancelled" } as const;
     }
     if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
-    if (action === "mailcraftLaunch" || action === "mailcraftChooseMailbox") {
-      if (!mailcraft || !owner) throw new Error("MailCraft for Mac requires a Mac window.");
+    if (
+      action === "mailcraftLaunch" ||
+      action === "mailcraftChooseMailbox" ||
+      action === "mailcraftPreviousMailbox"
+    ) {
+      const { m } = await import("../i18n/messages.ts");
+      if (!mailcraft || !owner) throw new Error(m(msg("MailCraft for Mac requires a Mac window.")));
       const active = await editorEditions.activeDist("mailcraft");
-      if (!active) throw new Error("Install MailCraft first.");
+      if (!active) throw new Error(m(msg("Install MailCraft first.")));
       if (active.preview)
-        throw new Error("Keep or discard your MailCraft changes before opening the app.");
+        throw new Error(m(msg("Keep or discard your MailCraft changes before opening the app.")));
       const choose = async () => {
         const { BrowserWindow, dialog } = await import("electron");
         const parent = BrowserWindow.fromWebContents(owner);
@@ -2677,14 +2716,18 @@ export function createSourceLauncher(
       };
       const pid = await mailcraft.launch(
         active.dir,
-        action === "mailcraftChooseMailbox" ? choose : undefined,
+        action === "mailcraftChooseMailbox"
+          ? choose
+          : action === "mailcraftPreviousMailbox"
+            ? "previous"
+            : undefined,
         () =>
           showSetupDialog(
             {
               type: "question",
-              message: "Use a copy of this mailbox instead?",
-              detail: "Your current mailbox will be kept on this Mac.",
-              buttons: ["Use copy", "Cancel"],
+              message: m(msg("Use a copy of this mailbox instead?")),
+              detail: m(msg("Your current mailbox will be kept on this Mac.")),
+              buttons: [m(msg("Use copy")), m(msg("Cancel"))],
               defaultId: 1,
               cancelId: 1,
             },
@@ -2692,7 +2735,7 @@ export function createSourceLauncher(
           ),
       );
       if (pid) tileNativeApp(owner, pid, nativeExternalTile);
-      return { mailcraftRunning: !!pid };
+      return { mailcraftRunning: !!pid, mailcraftPrevious: await mailcraft.hasPrevious() };
     }
     if (action === "appflowyLaunch") {
       const launched = await appflowy.launch(
@@ -3381,6 +3424,15 @@ export function createSourceLauncher(
           approvals.set(id!, setup);
         }
         try {
+          if (
+            id === "mailcraft" &&
+            mailcraft &&
+            (action === "editorInstall" || action === "editorPreview" || action === "editorUpgrade")
+          ) {
+            if (quiet && !(await editorEditions.status(id)).saved) return "cancelled";
+            if (!quiet && !(await confirmFirstMailBuild(owner ?? shellWindow, signal)))
+              return "cancelled";
+          }
           if (!quiet && !(await appleToolsReady(id!, owner ?? shellWindow, signal)))
             return "cancelled";
           await editorEditions.ensureTools(
@@ -3443,6 +3495,7 @@ export function createSourceLauncher(
         if (mailcraft && id === "mailcraft")
           return {
             ...reply,
+            mailcraftPrevious: await mailcraft.hasPrevious(),
             nativeReady: !!(await editorEditions.activeDist(id, action === "editorStatus")),
           };
         if (id === "hyperframes" || id === "opencode" || isolatedEditions.has(id!)) return reply;
@@ -4224,7 +4277,6 @@ export function createSourceLauncher(
     installedPhoneApps,
     serve: (request: Request) => apps.serve(request),
     async beforeEditorRemove(id: string) {
-      if (id === "mailcraft") await mailcraft?.requireClosed();
       if (!editorEditions.supported(id)) {
         await styles.remove(id);
         return;

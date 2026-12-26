@@ -288,6 +288,7 @@ type Request = {
     | "appflowyStatus"
     | "mailcraftLaunch"
     | "mailcraftChooseMailbox"
+    | "mailcraftPreviousMailbox"
     | "appflowyLaunch"
     | "appflowyLaunchPreview"
     | "appflowySetAssistant"
@@ -511,6 +512,7 @@ type Reply = Partial<SourceStatus> & {
   editionId?: string;
   nativeReady?: boolean;
   mailcraftRunning?: boolean;
+  mailcraftPrevious?: boolean;
   editionUrl?: string;
   css?: string;
   draftDigest?: string;

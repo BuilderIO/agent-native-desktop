@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
+import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import { bundleMailCraft, mailCraftBinary } from "./MailCraftApp.ts";
 import { defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
@@ -560,7 +561,14 @@ function specReviewedMods(spec: EditorSourceSpec): ConfiguredReviewedMod[] {
 }
 
 async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
-  if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") dir = undefined;
+  if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") {
+    if (!validEditorPatch(spec, mailCraftSourcePatch, "base"))
+      throw new Error("Invalid MailCraft source patch.");
+    return {
+      patches: [mailCraftSourcePatch],
+      digest: NodeCrypto.hash("sha256", mailCraftSourcePatch),
+    };
+  }
   if (!dir || !(await exists(dir))?.isDirectory()) {
     return { patches: [] as string[], digest: NodeCrypto.hash("sha256", "") };
   }
@@ -1120,6 +1128,7 @@ export function createEditorSourceEditions(
       next: State,
       opts: { readonly deferCleanup?: boolean } = {},
     ) {
+      // The app may have reopened while a build was running.
       if (old?.saved && old.saved.id !== next.saved?.id) await options.beforeEditionSwitch?.(id);
       // Only later, independent changes can be shared from a private restore.
       if (
@@ -2206,7 +2215,11 @@ export function createEditorSourceEditions(
               "cargo",
               ["build", "--release", "--locked", "-p", "mailcraft"],
               {
-                env: { ...buildEnv, MACOSX_DEPLOYMENT_TARGET: "11.0" },
+                env: {
+                  ...buildEnv,
+                  MAILCRAFT_EDITION_ROOT: NodePath.join(NodePath.dirname(root), "mailcraft"),
+                  MACOSX_DEPLOYMENT_TARGET: "11.0",
+                },
                 timeout: 3_600_000,
                 ...(latest && { source: { workspace, delta: latest } }),
               },
@@ -3109,6 +3122,7 @@ export function createEditorSourceEditions(
       addition?: AdaptedMod,
       expectedOriginal?: string,
     ) {
+      await options.beforeEditionSwitch?.(id);
       const state = await read();
       const trusted = await Promise.all(
         change.patches.map((item) => reviewedPatch(spec, NodeCrypto.hash("sha256", item.patch))),
@@ -3339,6 +3353,7 @@ export function createEditorSourceEditions(
     }
 
     async function restoreCheckpoint(target: RestoreTarget) {
+      await options.beforeEditionSwitch?.(id);
       const existing = await read();
       if (!existing) throw new Error(`Open ${spec.name} before restoring a version.`);
       const state = typeof target === "string" ? await recoverPending(existing) : existing;
@@ -3567,6 +3582,7 @@ export function createEditorSourceEditions(
       chatSave?: ChatSave,
       personal?: State,
     ) {
+      await options.beforeEditionSwitch?.(id);
       if (!personal) await prepare();
       const state = personal ?? (await read());
       if (!state) throw new Error(`Prepare ${spec.name} source before building a preview.`);
@@ -3667,6 +3683,7 @@ export function createEditorSourceEditions(
     }
 
     async function save() {
+      await options.beforeEditionSwitch?.(id);
       const state = await read();
       const shown = state?.preview;
       if (!state || !shown || !previewing.has(id)) {
@@ -3730,6 +3747,7 @@ export function createEditorSourceEditions(
     }
 
     async function rollback(failedUpgrade?: string) {
+      await options.beforeEditionSwitch?.(id);
       const existing = await read();
       if (!existing?.saved) return status();
       const state = await recoverPending(existing);
@@ -3785,6 +3803,7 @@ export function createEditorSourceEditions(
       },
       signal?: AbortSignal,
     ) {
+      await options.beforeEditionSwitch?.(id);
       const existing = request?.state ?? (await read());
       if (!existing) return;
       const install = request?.change;
@@ -4386,6 +4405,7 @@ export function createEditorSourceEditions(
     }
 
     async function remove() {
+      await options.beforeEditionSwitch?.(id);
       if (!(await exists(root))) return;
       await checkDirectory(root);
       if (!(await exists(paths.appDir))) return;
@@ -4481,7 +4501,8 @@ export function createEditorSourceEditions(
         ...(rb.reason ? { rollbackUnavailableReason: rb.reason } : {}),
         preview: !!state?.preview,
         previewing: previewing.has(id) && !!state?.preview,
-        ...(state?.saved &&
+        ...(!(spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") &&
+        state?.saved &&
         !(previewing.has(id) && state.preview) &&
         (hasOriginal(state) || (prepared && !state.stock && !state.preview && !state.pendingTree))
           ? { canViewOriginal: true, ...(showingOriginal.has(id) ? { viewingOriginal: true } : {}) }
