@@ -3,6 +3,7 @@ import { watchesAppEdits } from "@agent-native/shell/unsavedEditors";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
 import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
 import {
+  CODE_SERVER_EDIT_CHANNEL,
   LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL,
   LAUNCHER_TAB_STOPPED_CHANNEL,
   LAUNCHER_T3_WINDOW_CHANNEL,
@@ -11,6 +12,7 @@ import {
   checkUnsavedView,
   confirmCloseUnsavedViews,
   flushUnsavedView,
+  noteEditorInput,
   watchUnsavedView,
   type UnsavedViewTarget,
 } from "../window/UnsavedEditors.ts";
@@ -731,7 +733,11 @@ export function createAppTab(app: TabApp) {
         ? app.createView(signal)
         : server
           ? server.guest
-            ? createLocalTab(server.origin, undefined, server.guest)
+            ? createLocalTab(
+                server.origin,
+                app.id === "code-server" ? codeServerWindow.preload : undefined,
+                server.guest,
+              )
             : createLocalTab(server.origin)
           : "profile" in app
             ? createDrawDBTab(app.profile)
@@ -825,13 +831,19 @@ export function createAppTab(app: TabApp) {
     session.loaded = true;
     if (watchesEdits) {
       const host = Electron.BrowserWindow.fromWebContents(session.owner);
-      if (host)
+      if (host) {
+        if (app.id === "code-server") {
+          contents.ipc.on(CODE_SERVER_EDIT_CHANNEL, () => {
+            if (current === session) noteEditorInput(host);
+          });
+        }
         watchUnsavedView(
           host,
           contents,
           title,
           app.id === "code-server" ? codeServerWindow.checkDirty : undefined,
         );
+      }
     }
     if (session.rect) layout(session);
     return {
