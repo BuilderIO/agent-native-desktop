@@ -10,9 +10,12 @@ import {
   EnvironmentId,
   type EnvironmentSpeechModel,
   type ProjectId,
+  ProviderInstanceId,
+  type SpeechCleanupScope,
   type SpeechCustomWords,
   type SpeechPostProcessingOptions,
   type SpeechTranscriptionOptions,
+  ThreadId,
 } from "@t3tools/contracts";
 
 import { act, render, stubGlobal } from "../../test/render";
@@ -52,6 +55,7 @@ const mocks = vi.hoisted(() => ({
   transcribeCalls: [] as string[],
   cleanupCalls: [] as string[],
   cleanupDraft: vi.fn(),
+  cleanupScope: vi.fn(),
   cleanupOptions: [] as SpeechPostProcessingOptions[],
   recordingOptions: [] as SpeechTranscriptionOptions[],
   projectWords: {} as Record<string, SpeechCustomWords>,
@@ -168,10 +172,14 @@ vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
     transcript: string,
     draft: unknown,
     options: SpeechPostProcessingOptions,
+    readScope: () => SpeechCleanupScope | null,
   ) =>
     Effect.sync(() => {
+      const scope = readScope();
+      if (!scope) return { text: transcript, skipped: true };
       mocks.cleanupCalls.push(prepared.environmentId);
       mocks.cleanupDraft(draft);
+      mocks.cleanupScope(scope);
       mocks.cleanupOptions.push(options);
       return { text: `Cleaned ${transcript}` };
     }),
@@ -253,6 +261,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.transcribeCalls = [];
   mocks.cleanupCalls = [];
   mocks.cleanupDraft.mockClear();
+  mocks.cleanupScope.mockClear();
   mocks.cleanupOptions = [];
   mocks.recordingOptions = [];
   mocks.projectWords = {};
@@ -269,16 +278,24 @@ function setDestination(environmentId: string | null) {
   );
 }
 
+const chatScope = {
+  kind: "chat",
+  threadId: ThreadId.make("speech-thread"),
+  modelSelection: { instanceId: ProviderInstanceId.make("opencode"), model: "ollama/local" },
+} as const;
+
 function Probe(props: {
   readonly projectId?: string;
   readonly projectName?: string;
   readonly cleanup?: boolean;
   readonly showWizard?: boolean;
+  readonly cleanupScope?: SpeechCleanupScope | null;
   readonly ownerKey?: string;
   readonly persistent?: boolean;
   readonly acceptsAudio?: boolean;
 }) {
   const value = useEnvironmentSpeechInput({
+    readCleanupScope: () => (props.cleanupScope === undefined ? chatScope : props.cleanupScope),
     environmentId: THREAD_ENV as EnvironmentId,
     projectId: props.projectId as ProjectId | undefined,
     projectName: props.projectName,
@@ -667,6 +684,7 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
   await act(() => mocks.voice.stop());
   expect(mocks.transcribeCalls).toEqual(["env-a"]);
   expect(mocks.cleanupCalls).toEqual([THREAD_ENV]);
+  expect(mocks.cleanupScope).toHaveBeenCalledExactlyOnceWith(chatScope);
   expect(mocks.cleanupDraft).toHaveBeenCalledExactlyOnceWith({
     text: nearby,
     selection: { start: nearby.length, end: nearby.length },
@@ -681,6 +699,77 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
   await screen.rerender(<Probe />);
   await act(() => mocks.voice.stop());
   expect(mocks.cleanupCalls).toHaveLength(1);
+});
+
+it.each([
+  ["codex", "before recording"],
+  ["opencode", "before recording"],
+  ["codex", "before retry"],
+  ["opencode", "before retry"],
+] as const)("uses the current chat picker after switching from %s to local %s", async (id, when) => {
+  setup({ destination: "env-a" });
+  chooseTranscriptCleanup(true);
+  const hosted = {
+    ...chatScope,
+    modelSelection: { instanceId: ProviderInstanceId.make(id), model: "hosted" },
+  };
+  await using screen = await render(<Probe cleanupScope={hosted} />);
+  if (when === "before recording") {
+    await screen.rerender(<Probe cleanupScope={chatScope} />);
+  } else {
+    mocks.transcripts = [new Error("Offline"), "recovered"];
+  }
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.stop());
+  if (when === "before retry") {
+    expect(mocks.voice.state.errorCode).toBe("transcription-failed");
+    expect(mocks.cleanupCalls).toEqual([]);
+    await screen.rerender(<Probe cleanupScope={chatScope} />);
+    await act(() => mocks.voice.start());
+  }
+  expect(mocks.microphoneRequests).toHaveLength(1);
+  expect(mocks.cleanupScope).toHaveBeenCalledExactlyOnceWith(chatScope);
+});
+
+it("retries the same recording with the draft's current model", async () => {
+  setup({ destination: "env-a" });
+  chooseTranscriptCleanup(true);
+  mocks.transcripts = [new Error("Offline"), "recovered"];
+  const hosted = {
+    kind: "draft",
+    projectId: null,
+    modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "hosted" },
+  } as const;
+  const local = {
+    ...hosted,
+    modelSelection: { instanceId: ProviderInstanceId.make("opencode"), model: "ollama/local" },
+  };
+  await using screen = await render(<Probe cleanupScope={hosted} />);
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.stop());
+  expect(mocks.voice.state.errorCode).toBe("transcription-failed");
+  expect(mocks.cleanupCalls).toEqual([]);
+  await screen.rerender(<Probe cleanupScope={local} />);
+  await act(() => mocks.voice.start());
+  expect(mocks.microphoneRequests).toHaveLength(1);
+  expect(mocks.recordingOptions).toHaveLength(1);
+  expect(mocks.cleanupScope).toHaveBeenCalledExactlyOnceWith(local);
+  expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("Cleaned recovered", expect.anything());
+});
+
+it.each([
+  ["unknown", null],
+  ["outside chat", { kind: "outsideChat" }],
+  ["another thread", { ...chatScope, threadId: ThreadId.make("another-thread") }],
+] as const)("keeps the original transcript when the owner becomes %s", async (_name, scope) => {
+  setup({ destination: "env-a" });
+  chooseTranscriptCleanup(true);
+  await using screen = await render(<Probe />);
+  await act(() => mocks.voice.start());
+  await screen.rerender(<Probe cleanupScope={scope} />);
+  await act(() => mocks.voice.stop());
+  expect(mocks.cleanupCalls).toEqual([]);
+  expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
 });
 
 it("keeps a raw recording when the transcription connection changes", async () => {

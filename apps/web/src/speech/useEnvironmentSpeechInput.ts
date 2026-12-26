@@ -17,6 +17,7 @@ import type {
   EnvironmentSpeechStatus,
   ProjectId,
   SpeechBenchmarkTier,
+  SpeechCleanupScope,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { chooseSetupSpeechModel, encodeSpeechWav } from "@t3tools/shared/speech";
@@ -99,6 +100,7 @@ export type VoiceInputPersistentDraft = {
 };
 
 type HookInput = {
+  readonly readCleanupScope: (environmentId: EnvironmentId) => SpeechCleanupScope | null;
   /** Model support gates starting a recording. The same draft can still finish it after a switch. */
   readonly acceptsAudio?: boolean;
   readonly attachAudio?: ((wav: Uint8Array<ArrayBuffer>) => Promise<void>) | undefined;
@@ -396,12 +398,14 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         projectWords: current.projectWords,
         clientSettings: current.clientSettings,
         cleanup: current.input.cleanup !== false,
+        cleanupScope: current.input.readCleanupScope(current.input.environmentId),
         cleanupPrepared: current.cleanupPrepared,
         partialText: current.input.readsActivity !== false,
       };
     };
     // Once this editor shows another draft, its environment and cleanup must not see this one.
-    const startContext = readContext();
+    // A detached draft has no live model picker. Never reuse its last model for cleanup.
+    const startContext = { ...readContext(), cleanupScope: null };
     const persistent = latestRef.current.input.persistentDraft ?? null;
     // While this editor shows the owner, the live editor is the draft; otherwise the stored one.
     const live = () => mountedRef.current && latestRef.current.input.ownerKey === owner;

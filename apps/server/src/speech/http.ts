@@ -11,14 +11,12 @@ import {
   type SpeechSynthesisCatalog,
   EnvironmentVoiceBodyLimit,
   requiredScopesForServerSettingsPatch,
-  TextGenerationError,
 } from "@t3tools/contracts";
 import * as ByteSize from "effect/ByteSize";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
-import * as Schema from "effect/Schema";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -39,7 +37,6 @@ import * as MathSpeech from "./MathSpeech.ts";
 import * as SpeechSynthesisStreams from "./synthesisStreams.ts";
 
 const parseAudio = Option.liftThrowable(decodeSpeechPcmRequestRaw);
-const isTextGenerationError = Schema.is(TextGenerationError);
 
 // The body is buffered in memory, so it keeps a bound: about 4.6 hours of 16 kHz Float32 PCM,
 // far past any dictation, rather than the default API limit.
@@ -498,17 +495,7 @@ export const speechHttpApiLayer = HttpApiBuilder.group(
         "postProcess",
         Effect.fn("environment.voice.postProcess")(function* (args) {
           yield* guard(args.endpoint.identifier);
-          return yield* postProcessing
-            .process(args.payload)
-            .pipe(
-              Effect.catch((error) =>
-                failEnvironmentInternal(
-                  "internal_error",
-                  error,
-                  isTextGenerationError(error.cause) ? error.cause.detail : undefined,
-                ),
-              ),
-            );
+          return yield* postProcessing.process(args.payload);
         }),
       );
   }),

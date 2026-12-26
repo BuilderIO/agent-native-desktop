@@ -270,6 +270,7 @@ import { useTheme } from "../hooks/useTheme";
 import { copyActiveReference } from "../lib/copyThreadReference";
 import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { SpeechCleanupContext } from "../speech/cleanupScope";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
 import { BROWSER_APP_SPLIT_MIN_WIDTH_MEDIA_QUERY } from "../rightPanelLayout";
 import { useRightPanelSheetLayout } from "../hooks/useRightPanelSheetLayout";
@@ -416,7 +417,7 @@ import {
 } from "../state/entities";
 import { useEnvironmentShellHasSnapshot } from "../state/shell";
 import { ChatComposer, type ChatComposerHandle } from "./chat/ChatComposer";
-import { registerChatPicker } from "./chat/pickedChatModel";
+import { readPickedChatModel, registerChatPicker } from "./chat/pickedChatModel";
 import {
   buildComposerPromptHistoryEntries,
   type ComposerPromptHistory,
@@ -5676,7 +5677,18 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      {content}
+      <SpeechCleanupContext.Provider
+        value={(targetEnvironment) => {
+          if (targetEnvironment !== environmentId) return null;
+          const modelSelection = readPickedChatModel(composerDraftTarget);
+          if (!modelSelection) return null;
+          return routeKind === "server"
+            ? { kind: "chat", threadId, modelSelection }
+            : { kind: "draft", projectId: activeProject?.id ?? null, modelSelection };
+        }}
+      >
+        {content}
+      </SpeechCleanupContext.Provider>
     </FileMetadataThreadProvider>
   );
 }

@@ -611,7 +611,7 @@ function CleanupModelRow() {
       settingKeys={["speechPostProcessingModelSelection"]}
       {...setting("speech-post-processing-model")}
       title={gt`Cleanup model`}
-      description={gt`Model for transcript cleanup, such as a cheaper or faster one. When disabled, use the text generation model configured for this environment.`}
+      description={gt`Outside chats, cleanup uses this model or the text generation model you chose.`}
       control={
         connectedEnvironments.length === 0 ? (
           <span className="text-sm text-muted-foreground">
@@ -1287,6 +1287,7 @@ function TranscriptionTest(props: {
     draftRef.current = draft;
   }, [draft]);
   const speech = useEnvironmentSpeechInput({
+    readCleanupScope: () => ({ kind: "outsideChat" }),
     environmentId: props.environmentId,
     projectId: props.projectId,
     projectName: props.projectName,
@@ -1804,7 +1805,7 @@ export function VoiceSettingsPanel() {
         <SettingsRow
           {...setting("speech-post-processing")}
           title={gt`Clean up transcripts`}
-          description={gt`Off by default. Sends the transcript and nearby draft text, never audio, to the cleanup model.`}
+          description={gt`In a chat, cleanup uses that chat’s model. Only the transcript and nearby text are sent, never audio.`}
           control={
             <Switch
               aria-label={gt`Clean up transcripts`}
