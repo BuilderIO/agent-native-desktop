@@ -1,6 +1,6 @@
 import { createMemoryHistory } from "@tanstack/react-router";
 import { readThreadShell } from "~/state/entities";
-import { chatWriterInput } from "./chat/pickedChatModel";
+import { chatWriterInput, readPickedChatModel } from "./chat/pickedChatModel";
 import { scopeThreadRef, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import {
@@ -30,6 +30,7 @@ import {
   dispatchedCommands,
   installFakeEnvironment,
   launchFakeThread,
+  setFakeProviders,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -66,7 +67,9 @@ it("a model picked for an existing thread reaches the server before any message 
     ...threadWithHistory("thread-model-alias", 1),
     modelSelection: { ...stored, model: "gpt-5-codex" },
   };
-  const question = threadWithHistory("question", 1);
+  const hosted = { instanceId: ProviderInstanceId.make("opencode"), model: "opencode/big-pickle" };
+  const local = { ...hosted, model: "lab/local" };
+  const question = threadWithHistory("question", 1, hosted);
   const requestId = RuntimeRequestId.make("pending");
   const nodeId = NodeId.make("question");
   const at = question.items[0]!.updatedAt;
@@ -116,8 +119,6 @@ it("a model picked for an existing thread reaches the server before any message 
       },
     ],
   };
-  const hosted = { instanceId: ProviderInstanceId.make("opencode"), model: "opencode/big-pickle" };
-  const local = { ...hosted, model: "lab/local" };
   const openCode = threadWithHistory("opencode-picker", 1, hosted);
   using _environment = installFakeEnvironment([thread, aliasThread, questionThread, openCode], {
     acceptCommands: true,
@@ -233,12 +234,6 @@ it("a model picked for an existing thread reaches the server before any message 
     threadId: aliasThread.id,
   });
 
-  await router.navigate({ href: `/${ENVIRONMENT_ID}/${question.id}` });
-  await expect.element(page.getByText("Which folder should I use?").first()).toBeVisible();
-  expect
-    .soft(chatWriterInput(scopeThreadRef(ENVIRONMENT_ID, question.id)))
-    .toEqual({ threadId: question.id });
-
   await router.navigate({ href: `/${ENVIRONMENT_ID}/${openCode.id}` });
   const openCodeRef = scopeThreadRef(ENVIRONMENT_ID, openCode.id);
   await expect.element(page.getByText("Answer 0 for opencode-picker.")).toBeVisible();
@@ -277,4 +272,19 @@ it("a model picked for an existing thread reaches the server before any message 
   await expect.element(heading).toHaveAttribute("data-draft-style", "claude");
   expect.soft(chatWriterInput(draftTarget).pickedModelSelection?.model).toBe("claude-opus-5-5");
   await userEvent.keyboard("{Escape}");
+
+  await router.navigate({ href: `/${ENVIRONMENT_ID}/${question.id}` });
+  const questionRef = scopeThreadRef(ENVIRONMENT_ID, question.id);
+  const prompt = page.getByText("Which folder should I use?").first();
+  await expect.element(prompt).toBeVisible();
+  expect(chatWriterInput(questionRef)).toEqual({ threadId: question.id });
+  await page.getByRole("button", { name: /Orchid Hosted/ }).click();
+  await page.getByRole("option", { name: /Orchid Local/ }).click();
+  await vi.waitFor(() => expect(readPickedChatModel(questionRef)).toMatchObject(local));
+  expect(chatWriterInput(questionRef).pickedModelSelection).toMatchObject(local);
+  await expect.element(prompt).toBeVisible();
+  setFakeProviders([]);
+  await vi.waitFor(() => expect(readPickedChatModel(questionRef)).toBeNull());
+  expect(chatWriterInput(questionRef).pickedModelSelection).toBeNull();
+  await expect.element(prompt).toBeVisible();
 });

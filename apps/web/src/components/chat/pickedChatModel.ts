@@ -4,6 +4,7 @@ import {
   type ComposerThreadTarget,
   useComposerDraftStore,
 } from "../../composerDraftStore";
+import { NO_PROVIDER_MODEL_SELECTION } from "../../providerInstances";
 import type { ChatComposerHandle } from "./ChatComposer";
 
 type PickerRef = {
@@ -26,11 +27,17 @@ export function registerChatPicker(key: string, ref: PickerRef) {
   };
 }
 
+function usableModel(pick: ModelSelection | undefined) {
+  return pick && pick.instanceId !== NO_PROVIDER_MODEL_SELECTION.instanceId && pick.model.trim()
+    ? pick
+    : null;
+}
+
 function explicitPick(target: ComposerThreadTarget) {
   const draft = useComposerDraftStore.getState().getComposerDraft(target);
   if (!draft?.modelSelectionExplicit) return undefined;
   return draft.activeProvider
-    ? (draft.modelSelectionByProvider[draft.activeProvider] ?? null)
+    ? usableModel(draft.modelSelectionByProvider[draft.activeProvider])
     : null;
 }
 
@@ -49,9 +56,9 @@ export function readPickedChatModel(
   let selected = pick;
   for (const ref of owner ? [owner] : views) {
     const context = ref.current?.getSendContext();
-    if (!context || context.multipleModelSelections !== null) return null;
-    const current = context.selectedModelSelection;
-    if (selected && !sameModel(selected, current)) return null;
+    if (!context?.providerAvailable || context.multipleModelSelections !== null) return null;
+    const current = usableModel(context.selectedModelSelection);
+    if (!current || (selected && !sameModel(selected, current))) return null;
     selected = current;
   }
   return selected ?? null;
@@ -59,7 +66,11 @@ export function readPickedChatModel(
 
 export function chatWriterInput(target: ScopedThreadRef) {
   const draftId = useComposerDraftStore.getState().getDraftIdByRef(target);
-  const pick = draftId ? readPickedChatModel(draftId) : explicitPick(target);
+  const local = explicitPick(target);
+  const pick =
+    draftId || (local && composers.has(composerTargetKey(target)))
+      ? readPickedChatModel(draftId ?? target)
+      : local;
   // A saved chat without a local change uses the server's current selection.
   return {
     threadId: target.threadId,

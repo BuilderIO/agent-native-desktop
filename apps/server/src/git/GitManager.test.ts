@@ -12,6 +12,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -3431,7 +3432,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     installed: true,
     version: "1.0.0",
     status: "ready",
-    auth: { status: "authenticated" },
+    auth: { status: "authenticated", firstPartyRoute: true },
     checkedAt: "2026-09-27T00:00:00.000Z",
     models: [],
     slashCommands: [],
@@ -3659,6 +3660,8 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     config?: Record<string, unknown>;
     pending?: boolean;
     refreshFailed?: boolean;
+    auth?: ServerProvider["auth"];
+    backend?: string;
     unlisted?: boolean;
     custom?: boolean;
     failPr?: boolean;
@@ -3739,15 +3742,53 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       stored: codexPick,
       pending: true,
       writer: localPick,
-      expected: localPick,
+      expected: null,
     },
     {
       name: "failed Claude refresh",
       stored: claudePick,
       refreshFailed: true,
       writer: localPick,
-      expected: localPick,
+      expected: null,
     },
+    {
+      name: "handwritten commit in an unready draft",
+      stored: agyPick,
+      missingThread: true,
+      pick: null,
+      writer: localPick,
+      expected: null,
+    },
+    {
+      name: "Codex route not confirmed",
+      stored: codexPick,
+      auth: { status: "authenticated" },
+      writer: localPick,
+      expected: null,
+    },
+    {
+      name: "unconfirmed login",
+      stored: cursorPick,
+      auth: { status: "unknown" },
+      writer: localPick,
+      expected: null,
+    },
+    ...["bedrock", "vertex", "foundry"].flatMap((type) => [
+      {
+        name: "Claude auth " + type,
+        stored: claudePick,
+        auth: { status: "authenticated" as const, type, firstPartyRoute: true },
+        writer: localPick,
+        expected: null,
+      },
+      {
+        name: "Claude environment " + type,
+        stored: claudePick,
+        backend: "CLAUDE_CODE_USE_" + type.toUpperCase(),
+        writer: localPick,
+        expected: null,
+      },
+    ]),
     {
       name: "older Codex alias",
       stored: codexPick,
@@ -3906,8 +3947,11 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
               ...claudeWorkProvider,
               driver,
               instanceId: pick.instanceId,
-              auth: {
+              auth: test.auth ?? {
                 status: "authenticated",
+                ...(driver === "codex" || driver === "claudeAgent"
+                  ? { firstPartyRoute: true }
+                  : {}),
                 ...(test.endpoint ? { endpoint: test.endpoint } : {}),
               },
               ...(test.pending
@@ -4015,7 +4059,13 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
           ["branch+commit", test.expected, fromChat],
           ["pr", test.expected, fromChat],
         ]);
-      }),
+      }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown(test.backend ? { [test.backend]: "1" } : {}),
+          ),
+        ),
+      ),
   );
 
   const createPrPrompt = Effect.fnUntraced(function* (

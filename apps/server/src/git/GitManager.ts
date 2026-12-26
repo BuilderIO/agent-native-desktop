@@ -151,7 +151,12 @@ const PICK_WRITER_MESSAGE =
 const hasEndpointOverride = Effect.fnUntraced(function* (driver: ProviderDriverKind) {
   const names: Readonly<Record<string, readonly string[]>> = {
     codex: ["OPENAI_BASE_URL", "OPENAI_API_BASE"],
-    claudeAgent: ["ANTHROPIC_BASE_URL"],
+    claudeAgent: [
+      "ANTHROPIC_BASE_URL",
+      "CLAUDE_CODE_USE_BEDROCK",
+      "CLAUDE_CODE_USE_VERTEX",
+      "CLAUDE_CODE_USE_FOUNDRY",
+    ],
     cursor: ["CURSOR_BACKEND_URL"],
     antigravity: ["GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL"],
   };
@@ -174,7 +179,18 @@ function usesStockHostedModel(
   instance: ProviderInstanceConfig | undefined,
 ) {
   if (
+    !provider.enabled ||
+    !provider.installed ||
+    provider.awaitingFirstCheck ||
+    provider.modelsRetained ||
+    provider.status !== "ready" ||
+    provider.availability === "unavailable" ||
+    provider.auth.status !== "authenticated" ||
     !["codex", "claudeAgent", "cursor", "antigravity"].includes(provider.driver) ||
+    ((provider.driver === "codex" || provider.driver === "claudeAgent") &&
+      !provider.auth.firstPartyRoute) ||
+    (provider.driver === "claudeAgent" &&
+      ["bedrock", "vertex", "foundry"].includes(provider.auth.type?.toLowerCase() ?? "")) ||
     provider.auth.endpoint ||
     provider.auth.type === "customEndpoint" ||
     provider.configurableProviders ||
