@@ -61,9 +61,11 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { configureClientTracing } from "../observability/clientTracing";
 import {
+  getStartupAuthGateCheck,
   isStartupSlowError,
+  restartServerAuthGateCheck,
   resolveStartupAuthGateState,
-  retryInitialServerAuthGateState,
+  stopStartupAuthGateCheck,
 } from "../environments/primary";
 import { GUEST_PAGE_PATH } from "../guestPage";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
@@ -97,6 +99,8 @@ import { PairMobileResumeHost } from "../components/settings/PairMobileQrDialog"
 // Confirming a hosted pairing link strips its token from the URL, which reloads the routes; the
 // page must stay on its result instead of falling through to the hosted app.
 let hostedPairingPageOpened = false;
+// One desktop.error per slow start, however many retry cycles the page rides through.
+let startupSlowErrorReported = false;
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
@@ -202,6 +206,10 @@ function RootRouteBranch() {
   useEffect(() => {
     if (leafRouteId !== undefined) trackScreenView(leafRouteId, openAppId);
   }, [leafRouteId, openAppId]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a loaded route ends the slow start, so the next one reports again
+  useEffect(() => {
+    startupSlowErrorReported = false;
+  }, []);
   const { authGateState } = Route.useRouteContext();
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
   // A sync IPC read; the setting only changes across a relaunch.
@@ -370,7 +378,12 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports fatal route boundary errors to external analytics
   useEffect(() => {
-    if (slow) return;
+    if (slow) {
+      if (startupSlowErrorReported) return;
+      startupSlowErrorReported = true;
+    } else {
+      startupSlowErrorReported = false;
+    }
     trackDesktopError("route_error_boundary", error, {
       isChunkError: isChunkLoadError(error),
     });
@@ -380,7 +393,7 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
   useEffect(() => {
     if (!isStartupSlowError(error)) return;
     let cancelled = false;
-    void retryInitialServerAuthGateState().then(
+    void getStartupAuthGateCheck().then(
       () => {
         if (!cancelled) void router.invalidate();
       },
@@ -393,6 +406,9 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
     };
   }, [error, router]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the slow-start page stops its background check
+  useEffect(() => () => stopStartupAuthGateCheck(), []);
+
   if (slow) {
     return (
       <StandalonePage>
@@ -401,7 +417,13 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
           description={gt`${{ appName: APP_DISPLAY_NAME }} is taking longer than usual to start. It will open as soon as it's ready.`}
         />
         <div className="mt-5 flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => void router.invalidate()}>
+          <Button
+            size="sm"
+            onClick={() => {
+              void restartServerAuthGateCheck();
+              void router.invalidate();
+            }}
+          >
             <T>Try again</T>
           </Button>
           <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
@@ -424,9 +446,14 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
       <div className="mt-5 flex flex-wrap gap-2">
         <Button
           size="sm"
-          onClick={() =>
-            isChunkLoadError(error) ? window.location.reload() : void router.invalidate()
-          }
+          onClick={() => {
+            if (isChunkLoadError(error)) {
+              window.location.reload();
+            } else {
+              restartServerAuthGateCheck();
+              void router.invalidate();
+            }
+          }}
         >
           <T>Try again</T>
         </Button>

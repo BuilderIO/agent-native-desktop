@@ -1624,6 +1624,117 @@ it("reloads a saved local drawing when the scene changes during the save wait", 
   }
 });
 
+it("stops waiting to reload a saved drawing at the fixed deadline even if editing lasts longer", async () => {
+  vi.useFakeTimers();
+  try {
+    const localUrl = "t3code-dev://excalidraw.artcraft.invalid/";
+    const saved = [{ id: "a", type: "rectangle", x: 0, y: 0 }];
+    let focusing = true;
+    const store = new Map([["excalidraw", JSON.stringify(saved)]]);
+    const click = vi.fn();
+    const parent = { postMessage: vi.fn() };
+    const root = {
+      querySelector: (selector: string) => (selector === "canvas" ? {} : null),
+    };
+    const editor = {
+      excalidrawContainerRef: { current: root },
+      state: {},
+      scene: { getNonDeletedElements: () => saved },
+      updateScene: vi.fn(),
+    };
+    Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
+    const win = Object.assign(new EventTarget(), { parent, setTimeout, clearTimeout });
+    NodeVM.runInNewContext(excalidrawGuestScript(origin, localUrl)!, {
+      structuredClone,
+      window: win,
+      location: { href: localUrl },
+      document: {
+        hidden: false,
+        querySelector: (selector: string) =>
+          selector === ".excalidraw" ? root : selector.includes(":focus") && focusing ? {} : null,
+        createElement: () => ({ click }),
+      },
+      localStorage: { getItem: (key: string) => store.get(key) ?? null },
+      performance,
+      crypto,
+      IntersectionObserver: class {
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          callback([{ isIntersecting: true }]);
+        }
+        observe() {}
+      },
+    });
+    win.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: parent,
+        origin,
+        data: { channel: "excalidraw:reload-saved" },
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(12_000);
+    focusing = false;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(click).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps trying to reload a saved drawing while its save is still landing", async () => {
+  vi.useFakeTimers();
+  try {
+    const localUrl = "t3code-dev://excalidraw.artcraft.invalid/";
+    const saved = [{ id: "a", type: "rectangle", x: 0, y: 0 }];
+    const store = new Map([["excalidraw", "[]"]]);
+    const click = vi.fn();
+    const parent = { postMessage: vi.fn() };
+    const root = {
+      querySelector: (selector: string) => (selector === "canvas" ? {} : null),
+    };
+    const editor = {
+      excalidrawContainerRef: { current: root },
+      state: {},
+      scene: { getNonDeletedElements: () => saved },
+      updateScene: vi.fn(),
+    };
+    Object.assign(root, { __reactFiber$fixture: { return: { stateNode: editor } } });
+    const win = Object.assign(new EventTarget(), { parent, setTimeout, clearTimeout });
+    NodeVM.runInNewContext(excalidrawGuestScript(origin, localUrl)!, {
+      structuredClone,
+      window: win,
+      location: { href: localUrl },
+      document: {
+        hidden: false,
+        querySelector: (selector: string) => (selector === ".excalidraw" ? root : null),
+        createElement: () => ({ click }),
+      },
+      localStorage: { getItem: (key: string) => store.get(key) ?? null },
+      performance,
+      crypto,
+      IntersectionObserver: class {
+        constructor(callback: (entries: { isIntersecting: boolean }[]) => void) {
+          callback([{ isIntersecting: true }]);
+        }
+        observe() {}
+      },
+    });
+    win.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: parent,
+        origin,
+        data: { channel: "excalidraw:reload-saved" },
+      }),
+    );
+    await vi.advanceTimersByTimeAsync(600);
+    expect(click).not.toHaveBeenCalled();
+    store.set("excalidraw", JSON.stringify(saved));
+    await vi.advanceTimersByTimeAsync(600);
+    expect(click).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it("brings a created batch into view without zooming in, and zooms out only to fit a big one", () => {
   const scene: { id: string; x: number; y: number; width: number; height: number }[] = [
     { id: "old", x: 0, y: 0, width: 100, height: 80 },

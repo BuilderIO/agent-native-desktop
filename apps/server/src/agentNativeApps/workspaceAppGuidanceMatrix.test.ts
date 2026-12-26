@@ -990,6 +990,9 @@ describe("workspace app guidance contract", () => {
       expect(desc).toMatch(/workspace/i);
       expect(desc).toContain("app_get_state");
       expect(desc).toContain("agent_native_app_get");
+      // Editor content tools only work in a supported editor that is visible, so
+      // the scoping sentence must not promise them for every local app.
+      expect(desc).not.toContain("agent_native_read_elements");
     }
 
     // Unified contract in runtime instructions (no per-app tool/route exceptions).

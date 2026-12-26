@@ -294,6 +294,7 @@ async function waitForAuthenticatedSessionAfterBootstrap(): Promise<AuthSessionS
 const TRANSIENT_BOOTSTRAP_STATUS_CODES = new Set([502, 503, 504]);
 const BOOTSTRAP_RETRY_TIMEOUT_MS = 15_000;
 const BOOTSTRAP_RETRY_STEP_MS = 500;
+const BOOTSTRAP_RETRY_MAX_MS = 5_000;
 
 const BOOTSTRAP_ATTEMPT_TIMEOUT_MS = 10_000;
 
@@ -329,9 +330,26 @@ async function retryTransientBootstrap<T>(operation: () => Promise<T>): Promise<
   }
 }
 
-function waitForBootstrapRetry(delayMs: number): Promise<void> {
-  return new Promise((resolve) => {
-    setTimeout(resolve, delayMs);
+function startupAbortError(): DOMException {
+  return new DOMException("The operation was aborted.", "AbortError");
+}
+
+function waitForBootstrapRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(startupAbortError());
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout>;
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(startupAbortError());
+    };
+    timer = setTimeout(() => {
+      signal?.removeEventListener("abort", onAbort);
+      resolve();
+    }, delayMs);
+    signal?.addEventListener("abort", onAbort, { once: true });
   });
 }
 
@@ -461,35 +479,87 @@ function isAbortError(error: unknown): boolean {
   );
 }
 
+// One logical startup check runs from the first ask until it settles; the route
+// consumes that very result (signed in, sign-in needed, or the real error).
+let startupCheck: {
+  controller: AbortController;
+  promise: Promise<ServerAuthGateState>;
+} | null = null;
+
+export function getStartupAuthGateCheck(): Promise<ServerAuthGateState> {
+  if (startupCheck?.controller.signal.aborted) {
+    resetServerAuthBootstrap();
+    startupCheck = null;
+  }
+  if (!startupCheck) {
+    const controller = new AbortController();
+    startupCheck = { controller, promise: retryInitialServerAuthGateState(controller.signal) };
+  }
+  return startupCheck.promise;
+}
+
+export function stopStartupAuthGateCheck(): void {
+  startupCheck?.controller.abort();
+}
+
+export function restartServerAuthGateCheck(): Promise<ServerAuthGateState> {
+  startupCheck?.controller.abort();
+  startupCheck = null;
+  resetServerAuthBootstrap();
+  return getStartupAuthGateCheck();
+}
+
+function consumeStartupAuthGateCheck(promise: Promise<ServerAuthGateState>): void {
+  if (startupCheck?.promise === promise) startupCheck = null;
+}
+
 // Past the present retry limit without an answer, surface StartupSlowError so the
-// route shows its slow-start page; the gate keeps running behind the race.
+// route shows its slow-start page; the shared check keeps running behind the race.
 export async function resolveStartupAuthGateState(): Promise<ServerAuthGateState> {
+  const check = getStartupAuthGateCheck();
   let timer: ReturnType<typeof setTimeout> | undefined;
   const slow = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new StartupSlowError()), BOOTSTRAP_RETRY_TIMEOUT_MS);
   });
   try {
-    return await Promise.race([resolveInitialServerAuthGateState(), slow]);
+    const result = await Promise.race([check, slow]);
+    consumeStartupAuthGateCheck(check);
+    return result;
+  } catch (error) {
+    if (!isStartupSlowError(error)) consumeStartupAuthGateCheck(check);
+    throw error;
   } finally {
     if (timer !== undefined) clearTimeout(timer);
   }
 }
 
-// Used by the slow-start page: keep asking until the backend answers or fails for
-// a real reason, so the app opens by itself with no click once startup finishes.
-export async function retryInitialServerAuthGateState(): Promise<ServerAuthGateState> {
+// Keep asking until the backend answers or fails for a real reason, waiting
+// longer between tries; an abort stops the loop instead of asking again.
+export async function retryInitialServerAuthGateState(
+  signal?: AbortSignal,
+): Promise<ServerAuthGateState> {
+  let delayMs = BOOTSTRAP_RETRY_STEP_MS;
   while (true) {
+    if (signal?.aborted) throw startupAbortError();
     try {
       return await resolveInitialServerAuthGateState();
     } catch (error) {
+      if (signal?.aborted) throw startupAbortError();
       if (!isAbortError(error)) throw error;
-      await waitForBootstrapRetry(BOOTSTRAP_RETRY_STEP_MS);
+      await waitForBootstrapRetry(delayMs, signal);
+      delayMs = Math.min(delayMs * 2, BOOTSTRAP_RETRY_MAX_MS);
     }
   }
 }
 
-export function __resetServerAuthBootstrapForTests() {
+function resetServerAuthBootstrap(): void {
   bootstrapPromise = null;
   resolvedAuthenticatedGateState = null;
   explicitPairingRequested = false;
+}
+
+export function __resetServerAuthBootstrapForTests() {
+  startupCheck?.controller.abort();
+  startupCheck = null;
+  resetServerAuthBootstrap();
 }

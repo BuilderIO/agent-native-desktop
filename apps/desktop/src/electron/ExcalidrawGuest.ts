@@ -757,12 +757,9 @@ function installDrawing(origin: string, url: string) {
             ".Modal, .excalidraw-wysiwyg, [contenteditable=true]:focus, textarea:focus, input:focus",
           )
         ) {
-          // Wait for an in-progress edit or focused field to finish, then give the
-          // save a fresh window. A new interaction while waiting for an earlier
-          // save invalidates that snapshot.
-          if (expected === undefined)
-            retry = window.setTimeout(() => reload(performance.now() + 6000), 400);
-          else retry = window.setTimeout(() => reload(deadline), 400);
+          // Wait for an in-progress edit or focused field to finish, within the
+          // same fixed deadline measured from the save.
+          retry = window.setTimeout(() => reload(deadline), 400);
           return;
         }
         try {
@@ -786,9 +783,8 @@ function installDrawing(origin: string, url: string) {
           }
           if (snapshot !== persisted) {
             // LocalData saves 300 ms after an edit, including a website copy.
-            // Give that exact scene one chance to reach storage.
-            if (expected === undefined)
-              retry = window.setTimeout(() => reload(deadline, snapshot), 500);
+            // Keep checking that exact scene until the deadline.
+            retry = window.setTimeout(() => reload(deadline, snapshot), 500);
             return;
           }
           // A reload sends the board's own URL as referrer, which Excalidraw
