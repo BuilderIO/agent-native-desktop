@@ -129,7 +129,7 @@ jobs:
             done
             find font-notices -maxdepth 1 -type f \( -name 'OFL-*.txt' -o -name 'LICENSE-*' \) -size +0c | grep -q .
           elif [[ "${{ matrix.app }}" == mailcraft ]]; then
-            test "$(cat VERSION)" = 0.17.1
+            test "$(cat VERSION)" = 0.19.0
             grep -Fq 'id="mailcraft_canvas"' index.html
             for file in ./*.js NOTICE LICENSE-MIT LICENSE-APACHE ATTRIBUTION.md font-notices/ATTRIBUTION.md; do
               test -s "$file"

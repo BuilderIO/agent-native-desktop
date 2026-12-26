@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified zip entries directly into Electron responses.
+// oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified archive entries directly into Electron responses.
 import { hostPrintingEnabled, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isOpenDesignBackendPath } from "./OpenDesignRuntime.ts";
 import { PRESENTON_FRAME_HEADER, presentonRequestGate } from "./PosthogRequestGate.ts";
@@ -18,6 +18,9 @@ import {
 } from "./PosthogShell.ts";
 import { posthogHostTarget, type PosthogHost } from "./PosthogHost.ts";
 import * as Option from "effect/Option";
+import { unpackTar } from "modern-tar";
+import { gunzip } from "node:zlib";
+import { promisify } from "node:util";
 import * as Yauzl from "yauzl";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
@@ -78,7 +81,7 @@ export interface LauncherPackageHooks {
     readonly id: string;
     readonly version: string;
     readonly sha256: string;
-    readonly files: ReadonlyMap<string, Yauzl.Entry>;
+    readonly files: ReadonlyMap<string, PackageEntry>;
     readonly root: string;
     readonly readEntryText: (path: string, maxBytes?: number) => Promise<string>;
   }) => void | Promise<void>;
@@ -262,6 +265,11 @@ async function pruneOldZips(
   );
 }
 
+type PackageEntry = {
+  readonly uncompressedSize: number;
+  readonly open: () => Promise<NodeStream.Readable>;
+};
+
 // Archive paths never become filesystem paths. Only the selected web root is addressable.
 async function mount(
   file: string,
@@ -274,33 +282,78 @@ async function mount(
 ) {
   const hash = NodeCrypto.createHash("sha256");
   if ((await NodeFSP.stat(file)).size > maxDownload) throw new Error("Package too large");
-  await NodeStreamPromises.pipeline(
-    NodeFS.createReadStream(file, { highWaterMark: archiveBufferSize }),
-    hash,
-  );
+  // A rollback or restart may have only the cached bytes, without a URL.
+  let gzip = false;
+  let first = true;
+  for await (const chunk of NodeFS.createReadStream(file, { highWaterMark: archiveBufferSize })) {
+    if (first) {
+      gzip = chunk[0] === 0x1f && chunk[1] === 0x8b;
+      first = false;
+    }
+    hash.update(chunk);
+  }
   if (hash.digest("hex") !== sha256) throw new Error("Package SHA-256 mismatch");
 
-  const zip = await Yauzl.openPromise(file, { strictFileNames: true, autoClose: false });
+  const files = new Map<string, PackageEntry>();
+  const maxEntries = check?.id === skylineSource.id ? skylineMaxEntries : 10_000;
+  const zip = gzip
+    ? undefined
+    : await Yauzl.openPromise(file, { strictFileNames: true, autoClose: false });
   try {
-    const files = new Map<string, Yauzl.Entry>();
-    let size = 0;
-    const maxEntries = check?.id === skylineSource.id ? skylineMaxEntries : 10_000;
-    if (zip.entryCount > maxEntries) throw new Error("Too many package entries");
-    for await (const entry of zip.eachEntry()) {
-      const name = entry.fileName;
-      const type = (entry.externalFileAttributes >>> 16) & 0o170000;
-      size += entry.uncompressedSize;
-      if (size > 1024 ** 3) throw new Error("Unpacked package too large");
-      if (name.endsWith("/") && (!type || type === 0o040000)) continue;
-      if (
-        (type && type !== 0o100000) ||
-        entry.isEncrypted() ||
-        files.has(name) ||
-        name.includes("\0") ||
-        name.split("/").some((part) => !part || part === ".")
-      )
-        throw new Error("Invalid package entry");
-      files.set(name, entry);
+    if (zip) {
+      let size = 0;
+      if (zip.entryCount > maxEntries) throw new Error("Too many package entries");
+      for await (const entry of zip.eachEntry()) {
+        const name = entry.fileName;
+        const type = (entry.externalFileAttributes >>> 16) & 0o170000;
+        size += entry.uncompressedSize;
+        if (size > 1024 ** 3) throw new Error("Unpacked package too large");
+        if (name.endsWith("/") && (!type || type === 0o040000)) continue;
+        if (
+          (type && type !== 0o100000) ||
+          entry.isEncrypted() ||
+          files.has(name) ||
+          name.includes("\0") ||
+          name.split("/").some((part) => !part || part === ".")
+        )
+          throw new Error("Invalid package entry");
+        files.set(name, {
+          uncompressedSize: entry.uncompressedSize,
+          open: () => zip.openReadStreamPromise(entry),
+        });
+      }
+    } else {
+      // Tar has no random-access directory. Bound the expanded bytes kept in memory.
+      const tar = await promisify(gunzip)(await NodeFSP.readFile(file), {
+        maxOutputLength: 128 * 1024 * 1024,
+      });
+      let count = 0;
+      const entries = await unpackTar(tar, {
+        strict: true,
+        filter(header) {
+          if (++count > maxEntries) throw new Error("Too many package entries");
+          if (header.type === "directory") return false;
+          if (header.type !== "file") throw new Error("Invalid package entry");
+          return true;
+        },
+      });
+      for (const {
+        header: { name },
+        data,
+      } of entries) {
+        if (
+          !data ||
+          files.has(name) ||
+          Yauzl.validateFileName(name) ||
+          name.includes("\0") ||
+          name.split("/").some((part) => !part || part === ".")
+        )
+          throw new Error("Invalid package entry");
+        files.set(name, {
+          uncompressedSize: data.length,
+          open: async () => NodeStream.Readable.from([data]),
+        });
+      }
     }
     const roots = files.has("index.html")
       ? ["index.html"]
@@ -320,16 +373,14 @@ async function mount(
           if (target.uncompressedSize > maxBytes)
             throw new Error(`Package entry too large: ${relativePath}`);
           return new Response(
-            NodeStream.Readable.toWeb(
-              await zip.openReadStreamPromise(target),
-            ) as ReadableStream<Uint8Array>,
+            NodeStream.Readable.toWeb(await target.open()) as ReadableStream<Uint8Array>,
           ).text();
         },
       });
     }
-    return { zip, files, root };
+    return { close: () => zip?.close(), files, root };
   } catch (error) {
-    zip.close();
+    zip?.close();
     throw error;
   }
 }
@@ -423,7 +474,7 @@ async function settleRollback(
     if (switched) await pruneOldZips(directory, new Set([to.sha256]));
     return { state: "Settled", active: { ...archive, ...active } };
   } catch (reason) {
-    archive?.zip.close();
+    archive?.close();
     return { state: "Blocked", from, to, reason };
   }
 }
@@ -618,7 +669,7 @@ async function download(
       await NodeFSP.rename(temp, NodePath.join(directory, release.sha256 + ".zip"));
       return archive;
     } catch (error) {
-      archive.zip.close();
+      archive.close();
       throw error;
     }
   } finally {
@@ -815,7 +866,7 @@ export function createLauncherPackages(
       verifyArchive: hooks?.verifyArchive,
     });
     if (!verified) return undefined;
-    verified.zip.close();
+    verified.close();
     return previous;
   }
 
@@ -883,7 +934,7 @@ export function createLauncherPackages(
         try {
           return await buildStatus(directory, id, recovered);
         } finally {
-          recovered.zip.close();
+          recovered.close();
         }
       });
     },
@@ -906,7 +957,7 @@ export function createLauncherPackages(
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
         const prior = current ?? (release.teamOnly ? await readMetadata(directory) : undefined);
         if (closedVersion && prior?.version !== closedVersion) {
-          if (current && !mounted.has(id)) current.zip.close();
+          if (current && !mounted.has(id)) current.close();
           throw new Error("The installed package changed.");
         }
         if (
@@ -914,14 +965,14 @@ export function createLauncherPackages(
           ((current?.version ?? null) !== request.expectedVersion ||
             (frequency === "now" && mounted.has(id)))
         ) {
-          if (current && !mounted.has(id)) current.zip.close();
+          if (current && !mounted.has(id)) current.close();
           throw new Error("The package changed or is in use.");
         }
         // A connector update only needs the previous metadata. Mounting the old archive
         // here would mark a closed app as in use after cancellation or a failed approval.
         const closedUpdate = request !== undefined && frequency === "now";
         if (current) {
-          if (closedUpdate) current.zip.close();
+          if (closedUpdate) current.close();
           else mounted.set(id, current);
         }
         transfer?.signal.throwIfAborted();
@@ -1001,7 +1052,7 @@ export function createLauncherPackages(
               }));
         // An open document can still load files, so never swap a background rebuild underneath it.
         if (existing && sameVersion && frequency !== "now" && staged && inUse && !closedVersion) {
-          staged.zip.close();
+          staged.close();
           return existing;
         }
         if (current !== staged) priorZips ??= await pruneInterruptedDownloads(directory);
@@ -1013,7 +1064,7 @@ export function createLauncherPackages(
             download(directory, release, id, hooks?.verifyArchive, controller.signal),
           )
             .then(async (archive) => {
-              archive.zip.close();
+              archive.close();
               if (controller.signal.aborted) return;
               const active = mounted.get(id) ?? current;
               const previous = validPrevious(active, active.previous);
@@ -1050,7 +1101,7 @@ export function createLauncherPackages(
         // A closed tab only speaks for its window. Check every frame after the download,
         // inside the queue that holds back subsequent opens until the swap finishes.
         if (closedVersion && current && next !== current && hooks?.isOpen?.(id)) {
-          next.zip.close();
+          next.close();
           throw new Error("The package is still in use.");
         }
         if (current && request) {
@@ -1058,7 +1109,7 @@ export function createLauncherPackages(
             await request.beforeApply?.();
             request.signal.throwIfAborted();
           } catch (error) {
-            if (next !== current) next.zip.close();
+            if (next !== current) next.close();
             throw error;
           }
         }
@@ -1074,7 +1125,7 @@ export function createLauncherPackages(
               to: { version, sha256 },
             });
           } catch (error) {
-            next.zip.close();
+            next.close();
             if (current) {
               const previous = validPrevious(current, current.previous);
               if (existing && frequency !== "now") {
@@ -1128,7 +1179,7 @@ export function createLauncherPackages(
             ...(installedDesktopVersion ? { desktopVersion: installedDesktopVersion } : {}),
           });
         } catch (error) {
-          if (next !== current) next.zip.close();
+          if (next !== current) next.close();
           if (existing && frequency !== "now") return existing;
           throw error;
         }
@@ -1141,7 +1192,7 @@ export function createLauncherPackages(
           ...(installedDesktopVersion ? { desktopVersion: installedDesktopVersion } : {}),
         });
         if (current !== next) {
-          if (!closedUpdate) current?.zip.close();
+          if (!closedUpdate) current?.close();
           // On first Get the pin may have changed after a crash. Only prune archives already
           // present before this attempt, after the replacement index has been published.
           const keep = new Set<string>([sha256, ...(previous ? [previous.sha256] : [])]);
@@ -1166,12 +1217,12 @@ export function createLauncherPackages(
           (expectedVersion && target.version !== expectedVersion) ||
           (expectedSha256 && target.sha256 !== expectedSha256)
         ) {
-          if (!wasMounted && current) current.zip.close();
+          if (!wasMounted && current) current.close();
           throw new Error("No previous package version available to roll back.");
         }
         const blocked = libraryRestoreBlocked(id, current.version, target.version);
         if (blocked) {
-          if (!wasMounted) current.zip.close();
+          if (!wasMounted) current.close();
           throw new Error(blocked);
         }
         const restored = await fromDisk(directory, target.sha256, {
@@ -1180,7 +1231,7 @@ export function createLauncherPackages(
           verifyArchive: hooks?.verifyArchive,
         });
         if (!restored) {
-          if (!wasMounted) current.zip.close();
+          if (!wasMounted) current.close();
           throw new Error("Previous package archive is missing or corrupted.");
         }
         const rollbackContext = {
@@ -1203,16 +1254,16 @@ export function createLauncherPackages(
             });
           }
         } catch (error) {
-          restored.zip.close();
-          if (!wasMounted) current.zip.close();
+          restored.close();
+          if (!wasMounted) current.close();
           throw error;
         }
         mounted.delete(id);
-        current.zip.close();
+        current.close();
         try {
           await transaction?.commit();
         } catch (error) {
-          restored.zip.close();
+          restored.close();
           throw error;
         }
         const result = await settleRollback(
@@ -1243,7 +1294,7 @@ export function createLauncherPackages(
         job?.controller.abort();
         await job?.done;
         await hooks?.onBeforeRemove?.(id);
-        mounted.get(id)?.zip.close();
+        mounted.get(id)?.close();
         mounted.delete(id);
         fallbacks.delete(id);
         served.delete(id);
@@ -1484,9 +1535,7 @@ export function createLauncherPackages(
       const body =
         request.method === "HEAD"
           ? null
-          : (NodeStream.Readable.toWeb(
-              await app.zip.openReadStreamPromise(entry),
-            ) as ReadableStream<Uint8Array>);
+          : (NodeStream.Readable.toWeb(await entry.open()) as ReadableStream<Uint8Array>);
       const content =
         body && name === "index.html" ? injectIndex(await new Response(body).text()) : body;
       if (id === "photocraft" && body && name === "index.html")
@@ -1496,7 +1545,7 @@ export function createLauncherPackages(
 
     close() {
       for (const job of staging.values()) job.controller.abort();
-      for (const app of mounted.values()) app.zip.close();
+      for (const app of mounted.values()) app.close();
       mounted.clear();
       fallbacks.clear();
       served.clear();
