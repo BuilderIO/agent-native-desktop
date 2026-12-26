@@ -221,10 +221,12 @@ export function useDraftEnvironmentRouting(input: DraftEnvironmentRoutingInput) 
           },
           call,
         );
-        if (matching._tag !== "Success") break;
+        // An unanswered lookup never shows that the branch is missing there.
+        if (matching._tag !== "Success") return branch;
         if (matching.value.refs.some((ref) => ref.name === branch)) return branch;
         cursor = matching.value.nextCursor ?? undefined;
       } while (cursor !== undefined && !call.signal.aborted);
+      if (call.signal.aborted) return branch;
     }
     const result = await readRefs({ environmentId, input: { cwd, limit: 2 } }, call);
     // Only a default found there replaces a branch the draft already has.
