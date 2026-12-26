@@ -38,6 +38,7 @@ import {
   showGitActionResult,
   type GitActionResultNotification,
 } from "./use-vcs-action-state";
+import { readThreadWriterInput } from "./use-composer-drafts";
 import { useThreadSelection } from "./use-thread-selection";
 import { useSelectedThreadWorktree } from "./use-selected-thread-worktree";
 
@@ -424,7 +425,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
           ...(input.featureBranch ? { featureBranch: input.featureBranch } : {}),
           ...(input.expectedBranch !== undefined ? { expectedBranch: input.expectedBranch } : {}),
           ...(input.filePaths?.length ? { filePaths: [...input.filePaths] } : {}),
-          threadId: thread.id,
+          ...readThreadWriterInput(thread),
           ...(input.onProgress ? { onProgress: input.onProgress } : {}),
         });
         if (AsyncResult.isFailure(result)) {

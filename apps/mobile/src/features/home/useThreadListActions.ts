@@ -19,7 +19,7 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "../../state/session";
-import { clearComposerDraft } from "../../state/use-composer-drafts";
+import { clearComposerDraft, readThreadWriterInput } from "../../state/use-composer-drafts";
 import {
   environmentThreadShells,
   showLatestThreadRows,
@@ -762,7 +762,7 @@ export function useThreadListActions(): {
     return (async () => {
       const result = await regenerateTitle({
         environmentId: thread.environmentId,
-        input: { threadId: thread.id },
+        input: readThreadWriterInput(thread),
       });
       if (result._tag === "Failure") {
         const error = Cause.squash(result.cause);
@@ -1464,7 +1464,7 @@ export function useThreadListActions(): {
         return (async () => {
           const result = await regenerateTitle({
             environmentId: thread.environmentId,
-            input: { threadId: thread.id },
+            input: readThreadWriterInput(thread),
           });
           if (result._tag === "Failure") {
             failures.push(

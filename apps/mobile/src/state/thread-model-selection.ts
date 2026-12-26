@@ -18,10 +18,7 @@ import { appAtomRegistry } from "./atom-registry";
 import { activeComposerDraftKey, getQueuedRunEdit, isQueuedRunEditSaving } from "./queued-run-edit";
 import { readEnvironmentScope } from "./session";
 import { environmentThreadShells, threadEnvironment } from "./threads";
-import {
-  releaseComposerDraftModelSelection,
-  updateComposerDraftSettings,
-} from "./use-composer-drafts";
+import { updateComposerDraftSettings } from "./use-composer-drafts";
 
 /** Sets an existing thread's pick on the thread, so any next turn runs on it. */
 export function selectThreadModel(
@@ -30,12 +27,10 @@ export function selectThreadModel(
     readonly threadId: ThreadId;
     readonly draftKey?: string;
   },
-  value: ModelSelection,
+  modelSelection: ModelSelection,
   m: M,
 ): void {
   const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
-  // Its own object, so an older reply for an equal pick cannot release this one.
-  const modelSelection = { ...value };
   const draftKey = activeComposerDraftKey(
     threadKey,
     ref.draftKey ?? threadKey,
@@ -59,10 +54,8 @@ export function selectThreadModel(
     { environmentId: ref.environmentId, input: { threadId: ref.threadId, modelSelection } },
     { label: "change model", reportFailure: true, reportDefect: true },
   ).then((result) => {
-    // Released on the reply, so a later change from another client shows.
-    if (result._tag === "Success") {
-      releaseComposerDraftModelSelection(threadKey, modelSelection);
-    } else if (!isAtomCommandInterrupted(result)) {
+    // The reply can precede the shell event. Reconciliation releases the pick on a live match.
+    if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
         m(msg("Could not apply model selection")),

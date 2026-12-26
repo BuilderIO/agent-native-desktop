@@ -35,6 +35,7 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import { draftModelPickMatchesThread } from "@t3tools/shared/model";
 
+import { scopedThreadKey } from "../lib/scopedEntities";
 import { writeFileAtomically } from "../lib/atomic-file";
 import { createComposerContextHistory, referencedComposerContext } from "../lib/composerContext";
 import { isQueuedEditDraftKey } from "./queued-edit-draft-key";
@@ -763,6 +764,18 @@ function normalizeDraft(draft: ComposerDraft | undefined): ComposerDraft {
 
 export function getComposerDraftSnapshot(draftKey: string): ComposerDraft {
   return normalizeDraft(appAtomRegistry.get(composerDraftsAtom)[draftKey]);
+}
+
+export function readThreadWriterInput(
+  thread: Pick<EnvironmentThreadShell, "environmentId" | "id">,
+) {
+  const pick = getComposerDraftSnapshot(
+    scopedThreadKey(thread.environmentId, thread.id),
+  ).modelSelection;
+  return {
+    threadId: thread.id,
+    ...(pick ? { pickedModelSelection: pick.model.trim() ? pick : null } : {}),
+  };
 }
 
 export function isComposerDraftEmpty(draft: ComposerDraft): boolean {
@@ -1720,20 +1733,6 @@ export function updateComposerDraftSettings(
       ...normalizeDraft(current[draftKey]),
       ...settings,
     };
-    return withComposerDraft(current, draftKey, draft);
-  });
-}
-
-/** Lets the thread's model show again once the server accepted this exact pick. */
-export function releaseComposerDraftModelSelection(
-  draftKey: string,
-  modelSelection: ModelSelection,
-): void {
-  updateComposerDrafts((current) => {
-    const existing = current[draftKey];
-    // A newer pick, even of the same model, is still waiting for its own reply.
-    if (existing?.modelSelection !== modelSelection) return current;
-    const { modelSelection: _modelSelection, ...draft } = existing;
     return withComposerDraft(current, draftKey, draft);
   });
 }

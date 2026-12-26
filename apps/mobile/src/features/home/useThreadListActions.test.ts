@@ -277,6 +277,29 @@ describe("thread list operation permissions", () => {
     expect(state.requests).toEqual([]);
   });
 
+  it("sends each chat's own pending pick for single and bulk titles during an open question", async () => {
+    const thread = makeThread({ hasPendingUserInput: true });
+    const other = makeThread({ environmentId: otherEnvironmentId });
+    state.scopes.get(otherEnvironmentId)!.add(AuthOrchestrationOperateScope);
+    const actions = useThreadListActions();
+    const pick = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" };
+    appAtomRegistry.set(composerDraftsAtom, {
+      "primary:thread": { text: "", attachments: [], modelSelection: pick },
+    });
+    try {
+      expect(await actions.regenerateThreadTitle(thread)).toBe(true);
+      expect(await actions.regenerateThreadTitles([thread, other])).toBe(2);
+      const picked = { threadId: thread.id, pickedModelSelection: pick };
+      expect(state.requests.map(({ input }) => input)).toEqual([
+        picked,
+        picked,
+        { threadId: other.id },
+      ]);
+    } finally {
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
   it("rechecks permission after a retained delete confirmation, then clears the draft", async () => {
     const draft = { text: "unsent", attachments: [] };
     appAtomRegistry.set(composerDraftsAtom, { "primary:thread": draft, "primary:other": draft });
