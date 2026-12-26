@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { personalApps } from "./PersonalApps.ts";
-import type { PersonalRequest } from "@t3tools/shared/personalApps";
+import * as Schema from "effect/Schema";
+import { personalRequest, type PersonalRequest } from "@t3tools/shared/personalApps";
 
 const app = "t3";
 const owner = "a".repeat(64);
@@ -23,6 +24,14 @@ async function inspect(
 }
 
 describe("personal app transport", () => {
+  it("syncs the PhotoCraft AI Fill switch without accepting a provider grant", () => {
+    const input = { ...request, operation: "inspect", app: "photocraft" };
+    const accepts = Schema.is(personalRequest);
+    const mods = ["agent-mentions", "photo-fill"];
+    expect(accepts({ ...input, mods })).toBe(true);
+    expect(accepts({ ...input, mods: [...mods, "photo-fill-grant"] })).toBe(false);
+  });
+
   it("keeps private context and changed local versions off the network", async () => {
     const send = vi.fn();
     for (const patch of [

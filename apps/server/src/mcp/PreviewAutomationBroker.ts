@@ -48,6 +48,7 @@ const HOST_RESPONSE_GRACE_MS = 1_000;
 
 export interface PreviewAutomationInvokeInput {
   readonly scope: McpInvocationContext.McpThreadInvocationScope;
+  readonly canvasRunId?: string;
   readonly operation: PreviewAutomationOperation;
   readonly input: unknown;
   readonly tabId?: PreviewTabId;
@@ -673,6 +674,7 @@ export const make = Effect.gen(function* PreviewAutomationBrokerMake() {
             tabId: requestContext.tabId,
             tabIdExplicit: input.tabId !== undefined,
             agentSessionId: hostAssignmentKey(input.scope),
+            ...(input.canvasRunId && { canvasRunId: input.canvasRunId }),
             ...(input.scope.thread.originApp === BROWSER_ORIGIN_APP ? { restricted: true } : {}),
             ...(input.approvedStep === undefined ? {} : { approvedStep: input.approvedStep }),
             operation: input.operation,
