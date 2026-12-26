@@ -7753,3 +7753,102 @@ NodeTest.test(
     }
   },
 );
+
+NodeTest.test(
+  "captureActive state table: holds only for live capture and ends cleanly",
+  async (t) => {
+    const cases = [
+      { state: "idle", holds: false, endsBy: "none" },
+      { state: "starting", holds: true, endsBy: "startup settles" },
+      { state: "recording", holds: true, endsBy: "stop or captureClosed" },
+      { state: "stopping-before-close", holds: true, endsBy: "captureClosed" },
+      { state: "captureClosed", holds: false, endsBy: "helper closed" },
+      { state: "error", holds: false, endsBy: "helper error" },
+      { state: "pendingFinish", holds: false, endsBy: "failed pause, journal on disk" },
+      { state: "paused", holds: true, endsBy: "dismiss, finish, or call end" },
+      { state: "paused-dismissed", holds: false, endsBy: "dismissed pause notice" },
+      { state: "forcedQuit", holds: false, endsBy: "prepareForcedQuit" },
+      { state: "disposed", holds: false, endsBy: "dispose" },
+    ] as const;
+
+    const observed = new Map<string, boolean>();
+    const startingFixture = fixture();
+    try {
+      await startingFixture.desktop.enable();
+      observed.set("idle", startingFixture.desktop.captureActive());
+      const startup = barrier<void>();
+      startingFixture.setStartHook(() => startup.wait());
+      const starting = startingFixture.desktop.startRecordingNote("note");
+      await startup.entered;
+      observed.set("starting", startingFixture.desktop.captureActive());
+      startup.resolve();
+      await starting;
+      observed.set("recording", startingFixture.desktop.captureActive());
+      startingFixture.emitState("stopping");
+      await tick();
+      observed.set("stopping-before-close", startingFixture.desktop.captureActive());
+      startingFixture.emitCaptureClosed();
+      await tick();
+      observed.set("captureClosed", startingFixture.desktop.captureActive());
+      startingFixture.emitState("recording");
+      await tick();
+      startingFixture.emitState("error");
+      await tick();
+      observed.set("error", startingFixture.desktop.captureActive());
+    } finally {
+      await startingFixture.desktop.dispose();
+      observed.set("disposed", startingFixture.desktop.captureActive());
+    }
+
+    const f = await captureFixture(t);
+    const note = "table-note";
+    const pausedShown = Promise.withResolvers<void>();
+    let finishes = 0;
+    f.setFetchHook((url, init) => {
+      const { pathname } = new URL(url);
+      if (pathname.endsWith("/get-meeting-note"))
+        return Response.json({ role: "owner", note: { id: note, title: "Call" } });
+      if (pathname === "/api/meeting-recording" && init?.body instanceof FormData)
+        return Response.json({ finalSegments: [] });
+      if (pathname.endsWith("/finish-meeting-recording")) {
+        finishes++;
+        return finishes === 1
+          ? new Response(null, { status: 503 })
+          : Response.json({ status: "completed" });
+      }
+      return undefined;
+    });
+    await f.desktop.startRecordingNote(note);
+    const { id, directory } = f.sessions[0]!;
+    for (const track of ["microphone", "system"])
+      await NodeFSP.writeFile(NodePath.join(directory, `${track}-0-16000.wav`), fakeCaptureChunk());
+
+    await f.desktop.requestOffRecord(note, id, () => true);
+    const prompt = await f.desktop.offRecordNotice(note);
+    NodeAssert.ok(prompt);
+    await NodeAssert.rejects(
+      f.desktop.actOnOffRecord("pause", note, prompt.id, () => true),
+      /503/,
+    );
+    observed.set("pendingFinish", f.desktop.captureActive());
+
+    f.setViewHook(() => {
+      if (f.views.at(-1)?.offRecord?.kind === "paused") pausedShown.resolve();
+    });
+    t.mock.timers.tick(60_000);
+    await pausedShown.promise;
+    observed.set("paused", f.desktop.captureActive());
+
+    await f.desktop.actOnOffRecord("dismiss", note, prompt.id, () => true);
+    observed.set("paused-dismissed", f.desktop.captureActive());
+
+    await f.desktop.finish();
+    await f.desktop.startRecordingNote(note);
+    await f.desktop.prepareForcedQuit("update");
+    observed.set("forcedQuit", f.desktop.captureActive());
+
+    for (const row of cases) {
+      NodeAssert.equal(observed.get(row.state), row.holds, `${row.state} (${row.endsBy})`);
+    }
+  },
+);
