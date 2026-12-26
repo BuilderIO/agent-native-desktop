@@ -4516,6 +4516,12 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
       state.title = next;
     });
 
+    // OpenCode 2 can ask its small model to name a resumed session or a fork with no title.
+    const repairTitle = (state: ThreadState) =>
+      !state.title?.trim() || OpenCodeRuntime.isOpenCodePlaceholder(state.title)
+        ? writeTitle(state, "Chat")
+        : Effect.void;
+
     const register = (
       providerThread: OrchestrationV2ProviderThread,
       native: {
@@ -5521,7 +5527,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           const cwd = threadInput.runtimePolicy?.cwd;
           const loaded = threads.has(sessionId);
           const state = register(providerThread, native, cwd ?? native.location.directory);
-          if (OpenCodeRuntime.isOpenCodePlaceholder(native.title)) yield* writeTitle(state, "Chat");
+          yield* repairTitle(state);
           if (!loaded) yield* stopLeftoverRequests(state);
           if (!loaded && supportsNativeGoals()) {
             yield* readGoal(state).pipe(
@@ -6219,6 +6225,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           // Forks inherit source worktrees and skip initial resume; relocate to the destination now.
           const cwd = forkInput.runtimePolicy?.cwd;
           const state = register(providerThread, forked, cwd ?? forked.location.directory);
+          yield* repairTitle(state);
           yield* writeRules(state, forkInput.runtimePolicy ?? state.policy);
           if (cwd != null && forked.location.directory !== cwd) {
             yield* client.session.move({

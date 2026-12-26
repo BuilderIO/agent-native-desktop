@@ -730,27 +730,72 @@ const setMcpSession = (
   });
 
 it.layer(testLayer)("OpenCode2 adapter", (it) => {
-  it.effect("repairs an old placeholder on resume before prompting", () =>
+  it.effect.each([undefined, "", " \t ", "New session - 2026-09-29T04:36:41.394Z"])(
+    "repairs an untitled session on resume before prompting (%s)",
+    (title) =>
+      Effect.gen(function* () {
+        const harness = yield* openHarness([
+          ...opening,
+          ...reqData("session.get", { sessionID: SESSION }, sessionInfo({ title })),
+          ...req("session.update", { sessionID: SESSION, title: "Chat" }),
+          ...openRequests(),
+          ...withInstructions([...promptSeq(), execOk()]),
+        ]);
+        const thread = yield* harness.ensureThread({
+          threadId,
+          title: TITLE,
+          modelSelection: bigPickle,
+          runtimePolicy: policy(),
+          existingProviderThread: baseProviderThread(yield* DateTime.now, {}),
+        });
+        assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+      }),
+  );
+
+  it.effect(
+    "stops on a failed session read and repairs the missing title before a retry prompts",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* openHarness([
+          ...opening,
+          ...req(
+            "session.get",
+            { sessionID: SESSION },
+            {
+              status: 500,
+              body: { _tag: "UnknownError", message: "read failed" },
+            },
+          ),
+          ...reqData("session.get", { sessionID: SESSION }, sessionInfo({ title: undefined })),
+          ...req("session.update", { sessionID: SESSION, title: "Chat" }),
+          ...openRequests(),
+          ...withInstructions([...promptSeq(), execOk()]),
+        ]);
+        const existingProviderThread = baseProviderThread(yield* DateTime.now, {});
+        const resume = harness.ensureThread({ existingProviderThread, runtimePolicy: policy() });
+        assert.equal((yield* Effect.flip(resume))._tag, "ProviderAdapterResumeThreadError");
+        const thread = yield* resume;
+        assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+      }),
+  );
+
+  it.effect("repairs an untitled fork before returning it without a resume", () =>
     Effect.gen(function* () {
-      const harness = yield* openHarness([
-        ...opening,
+      const fork = "ses_f1484db83ffeLGtrRCFimo1H0e";
+      const { thread } = yield* openResumed([
         ...reqData(
-          "session.get",
+          "session.fork",
           { sessionID: SESSION },
-          sessionInfo({ title: "New session - 2026-12-25T23:00:00.000Z" }),
+          sessionInfo({ id: fork, title: undefined }),
         ),
-        ...req("session.update", { sessionID: SESSION, title: "Chat" }),
-        ...openRequests(),
-        ...withInstructions([...promptSeq(), execOk()]),
+        ...req("session.update", { sessionID: fork, title: "Chat" }),
+        ...req("session.update", { sessionID: fork, permissions: "<any>" }),
       ]);
-      const thread = yield* harness.ensureThread({
-        threadId,
-        title: TITLE,
-        modelSelection: bigPickle,
+      const copy = yield* thread.fork({
+        targetThreadId: ThreadId.make("thread:opencode2-adapter:fork"),
         runtimePolicy: policy(),
-        existingProviderThread: baseProviderThread(yield* DateTime.now, {}),
       });
-      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+      assert.equal(copy.nativeThreadRef?.nativeId, fork);
     }),
   );
 
