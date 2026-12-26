@@ -151,11 +151,9 @@ async function defaultShowErrorBox(title: string, content: string) {
 }
 
 /**
- * Waits until an unfocused owner window regains focus (e.g. after an Open panel closes),
- * or resolves `"closed"` if the window closes or its work is discarded first. Never times out while
- * a panel stays open. macOS sends no `focus` event when an attached sheet closes, so the state is
- * checked again too, but not while the person is still answering a question about this window's
- * unsaved work.
+ * Waits until the window is focused, or `"closed"` once it closes or its work is discarded. macOS
+ * sends no `focus` event when an attached sheet closes, so the state is polled too. Saves stay
+ * queued while the person answers a question about this window's unsaved work.
  */
 function waitForWindowFocus(
   owner: EditorDownloadWindowLike,

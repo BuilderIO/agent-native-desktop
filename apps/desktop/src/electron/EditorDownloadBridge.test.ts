@@ -606,8 +606,10 @@ describe("attachEditorDownloadBridge", () => {
         stoppers.push(
           attachEditorDownloadBridge(session, () => owner, { showSaveDialog, showErrorBox }),
         );
+        let gone = false;
+        const isDestroyed = vi.fn(() => gone);
         const contents: EditorDownloadWebContentsLike = {
-          isDestroyed: () => true,
+          isDestroyed,
           mainFrame: { framesInSubtree: [] },
         };
         const item = new FakeDownloadItem(
@@ -621,10 +623,12 @@ describe("attachEditorDownloadBridge", () => {
 
         if (discard) expect(await confirmDiscardUnsavedEditors([window], "reload")).toBe(true);
         else owner.closeNow();
+        isDestroyed.mockClear();
+        gone = true;
         closeDialog();
-        await new Promise((resolve) => setImmediate(resolve));
-        expect(showErrorBox).not.toHaveBeenCalled();
+        await vi.waitFor(() => expect(isDestroyed).toHaveBeenCalled());
         expect(await NodeFSP.readFile(item.savePath!, "utf8")).toBe("KEPT-BYTES");
+        expect(showErrorBox).not.toHaveBeenCalled();
       }
     }
   });
