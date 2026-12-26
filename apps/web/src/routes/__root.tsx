@@ -61,11 +61,10 @@ import {
 import { useUiStateStore } from "../uiStateStore";
 import { configureClientTracing } from "../observability/clientTracing";
 import {
-  getStartupAuthGateCheck,
   isStartupSlowError,
-  restartServerAuthGateCheck,
-  resolveStartupAuthGateState,
-  stopStartupAuthGateCheck,
+  resolveInitialServerAuthGateState,
+  retryStartup,
+  startupAnswer,
 } from "../environments/primary";
 import { GUEST_PAGE_PATH } from "../guestPage";
 import { hasHostedPairingRequest, isHostedStaticApp } from "../hostedPairing";
@@ -99,8 +98,6 @@ import { PairMobileResumeHost } from "../components/settings/PairMobileQrDialog"
 // Confirming a hosted pairing link strips its token from the URL, which reloads the routes; the
 // page must stay on its result instead of falling through to the hosted app.
 let hostedPairingPageOpened = false;
-// One desktop.error per slow start, however many retry cycles the page rides through.
-let startupSlowErrorReported = false;
 
 export const Route = createRootRoute({
   beforeLoad: async ({ location }) => {
@@ -135,7 +132,7 @@ export const Route = createRootRoute({
       };
     }
 
-    const authGateState = await resolveStartupAuthGateState();
+    const authGateState = await resolveInitialServerAuthGateState();
     if (authGateState.status === "authenticated") {
       // Idempotent, so every navigation can ask for it.
       void configureClientTracing();
@@ -206,10 +203,6 @@ function RootRouteBranch() {
   useEffect(() => {
     if (leafRouteId !== undefined) trackScreenView(leafRouteId, openAppId);
   }, [leafRouteId, openAppId]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a loaded route ends the slow start, so the next one reports again
-  useEffect(() => {
-    startupSlowErrorReported = false;
-  }, []);
   const { authGateState } = Route.useRouteContext();
   const primaryEnvironmentAuthenticated = authGateState.status === "authenticated";
   // A sync IPC read; the setting only changes across a relaunch.
@@ -363,6 +356,57 @@ function RootRouteBranch() {
   );
 }
 
+function ReloadButtons() {
+  const restoreBundledFrontend = window.desktopBridge?.isCustomFrontend?.()
+    ? window.desktopBridge.restoreBundledFrontend
+    : undefined;
+  return (
+    <>
+      <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
+        <T>Reload app</T>
+      </Button>
+      {restoreBundledFrontend ? (
+        <Button size="sm" variant="outline" onClick={() => void restoreBundledFrontend()}>
+          <T>Use bundled frontend</T>
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+function SlowStartView() {
+  const router = useRouter();
+  const gt = useGT();
+  const [answer, setAnswer] = useState(startupAnswer);
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reloads the route when the startup attempt, which lives outside React, is answered
+  useEffect(() => {
+    let watching = true;
+    const showAnswer = () => {
+      if (watching) void router.invalidate();
+    };
+    answer.then(showAnswer, showAnswer);
+    return () => {
+      watching = false;
+    };
+  }, [answer, router]);
+
+  return (
+    <StandalonePage>
+      <StandalonePageHeader
+        title={APP_DISPLAY_NAME}
+        description={gt`${{ appName: APP_DISPLAY_NAME }} is taking longer than usual to start. It will open as soon as it's ready.`}
+      />
+      <div className="mt-5 flex flex-wrap gap-2">
+        <Button size="sm" onClick={() => setAnswer(retryStartup())}>
+          <T>Try again</T>
+        </Button>
+        <ReloadButtons />
+      </div>
+    </StandalonePage>
+  );
+}
+
 function RootRouteErrorView({ error }: ErrorComponentProps) {
   const router = useRouter();
   const gt = useGT();
@@ -370,74 +414,15 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
   // Router pathname rather than window.location: desktop uses hash history, where the window path is always "/".
   const pathname = useLocation({ select: (location) => location.pathname });
   const report = errorReport(error, pathname);
-  const restoreBundledFrontend = window.desktopBridge?.isCustomFrontend?.()
-    ? window.desktopBridge.restoreBundledFrontend
-    : undefined;
-
-  const slow = isStartupSlowError(error);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- reports fatal route boundary errors to external analytics
   useEffect(() => {
-    if (slow) {
-      if (startupSlowErrorReported) return;
-      startupSlowErrorReported = true;
-    } else {
-      startupSlowErrorReported = false;
-    }
     trackDesktopError("route_error_boundary", error, {
       isChunkError: isChunkLoadError(error),
     });
-  }, [error, slow]);
+  }, [error]);
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a slow start keeps retrying behind this page and reloads the route once the gate settles
-  useEffect(() => {
-    if (!isStartupSlowError(error)) return;
-    let cancelled = false;
-    void getStartupAuthGateCheck().then(
-      () => {
-        if (!cancelled) void router.invalidate();
-      },
-      () => {
-        if (!cancelled) void router.invalidate();
-      },
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [error, router]);
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- leaving the slow-start page stops its background check
-  useEffect(() => () => stopStartupAuthGateCheck(), []);
-
-  if (slow) {
-    return (
-      <StandalonePage>
-        <StandalonePageHeader
-          title={APP_DISPLAY_NAME}
-          description={gt`${{ appName: APP_DISPLAY_NAME }} is taking longer than usual to start. It will open as soon as it's ready.`}
-        />
-        <div className="mt-5 flex flex-wrap gap-2">
-          <Button
-            size="sm"
-            onClick={() => {
-              void restartServerAuthGateCheck();
-              void router.invalidate();
-            }}
-          >
-            <T>Try again</T>
-          </Button>
-          <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
-            <T>Reload app</T>
-          </Button>
-          {restoreBundledFrontend ? (
-            <Button size="sm" variant="outline" onClick={() => void restoreBundledFrontend()}>
-              <T>Use bundled frontend</T>
-            </Button>
-          ) : null}
-        </div>
-      </StandalonePage>
-    );
-  }
+  if (isStartupSlowError(error)) return <SlowStartView />;
 
   return (
     <StandalonePage>
@@ -447,24 +432,14 @@ function RootRouteErrorView({ error }: ErrorComponentProps) {
         <Button
           size="sm"
           onClick={() => {
-            if (isChunkLoadError(error)) {
-              window.location.reload();
-            } else {
-              restartServerAuthGateCheck();
-              void router.invalidate();
-            }
+            if (isChunkLoadError(error)) return window.location.reload();
+            void retryStartup().catch(() => undefined);
+            void router.invalidate();
           }}
         >
           <T>Try again</T>
         </Button>
-        <Button size="sm" variant="outline" onClick={() => window.location.reload()}>
-          <T>Reload app</T>
-        </Button>
-        {restoreBundledFrontend ? (
-          <Button size="sm" variant="outline" onClick={() => void restoreBundledFrontend()}>
-            <T>Use bundled frontend</T>
-          </Button>
-        ) : null}
+        <ReloadButtons />
         <CopyErrorButton report={report} />
       </div>
 

@@ -757,15 +757,15 @@ function installDrawing(origin: string, url: string) {
             ".Modal, .excalidraw-wysiwyg, [contenteditable=true]:focus, textarea:focus, input:focus",
           )
         ) {
-          // Wait for an in-progress edit or focused field to finish, within the
-          // same fixed deadline measured from the save.
-          retry = window.setTimeout(() => reload(deadline), 400);
+          // Wait for an in-progress edit or focused field to finish, then give the
+          // save a fresh window. A new interaction while waiting for an earlier
+          // save invalidates that snapshot.
+          if (expected === undefined)
+            retry = window.setTimeout(() => reload(performance.now() + 6000), 400);
           return;
         }
         try {
           const elements = editor.scene.getNonDeletedElements();
-          // A file still saving is transient: retry until the deadline instead of
-          // abandoning a saved edition the host is already waiting to see painted.
           if (elements.some((item) => item.fileId && item.status !== "saved")) {
             retry = window.setTimeout(() => reload(deadline, expected), 500);
             return;
@@ -777,13 +777,10 @@ function installDrawing(origin: string, url: string) {
               : item,
           );
           const snapshot = JSON.stringify(live);
-          if (expected !== undefined && snapshot !== expected) {
-            retry = window.setTimeout(() => reload(deadline), 500);
-            return;
-          }
+          if (expected !== undefined && snapshot !== expected) return;
           if (snapshot !== persisted) {
             // LocalData saves 300 ms after an edit, including a website copy.
-            // Keep checking that exact scene until the deadline.
+            // Give that exact scene until the deadline to reach storage.
             retry = window.setTimeout(() => reload(deadline, snapshot), 500);
             return;
           }
