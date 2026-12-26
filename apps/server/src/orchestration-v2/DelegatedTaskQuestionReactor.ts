@@ -65,9 +65,7 @@ const make = Effect.gen(function* () {
     parentThreadId: ThreadId,
     requestIds: ReadonlyArray<RuntimeRequestId>,
   ) {
-    const parent = yield* projections.getThreadRecords(parentThreadId, ["runs"], {
-      runStatuses: ["queued"],
-    });
+    const parent = yield* projections.getThreadRecords(parentThreadId, ["runs"]);
     for (const requestId of requestIds) {
       const key = `${parentThreadId}:${requestId}`;
       const messageId = MessageId.make(`message:delegated-task-question:${key}`);

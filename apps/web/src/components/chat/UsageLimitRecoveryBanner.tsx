@@ -154,8 +154,7 @@ function usageLimitRecoveryBannerItem(
 function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: RecoveryProps) {
   const m = useMessages();
   const gt = useGT();
-  const [pendingAction, setPendingAction] = useState<"resume" | "snooze" | null>(null);
-  const pending = pendingAction !== null;
+  const [pending, setPending] = useState(false);
 
   const scheduled =
     recovery?.runId === runId && recovery.resetAt === resetAt && recovery.autoResume;
@@ -176,7 +175,7 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
       deadlineStore(Date.parse(resetAt)).refresh();
       return;
     }
-    setPendingAction(action);
+    setPending(true);
     try {
       await onChange({
         runId,
@@ -193,13 +192,13 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
         description: thrownErrorMessage(cause, m) ?? m(msg("An error occurred.")),
       });
     }
-    setPendingAction(null);
+    setPending(false);
   }
   // Inline errors would widen the actions column and crush the title.
   return (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1">
       <InlineButton touchTarget="padded" disabled={pending} onClick={() => void toggle("resume")}>
-        {pendingAction === "resume"
+        {pending
           ? gt`Saving...`
           : scheduled
             ? gt`Cancel auto-resume`
@@ -212,11 +211,7 @@ function RecoveryActions({ runId, resetAt, recovery, snoozedUntil, onChange }: R
         disabled={pending || (!snoozed && resetPassed)}
         onClick={() => void toggle("snooze")}
       >
-        {pendingAction === "snooze"
-          ? gt`Saving...`
-          : snoozed
-            ? gt`Wake now`
-            : gt`Snooze until reset`}
+        {pending ? gt`Saving...` : snoozed ? gt`Wake now` : gt`Snooze until reset`}
       </InlineButton>
     </span>
   );
