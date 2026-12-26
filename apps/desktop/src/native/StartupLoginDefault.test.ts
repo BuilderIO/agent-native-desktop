@@ -1,5 +1,51 @@
 import { expect, it, vi } from "vite-plus/test";
-import { resolveStartupLogin, STARTUP_LOGIN_SAVE_FAILED } from "./StartupLoginDefault.ts";
+import {
+  createLoginItem,
+  resolveStartupLogin,
+  STARTUP_LOGIN_SAVE_FAILED,
+} from "./StartupLoginDefault.ts";
+
+it("reads a change made in System Settings before toggling the login item", () => {
+  let enabled = false;
+  const write = vi.fn((value: boolean) => {
+    enabled = value;
+  });
+  const item = createLoginItem({ read: () => enabled, write });
+  expect(item.read()).toBe(false);
+  enabled = true;
+  expect(item.read()).toBe(true);
+  expect(write).not.toHaveBeenCalled();
+  expect(item.toggle()).toBe(true);
+  expect(write).toHaveBeenCalledExactlyOnceWith(false);
+  expect(item.read()).toBe(false);
+});
+
+it("reports both silent refusal and a thrown login item error", () => {
+  const write = vi.fn();
+  const item = createLoginItem({ read: () => false, write });
+  expect(item.set(true)).toBe(false);
+  write.mockImplementationOnce(() => {
+    throw new Error("Denied");
+  });
+  expect(item.toggle()).toBe(false);
+  expect(write).toHaveBeenCalledTimes(2);
+  expect(item.read()).toBe(false);
+});
+
+it("does not toggle an unreadable login item or assume a write worked", () => {
+  const write = vi.fn();
+  const item = createLoginItem({
+    read: () => {
+      throw new Error("Unavailable");
+    },
+    write,
+  });
+  expect(item.read()).toBeUndefined();
+  expect(item.toggle()).toBe(false);
+  expect(write).not.toHaveBeenCalled();
+  expect(item.set(false)).toBe(false);
+  expect(write).toHaveBeenCalledExactlyOnceWith(false);
+});
 
 it.each([false, true])("records the initial OS setting (%s) without changing it", (current) => {
   const read = vi.fn(() => current);

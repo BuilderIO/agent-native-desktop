@@ -32,8 +32,6 @@ export type VoiceSettingsProps = {
   apps?: readonly { id: string; name: string }[];
   microphones?: readonly { id: string; name: string }[];
   onRefreshMicrophones?: () => void;
-  launchAtLogin?: boolean;
-  onLaunchAtLoginChange?: (enabled: boolean) => void;
 };
 
 const defaultSupportedModels: readonly VoiceModel[] = [
@@ -64,8 +62,6 @@ export function VoiceSettings({
   apps = [],
   microphones = [],
   onRefreshMicrophones,
-  launchAtLogin = false,
-  onLaunchAtLoginChange,
 }: VoiceSettingsProps) {
   const id = useId();
   const [spoken, setSpoken] = useState("");
@@ -120,19 +116,6 @@ export function VoiceSettings({
             <option value="option+space">Option + Space</option>
           </select>
         </div>
-        {onLaunchAtLoginChange && (
-          <label className="voice-choice">
-            <input
-              type="checkbox"
-              checked={launchAtLogin}
-              onChange={(event) => onLaunchAtLoginChange(event.target.checked)}
-            />
-            <span>
-              <strong>Launch at login</strong>
-              <small>The dictation shortcut only works while Agent-Native is running.</small>
-            </span>
-          </label>
-        )}
         <div className="voice-field">
           <label htmlFor={`${id}-microphone`}>Microphone</label>
           <select

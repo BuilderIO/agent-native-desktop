@@ -119,7 +119,11 @@ import {
   resolveFirstLaunchProvenance,
   type FirstLaunchMarkerState,
 } from "../app/FirstLaunchProvenance.ts";
-import { resolveStartupLogin, STARTUP_LOGIN_STATUS_UNAVAILABLE } from "./StartupLoginDefault.ts";
+import {
+  createLoginItem,
+  resolveStartupLogin,
+  STARTUP_LOGIN_STATUS_UNAVAILABLE,
+} from "./StartupLoginDefault.ts";
 import { persistStartupLoginMarker } from "./StartupLoginMarker.ts";
 import { setQuitConfirmation } from "../app/QuitConfirmation.ts";
 import { trackLocalModWork } from "../electron/LocalModActivity.ts";
@@ -132,7 +136,6 @@ const NativePreferences = Schema.fromJsonString(
     ),
     calendar: Schema.optional(Schema.Boolean),
     reminders: Schema.optional(Schema.Boolean),
-    startAtLogin: Schema.optional(Schema.Boolean),
   }),
 );
 
@@ -279,7 +282,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       voice: fields.voice === true,
       calendar: fields.calendar === true,
       reminders: fields.reminders === true,
-      startAtLogin: fields.startAtLogin === true,
       unreadable: stored.unreadable,
     })),
     Effect.orElseSucceed(() => ({
@@ -287,7 +289,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       voice: false,
       calendar: false,
       reminders: false,
-      startAtLogin: false,
       unreadable: true,
     })),
   );
@@ -412,25 +413,18 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     // oxlint-disable-next-line effecttsgo/process-env-in-effect -- reads the packaged-install marker the launcher sets.
     isolated: process.env.AGENT_NATIVE_ISOLATED === "1",
   });
+  const readLoginItem = () => Electron.app.getLoginItemSettings().openAtLogin;
+  const loginItem = createLoginItem({
+    read: readLoginItem,
+    write: (openAtLogin) => Electron.app.setLoginItemSettings({ openAtLogin }),
+  });
   const startupLogin = resolveStartupLogin({
     provenance: firstLaunch,
     isPackaged: Electron.app.isPackaged,
-    read: () => Electron.app.getLoginItemSettings().openAtLogin,
+    read: readLoginItem,
     persistMarker: (launchAtLogin) =>
       persistStartupLoginMarker(firstLaunchMarkerPath, environment.appVersion, launchAtLogin),
   });
-  let startAtLogin = startupLogin.enabled;
-  let startupLoginMessage =
-    startupLogin.status.state === "error"
-      ? startupLogin.status.message
-      : startupLogin.status.state === "unknown"
-        ? STARTUP_LOGIN_STATUS_UNAVAILABLE
-        : undefined;
-  const clearStartupLoginError = () => {
-    if (startupLoginMessage !== undefined && error?.message === startupLoginMessage)
-      error = undefined;
-    startupLoginMessage = undefined;
-  };
   let wantsVoice = saved.voice;
   let labs: NativeLabs = nativeLabsOff;
   let wantsCalendar = saved.calendar || saved.menuBar.calendar;
@@ -441,8 +435,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   let clipsGuidesVisible = false;
   let error: NativeStatusError | undefined = saved.unreadable
     ? { source: "other", message: "Native preferences could not be read" }
-    : startupLoginMessage !== undefined
-      ? { source: "other", message: startupLoginMessage }
+    : startupLogin.status.state === "error"
+      ? { source: "other", message: startupLogin.status.message }
       : undefined;
   const selectSession = (origin: string): Electron.Session => {
     if (origin === meetingOrigin) {
@@ -699,6 +693,18 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
             trayMenu = Electron.Menu.buildFromTemplate(
               entries as Electron.MenuItemConstructorOptions[],
             );
+            const login = trayMenu.getMenuItemById("launch-at-login");
+            if (login) {
+              const refreshLogin = () => {
+                const current = loginItem.read();
+                login.label =
+                  current === undefined ? STARTUP_LOGIN_STATUS_UNAVAILABLE : "Launch at login";
+                login.enabled = current !== undefined;
+                login.checked = current === true;
+              };
+              refreshLogin();
+              trayMenu.on("menu-will-show", refreshLogin);
+            }
             return trayMenu;
           },
         },
@@ -1452,7 +1458,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           voice: wantsVoice,
           calendar: wantsCalendar,
           reminders,
-          startAtLogin,
         }),
       )
       .catch(() => report(new Error("Native preferences could not be saved")));
@@ -2074,15 +2079,19 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         },
       },
       {
+        id: "launch-at-login",
         label: "Launch at login",
         type: "checkbox",
-        checked: startAtLogin,
         click: () => {
-          const next = !startAtLogin;
-          Electron.app.setLoginItemSettings({ openAtLogin: next });
-          startAtLogin = Electron.app.getLoginItemSettings().openAtLogin;
-          if (startAtLogin === next) clearStartupLoginError();
-          persist();
+          if (!loginItem.toggle()) {
+            void Electron.dialog
+              .showMessageBox({
+                type: "warning",
+                message: "Could not change launch at login.",
+                detail: "Check Login Items in System Settings.",
+              })
+              .catch(report);
+          }
           draw();
         },
       },
@@ -2557,7 +2566,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           voice: wantsVoice,
           calendar: wantsCalendar || input.calendar,
           reminders,
-          startAtLogin,
           menuBar: input,
         }),
       );
@@ -2578,12 +2586,11 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     voicePreferences: async () => (await voiceOwner.get()).preferences(),
     setVoiceEnabled: (value: boolean, signal: AbortSignal) =>
       voiceControls.setEnabled(value, signal),
+    getLaunchAtLogin: loginItem.read,
     setLaunchAtLogin: (enabled: boolean) => {
-      Electron.app.setLoginItemSettings({ openAtLogin: enabled });
-      startAtLogin = Electron.app.getLoginItemSettings().openAtLogin;
-      if (startAtLogin === enabled) clearStartupLoginError();
-      persist();
+      const changed = loginItem.set(enabled);
       draw();
+      if (!changed) throw new Error("Could not change launch at login.");
     },
     voiceMicrophones: async () => (await voiceOwner.get()).microphones(),
     updateVoicePreferences: async (input: unknown) => {
@@ -2599,7 +2606,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
         state,
         enabled,
         setupRequired: voiceSetupRequired,
-        launchAtLogin: startAtLogin,
         ...(voiceError ? { error: voiceError } : {}),
       };
     },

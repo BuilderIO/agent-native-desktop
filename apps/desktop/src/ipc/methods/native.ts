@@ -85,7 +85,6 @@ const VoiceResult = Schema.Union([
     state: Schema.String,
     enabled: Schema.Boolean,
     setupRequired: Schema.optional(Schema.Boolean),
-    launchAtLogin: Schema.optional(Schema.Boolean),
     error: Schema.optional(Schema.String),
   }),
 ]);
@@ -192,6 +191,7 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
     onVoiceSetupEvent?(listener: (event: DesktopVoiceSetupEvent) => void): () => void;
     voicePreferences?(): Promise<unknown>;
     setVoiceEnabled?(enabled: boolean, signal: AbortSignal): Promise<void>;
+    getLaunchAtLogin?(): boolean | undefined;
     setLaunchAtLogin?(enabled: boolean): void;
     voiceMicrophones?(): Promise<unknown>;
     updateVoicePreferences?(input: unknown): Promise<unknown>;
@@ -199,7 +199,6 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
       state: string;
       enabled: boolean;
       setupRequired?: boolean;
-      launchAtLogin?: boolean;
       error?: string;
     };
   },
@@ -495,14 +494,22 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL,
-      payload: Schema.Boolean,
-      result: VoiceResult,
-      handler: Effect.fn("desktop.ipc.native.voiceLaunchAtLogin")(function* (enabled, event) {
+      // A null request reads the machine setting without starting a Voice session.
+      payload: Schema.NullOr(Schema.Boolean),
+      result: Schema.NullOr(Schema.Boolean),
+      handler: Effect.fn("desktop.ipc.native.launchAtLogin")(function* (enabled, event) {
         yield* trustedSender(event);
-        if (!native?.setLaunchAtLogin) return { status: "unavailable" as const };
-        yield* Effect.sync(() => native.setLaunchAtLogin!(enabled));
-        yield* trustedSender(event);
-        const result = yield* Effect.promise(() => voiceResult());
+        const result = yield* Effect.try({
+          try: () => {
+            if (!native?.getLaunchAtLogin) return null;
+            if (enabled !== null) {
+              if (!native.setLaunchAtLogin) return null;
+              native.setLaunchAtLogin(enabled);
+            }
+            return native.getLaunchAtLogin() ?? null;
+          },
+          catch: (cause) => new NativeIpcOperationError({ operation: "launch-at-login", cause }),
+        });
         yield* trustedSender(event);
         return result;
       }),

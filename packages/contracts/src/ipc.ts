@@ -1323,7 +1323,6 @@ export type DesktopVoiceResult =
       readonly state: string;
       readonly enabled: boolean;
       readonly setupRequired?: boolean;
-      readonly launchAtLogin?: boolean;
       readonly error?: string;
     };
 export type DesktopVoiceMicrophone = { readonly id: string; readonly name: string };
@@ -1557,7 +1556,8 @@ export interface DesktopBridge {
     onVoiceSetupEvent: (listener: (event: DesktopVoiceSetupEvent) => void) => () => void;
     voicePreferences: () => Promise<DesktopVoiceResult>;
     setVoiceEnabled: (enabled: boolean) => Promise<DesktopVoiceResult>;
-    setLaunchAtLogin: (enabled: boolean) => Promise<DesktopVoiceResult>;
+    getLaunchAtLogin: () => Promise<boolean | null>;
+    setLaunchAtLogin: (enabled: boolean) => Promise<boolean | null>;
     voiceMicrophones: () => Promise<DesktopVoiceMicrophonesResult>;
     updateVoicePreferences: (preferences: DesktopVoicePreferences) => Promise<DesktopVoiceResult>;
     companionWarnings: () => Promise<readonly ("files-retained" | "remote-cleanup-unconfirmed")[]>;

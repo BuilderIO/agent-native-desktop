@@ -406,6 +406,8 @@ contextBridge.exposeInMainWorld("desktopBridge", {
     voicePreferences: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_PREFERENCES_CHANNEL),
     setVoiceEnabled: (enabled) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_ENABLED_CHANNEL, enabled),
+    getLaunchAtLogin: () =>
+      ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, null),
     setLaunchAtLogin: (enabled) =>
       ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, enabled),
     voiceMicrophones: () => ipcRenderer.invoke(IpcChannels.NATIVE_VOICE_MICROPHONES_CHANNEL),

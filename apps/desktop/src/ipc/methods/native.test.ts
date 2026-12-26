@@ -313,13 +313,19 @@ describe("native IPC", () => {
           await expect(
             invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, "true"),
           ).rejects.toBeDefined();
-          expect(
-            await invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, true),
-          ).toMatchObject({ status: "ok", launchAtLogin: true });
-          expect(
-            await invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, false),
-          ).toMatchObject({ status: "ok", launchAtLogin: false });
+          const login = Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL;
+          expect(await invoke(login, valid, null)).toBe(false);
+          expect(setLaunchAtLogin).not.toHaveBeenCalled();
+          expect(await invoke(login, valid, true)).toBe(true);
+          // A change in System Settings must be visible on the very next read.
+          launchAtLogin = false;
+          expect(await invoke(login, valid, null)).toBe(false);
+          expect(await invoke(login, valid, false)).toBe(false);
           expect(setLaunchAtLogin.mock.calls.map(([value]) => value)).toEqual([true, false]);
+          setLaunchAtLogin.mockImplementationOnce(() => {
+            throw new Error("Denied");
+          });
+          await expect(invoke(login, valid, true)).rejects.toBeDefined();
         },
         {
           calendarStatus: async () => null,
@@ -328,7 +334,8 @@ describe("native IPC", () => {
           requestInputMonitoringAccess: async () => {},
           voicePreferences: async () => preferences,
           updateVoicePreferences: async () => preferences,
-          voiceStatus: () => ({ enabled: true, state: "ready", launchAtLogin }),
+          voiceStatus: () => ({ enabled: true, state: "ready" }),
+          getLaunchAtLogin: () => launchAtLogin,
           setVoiceEnabled: async () => {},
           setLaunchAtLogin,
           voiceMicrophones: async () => microphones,
