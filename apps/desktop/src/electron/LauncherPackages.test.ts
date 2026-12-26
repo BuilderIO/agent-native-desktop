@@ -1883,6 +1883,46 @@ it("localizes Excalidraw CDN font URLs and strips Simple Analytics at serve time
   }
 });
 
+it.each([
+  ["photocraft", "fonts/manifest.txt"],
+  ["pdfcraft", "models/text-detection.onnx"],
+] as const)(
+  "keeps %s data with its open document through update and rollback",
+  async (id, path) => {
+    await using cache = await tempCache();
+    const dir = NodePath.join(cache.path, "edition");
+    await NodeFSP.mkdir(dir);
+    await NodeFSP.writeFile(NodePath.join(dir, "index.html"), "<body>edited</body>");
+    const original = zip({ "index.html": "stock", [path]: "old" });
+    const updated = zip({ "index.html": "stock", [path]: "new" });
+    const app = { id, web: pin(original, "1") };
+    const packages = createLauncherPackages(cache.path, origin, [app], Date.now, {
+      resolveEdition: async () => ({ dir, id: "edited" }),
+      isOpen: () => true,
+    });
+    using _download = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response(original))
+      .mockResolvedValueOnce(new Response(updated));
+    try {
+      const { url } = await packages.ensure(id, "manual");
+      const read = async (file = "") => (await packages.serve(new Request(url + file))).text();
+      expect(await read()).toContain("edited");
+      app.web = pin(updated, "2");
+      await packages.ensure(id, "now");
+      expect(await read(path)).toBe("old");
+      expect(await read()).toContain("edited");
+      expect(await read(path)).toBe("new");
+      await packages.rollback(id);
+      expect(await read(path)).toBe("new");
+      expect(await read()).toContain("edited");
+      expect(await read(path)).toBe("old");
+    } finally {
+      packages.close();
+    }
+  },
+);
+
 it("falls back to the verified stock ZIP strictly for PdfCraft models/* assets while a managed edition is active", async () => {
   await using tmp = await tempCache();
   const stockArchive = zip({
