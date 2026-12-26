@@ -412,7 +412,12 @@ export function LauncherSurface({
       if (!current()) return "blocked";
       let closed = false;
       try {
-        await source({ action: "close", id });
+        const closeReply = await source({
+          action: "close",
+          id,
+          ...(agent ? { force: true } : { reload: true }),
+        });
+        if (closeReply?.closed !== true) return current() ? "declined" : "blocked";
         closed = true;
         if (!current()) return "blocked";
         const reply = await source({ action: "open", id });

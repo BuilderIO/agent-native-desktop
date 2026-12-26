@@ -27,6 +27,7 @@ import type { LauncherControl, LauncherResult } from "@agent-native/shell/launch
 import { randomUUID } from "~/lib/utils";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
+import { canCheckBeforeUnload } from "@agent-native/shell/unsavedEditors";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import {
@@ -482,6 +483,9 @@ export function isAppTab(id: string) {
     id === "worldmonitor" ||
     id === "drawdb"
   );
+}
+export function watchesBeforeUnload(id: string) {
+  return isAppTab(id) && !isDeveloperToolApp(id) && canCheckBeforeUnload(id);
 }
 export function canOpenSourceEdition(app: ArtcraftApp) {
   return !app.web && !isAppTab(app.id) && canUseSource(app.id);
@@ -1263,10 +1267,11 @@ const closes = new Map<string, number>();
 export function tabGeneration(id: string) {
   return closes.get(id) ?? 0;
 }
-export function closeEditor(id: string, error = "") {
+export function closeEditor(id: string, error = "", options?: { readonly skipSource?: boolean }) {
   closes.set(id, tabGeneration(id) + 1);
   const closing = session.tabs.find((t) => t.app.id === id);
-  if (isAppTab(id)) void source({ action: "close", id }).catch(() => {});
+  if (isAppTab(id) && !options?.skipSource)
+    void source({ action: "close", id, force: true }).catch(() => {});
   if (id.startsWith("local:") && closing?.crossOriginIsolated) {
     void source({ action: "localViewClose", id: id.slice("local:".length) }).catch(() => {});
   }
@@ -1290,6 +1295,25 @@ export function closeEditor(id: string, error = "") {
   const app = closing?.photo ? editors.find((entry) => entry.id === "photocraft") : closing?.app;
   if (app?.web && !error && !packageTab(session.tabs, app.id))
     void schedulePackageUpdate(app).catch(() => {});
+}
+
+export async function closeAppTab(
+  id: string,
+  options?: { readonly force?: boolean; readonly reload?: boolean },
+): Promise<boolean> {
+  if (hasSource && isAppTab(id)) {
+    const reply = await source({
+      action: "close",
+      id,
+      ...(options?.force && { force: true }),
+      ...(options?.reload && { reload: true }),
+    }).catch(() => undefined);
+    if (reply?.closed !== true) return false;
+    closeEditor(id, "", { skipSource: true });
+    return true;
+  }
+  closeEditor(id);
+  return true;
 }
 export async function createNewApp(chat: (workspace: string, prompt: string) => Promise<DraftId>) {
   const current = session.newApp;
@@ -2707,9 +2731,10 @@ export async function acquire(
     }
     if (chatRequest?.signal?.aborted) {
       if (guest && !background && !("skippedOpen" in guest))
-        await source({ action: "close", ...(app.id !== t3App.id && { id: app.id }) }).catch(
-          () => undefined,
-        );
+        await source({
+          action: "close",
+          ...(app.id !== t3App.id && { id: app.id, force: true }),
+        }).catch(() => undefined);
       return "declined" as const;
     }
     if (chatRequest?.signal && guest && !guest.version) throw new Error("No installed version");
@@ -2998,7 +3023,7 @@ export async function acquire(
     if (modId) toggleMod(app.id, modId, true);
     if (!stillHere()) {
       if (!background && appTab && guest && !("skippedOpen" in guest))
-        await source({ action: "close", id: app.id });
+        await source({ action: "close", id: app.id, force: true });
       return "superseded" as const;
     }
     const openAfterGet =
@@ -3468,7 +3493,14 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
   // The host can refuse cleanup while the user has pending edits. Keep the
   // live source document open until its removal has succeeded.
   const sourceEditor = canOpenSourceEdition(app) && !opensWebsite(app);
-  if (!sourceEditor) closeEditor(app.id);
+  if (!sourceEditor) {
+    if (isAppTab(app.id)) {
+      if (liveTab(app.id) && !(await closeAppTab(app.id, { force: true }))) {
+        patch({ busy: null });
+        return false;
+      }
+    } else closeEditor(app.id);
+  }
   try {
     if (app.id === t3App.id) {
       await closingT3;
@@ -3512,7 +3544,11 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
     const link = personalLinkKey(app.id);
     if (localStorage.getItem(link)) localStorage.removeItem(link);
     window.dispatchEvent(new Event("launcher-mods-changed"));
-    if (sourceEditor) closeEditor(app.id);
+    if (sourceEditor) {
+      if (isAppTab(app.id)) {
+        if (liveTab(app.id)) await closeAppTab(app.id, { force: true });
+      } else closeEditor(app.id);
+    }
     if (receipt) trackAppRemoved(app.id);
     return true;
   } catch (error) {

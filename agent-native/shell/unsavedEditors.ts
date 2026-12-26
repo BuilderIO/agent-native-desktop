@@ -44,6 +44,29 @@ const SILENT = new Set([
   "univer",
 ]);
 
+const BEFOREUNLOAD_SIDE_EFFECT_APPS = new Set([
+  // beforeunload posts `{ type: "tab-closing" }` to its SharedWorker (browser-preload/start.ts:96-98).
+  "actual-budget",
+  // beforeunload permanently sets `navigatingAway = true` (syncthingController.js:172-174).
+  "syncthing",
+  // beforeunload runs `mediaCacheService.destroyOnUnload`, clearing its cache and interval (mediaCacheService.ts:30, 195).
+  "comfyui",
+  // beforeunload calls `end()` on its encryption client socket (src/lib/encryption/client.ts:153).
+  "open-webui",
+  // beforeunload runs `doShutdown(...)`, firing onBeforeShutdown/onWillShutdown (browser/lifecycleService.ts:38, 61).
+  "code-server",
+  // Unpinned third-party website; cannot assume its beforeunload handler is side-effect-free.
+  "worldmonitor",
+]);
+
+/**
+ * Isolated web apps (AppTab) are checked via beforeunload by default unless their handler tears
+ * down live state when the user might cancel.
+ */
+export function canCheckBeforeUnload(id: string) {
+  return !BEFOREUNLOAD_SIDE_EFFECT_APPS.has(id);
+}
+
 /**
  * Editors that may hold work without telling the host: the Craft apps, PhotoCraft's copies, and the
  * source-built OpenPencil, Open Slide and Univer Sheets, which keep their unsaved state private.
