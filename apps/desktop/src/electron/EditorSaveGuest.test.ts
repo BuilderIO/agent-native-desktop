@@ -57,6 +57,7 @@ function editor(app: string, BroadcastChannel = windows()) {
   ];
   const win = Object.assign(new EventTarget(), {
     setTimeout: () => 0,
+    requestAnimationFrame: (callback: () => void) => callback(),
     vectorcraft: {
       docInspect: async () => ({ uid: 1, title: drawings[0]!.title }),
       uiInspect: async () => ({ documents: drawings }),
@@ -397,7 +398,7 @@ it("keeps a cancelled drawing through an export and a failed save", async () => 
   save("sound.svg", "with circle");
   await finish("interrupted");
   expect(notices()).toHaveLength(2);
-  win.dispatchEvent(Object.assign(new Event("keydown"), { key: "s", metaKey: true }));
+  win.dispatchEvent(Object.assign(new Event("keydown"), { key: "s", code: "KeyS", metaKey: true }));
   save("sound.svg", "with circle");
   await finish("completed");
   expect(notices()).toHaveLength(0);
@@ -417,6 +418,9 @@ it("requires a separate choice to save an earlier copy after switching drawings"
   button.click();
   expect(suggested()).toMatch(/^sound .*earlier.*\.svg$/);
   await finish("cancelled");
+  win.vectorcraft.docInspect = async () => ({ uid: 1, title: "sound.svg" });
+  win.dispatchEvent(new Event("pointerup"));
+  await vi.waitFor(() => expect(button.textContent).toBe("Save current drawing…"));
   expect(notices()).toHaveLength(1);
 });
 
@@ -447,7 +451,7 @@ it("keeps a closed logo when the next drawing has the same name and saves succes
 it("shows a cancelled drawing immediately even if the editor never answers", async () => {
   const { win, save, finish, notices } = editor("vectorcraft");
   win.vectorcraft.docInspect = () => new Promise(() => {});
-  win.dispatchEvent(Object.assign(new Event("keydown"), { key: "s", ctrlKey: true }));
+  win.dispatchEvent(Object.assign(new Event("keydown"), { key: "s", code: "KeyS", ctrlKey: true }));
   save("logo.svg");
   await finish("cancelled");
   expect(notices()[0]?.children[1]?.textContent).toBe("Save earlier copy…");
@@ -480,4 +484,82 @@ it("allows recovery while an unrelated download is still waiting for a result", 
   save("other.design");
   notices()[0]!.children[1]!.click();
   expect(suggested()).toMatch(/^poster .*earlier.*\.design$/);
+});
+
+it.each(["Enter", "KeyS"])(
+  "retires the previous drawing after confirming with %s",
+  async (code) => {
+    const { win, press, save, finish, notices, unsaved } = editor("vectorcraft");
+    await press();
+    save("sound.svg");
+    await finish("cancelled");
+    win.dispatchEvent(
+      Object.assign(new Event("keydown"), {
+        code,
+        key: code === "KeyS" ? "ы" : "Enter",
+        ctrlKey: code === "KeyS",
+      }),
+    );
+    save("sound.svg", "edited");
+    await finish("completed");
+    expect(notices()).toHaveLength(0);
+    expect(unsaved()).toBe(false);
+  },
+);
+
+it("restores the close prompt and offers the current drawing after Enter in Save As", async () => {
+  const { win, press, save, finish, notices, drawings, unsaved } = editor("vectorcraft");
+  await press();
+  win.dispatchEvent(Object.assign(new Event("keydown"), { code: "Enter", key: "Enter" }));
+  save("sound.svg");
+  await finish("cancelled");
+  const bar = notices()[0]!;
+  expect(bar.children[1]!.textContent).toContain("current");
+  bar.children[2]!.click();
+  expect(unsaved()).toBe(false);
+  expect(drawings[0]!.dirty).toBe(true);
+});
+
+it("restores the close prompt even when the download has no gesture", async () => {
+  const { save, finish, drawings, notices } = editor("vectorcraft");
+  save("sound.svg");
+  await finish("cancelled");
+  expect(notices()[0]!.children[1]!.textContent).toContain("earlier");
+  expect(drawings[0]!.dirty).toBe(true);
+});
+
+it("does not reuse the front tab from before a background close confirmation", async () => {
+  const { win, press, save, finish, notices } = editor("vectorcraft");
+  let active = 2;
+  win.vectorcraft.docInspect = async () => ({ uid: active, title: "logo.svg" });
+  await press();
+  active = 1;
+  win.dispatchEvent(Object.assign(new Event("keydown"), { code: "Enter", key: "Enter" }));
+  active = 2;
+  save("logo.svg", "A");
+  await finish("cancelled");
+  await press();
+  save("logo.svg", "B");
+  await finish("completed");
+  expect(notices()[0]?.children[1]?.textContent).toContain("earlier");
+});
+
+it("ignores the second click of a double click on an earlier copy", async () => {
+  const { save, finish, notices, files } = editor("designcraft");
+  save("poster.design");
+  await finish("cancelled");
+  const button = notices()[0]!.children[1]!;
+  button.click();
+  button.dispatchEvent(Object.assign(new Event("click"), { detail: 2 }));
+  expect(files).toHaveLength(2);
+});
+
+it("restores the verified active drawing when another has the same name", async () => {
+  const { win, save, finish, drawings, press } = editor("vectorcraft");
+  drawings[1]!.title = "sound.svg";
+  win.vectorcraft.uiInspect = async () => ({ documents: drawings, activeDocument: 1 });
+  await press();
+  save("sound.svg");
+  await finish("cancelled");
+  expect(drawings.map((doc) => doc.dirty)).toEqual([false, true]);
 });

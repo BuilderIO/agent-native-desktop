@@ -5,7 +5,7 @@ type Save = {
   name: string;
   blob: Blob;
   order: number;
-  drawing?: Promise<number | undefined>;
+  drawing?: Promise<number | "changed" | undefined>;
   uid?: number;
   offerCurrent?: () => void;
   notice?: HTMLElement;
@@ -14,7 +14,7 @@ type Save = {
 type VectorCraft = {
   docInspect(args: { ids: number[] }): Promise<{ uid: number; title: string }>;
   execute(command: "file.save", args: object): Promise<unknown>;
-  uiInspect(): Promise<{ documents: { title: string; dirty: boolean }[] }>;
+  uiInspect(): Promise<{ activeDocument?: number; documents: { title: string; dirty: boolean }[] }>;
   execute(command: "document.setSaved", args: { index: number; saved: false }): Promise<unknown>;
 };
 
@@ -35,28 +35,22 @@ function installSaveResult(id: string, canConfirm: boolean) {
   };
   // Close → Save may activate another tab before the download starts. Require the same
   // drawing on both sides of the gesture, never just the active tab after the click.
-  let source: { uid?: number | undefined | Promise<number | undefined> } | undefined;
+  // VectorCraft processes queued inspections before handling input. Capture each
+  // confirmation afresh: the close question can be for a background drawing.
+  let source: Promise<number | undefined> | undefined;
   if (id === "vectorcraft") {
     window.addEventListener(
       "pointerdown",
       () => {
-        // A click can confirm Close. Only use a result already available at download time.
-        const press: { uid?: number | undefined } = {};
-        source = press;
-        void drawing().then((uid) => {
-          press.uid = uid;
-        });
+        source = drawing();
       },
       true,
     );
     window.addEventListener(
       "keydown",
       (event) => {
-        // Queue the read before the editor handles a direct Save shortcut.
-        source =
-          (event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s"
-            ? { uid: drawing() }
-            : undefined;
+        const shortcut = (event.metaKey || event.ctrlKey) && event.code === "KeyS";
+        source = shortcut || event.key === "Enter" ? drawing() : undefined;
       },
       true,
     );
@@ -91,11 +85,11 @@ function installSaveResult(id: string, canConfirm: boolean) {
       // oxlint-disable-next-line effecttsgo/global-date -- Serialized guest code runs in an isolated browser frame without Effect.
       last = Math.max(Date.now(), last + 1);
       const save: Save = { name: this.download, blob, order: last };
-      const uid = source?.uid;
+      const uid = source;
       source = undefined;
       if (uid !== undefined) {
         save.drawing = Promise.all([uid, drawing(save.name)]).then(([prior, active]) =>
-          prior === active ? prior : undefined,
+          prior === active ? prior : "changed",
         );
       }
       saves.set(this.href, save);
@@ -148,7 +142,8 @@ function installSaveResult(id: string, canConfirm: boolean) {
     element.textContent = label;
     element.style.cssText =
       "border:0;border-radius:6px;padding:5px 10px;background:#ffffff26;color:inherit;font:inherit";
-    element.addEventListener("click", () => {
+    element.addEventListener("click", (event) => {
+      if (event.detail > 1) return;
       (
         document.querySelector<HTMLElement>("canvas[tabindex]") ??
         document.querySelector<HTMLElement>("canvas")
@@ -179,7 +174,7 @@ function installSaveResult(id: string, canConfirm: boolean) {
         const active = await drawing();
         if (!notices.has(kept)) return;
         if (active === kept.uid) {
-          source = { uid: active };
+          source = Promise.resolve(active);
           await vector().execute("file.save", {});
           return;
         }
@@ -193,6 +188,7 @@ function installSaveResult(id: string, canConfirm: boolean) {
       save.textContent = earlierCopy;
     });
     kept.offerCurrent = () => {
+      if (!useCopy) return;
       useCopy = false;
       save.textContent = current;
     };
@@ -208,17 +204,38 @@ function installSaveResult(id: string, canConfirm: boolean) {
     document.body.append(stack);
   };
 
+  // After a tab switch, let the editor handle the input before checking for a return.
+  if (id === "vectorcraft") {
+    const refresh = () => {
+      if (!notices.size) return;
+      window.requestAnimationFrame(async () => {
+        const active = await drawing();
+        if (active === undefined) return;
+        for (const kept of notices) if (kept.uid === active) kept.offerCurrent?.();
+      });
+    };
+    window.addEventListener("pointerup", refresh, true);
+    window.addEventListener("keyup", refresh, true);
+  }
+
   // Its Save and Save As name the drawing after the file, and its exports don't.
-  const markUnsaved = async (kept: Save, uid: number) => {
+  const markUnsaved = async (kept: Save, uid: number | undefined) => {
     const { name } = kept;
-    if ((await drawing(name)) !== uid) return;
     const api = vector();
-    const { documents } = await api.uiInspect();
-    const index = documents.findIndex((drawing) => drawing.title === name);
-    // With two of that name there is no telling which was saved. The notice still holds the file.
-    if (index < 0 || documents.some((drawing, other) => drawing.title === name && other !== index))
-      return;
-    if (notices.has(kept) && !documents[index]!.dirty)
+    const [{ documents, activeDocument }, active] = await Promise.all([
+      api.uiInspect(),
+      uid === undefined ? undefined : drawing(name),
+    ]);
+    if (uid !== active) return;
+    // Use the active index only with a verified ID. Otherwise require a unique name.
+    let index = activeDocument;
+    if (uid === undefined || index === undefined) {
+      index = documents.findIndex((doc) => doc.title === name);
+      if (documents.some((doc, other) => doc.title === name && other !== index)) return;
+    }
+    const doc = documents[index];
+    if (!doc || doc.title !== name || doc.dirty) return;
+    if (uid === undefined ? !earlier(kept) : (completed.get(uid) ?? 0) < kept.order)
       await api.execute("document.setSaved", { index, saved: false });
   };
 
@@ -258,6 +275,10 @@ function installSaveResult(id: string, canConfirm: boolean) {
     }
     // The copy is available immediately, even if the editor never answers.
     const uid = await saved.drawing;
+    // A changed tab may now have the same name as the closed one.
+    // Without an ID we can still restore the editor's own close prompt by title.
+    if (uid === "changed") return;
+    if (id === "vectorcraft" && state !== "completed") markUnsaved(saved, uid).catch(() => {});
     if (uid === undefined) return;
     if (state === "completed") {
       completed.set(uid, Math.max(saved.order, completed.get(uid) ?? 0));
@@ -268,7 +289,6 @@ function installSaveResult(id: string, canConfirm: boolean) {
       if ((completed.get(uid) ?? 0) > saved.order) return dismiss(saved);
       saved.uid = uid;
       saved.offerCurrent?.();
-      markUnsaved(saved, uid).catch(() => {});
     }
   });
 
