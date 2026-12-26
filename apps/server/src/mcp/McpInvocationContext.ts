@@ -14,6 +14,7 @@ import {
 } from "@t3tools/contracts";
 import {
   ALWAYS_ON_DEFAULT_THREAD_ID,
+  isCanvasDiscussion,
   isPosthogDiscussionThreadId,
 } from "@t3tools/shared/alwaysOnPolicy";
 import * as Context from "effect/Context";
@@ -106,6 +107,9 @@ export const LINK_EXPIRES_AT_HEADER = "t3-link-expires-at";
  */
 export const SENDER_THREAD_HEADER = "t3-sender-thread";
 
+/** A header because older peers reject unknown tool arguments. */
+export const QUESTION_CURSOR_HEADER = "t3-question-cursor";
+
 /**
  * `T3-Link-Label: <URI-encoded name>`: a linked environment's current name. The
  * session keeps the name it had when it paired, so a rename reaches here this way.
@@ -181,6 +185,7 @@ export const withRuntimeModeCeiling = (
 
 /** Thread callers default to their own thread; client callers need thread for tools that act as the caller. */
 export interface McpInvocationScope {
+  readonly questionCursor?: string | undefined;
   readonly environmentId: EnvironmentId;
   readonly capabilities: ReadonlySet<McpCapability>;
   readonly issuedAt: number;
@@ -253,6 +258,22 @@ export const hiddenFromOutsideClients = (): boolean => {
   const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
   return scope === undefined || scope.thread !== undefined;
 };
+
+// A tagged canvas is a constrained editor turn. Do not let it reach a different
+// document through screenshots, browser control, a delegated task or another app.
+export function allowsCanvasTool(name: string) {
+  const fiber = Fiber.getCurrent();
+  const scope = fiber && Context.getOrUndefined(fiber.context, McpInvocationContext);
+  return (
+    !scope?.thread ||
+    !isCanvasDiscussion(scope.thread.threadId) ||
+    name === "agent_native_read_elements" ||
+    name === "agent_native_edit_selection" ||
+    name === "agent_native_update_elements" ||
+    name === "tool_search" ||
+    name === "tool_call"
+  );
+}
 
 export const mainAssistantOnly = (): boolean => {
   const fiber = Fiber.getCurrent();

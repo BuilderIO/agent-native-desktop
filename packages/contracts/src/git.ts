@@ -11,6 +11,7 @@ import {
   TrimmedNonEmptyString,
 } from "./baseSchemas.ts";
 import { SourceControlProviderError, SourceControlProviderInfo } from "./sourceControl.ts";
+import { ModelSelection } from "./modelSelection.ts";
 import { VcsDriverKind } from "./vcs.ts";
 
 const TrimmedNonEmptyStringSchema = TrimmedNonEmptyString;
@@ -144,6 +145,8 @@ export const GitRunStackedActionInput = Schema.Struct({
   expectedBranch: Schema.optional(GitRefName),
   filePaths: Schema.optional(Schema.Array(GitFilePath).check(Schema.isMinLength(1))),
   threadId: Schema.optional(ThreadId),
+  // Older clients omit the pick. An explicit null must never use a saved model.
+  pickedModelSelection: Schema.optional(Schema.NullOr(ModelSelection)),
   projectId: Schema.optional(ProjectId),
 });
 export type GitRunStackedActionInput = typeof GitRunStackedActionInput.Type;
@@ -367,6 +370,7 @@ export const GitRunStackedActionResult = Schema.Struct({
   }),
   pr: Schema.Struct({
     status: GitPrStepStatus,
+    notice: Schema.optional(TrimmedNonEmptyStringSchema),
     url: Schema.optional(Schema.String),
     number: Schema.optional(PositiveInt),
     baseBranch: Schema.optional(GitRefName),
@@ -508,6 +512,7 @@ const GitActionPhaseStartedEvent = Schema.Struct({
   kind: Schema.Literal("phase_started"),
   phase: GitActionProgressPhase,
   label: TrimmedNonEmptyStringSchema,
+  createdBranch: Schema.optional(GitRefName),
 });
 const GitActionHookStartedEvent = Schema.Struct({
   ...GitActionProgressBase.fields,

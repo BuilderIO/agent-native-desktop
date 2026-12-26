@@ -4,9 +4,13 @@ import {
   nativeToolListings,
 } from "@t3tools/shared/storeModListings";
 import { GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
+import { editorSourceById } from "@agent-native/shell/editorSources";
+import { desktopSourcePackages, sourcePackages } from "@agent-native/shell/sourcePackages";
+import { splitApprovalSummaryDetail } from "@t3tools/shared/appActionApproval";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  describeStoreCall,
   searchGitHubApps,
   searchStoreApps,
   storeSearchCatalog,
@@ -114,6 +118,31 @@ describe("store search", () => {
       ).toEqual([expect.objectContaining({ title: name })]);
       expect(ids(key)[0], key).toBe(appId);
     }
+  });
+
+  it("names the app and mods an approval is about, with the exact call behind it", () => {
+    const patches = editorSourceById("photocraft")!.additionalReviewedPatches!;
+    const darkroom = `photocraft:${patches.find(({ name }) => name === "Darkroom Layout")!.sha256}`;
+    const install = { app: "photocraft", mods: [darkroom] };
+    const summary = (tool: string, input: unknown) =>
+      splitApprovalSummaryDetail(describeStoreCall(tool, input))?.summary;
+    expect(describeStoreCall("app_install_mod", install)).toBe(
+      `Install Darkroom Layout in PhotoCraft\n\n${JSON.stringify(install)}`,
+    );
+    expect(summary("app_install_mod", { ...install, mods: [darkroom, "photocraft:gone"] })).toBe(
+      "Install Darkroom Layout and 1 other mod in PhotoCraft",
+    );
+    expect(summary("agent_native_app_get", { app: "photocraft", action: "get" })).toBe(
+      "Install PhotoCraft",
+    );
+    expect(describeStoreCall("app_remove_mod", install)).toBe(
+      `Remove Darkroom Layout from PhotoCraft\n\n${JSON.stringify(install)}`,
+    );
+    expect(summary("agent_native_app_open", { app: "photocraft" })).toBe("Open PhotoCraft");
+    expect(summary("agent_native_app_open", { app: "photocraft", type: "New words" })).toBe(
+      "agent_native_app_open",
+    );
+    expect(summary("app_remove_mod", { ...install, force: true })).toBe("app_remove_mod");
   });
 
   it("ranks every eligible full name first and never expands the selected category", () => {
@@ -407,6 +436,34 @@ describe("store search", () => {
         importHint: "Import from GitHub in Apps & Mods: acme/notes",
       },
     ]);
+  });
+
+  it("keeps native-app source mods out of chat search while keeping their other mods", () => {
+    for (const appId of ["zed", "ghostty", "vscode"]) {
+      const entry = storeSearchCatalog.find((app) => app.id === appId);
+      const sourceModTitles = Object.values(sourcePackages)
+        .filter(({ manifest }) => manifest.app === appId && manifest.kind === "source")
+        .map(({ manifest }) => manifest.title);
+      expect(sourceModTitles.length).toBeGreaterThan(0);
+      for (const title of sourceModTitles) {
+        expect(
+          desktopSourcePackages.some(
+            ({ manifest }) => manifest.app === appId && manifest.title === title,
+          ),
+          `desktopSourcePackages must exclude ${appId}: ${title}`,
+        ).toBe(false);
+        expect(entry?.mods.map((mod) => mod.title) ?? [], `${appId}: ${title}`).not.toContain(
+          title,
+        );
+      }
+    }
+    // Non-source (preset / native tool) mods for Zed and Ghostty stay searchable.
+    expect(storeSearchCatalog.find((app) => app.id === "zed")?.mods.map((m) => m.title)).toContain(
+      "Cursor mode",
+    );
+    expect(
+      storeSearchCatalog.find((app) => app.id === "ghostty")?.mods.map((m) => m.title).length,
+    ).toBeGreaterThan(0);
   });
 
   it("rejects when GitHub is unreachable so no match is never confused with a failed search", async () => {

@@ -293,7 +293,8 @@ function AppTab({ app, visible, hosted }: { hosted: boolean; app: ArtcraftApp; v
     () =>
       subscribeToTabStop((closed, result) => {
         if (closed !== id) return;
-        if (id !== "plannotator" || result === undefined) stopped();
+        if (id === "code-server" && result === "") closeEditor(id, "", { skipSource: true });
+        else if (id !== "plannotator" || result === undefined) stopped();
         else if (result) setFeedback(result);
         else closeEditor(id);
       }),
@@ -402,7 +403,6 @@ export function LauncherSurface({
       });
     };
     const confirm = async () => {
-      if (id !== "figcraft" && !isAppTab(id) && (await editorSaved(id))) return current();
       return current() && confirmEditorReopen(id, currentTab.app.name, current);
     };
     // Background activation may only remount the exact saved build the user
@@ -423,7 +423,12 @@ export function LauncherSurface({
       if (!current()) return "blocked";
       let closed = false;
       try {
-        await source({ action: "close", id });
+        const closeReply = await source({
+          action: "close",
+          id,
+          ...(agent ? { force: true } : { reload: true }),
+        });
+        if (closeReply?.closed !== true) return current() ? "declined" : "blocked";
         closed = true;
         if (!current()) return "blocked";
         const reply = await source({ action: "open", id });
@@ -600,7 +605,9 @@ export function LauncherSurface({
     !appPaneHidden &&
     (!active || active === app.id) &&
     request.signal !== dismissed &&
-    (["queued", "starting", "installing", "connecting", "storage"].includes(request.state) ||
+    (["queued", "starting", "installing", "connecting", "storage", "model"].includes(
+      request.state,
+    ) ||
       (arriving && isExternalNativeApp(app))) &&
     hasSource &&
     (isExternalNativeApp(app) || isSourceEditableEditor(app.id) || hasLocalWebMods(app.id))
@@ -748,7 +755,13 @@ export function LauncherSurface({
             {modsApp ? (
               <div key={modsApp.id} data-style-tab={modsApp.id} className="absolute inset-0">
                 {installing ? (
-                  <EditorModStore fullPane preparing={installing} resume={setup?.resume} />
+                  <EditorModStore
+                    fullPane
+                    preparing={installing}
+                    retry={setup?.retry}
+                    resume={setup?.resume}
+                    failureMessage={setup?.failureMessage}
+                  />
                 ) : native ? (
                   <EditorModStore tab={native} />
                 ) : null}
@@ -840,7 +853,9 @@ export function LauncherSurface({
                         pending={pendingMods}
                         url={url}
                         edition={editions[app.id] ?? 0}
-                        visible={show && !listing && !pickerOpen && active === app.id}
+                        visible={
+                          show && !listing && !pickerOpen && !showingMods && active === app.id
+                        }
                       />
                     ) : app.id === "t3" ? (
                       <T3Editor
@@ -856,7 +871,9 @@ export function LauncherSurface({
                       <>
                         <EditorFrame
                           key={editions[app.id] ?? 0}
-                          visible={show && !listing && !pickerOpen && active === app.id}
+                          visible={
+                            show && !listing && !pickerOpen && !showingMods && active === app.id
+                          }
                           editorId={app.id}
                           pending={pendingMods}
                           photo={photo}

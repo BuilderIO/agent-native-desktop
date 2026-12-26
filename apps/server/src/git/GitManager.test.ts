@@ -12,6 +12,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, it } from "@effect/vitest";
+import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
@@ -44,6 +45,7 @@ import {
   PullRequestOperationError,
   ProjectId,
   ProviderDriverKind,
+  ProviderInstanceEnvironmentVariableName,
   ProviderInstanceId,
   RunId,
   SourceControlProviderError as SourceControlProviderFailure,
@@ -134,6 +136,7 @@ type FakeProviderCall =
       readonly baseRefName: string;
       readonly headSelector: string;
       readonly title: string;
+      readonly body: string;
       readonly draft: unknown;
       readonly private?: boolean;
     }
@@ -509,6 +512,7 @@ function createFakeSourceControlProvider(scenario: FakeProviderScenario = {}): {
           baseRefName: input.baseRefName,
           headSelector: input.headSelector,
           title: input.title,
+          body: NodeFS.readFileSync(input.bodyFile, "utf8"),
           draft: "draft" in input ? input.draft : undefined,
           ...(input.private === undefined ? {} : { private: input.private }),
         }),
@@ -726,7 +730,10 @@ function makeManager(input?: {
     prefix: "t3-git-manager-test-",
   });
 
-  const layerServerSettings = ServerSettings.ServerSettingsService.layerTest(input?.serverSettings);
+  const layerServerSettings = ServerSettings.ServerSettingsService.layerTest({
+    textGenerationModelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+    ...input?.serverSettings,
+  });
 
   const gitCommands = input?.gitCommands;
   const gitSpawnGate = input?.gitSpawnGate;
@@ -1045,12 +1052,14 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
 
       const inFlight = yield* Effect.forkChild(lookup);
       yield* Deferred.await(gate.reached);
+      // A differently named upstream is the branch's base, so with no own-name ref it has no PR.
       yield* runGit(repoDir, ["branch", "--set-upstream-to=origin/feature/raced-head"]);
+      yield* runGit(repoDir, ["update-ref", "-d", "refs/remotes/origin/feature/racing-upstream"]);
       yield* manager.invalidateStatus(repoDir);
       yield* Deferred.succeed(gate.release, undefined);
       yield* Fiber.join(inFlight);
 
-      expect((yield* lookup)?.number).toBe(238);
+      expect((yield* lookup)?.number).toBeUndefined();
     }),
   );
 
@@ -2227,7 +2236,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
   );
 
   it.effect(
-    "status does not inherit a release PR from a worktree's non-default base upstream",
+    "status does not inherit a release PR from a plain git branch's non-default base upstream",
     () =>
       Effect.gen(function* () {
         const repoDir = yield* makeTempDir("t3code-git-manager-");
@@ -2239,7 +2248,6 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         yield* runGit(repoDir, ["fetch", "origin"]);
         yield* runGit(repoDir, ["remote", "set-head", "origin", "main"]);
         yield* runGit(repoDir, ["checkout", "-b", "feature/from-dev", "origin/dev"]);
-        yield* runGit(repoDir, ["config", "branch.feature/from-dev.t3-merge-base", "dev"]);
 
         const { manager, providerCalls } = yield* makeManager({
           providerScenario: {
@@ -2551,6 +2559,10 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         serverSettings: {
           projectSettingsOverrides: {
             [projectId]: {
+              textGenerationModelSelection: {
+                instanceId: ProviderInstanceId.make("claudeAgent"),
+                model: "claude-sonnet-4-6",
+              },
               providerInstances: { [disabledInstanceId]: { enabled: false } },
             },
           },
@@ -2799,6 +2811,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         const cwd = yield* fs.realPath(yield* makeTempDir("t3code-git-manager-"));
         yield* initRepo(cwd);
         yield* runGit(cwd, ["remote", "add", "origin", yield* createBareRemote()]);
+        yield* runGit(cwd, ["branch", "feature/implement-stacked-git-actions"]);
         yield* fs.writeFileString(NodePath.join(cwd, "feature.txt"), "feature\n");
         const gate = {
           matches: (args: ReadonlyArray<string>) => args.includes("push"),
@@ -2812,11 +2825,17 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         );
 
         const events: string[] = [];
-        const record = (name: string) => Effect.sync(() => events.push(name));
+        const record = (name: string) => Effect.sync(() => void events.push(name));
         const action = yield* workflow
           .runStackedAction(
             { cwd, actionId: "publish", action: "commit_push", featureBranch: true },
             {
+              progressReporter: {
+                publish: (event) =>
+                  event.kind === "phase_started" && event.createdBranch
+                    ? record(`${event.phase} ${event.createdBranch}`)
+                    : Effect.void,
+              },
               beforeCheckout: Effect.gen(function* () {
                 yield* withTurnStartLease(cwd, record("start")).pipe(
                   Effect.forkChild({ startImmediately: true }),
@@ -2838,11 +2857,12 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         );
         const duringPush = [...events];
         yield* Deferred.succeed(gate.release, undefined);
-        expect((yield* Fiber.join(action)).push.status).toBe("pushed");
+        const result = yield* Fiber.join(action);
+        expect(result.push.status).toBe("pushed");
         yield* Fiber.join(checkout);
         yield* Fiber.join(later);
         yield* Fiber.join(cleanup);
-        expect(duringPush).toEqual(["checkout", "start"]);
+        expect(duringPush).toEqual(["checkout", `commit ${result.branch.name}`, "start"]);
         expect(events.indexOf("switch")).toBeLessThan(events.indexOf("later"));
       }),
   );
@@ -3412,7 +3432,7 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     installed: true,
     version: "1.0.0",
     status: "ready",
-    auth: { status: "authenticated" },
+    auth: { status: "authenticated", firstPartyRoute: true },
     checkedAt: "2026-09-27T00:00:00.000Z",
     models: [],
     slashCommands: [],
@@ -3523,6 +3543,556 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     }
   });
 
+  it.effect.each([
+    "local chat",
+    "chosen writer",
+    "dedicated Codex",
+    "no writer",
+    "unavailable chat",
+    "draft chat",
+  ] as const)("routes commit and PR text without an implicit writer: %s", (mode) =>
+    Effect.gen(function* () {
+      const cwd = yield* makeTempDir("t3-writer-");
+      yield* initRepo(cwd);
+      yield* runGit(cwd, ["checkout", "-b", "feature/writer"]);
+      const bare = yield* createBareRemote();
+      yield* runGit(cwd, ["remote", "add", "origin", bare]);
+      NodeFS.writeFileSync(NodePath.join(cwd, "README.md"), "Private change\n");
+      const local = {
+        instanceId: ProviderInstanceId.make("local-opencode"),
+        model: "ollama/local",
+      };
+      const writer = { instanceId: ProviderInstanceId.make("codex"), model: "custom-writer" };
+      const threadId = ThreadId.make("thread:private");
+      const calls: ModelSelection[] = [];
+      const { manager, providerCalls } = yield* makeManager({
+        serverSettings: {
+          textGenerationModelSelection:
+            mode === "chosen writer"
+              ? writer
+              : DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
+          sourceControlWriterModelSelection:
+            mode === "dedicated Codex" || mode === "draft chat"
+              ? DEFAULT_SERVER_SETTINGS.textGenerationModelSelection
+              : null,
+        },
+        seed: seedPrThread({
+          threadId,
+          worktreePath: cwd,
+          runs: [{ modelSelection: local, text: "Private note" }],
+        }),
+        textGeneration: {
+          generateCommitMessage: (input) => {
+            calls.push(input.modelSelection);
+            return Effect.succeed({ subject: "Local change", body: "" });
+          },
+          generatePrContent: (input) => {
+            calls.push(input.modelSelection);
+            if (mode === "unavailable chat")
+              return Effect.fail(
+                new TextGenerationError({ operation: "generatePrContent", detail: "Unavailable" }),
+              );
+            return Effect.succeed({ title: "Local change", body: "Description" });
+          },
+        },
+      });
+      const request = {
+        cwd,
+        actionId: "private",
+        ...(mode === "local chat" || mode === "unavailable chat" ? { threadId } : {}),
+        ...(mode === "draft chat" ? { threadId: ThreadId.make("draft:unsent") } : {}),
+      };
+      if (mode === "no writer" || mode === "draft chat") {
+        const failure = yield* Effect.flip(
+          manager.runStackedAction({ ...request, action: "commit" }),
+        );
+        expect(failure.message).toContain("Enter a commit message");
+        expect(failure.message).toContain(
+          mode === "draft chat" ? "send a first message" : "Source control writer model",
+        );
+      }
+      if (mode === "no writer" || mode === "unavailable chat" || mode === "draft chat") {
+        yield* runGit(cwd, ["commit", "--allow-empty", "-m", "Older change"]);
+        yield* manager.runStackedAction({
+          ...request,
+          actionId: "manual",
+          action: "commit_push_pr",
+          commitMessage: "Manual change",
+        });
+        expect(
+          providerCalls.find((call) => call.operation === "createChangeRequest"),
+        ).toMatchObject({ title: "Manual change", body: "- Manual change\n- Older change" });
+        expect(calls).toEqual(mode === "unavailable chat" ? [local] : []);
+      } else {
+        yield* manager.runStackedAction({ ...request, action: "commit_push_pr" });
+        const selected =
+          mode === "local chat"
+            ? local
+            : mode === "dedicated Codex"
+              ? DEFAULT_SERVER_SETTINGS.textGenerationModelSelection
+              : writer;
+        expect(calls).toMatchObject([selected, selected]);
+      }
+    }),
+  );
+
+  const codexPick = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.1-codex" };
+  const canonicalCodex = { ...codexPick, model: "gpt-5.4" };
+  const claudePick = {
+    instanceId: ProviderInstanceId.make("claudeAgent"),
+    model: "claude-sonnet-4-6",
+  };
+  const localPick = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" };
+  const remotePick = { ...localPick, model: "opencode/big-pickle" };
+  const ossPick = { ...codexPick, model: "gpt-oss-20b" };
+  const cursorPick = { instanceId: ProviderInstanceId.make("cursor"), model: "auto" };
+  const agyPick = { instanceId: ProviderInstanceId.make("antigravity"), model: "gemini" };
+  const pickedCases: ReadonlyArray<{
+    name: string;
+    stored: ModelSelection;
+    pick?: ModelSelection | null;
+    writer?: ModelSelection;
+    expected: ModelSelection | null;
+    endpoint?: string;
+    launchArgs?: string;
+    environment?: boolean;
+    missingThread?: boolean;
+    config?: Record<string, unknown>;
+    pending?: boolean;
+    refreshFailed?: boolean;
+    auth?: ServerProvider["auth"];
+    backend?: string;
+    unlisted?: boolean;
+    custom?: boolean;
+    failPr?: boolean;
+  }> = [
+    { name: "legacy Codex", stored: codexPick, expected: codexPick },
+    {
+      name: "saved Codex alias and current slug",
+      stored: { ...codexPick, model: "gpt-5-codex" },
+      pick: canonicalCodex,
+      expected: canonicalCodex,
+    },
+    {
+      name: "unknown slug without a default substitution",
+      stored: { ...codexPick, model: "unknown" },
+      pick: canonicalCodex,
+      expected: null,
+    },
+    {
+      name: "Cursor writer",
+      stored: cursorPick,
+      pick: cursorPick,
+      writer: localPick,
+      expected: localPick,
+    },
+    {
+      name: "Antigravity writer",
+      stored: agyPick,
+      pick: agyPick,
+      auth: { status: "authenticated", type: "oauth-personal" },
+      config: { authMethod: "oauth-personal", gcpProject: "", gcpLocation: "" },
+      writer: localPick,
+      expected: localPick,
+    },
+    ...["agent-platform", "oauth-business"].flatMap((type) => [
+      {
+        name: "Antigravity login " + type,
+        stored: agyPick,
+        auth: { status: "authenticated" as const, type },
+        writer: localPick,
+        expected: null,
+      },
+      {
+        name: "Antigravity configuration " + type,
+        stored: agyPick,
+        config: { authMethod: type },
+        writer: localPick,
+        expected: null,
+      },
+    ]),
+    ...["gcpProject", "gcpLocation"].map((field) => ({
+      name: "Antigravity with " + field,
+      stored: agyPick,
+      config: { [field]: "configured" },
+      writer: localPick,
+      expected: null,
+    })),
+    {
+      name: "custom environment",
+      stored: claudePick,
+      pick: claudePick,
+      writer: codexPick,
+      environment: true,
+      expected: null,
+    },
+    {
+      name: "Codex draft",
+      stored: codexPick,
+      pick: codexPick,
+      missingThread: true,
+      expected: codexPick,
+    },
+    {
+      name: "Claude draft",
+      stored: claudePick,
+      pick: claudePick,
+      missingThread: true,
+      expected: claudePick,
+    },
+    {
+      name: "OpenCode draft with a different writer",
+      stored: localPick,
+      pick: localPick,
+      writer: remotePick,
+      missingThread: true,
+      expected: null,
+    },
+    {
+      name: "local draft",
+      stored: localPick,
+      pick: localPick,
+      missingThread: true,
+      expected: localPick,
+    },
+    {
+      name: "matching local writer after the shell catches up",
+      stored: localPick,
+      writer: localPick,
+      expected: localPick,
+    },
+    { name: "stale hosted client", stored: localPick, pick: remotePick, expected: null },
+    {
+      name: "pending Codex probe",
+      stored: codexPick,
+      pending: true,
+      writer: localPick,
+      expected: null,
+    },
+    {
+      name: "failed Claude refresh",
+      stored: claudePick,
+      refreshFailed: true,
+      writer: localPick,
+      expected: null,
+    },
+    {
+      name: "handwritten commit in an unready draft",
+      stored: agyPick,
+      missingThread: true,
+      pick: null,
+      writer: localPick,
+      expected: null,
+    },
+    {
+      name: "Codex route not confirmed",
+      stored: codexPick,
+      auth: { status: "authenticated" },
+      writer: localPick,
+      expected: null,
+    },
+    {
+      name: "unconfirmed login",
+      stored: cursorPick,
+      auth: { status: "unknown" },
+      writer: localPick,
+      expected: null,
+    },
+    ...["bedrock", "vertex", "foundry"].flatMap((type) => [
+      {
+        name: "Claude auth " + type,
+        stored: claudePick,
+        auth: { status: "authenticated" as const, type, firstPartyRoute: true },
+        writer: localPick,
+        expected: null,
+      },
+      {
+        name: "Claude environment " + type,
+        stored: claudePick,
+        backend: "CLAUDE_CODE_USE_" + type.toUpperCase(),
+        writer: localPick,
+        expected: null,
+      },
+    ]),
+    {
+      name: "older Codex alias",
+      stored: codexPick,
+      unlisted: true,
+      writer: localPick,
+      expected: localPick,
+    },
+    {
+      name: "old Cursor binary",
+      stored: cursorPick,
+      config: { binaryPath: "/bin/cursor-agent", apiEndpoint: undefined },
+      writer: localPick,
+      expected: localPick,
+    },
+    {
+      name: "Codex account with a shadow home",
+      stored: codexPick,
+      config: { shadowHomePath: "/account", launchArgs: undefined },
+      writer: localPick,
+      expected: localPick,
+    },
+    {
+      name: "configured custom slug while unlisted",
+      stored: codexPick,
+      unlisted: true,
+      config: { customModels: [codexPick.model] },
+      writer: localPick,
+      expected: null,
+    },
+    {
+      name: "saved local chat and different writer",
+      stored: localPick,
+      writer: remotePick,
+      expected: null,
+    },
+    { name: "legacy Claude", stored: claudePick, expected: claudePick },
+    { name: "Codex default settings", stored: codexPick, pick: codexPick, expected: codexPick },
+    { name: "Claude default settings", stored: claudePick, pick: claudePick, expected: claudePick },
+    { name: "cross-provider disagreement", stored: codexPick, pick: localPick, expected: null },
+    { name: "same-provider disagreement", stored: remotePick, pick: localPick, expected: null },
+    {
+      name: "local writer and new local pick",
+      stored: codexPick,
+      pick: localPick,
+      writer: localPick,
+      expected: null,
+    },
+    { name: "new hosted pick", stored: localPick, pick: codexPick, expected: null },
+    {
+      name: "Codex with chosen local writer",
+      stored: codexPick,
+      pick: codexPick,
+      writer: localPick,
+      expected: localPick,
+    },
+    {
+      name: "Claude with chosen hosted writer",
+      stored: claudePick,
+      pick: claudePick,
+      writer: codexPick,
+      expected: codexPick,
+    },
+    {
+      name: "OpenCode with different hosted writer",
+      stored: codexPick,
+      pick: localPick,
+      writer: codexPick,
+      expected: null,
+    },
+    {
+      name: "OpenCode with different local writer",
+      stored: localPick,
+      pick: remotePick,
+      writer: localPick,
+      expected: null,
+    },
+    {
+      name: "custom endpoint",
+      stored: codexPick,
+      pick: codexPick,
+      writer: claudePick,
+      endpoint: "http://127.0.0.1:8888",
+      expected: null,
+    },
+    {
+      name: "custom launch",
+      stored: codexPick,
+      pick: codexPick,
+      writer: claudePick,
+      launchArgs: "--oss",
+      expected: null,
+    },
+    {
+      name: "custom catalog entry",
+      stored: claudePick,
+      pick: claudePick,
+      writer: codexPick,
+      custom: true,
+      expected: null,
+    },
+    { name: "open weights", stored: codexPick, pick: ossPick, writer: claudePick, expected: null },
+    {
+      name: "unavailable or multiple",
+      stored: codexPick,
+      pick: null,
+      writer: codexPick,
+      expected: null,
+    },
+    {
+      name: "failed PR writer",
+      stored: localPick,
+      pick: localPick,
+      failPr: true,
+      expected: localPick,
+    },
+  ];
+
+  it.effect.each(pickedCases)(
+    "uses the current pick for branch, commit and PR text: $name",
+    (test) =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTempDir("t3-picked-");
+        yield* initRepo(cwd);
+        const bare = yield* createBareRemote();
+        yield* runGit(cwd, ["remote", "add", "origin", bare]);
+        NodeFS.writeFileSync(NodePath.join(cwd, "README.md"), "Private change\n");
+        const threadId = ThreadId.make("thread:writer");
+        const calls: Array<[string, ModelSelection, boolean | undefined]> = [];
+        const pick = test.pick ?? test.stored;
+        const driver = ProviderDriverKind.make(pick.instanceId);
+        const { manager, providerCalls } = yield* makeManager({
+          serverSettings: {
+            textGenerationModelSelection: DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
+            sourceControlWriterModelSelection: test.writer ?? null,
+            providerInstances: {
+              [pick.instanceId]: {
+                driver,
+                enabled: true,
+                config: { launchArgs: test.launchArgs ?? "", ...test.config },
+                ...(test.environment
+                  ? {
+                      environment: [
+                        {
+                          name: ProviderInstanceEnvironmentVariableName.make("CUSTOM"),
+                          value: "test",
+                          sensitive: false,
+                        },
+                      ],
+                    }
+                  : {}),
+              },
+            },
+          },
+          providers: [
+            {
+              ...claudeWorkProvider,
+              driver,
+              instanceId: pick.instanceId,
+              auth: test.auth ?? {
+                status: "authenticated",
+                ...(driver === "codex" || driver === "claudeAgent"
+                  ? { firstPartyRoute: true }
+                  : {}),
+                ...(test.endpoint ? { endpoint: test.endpoint } : {}),
+              },
+              ...(test.pending
+                ? {
+                    installed: false,
+                    awaitingFirstCheck: true,
+                    status: "warning" as const,
+                    auth: { status: "unknown" as const },
+                  }
+                : {}),
+              ...(test.refreshFailed ? { modelsRetained: true, status: "warning" as const } : {}),
+              models:
+                test.unlisted || test.pending
+                  ? []
+                  : [
+                      {
+                        slug: pick.model,
+                        name: pick.model,
+                        isCustom: test.custom === true,
+                        capabilities: null,
+                      },
+                    ],
+            },
+          ],
+          seed: seedPrThread({
+            threadId,
+            worktreePath: cwd,
+            runs: [{ modelSelection: test.stored, text: "Private note" }],
+          }),
+          textGeneration: {
+            generateCommitMessage: (input) => {
+              calls.push([
+                input.includeBranch ? "branch+commit" : "commit",
+                input.modelSelection,
+                input.fromChat,
+              ]);
+              return Effect.succeed({
+                branch: "picked-branch",
+                subject: "Private change",
+                body: "",
+              });
+            },
+            generatePrContent: (input) => {
+              calls.push(["pr", input.modelSelection, input.fromChat]);
+              if (test.failPr)
+                return Effect.fail(
+                  new TextGenerationError({
+                    operation: "generatePrContent",
+                    detail: "Unavailable",
+                  }),
+                );
+              return Effect.succeed({ title: "Private change", body: "Description" });
+            },
+          },
+        });
+        const request = {
+          cwd,
+          threadId: test.missingThread ? ThreadId.make("missing") : threadId,
+          actionId: "picked",
+          ...(test.pick !== undefined ? { pickedModelSelection: test.pick } : {}),
+        };
+        if (!test.expected) {
+          const failure = yield* Effect.flip(
+            manager.runStackedAction({ ...request, action: "commit", featureBranch: true }),
+          );
+          const message =
+            test.pick === null
+              ? "Choose one available chat model or write the message by hand."
+              : test.pick &&
+                  !test.missingThread &&
+                  (test.pick.model !== test.stored.model ||
+                    test.pick.instanceId !== test.stored.instanceId)
+                ? "Send a message with the selected model or write the commit message by hand."
+                : "Choose the same model for chat and source control, or write the message by hand.";
+          expect(failure).toMatchObject({ operation: "generateCommitMessage", detail: message });
+          yield* manager.runStackedAction({
+            ...request,
+            action: "commit_push",
+            featureBranch: true,
+            commitMessage: "By hand",
+          });
+          const result = yield* manager.runStackedAction({ ...request, action: "create_pr" });
+          expect(calls).toEqual([]);
+          expect(result.pr.notice).toContain("commit subjects");
+          expect(
+            providerCalls.find((call) => call.operation === "createChangeRequest"),
+          ).toMatchObject({ title: "By hand", body: "- By hand" });
+          return;
+        }
+        const operation = manager.runStackedAction({
+          ...request,
+          action: "commit_push_pr",
+          featureBranch: true,
+        });
+        const result = yield* operation;
+        expect(Boolean(result.pr.notice)).toBe(Boolean(test.failPr));
+        expect(
+          providerCalls.find((call) => call.operation === "createChangeRequest"),
+        ).toMatchObject({
+          title: "Private change",
+          body: test.failPr ? "- Private change" : "Description",
+        });
+        const fromChat = test.expected === pick;
+        expect(calls).toEqual([
+          ["branch+commit", test.expected, fromChat],
+          ["pr", test.expected, fromChat],
+        ]);
+      }).pipe(
+        Effect.provide(
+          ConfigProvider.layer(
+            ConfigProvider.fromUnknown(test.backend ? { [test.backend]: "1" } : {}),
+          ),
+        ),
+      ),
+  );
+
   const createPrPrompt = Effect.fnUntraced(function* (
     seed: (
       worktreePath: string,
@@ -3548,6 +4118,9 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
     });
     const { manager } = yield* makeManager({
       serverSettings: {
+        providerInstances: {
+          [claudeWorkProvider.instanceId]: { driver: claudeWorkProvider.driver, enabled: true },
+        },
         textGenerationModelSelection: {
           instanceId: ProviderInstanceId.make("codex"),
           model: "gpt-6.1-terra",

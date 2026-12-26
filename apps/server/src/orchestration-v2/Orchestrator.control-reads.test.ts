@@ -39,7 +39,6 @@ import * as Statement from "effect/sql/Statement";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as WorktreeSetupTracker from "../project/WorktreeSetupTracker.ts";
-import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
 import * as DelegatedTaskQuestionReactor from "./DelegatedTaskQuestionReactor.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
@@ -48,6 +47,7 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 
 declare module "node:sqlite" {
   interface StatementSync {
@@ -320,7 +320,7 @@ it.effect(
           lastError: null,
         },
       });
-      for (const name of ["child", "other"]) {
+      for (const name of ["child", "other", "early"]) {
         yield* projections.apply({
           id: EventId.make(`request:${name}`),
           type: "runtime-request.updated",
@@ -343,40 +343,51 @@ it.effect(
           },
         });
       }
-      yield* projections.apply({
-        id: EventId.make("item:project-approval"),
-        type: "turn-item.updated",
-        threadId,
-        occurredAt: now,
-        payload: {
-          id: TurnItemId.make("item:project-approval"),
+      const offered = {
+        child: [
+          { decision: "acceptAlways", label: "Always allow in this project", scope: "project" },
+        ],
+        // It cannot say yet what it is for, so there is nothing to approve.
+        early: [
+          { decision: "cancel", label: "Cancel" },
+          { decision: "decline", label: "Decline" },
+        ],
+      } as const;
+      for (const [index, name] of (["child", "early"] as const).entries())
+        yield* projections.apply({
+          id: EventId.make(`item:${name}-approval`),
+          type: "turn-item.updated",
           threadId,
-          runId: null,
-          nodeId: NodeId.make("node:child"),
-          providerThreadId: null,
-          providerTurnId: null,
-          nativeItemRef: null,
-          parentItemId: null,
-          ordinal: 1,
-          title: null,
-          status: "waiting",
-          startedAt: now,
-          completedAt: null,
-          updatedAt: now,
-          type: "approval_request",
-          requestId: RuntimeRequestId.make("child"),
-          requestKind: "mcp-elicitation",
-          options: [
-            { decision: "acceptAlways", label: "Always allow in this project", scope: "project" },
-          ],
-        },
-      });
+          occurredAt: now,
+          payload: {
+            id: TurnItemId.make(`item:${name}-approval`),
+            threadId,
+            runId: null,
+            nodeId: NodeId.make(`node:${name}`),
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            parentItemId: null,
+            ordinal: index + 1,
+            title: null,
+            status: "waiting",
+            startedAt: now,
+            completedAt: null,
+            updatedAt: now,
+            type: "approval_request",
+            requestId: RuntimeRequestId.make(name),
+            requestKind: "mcp-elicitation",
+            options: offered[name],
+          },
+        });
       const commandId = CommandId.make("respond:approval-feedback");
       const feedback = "Run it in a safer manner.";
       for (const [index, invalid] of [
         { requestId: RuntimeRequestId.make("other"), decision: "decline" as const, feedback },
         { requestId: RuntimeRequestId.make("child"), decision: "accept" as const, feedback },
         { requestId: RuntimeRequestId.make("child"), decision: "decline" as const, feedback: "  " },
+        { requestId: RuntimeRequestId.make("early"), decision: "accept" as const },
+        { requestId: RuntimeRequestId.make("early"), decision: "acceptForSession" as const },
       ].entries()) {
         const rejectedId = CommandId.make(`invalid-feedback:${index}`);
         const rejected = yield* orchestrator
@@ -410,7 +421,18 @@ it.effect(
         decision: "decline",
         feedback,
       });
+      yield* orchestrator.dispatch({
+        type: "runtime-request.respond",
+        commandId: CommandId.make("respond:early"),
+        threadId,
+        requestId: RuntimeRequestId.make("early"),
+        decision: "decline",
+      });
       const projection = yield* projections.getThreadProjection(threadId);
+      assert.notEqual(
+        projection.runtimeRequests.find((request) => request.id === "early")?.status,
+        "pending",
+      );
       assert.equal(
         projection.runtimeRequests.find((request) => request.id === "child")?.feedback,
         feedback,
@@ -2356,14 +2378,20 @@ it.effect("explicit settle clears snooze atomically and stays idempotent after r
     assert.deepInclude(yield* projections.getThreadShell(threadId), active);
     assert.deepInclude((yield* projections.getThreadProjection(threadId)).thread, active);
 
-    // Undo of a settle restores the cleared Active anchor instead of stamping a new one.
+    // Settling keeps the prior unsettledAt so a settled group origin still holds its Active place,
+    // while Undo still restores either the previous anchor or null explicitly.
     for (const restoreUnsettledAt of [DateTime.formatIso(now), null]) {
+      const priorUnsettledAt = (yield* projections.getThreadShell(threadId))?.unsettledAt ?? null;
       yield* TestClock.adjust("1 second");
       yield* orchestrator.dispatch({
         type: "thread.settle",
         commandId: CommandId.make(`settle-before-undo-${restoreUnsettledAt}`),
         threadId,
       });
+      assert.deepEqual(
+        (yield* projections.getThreadShell(threadId))?.unsettledAt ?? null,
+        priorUnsettledAt,
+      );
       yield* orchestrator.dispatch({
         type: "thread.unsettle",
         commandId: CommandId.make(`undo-settle-${restoreUnsettledAt}`),
@@ -2376,6 +2404,39 @@ it.effect("explicit settle clears snooze atomically and stays idempotent after r
         unsettledAt: restoreUnsettledAt === null ? null : now,
       });
     }
+
+    // A drag after the reopen places the thread, so settling drops the superseded reopen time.
+    yield* orchestrator.dispatch({
+      type: "thread.settle",
+      commandId: CommandId.make("settle-before-reopen"),
+      threadId,
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.unsettle",
+      commandId: CommandId.make("reopen-before-drag"),
+      threadId,
+      reason: "user",
+      restoreUnsettledAt: DateTime.formatIso(now),
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.active.reorder",
+      commandId: CommandId.make("drag-before-settle"),
+      threadId,
+      orderKey: "a0",
+    });
+    assert.deepInclude(yield* projections.getThreadShell(threadId), {
+      unsettledAt: now,
+      activeOrderKey: "a0",
+    });
+    yield* orchestrator.dispatch({
+      type: "thread.settle",
+      commandId: CommandId.make("settle-after-drag"),
+      threadId,
+    });
+    assert.deepInclude(yield* projections.getThreadShell(threadId), {
+      unsettledAt: null,
+      activeOrderKey: null,
+    });
   }).pipe(Effect.provide(layerTest)),
 );
 

@@ -1,12 +1,4 @@
-import {
-  ALWAYS_ON_DEFAULT_BOT_ID,
-  DEFAULT_RUNTIME_MODE,
-  type AlwaysOnBot,
-  type AlwaysOnExternalProvider,
-  type AlwaysOnWake,
-  type ModelSelection,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
+import { ALWAYS_ON_DEFAULT_BOT_ID, type AlwaysOnBot, type AlwaysOnWake } from "@t3tools/contracts";
 import {
   ALWAYS_ON_SILENT_REPLY,
   ALWAYS_ON_WAKE_MARKER,
@@ -23,44 +15,10 @@ const AGENT_INSTRUCTIONS =
   "You are the person's always-on assistant. Their mail, calendar, subscribed Slack channels (read-only), and other connected apps are your tools. Be brief and concrete, and mention only what changes their day. Whenever you find something actionable, prepare the concrete draft or proposal in the card up front, with a clear one-tap action such as Send reply or Move to 9:30; never stop at a passive Review notice. A draft is not permission to send or change anything. When an app lookup fails or an app is unavailable, state the specific cause from its connection status or error (including whether it is disconnected, needs sign-in, timed out, or returned an error) and give the next step to reconnect, retry, or resolve it; never report only that the app is unavailable. When a card accompanies your message, introduce it once and do not repeat its summary after the card. You never post to Slack. Keep Assistant memory in three sections: State (current facts, replace or remove stale facts), Preferences (durable preferences learned from direct edits and feedback), and Reminders (future commitments and follow-ups). Update outdated notes and forget details the person asks you to remove. Do not save secrets, sensitive personal data, or transient details. Read the injected memory naturally and only mention it when relevant.";
 
 export const WELCOME_WAKE_ID = "welcome";
-export const ALWAYS_ON_RUNTIME_MODE = DEFAULT_RUNTIME_MODE;
+export const ALWAYS_ON_RUNTIME_MODE = "auto" as const;
 const FIRST_FINDINGS_WAKE_ID = "first-findings";
 
-const EXTERNAL_PROVIDER_DRIVERS: Partial<Record<AlwaysOnExternalProvider, string>> = {
-  "claude-code": "claudeAgent",
-  codex: "codex",
-  "grok-bot": "grok",
-  muse: "muse",
-};
-
-export const selectExternalAssistantModel = <
-  P extends {
-    readonly instanceId: string;
-    readonly driver?: string | undefined;
-    readonly enabled: boolean;
-    readonly status: string;
-    readonly models: ReadonlyArray<{
-      readonly slug: string;
-      readonly isDefault?: boolean | undefined;
-    }>;
-  },
->(
-  externalProvider: AlwaysOnExternalProvider | undefined,
-  providers: ReadonlyArray<P>,
-): ModelSelection | undefined => {
-  if (externalProvider === undefined) return undefined;
-  const driver = EXTERNAL_PROVIDER_DRIVERS[externalProvider];
-  if (driver === undefined) return undefined;
-  for (const provider of providers) {
-    if (!provider.enabled || provider.status !== "ready") continue;
-    if (provider.driver !== driver && provider.instanceId !== driver) continue;
-    const model = provider.models.find((entry) => entry.isDefault) ?? provider.models[0];
-    if (model !== undefined) {
-      return { instanceId: ProviderInstanceId.make(provider.instanceId), model: model.slug };
-    }
-  }
-  return undefined;
-};
+export { selectExternalAssistantModel } from "@t3tools/shared/alwaysOnPolicy";
 
 const LEGACY_WEEKDAY_BRIEF_PROMPT =
   "Look at today's calendar and the mail that needs a reply. If something changed since your last brief, share one card (calendar_glance or mail_digest, at most five items) that opens the matching app view. If nothing changed, reply " +

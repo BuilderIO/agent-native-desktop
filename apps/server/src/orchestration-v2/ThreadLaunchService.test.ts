@@ -6,8 +6,10 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  TextGenerationError,
   ThreadId,
 } from "@t3tools/contracts";
+import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -34,7 +36,7 @@ import {
   layerTaskFoldersWithGit,
   type TaskFoldersTestState,
 } from "../workspace/TaskFolders.testkit.ts";
-import { CodexProviderCapabilities } from "./Adapters/CodexAdapter.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadLaunch from "./ThreadLaunchService.ts";
@@ -240,13 +242,56 @@ const preparationSettled = (threadId: ThreadId) =>
     return yield* threads.getThreadProjection(threadId);
   });
 
+it.live("keeps a neutral worktree name if the first message's model cannot name it", () =>
+  withGitRepo("branch-model-", ({ repo }) =>
+    Effect.gen(function* () {
+      const calls: Array<{ instanceId: ProviderInstanceId; model: string }> = [];
+      const fixture = makeLaunchFixture({
+        workspaceRoot: repo,
+        serverSettings: {
+          sourceControlWriterModelSelection: {
+            instanceId: ProviderInstanceId.make("other"),
+            model: "other",
+          },
+        },
+        generateBranchName: (input) => {
+          calls.push(input.modelSelection);
+          return Effect.fail(
+            new TextGenerationError({ operation: "generateBranchName", detail: "Unavailable" }),
+          );
+        },
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const { threadId } = yield* launches.launch(
+          launchInput({
+            command: "command:branch-model",
+            message: "Private first message",
+            workspace: { type: "worktree", baseRef: "main" },
+          }),
+        );
+        const settled = yield* preparationSettled(threadId);
+        assert.equal(settled.runs[0]?.status, "starting");
+        assert.isTrue(isTemporaryWorktreeBranch(settled.thread.branch ?? ""));
+        assert.deepEqual(calls, [modelSelection]);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  ),
+);
+
 it.live("bounds concurrent first launches to one thread per command and replays idempotently", () =>
   withGitRepo("launch-concurrent-", ({ repo }) =>
     Effect.gen(function* () {
+      const branchModels: string[] = [];
       const setupEntered = yield* Deferred.make<void>();
       const allowSetup = yield* Deferred.make<void>();
       const fixture = makeLaunchFixture({
         workspaceRoot: repo,
+        generateBranchName: (input) =>
+          Effect.sync(() => {
+            branchModels.push(input.modelSelection.model);
+            return { branch: "generated-branch" };
+          }),
         runSetup: () =>
           Deferred.succeed(setupEntered, undefined).pipe(
             Effect.andThen(Deferred.await(allowSetup)),
@@ -295,6 +340,7 @@ it.live("bounds concurrent first launches to one thread per command and replays 
         yield* Deferred.succeed(allowSetup, undefined);
         const settled = yield* preparationSettled(threadId);
         assert.equal(settled.runs[0]?.status, "starting");
+        assert.deepEqual(branchModels, [modelSelection.model]);
       }).pipe(Effect.provide(fixture.layer));
     }),
   ),
@@ -716,4 +762,74 @@ it.live("keeps the app a launch was started from, so an app chat's thread stays 
       assert.equal(result.projection.thread.originApp, '["beta","mail"]');
     }).pipe(Effect.provide(fixture.layer));
   }),
+);
+
+it.live(
+  "a worktree child of a thread at the root of a plain folder with more than 8 repositories gets a checkout",
+  () =>
+    withGitRepo("launch-child-many-repos-", ({ tmp, git }) =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const umbrella = path.join(tmp, "umbrella");
+        const repositories = Array.from({ length: 9 }, (_, index) =>
+          path.join(umbrella, `repo${index + 1}`),
+        );
+        for (const repository of repositories) {
+          yield* fs.makeDirectory(repository, { recursive: true });
+          for (const args of [
+            ["init", "-b", "main"],
+            ["config", "user.email", "launch@example.test"],
+            ["config", "user.name", "Launch"],
+            ["commit", "--allow-empty", "-m", "initial"],
+          ]) {
+            yield* git.execute({ operation: "launch-test", cwd: repository, args });
+          }
+        }
+        const state: TaskFoldersTestState = {
+          workspaceRoot: umbrella,
+          trackedFolders: repositories.map((repository) => ({
+            path: repository,
+            name: path.basename(repository),
+          })),
+          thread: null,
+        };
+        const layerGit = GitVcsDriver.layer.pipe(
+          Layer.provideMerge(ServerConfig.layerTest(umbrella, { prefix: "t3-launch-many-" })),
+          Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
+        );
+        const layerTaskFolders = layerTaskFoldersWithGit(state).pipe(
+          Layer.provide(layerGit),
+          Layer.orDie,
+        );
+
+        yield* Effect.gen(function* () {
+          const fixture = makeLaunchFixture({
+            workspaceRoot: umbrella,
+            taskFolders: Layer.succeed(TaskFolders.TaskFolders, yield* TaskFolders.TaskFolders),
+          });
+          yield* Effect.gen(function* () {
+            const launches = yield* ThreadLaunch.ThreadLaunchService;
+            // delegate_task has no way to name repositories, so a parent at the project root
+            // must still get a worktree child that holds some of them.
+            const exit = yield* Effect.exit(
+              launches.childWorktreeRepositories({ projectId, parentWorktreePath: null }),
+            );
+            assert.isTrue(Exit.isSuccess(exit), String(exit));
+            assert.deepStrictEqual(
+              Exit.isSuccess(exit) ? exit.value?.map((repository) => repository.path) : null,
+              repositories,
+            );
+            // A layout command chooses its own checkouts from an empty selection.
+            yield* fs.writeFileString(
+              path.join(umbrella, "t3.json"),
+              JSON.stringify({ worktreeLayout: { create: "true" } }),
+            );
+            assert.isUndefined(
+              yield* launches.childWorktreeRepositories({ projectId, parentWorktreePath: null }),
+            );
+          }).pipe(Effect.provide(fixture.layer));
+        }).pipe(Effect.provide(layerTaskFolders));
+      }),
+    ),
 );

@@ -3,6 +3,7 @@ import "../../../test/storeAgent";
 import { sha256 } from "@noble/hashes/sha2";
 import { hasAdvancedAction } from "./customModAdvanced";
 import { bytesToHex } from "@noble/hashes/utils";
+import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
@@ -85,6 +86,50 @@ function choices(appId: string, count: number): ReviewedMod[] {
     name: `Choice ${index + 1}`,
   }));
 }
+
+it("pairs picture tiles above plain rows in an open app's Mods panel", async () => {
+  await page.viewport(1280, 900);
+  const app = editors.find((entry) => entry.id === "photocraft")!;
+  const picture = (pkg: { patchId: string; manifest: { title: string } }) => ({
+    ...patch(app.id),
+    id: app.id + ":" + pkg.patchId,
+    name: pkg.manifest.title,
+  });
+  const items = [
+    picture(sourcePackages["photocraft-history"]),
+    { ...choices(app.id, 1)[0]!, name: "Smooth brush" },
+    picture(sourcePackages["photocraft-layer-names"]),
+  ];
+  source.mockReset().mockImplementation(async () => ({
+    reviewedStatus: { items: items.map((item) => ({ ...item })), busy: false, canRetry: false },
+  }));
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="@container/native">
+        <EditorModStore fullPane tab={{ app, version: "1", url: "about:blank" }} />
+      </div>
+    </GTProvider>,
+  );
+  const row = screen.getByText("Smooth brush", { exact: true });
+  await expect.element(row).toBeVisible();
+  const tiles = screen.container.querySelectorAll("article[data-mod-card]");
+  expect(tiles).toHaveLength(2);
+  const images = [...tiles].map((tile) => tile.querySelector("img")!);
+  await Promise.all(images.map((image) => image.decode()));
+  expect(new Set(images.map((image) => image.naturalWidth / image.naturalHeight)).size).toBe(2);
+  const titleTop = (name: string) =>
+    screen.getByText(name, { exact: true }).element().getBoundingClientRect().top;
+  expect(titleTop("History wipe")).toBe(titleTop("Find and replace layer names"));
+  const first = tiles[0]!.getBoundingClientRect();
+  expect(tiles[1]!.getBoundingClientRect().top).toBe(first.top);
+  expect(row.element().getBoundingClientRect().top).toBeGreaterThan(first.bottom);
+  Object.assign(items[0]!, { installed: true, phase: "installed", canUndo: true });
+  await act(() => {
+    window.dispatchEvent(new Event("launcher-mods-changed"));
+  });
+  await expect.element(button("Manage History wipe")).toBeVisible();
+  expect(screen.container.querySelector("article[data-mod-card]")).toBe(tiles[0]);
+});
 
 it.each(["editor", "install"])(
   "offers search at eight mods and clears a hidden filter in the %s pane",
@@ -299,7 +344,7 @@ it("queues another T3 Get while the first is building and retries only the faile
   await act(() => {
     window.dispatchEvent(new Event("launcher-mods-changed"));
   });
-  expect(screen.getByRole("alert").query()).toBeNull();
+  await expect.element(screen.getByText("Free space and retry.")).toBeVisible();
   await button("Get Short titles").click();
   await vi.waitFor(() =>
     expect(
@@ -751,7 +796,7 @@ it("shows a single Code window ring through Get, failure, retry and success", as
   await act(() => {
     window.dispatchEvent(new Event("launcher-mods-changed"));
   });
-  expect(screen.getByRole("alert").query()).toBeNull();
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("Free space and retry.");
   await expect.element(screen.getByRole("progressbar")).not.toBeInTheDocument();
   await button("Get Code window").click();
   await expect.element(pending).toBeVisible();

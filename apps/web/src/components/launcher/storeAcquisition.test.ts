@@ -33,7 +33,7 @@ const transport = vi.hoisted(() => {
     getItem: (key: string) => store.get(key) ?? null,
     setItem: (key: string, value: string) => store.set(key, value),
   });
-  const source = vi.fn(async () => ({ version: "1" }));
+  const source = vi.fn(async (_request: { action: string }) => ({ version: "1" }));
   vi.stubGlobal("launcherPackages", { source, t3Supported: true });
   return {
     source,
@@ -69,7 +69,16 @@ vi.mock("~/lib/appLauncher", () => ({
 }));
 vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => "local" }));
 vi.mock("~/rpc/atomRegistry", () => ({
-  appAtomRegistry: { subscribe: () => () => {}, get: () => new Map([["local", { settings: {} }]]) },
+  appAtomRegistry: {
+    subscribe: () => () => {},
+    get: () =>
+      new Map([
+        [
+          "local",
+          { settings: { providerInstances: {}, projectSettingsOverrides: {} }, providers: [] },
+        ],
+      ]),
+  },
 }));
 vi.mock("~/state/server", () => ({ environmentServerConfigsAtom: "accounts" }));
 vi.mock("~/state/threads", () => ({
@@ -225,7 +234,10 @@ it("runs T3 setup exactly once after reconnect and preserves a newer selection",
   reconnect();
   await job;
   expect(calls).toEqual(["unavailable", "superseded", "unavailable"]);
-  expect(transport.source).toHaveBeenCalledOnce();
+  const setups = transport.source.mock.calls.filter(
+    ([request]) => request.action !== "installRevision",
+  );
+  expect(setups).toHaveLength(1);
   expect(isAppInstalled("t3")).toBe(true);
   expect(transport.rememberThreadLayout).toHaveBeenCalledExactlyOnceWith(
     "local:" + (await install.thread)?.threadId,

@@ -1728,7 +1728,26 @@ export const pruneOnnxBindings = Effect.fn("pruneOnnxBindings")(function* (
       continue;
     }
     for (const machine of yield* fs.readDirectory(dir)) {
-      if (!cpu.includes(machine)) yield* fs.remove(path.join(dir, machine), { recursive: true });
+      const machineDir = path.join(dir, machine);
+      if (!cpu.includes(machine)) {
+        yield* fs.remove(machineDir, { recursive: true });
+      } else if (system === "darwin") {
+        // The binding loads @rpath/libonnxruntime.1.dylib. The npm package ships the same bytes
+        // under the full version too, and signing both turns them into distinct binaries.
+        const staged = yield* assertStagedPathWithinStageDir(
+          stageDir,
+          machineDir,
+          "prune ONNX dylib",
+        );
+        const library = path.join(staged, "libonnxruntime.1.dylib");
+        if ((yield* fs.exists(library)) && (yield* fs.realPath(library)) === library) {
+          for (const file of yield* fs.readDirectory(staged)) {
+            if (/^libonnxruntime\.1\.\d+\.\d+\.dylib$/.test(file)) {
+              yield* fs.remove(path.join(staged, file));
+            }
+          }
+        }
+      }
     }
   }
 });
@@ -1967,10 +1986,18 @@ export const runCommand = Effect.fn("runCommand")(function* (
       /Response code (?:502|503|504)\b|(?:read|write|connect) E(?:CONNRESET|TIMEDOUT)\b|socket hang up|Client network socket disconnected before secure TLS connection was established/i.test(
         output,
       );
-    if (attempt < maxAttempts && !permanent && transient) {
-      const delayMs = 2_000 * attempt;
+    // macOS can briefly hold the finished DMG open while it is unmounted. The signing log in the
+    // same output always mentions certificates, so this exact error skips the check above, unless
+    // electron-builder reports several failures at once ("Error #1 ----").
+    const dmgBusy =
+      !/Error #\d+ -{10}/.test(output) &&
+      /DMGError: Unable to detach device cleanly: hdiutil: couldn't eject "[^"\n]+" - Resource busy/.test(
+        output,
+      );
+    if (attempt < maxAttempts && (dmgBusy || (!permanent && transient))) {
+      const delayMs = (dmgBusy ? 10_000 : 2_000) * attempt;
       yield* Effect.logWarning(
-        `[desktop-artifact] Packaging network fetch failed (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms.`,
+        `[desktop-artifact] ${dmgBusy ? "DMG volume was busy" : "Packaging network fetch failed"} (attempt ${attempt}/${maxAttempts}); retrying in ${delayMs}ms.`,
       );
       yield* Effect.sleep(delayMs);
       continue;
@@ -3128,9 +3155,9 @@ export const createBuildConfig = Effect.fn("createBuildConfig")(function* (
         NSCalendarsWriteOnlyAccessUsageDescription:
           "Commands you run in Agent-Native may need to add events to your calendars.",
         NSScreenCaptureUsageDescription:
-          "Agent-Native captures the active window with the window capture shortcut, and lets agents see your screen when you turn on computer use.",
+          "Agent-Native captures the active window with the window capture shortcut, lets agents see your screen when you turn on computer use, and starts chat minimap audio sync (stopping video immediately).",
         NSAudioCaptureUsageDescription:
-          "Agent-Native records system audio when you enable Record system audio for a screen recording.",
+          "Agent-Native records system audio when you enable Record system audio for a screen recording, and powers the chat minimap's system audio reaction locally on this Mac.",
         NSCameraUsageDescription:
           "Agent-Native lets commands run by terminals and coding agents use the camera.",
         NSMicrophoneUsageDescription:
@@ -4296,6 +4323,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         [
           path.join(repoRoot, "agent-native/native/build.ts"),
           path.join(stageResourcesDir, "native"),
+          options.arch,
         ],
         { cwd: repoRoot },
       ),

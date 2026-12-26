@@ -15,7 +15,8 @@ import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { nativeLauncher, useNativeWindowMode, type NativeWindowMode } from "./nativeWindowClient";
 import { formatLauncherError } from "./launcherError";
 import { changeGuestWindow } from "./guestWindow";
-import { hasSource, hasT3, subscribeToT3Window } from "./sourceClient";
+import { hasMacTools } from "./library";
+import { hasT3, subscribeToT3Window } from "./sourceClient";
 
 type Choice = "side-by-side" | "off" | "embedded" | "separate";
 
@@ -25,7 +26,7 @@ type Choice = "side-by-side" | "off" | "embedded" | "separate";
  */
 export function WindowModeMenu({ appId }: { readonly appId: string }) {
   if (nativeLauncher(appId)) return <NativeModeMenu />;
-  if ((appId === "t3" && hasT3) || (appId === "code-server" && hasSource))
+  if ((appId === "t3" && hasT3) || (appId === "code-server" && hasMacTools))
     return <EmbeddedModeMenu key={appId} appId={appId} />;
   return null;
 }

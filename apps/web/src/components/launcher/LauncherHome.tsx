@@ -29,6 +29,7 @@ import { GitHubModImport } from "./GitHubModImport";
 import {
   DESKTOP_ORIGIN_ALLOWLIST,
   DESKTOP_WORKSPACES,
+  requestGuestFrameFocus,
   resolveWorkspaceApps,
   type ShellAppEntry,
 } from "@agent-native/shell";
@@ -161,6 +162,7 @@ import {
 import { WorkspaceGet } from "./WorkspaceGet";
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
+import { useLiveStoreMods } from "./useLiveStoreMods";
 import { nativeExternalListing } from "./nativeExternalClient";
 
 type Props = {
@@ -299,21 +301,28 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
   }
   const previous = history?.previousVersion;
   if (!previous) return null;
+  const sameVersion = previous === history.version;
   if (running)
     return (
       <span className="text-xs text-muted-foreground">
-        {gt`Close ${{ name: app.name }} to restore ${{ version: previous }}.`}
+        {sameVersion
+          ? gt`Close ${{ name: app.name }} to restore the previous version.`
+          : gt`Close ${{ name: app.name }} to restore ${{ version: previous }}.`}
       </span>
     );
   async function confirm(version: string) {
-    if (await confirmPackageRestore(app, version, history?.sourceVersion)) {
-      await requestPackageChange(app, { version, sourceVersion: history?.sourceVersion });
+    if (await confirmPackageRestore(app, version, history?.sourceVersion, sameVersion)) {
+      await requestPackageChange(app, {
+        version,
+        sha256: history?.previousSha256,
+        sourceVersion: history?.sourceVersion,
+      });
       setHistory(undefined);
     }
   }
   return (
     <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void confirm(previous)}>
-      {gt`Restore ${{ version: previous }}`}
+      {sameVersion ? gt`Restore previous version` : gt`Restore ${{ version: previous }}`}
     </Button>
   );
 }
@@ -543,7 +552,9 @@ function Detail({
   readonly back: () => void;
   readonly reviewed: ReviewedMods;
 }) {
-  const { busy, library, tabs } = useLibrary();
+  const { busy, library, tabs, installFailures, errorAppId } = useLibrary();
+  const detailFailure =
+    !library.installed[app.id] && errorAppId !== app.id ? installFailures.get(app.id) : undefined;
   const gt = useGT();
   const resolveMessage = useMessages();
   const tagline = desktopPromoIds.includes(app.id) ? featuredPitch(app.id) : undefined;
@@ -602,6 +613,11 @@ function Detail({
         ) : null}
       </div>
       <RequiresAccount app={app} />
+      {detailFailure ? (
+        <p role="status" className="text-sm text-foreground">
+          {detailFailure.message}
+        </p>
+      ) : null}
       <StoreCapability app={app} importing={!installed && canImportEditor(app)} />
       <AppDetailTabs
         name={app.name}
@@ -741,8 +757,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     busy,
     getting,
     cancelEditorGet,
+    installFailures,
     choosing,
     error,
+    errorAppId,
     active,
     retry,
     fixWithAI,
@@ -793,6 +811,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const { page: chosenPage, visit } = useLibrary();
   const page = initialPage ?? chosenPage;
   const inStore = page !== "home";
+  useLiveStoreMods(inStore);
   const storeListed = (app: ShellAppEntry) =>
     !isWorkspaceApp(app) || firstPartyStoreApps.has(app.catalogId ?? "");
   const owned = entries.filter(isLauncherApp);
@@ -1194,8 +1213,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           setOpening((current) => current.filter((id) => id !== app.profileId));
         });
     } else if (isLocalApp(app)) {
+      requestGuestFrameFocus(app.id);
       void openLocalApp(app);
     } else if (library.installed[app.id]) {
+      requestGuestFrameFocus(app.id);
       void acquire(app, isAppTab(app.id) ? "storeOpen" : "open");
     } else setDetail(app);
   }
@@ -1235,11 +1256,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           )
         }
         summary={
-          "appId" in app
-            ? subtitle(app, !!query)
-            : isLocalApp(app)
-              ? app.category
-              : editorTagline(app, resolveMessage)
+          "appId" in app ? (
+            subtitle(app, !!query)
+          ) : isLocalApp(app) ? (
+            app.category
+          ) : errorAppId !== app.id && installFailures.has(app.id) ? (
+            <span role="status" className="text-foreground">
+              {installFailures.get(app.id)?.message}
+            </span>
+          ) : (
+            editorTagline(app, resolveMessage)
+          )
         }
         onSelect={(trigger) => {
           if ("appId" in app) {
@@ -1381,7 +1408,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         installed
         prominent
         disabled={bundled ? opening.includes(target.profileId) : !!busy}
-        onClick={() => (bundled ? open(target) : void acquire(target, "storeOpen"))}
+        onClick={() => {
+          if (bundled) return void open(target);
+          requestGuestFrameFocus(target.id);
+          void acquire(target, "storeOpen");
+        }}
       >
         {gt`Open in ${{ app: bundled ? target.displayName : target.name }}`}
       </StoreActionButton>
@@ -1544,10 +1575,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       <PromoCard
         key={mod.key}
         palette={palette}
-        modBadge={modAppBadge(mod.appId)}
+        mod
+        badge={modAppBadge(mod.appId)}
         id={mod.id}
         name={mod.name}
-        pitch={mod.pitch}
+        pitch={mod.pitch ?? ""}
         image={mod.image}
         video={modVideo(mod.id)}
         cta={<T>View mod</T>}
@@ -1680,11 +1712,22 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {!fixWithAI && <CircleAlertIcon className="size-4 shrink-0" />}
                 <span className="flex-1 break-words">{errorText.summary}</span>
                 {fixWithAI ? (
-                  <Button size="sm-pill" disabled={!!busy} onClick={fixWithAI}>
-                    {gt`Connect AI`}
-                  </Button>
-                ) : null}
-                {retry ? (
+                  <>
+                    {retry ? (
+                      <Button size="sm-pill" disabled={!!busy} onClick={retry}>
+                        {gt`Try again`}
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm-pill"
+                      variant={retry ? "outline" : "default"}
+                      disabled={!!busy}
+                      onClick={fixWithAI}
+                    >
+                      {gt`Connect AI`}
+                    </Button>
+                  </>
+                ) : retry ? (
                   <Button variant="outline" size="sm" disabled={!!busy} onClick={retry}>
                     {gt`Retry`}
                   </Button>

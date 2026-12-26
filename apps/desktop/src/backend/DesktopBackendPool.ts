@@ -311,15 +311,18 @@ export const layer = Layer.effect(
       // A start that lost a port race can never succeed on the port it lost: ask for a fresh one
       // before the retry. Never fails the exit path - the restart has to happen regardless.
       onExitBeforeReady: reselectPrimaryPort,
-      onStateDirOwned: () =>
-        DesktopHomeOwner.readLiveHomeOwner().pipe(
-          Effect.flatMap((owner) =>
-            electronDialog.showErrorBox(
-              m(msg("This T3 home is unavailable")),
-              DesktopHomeOwner.homeOwnedMessage(owner),
-            ),
+      onStateDirOwned: (run) =>
+        // A WSL primary owns the distro's home, so the desktop home's owner record says nothing about it.
+        (run.runningDistro === undefined
+          ? DesktopHomeOwner.readLiveHomeOwner().pipe(
+              Effect.map((owner) => DesktopHomeOwner.homeOwnedMessage(owner, environment.baseDir)),
+              Effect.provideContext(homeOwnerContext),
+            )
+          : Effect.succeed(DesktopHomeOwner.unknownHomeOwnerMessage(run.wslT3Home ?? null))
+        ).pipe(
+          Effect.flatMap((message) =>
+            electronDialog.showErrorBox(m(msg("This T3 home is unavailable")), message),
           ),
-          Effect.provideContext(homeOwnerContext),
           Effect.andThen(electronApp.quit),
         ),
     });

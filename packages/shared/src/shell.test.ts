@@ -12,6 +12,7 @@ import * as Path from "effect/Path";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -32,6 +33,7 @@ import {
   mergePathValues,
   npmShimExecutable,
   preferGitForWindowsBinary,
+  probeAppleDeveloperDirectory,
   readEnvironmentFromLoginShell,
   readEnvironmentFromWindowsShell,
   resolveCommandPath,
@@ -42,6 +44,7 @@ import {
   WindowsPathRegistry,
   WindowsShellEnvironment,
   type WindowsShellEnvironmentReader,
+  withoutAppleToolsDialog,
   XcodeGitLocation,
 } from "./shell.ts";
 
@@ -569,6 +572,27 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
     }),
   );
 
+  it.effect("runs Windows script entries through node", () =>
+    Effect.gen(function* () {
+      const script = "C:\\npm\\node_modules\\wrapper\\bin\\wrapper.js";
+      const command = yield* resolveSpawnCommand(script, ["--version"], {
+        env: { PATH: "C:\\node", PATHEXT: ".COM;.EXE;.BAT;.CMD" },
+      }).pipe(
+        Effect.provideService(HostProcess.Platform, "win32"),
+        Effect.provideService(CommandResolutionCache, new Map()),
+        Effect.provideService(SpawnExecutableResolution, (candidate) =>
+          candidate === "node" ? "C:\\node\\node.exe" : candidate,
+        ),
+      );
+
+      expect(command).toEqual({
+        command: "C:\\node\\node.exe",
+        args: [script, "--version"],
+        shell: false,
+      });
+    }),
+  );
+
   it.effect("builds one escaped cmd.exe line for Windows command shims", () =>
     Effect.gen(function* () {
       const command = yield* resolveSpawnCommand(
@@ -681,6 +705,128 @@ effectIt.layer(NodeServices.layer)("resolveSpawnCommand", (it) => {
         expect(yield* linux.resolve).toBe("git");
       }).pipe(Effect.provideService(CommandResolutionCache, new Map())),
     );
+
+    describe("without Apple's developer tools", () => {
+      type Answer = { readonly error?: object; readonly stdout?: string; readonly throws?: Error };
+      const NO_TOOLS: Answer = { error: { code: 2, killed: false } };
+      // A folder without git, as in an Xcode that lacks it, still has compilers and simulators.
+      const TOOLS: Answer = { stdout: `${NodeOS.tmpdir()}\n` };
+
+      const withXcodeSelect = <A, E, R>(
+        first: Answer,
+        body: (host: { answer: Answer; calls: number }) => Effect.Effect<A, E, R>,
+      ) => {
+        const host = { answer: first, calls: 0 };
+        return Effect.acquireUseRelease(
+          Effect.sync(() =>
+            nativeProbe.execFile.mockImplementation(((
+              file: string,
+              args: ReadonlyArray<string>,
+              _options: object,
+              done: (error: object | null, stdout: string, stderr: string) => void,
+            ) => {
+              expect([file, ...args]).toEqual(["/usr/bin/xcode-select", "-p"]);
+              host.calls += 1;
+              if (host.answer.throws) throw host.answer.throws;
+              done(host.answer.error ?? null, host.answer.stdout ?? "", "");
+            }) as never),
+          ),
+          () => body(host),
+          () => Effect.sync(() => nativeProbe.execFile.mockImplementation(nativeProbe.original)),
+        ).pipe(Effect.provideService(CommandResolutionCache, new Map()));
+      };
+
+      it.effect("starts neither xcrun nor git, and finds git soon after an install", () =>
+        withXcodeSelect(NO_TOOLS, (select) =>
+          Effect.gen(function* () {
+            const { host, resolve } = setup({ gitOnPath: "/usr/bin/git", xcrunGit: XCODE_GIT });
+            const missing = yield* resolve;
+            expect(host.xcrunCalls).toBe(0);
+            expect(["git", "/usr/bin/git"]).not.toContain(missing);
+            expect(NodeFS.existsSync(missing)).toBe(false);
+            yield* resolve;
+            expect(select.calls).toBe(1);
+
+            select.answer = TOOLS;
+            yield* TestClock.adjust("6 seconds");
+            expect(yield* resolve).toBe(XCODE_GIT);
+          }),
+        ),
+      );
+
+      it.effect("treats a selected folder that is gone as missing tools", () =>
+        withXcodeSelect({ stdout: "/nonexistent/CommandLineTools\n" }, () =>
+          Effect.gen(function* () {
+            const { host, resolve } = setup({ gitOnPath: "/usr/bin/git", xcrunGit: XCODE_GIT });
+            expect(yield* resolve).not.toBe(XCODE_GIT);
+            expect(host.xcrunCalls).toBe(0);
+          }),
+        ),
+      );
+
+      it.effect("keeps using git when xcode-select times out or cannot start", () =>
+        Effect.forEach(
+          [
+            { error: { code: null, killed: true, signal: "SIGTERM" } },
+            { error: { code: "ENOENT" } },
+            { throws: new Error("spawn E2BIG") },
+          ],
+          (answer) =>
+            withXcodeSelect(answer, () =>
+              Effect.gen(function* () {
+                const { resolve } = setup({ gitOnPath: "/usr/bin/git", xcrunGit: XCODE_GIT });
+                expect(yield* resolve).toBe(XCODE_GIT);
+              }),
+            ),
+        ),
+      );
+
+      it.effect("propagates cancellation during the developer directory probe", () =>
+        withXcodeSelect(TOOLS, (select) =>
+          Effect.promise(async () => {
+            const controller = new AbortController();
+            const pending = probeAppleDeveloperDirectory({}, controller.signal);
+            controller.abort();
+            await expect(pending).rejects.toBe(controller.signal.reason);
+            expect(select.calls).toBe(1);
+          }),
+        ),
+      );
+
+      it.effect("names Apple's folder for programs that start git, only while it is missing", () =>
+        withXcodeSelect(NO_TOOLS, (select) =>
+          Effect.gen(function* () {
+            const env = { PATH: "/usr/bin" };
+            const own = { ...env, DEVELOPER_DIR: "/Applications/Xcode-beta.app" };
+            expect(yield* withoutAppleToolsDialog(env)).toEqual({
+              ...env,
+              DEVELOPER_DIR: "/Library/Developer/CommandLineTools",
+            });
+            expect(yield* withoutAppleToolsDialog(own)).toBe(own);
+
+            select.answer = { error: { code: null, killed: true, signal: "SIGTERM" } };
+            yield* TestClock.adjust("6 seconds");
+            expect(yield* withoutAppleToolsDialog(env)).toBe(env);
+          }).pipe(
+            Effect.provideService(HostProcess.Platform, "darwin"),
+            Effect.provideService(HostProcess.Environment, {}),
+          ),
+        ),
+      );
+
+      it.effect("uses another git first on PATH without asking xcode-select", () =>
+        withXcodeSelect(NO_TOOLS, (select) =>
+          Effect.gen(function* () {
+            const { host, resolve } = setup({
+              gitOnPath: "/opt/homebrew/bin/git",
+              xcrunGit: XCODE_GIT,
+            });
+            expect(yield* resolve).toBe("git");
+            expect([select.calls, host.xcrunCalls]).toEqual([0, 0]);
+          }),
+        ),
+      );
+    });
   });
 
   it.effect("does not fall back to a shell for unresolved Windows commands", () =>

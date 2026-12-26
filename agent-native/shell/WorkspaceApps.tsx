@@ -83,8 +83,11 @@ import { mailShortcutInGuest, type MailShortcut, type MailShortcutAction } from 
 import { workspaceAppContext, waitForWorkspaceAppContext } from "./workspaceAppContext";
 import {
   appFocusBlock,
+  cancelGuestFrameFocus,
   createChromeClickArm,
+  hasPendingGuestFrameFocus,
   keepAppKeyboardFocus,
+  requestGuestFrameFocus,
 } from "./workspaceAppFocus.logic";
 import {
   searchWorkspaceAppDecks,
@@ -1032,7 +1035,7 @@ export function useWorkspaceAppHistory(entry: ShellAppEntry): WorkspaceAppHistor
 function openLauncherFrame(): HTMLIFrameElement | undefined {
   return Array.from(
     document.querySelectorAll<HTMLIFrameElement>("iframe[data-launcher-app-frame]:not([inert])"),
-  ).find((candidate) => candidate.checkVisibility());
+  ).find((candidate) => candidate.closest("[inert]") == null && candidate.checkVisibility());
 }
 
 const FLUSH_TIMEOUT_MS = 1_000;
@@ -1074,11 +1077,15 @@ function reloadLauncherFrame(): boolean {
   } catch {
     /* cross-origin: the flush below answers for it */
   }
+  requestGuestFrameFocus(frame, { waitForLoad: true });
   reloadingFrame = frame;
   void flushLauncherEditors().then((synced) => {
     reloadingFrame = null;
     // Another frame, or another edition of this one, is open now: reload nothing rather than the wrong page.
-    if (openLauncherFrame() !== frame || frame.src !== src) return;
+    if (openLauncherFrame() !== frame || frame.src !== src) {
+      cancelGuestFrameFocus(frame);
+      return;
+    }
     const report = {
       id: frame.dataset.editorId ?? "",
       title: frame.title,
@@ -1087,15 +1094,21 @@ function reloadLauncherFrame(): boolean {
     const found = protectedEditors({ synced, frames: [report] }) ?? [];
     const known = leaving || found.some((editor) => editor.known);
     const name = frame.title || "this app";
-    if (
-      (known || found.length > 0) &&
-      !window.confirm(
-        known
-          ? `Reload ${name}? You have unsaved changes that will be lost.`
-          : `Reload ${name}? It may have unsaved changes that will be lost.`,
-      )
-    )
-      return;
+    if (known || found.length > 0) {
+      const wantsFocus = hasPendingGuestFrameFocus(frame);
+      if (
+        !window.confirm(
+          known
+            ? `Reload ${name}? You have unsaved changes that will be lost.`
+            : `Reload ${name}? It may have unsaved changes that will be lost.`,
+        )
+      ) {
+        cancelGuestFrameFocus(frame);
+        return;
+      }
+      // The native confirm prompt blurs the window; keep the wish only if it was still live before asking.
+      if (wantsFocus) requestGuestFrameFocus(frame, { waitForLoad: true });
+    }
     reloadEditorFrame(frame);
   });
   return true;

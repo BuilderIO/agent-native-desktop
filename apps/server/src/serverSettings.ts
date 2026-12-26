@@ -58,8 +58,6 @@ import {
   applyServerSettingsPatch,
   setProjectMcpServer,
   deriveLegacyProjectOverrides,
-  fallbackTextGenerationModelSelection,
-  isModelSelectionProviderEnabled,
 } from "@t3tools/shared/serverSettings";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as ManagedPolicy from "./policy/ManagedPolicy.ts";
@@ -87,10 +85,15 @@ import {
   type SettingsSecret,
 } from "./settingsSecrets.ts";
 
-export {
-  resolveReviewGuideModelSelection,
-  resolveSourceControlWriterModelSelection,
-} from "@t3tools/shared/serverSettings";
+/** The settings decoder fills in Codex even when no text model was chosen. */
+export function chosenTextModel(settings: ServerSettings, specific: ModelSelection | null) {
+  if (specific) return specific;
+  const selection = settings.textGenerationModelSelection;
+  const builtin = DEFAULT_SERVER_SETTINGS.textGenerationModelSelection;
+  return selection.instanceId === builtin.instanceId && selection.model === builtin.model
+    ? null
+    : selection;
+}
 
 const encodeServerSettings = Schema.encodeEffect(ServerSettings);
 const encodeServerSettingsJson = Schema.encodeUnknownEffect(fromJsonStringPretty(ServerSettings));
@@ -401,7 +404,7 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
   const currentSettingsRef = yield* Ref.make<ServerSettings>(initialSettings);
   const changesPubSub = yield* PubSub.unbounded<ServerSettings>();
   const writeSemaphore = yield* Semaphore.make(1);
-  const getSettings = Ref.get(currentSettingsRef).pipe(Effect.map(resolveTextGenerationProvider));
+  const getSettings = Ref.get(currentSettingsRef);
 
   const updateTestSettings = (
     update: (current: ServerSettings) => Effect.Effect<ServerSettings, ServerSettingsError>,
@@ -411,7 +414,6 @@ const makeTest = Effect.fn("serverSettings.makeTest")(function* (
         Effect.flatMap(update),
         Effect.flatMap(normalizeServerSettings),
         Effect.tap((nextSettings) => Ref.set(currentSettingsRef, nextSettings)),
-        Effect.map(resolveTextGenerationProvider),
         Effect.tap((resolved) => PubSub.publish(changesPubSub, resolved)),
       ),
     );
@@ -542,7 +544,13 @@ function readMcpServerSnippet(entry: unknown): unknown {
           ...(sensitive && { sensitive }),
         }))
       : values;
-  const enabled = "enabled" in entry ? { enabled: entry.enabled } : {};
+  // Other agents' configs write `disabled`; an explicit `enabled` still wins.
+  const enabled =
+    "enabled" in entry
+      ? { enabled: entry.enabled }
+      : entry.disabled === true
+        ? { enabled: false }
+        : {};
   if (typeof entry.command === "string") {
     const { args, env } = entry;
     const transport = { type: "stdio", command: entry.command, args, env: variables(env) };
@@ -773,40 +781,6 @@ function migrateLegacyProviderSettings(
   };
 }
 
-type DriverAllowed = (driver: ProviderDriverKind) => boolean;
-const anyDriver: DriverAllowed = () => true;
-
-function resolveTextGenerationProvider(
-  settings: ServerSettings,
-  isDriverAllowed: DriverAllowed = anyDriver,
-): ServerSettings {
-  const selection = settings.textGenerationModelSelection;
-  return isModelSelectionProviderEnabled(settings, selection) &&
-    isDriverAllowed(
-      settings.providerInstances[selection.instanceId]?.driver ??
-        ProviderDriverKind.make(selection.instanceId),
-    )
-    ? settings
-    : fallbackTextGenerationProvider(settings, isDriverAllowed);
-}
-
-function fallbackTextGenerationProvider(
-  settings: ServerSettings,
-  isDriverAllowed: DriverAllowed,
-): ServerSettings {
-  const fallback = fallbackTextGenerationModelSelection(
-    settings.providerInstances,
-    (instanceId, driver) =>
-      // A default instance id can be configured with another driver.
-      isDriverAllowed(settings.providerInstances[instanceId]?.driver ?? driver) &&
-      resolveProviderInstanceEnabled(
-        settings.providerInstances[instanceId] ?? { driver, config: {} },
-      ),
-    { defaultModelSelection: settings.defaultModelSelection },
-  );
-  return fallback === null ? settings : { ...settings, textGenerationModelSelection: fallback };
-}
-
 const ATOMIC_SETTINGS_KEYS: ReadonlySet<string> = new Set([
   "backgroundActivity",
   "automaticGitFetchInterval",
@@ -948,10 +922,7 @@ const make = Effect.gen(function* () {
   } = yield* ManagedPolicy.ManagedPolicy;
   // Locks are laid over every settings value that leaves this service, never persisted.
   const toEffective = (settings: ServerSettings) =>
-    resolveTextGenerationProvider(
-      managedProviders.applyLimits(managed.applyLocks(settings)),
-      managedProviders.isDriverAllowed,
-    );
+    managedProviders.applyLimits(managed.applyLocks(settings));
   const writeSemaphore = yield* Semaphore.make(1);
   const cacheKey = "settings" as const;
   const changesPubSub = yield* PubSub.unbounded<ServerSettings>();

@@ -21,6 +21,7 @@ import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createDeveloperToolsApps, isDeveloperToolAppId } from "./DeveloperToolsApps.ts";
 import { createAppTab } from "./AppTab.ts";
+import { confirmCloseUnsavedViews, type UnsavedViewTarget } from "../window/UnsavedEditors.ts";
 import { createLocalAppView } from "./LocalTab.ts";
 import { verifyLocalApp } from "./LocalAppVerify.ts";
 import { captureAppView } from "./AppViewCapture.ts";
@@ -65,18 +66,25 @@ import {
   NATIVE_EXTERNAL_APP_MANIFESTS,
 } from "./NativeExternalApp.ts";
 import { createNativeAppReload, type NativeReloadAdapter } from "./NativeAppReload.ts";
-import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTools.ts";
+import { installAppleTools } from "./AppleTools.ts";
+import {
+  appleToolsNeeded,
+  createEditorBuildTools,
+  EditorPrerequisiteError,
+} from "./EditorBuildTools.ts";
 import { createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
+import { createLiveSourceMods, sourceModRows } from "./LiveSourceMods.ts";
 import { createCommunityApps, slugify, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createPhoneApps } from "./PhoneApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
-import { isReviewedConflict } from "./ReviewedTransaction.ts";
+import { isReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
+import { installRevision } from "./InstallRevision.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
   appFlowyMentionsSha256,
@@ -313,6 +321,44 @@ async function confirmEditorSetup(
   return showSetupDialog(options, owner, signal);
 }
 
+/** Settles before any download, so macOS never opens its own install prompt during a build. */
+async function appleToolsReady(
+  appId: string,
+  owner: Electron.WebContents | undefined,
+  signal: AbortSignal,
+) {
+  const spec = editorSourceById(appId);
+  if (
+    HostProcess.Platform.defaultValue() !== "darwin" ||
+    spec?.kind !== "rust-trunk" ||
+    !spec.needsAppleTools
+  )
+    return true;
+  const { m } = await import("../i18n/messages.ts");
+  return installAppleTools(
+    async () =>
+      !!owner &&
+      showSetupDialog(
+        {
+          type: "question",
+          message: m(msg`${{ name: spec.name }} needs Apple’s developer tools`),
+          detail: m(
+            msg(
+              "They’re free, and Apple’s installer downloads them. Setup continues by itself when they’re ready.",
+            ),
+          ),
+          buttons: [m(msg("Open Apple’s installer")), m(msg("Cancel"))],
+          defaultId: 0,
+          cancelId: 1,
+        },
+        owner,
+        signal,
+      ),
+    process.env,
+    signal,
+  );
+}
+
 export function resolveBundledEditorDir(
   kind: "editor-mods" | "editor-defaults",
   id: string,
@@ -377,6 +423,7 @@ export const sourceRequest = Schema.Struct({
     "reviewedInspect",
     "reviewedDiscard",
     "reviewedClaimDiagnosis",
+    "installRevision",
     ...reviewedCommands,
     "personalApps",
     "teamList",
@@ -407,6 +454,7 @@ export const sourceRequest = Schema.Struct({
     "modPublish",
     "modWithdraw",
     "modDirectory",
+    "modRefresh",
     "modDownload",
     "modUrlPreview",
     "githubImport",
@@ -455,6 +503,7 @@ export const sourceRequest = Schema.Struct({
     "open",
     "reopenT3",
     "close",
+    "checkUnsaved",
     "prepare",
     "status",
     "review",
@@ -583,6 +632,8 @@ export const sourceRequest = Schema.Struct({
   ),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
+  force: Schema.optional(Schema.Boolean),
+  reload: Schema.optional(Schema.Boolean),
   modId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
@@ -882,9 +933,16 @@ export function createSourceLauncher(
   }
   const presentonRoot = NodePath.join(root, "presenton");
   const presenton = createPresentonRuntime(presentonRoot);
+  const editorModsDir =
+    editorEditionsOptions?.basePatchesDir ??
+    ((id: string) => resolveBundledEditorDir("editor-mods", editorModsName(id)));
+  const liveMods = createLiveSourceMods(NodePath.join(root, "live-mods"), {
+    bundledDir: editorModsDir,
+  });
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
+    livePatch: liveMods.patch,
     preparePresenton: (workspace, node) => preparePresenton(workspace, presentonRoot, node),
-    basePatchesDir: (id) => resolveBundledEditorDir("editor-mods", editorModsName(id)),
+    basePatchesDir: editorModsDir,
     bundledStock: (id) => {
       const stock = releaseStock(id);
       if (stock !== undefined) return stock ?? undefined;
@@ -931,7 +989,17 @@ export function createSourceLauncher(
   });
   const tabs = new Map<
     string,
-    Pick<ReturnType<typeof createAppTab>, "open" | "close" | "remove" | "bounds" | "capture">
+    Pick<ReturnType<typeof createAppTab>, "open" | "remove" | "bounds" | "capture"> & {
+      close(options?: {
+        readonly confirm?: boolean;
+        readonly flush?: boolean;
+        readonly action?: "close" | "reload";
+        readonly expectedSession?: symbol;
+      }): Promise<boolean | void>;
+      sessionToken?(): symbol | undefined;
+      unsavedTarget?(): UnsavedViewTarget | undefined;
+      checkUnsaved?(): Promise<boolean>;
+    }
   >([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
@@ -1267,7 +1335,11 @@ export function createSourceLauncher(
     };
   }
   let verifiedPatches = new Set<string>();
-  async function t3Catalog(selected?: SourceMod, active?: ReadonlyMap<string, boolean>) {
+  async function t3Catalog(
+    selected?: SourceMod,
+    active?: ReadonlyMap<string, boolean>,
+    changed?: Set<string>,
+  ) {
     if (!reviewed) {
       const cached = await team.cached();
       reviewed ??= cached;
@@ -1299,7 +1371,9 @@ export function createSourceLauncher(
       ? []
       : active
         ? [...seen].filter((patch) => active.get(patch) ?? verifiedPatches.has(patch))
-        : await editions.installedPatches([...seen]);
+        : changed
+          ? await editions.installedPatches([...seen], changed)
+          : await editions.installedPatches([...seen]);
     if (!updating && !active && !selected) verifiedPatches = new Set(installedPatches);
     for (const [index, { current, previous }] of revisions) {
       const prior = previous.find(({ payload }) => installedPatches.includes(payload.patch));
@@ -1335,7 +1409,8 @@ export function createSourceLauncher(
   async function trustedMods(appId?: string) {
     const result: ReviewedItem[] = [];
     if (t3Supported && (appId === undefined || appId === "t3")) {
-      const { mods, installedPatches } = await t3Catalog();
+      const changed = new Set<string>();
+      const { mods, installedPatches } = await t3Catalog(undefined, undefined, changed);
       const stock = store.list();
       const undo = await editions.reviewedUndo();
       const status = await editions.status();
@@ -1363,7 +1438,9 @@ export function createSourceLauncher(
           appId: "t3",
           id,
           name,
-          description: mod.intent ?? mod.instructions,
+          description: changed.has(mod.patch)
+            ? "This mod is installed. Your saved changes overlap it. Ask for help in chat to remove it."
+            : (mod.intent ?? mod.instructions),
           drift: !!status.updatePending && !status.preview && !updating,
           patch: requireMod(mod).patch,
           installed,
@@ -1388,14 +1465,19 @@ export function createSourceLauncher(
         const pinned = spec.reviewedPatchSha256
           ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
           : [];
-        const entries = await Promise.all(
-          [...pinned, ...(spec.additionalReviewedPatches ?? [])].map(async (patch) => ({
-            patch,
-            entry: await editorEditions.batchPatch(spec.id, patch.sha256).catch(() => undefined),
-          })),
+        const builtIn = [...pinned, ...(spec.additionalReviewedPatches ?? [])];
+        const live = (await liveMods.list(spec).catch(() => [])).filter(
+          (mod) => !builtIn.some((patch) => patch.sha256 === mod.sha256),
         );
-        for (const { patch, entry } of entries) {
-          if (!entry) continue;
+        const rows = await sourceModRows(
+          builtIn.map((patch) => ({
+            ...patch,
+            mod: packageForPatch(spec.id, patch.sha256)?.manifest,
+          })),
+          live,
+          (sha, listed, earlier) => editorEditions.batchPatch(spec.id, sha, listed, earlier),
+        );
+        for (const { patch, entry, isLive, removeToUpdate, undoCard } of rows) {
           const id = spec.id + ":" + patch.sha256;
           result.push({
             appId: spec.id,
@@ -1407,6 +1489,9 @@ export function createSourceLauncher(
             drift: entry.drift,
             installed: entry.installed,
             canUndo: !!entry.undo?.includes(id),
+            ...(isLive ? { live: true as const } : {}),
+            ...(removeToUpdate ? { removeToUpdate } : {}),
+            ...(undoCard ? { undoCard: spec.id + ":" + undoCard } : {}),
             // Excalidraw (examples excluded) needs about 3.1 GB plus staging headroom.
             // Rust editors reserve their 10 GiB cold build start (8 GiB budget over the
             // 6,063 MiB measured peak, plus the 2 GiB floor) as 11 decimal GB.
@@ -1421,7 +1506,11 @@ export function createSourceLauncher(
     return result.sort((a, b) => a.id.localeCompare(b.id));
   }
   let editorSetup = Promise.resolve();
-  async function prepareReviewed(appId: string, signal: AbortSignal) {
+  async function prepareReviewed(
+    appId: string,
+    signal: AbortSignal,
+    operation: ReviewedChange["operation"],
+  ) {
     // Add authorizes only the built-in, checksum-pinned, profile-local dependency plan.
     const localOnly = async () => !disposed && !signal.aborted;
     if (appId === "t3") {
@@ -1435,6 +1524,11 @@ export function createSourceLauncher(
     }
     const spec = editorSourceById(appId);
     if (!spec) throw new Error("Unknown editor.");
+    // Apple's installer can take many minutes. Wait here so that other apps' setups don't.
+    const owner = gets.ownerOf(appId) ?? requesters.get(appId) ?? shellWindow;
+    if (!(await appleToolsReady(appId, owner, signal)))
+      throw new EditorPrerequisiteError(appleToolsNeeded);
+    signal.throwIfAborted();
     // Editor toolchains share a cache. Source downloads are independent.
     const setup = new Promise<void>((resolve, reject) => {
       if (signal.aborted) {
@@ -1462,7 +1556,7 @@ export function createSourceLauncher(
     const packageCheck = async () => {
       if (spec.kind !== "rust-trunk" || !ensurePackage) return;
       const installed = await ensurePackage(appId, { signal });
-      if (installed.version !== spec.version)
+      if (operation !== "remove" && operation !== "undo" && installed.version !== spec.version)
         throw new Error("Update this editor before installing mods.");
     };
     const results = await Promise.allSettled([
@@ -1526,6 +1620,11 @@ export function createSourceLauncher(
     catalog: trustedMods,
     freeBytes,
     prepare: prepareReviewed,
+    download(item, signal) {
+      const spec = editorSourceById(item.appId);
+      if (!spec) throw new Error("Unknown editor.");
+      return liveMods.get(spec, item.id.slice(spec.id.length + 1), signal);
+    },
     async apply(appId, change) {
       if (appId === "t3") {
         const clientDir = await editions.applyReviewed(change);
@@ -1840,6 +1939,7 @@ export function createSourceLauncher(
       !owner.isDestroyed() &&
       request.action !== "cancelOpen" &&
       !isBackgroundOpen &&
+      !approvals.has(requestApp) &&
       !gets.has(requestApp)
     ) {
       requesters.set(requestApp, owner);
@@ -1902,12 +2002,14 @@ export function createSourceLauncher(
       case "styleStatus":
       case "styleDraftDigest":
       case "reviewedList":
+      case "installRevision":
       case "localList":
       case "githubStatus":
       case "communityList":
       case "communityStamp":
       case "teamList":
       case "modDirectory":
+      case "modRefresh":
       case "blenderStatus":
       case "appflowyStatus":
       case "appflowySourceStatus":
@@ -2030,6 +2132,8 @@ export function createSourceLauncher(
       displayName,
       frequency,
       id,
+      force,
+      reload,
       modId,
       version: release,
       workspace: expectedWorkspace,
@@ -2224,7 +2328,7 @@ export function createSourceLauncher(
         ) {
           if ((await freeBytes()) < (target.setupGB ?? 1) * 1_000_000_000)
             throw new Error("Not enough free space. Free space and retry this install.");
-          await prepareReviewed(target.appId, new AbortController().signal);
+          await prepareReviewed(target.appId, new AbortController().signal, "install");
           if (disposed || owner.isDestroyed() || installer.active(target.appId))
             throw new Error("The app changed. Refresh the catalog.");
         }
@@ -2351,6 +2455,20 @@ export function createSourceLauncher(
       if (!owner || owner.isDestroyed() || ids?.length !== 1 || !attemptId || !diagnosisThread)
         return { claimed: false };
       return { claimed: await installer.claimDiagnosis(ids[0]!, attemptId, diagnosisThread) };
+    }
+    if (action === "installRevision") {
+      if (!id) return {};
+      const [selected] = ids ?? [];
+      // Like the list below: a running build keeps the checkout, so use the last read then.
+      const patchDigest =
+        selected &&
+        (await installer.patchDigest(id, selected, !updating && busy !== "productionBuild"));
+      return {
+        installRevision: installRevision(id, selected, {
+          patchDigest: patchDigest || undefined,
+          t3Base: base,
+        }),
+      };
     }
     if (isReviewedCommand(action)) {
       if (!owner || owner.isDestroyed())
@@ -2741,6 +2859,7 @@ export function createSourceLauncher(
       return {
         publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),
       };
+    if (action === "modRefresh") return { modsChanged: await liveMods.refresh() };
     if (action === "modUrlPreview") {
       if (!modUrl) throw new Error("Paste a GitHub link to a mod.");
       return { modUrl: await previewGitHubMod(modUrl) };
@@ -3199,13 +3318,19 @@ export function createSourceLauncher(
         let cancelled = false;
         const setup = new AbortController();
         const signal = cancel ? AbortSignal.any([cancel, setup.signal]) : setup.signal;
+        // Background checks cannot ask for approval or take over a pending question.
+        const quiet = background && (action === "editorReview" || action === "editorPreview");
+        if (!quiet) {
+          if (approvals.has(id!)) return "cancelled";
+          approvals.set(id!, setup);
+        }
         try {
+          if (!quiet && !(await appleToolsReady(id!, owner ?? shellWindow, signal)))
+            return "cancelled";
           await editorEditions.ensureTools(
             id!,
             async (plan) => {
-              if (background && (action === "editorReview" || action === "editorPreview"))
-                return false;
-              approvals.set(plan.appId, setup);
+              if (quiet) return false;
               // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
               // pinned, profile-local setup runs without asking, as a reviewed Get does.
               // Background installs and preparation still require confirmation.
@@ -3472,6 +3597,44 @@ export function createSourceLauncher(
       const applied: unknown = await contents.executeJavaScriptInIsolatedWorld(1005, [{ code }]);
       return { applied: applied === true && review.capture(owner) === contents };
     }
+    if (action === "checkUnsaved") {
+      const target = id ? tabs.get(id) : undefined;
+      return { unsaved: target?.checkUnsaved ? await target.checkUnsaved() : false };
+    }
+    if (action === "close" && ids?.length) {
+      const captured = ids
+        .map((tabId) => tabs.get(tabId))
+        .filter((entry): entry is NonNullable<typeof entry> => !!entry)
+        .map((entry) => ({
+          entry,
+          token: entry.sessionToken?.(),
+          target: entry.unsavedTarget?.(),
+        }));
+      if (!force && owner && !owner.isDestroyed()) {
+        const host = Electron.BrowserWindow.fromWebContents(owner);
+        const targets = captured
+          .map((item) => item.target)
+          .filter((item): item is UnsavedViewTarget => !!item);
+        if (host && targets.length > 0) {
+          const confirmed = await confirmCloseUnsavedViews(
+            host,
+            targets,
+            reload ? "reload" : "close",
+          );
+          if (!confirmed) return { closed: false };
+        }
+      }
+      const results = await Promise.all(
+        captured.map(({ entry, token }) =>
+          entry.close({
+            confirm: false,
+            flush: Boolean(force),
+            ...(token && { expectedSession: token }),
+          }),
+        ),
+      );
+      return { closed: results.every((result) => result !== false) };
+    }
     if (id && (action === "pop" || action === "dock")) {
       const editor = id === "code-server" && macToolsSupported && localWeb.tabs.get(id);
       if (!owner || !editor) throw new Error("Invalid app window request.");
@@ -3480,8 +3643,15 @@ export function createSourceLauncher(
     }
     const tab = id && tabs.get(id);
     if (tab) {
-      if (action === "close") await tab.close();
-      else if (action === "open" && owner) {
+      if (action === "close") {
+        const closed =
+          (await tab.close(
+            force
+              ? { confirm: false, flush: true }
+              : { confirm: true, action: reload ? "reload" : "close" },
+          )) !== false;
+        return { closed };
+      } else if (action === "open" && owner) {
         return tab.open(owner);
       } else if (action === "bounds" && owner) {
         if (still) return { still: await pictureOf(tab.capture(owner)) };
@@ -4019,6 +4189,7 @@ export function createSourceLauncher(
       if (current.previewing) {
         throw new Error("Keep or discard your active source preview before updating this editor.");
       }
+      if (context.from.version === context.to.version) return;
       if (current.version !== context.to.version) {
         throw new Error(
           `Source editing is pinned to ${current.version}; wait for matching source metadata before upgrading to ${context.to.version}.`,

@@ -6,6 +6,16 @@ import * as Schema from "effect/Schema";
 
 import * as Electron from "electron";
 
+import { withLocalModWork } from "./LocalModActivity.ts";
+
+type FileDialogs = Pick<typeof Electron.dialog, "showOpenDialog" | "showSaveDialog">;
+let getFileDialogs = (): FileDialogs => Electron.dialog;
+
+/** Test seam: replaces native open/save file dialogs. */
+export function setFileDialogsForTest(next: (() => FileDialogs) | undefined) {
+  getFileDialogs = next ?? (() => Electron.dialog);
+}
+
 export class ElectronDialogPickFolderError extends Schema.TaggedError<ElectronDialogPickFolderError>()(
   "ElectronDialogPickFolderError",
   {
@@ -155,10 +165,12 @@ export const make = ElectronDialog.of({
     });
     const result = yield* Effect.tryPromise({
       try: () =>
-        Option.match(input.owner, {
-          onNone: () => Electron.dialog.showOpenDialog(openDialogOptions),
-          onSome: (owner) => Electron.dialog.showOpenDialog(owner, openDialogOptions),
-        }),
+        withLocalModWork(() =>
+          Option.match(input.owner, {
+            onNone: () => getFileDialogs().showOpenDialog(openDialogOptions),
+            onSome: (owner) => getFileDialogs().showOpenDialog(owner, openDialogOptions),
+          }),
+        ),
       catch: (cause) =>
         new ElectronDialogPickFolderError({
           ownerWindowId,
@@ -185,10 +197,12 @@ export const make = ElectronDialog.of({
     };
     const result = yield* Effect.tryPromise({
       try: () =>
-        Option.match(input.owner, {
-          onNone: () => Electron.dialog.showOpenDialog(openDialogOptions),
-          onSome: (owner) => Electron.dialog.showOpenDialog(owner, openDialogOptions),
-        }),
+        withLocalModWork(() =>
+          Option.match(input.owner, {
+            onNone: () => getFileDialogs().showOpenDialog(openDialogOptions),
+            onSome: (owner) => getFileDialogs().showOpenDialog(owner, openDialogOptions),
+          }),
+        ),
       catch: (cause) =>
         new ElectronDialogPickFilesError({
           ownerWindowId,
@@ -200,7 +214,7 @@ export const make = ElectronDialog.of({
   }),
   showSaveDialog: Effect.fn("ElectronDialog.showSaveDialog")(function* (options) {
     const result = yield* Effect.tryPromise({
-      try: () => Electron.dialog.showSaveDialog(options),
+      try: () => withLocalModWork(() => getFileDialogs().showSaveDialog(options)),
       catch: (cause) =>
         new ElectronDialogShowSaveDialogError({ defaultPath: options.defaultPath ?? null, cause }),
     });

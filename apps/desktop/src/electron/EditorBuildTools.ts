@@ -6,6 +6,7 @@ import {
 } from "@agent-native/shell/editorSources";
 import {
   installRuntime,
+  placeTool,
   managedLinker,
   linkerRelease,
   nightlyRelease,
@@ -14,6 +15,7 @@ import {
 } from "./OpenDawTools.ts";
 import { createT3BuildTools, nodeWithNpm, downloadPinned, verifyTool } from "./T3BuildTools.ts";
 import { gitRelease, intelMac } from "./MacToolReleases.ts";
+import { hasAppleTools } from "./AppleTools.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -31,6 +33,9 @@ export class EditorPrerequisiteError extends Error {
     this.name = "EditorPrerequisiteError";
   }
 }
+
+/** The mod list translates this exact text. */
+export const appleToolsNeeded = "This needs Apple’s developer tools.";
 
 export interface EditorSetupPlan {
   readonly appId: string;
@@ -91,6 +96,7 @@ const rustTotalBytes = rustRelease.components.reduce((sum, item) => sum + item.b
 
 const trunkRelease = {
   title: "Trunk",
+  version: "0.22.2",
   url: `https://github.com/trunk-rs/trunk/releases/download/v0.22.2/trunk-${rustTarget}.tar.gz`,
   bytes: intelMac ? 9_206_909 : 8_272_810,
   hash: intelMac
@@ -244,6 +250,10 @@ function compatibleGit(version: string) {
   return !!match && (Number(match[1]) > 2 || (Number(match[1]) === 2 && Number(match[2]) >= 38));
 }
 
+function matchesPinnedRust(version: string) {
+  return /^rustc (\d+\.\d+\.\d+)\b/.exec(version)?.[1] === rustRelease.version;
+}
+
 function compatibleRust(version: string, minMinor: number) {
   const match = /^rustc (\d+)\.(\d+)\./.exec(version);
   return (
@@ -255,7 +265,11 @@ function requiresTrunk(spec: RustTrunkEditorSourceSpec) {
   return spec.build !== "xtask-web" && spec.id !== "effectcraft" && spec.id !== "filmcraft";
 }
 
-function compatibleTrunk(version: string) {
+function compatibleTrunk(version: string, expected: string) {
+  return /^trunk (\d+\.\d+\.\d+)\b/.exec(version)?.[1] === expected;
+}
+
+function compatibleTrunkFloor(version: string) {
   const match = /^trunk (\d+)\.(\d+)\./.exec(version);
   return !!match && (Number(match[1]) > 0 || Number(match[2]) >= 21);
 }
@@ -460,6 +474,7 @@ async function installRust(
   root: string,
   destination: string,
   release: typeof rustRelease | typeof nightlyRelease,
+  valid: () => Promise<unknown>,
   signal?: AbortSignal,
 ) {
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-rust-"));
@@ -489,8 +504,7 @@ async function installRust(
     }
     if (release === nightlyRelease) await prepareNightly(out, signal);
     signal?.throwIfAborted();
-    await NodeFSP.rm(destination, { recursive: true, force: true });
-    await NodeFSP.rename(out, destination);
+    await placeTool(out, destination, valid);
   } finally {
     await NodeFSP.rm(stage, { recursive: true, force: true });
   }
@@ -499,7 +513,10 @@ async function installRust(
 export function createEditorBuildTools(
   root: string,
   env: NodeJS.ProcessEnv,
-  options: { readonly autoInstall?: boolean } = {},
+  options: {
+    readonly autoInstall?: boolean;
+    readonly hasAppleTools?: typeof hasAppleTools;
+  } = {},
 ) {
   const search = [...new Set(env.PATH?.split(NodePath.delimiter).filter(NodePath.isAbsolute))];
   const gitDir = () => NodePath.join(root, `tool-git-${gitRelease.hash.slice(0, 12)}`);
@@ -584,45 +601,85 @@ export function createEditorBuildTools(
     return undefined;
   }
 
-  async function validRustPair(rustcPath: string, cargoPath: string, minMinor: number) {
+  async function validRustPair(
+    rustcPath: string,
+    cargoPath: string,
+    minMinor: number,
+  ): Promise<{ rustc: string; cargo: string } | undefined> {
+    // Probe outside any editor checkout and without an inherited toolchain override so a
+    // rustup proxy reports the host default, never an editor-pinned toolchain it may lack.
+    const probeEnv = { ...env, RUSTUP_TOOLCHAIN: undefined, RUSTUP_AUTO_INSTALL: "0" };
+    // Exact pins only where Desktop can download its managed copies; everywhere else the
+    // host tools are the only option, so any version meeting the editor's floor is reused.
+    const exact = canAutoInstall();
     try {
       await NodeFSP.access(rustcPath, NodeFS.constants.X_OK);
       await NodeFSP.access(cargoPath, NodeFS.constants.X_OK);
       const [version] = await Promise.all([
-        probeExec(rustcPath, ["--version"]),
-        probeExec(cargoPath, ["--version"]),
+        probeExec(rustcPath, ["--version"], probeEnv),
+        probeExec(cargoPath, ["--version"], probeEnv),
       ]);
-      if (!compatibleRust(version, minMinor)) return false;
-      const sysroot = await probeExec(rustcPath, ["--print", "sysroot"]);
-      return !!(
-        await exists(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"))
-      )?.isDirectory();
+      if (!(exact ? matchesPinnedRust(version) : compatibleRust(version, minMinor)))
+        return undefined;
+      const sysroot = await probeExec(rustcPath, ["--print", "sysroot"], probeEnv);
+      if (
+        !(
+          await exists(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"))
+        )?.isDirectory()
+      ) {
+        return undefined;
+      }
+      // Prefer the resolved toolchain's direct rustc/cargo binaries over the rustup proxies:
+      // a proxy would read the editor checkout's rust-toolchain.toml and fail when the host
+      // rustup lacks that pinned toolchain.
+      const directRustc = NodePath.join(sysroot, "bin/rustc");
+      const directCargo = NodePath.join(sysroot, "bin/cargo");
+      try {
+        await Promise.all([
+          NodeFSP.access(directRustc, NodeFS.constants.X_OK),
+          NodeFSP.access(directCargo, NodeFS.constants.X_OK),
+        ]);
+        return { rustc: directRustc, cargo: directCargo };
+      } catch {
+        // Without managed downloads a proxy pair at an acceptable version still builds;
+        // with them, never fall back to a proxy that reads the checkout's toolchain pin.
+        return exact ? undefined : { rustc: rustcPath, cargo: cargoPath };
+      }
     } catch {
-      return false;
+      return undefined;
     }
   }
 
+  async function managedRust(minMinor: number) {
+    const rustc = NodePath.join(rustDir(), "bin/rustc");
+    const cargo = NodePath.join(rustDir(), "bin/cargo");
+    return validRustPair(rustc, cargo, minMinor);
+  }
+
   async function findRust(minMinor: number): Promise<{ rustc: string; cargo: string } | undefined> {
-    const managedRustc = NodePath.join(rustDir(), "bin/rustc");
-    const managedCargo = NodePath.join(rustDir(), "bin/cargo");
-    if (await validRustPair(managedRustc, managedCargo, minMinor)) {
-      return { rustc: managedRustc, cargo: managedCargo };
-    }
+    const managed = await managedRust(minMinor);
+    if (managed) return managed;
     for (const bin of search) {
-      const rustc = NodePath.join(bin, "rustc");
-      const siblingCargo = NodePath.join(bin, "cargo");
-      if (await validRustPair(rustc, siblingCargo, minMinor)) {
-        return { rustc, cargo: siblingCargo };
-      }
+      const found = await validRustPair(
+        NodePath.join(bin, "rustc"),
+        NodePath.join(bin, "cargo"),
+        minMinor,
+      );
+      if (found) return found;
     }
     return undefined;
   }
 
   async function findTrunk() {
+    // Exact Trunk pin only where managed downloads exist; elsewhere trunk 0.21+ builds.
+    const trunkOk = (version: string) =>
+      canAutoInstall()
+        ? compatibleTrunk(version, trunkRelease.version)
+        : compatibleTrunkFloor(version);
     const managed = NodePath.join(trunkDir(), "trunk");
     if ((await exists(managed))?.isFile()) {
       try {
-        if (compatibleTrunk(await probeExec(managed, ["--version"]))) return managed;
+        if (trunkOk(await probeExec(managed, ["--version"]))) return managed;
       } catch {
         // Damaged managed trunk will be replaced after consent.
       }
@@ -631,7 +688,7 @@ export function createEditorBuildTools(
       const file = NodePath.join(bin, "trunk");
       try {
         await NodeFSP.access(file, NodeFS.constants.X_OK);
-        if (compatibleTrunk(await probeExec(file, ["--version"]))) return file;
+        if (trunkOk(await probeExec(file, ["--version"]))) return file;
       } catch {
         continue;
       }
@@ -790,22 +847,17 @@ export function createEditorBuildTools(
     return undefined;
   }
 
-  async function openDawLinker(signal?: AbortSignal) {
+  async function macLinker(spec: EditorSourceSpec, signal?: AbortSignal) {
     // Rust runs native build scripts even for a WASM target. Avoid invoking Apple's
     // cc shim without the command line tools, which would prompt for a global install.
-    if (HostProcess.Platform.defaultValue() !== "darwin") return {};
-    try {
-      const { stdout } = await execFile("/usr/bin/xcode-select", ["-p"], {
-        timeout: 4000,
-        env,
-        signal,
-      });
-      await NodeFSP.access(stdout.trim(), NodeFS.constants.X_OK);
-      return {};
-    } catch {
+    const check = options.hasAppleTools ?? hasAppleTools;
+    if (HostProcess.Platform.defaultValue() !== "darwin" || (await check(env, signal))) return {};
+    if (spec.kind === "rust-trunk" && spec.needsAppleTools)
+      throw new EditorPrerequisiteError(appleToolsNeeded);
+    return managedLinker(linkerDir, signal).catch(() => {
       signal?.throwIfAborted();
-      return managedLinker(linkerDir, signal).catch(() => undefined);
-    }
+      return undefined;
+    });
   }
 
   async function openDawRust(signal?: AbortSignal) {
@@ -988,7 +1040,7 @@ export function createEditorBuildTools(
         findGit("probe", signal),
         findNpmNode(spec, signal),
         daw ? openDawRust(signal) : undefined,
-        daw ? openDawLinker(signal) : undefined,
+        daw ? macLinker(spec, signal) : undefined,
       ]);
       signal?.throwIfAborted();
       const missing = [];
@@ -1016,7 +1068,13 @@ export function createEditorBuildTools(
         try {
           if (item === gitRelease) await installGit(root, gitDir(), stop);
           else if (item === nightlyRelease)
-            await installRust(root, nightlyDir, nightlyRelease, stop);
+            await installRust(
+              root,
+              nightlyDir,
+              nightlyRelease,
+              () => verifyNightly(nightlyDir),
+              stop,
+            );
           else if (item === nodeWithNpm)
             await installRuntime(root, openDawNodeDir, nodeWithNpm, stop);
           else await installRuntime(root, linkerDir, linkerRelease, stop);
@@ -1156,21 +1214,31 @@ export function createEditorBuildTools(
     }
 
     const needsTrunk = requiresTrunk(spec);
-    const [git, rust, trunk, bindgen] = await Promise.all([
+    const [git, rust, trunk, bindgen, linker] = await Promise.all([
       findGit(),
       findRust(spec.minRustMinor),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
+      macLinker(spec, signal),
     ]);
-    const missing: Array<"git" | "rust" | "trunk" | "wasm-bindgen"> = [];
+    signal?.throwIfAborted();
+    const missing: Array<"git" | "rust" | "trunk" | "wasm-bindgen" | "linker"> = [];
     if (!git) missing.push("git");
     if (!rust) missing.push("rust");
     if (needsTrunk && !trunk) missing.push("trunk");
     if (!bindgen) missing.push("wasm-bindgen");
+    if (!linker) missing.push("linker");
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
+      const needed: Record<(typeof missing)[number], string> = {
+        linker: linkerRelease.title,
+        git: "git 2.38+",
+        rust: `Rust 1.${spec.minRustMinor}+ with wasm32-unknown-unknown target`,
+        trunk: "trunk 0.21+",
+        "wasm-bindgen": `wasm-bindgen ${spec.wasmBindgen}`,
+      };
       throw new Error(
-        `Install ${missing.join(", ")} (Rust with wasm32-unknown-unknown target and wasm-bindgen ${spec.wasmBindgen}) to edit ${spec.name} source on this platform.`,
+        `Install ${missing.join(", ")} (${missing.map((name) => needed[name]).join(", ")}) to edit ${spec.name} source on this platform.`,
       );
     }
     const wbSpec = wasmBindgenReleases[spec.wasmBindgen];
@@ -1179,12 +1247,14 @@ export function createEditorBuildTools(
       rust: rustRelease.title,
       trunk: trunkRelease.title,
       "wasm-bindgen": wbSpec.title,
+      linker: linkerRelease.title,
     };
     const sizes: Record<(typeof missing)[number], number> = {
       git: gitRelease.bytes,
       rust: rustTotalBytes,
       trunk: trunkRelease.bytes,
       "wasm-bindgen": wbSpec.bytes,
+      linker: linkerRelease.bytes,
     };
     const approved = await confirm({
       appId: spec.id,
@@ -1199,11 +1269,20 @@ export function createEditorBuildTools(
         case "git":
           return installGit(root, gitDir());
         case "rust":
-          return installRust(root, rustDir(), rustRelease);
+          return installRust(root, rustDir(), rustRelease, () => managedRust(spec.minRustMinor));
         case "trunk":
           return installSingleBinary(root, trunkRelease, "trunk", trunkDir());
         case "wasm-bindgen":
           return installSingleBinary(root, wbSpec, "wasm-bindgen", bindgenDir(spec.wasmBindgen));
+        case "linker": {
+          const timeout = AbortSignal.timeout(300_000);
+          return installRuntime(
+            root,
+            linkerDir,
+            linkerRelease,
+            signal ? AbortSignal.any([signal, timeout]) : timeout,
+          );
+        }
       }
     });
     const results = await Promise.allSettled(tasks);
@@ -1247,7 +1326,7 @@ export function createEditorBuildTools(
         throw new EditorPrerequisiteError(
           "Set up Rust nightly with rust-src and wasm32 for openDAW.",
         );
-      const linker = nightly ? await openDawLinker() : {};
+      const linker = nightly ? await macLinker(spec) : {};
       if (!linker) throw new EditorPrerequisiteError("Set up the Mac linker for openDAW.");
       return {
         program: node,
@@ -1369,20 +1448,30 @@ export function createEditorBuildTools(
       throw new Error(`trunk is not used for ${spec.name}.`);
     }
     const needsTrunk = requiresTrunk(spec);
-    const [rust, trunk, bindgen] = await Promise.all([
+    const [rust, trunk, bindgen, linker] = await Promise.all([
       findRust(spec.minRustMinor),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
       findWasmBindgen(spec.wasmBindgen),
+      macLinker(spec),
     ]);
-    if (!rust || (needsTrunk && !trunk) || !bindgen || (program === "trunk" && !trunk)) {
+    if (!rust || (needsTrunk && !trunk) || !bindgen || !linker || (program === "trunk" && !trunk)) {
       throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
     }
+    // The selected Rust binaries come first and every cargo bin directory (rustup proxies)
+    // leaves the tail, so trunk and build scripts can never resolve cargo/rustc through a
+    // host proxy that would read the editor's rust-toolchain.toml and fail offline.
+    const cargoBinDirs = new Set(
+      [
+        NodePath.join(NodeOS.homedir(), ".cargo", "bin"),
+        env.CARGO_HOME ? NodePath.join(env.CARGO_HOME, "bin") : undefined,
+      ].filter(Boolean),
+    );
     const path = [
+      NodePath.dirname(rust.rustc),
       NodePath.dirname(bindgen),
       trunk && NodePath.dirname(trunk),
-      NodePath.dirname(rust.rustc),
       NodePath.dirname(git),
-      env.PATH,
+      ...(env.PATH ?? "").split(NodePath.delimiter).filter((dir) => dir && !cargoBinDirs.has(dir)),
     ]
       .filter(Boolean)
       .join(NodePath.delimiter);
@@ -1394,6 +1483,9 @@ export function createEditorBuildTools(
         RUSTC: rust.rustc,
         CARGO: rust.cargo,
         RUSTC_BOOTSTRAP: "1",
+        RUSTUP_TOOLCHAIN: undefined,
+        RUSTUP_AUTO_INSTALL: "0",
+        ...linker,
         ...(NodePath.dirname(git) === gitDir()
           ? { GIT_EXEC_PATH: gitDir(), GIT_TEMPLATE_DIR: "" }
           : {}),

@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-timers -- standalone script with no Effect runtime: spawns the packaged app, prints progress, uses plain deadlines
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-console, effecttsgo/global-date, effecttsgo/global-timers -- standalone script with no Effect runtime: spawns the packaged app, prints progress, uses plain deadlines
 // Launches a packaged desktop app against a seeded T3 home, opens a thread, and checks its
 // messages render. Release jobs run it so a build whose backend or bundle cannot start fails
 // before it is published.
@@ -125,10 +125,27 @@ try {
     context.pages()[0] ?? (await context.waitForEvent("page", { timeout: STEP_TIMEOUT_MS }));
   // CDP can attach to a blank window while Electron is still loading the app.
   step = "waiting for the desktop renderer";
-  await page.waitForURL((url) => url.hostname === "app", {
-    waitUntil: "domcontentloaded",
-    timeout: STEP_TIMEOUT_MS,
-  });
+  const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });
+  const rendererDeadline = Date.now() + STEP_TIMEOUT_MS;
+  const waitForRenderer = (timeout: number) =>
+    page.waitForURL((url) => url.hostname === "app", { waitUntil: "domcontentloaded", timeout });
+  try {
+    await waitForRenderer(STEP_TIMEOUT_MS);
+  } catch (error) {
+    // A failed navigation can reject waitForURL before it matches the app.
+    if (
+      !(error instanceof Error) ||
+      !/^(?:page\.waitForURL: )?net::ERR_BLOCKED_BY_CLIENT\b/.test(error.message)
+    )
+      throw error;
+    console.warn("Desktop startup navigation was blocked. Checking renderer readiness.");
+    const remaining = rendererDeadline - Date.now();
+    if (remaining <= 0) throw error;
+    await thread.waitFor({ state: "visible", timeout: remaining });
+    const left = rendererDeadline - Date.now();
+    if (left <= 0) throw error;
+    await waitForRenderer(left);
+  }
   const applicationUrl = page.url();
   step = "checking loopback smoke boundaries";
   loopbackServer = NodeHttp.createServer((_request, response) => {
@@ -141,7 +158,7 @@ try {
   });
   const address = loopbackServer.address();
   if (!address || typeof address === "string") throw new Error("Loopback test server did not bind");
-  await page.goto(`http://127.0.0.1:${address.port}/`, { timeout: 10_000 });
+  await page.goto(`http://127.0.0.1:${address.port}/`, { timeout: STEP_TIMEOUT_MS });
   if ((await page.locator("body").innerText()) !== "local-ok")
     throw new Error("Electron could not load a local 127.0.0.1 page");
   const localResponse = await new Promise<{
@@ -212,10 +229,9 @@ try {
   )
     throw new Error("A browser non-loopback or service-worker smoke request was not refused");
   console.log("Real Electron smoke network proof passed (7 cases).");
-  await page.goto(applicationUrl, { timeout: 10_000 });
+  await page.goto(applicationUrl, { timeout: STEP_TIMEOUT_MS });
   try {
     step = `finding "${THREAD_TITLE}" in the sidebar`;
-    const thread = page.locator("li[data-thread-item]", { hasText: THREAD_TITLE });
     await thread.waitFor({ timeout: STEP_TIMEOUT_MS });
     step = "opening the thread";
     await thread.click();

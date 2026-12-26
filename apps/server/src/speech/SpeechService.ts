@@ -942,6 +942,15 @@ const make = Effect.gen(function* () {
     loaded = streamModel;
     const vadPath = yield* silenceModelPath(streamModel, options, streamModel.supportsStreaming);
     let translateToEnglish = false;
+    // Native streaming decoders ignore vocabulary, so a stream with dictionary terms decodes
+    // the finished recording once more the way a batch transcription would. Hints alone
+    // (sent with nearly every recording) are not worth a second decode.
+    const finalPass = () =>
+      streamModel.supportsStreaming && streamModel.supportsVocabulary && customWords.length > 0;
+    const finalVadPath = finalPass()
+      ? yield* silenceModelPath(streamModel, options, false)
+      : undefined;
+    let nativeOptions: Parameters<LoadedModel["begin"]>[0] = { timestamps: "none" };
     const beginStream = async () => {
       translateToEnglish =
         options.speechTranslateToEnglish &&
@@ -949,11 +958,12 @@ const make = Effect.gen(function* () {
         streamModel.supportsTranslation &&
         language !== "en";
       const begin = streamBeginOptions(streamModel, language, translateToEnglish, recognitionWords);
-      await streamModel.begin(begin.options, options.speechSilenceFiltering, vadPath);
+      nativeOptions = begin.options;
+      await streamModel.begin(nativeOptions, options.speechSilenceFiltering, vadPath);
       correct = makeSpeechTextCorrector(begin.vocabulary ? [] : customWords, dictionary);
       started = true;
     };
-    // Audio already fed is kept only when a CPU restart is still possible.
+    // Audio already fed is kept only for the final pass or while a CPU restart is still possible.
     const received: Float32Array[] = [];
     let retriedOnCpu = false;
     const shouldRetainForRetry = () =>
@@ -971,7 +981,7 @@ const make = Effect.gen(function* () {
       loaded = streamModel;
       await beginStream();
       let update: Awaited<ReturnType<LoadedModel["feed"]>> | undefined;
-      const replay = received.splice(0, received.length);
+      const replay = finalPass() ? [...received] : received.splice(0, received.length);
       for (const chunk of replay) {
         if (closed || signal.aborted) throw new Error("Speech stream is closed.");
         update = await streamModel.feed(chunk);
@@ -1011,7 +1021,7 @@ const make = Effect.gen(function* () {
               message: "Speech stream audio limit exceeded.",
             });
           const pcm = decodeSpeechPcm(bytes, wire.audioEncoding);
-          if (shouldRetainForRetry()) received.push(pcm);
+          if (finalPass() || shouldRetainForRetry()) received.push(pcm);
           let update: Awaited<ReturnType<LoadedModel["feed"]>> | undefined;
           try {
             update = await streamModel.feed(pcm);
@@ -1051,6 +1061,27 @@ const make = Effect.gen(function* () {
         } catch (cause) {
           started = false;
           throw cause;
+        }
+        if (text && finalPass()) {
+          const recording = new Float32Array(
+            received.reduce((sum, chunk) => sum + chunk.length, 0),
+          );
+          let offset = 0;
+          for (const chunk of received.splice(0, received.length)) {
+            recording.set(chunk, offset);
+            offset += chunk.length;
+          }
+          const inference = streamModel;
+          text = await inference
+            .transcribe(recording, nativeOptions, options.speechSilenceFiltering, finalVadPath)
+            .then(
+              (result) => result.text || text,
+              () => {
+                // The streamed text stands; a model that failed a run is not reused.
+                dropModel(inference);
+                return text;
+              },
+            );
         }
         finished = true;
         return correct(text);

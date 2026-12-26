@@ -3,6 +3,10 @@ import { FLUSH_EDITORS_EVENT, reloadEditorFrame } from "@agent-native/shell/unsa
 const TIMEOUT_MS = 400;
 let syncCount = 0;
 
+// These bring their work back after a restart and report only a cancelled save. Their "false" is too
+// little to reload them without asking, because the last seconds may not be stored yet.
+const RESTORED = ["filmcraft", "effectcraft", "lightcraft"];
+
 /**
  * The channel an editor frame answers on: PhotoCraft and its `photo-copy-*` session copies, or the
  * Crafts the host injects a reader into. FigCraft answers here only with its original tabs, since the
@@ -11,7 +15,10 @@ let syncCount = 0;
 export function dirtyChannel(editorId: string, unifiedTabs: boolean) {
   if (editorId === "photocraft" || editorId.startsWith("photo-copy-")) return "photocraft:dirty";
   if (
-    ["wordcraft", "gridcraft", "deckcraft"].includes(editorId) ||
+    ["wordcraft", "gridcraft", "deckcraft", "notecraft", "mailcraft", "solidcraft"].includes(
+      editorId,
+    ) ||
+    RESTORED.includes(editorId) ||
     (editorId === "figcraft" && !unifiedTabs)
   )
     return "agent-native:dirty";
@@ -37,6 +44,7 @@ export function connectEditorDirty(
     probe.disconnect();
     host.removeEventListener(FLUSH_EDITORS_EVENT, onFlush);
     frame.removeAttribute("data-unsaved-changes");
+    frame.removeAttribute("data-unsaved-sync");
   };
 }
 
@@ -47,6 +55,7 @@ export async function editorSaved(id: string) {
 }
 
 async function savedFrame(id: string) {
+  if (RESTORED.includes(id)) return false;
   const frames = () =>
     [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-editor-id]")].filter(
       (frame) => frame.dataset.editorId === id,
@@ -109,8 +118,13 @@ function dirtyProbe(host: Window, frame: HTMLIFrameElement, origin: string, chan
       const settle = (dirty: boolean | undefined) => {
         clearTimeout(timer);
         waiting.delete(syncId);
-        if (dirty === undefined) frame.removeAttribute("data-unsaved-changes");
-        else frame.dataset.unsavedChanges = String(dirty);
+        if (dirty === undefined) {
+          frame.removeAttribute("data-unsaved-changes");
+          frame.dataset.unsavedSync = "stale";
+        } else {
+          frame.dataset.unsavedChanges = String(dirty);
+          frame.dataset.unsavedSync = "ok";
+        }
         resolve(dirty !== undefined);
       };
       const timer = setTimeout(() => settle(undefined), TIMEOUT_MS);

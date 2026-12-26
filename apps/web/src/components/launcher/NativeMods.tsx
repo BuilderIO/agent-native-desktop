@@ -251,16 +251,11 @@ export function NativeMods({
         </p>
       ) : null}
       <ModGrid
-        items={mods.map((mod) => {
-          return {
-            key: mod.id,
-            promo: isPromoTile({
-              promoId: appId + ":" + mod.id,
-              installed: mod.installed,
-            }),
-            node: <NativeModCard appId={appId} mod={mod} busy={busy} />,
-          };
-        })}
+        items={mods.map((mod) => ({
+          key: mod.id,
+          promo: isPromoTile({ promoId: appId + ":" + mod.id }),
+          node: <NativeModCard appId={appId} mod={mod} busy={busy} />,
+        }))}
       />
     </ModCollection>
   );

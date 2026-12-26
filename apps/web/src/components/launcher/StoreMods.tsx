@@ -17,12 +17,13 @@ import { useGT, useMessages, T } from "gt-react";
 import { ModInformation, starterBatchEntries, useModUninstall } from "../mods/ModsPage";
 import { DiscoverGrid, HighlightGrid } from "./FeaturedRail";
 import { StoreShare } from "./StoreShare";
-import { ModCard, ModCollection } from "./ModCard";
+import { isPromoTile, ModCard, ModCollection, promosFirst } from "./ModCard";
 import { EditorRecommendation, editorRecommendations } from "./EditorRecommendations";
 import { sidebarListing } from "./SidebarModCard";
 import { ModScreenshot } from "./ModScreenshot";
 import { RefreshCwIcon } from "lucide-react";
 import {
+  isValidElement,
   type ReactNode,
   useContext,
   useEffect,
@@ -58,7 +59,12 @@ import { hasLocalWebListings } from "./developerToolsCatalog";
 import { hostModActions, useHostMods } from "./hostMods";
 import { NativeModCard } from "./NativeMods";
 import { isPending, useReviewedMods, type ReviewedMod, type ReviewedMods } from "./useReviewedMods";
-import { firstSetupNote, ReviewedAction, ReviewedGroupUndo } from "./ReviewedAction";
+import {
+  firstSetupNote,
+  newerVersionNote,
+  ReviewedAction,
+  ReviewedGroupUndo,
+} from "./ReviewedAction";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { InstalledMod, orderedT3Mods, reviewedT3Id, reviewedT3Item, T3ModCard } from "./T3ModCard";
 import { AppFilterPicker } from "./AppFilterPicker";
@@ -514,6 +520,17 @@ function SourceList({
   const appflowy = useAppFlowyDetailMods(readNative("appflowy"));
   const dbeaver = useDBeaverDetailMods(readNative("dbeaver"));
   function withArt<T>(items: readonly T[], id: (row: T) => string, render: (row: T) => ReactNode) {
+    if (active !== "all")
+      return promosFirst(
+        items.map((row) => {
+          const node = render(row);
+          return {
+            key: (isValidElement(node) && node.key) || id(row),
+            promo: isPromoTile({ promoId: id(row) }),
+            node,
+          };
+        }),
+      );
     if (!spotlights?.size || items.length < 6) return items.map(render);
     const available = new Set(items.map(id));
     const picks = [...spotlights.keys()].filter((key) => available.has(key));
@@ -616,6 +633,7 @@ function SourceList({
                   setupNote={
                     item &&
                     (firstSetupNote(item, gt, stage) ??
+                      newerVersionNote(item, gt) ??
                       (needsApp && stage ? getStageLabel(gt, app.name, stage) : undefined))
                   }
                   action={
@@ -659,7 +677,7 @@ function SourceList({
           {extras.map(({ app, choice }) => (
             <EditorRecommendation
               choice={choice}
-              compact={active === "all"}
+              compact={active === "all" || items.length > 0}
               key={app.id + ":" + choice.mod.id}
               appId={app.id}
             />
@@ -908,6 +926,8 @@ export function BuiltInMods({
           .entries(),
       ].sort(([a], [b]) => (a === "other" ? 1 : b === "other" ? -1 : 0))
     : [];
+  const compact = (mod: (typeof catalog)[number]) =>
+    active === "all" || (sidebar && modStatus(mods.state, mod.id) !== "available");
   const modCard = (mod: (typeof catalog)[number], batchRow = false) => {
     const status = modStatus(mods.state, mod.id);
     const name = m(mod.title);
@@ -919,7 +939,7 @@ export function BuiltInMods({
         grouped={grouped && !!workspaceAppArtwork(mod.appCatalogId)}
         appId={mod.appCatalogId}
         promoId={mod.id}
-        compact={active === "all" || status !== "available"}
+        compact={compact(mod)}
         fallbackGallery={<StoreModArt modId={mod.id} name={name} detail />}
         name={name}
         appName={m(mod.appName)}
@@ -991,7 +1011,15 @@ export function BuiltInMods({
         ))
       ) : (
         <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-          {catalog.map((mod) => modCard(mod))}
+          {active === "all"
+            ? catalog.map((mod) => modCard(mod))
+            : promosFirst(
+                catalog.map((mod) => ({
+                  key: mod.id,
+                  promo: isPromoTile({ promoId: mod.id, compact: compact(mod) }),
+                  node: modCard(mod),
+                })),
+              )}
         </div>
       )}
     </section>

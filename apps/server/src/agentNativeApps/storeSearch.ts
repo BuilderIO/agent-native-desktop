@@ -3,12 +3,17 @@ import {
   guestModListings,
   nativeToolListings,
 } from "@t3tools/shared/storeModListings";
+import { ownToolQuestion } from "@t3tools/shared/appActionApproval";
 import * as DateTime from "effect/DateTime";
 import { firstPartyAppName, T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
 import { DESKTOP_WORKSPACES, GUEST_STARTER_APPS } from "@agent-native/shell/appProfile";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
-import { editorSourceSpecs, isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import {
+  editorSourceById,
+  editorSourceSpecs,
+  isSourceEditableEditor,
+} from "@agent-native/shell/editorSources";
+import { desktopSourcePackages } from "@agent-native/shell/sourcePackages";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 
 import {
@@ -52,7 +57,7 @@ function modsFor(id: string) {
     seen.add(key);
     mods.push({ ...(modId && { id: modId }), title, summary });
   };
-  for (const pkg of Object.values(sourcePackages)) {
+  for (const pkg of desktopSourcePackages) {
     if (pkg.manifest.app === id) add(pkg.manifest.title, pkg.manifest.summary);
   }
   const spec = editorSourceSpecs.find((entry) => entry.id === id);
@@ -84,6 +89,45 @@ export const { storeSearchCatalog, searchStoreApps, suggestStoreMods } = createS
   t3Id: T3_APP_ID,
   t3Name: T3_APP_NAME,
 });
+
+function storeModTitle(appId: string, modId: string) {
+  const listed = storeSearchCatalog
+    .find((app) => app.id === appId)
+    ?.mods.find((mod) => mod.id === modId)?.title;
+  if (listed !== undefined || !modId.startsWith(`${appId}:`)) return listed;
+  const digest = modId.slice(appId.length + 1);
+  return (
+    editorSourceById(appId)?.additionalReviewedPatches?.find((patch) => patch.sha256 === digest)
+      ?.name ??
+    desktopSourcePackages.find(
+      ({ manifest, patchId }) => manifest.app === appId && patchId === digest,
+    )?.manifest.title
+  );
+}
+
+const MAX_NAMED_MODS = 3;
+
+const storeNames = {
+  app: (id: string) =>
+    storeSearchCatalog.find((entry) => entry.id === id)?.name ??
+    (/^[\w.-]{1,40}$/.test(id) ? id : "another app"),
+  mods: (app: string | undefined, mods: readonly string[]) => {
+    const named = mods
+      .flatMap((mod) => (app === undefined ? [] : (storeModTitle(app, mod) ?? [])))
+      .slice(0, MAX_NAMED_MODS);
+    const unnamed = mods.length - named.length;
+    const other = named.length > 0 ? "other " : "";
+    return new Intl.ListFormat("en", { type: "conjunction" }).format([
+      ...named,
+      ...(unnamed === 0 ? [] : [`${unnamed} ${other}${unnamed === 1 ? "mod" : "mods"}`]),
+    ]);
+  },
+};
+
+/** `ownToolQuestion` with the names Apps & Mods shows. */
+export const describeStoreCall = (tool: string, input: unknown): string =>
+  ownToolQuestion(tool, input, storeNames);
+
 interface GitHubSearchResponse {
   readonly items?: ReadonlyArray<{
     readonly full_name: string;

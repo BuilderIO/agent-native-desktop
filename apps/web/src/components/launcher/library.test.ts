@@ -36,6 +36,24 @@ function setup() {
   return { ensure, remove, appOpened, saved: () => JSON.parse(store.get(key) ?? "{}") };
 }
 
+it("observes the saved AI Fill switch even when PhotoCraft has no open tab", async () => {
+  setup();
+  const photocraft = {
+    version: "0.24.6",
+    checkedAt: 123,
+    schedule: "weekly",
+    mods: ["photo-fill"],
+  };
+  localStorage.setItem(key, JSON.stringify({ installed: { photocraft } }));
+  const { photoFillAccess } = await import("./photoFillAccess");
+  const setEnabled = vi.spyOn(photoFillAccess, "setEnabled").mockImplementation(() => {});
+  const library = await import("./library");
+  expect(setEnabled).toHaveBeenCalledWith(true);
+  library.toggleMod("photocraft", "photo-fill", false);
+  expect(setEnabled).toHaveBeenLastCalledWith(false);
+  expect(library.appModFlags("photocraft")).not.toContain("photo-fill");
+});
+
 const gridCraftDir = process.env.GRIDCRAFT_PROOF_DIR;
 if (gridCraftDir) {
   it("compares GridCraft Get and upgrade with the published workbook", async () => {
@@ -418,6 +436,29 @@ it("restores a saved local app by ID and keeps a neighboring draft mounted", asy
   expect(source.mock.calls).toEqual([[{ action: "localList" }]]);
 });
 
+it("does not revive a cancelled focus wish after an async local app restore completes", async () => {
+  setup();
+  const apps = [{ id: "saved", name: "Notes", draft: false }];
+  const list = Promise.withResolvers<{ apps: typeof apps }>();
+  const source = vi.fn(async ({ action, id }: { action: string; id?: string }) =>
+    action === "localList" ? list.promise : { url: "about:blank#" + id },
+  );
+  vi.stubGlobal("launcherPackages", { source });
+  const focus = await import("@agent-native/shell/workspaceAppFocus");
+  const requestSpy = vi.spyOn(focus, "requestGuestFrameFocus");
+  const library = await import("./library");
+  const restoring = library.restoreEditorTab("local:saved", false);
+  // Recorded once at start, before async lookup completes.
+  expect(requestSpy).toHaveBeenCalledExactlyOnceWith("local:saved");
+  requestSpy.mockClear();
+  list.resolve({ apps });
+  await restoring;
+  expect(library.activeEditor()).toBe("local:saved");
+  expect(library.visibleChatEditor()).toBeNull();
+  // Completing the async restore must not create a second wish (which would revive a cancelled one).
+  expect(requestSpy).not.toHaveBeenCalled();
+});
+
 it("skips a deleted local app and ignores a lookup after switching tabs", async () => {
   setup();
   const apps = [{ id: "saved", name: "Notes", draft: false }];
@@ -651,8 +692,12 @@ it("keeps open documents on one release until close, including manual checks and
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "now");
   expect(appOpened.mock.calls).toEqual([["figcraft"], ["figcraft"]]);
   await library.acquire(editor, "open");
+  expect(ensure).toHaveBeenLastCalledWith("figcraft", "open");
+  library.closeEditor(editor.id);
+  library.preferences(editor.id, { schedule: "manual" });
+  await library.acquire(editor, "open");
   expect(ensure).toHaveBeenLastCalledWith("figcraft", "manual");
-  expect(appOpened).toHaveBeenCalledTimes(3);
+  expect(appOpened).toHaveBeenCalledTimes(4);
   expect(saved().installed.figcraft.mods).toEqual(["original-tabs", "alignment-grid"]);
   library.closeEditor(editor.id);
   await library.removeEditor(editor);
@@ -873,6 +918,227 @@ it("ignores a delayed recovery after a manual check reinstalls the same release"
   expect(saved().installed.figcraft).toMatchObject({ version: "1", checkedAt: 2000 });
 });
 
+it("skips a rebuilt package of a restored-from version during scheduled checks", async () => {
+  const { ensure, remove } = setup();
+  const status = vi.fn();
+  vi.stubGlobal("launcherPackages", { ensure, remove, status, rollback: vi.fn() });
+  const library = await import("./library");
+  const editor = library.editors.find((app) => app.id === "figcraft")!;
+  await library.acquire(editor, "open");
+  library.preferences(editor.id, { schedule: "daily" });
+  status.mockResolvedValueOnce({
+    version: "1",
+    canRollback: false,
+    skippedSha256: "b".repeat(64),
+    skippedVersion: editor.web!.version,
+  });
+  library.closeEditor(editor.id);
+  await Promise.resolve();
+  await Promise.resolve();
+  expect(status).toHaveBeenCalledWith("figcraft");
+  expect(ensure).toHaveBeenCalledTimes(1);
+});
+
+it.each(["figcraft", "photocraft", "filmcraft", "lightcraft"] as const)(
+  "verifies the active sha256 on same-version updates for %s and stops when skipped or unchanged",
+  async (id) => {
+    const { ensure, remove, saved } = setup();
+    const oldSha = "0".repeat(64);
+    let currentStatus: {
+      version: string;
+      sha256: string;
+      canRollback: boolean;
+      skippedSha256?: string;
+    };
+    vi.stubGlobal("launcherPackages", {
+      ensure,
+      remove,
+      status: async () => currentStatus,
+      rollback: vi.fn(),
+    });
+    const library = await import("./library");
+    const app = library.editors.find((entry) => entry.id === id)!;
+    const ver = app.web!.version;
+    const newSha = app.web!.sha256;
+    currentStatus = { version: ver, sha256: oldSha, canRollback: false };
+    ensure.mockResolvedValue({
+      url: `t3code://${id}.artcraft.invalid/`,
+      version: ver,
+      checkedAt: 1000,
+    });
+    await library.acquire(app, "open");
+    library.preferences(id, { schedule: "manual" });
+    library.closeEditor(id);
+
+    // 1. Automatic upgrade skipped by mod conflict (same version, old sha256, skippedSha256 set) -> busy/blocked.
+    currentStatus = { version: ver, sha256: oldSha, canRollback: false, skippedSha256: newSha };
+    const blocked = await library.applyPackageChange(app, new AbortController().signal);
+    expect(blocked.status).toBe("busy");
+    expect(saved().installed[id]).toMatchObject({ version: ver, checkedAt: 1000 });
+
+    // 2. Unchanged sha256 without skip -> failed, never recorded as verified.
+    currentStatus = { version: ver, sha256: oldSha, canRollback: false };
+    const unchanged = await library.applyPackageChange(app, new AbortController().signal);
+    expect(unchanged.status).toBe("failed");
+    expect(saved().installed[id]).toMatchObject({ version: ver, checkedAt: 1000 });
+
+    // 3. Matching new sha256 -> verified and timestamp updated.
+    ensure.mockResolvedValueOnce({
+      url: `t3code://${id}.artcraft.invalid/`,
+      version: ver,
+      checkedAt: 2000,
+    });
+    currentStatus = { version: ver, sha256: newSha, canRollback: false };
+    const ok = await library.applyPackageChange(app, new AbortController().signal);
+    expect(ok).toMatchObject({ status: "ok", version: ver, installed: true });
+    expect(saved().installed[id]).toMatchObject({ version: ver, checkedAt: 2000 });
+  },
+);
+
+it("offers and verifies same-version rollback by sha256 while still rejecting self-referential digests", async () => {
+  const { ensure, remove, saved } = setup();
+  const oldSha = "1".repeat(64);
+  const newSha = "2".repeat(64);
+  let currentStatus: {
+    version: string;
+    sha256?: string;
+    previousVersion?: string;
+    previousSha256?: string;
+    canRollback: boolean;
+    skippedSha256?: string;
+  };
+  const rollback = vi.fn();
+  vi.stubGlobal("launcherPackages", {
+    ensure,
+    remove,
+    status: async () => currentStatus,
+    rollback,
+  });
+  const library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "lightcraft")!;
+  const ver = app.web!.version;
+  ensure.mockResolvedValue({
+    url: "t3code://lightcraft.artcraft.invalid/",
+    version: ver,
+    checkedAt: 1000,
+  });
+  await library.acquire(app, "open");
+  library.closeEditor(app.id);
+
+  // Self-referential same-version + same-sha256 stays rejected.
+  currentStatus = {
+    version: ver,
+    sha256: newSha,
+    previousVersion: ver,
+    previousSha256: newSha,
+    canRollback: true,
+  };
+  expect((await library.packageHistory(app))?.previousVersion).toBeUndefined();
+
+  // Distinct sha256 under the same version is restorable.
+  currentStatus = {
+    version: ver,
+    sha256: newSha,
+    previousVersion: ver,
+    previousSha256: oldSha,
+    canRollback: true,
+  };
+  expect(await library.packageHistory(app)).toMatchObject({
+    version: ver,
+    previousVersion: ver,
+    previousSha256: oldSha,
+  });
+
+  // Restore fails if the active sha256 did not actually switch to previousSha256.
+  rollback.mockResolvedValueOnce({
+    url: "t3code://lightcraft.artcraft.invalid/",
+    version: ver,
+    checkedAt: 1000,
+  });
+  const unchanged = await library.applyPackageChange(app, new AbortController().signal, {
+    version: ver,
+    sha256: oldSha,
+  });
+  expect(unchanged.status).toBe("failed");
+  expect(rollback).toHaveBeenCalledExactlyOnceWith(app.id, ver, oldSha);
+
+  // Restore succeeds once status confirms oldSha is active.
+  rollback.mockImplementationOnce(async () => {
+    currentStatus = {
+      version: ver,
+      sha256: oldSha,
+      canRollback: false,
+      skippedSha256: newSha,
+    };
+    return { url: "t3code://lightcraft.artcraft.invalid/", version: ver, checkedAt: 1000 };
+  });
+  const ok = await library.applyPackageChange(app, new AbortController().signal, {
+    version: ver,
+    sha256: oldSha,
+  });
+  expect(ok).toMatchObject({ status: "ok", version: ver, installed: true });
+  expect(saved().installed.lightcraft).toMatchObject({ version: ver, checkedAt: 1000 });
+});
+
+it("repairs damaged scheduled attempt storage and keeps the throttle across ordinary opens and restarts", async () => {
+  const attemptKey = "agent-native:launcher-update-attempt:v1";
+  const { ensure, remove } = setup();
+  const status = vi.fn();
+  const rollback = vi.fn();
+  vi.stubGlobal("launcherPackages", { ensure, remove, status, rollback });
+  const now = Date.UTC(2026, 11, 24, 12);
+  using _clock = vi.spyOn(Date, "now").mockReturnValue(now);
+
+  // Corrupt the stored attempt record before any scheduled check runs.
+  localStorage.setItem(attemptKey, "{corrupt");
+
+  let library = await import("./library");
+  const app = library.editors.find((entry) => entry.id === "figcraft")!;
+  const ver = app.web!.version;
+  const oldSha = "0".repeat(64);
+  ensure.mockResolvedValue({
+    url: "t3code://figcraft.artcraft.invalid/",
+    version: ver,
+    checkedAt: 1000,
+  });
+  status.mockResolvedValue({ version: ver, sha256: oldSha, canRollback: false });
+  await library.acquire(app, "open");
+  library.preferences(app.id, { schedule: "daily" });
+
+  // Closing runs a scheduled check that fails (no AI / backgroundAction unavailable in node test),
+  // repairing the broken storage record with a valid attempt entry.
+  library.closeEditor(app.id);
+  await vi.waitFor(() => {
+    const parsed = JSON.parse(localStorage.getItem(attemptKey) ?? "null");
+    expect(parsed?.figcraft).toEqual({ sha256: app.web!.sha256, at: now });
+  });
+
+  // Ordinary reopen + close and no-op schedule preference must not clear the attempt time.
+  const statusAfterFailure = status.mock.calls.length;
+  await library.acquire(app, "open");
+  library.preferences(app.id, { schedule: "daily" });
+  library.closeEditor(app.id);
+  await Promise.resolve();
+  expect(status).toHaveBeenCalledTimes(statusAfterFailure);
+  expect(JSON.parse(localStorage.getItem(attemptKey) ?? "null")?.figcraft).toEqual({
+    sha256: app.web!.sha256,
+    at: now,
+  });
+
+  // After a restart (fresh module state), the repaired record still throttles retries.
+  vi.resetModules();
+  library = await import("./library");
+  const reloadedApp = library.editors.find((entry) => entry.id === "figcraft")!;
+  await library.acquire(reloadedApp, "open");
+  library.closeEditor(reloadedApp.id);
+  await Promise.resolve();
+  expect(status).toHaveBeenCalledTimes(statusAfterFailure);
+
+  // Changing the schedule clears the stored attempt time.
+  library.preferences(reloadedApp.id, { schedule: "weekly" });
+  expect(JSON.parse(localStorage.getItem(attemptKey) ?? "{}").figcraft).toBeUndefined();
+});
+
 it("strips known launcher IPC and package wrappers while preserving details and fallbacks", async () => {
   setup();
   const { formatLauncherError } = await import("./library");
@@ -1026,7 +1292,7 @@ it("opens one Studio tab, keeps it on tab switches and closes only its own runti
   await library.acquire(studio, "open");
   expect(source.mock.calls).toEqual([[{ action: "open", id: studio.id }]]);
   library.closeEditor(studio.id);
-  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id });
+  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id, force: true });
   await library.removeEditor(studio);
   expect(source).toHaveBeenLastCalledWith({ action: "studioRemove" });
   expect(ensure).not.toHaveBeenCalled();
@@ -1049,7 +1315,7 @@ it.each(["memos", "syncthing", "openclaw"])(
     await library.acquire(app, "get");
     expect(source.mock.calls).toEqual([[{ action: "open", id }]]);
     library.closeEditor(app.id);
-    expect(source).toHaveBeenLastCalledWith({ action: "close", id });
+    expect(source).toHaveBeenLastCalledWith({ action: "close", id, force: true });
     await library.removeEditor(app);
     expect(source).toHaveBeenLastCalledWith({ action: "localWebRemove", id });
   },
@@ -1075,7 +1341,9 @@ it("offers Code OSS Get on supported Macs and cancels open cleanly when the proj
 it("lists Open WebUI as an installable local web app through the shared runner", async () => {
   setup();
   const { isLocalWebEditable } = await import("@t3tools/shared/localWebApps");
-  const source = vi.fn(async () => ({ version: "0.14.0" }));
+  const source = vi.fn(async ({ action }: { action: string }) =>
+    action === "close" ? { closed: true } : { version: "0.14.0" },
+  );
   vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
   const library = await import("./library");
   const app = library.editors.find((entry) => entry.id === "open-webui")!;
@@ -1093,7 +1361,9 @@ it("lists Open WebUI as an installable local web app through the shared runner",
 it("lists ComfyUI as an Apple silicon only local web app with Get matching platform support", async () => {
   setup();
   const { isLocalWebEditable } = await import("@t3tools/shared/localWebApps");
-  const source = vi.fn(async () => ({ version: "0.49.0" }));
+  const source = vi.fn(async ({ action }: { action: string }) =>
+    action === "close" ? { closed: true } : { version: "0.49.0" },
+  );
   vi.stubGlobal("launcherPackages", { source, t3Supported: true, macToolsSupported: true });
   const library = await import("./library");
   const app = library.editors.find((entry) => entry.id === "comfyui")!;
@@ -1169,7 +1439,7 @@ it("does not leave Studio running if the user leaves during setup", async () => 
   pending.resolve({ version: "0.10.42" });
   await opening;
   expect(library.activeEditor()).toBeNull();
-  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id });
+  expect(source).toHaveBeenLastCalledWith({ action: "close", id: studio.id, force: true });
 });
 
 it.each(["worldmonitor", "drawdb"])(
@@ -1190,7 +1460,7 @@ it.each(["worldmonitor", "drawdb"])(
     library.closeEditor(site.id);
     expect(source.mock.calls).toEqual([
       [{ action: "open", id: site.id }],
-      [{ action: "close", id: site.id }],
+      [{ action: "close", id: site.id, force: true }],
     ]);
   },
 );
@@ -2141,4 +2411,299 @@ it("counts a frame paint only for the exact guest the tab shows now", async () =
   library.closeEditor("figcraft");
   await library.acquire(fig, "open");
   expect(library.framePainted("figcraft", url)).toBe(false);
+});
+
+it.each([
+  {
+    label: "shared package disk full (LauncherPackages.ts:762)",
+    error: () => new Error("Free up disk space and try again."),
+    expected: "spaceFailed",
+  },
+  {
+    label: "editor permission error (LauncherPackages.ts:766)",
+    error: () => new Error("Check write permissions for the app folder and try again."),
+    expected: "declined",
+  },
+  {
+    label: "EACCES blocks download text fallback",
+    error: () => Object.assign(new Error("download target not writable"), { code: "EACCES" }),
+    expected: "declined",
+  },
+  {
+    label: "Downloads file path stays general",
+    error: () => new Error("Could not read /Users/Jane Doe/Downloads/Q4-salaries.csv"),
+    expected: "declined",
+  },
+  {
+    label: "plain network/offline words stay general",
+    error: () => new Error("network drive offline in local cache"),
+    expected: "declined",
+  },
+  {
+    label: "wrong-size and checksum mismatch stay general",
+    error: () => new Error("Excalidraw download has the wrong size."),
+    expected: "declined",
+  },
+  {
+    label: "checksum mismatch stays general",
+    error: () => new Error("Node.js download did not match its pinned checksum."),
+    expected: "declined",
+  },
+  {
+    label: "unknown error without code stays general",
+    error: () => new Error("unexpected archive layout"),
+    expected: "declined",
+  },
+  {
+    label: "fetch failed with UND_ERR_CONNECT_TIMEOUT",
+    error: () =>
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("connect timeout"), { code: "UND_ERR_CONNECT_TIMEOUT" }),
+      }),
+    expected: "downloadFailed",
+  },
+  {
+    label: "fetch failed with UND_ERR_SOCKET",
+    error: () =>
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("socket closed"), { code: "UND_ERR_SOCKET" }),
+      }),
+    expected: "downloadFailed",
+  },
+  {
+    label: "CERT_HAS_EXPIRED code",
+    error: () => Object.assign(new Error("certificate expired"), { code: "CERT_HAS_EXPIRED" }),
+    expected: "downloadFailed",
+  },
+  {
+    label: "ENOTFOUND code",
+    error: () => Object.assign(new Error("lookup failed"), { code: "ENOTFOUND" }),
+    expected: "downloadFailed",
+  },
+  {
+    label: "known download step",
+    error: () => Object.assign(new Error("step failed"), { step: "node" }),
+    expected: "downloadFailed",
+  },
+  {
+    label: "unknown code does not block anchored host download message",
+    error: () =>
+      Object.assign(new Error("Excalidraw download failed (503)."), { code: "CUSTOM_TRANSIENT" }),
+    expected: "downloadFailed",
+  },
+  {
+    label: "EditorStock.ts:215 host download message",
+    error: () => new Error("Excalidraw download failed (503)."),
+    expected: "downloadFailed",
+  },
+  {
+    label: "EditorBuildTools.ts:224 / DBeaverSource.ts:113 host download message",
+    error: () => new Error("Could not download build tool (503)."),
+    expected: "downloadFailed",
+  },
+  {
+    label: "AppFlowySource.ts:556 host download message",
+    error: () => new Error("AppFlowy download failed (503)."),
+    expected: "downloadFailed",
+  },
+  {
+    label: "MailspringApp.ts:597 host download message",
+    error: () => new Error("Node.js download failed (503)."),
+    expected: "downloadFailed",
+  },
+  {
+    label: "T3Host.ts:325 host download message",
+    error: () => new Error("T3 download failed (503)."),
+    expected: "downloadFailed",
+  },
+  {
+    label: "DBeaverApp.ts:591 host download message",
+    error: () => new Error("DBeaver download returned HTTP 503"),
+    expected: "downloadFailed",
+  },
+  {
+    label: "NativeExternalApp.ts:2845 host download message",
+    error: () => new Error("Ghostty download returned HTTP 503"),
+    expected: "downloadFailed",
+  },
+  {
+    label: "package-manager whole-word net::ERR_INTERNET_DISCONNECTED in text",
+    error: () => new Error("npm error request failed: net::ERR_INTERNET_DISCONNECTED"),
+    expected: "downloadFailed",
+  },
+  {
+    label: "package-manager whole-word ENOTFOUND in text",
+    error: () => new Error("getaddrinfo ENOTFOUND registry.npmjs.org"),
+    expected: "downloadFailed",
+  },
+])("classifies install failure: $label", async ({ error, expected }) => {
+  setup();
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "editorStock") throw error();
+    return {};
+  });
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const library = await import("./library");
+  const posthog = library.editors.find((entry) => entry.id === "posthog")!;
+  const outcome = await library.acquire(posthog, {
+    current: () => true,
+    install: {
+      direct: true,
+      signal: new AbortController().signal,
+      current: () => true,
+      cancel: () => {},
+      finish: () => {},
+      run: async (resume: (visible: () => boolean) => Promise<{ status: string }>) =>
+        (await resume(() => true)).status === "opened",
+    } as never,
+  });
+  expect(outcome).toBe(expected);
+});
+
+it.each<{
+  label: string;
+  error: () => Error;
+  userOutcome: "declined" | "downloadFailed" | "spaceFailed";
+  repairable: boolean;
+}>([
+  {
+    label: "generic 'The download failed' keeps repair turn without widening user banner",
+    error: () => new Error("The download failed"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "'fetch failed at /Users/private' keeps repair turn without widening user banner",
+    error: () => new Error("fetch failed at /Users/private"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "network text keeps repair turn without widening user banner",
+    error: () => new Error("Network error while contacting mirror"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "offline text keeps repair turn without widening user banner",
+    error: () => new Error("System appears offline"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "missing dependencies keeps repair turn",
+    error: () => new Error("npm ERESOLVE missing dependencies in node_modules"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "missing Rust toolchain keeps repair turn",
+    error: () => new Error("rustup target wasm32-unknown-unknown is not installed"),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "strict host download error keeps both user banner and repair turn",
+    error: () => new Error("Excalidraw download failed (503)."),
+    userOutcome: "downloadFailed",
+    repairable: true,
+  },
+  {
+    label: "EACCES on a file named 'download' does NOT tell the user to check their connection",
+    error: () =>
+      Object.assign(new Error("EACCES: permission denied, open '/tmp/download/app.dmg'"), {
+        code: "EACCES",
+      }),
+    userOutcome: "declined",
+    repairable: true,
+  },
+  {
+    label: "insufficient space never gets an automatic repair turn",
+    error: () => new Error("ENOSPC: no space left on device"),
+    userOutcome: "spaceFailed",
+    repairable: false,
+  },
+  {
+    label: "heap OOM never gets an automatic repair turn",
+    error: () => new Error("FATAL ERROR: JavaScript heap out of memory"),
+    userOutcome: "declined",
+    repairable: false,
+  },
+  {
+    label: "unrelated generic error gets neither user download banner nor repair turn",
+    error: () => new Error("Process exited with code 1"),
+    userOutcome: "declined",
+    repairable: false,
+  },
+])(
+  "keeps user download message separate from agent repairability: $label",
+  async ({ error, userOutcome, repairable }) => {
+    setup();
+    const source = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "editorStock") throw error();
+      return {};
+    });
+    vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+    vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+    const library = await import("./library");
+    const posthog = library.editors.find((entry) => entry.id === "posthog")!;
+    let seenRepairable = false;
+    const outcome = await library.acquire(posthog, {
+      current: () => true,
+      install: {
+        direct: true,
+        signal: new AbortController().signal,
+        current: () => true,
+        cancel: () => {},
+        finish: () => {},
+        run: async (
+          resume: (
+            visible: () => boolean,
+          ) => Promise<{ status: string; repairable?: boolean; detail?: string }>,
+        ) => {
+          const result = await resume(() => true);
+          seenRepairable = result.repairable === true;
+          return result.status === "opened";
+        },
+      } as never,
+    });
+    expect(outcome).toBe(userOutcome);
+    expect(seenRepairable).toBe(repairable);
+  },
+);
+
+it("treats any non-closed reply or error as not closed and aborts Remove on an open AppTab", async () => {
+  setup();
+  let closeMode: "reject" | "empty" | "false" | "true" = "reject";
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "open") return { version: "1" };
+    if (action === "close") {
+      if (closeMode === "reject") throw new Error("ipc failed");
+      if (closeMode === "empty") return {};
+      return { closed: closeMode === "true" };
+    }
+    if (action === "localWebRemove") return {};
+    return {};
+  });
+  vi.stubGlobal("launcherPackages", { source, t3Supported: false, macToolsSupported: true });
+  vi.stubGlobal("window", { dispatchEvent: vi.fn() });
+  const library = await import("./library");
+  const memos = library.editors.find((entry) => entry.id === "memos")!;
+  await library.acquire(memos, "get");
+  expect(library.liveTab(memos.id)).toBeDefined();
+
+  for (const mode of ["reject", "empty", "false"] as const) {
+    closeMode = mode;
+    expect(await library.closeAppTab(memos.id)).toBe(false);
+    expect(library.liveTab(memos.id)).toBeDefined();
+    expect(await library.removeEditor(memos)).toBe(false);
+    expect(source).not.toHaveBeenCalledWith({ action: "localWebRemove", id: memos.id });
+    expect(library.liveTab(memos.id)).toBeDefined();
+  }
+
+  closeMode = "true";
+  expect(await library.removeEditor(memos)).toBe(true);
+  expect(source).toHaveBeenCalledWith({ action: "localWebRemove", id: memos.id });
+  expect(library.liveTab(memos.id)).toBeUndefined();
 });

@@ -69,6 +69,7 @@ function storeMods(
       reviewed.error ||
       (item.installed && !!include) ||
       item.reopenRequired ||
+      item.undoOnly ||
       item.connectAI ||
       item.adaptationChat ||
       isPending(item) ||

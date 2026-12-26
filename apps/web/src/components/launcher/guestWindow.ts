@@ -14,8 +14,7 @@ export function prefersSeparateWindow(id: string | undefined) {
 export async function changeGuestWindow(id: "code-server" | "t3", action: "pop" | "dock") {
   if (id === "t3") return source({ action });
   await source({ action, id });
-  // Only explicit layout choices change the next launch. Closing the window
-  // returns the live editor to the pane for the remainder of this session.
+  // Closing a window preserves the layout for the next launch.
   try {
     if (action === "pop") localStorage.setItem(preference, "true");
     else localStorage.removeItem(preference);

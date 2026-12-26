@@ -1,3 +1,4 @@
+import { requestGuestFrameFocus } from "@agent-native/shell/workspaceAppFocus";
 import type { AnyRouter } from "@tanstack/react-router";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { readThreadLayout } from "~/appChatStore";
@@ -15,9 +16,7 @@ import { launchTab } from "./appThread";
 import { msg } from "gt-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { m } from "~/i18n/messages";
-import { refreshPhotoCraft } from "./editorDirty";
-import { hasPendingGets } from "./reviewedGetQueue";
-import { toastManager } from "../ui/toast";
+import { editorSaved } from "./editorDirty";
 import { figcraftSaved } from "./FigcraftTabs";
 import {
   activeEditor,
@@ -25,8 +24,10 @@ import {
   visibleSourceWorkspace,
   setEditor,
   acquire,
+  closeAppTab,
   closeEditor,
   editors,
+  isAppTab,
   liveTab,
   restoreEditorTab,
   tabGeneration,
@@ -36,15 +37,16 @@ export async function confirmEditorReopen(
   id: string,
   name: string,
   current: () => boolean = () => true,
+  onDialogAccepted?: () => void,
 ) {
-  if (id === "figcraft" && (await figcraftSaved())) return current();
-  return (
-    current() &&
-    requestConfirmDialog(
-      m(msg`Reopen ${{ name }}? Save your work first. Unsaved changes may be lost.`),
-      { variant: "destructive" },
-    )
+  if (await (id === "figcraft" ? figcraftSaved() : editorSaved(id))) return current();
+  if (!current()) return false;
+  const accepted = await requestConfirmDialog(
+    m(msg`Reopen ${{ name }}? Save your work first. Unsaved changes may be lost.`),
+    { variant: "destructive" },
   );
+  if (accepted) onDialogAccepted?.();
+  return accepted;
 }
 
 /**
@@ -66,29 +68,18 @@ export async function reopenEditor(
   const reason = required();
   const mods = tab.pendingMods;
   if (!reason && !mods?.size) return;
-  if (id === "photocraft" && document.querySelector('iframe[data-editor-id="photocraft"]')) {
-    const current = () =>
-      tabGeneration(id) === opened &&
-      liveTab(id)?.pendingMods === mods &&
-      required() === reason &&
-      !hasPendingGets(id) &&
-      (!fromChat || (threadSelection.current === owner && visibleChatEditor() === id));
-    if (!(await refreshPhotoCraft(current)) && current()) {
-      toastManager.add({
-        type: "warning",
-        title: name,
-        description: m(msg("Still open with the old version. Save your work, then reload.")),
-      });
-    }
+  if (!fromChat) requestGuestFrameFocus(id);
+  if (
+    !(await confirmEditorReopen(id, name, undefined, () => {
+      if (!fromChat) requestGuestFrameFocus(id);
+    }))
+  )
     return;
-  }
-  if (!(await confirmEditorReopen(id, name))) return;
   // While the dialog was open the change may have been undone or changed, or the tab closed or
   // reopened: what was confirmed no longer applies.
   const current = liveTab(id);
   if (
     !current ||
-    (id === "photocraft" && document.querySelector('iframe[data-editor-id="photocraft"]')) ||
     tabGeneration(id) !== opened ||
     current.pendingMods !== mods ||
     required() !== reason
@@ -97,7 +88,11 @@ export async function reopenEditor(
   if (fromChat) {
     if (!owner || threadSelection.current !== owner || visibleChatEditor() !== id) return;
     const workspace = visibleSourceWorkspace();
-    closeEditor(id);
+    if (isAppTab(id)) {
+      if (!(await closeAppTab(id, { force: true }))) return;
+    } else {
+      closeEditor(id);
+    }
     await acquire(tab.app, "open");
     if (threadSelection.current === owner && liveTab(id) && activeEditor() === id)
       setEditor(id, true, workspace ? { source: workspace } : null);
@@ -116,7 +111,11 @@ export async function reopenEditor(
         launchTab,
       })
     : null;
-  closeEditor(id);
+  if (isAppTab(id)) {
+    if (!(await closeAppTab(id, { force: true }))) return;
+  } else {
+    closeEditor(id);
+  }
   const app = editors.find((entry) => entry.id === id);
   // With no chat to return to, open it as an ordinary Open: no side chat, so Home starts its
   // first chat. A restore always shows the side chat, which keeps Home from starting one.

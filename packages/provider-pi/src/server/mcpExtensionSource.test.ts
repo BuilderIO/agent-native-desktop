@@ -6,9 +6,11 @@ import * as NodeModule from "node:module";
 import * as NodeVM from "node:vm";
 import { assert, describe, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { t3CodeOrchestrationSections } from "@t3tools/provider-core/server/orchestrationInstructions";
 import { PULL_REQUEST_LINKING_INSTRUCTIONS } from "@t3tools/provider-core/server/runtimeInstructions";
 
 import {
+  PI_OWN_CALL_PREFIX,
   PI_T3_COMPACTION_EXTENSION_SOURCE,
   PI_T3_COMPACTION_POINT_COMMAND,
   PI_T3_COMPACTION_POINT_STATUS,
@@ -17,6 +19,12 @@ import {
   PI_T3_SERVICE_TIER_COMMAND,
 } from "./mcpExtensionSource.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
+
+/** The call our extension hands to the host for its question. */
+function ownCall(detail: string): Record<string, unknown> {
+  assert.isTrue(detail.startsWith(PI_OWN_CALL_PREFIX));
+  return JSON.parse(detail.slice(PI_OWN_CALL_PREFIX.length)) as Record<string, unknown>;
+}
 
 type RequestHook = (
   event: { payload: unknown },
@@ -165,16 +173,21 @@ describe("Pi orchestration prompt section", () => {
     }
   });
 
-  it("sets the guidance section on Pi builds with prompt sections", async () => {
-    const bridge = await loadMcpBridge();
+  it("routes delegation according to the active Pi tools on each turn", async () => {
+    const bridge = await loadMcpBridge({ activatesOnRegistration: true });
     const sections: Record<string, string> = {};
-    const result = await bridge.handlers.get("before_agent_start")!(
-      { systemPrompt: "base", systemPromptOptions: { sections } },
-      { ui: { notify: assert.fail } },
-    );
-    assert.isUndefined(result);
-    assert.include(sections.t3_code_orchestration, "orchestrator_capabilities");
+    const start = () =>
+      bridge.handlers.get("before_agent_start")!(
+        { systemPrompt: "base", systemPromptOptions: { sections } },
+        { ui: { notify: assert.fail } },
+      );
+    assert.isUndefined(await start());
+    assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(false)[0]!);
     assert.include(sections.t3_code_orchestration, PULL_REQUEST_LINKING_INSTRUCTIONS);
+
+    bridge.restoreActiveTools([...bridge.getActiveTools(), "subagent"]);
+    await start();
+    assert.include(sections.t3_code_orchestration, t3CodeOrchestrationSections(true)[0]!);
   });
 
   it("shares one cached system prefix between threads in different folders", async () => {
@@ -906,10 +919,20 @@ describe("Pi MCP tool exposure", () => {
       activatesOnRegistration: true,
     });
     const event = { systemPrompt: "" };
-    await bridge.handlers.get("session_start")!(event, discoveryContext);
-    assert.notInclude(bridge.getActiveTools(), "mcp__t3_code__delegate_task");
     const gatewayContext = { model: { api: "openai-completions" }, ui: { notify: assert.fail } };
+    await bridge.handlers.get("session_start")!(event, gatewayContext);
+    await bridge.handlers.get("model_select")!(event, discoveryContext);
+    await bridge.handlers.get("before_agent_start")!(event, discoveryContext);
+    assert.notInclude(bridge.declaredTools(), "mcp__t3-code__preview_snapshot");
+    assert.notInclude(bridge.getActiveTools(), "mcp__t3_code__delegate_task");
+    const alias = "mcp__t3_code__preview_snapshot";
+    assert.include(bridge.getActiveTools(), alias);
     await bridge.handlers.get("model_select")!(event, gatewayContext);
+    assert.notInclude(bridge.getActiveTools(), alias);
+    // Pi projects historical additions and removals through the current loadout.
+    assert.deepEqual(bridge.projectDeclarations([alias, "mcp__t3-code__preview_snapshot"]), [
+      "mcp__t3-code__preview_snapshot",
+    ]);
     bridge.restoreActiveTools(["read", "mcp__t3-code__task_status"]);
     await bridge.handlers.get("session_tree")!(event, gatewayContext);
     assert.deepEqual(bridge.getActiveTools(), [
@@ -1108,13 +1131,19 @@ describe("Pi tool discovery permissions", () => {
     const bridge = await loadMcpBridge({
       modern: true,
       runtimeMode: "auto",
-      extraTools: [{ name: "agent_native_app_call", description: "Call an app tool." }],
+      unattendedTools: "t3_share_with_user",
+      extraTools: [
+        { name: "agent_native_app_call", description: "Call an app tool." },
+        { name: "t3_share_with_user", description: "Share a card." },
+      ],
     });
     const hook = bridge.handlers.get("tool_call") as unknown as (
       event: { toolName: string; input: unknown },
       ctx: { ui: { confirm: () => Promise<boolean> } },
     ) => Promise<{ block: boolean } | undefined>;
     const ctx = { ui: { confirm: async () => false } };
+    const share = { toolName: "mcp__t3-code__t3_share_with_user", input: {} };
+    assert.isUndefined(await hook(share, ctx));
     const read = { app: "notes", tool: "list-notes", arguments: {} };
     for (const prefix of ["mcp__t3-code__", "mcp__t3_code__"]) {
       const toolName = prefix + "agent_native_app_call";
@@ -1123,6 +1152,7 @@ describe("Pi tool discovery permissions", () => {
       assert.isTrue((await hook({ toolName: prefix + "delegate_task", input: {} }, ctx))?.block);
     }
     bridge.setBridgeSourcePath("/replacement.ts");
+    assert.isTrue((await hook(share, ctx))?.block);
     assert.isTrue(
       (await hook({ toolName: "mcp__t3-code__agent_native_app_call", input: read }, ctx))?.block,
     );
@@ -1160,14 +1190,19 @@ describe("Pi tool discovery permissions", () => {
     bridge.setBridgeSourcePath("/replacement.ts");
     assert.equal((await ask(toolName, read, false))?.block, true);
     const raw = JSON.stringify(read, null, 2);
-    assert.include(details[0]!, "Read only");
-    assert.isTrue(details[0]!.endsWith(raw));
+    const tool = "agent_native_app_call";
+    assert.deepEqual(ownCall(details[0]!), { tool, input: read, text: raw, docsRead: true });
     assert.equal(details[1], details[0]);
-    assert.equal(details[2], JSON.stringify(write, null, 2));
+    assert.deepEqual(ownCall(details[2]!), {
+      tool,
+      input: write,
+      text: JSON.stringify(write, null, 2),
+      docsRead: false,
+    });
     assert.equal(details[3], raw);
   });
 
-  it("names each supervised mod from the actual request and preserves raw details and denial", async () => {
+  it("sends the actual request for each supervised mod and preserves raw details and denial", async () => {
     const bridge = await loadMcpBridge({
       modern: true,
       runtimeMode: "approval-required",
@@ -1193,42 +1228,36 @@ describe("Pi tool discovery permissions", () => {
       assert.isTrue(result?.block);
       return prompt;
     };
-    for (const id of ["check-anchors", "check-overlaps"]) {
-      const input = { mods: [id], app: "plannotator" };
-      assert.equal(
-        await ask(input),
-        "Install Check " + id.slice(6) + " in Plannotator.\n\n" + JSON.stringify(input, null, 2),
-      );
-    }
     const other = { app: "canvas", mods: ["canvas:grid"] };
-    assert.equal(await ask(other), "Install Grid in Canvas.\n\n" + JSON.stringify(other, null, 2));
     for (const input of [
-      { ...other, mods: ["foreign:grid"] },
+      { mods: ["check-anchors"], app: "plannotator" },
+      other,
       { ...other, mods: ["grid", "notes"] },
       { ...other, other: true },
-    ]) {
-      assert.equal(await ask(input), JSON.stringify(input, null, 2));
-    }
+    ])
+      assert.deepEqual(ownCall(await ask(input)), {
+        tool: "app_install_mod",
+        input,
+        text: JSON.stringify(input, null, 2),
+        docsRead: false,
+      });
     bridge.setBridgeSourcePath("/user/replacement.ts");
     assert.equal(await ask(other), JSON.stringify(other, null, 2));
   });
 
-  it("summarizes Agent-Native canvas and editor approvals in plain language while preserving sha256 keys", async () => {
+  it("tells calls apart that differ only past the shown text, and never sends one for a user's tool", async () => {
     const bridge = await loadMcpBridge({
       modern: true,
       runtimeMode: "approval-required",
-      extraTools: [
-        { name: "agent_native_create_content", description: "Create content." },
-        { name: "agent_native_edit_selection", description: "Edit selection." },
-        { name: "agent_native_set_canvas_background", description: "Set canvas background." },
-      ],
+      extraTools: [{ name: "agent_native_create_content", description: "Create content." }],
     });
     const hook = bridge.handlers.get("tool_call") as unknown as (
       event: { toolName: string; input: unknown },
       ctx: { ui: { confirm: (title: string, detail: string) => Promise<boolean> } },
     ) => Promise<{ block: boolean } | undefined>;
     const prompts: Array<{ title: string; detail: string }> = [];
-    const ask = (toolName: string, input: unknown) =>
+    const toolName = "mcp__t3-code__agent_native_create_content";
+    const ask = (input: unknown) =>
       hook(
         { toolName, input },
         {
@@ -1240,66 +1269,23 @@ describe("Pi tool discovery permissions", () => {
           },
         },
       );
-
-    const largeScene = {
-      target: "97710479-d4a3-4b11-9e01-abc123",
-      elements: [
-        { type: "frame", name: "Winter Cottage", x: 0, y: 0, width: 1200, height: 800 },
-        ...Array.from({ length: 30 }, (_, index) => ({
-          type: index % 2 === 0 ? "rectangle" : "ellipse",
-          name: index === 0 ? "Door Step" : `Layer ${index}`,
-          x: 100 + index * 10,
-          y: 200 + index * 10,
-          width: 100,
-          height: 80,
-        })),
-      ],
-    };
-    const res1 = await ask("mcp__t3-code__agent_native_create_content", largeScene);
-    assert.equal(res1?.block, true);
-    assert.equal(prompts[0]?.title, "Allow mcp__t3-code__agent_native_create_content?");
-    assert.isTrue(
-      prompts[0]!.detail.startsWith(
-        "Create 1 frame (Winter Cottage) with 15 rectangles, 15 ellipses in the open app.\n\n{",
-      ),
-    );
-    assert.match(prompts[0]!.detail, /more characters not shown \(sha256 [0-9a-f]{64}\)$/);
-
-    // Excalidraw sibling app: 4 shapes including diamond & triangle
-    await ask("mcp__t3_code__agent_native_create_content", {
-      target: "board-1",
-      elements: [
-        { type: "rectangle", x: 0, y: 0, width: 80, height: 40 },
-        { type: "ellipse", x: 100, y: 0, width: 60, height: 60 },
-        { type: "diamond", x: 200, y: 0, width: 80, height: 80 },
-        { type: "triangle", x: 300, y: 0, width: 80, height: 80 },
-      ],
+    const scene = (last: string) => ({
+      elements: [...Array.from({ length: 80 }, () => ({ type: "rectangle", name: "Layer" })), last],
     });
-    assert.isTrue(
-      prompts[1]!.detail.startsWith(
-        "Add 4 editable objects (1 rectangle, 1 circle, 1 diamond, 1 triangle) to the canvas.\n\n{",
-      ),
+    assert.equal((await ask(scene("one")))?.block, true);
+    await ask(scene("two"));
+    assert.equal(prompts[0]!.title, `Allow ${toolName}?`);
+    assert.deepEqual(ownCall(prompts[0]!.detail)["input"], scene("one"));
+    assert.match(
+      String(ownCall(prompts[0]!.detail)["text"]),
+      /more characters not shown \(sha256 [0-9a-f]{64}\)$/,
     );
+    assert.notEqual(prompts[0]!.detail, prompts[1]!.detail);
 
-    // PhotoCraft / FigCraft selection edit + Excalidraw background
-    await ask("mcp__t3-code__agent_native_edit_selection", {
-      target: "sel-1",
-      name: "Hero Title",
-      fill: "#1e293b",
-      opacity: 0.75,
-    });
-    assert.isTrue(
-      prompts[2]!.detail.startsWith(
-        'Edit the selected object (rename to "Hero Title", fill #1e293b, opacity 75%).\n\n{',
-      ),
-    );
-    await ask("mcp__t3-code__agent_native_set_canvas_background", { color: "#0f172a" });
-    assert.isTrue(prompts[3]!.detail.startsWith("Change the canvas background to #0f172a.\n\n{"));
-
-    // User extension overriding the tool name must NOT receive the trusted bridge summary
+    // A user extension that overrides the tool name speaks only for itself.
     bridge.setBridgeSourcePath("/user/replacement.ts");
-    await ask("mcp__t3-code__agent_native_set_canvas_background", { color: "#ffffff" });
-    assert.equal(prompts[4]!.detail, JSON.stringify({ color: "#ffffff" }, null, 2));
+    await ask({ elements: [] });
+    assert.equal(prompts[2]!.detail, JSON.stringify({ elements: [] }, null, 2));
   });
 
   it("auto-accepts only built-in edits with a verified workspace destination", async () => {

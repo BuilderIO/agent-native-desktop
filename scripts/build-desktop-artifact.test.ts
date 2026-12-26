@@ -340,6 +340,41 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     }),
   );
 
+  it.effect("rebuilds a busy DMG at most three times despite certificate text in the log", () =>
+    Effect.gen(function* () {
+      let attempts = 0;
+      const fiber = yield* runCommand(ChildProcess.make("unused"), {
+        label: "package desktop",
+        verbose: false,
+        retryNetworkFailures: true,
+      }).pipe(
+        Effect.provideService(
+          ChildProcessSpawner.ChildProcessSpawner,
+          ChildProcessSpawner.make(() =>
+            Effect.sync(() => {
+              attempts += 1;
+              return mockProcess(
+                1,
+                `signing certificate\ndmgbuild.core.DMGError: Unable to detach device cleanly: hdiutil: couldn't eject "disk24" - Resource busy`,
+              );
+            }),
+          ),
+        ),
+        Effect.flip,
+        Effect.scoped,
+        Effect.forkChild,
+      );
+      yield* TestClock.adjust("9999 millis");
+      assert.equal(attempts, 1);
+      yield* TestClock.adjust("1 millis");
+      assert.equal(attempts, 2);
+      yield* TestClock.adjust("20 seconds");
+      const error = yield* Fiber.join(fiber);
+      assert.instanceOf(error, BuildCommandFailedError);
+      assert.equal(attempts, 3);
+    }),
+  );
+
   it.effect.each([
     "TypeScript compile failed",
     "HTTPError: Response code 403 (Forbidden)",
@@ -350,6 +385,8 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
     "approval required\nRequestError: read ECONNRESET",
     "action refused\nRequestError: read ECONNRESET",
     "permission denied\nRequestError: read ECONNRESET",
+    'hdiutil: couldn\'t eject "disk24" - Permission denied',
+    `Cannot cleanup: \n\nError #1 ${"-".repeat(80)}\nDMGError: Unable to detach device cleanly: hdiutil: couldn't eject "disk24" - Resource busy\n\nError #2 ${"-".repeat(80)}\nZIP: permission denied`,
   ])("does not retry permanent packaging failure %s", (diagnostic) =>
     Effect.gen(function* () {
       let attempts = 0;
@@ -1886,6 +1923,35 @@ it.layer(NodeServices.layer)("build-desktop-artifact", (it) => {
         assert.isFalse(
           yield* fs.exists(path.join(stageDir, "node_modules/onnxruntime-node/bin/napi-v6/darwin")),
         );
+      }),
+    ),
+  );
+
+  it.effect("keeps only the ONNX dylib the macOS binding loads", () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const stageDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-stage-onnx-dylib-" });
+        const machineDir = path.join(
+          stageDir,
+          "node_modules/onnxruntime-node/bin/napi-v6/darwin/arm64",
+        );
+        yield* fs.makeDirectory(machineDir, { recursive: true });
+        for (const file of [
+          "onnxruntime_binding.node",
+          "libonnxruntime.1.dylib",
+          "libonnxruntime.1.31.1.dylib",
+        ]) {
+          yield* fs.writeFileString(path.join(machineDir, file), file);
+        }
+
+        yield* pruneOnnxBindings(stageDir, "mac", "arm64");
+
+        assert.deepStrictEqual((yield* fs.readDirectory(machineDir)).toSorted(), [
+          "libonnxruntime.1.dylib",
+          "onnxruntime_binding.node",
+        ]);
       }),
     ),
   );

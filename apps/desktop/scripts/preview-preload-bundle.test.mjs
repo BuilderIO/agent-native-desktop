@@ -129,3 +129,95 @@ it("gives the guest preview page world a standalone function without preload sco
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }
 });
+
+it("keeps the export format across Open, Save and Save As in the built preload", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "local-save-preload-"));
+  try {
+    assert.ok(Array.isArray(desktopConfig.pack));
+    const packConfig = desktopConfig.pack.find(
+      (config) => Array.isArray(config.entry) && config.entry.includes("src/local-save-preload.ts"),
+    );
+    assert.ok(packConfig);
+    await build({
+      ...packConfig,
+      config: false,
+      cwd: NodePath.join(import.meta.dirname, ".."),
+      outDir: directory,
+      sourcemap: false,
+      logLevel: "silent",
+    });
+    const source = await NodeFSP.readFile(
+      NodePath.join(directory, "local-save-preload.cjs"),
+      "utf8",
+    );
+    function launch(args) {
+      const window = {};
+      const names = [];
+      let finish;
+      const document = {
+        createElement(tag) {
+          if (tag === "input") {
+            return {
+              files: [new File(["<svg/>"], "document.txt")],
+              click() {
+                this.onchange();
+              },
+            };
+          }
+          return {
+            click() {
+              names.push(this.download);
+              finish({}, this.href, "drawing");
+            },
+          };
+        },
+      };
+      const page = NodeVM.createContext({ window, document, Blob, File, URL, WritableStream });
+      NodeVM.runInNewContext(source, {
+        process: { isMainFrame: true, argv: args },
+        require(specifier) {
+          assert.equal(specifier, "electron");
+          return {
+            contextBridge: {
+              executeInMainWorld(script) {
+                return NodeVM.runInContext(`(${script.func})`, page)(...script.args);
+              },
+            },
+            ipcRenderer: {
+              on(channel, listener) {
+                assert.equal(channel, "local-save-result");
+                finish = listener;
+              },
+            },
+          };
+        },
+      });
+      return { window, names };
+    }
+    const svg = launch(["--local-save-extension=.svg"]);
+    const save = async (handle) =>
+      new Blob(["<svg/>"]).stream().pipeTo(await handle.createWritable());
+    const first = await svg.window.showSaveFilePicker({ suggestedName: "untitled.svg" });
+    await save(first);
+    assert.equal(first.name, "drawing");
+    await save(first);
+    await save(await svg.window.showSaveFilePicker({ suggestedName: first.name }));
+    const [opened] = await svg.window.showOpenFilePicker();
+    await save(opened);
+    assert.deepEqual(svg.names, ["untitled.svg", "drawing.svg", "drawing.svg", "document.txt.svg"]);
+
+    const daw = launch([]);
+    for (const options of [
+      { suggestedName: "project.od" },
+      { types: [{ accept: { "application/octet-stream": [".dawproject"] } }] },
+    ]) {
+      const stream = await (await daw.window.showSaveFilePicker(options)).createWritable();
+      await stream.truncate(0);
+      await stream.write(new Uint8Array([1, 2, 3]));
+      await stream.close();
+    }
+    assert.deepEqual(daw.names, ["project.od", "download.dawproject"]);
+  } finally {
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  }
+});

@@ -40,6 +40,8 @@ export const jsoncrack: LocalWebManifest = {
   },
   guest: {
     blobUrls: true,
+    downloadFilenames: ["jsoncrack.json", "jsoncrack.yaml", "jsoncrack.xml", "jsoncrack.csv"],
+    imageDataExtensions: ["png", "jpeg", "svg"],
     allowedReadOrigins: ["https://unpkg.com"],
   },
   mods: jsoncrackMods,

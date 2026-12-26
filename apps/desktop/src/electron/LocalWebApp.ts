@@ -164,7 +164,10 @@ async function buildStaticWebSite(
   const build = staticSite.build;
   if (!build) return;
   const sourceDir = inside(stage, build.sourceRoot);
-  const tools = createT3BuildTools(NodePath.join(root, ".build-tools"), process.env);
+  const tools = createT3BuildTools(
+    await directory(NodePath.join(root, ".build-tools")),
+    process.env,
+  );
   await tools.ensure(false, async () => true);
   const { program, env } = await tools.command("pnpm");
   const runEnv = {
@@ -511,9 +514,10 @@ export function createLocalWebApp(
       const enabled = await readEnabled(root, catalog);
       const active = catalog.filter((mod) => enabled.has(mod.id));
       const assets = trackedAssets(active);
-      const downloadFilenames = active.flatMap((mod) =>
-        mod.downloadFilename ? [mod.downloadFilename] : [],
-      );
+      const downloadFilenames = [
+        ...(manifest.guest?.downloadFilenames ?? []),
+        ...active.flatMap((mod) => (mod.downloadFilename ? [mod.downloadFilename] : [])),
+      ];
       for (const mod of catalog) await mod.prepare?.(profile, enabled.has(mod.id));
       const project = await options?.project?.();
       const loopback = manifest.run.transport === "loopback";
@@ -596,7 +600,15 @@ export function createLocalWebApp(
                 : {}),
               mods: () => [
                 ...(manifest.pageFix
-                  ? [{ id: "app-fix", name: "", description: "", script: manifest.pageFix }]
+                  ? [
+                      {
+                        id: "app-fix",
+                        name: "",
+                        description: "",
+                        script: manifest.pageFix,
+                        ...(manifest.pageFixEarly ? { early: true } : {}),
+                      },
+                    ]
                   : []),
                 ...assets,
               ],
@@ -621,6 +633,21 @@ export function createLocalWebApp(
               headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
               blobUrls: manifest.guest?.blobUrls === true || downloadFilenames.length > 0,
               ...(downloadFilenames.length ? { downloadFilenames } : {}),
+              ...(manifest.guest?.allowBlobExport
+                ? { allowBlobExport: manifest.guest.allowBlobExport }
+                : {}),
+              ...(manifest.guest?.imageDataExtensions?.length
+                ? { imageDataExtensions: manifest.guest.imageDataExtensions }
+                : {}),
+              ...(manifest.guest?.serverDownload
+                ? { serverDownload: manifest.guest.serverDownload }
+                : {}),
+              ...(manifest.guest?.saveExtensions?.length
+                ? {
+                    savePicker: { extension: manifest.guest.defaultSaveExtension },
+                    exportExtensions: manifest.guest.saveExtensions,
+                  }
+                : {}),
               ...(manifest.guest?.allowedReadOrigins?.length
                 ? { allowedReadOrigins: manifest.guest.allowedReadOrigins }
                 : {}),

@@ -1,11 +1,15 @@
 import { useAvailableMods } from "./launcher/storeModCatalog";
 import { createContext, useContext, type ReactNode } from "react";
-import { openWorkspaceApp, useWorkspaceAppEntries } from "@agent-native/shell";
+import {
+  fulfillGuestFrameFocus,
+  openWorkspaceApp,
+  requestGuestFrameFocus,
+  useWorkspaceAppEntries,
+} from "@agent-native/shell";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import { createStoreSearch } from "@t3tools/shared/storeSearch";
 import { useGT } from "gt-react";
 import { BlocksIcon, PuzzleIcon } from "lucide-react";
-import { requestWorkspaceFocus } from "../lib/workspaceFocus";
 import { useNavigateToLauncher } from "../hooks/useNavigateToLauncher";
 import {
   type CommandPaletteActionItem,
@@ -102,16 +106,20 @@ export function LauncherPaletteCatalog({ children }: { children: ReactNode }) {
             "appId" in app ? "workspace:" + app.profileId : canImportEditor(app) ? repo(app) : id;
           return get("apps", name, target);
         }
+        if (!("appId" in app)) requestGuestFrameFocus(app.id);
         await navigate();
         if ("appId" in app) {
           if (await openWorkspaceApp(app, "fullPage", { persist: false })) recordLaunch(app);
         } else {
           if (isLocalApp(app)) await openLocalApp(app);
           else await acquire(app, "open");
-          requestWorkspaceFocus({
-            area: "launcher-app",
-            selector: `iframe[data-launcher-app-frame][data-editor-id="${CSS.escape(app.id)}"]`,
-          });
+          fulfillGuestFrameFocus(
+            app.id,
+            document.querySelector<HTMLIFrameElement>(
+              `iframe[data-launcher-app-frame][data-editor-id="${CSS.escape(app.id)}"]`,
+            ),
+            "visible",
+          );
         }
       },
       open,

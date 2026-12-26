@@ -14,6 +14,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Order from "effect/Order";
 import * as Path from "effect/Path";
+import * as Predicate from "effect/Predicate";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
@@ -40,6 +41,10 @@ import {
   type ProjectId,
   PROVIDER_DISPLAY_NAMES,
   ProviderDriverKind,
+  type ProviderInstanceConfig,
+  type ServerProvider,
+  resolveProjectProviderInstanceEnabled,
+  TextGenerationError,
   type PullRequestDetail,
   type PullRequestDiffResult,
   type PullRequestRef,
@@ -60,6 +65,7 @@ import {
   sanitizeBranchFragment,
   sanitizeFeatureBranchName,
 } from "@t3tools/shared/git";
+import { readCustomModelEntries, resolveChatTextModel } from "@t3tools/shared/model";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import {
   type ChangeRequestTerminology,
@@ -101,7 +107,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import { type GitManagerFailureReason, GitManagerServiceError } from "@t3tools/contracts";
 import { graphemePrefix } from "../utils/graphemePrefix.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
-import { isNonRepositoryGitStderr } from "../vcs/GitVcsDriverCore.ts";
+import { isAliasOfUpstreamHead, isNonRepositoryGitStderr } from "../vcs/GitVcsDriverCore.ts";
 import * as SourceControlProvider from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as SourceControlRateLimit from "@t3tools/source-control-core/server/SourceControlRateLimit";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -139,8 +145,86 @@ export type GitBranchPullRequest = NonNullable<VcsStatusResult["pr"]> & {
   readonly headSha?: string | null;
 };
 
+const PICK_WRITER_MESSAGE =
+  "Choose the same model for chat and source control, or write the message by hand.";
+
+const hasEndpointOverride = Effect.fnUntraced(function* (driver: ProviderDriverKind) {
+  const names: Readonly<Record<string, readonly string[]>> = {
+    codex: ["OPENAI_BASE_URL", "OPENAI_API_BASE"],
+    claudeAgent: [
+      "ANTHROPIC_BASE_URL",
+      "CLAUDE_CODE_USE_BEDROCK",
+      "CLAUDE_CODE_USE_VERTEX",
+      "CLAUDE_CODE_USE_FOUNDRY",
+    ],
+    cursor: ["CURSOR_BACKEND_URL"],
+    antigravity: ["GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL"],
+  };
+  for (const name of names[driver] ?? []) {
+    if (
+      yield* Config.String(name).pipe(
+        Config.withDefault(""),
+        Effect.orElseSucceed(() => "unknown"),
+      )
+    )
+      return true;
+  }
+  return false;
+});
+
+// A provider name alone cannot distinguish a hosted model from a gateway or local server.
+function usesStockHostedModel(
+  pick: ModelSelection,
+  provider: ServerProvider,
+  instance: ProviderInstanceConfig | undefined,
+) {
+  if (
+    !provider.enabled ||
+    !provider.installed ||
+    provider.awaitingFirstCheck ||
+    provider.modelsRetained ||
+    provider.status !== "ready" ||
+    provider.availability === "unavailable" ||
+    provider.auth.status !== "authenticated" ||
+    !["codex", "claudeAgent", "cursor", "antigravity"].includes(provider.driver) ||
+    ((provider.driver === "codex" || provider.driver === "claudeAgent") &&
+      !provider.auth.firstPartyRoute) ||
+    (provider.driver === "claudeAgent" &&
+      ["bedrock", "vertex", "foundry"].includes(provider.auth.type?.toLowerCase() ?? "")) ||
+    (provider.driver === "antigravity" &&
+      (provider.auth.type === "agent-platform" || provider.auth.type === "oauth-business")) ||
+    provider.auth.endpoint ||
+    provider.auth.type === "customEndpoint" ||
+    provider.configurableProviders ||
+    (instance && instance.driver !== provider.driver) ||
+    instance?.environment?.length ||
+    provider.models.some((model) => model.slug === pick.model && model.isCustom) ||
+    (provider.driver === "codex" && /gpt[-_ ]?oss/iu.test(pick.model))
+  )
+    return false;
+
+  const config = instance?.config;
+  if (config === undefined) return true;
+  if (!Predicate.isObject(config)) return false;
+  const binary = provider.driver === "claudeAgent" ? "claude" : provider.driver;
+  return Object.entries(config).every(
+    ([key, value]) =>
+      value === undefined ||
+      value === "" ||
+      (key === "binaryPath" && (value === binary || provider.driver === "cursor")) ||
+      (key === "shadowHomePath" && provider.driver === "codex") ||
+      (key === "customModels" &&
+        !readCustomModelEntries(value).some((entry) => entry.slug === pick.model)) ||
+      (key === "authMethod" && (value === "oauth-personal" || value === "gemini-api-key")) ||
+      ["enabled", "setupMode", "autoCompactWindow", "idleCompaction", "apiKey"].includes(key),
+  );
+}
+
 interface SourceControlTextGenerationSettings {
-  readonly modelSelection: ModelSelection;
+  readonly modelSelection: ModelSelection | null;
+  readonly fromChat: boolean;
+  readonly showChatFeedback: boolean;
+  readonly conflictingPick: boolean;
   readonly projectId: ProjectId | null;
   readonly style: SourceControlWritingStyleSettings;
 }
@@ -982,23 +1066,20 @@ export const make = Effect.gen(function* () {
     readonly projectId?: ProjectId | undefined;
   }) {
     const settings = yield* serverSettingsService.getSettings;
-    if (!hasProjectSettingsOverrides(settings))
-      return { settings, projectId: null as ProjectId | null };
-    const threadProjectId =
+    const thread =
       input.threadId === undefined
         ? null
-        : yield* threads.getThreadShell(input.threadId).pipe(
-            Effect.map((thread) => thread?.projectId ?? null),
-            Effect.orElseSucceed(() => null),
-          );
+        : yield* threads.getThreadShell(input.threadId).pipe(Effect.orElseSucceed(() => undefined));
+    if (!hasProjectSettingsOverrides(settings))
+      return { settings, projectId: thread?.projectId ?? null, thread };
     const projectId =
-      threadProjectId ??
+      thread?.projectId ??
       input.projectId ??
       (yield* projects.findActiveByWorkspaceRoot(input.cwd).pipe(
         Effect.map((project) => Option.getOrNull(project)?.projectId ?? null),
         Effect.orElseSucceed(() => null),
       ));
-    return { settings: resolveProjectSettings(settings, projectId).settings, projectId };
+    return { settings: resolveProjectSettings(settings, projectId).settings, projectId, thread };
   });
   const readThreadContext = Effect.fnUntraced(
     function* (threadId: ThreadId | undefined) {
@@ -1249,10 +1330,10 @@ export const make = Effect.gen(function* () {
         const subjects = yield* readRecentCommitSubjects(cwd);
         const agentInstructions = yield* readRepositoryInstructions(cwd, "AGENTS.md");
         const isClaudeWriter =
-          settings.modelSelection.instanceId === "claudeAgent" ||
+          settings.modelSelection?.instanceId === "claudeAgent" ||
           (yield* providerRegistry.getProviders).some(
             (provider) =>
-              provider.instanceId === settings.modelSelection.instanceId &&
+              provider.instanceId === settings.modelSelection?.instanceId &&
               provider.driver === "claudeAgent",
           );
         const claudeInstructions = isClaudeWriter
@@ -2501,7 +2582,13 @@ export const make = Effect.gen(function* () {
     if (headContext.headBranch === details.branch || tracksForkHead) {
       return { headContext, lookup: true };
     }
+    // A push publishes any other branch under its own name, so a differently named upstream is the
+    // base it was cut from, and that base's own pull requests are not this branch's.
+    const upstreamIsOwnHead =
+      isPullRequestWorktreeLocalBranchName(details.branch) ||
+      isAliasOfUpstreamHead(details.branch, headContext.headBranch, details.upstreamRef ?? "");
     const upstreamHeadIsBase =
+      !upstreamIsOwnHead ||
       headContext.headBranch === details.defaultBranch ||
       (details.defaultBranch === null &&
         (headContext.headBranch === "main" || headContext.headBranch === "master")) ||
@@ -2927,6 +3014,25 @@ export const make = Effect.gen(function* () {
         };
       }
 
+      if (!input.settings.modelSelection) {
+        if (input.settings.showChatFeedback) {
+          return yield* new TextGenerationError({
+            operation: "generateCommitMessage",
+            detail: input.settings.conflictingPick
+              ? "Send a message with the selected model or write the commit message by hand."
+              : input.settings.fromChat
+                ? "Choose one available chat model or write the message by hand."
+                : PICK_WRITER_MESSAGE,
+          });
+        }
+        return yield* new GitManagerError({
+          operation: "runStackedAction",
+          cwd: input.cwd,
+          detail: input.settings.fromChat
+            ? "Enter a commit message or send a first message in this chat."
+            : "No model is available for this commit. Enter a commit message or turn on “Source control writer model” in Settings.",
+        });
+      }
       const policy = yield* resolveStylePolicy(input.cwd, input.settings);
 
       const generated = yield* textGeneration
@@ -2938,9 +3044,18 @@ export const make = Effect.gen(function* () {
           ...(input.includeBranch ? { includeBranch: true } : {}),
           ...(policy ? { policy } : {}),
           modelSelection: input.settings.modelSelection,
+          fromChat: input.settings.fromChat,
           projectId: input.settings.projectId,
         })
         .pipe(
+          Effect.mapError((error) =>
+            input.settings.showChatFeedback
+              ? new TextGenerationError({
+                  operation: "generateCommitMessage",
+                  detail: "Enter a commit message by hand or choose another model.",
+                })
+              : error,
+          ),
           Effect.map((result) =>
             sanitizeCommitMessage(result, policy?.kind === "conventional_commits"),
           ),
@@ -3009,6 +3124,7 @@ export const make = Effect.gen(function* () {
       kind: "phase_started",
       phase: "commit",
       label: "Committing...",
+      ...(preResolvedSuggestion && branch ? { createdBranch: branch } : {}),
     });
 
     let currentHookName: string | null = null;
@@ -3180,7 +3296,10 @@ export const make = Effect.gen(function* () {
       readonly baseBranch: string;
       readonly baseRef: string;
       readonly headBranch: string;
-    }) => Effect.Effect<{ readonly title: string; readonly body: string }, E>,
+    }) => Effect.Effect<
+      { readonly title: string; readonly body: string; readonly notice?: string },
+      E
+    >,
     expectedBranch?: string,
   ) {
     const provider = yield* sourceControlProvider(cwd);
@@ -3307,6 +3426,7 @@ export const make = Effect.gen(function* () {
         baseBranch,
         headBranch: headContext.headBranch,
         title: generated.title,
+        ...(generated.notice ? { notice: generated.notice } : {}),
       };
     }
 
@@ -3317,6 +3437,7 @@ export const make = Effect.gen(function* () {
       baseBranch: created.baseRefName,
       headBranch: created.headRefName,
       title: created.title,
+      ...(generated.notice ? { notice: generated.notice } : {}),
     };
   });
 
@@ -3346,6 +3467,25 @@ export const make = Effect.gen(function* () {
           });
           const baseRangeRef = yield* resolveBaseRangeRef(cwd, baseRef);
           const rangeContext = yield* gitCore.readRangeContext(cwd, baseRangeRef);
+          const fromCommits = Effect.gen(function* () {
+            yield* emit({
+              kind: "phase_started",
+              phase: "pr",
+              label: "Using commit subjects. You can edit the title and description after opening.",
+            });
+            const subjects = rangeContext.commitSummary
+              .split("\n")
+              .map((line) => line.replace(/^[0-9a-f]+\s+/u, "").trim())
+              .filter(Boolean);
+            return {
+              ...(settings.showChatFeedback
+                ? { notice: "Used commit subjects because the selected writer was unavailable." }
+                : {}),
+              title: subjects[0] ?? headBranch,
+              body: limitContext(subjects.map((subject) => "- " + subject).join("\n"), 20_000),
+            };
+          });
+          if (!settings.modelSelection) return yield* fromCommits;
           const policy = yield* resolveStylePolicy(cwd, settings);
           const changeRequestTemplate =
             settings.style.followChangeRequestTemplates && provider.readChangeRequestTemplate
@@ -3355,20 +3495,23 @@ export const make = Effect.gen(function* () {
               : undefined;
           const { history: threadContext, producedBy } = yield* readThreadContext(threadId);
 
-          return yield* textGeneration.generatePrContent({
-            cwd,
-            baseBranch,
-            headBranch,
-            commitSummary: limitContext(rangeContext.commitSummary, 20_000),
-            diffSummary: limitContext(rangeContext.diffSummary, 20_000),
-            diffPatch: limitContext(rangeContext.diffPatch, 60_000),
-            ...(changeRequestTemplate ? { changeRequestTemplate } : {}),
-            ...(threadContext ? { threadContext } : {}),
-            producedBy,
-            ...(policy ? { policy } : {}),
-            modelSelection: settings.modelSelection,
-            projectId: settings.projectId,
-          });
+          return yield* textGeneration
+            .generatePrContent({
+              cwd,
+              baseBranch,
+              headBranch,
+              commitSummary: limitContext(rangeContext.commitSummary, 20_000),
+              diffSummary: limitContext(rangeContext.diffSummary, 20_000),
+              diffPatch: limitContext(rangeContext.diffPatch, 60_000),
+              ...(changeRequestTemplate ? { changeRequestTemplate } : {}),
+              ...(threadContext ? { threadContext } : {}),
+              producedBy,
+              ...(policy ? { policy } : {}),
+              modelSelection: settings.modelSelection,
+              fromChat: settings.fromChat,
+              projectId: settings.projectId,
+            })
+            .pipe(Effect.catch(() => fromCommits));
         }),
       expectedBranch,
     );
@@ -4947,26 +5090,7 @@ export const make = Effect.gen(function* () {
         let commitMessageForStep = input.commitMessage;
         let preResolvedCommitSuggestion: CommitAndBranchSuggestion | undefined = undefined;
 
-        const textGenerationSettings = yield* projectSettingsFor(input).pipe(
-          Effect.flatMap(({ settings, projectId }) =>
-            settings.sourceControlWriterModelSelection === null
-              ? Effect.succeed({
-                  modelSelection: settings.textGenerationModelSelection,
-                  projectId,
-                  style: settings.sourceControlWritingStyle,
-                })
-              : providerRegistry.getProviders.pipe(
-                  Effect.map((providers) => ({
-                    modelSelection: ServerSettings.resolveSourceControlWriterModelSelection(
-                      settings,
-                      providers,
-                      projectId,
-                    ),
-                    projectId,
-                    style: settings.sourceControlWritingStyle,
-                  })),
-                ),
-          ),
+        const { settings, projectId, thread } = yield* projectSettingsFor(input).pipe(
           Effect.mapError(
             (cause) =>
               new GitManagerError({
@@ -4977,6 +5101,45 @@ export const make = Effect.gen(function* () {
               }),
           ),
         );
+
+        const writer = ServerSettings.chosenTextModel(
+          settings,
+          settings.sourceControlWriterModelSelection,
+        );
+        const fromChat = input.threadId !== undefined || input.pickedModelSelection !== undefined;
+        const saved = thread?.modelSelection ?? null;
+        const picked = input.pickedModelSelection;
+        const candidate = picked === undefined ? saved : picked;
+        const provider =
+          candidate && (writer || (saved && saved.model !== candidate.model))
+            ? (yield* providerRegistry.getProviders).find(
+                (entry) => entry.instanceId === candidate.instanceId,
+              )
+            : undefined;
+        // A missing thread is a draft. A failed lookup cannot confirm that it is a draft.
+        const pick =
+          thread === undefined || input.threadId === undefined
+            ? null
+            : resolveChatTextModel(saved, picked, provider);
+        let selection = fromChat ? pick : writer;
+        let useChatProvider = fromChat;
+        if (fromChat && pick && writer && !resolveChatTextModel(pick, writer, provider)) {
+          const hosted =
+            provider !== undefined &&
+            resolveProjectProviderInstanceEnabled(settings, projectId, pick.instanceId) &&
+            usesStockHostedModel(pick, provider, settings.providerInstances[pick.instanceId]) &&
+            !(yield* hasEndpointOverride(provider.driver));
+          selection = hosted ? writer : null;
+          useChatProvider = false;
+        }
+        const textGenerationSettings: SourceControlTextGenerationSettings = {
+          modelSelection: selection,
+          fromChat: useChatProvider,
+          showChatFeedback: input.pickedModelSelection !== undefined || thread != null,
+          conflictingPick: pick === null && input.pickedModelSelection != null,
+          projectId,
+          style: settings.sourceControlWritingStyle,
+        };
 
         if (input.featureBranch) {
           yield* Ref.set(currentPhase, Option.some("branch"));

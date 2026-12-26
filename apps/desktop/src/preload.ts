@@ -75,6 +75,7 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
   }
   let prepareSequence = 0;
   contextBridge.exposeInMainWorld("launcherPackages", {
+    cutout: (request: unknown) => invokeLauncher(IpcChannels.LAUNCHER_CUTOUT_CHANNEL, request),
     enabledByDefault,
     t3ShortcutSupported,
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Electron exposes client architecture only in the sandboxed preload.
@@ -136,7 +137,8 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     },
     onAppTabStopped: (listener: (id: string, feedback?: string) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, id: unknown, feedback?: unknown) => {
-        if (id === "plannotator") listener(id, typeof feedback === "string" ? feedback : undefined);
+        if (id === "plannotator" || id === "code-server")
+          listener(id, typeof feedback === "string" ? feedback : undefined);
         else if (
           id === "hyperframes" ||
           id === "opencode" ||
@@ -219,14 +221,18 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     },
     ensure: (
       id: string,
-      frequency: "weekly" | "daily" | "manual" | "now",
+      frequency: "weekly" | "daily" | "open" | "manual" | "now",
       closedVersion?: string,
     ) => invokeLauncher(IpcChannels.LAUNCHER_ENSURE_CHANNEL, { id, frequency, closedVersion }),
     appOpened: (id: string) =>
       invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, { action: "appOpened", id }),
     status: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_STATUS_CHANNEL, id),
-    rollback: (id: string, expectedVersion: string) =>
-      invokeLauncher(IpcChannels.LAUNCHER_ROLLBACK_CHANNEL, { id, expectedVersion }),
+    rollback: (id: string, expectedVersion: string, expectedSha256?: string) =>
+      invokeLauncher(IpcChannels.LAUNCHER_ROLLBACK_CHANNEL, {
+        id,
+        expectedVersion,
+        ...(expectedSha256 ? { expectedSha256 } : {}),
+      }),
     remove: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_REMOVE_CHANNEL, id),
   });
 }
@@ -676,6 +682,10 @@ contextBridge.exposeInMainWorld("desktopBridge", {
       if (typeof hint !== "object" || hint === null || !("state" in hint)) return;
       if (hint.state === "up") {
         listener({ state: "up" });
+        return;
+      }
+      if (hint.state === "saving") {
+        listener({ state: "saving" });
         return;
       }
       if (

@@ -108,6 +108,11 @@ const desktop = vi.hoisted(() => ({
   preview: vi.fn(async () => "candidate"),
   save: vi.fn(async () => {}),
 }));
+const appleTools = vi.hoisted(() => ({ present: true }));
+vi.mock("./AppleTools.ts", () => ({
+  hasAppleTools: async () => appleTools.present,
+  installAppleTools: async (ask: () => Promise<boolean>) => appleTools.present || ask(),
+}));
 vi.mock("electron", () => ({
   dialog: desktop,
   shell: { openPath: desktop.openPath },
@@ -215,7 +220,10 @@ beforeEach(() => {
   editorHooks.wrap = undefined;
   localWebHooks.openTab = undefined;
 });
-async function fixture(openExternal?: (url: string) => Promise<void>) {
+async function fixture(
+  openExternal?: (url: string) => Promise<void>,
+  ensurePackage?: Parameters<typeof createSourceLauncher>[5],
+) {
   const root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
   const launcher = createSourceLauncher(
     root.path,
@@ -223,6 +231,7 @@ async function fixture(openExternal?: (url: string) => Promise<void>) {
     () => undefined,
     true,
     openExternal,
+    ensurePackage,
   );
   return {
     root: root.path,
@@ -1167,7 +1176,7 @@ it("keeps portable Windows tabs and mod choices available across restart", async
       "chrome-devtools",
       "storybook",
     ])
-      await expect(first.handle({ action: "close", id: app })).resolves.toEqual({});
+      await expect(first.handle({ action: "close", id: app })).resolves.toEqual({ closed: true });
     await expect(first.handle({ action: "close", id: "openclaw" })).rejects.toThrow();
     await first.handle({ action: "localWebSetMod", id, modId, enabled: true });
   } finally {
@@ -1196,7 +1205,7 @@ it("allows Intel tab teardown without opening the unsupported T3 guest", async (
   const launcher = createSourceLauncher(root.path, "t3code://app", () => undefined, false);
   try {
     for (const id of ["hyperframes", "plannotator", "opencode"])
-      await expect(launcher.handle({ action: "close", id })).resolves.toEqual({});
+      await expect(launcher.handle({ action: "close", id })).resolves.toEqual({ closed: true });
     for (const action of ["studioRemove", "reviewRemove", "opencodeRemove"] as const)
       await expect(launcher.handle({ action })).resolves.toEqual({});
     await expect(launcher.handle({ action: "open" })).rejects.toThrow("Apple silicon");
@@ -1808,9 +1817,62 @@ it.each([
   },
 );
 
+it.each(["reviewedRemove", "reviewedUndo"] as const)(
+  "allows %s on NoteCraft 0.0.34 but still requires an update for Get",
+  async (action) => {
+    const appId = "notecraft";
+    const spec = editorSourceById(appId)!;
+    expect(spec.version).toBe("0.0.42");
+    const digest = spec.additionalReviewedPatches![0]!.sha256;
+    const id = appId + ":" + digest;
+    let installed = true;
+    editorHooks.wrap = (editions) => ({
+      ...editions,
+      reviewedIds: async () => [appId],
+      batchPatch: async (app, sha) =>
+        app === appId && sha === digest
+          ? {
+              text: "Find broken links",
+              installed,
+              prepared: true,
+              drift: false,
+              blocked: undefined,
+              undo: installed ? [id] : undefined,
+            }
+          : undefined,
+      ensureReviewed: async () => {},
+      prepare: async () => "workspace",
+      applyReviewed: async (_, change) => {
+        installed = change.operation === "install";
+      },
+    });
+    const ensurePackage = vi.fn(async () => ({ version: "0.0.34" }));
+    await using app = await fixture(undefined, ensurePackage);
+    const owner = windowOwner();
+    const settled = async () => {
+      const result = await app.handle({ action: "reviewedList" }, owner);
+      if (!("reviewedStatus" in result)) throw new Error("Missing catalog");
+      expect(result.reviewedStatus.busy).toBe(false);
+      return result.reviewedStatus.items.find((row) => row.id === id);
+    };
+    expect(await settled()).toMatchObject({ installed: true });
+    await app.handle({ action, ids: [action === "reviewedUndo" ? appId : id] }, owner);
+    expect(await vi.waitFor(settled)).toMatchObject({ installed: false, phase: "idle" });
+    expect(ensurePackage).toHaveBeenCalledOnce();
+
+    await app.handle({ action: "reviewedInstall", ids: [id] }, owner);
+    expect(await vi.waitFor(settled)).toMatchObject({
+      installed: false,
+      phase: "failed",
+      error: "Update this editor before installing mods.",
+    });
+    expect(ensurePackage).toHaveBeenCalledTimes(2);
+  },
+);
+
 describe("progress of a reviewed Get", () => {
   const apps = ["figcraft", "pdfcraft"] as const;
-  async function standIn() {
+  async function standIn(realSetup = false) {
     const emit = (app: string, stage: "downloading" | "building" | null) =>
       editorHooks.options!.onStage!(app, stage, 1);
     const gates = new Map(apps.map((app) => [app, Promise.withResolvers<void>()]));
@@ -1822,7 +1884,7 @@ describe("progress of a reviewed Get", () => {
           ? ({ text: "patch " + id, drift: false, installed: false, prepared: false } as never)
           : undefined,
       ensureReviewed: async () => {},
-      ensureTools: async () => {},
+      ensureTools: realSetup ? editions.ensureTools : async () => {},
       prepare: (async (id: string) => {
         emit(id, "downloading");
         await gates.get(id as (typeof apps)[number])!.promise;
@@ -1876,6 +1938,70 @@ describe("progress of a reviewed Get", () => {
       ["figcraft", "building"],
       ["figcraft", null],
     ]);
+  });
+
+  it.each([false, true])(
+    "asks for Apple's tools before a Get downloads anything and says why it stopped (agent=%s)",
+    async (authorized) => {
+      using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+      await using stand = await standIn();
+      const { app } = stand;
+      const owner = windowOwner();
+      const key = await ids(app, owner);
+      appleTools.present = false;
+      desktop.showMessageBox.mockClear().mockResolvedValueOnce({ response: 1 });
+      try {
+        await app.handle(
+          { action: "reviewedInstall", ids: [key.pdfcraft!], authorized } as never,
+          owner,
+        );
+        await vi.waitFor(async () => {
+          const list = (await app.handle({ action: "reviewedList" } as never, owner)) as {
+            reviewedStatus: { items: { id: string }[] };
+          };
+          expect(list.reviewedStatus.items.find((row) => row.id === key.pdfcraft)).toMatchObject({
+            phase: "failed",
+            error: "This needs Apple’s developer tools.",
+          });
+        });
+        expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+        expect(stagesOf(owner)).toEqual([]);
+      } finally {
+        appleTools.present = true;
+      }
+    },
+  );
+
+  it("keeps the Apple tools question cancellable during a quiet check for the same app", async () => {
+    using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+    await using stand = await standIn(true);
+    const owner = windowOwner();
+    const dialog = Promise.withResolvers<{ response: number }>();
+    appleTools.present = false;
+    desktop.showMessageBox.mockClear().mockReturnValueOnce(dialog.promise);
+    const prepare = stand.app.handle(
+      { action: "editorPrepare", id: "pdfcraft", background: true },
+      owner,
+    );
+    try {
+      await vi.waitFor(() => expect(desktop.showMessageBox).toHaveBeenCalledOnce());
+      const preview = await stand.app.handle(
+        { action: "editorPreview", id: "pdfcraft", reviewedPatch: "patch", background: true },
+        windowOwner(),
+      );
+      expect(preview).toMatchObject({
+        setupIssue: "failed",
+        setupError: "This needs Apple’s developer tools.",
+      });
+      expect(desktop.showMessageBox).toHaveBeenCalledOnce();
+      await expect(
+        stand.app.handle({ action: "cancelApproval", id: "pdfcraft" }, owner),
+      ).resolves.toEqual({ cancelled: true });
+      await expect(prepare).resolves.toMatchObject({ setupIssue: "cancelled" });
+    } finally {
+      dialog.resolve({ response: 1 });
+      appleTools.present = true;
+    }
   });
 
   it("sends each window only the progress of the app it asked for", async () => {
@@ -4791,4 +4917,225 @@ it("never offers to quit Ghostty to reload it, and leaves other native apps rest
   expect(await app.handle({ action: "nativeReloadStatus", id: "zed" })).toMatchObject({
     nativeReload: { applyMode: "restart" },
   });
+});
+
+it("offers a mod reviewed after this app shipped only while the open Store's index lists it", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "live-store-"));
+  const { editorOpts } = await squooshTestSource(tmp);
+  const revision = editorSourceById("squoosh")!.revision;
+  const digest = "d".repeat(64);
+  const patches = editorOpts.basePatchesDir();
+  const recipe = await Promise.all(
+    (await NodeFSP.readdir(patches))
+      .filter((name) => name.endsWith(".patch"))
+      .map(async (file) => ({
+        file,
+        digest: NodeCrypto.hash(
+          "sha256",
+          await NodeFSP.readFile(NodePath.join(patches, file), "utf8"),
+        ),
+      })),
+  );
+  const listing = {
+    id: "new-mod",
+    app: "squoosh",
+    title: "New mod",
+    summary: "Does a new thing.",
+    status: "source",
+    source: { id: "squoosh-new", base: revision, version: 1, manifest: digest, patch: digest },
+  };
+  let mods = [listing];
+  const request = vi.fn(async (url: string | URL | Request) => {
+    if (url !== "https://www.agent-native.com/mods/index.json") throw new Error("offline");
+    return Response.json({
+      schemaVersion: 1,
+      repository: "BuilderIO/agent-native",
+      apps: [{ id: "squoosh", recipe }],
+      mods,
+    });
+  });
+  vi.stubGlobal("fetch", request);
+  const launch = () =>
+    createSourceLauncher(
+      NodePath.join(tmp.path, "store"),
+      "t3code://app",
+      () => undefined,
+      false,
+      undefined,
+      undefined,
+      async () => ({ status: 200, json: { mods: [] } }),
+      undefined,
+      // The Store lists the real apps, so keep their own specs.
+      { basePatchesDir: editorOpts.basePatchesDir, env: editorOpts.env },
+    );
+  let app = launch();
+  const id = "squoosh:" + digest;
+  const read = async () => {
+    const reply = (await app.handle({ action: "reviewedList" }, windowOwner())) as {
+      reviewedStatus: { items: { id: string }[] };
+    };
+    return reply.reviewedStatus.items.find((item) => item.id === id);
+  };
+  const indexReads = () =>
+    request.mock.calls.filter(([url]) => String(url).endsWith("/mods/index.json")).length;
+  try {
+    // Listing mods, or starting Desktop, never contacts the website.
+    expect(await read()).toBeUndefined();
+    expect(indexReads()).toBe(0);
+    await expect(app.handle({ action: "modRefresh" }, windowOwner())).resolves.toEqual({
+      modsChanged: true,
+    });
+    expect(await read()).toMatchObject({
+      name: "New mod",
+      description: "Does a new thing.",
+      installed: false,
+      phase: "idle",
+    });
+    await app.dispose();
+    mods = [];
+    app = launch();
+    expect(await read()).toBeDefined();
+    await app.handle({ action: "modRefresh" }, windowOwner());
+    expect(await read()).toBeUndefined();
+    expect(indexReads()).toBe(2);
+  } finally {
+    vi.unstubAllGlobals();
+    await app.dispose();
+  }
+});
+
+it("rolls back to a downloaded mod after its replacement fails to download, or after it is withdrawn", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "live-undo-"));
+  const { editorOpts } = await squooshTestSource(tmp);
+  const file = "src/client/lazy-app/Compress/index.tsx";
+  const release = (version: number) => {
+    const patch = [
+      `diff --git a/${file} b/${file}`,
+      `--- a/${file}`,
+      `+++ b/${file}`,
+      "@@ -1 +1 @@",
+      '-export const LABEL = "Stock Squoosh";',
+      `+export const LABEL = "Live ${version}";`,
+      "",
+    ].join("\n");
+    const text = { title: "New mod", summary: "Does a new thing." };
+    const source = {
+      id: "squoosh-new",
+      base: editorSourceById("squoosh")!.revision,
+      version,
+    };
+    const manifest = JSON.stringify({
+      schemaVersion: 1,
+      kind: "source",
+      app: "squoosh",
+      ...source,
+      ...text,
+    });
+    const digests = {
+      manifest: NodeCrypto.hash("sha256", manifest),
+      patch: NodeCrypto.hash("sha256", patch),
+    };
+    return {
+      id: "squoosh:" + digests.patch,
+      files: { "mod.json": manifest, "changes.patch": patch } as Record<string, string>,
+      listing: {
+        id: "new-mod",
+        app: "squoosh",
+        ...text,
+        status: "source",
+        source: { ...source, ...digests },
+      },
+    };
+  };
+  const one = release(1);
+  const two = release(2);
+  let listed: (typeof one)[] = [one];
+  let files: Record<string, string> = one.files;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string | URL | Request) => {
+      if (url === "https://www.agent-native.com/mods/index.json")
+        return Response.json({
+          schemaVersion: 1,
+          repository: "BuilderIO/agent-native",
+          apps: [{ id: "squoosh", recipe: [] }],
+          mods: listed.map((mod) => mod.listing),
+        });
+      const text = files[NodePath.basename(String(url))];
+      return text ? new Response(text) : new Response(null, { status: 503 });
+    }),
+  );
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const owner = windowOwner();
+  const open = async () => {
+    const next = createSourceLauncher(
+      NodePath.join(tmp.path, "store"),
+      "t3code://app",
+      () => undefined,
+      false,
+      undefined,
+      undefined,
+      async () => ({ status: 200, json: { mods: [] } }),
+      undefined,
+      {
+        ...editorOpts,
+        // The Store lists every app. Only Squoosh is built here.
+        resolveSpec: (id) => editorOpts.resolveSpec(id) ?? editorSourceById(id),
+        freeBytes: async () => 64 * 1024 ** 3,
+      },
+    );
+    await next.handle({ action: "modRefresh" }, owner);
+    return next;
+  };
+  type Status = { busy: boolean; items: { id: string; appId: string }[] };
+  let app = await open();
+  const cards = () =>
+    vi.waitFor(
+      async () => {
+        const reply = (await app.handle({ action: "reviewedList" }, owner)) as {
+          reviewedStatus: Status;
+        };
+        expect(reply.reviewedStatus.busy).toBe(false);
+        return reply.reviewedStatus.items.filter((item) => item.appId === "squoosh");
+      },
+      { timeout: 20_000, interval: 50 },
+    );
+  const run = async (action: "reviewedInstall" | "reviewedRemove" | "reviewedUndo", id: string) => {
+    await app.handle({ action, ids: [id] }, owner);
+    return cards();
+  };
+  const installed = expect.objectContaining({ id: one.id, installed: true });
+  try {
+    expect(await run("reviewedInstall", one.id)).toEqual([installed]);
+    await app.dispose();
+
+    // The Store replaces it, and the new version cannot be downloaded.
+    listed = [two];
+    files = {};
+    app = await open();
+    expect(await cards()).toEqual([
+      expect.objectContaining({ id: one.id, installed: true, removeToUpdate: true }),
+    ]);
+    const next = { id: two.id, installed: false, canUndo: true };
+    expect(await run("reviewedRemove", one.id)).toEqual([expect.objectContaining(next)]);
+    expect(await run("reviewedInstall", two.id)).toEqual([
+      expect.objectContaining({ ...next, phase: "failed", failure: { kind: "network" } }),
+    ]);
+    expect(await run("reviewedUndo", "squoosh")).toEqual([installed]);
+    expect(await run("reviewedRemove", one.id)).toEqual([expect.objectContaining(next)]);
+    await app.dispose();
+
+    // Withdrawn with nothing new: its own card offers only the way back.
+    listed = [];
+    app = await open();
+    expect(await cards()).toEqual([
+      expect.objectContaining({ id: one.id, installed: false, canUndo: true, undoOnly: true }),
+    ]);
+    await expect(app.handle({ action: "reviewedInstall", ids: [one.id] }, owner)).rejects.toThrow();
+    expect(await run("reviewedUndo", "squoosh")).toEqual([installed]);
+  } finally {
+    log.mockRestore();
+    vi.unstubAllGlobals();
+    await app.dispose();
+  }
 });

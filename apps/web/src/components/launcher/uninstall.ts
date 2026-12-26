@@ -10,6 +10,7 @@ import {
   removalReceipt,
   setWorkspaceInstalled,
   t3App,
+  watchesBeforeUnload,
 } from "./library";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import { FLUSH_EDITORS_EVENT, protectedEditors } from "@agent-native/shell/unsavedEditors";
@@ -19,7 +20,7 @@ import { m } from "~/i18n/messages";
 import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
-import { source } from "./sourceClient";
+import { hasSource, source } from "./sourceClient";
 import { removeWithRecovery, type RemovalStatus } from "./removalRecovery";
 import { forgetAppGets, hasPendingGets } from "./reviewedGetQueue";
 import { contextMenuSourceOf } from "~/contextMenuSource";
@@ -30,6 +31,10 @@ export function canUninstall(app: ArtcraftApp, installed: boolean) {
 }
 
 async function unsavedEditor(id: string) {
+  if (hasSource && watchesBeforeUnload(id) && liveTab(id)) {
+    const reply = await source({ action: "checkUnsaved", id }).catch(() => ({ unsaved: true }));
+    if (reply.unsaved) return true;
+  }
   const frames = [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-editor-id]")].filter(
     ({ dataset }) =>
       dataset.editorId === id ||

@@ -1,6 +1,7 @@
 import type { ProviderInstanceEnvironment } from "@t3tools/contracts";
 import { stripAppImageRuntimeEnv } from "@t3tools/shared/appImageRuntimeEnv";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { withoutAppleToolsDialog } from "@t3tools/shared/shell";
 import { vendorCliInstallDirectories } from "@t3tools/shared/vendorCliInstall";
 import * as Effect from "effect/Effect";
 
@@ -42,9 +43,12 @@ export const withVendorCliInstallPath = Effect.fnUntraced(function* (
 export const mergeProviderInstanceEnvironment = Effect.fn(function* (
   environment: ProviderInstanceEnvironment | undefined,
   baseEnv: NodeJS.ProcessEnv = process.env,
+  // Off for a provider that starts no git itself while Apple's tools are missing.
+  { guardAppleTools = true }: { readonly guardAppleTools?: boolean } = {},
 ) {
   // Commands the agent runs inherit this env; the AppImage mount's libraries would shadow the system's.
-  const hostEnv = stripAppImageRuntimeEnv(baseEnv);
+  const scrubbedEnv = stripAppImageRuntimeEnv(baseEnv);
+  const hostEnv = guardAppleTools ? yield* withoutAppleToolsDialog(scrubbedEnv) : scrubbedEnv;
   if (!environment || environment.length === 0) {
     return hostEnv;
   }

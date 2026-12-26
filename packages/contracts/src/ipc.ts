@@ -40,6 +40,7 @@ export interface ContextMenuItem<T extends string = string> {
 
 export type QuitShortcutHintEvent =
   | { readonly state: "down"; readonly mode: Exclude<QuitConfirmationMode, "direct"> }
+  | { readonly state: "saving" }
   | { readonly state: "up" };
 
 export interface ContextMenuItemSchemaType {
@@ -1965,6 +1966,7 @@ export interface LocalApi {
       items: readonly ContextMenuItem<T>[],
       position?: { x: number; y: number },
       source?: ContextMenuSource,
+      options?: { minWidth: number },
     ) => Promise<T | null>;
     close: () => Promise<void>;
   };

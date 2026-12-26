@@ -49,6 +49,9 @@ export interface ProviderAdapterRegistryV2Shape {
     instanceId: ProviderInstanceId,
   ) => Effect.Effect<ProviderAdapter.ProviderAdapter["Service"], ProviderAdapterRegistryV2Error>;
   readonly list: () => Effect.Effect<ReadonlyArray<ProviderInstanceId>>;
+  readonly getModelCatalog?: (
+    instanceId: ProviderInstanceId,
+  ) => Effect.Effect<Pick<ServerProvider, "instanceId" | "driver" | "models"> | undefined>;
   readonly getMetadata?: (instanceId: ProviderInstanceId) => Effect.Effect<
     {
       readonly driver: ProviderAdapter.ProviderAdapter["Service"]["driver"];
@@ -157,6 +160,10 @@ export const layerFromProviderInstanceRegistry: Layer.Layer<
         return instances.listInstances.pipe(
           Effect.map((available) => available.map((instance) => instance.instanceId)),
         );
+      }),
+      getModelCatalog: Effect.fn("ProviderAdapterRegistry.getModelCatalog")(function* (instanceId) {
+        const instance = yield* instances.getInstance(instanceId);
+        return instance ? yield* instance.snapshot.getSnapshot : undefined;
       }),
       getMetadata: Effect.fn("ProviderAdapterRegistry.getMetadata")(function* (instanceId) {
         const instance = yield* instances.getInstance(instanceId);

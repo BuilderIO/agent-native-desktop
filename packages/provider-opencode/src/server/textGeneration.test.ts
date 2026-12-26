@@ -107,11 +107,21 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
         }),
   runOpenCodeCommand: () => Effect.succeed({ stdout: "", stderr: "", code: 0 }),
   createOpenCodeSdkClient: ({ baseUrl, serverPassword }) =>
-    ({
+    Effect.succeed({
       provider: {
         list: async () => ({
           data: {
-            all: [{ id: "openai", models: { "gpt-5": { id: "gpt-5" } } }],
+            connected: ["opencode"],
+            all: [
+              { id: "openai", models: { "gpt-5": { id: "gpt-5" } } },
+              {
+                id: "opencode",
+                models: {
+                  paid: { id: "paid", name: "A", cost: { input: 1, output: 1 } },
+                  available: { id: "available", name: "B", cost: { input: 0, output: 0 } },
+                },
+              },
+            ],
           },
         }),
       },
@@ -169,9 +179,7 @@ const OpenCodeRuntimeTestDouble: OpenCodeRuntime.OpenCodeRuntime["Service"] = {
           );
         },
       },
-    }) as unknown as ReturnType<
-      OpenCodeRuntime.OpenCodeRuntime["Service"]["createOpenCodeSdkClient"]
-    >,
+    } as unknown as OpencodeClient),
   loadOpenCodeInventory: () =>
     Effect.fail(
       new OpenCodeRuntime.OpenCodeRuntimeError({
@@ -260,6 +268,21 @@ const advanceIdleClock = Effect.gen(function* () {
 });
 
 it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
+  it.effect("refuses the small-task default even when a free model is available", () =>
+    withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
+      Effect.gen(function* () {
+        const failure = yield* Effect.flip(
+          textGeneration.generateCommitMessage({
+            ...DEFAULT_COMMIT_MESSAGE_INPUT,
+            modelSelection: { ...DEFAULT_TEST_MODEL_SELECTION, model: "default" },
+          }),
+        );
+        expect(failure.detail).toContain("provider/model");
+        expect(runtimeMock.state.promptInputs).toEqual([]);
+      }),
+    ),
+  );
+
   it.effect("omits stale reasoning variants when generating commit messages", () =>
     withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {

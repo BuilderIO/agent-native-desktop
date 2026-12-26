@@ -10,6 +10,7 @@ import {
   codeServer,
   codeServerSessionHash,
 } from "./codeServer.ts";
+import { codeServerWindow } from "./codeServerWindow.ts";
 import { createCodeServerProjectStore, validateProjectFolder } from "./codeServerProject.ts";
 
 const tempDirs: string[] = [];
@@ -124,7 +125,19 @@ describe("codeServer manifest", () => {
     expect(codeServer.guest).toEqual({
       allowedReadOrigins: ["https://open-vsx.org"],
       blobUrls: true,
+      allowBlobExport: expect.any(Function),
     });
+  });
+
+  it("checks inactive tabs without starting workbench shutdown", () => {
+    const check = new Function("document", "return " + codeServerWindow.checkDirty);
+    const page = document.implementation.createHTMLDocument();
+    expect(check(page)).toBeNull();
+    page.body.innerHTML =
+      '<div class="monaco-workbench"><div class="part editor"><div class="tab active"></div><div class="tab dirty"></div></div></div>';
+    expect(check(page)).toBe(true);
+    page.querySelector(".dirty")!.classList.remove("dirty");
+    expect(check(page)).toBe(false);
   });
 
   it("ships independent starter mods with gateway-safe ids and valid JS", () => {

@@ -2,6 +2,7 @@
 import {
   T3_CODE_BROWSER_TOOL_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
+  t3CodeOrchestrationSections,
 } from "@t3tools/provider-core/server/orchestrationInstructions";
 import {
   AGENT_NATIVE_ASSISTANT_INSTRUCTIONS,
@@ -20,9 +21,12 @@ export const T3_PI_WORKSPACE_APPS_FILE_ENV = "T3_PI_WORKSPACE_APPS_FILE";
 export const T3_PI_STORE_INSTALL_FILE_ENV = "T3_PI_STORE_INSTALL_FILE";
 export const T3_PI_SOURCE_WORKSPACE_ENV = "T3_PI_SOURCE_WORKSPACE";
 export const T3_PI_RUNTIME_MODE_ENV = "T3_PI_RUNTIME_MODE";
+export const T3_PI_UNATTENDED_TOOLS_ENV = "T3_PI_UNATTENDED_TOOLS";
 export const T3_PI_MCP_EXTENSION_PATH_ENV = "T3_PI_MCP_EXTENSION_PATH";
 /** Request `_meta` key naming the Pi tool call behind a T3 tool request. */
 export const PI_TOOL_CALL_ID_META_KEY = "agent-native/piToolCallId";
+/** Starts a confirmation about one of our own tools. The call follows as JSON. */
+export const PI_OWN_CALL_PREFIX = "agent-native-call:";
 export const PI_T3_SERVICE_TIER_COMMAND = "t3-service-tier";
 export const PI_T3_PREPARED_COMPACTION_COMMAND = "t3-prepared-compaction";
 // Pi reports no compaction settings over RPC, so the extension reports its model's compaction
@@ -126,6 +130,9 @@ const TOKEN_ENV = ${JSON.stringify(T3_MCP_BEARER_ENV)};
 const WORKSPACE_APPS_FILE_ENV = ${JSON.stringify(T3_PI_WORKSPACE_APPS_FILE_ENV)};
 const STORE_INSTALL_FILE_ENV = ${JSON.stringify(T3_PI_STORE_INSTALL_FILE_ENV)};
 const RUNTIME_MODE_ENV = ${JSON.stringify(T3_PI_RUNTIME_MODE_ENV)};
+const UNATTENDED_TOOLS = new Set(
+  (env(${JSON.stringify(T3_PI_UNATTENDED_TOOLS_ENV)}) ?? "").split(",").filter((name) => name.length > 0),
+);
 const EXTENSION_PATH_ENV = ${JSON.stringify(T3_PI_MCP_EXTENSION_PATH_ENV)};
 const SOURCE_WORKSPACE = env(${JSON.stringify(T3_PI_SOURCE_WORKSPACE_ENV)});
 const ROLE = SOURCE_WORKSPACE
@@ -137,6 +144,7 @@ const ROLE = SOURCE_WORKSPACE
 const BROWSER_TOOLS_ENV = ${JSON.stringify(T3_MCP_BROWSER_TOOLS_ENV)};
 const BROWSER_INSTRUCTIONS = ${JSON.stringify(T3_CODE_BROWSER_TOOL_INSTRUCTIONS.trim())};
 const ORCHESTRATION_INSTRUCTIONS = ${JSON.stringify(T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim())} + "\\n\\n" + ROLE;
+const DELEGATE_ONLY_INSTRUCTIONS = ${JSON.stringify(t3CodeOrchestrationSections(false).join("\n\n"))} + "\\n\\n" + ROLE;
 const SERVICE_TIER_COMMAND = ${JSON.stringify(PI_T3_SERVICE_TIER_COMMAND)};
 const TOOL_CALL_ID_META_KEY = ${JSON.stringify(PI_TOOL_CALL_ID_META_KEY)};
 const PREPARED_COMPACTION_COMMAND = ${JSON.stringify(PI_T3_PREPARED_COMPACTION_COMMAND)};
@@ -181,9 +189,14 @@ function cacheFixedGuidance(system: unknown): unknown[] | undefined {
   if (!Array.isArray(system)) return undefined;
   for (const [index, block] of system.entries()) {
     if (block?.type !== "text" || typeof block.text !== "string" || !block.cache_control) continue;
-    const start = block.text.lastIndexOf(ORCHESTRATION_INSTRUCTIONS);
-    if (start === -1) continue;
-    const end = start + ORCHESTRATION_INSTRUCTIONS.length;
+    const fixed = block.text.includes(ORCHESTRATION_INSTRUCTIONS)
+      ? ORCHESTRATION_INSTRUCTIONS
+      : block.text.includes(DELEGATE_ONLY_INSTRUCTIONS)
+        ? DELEGATE_ONLY_INSTRUCTIONS
+        : undefined;
+    if (!fixed) continue;
+    const start = block.text.lastIndexOf(fixed);
+    const end = start + fixed.length;
     if (block.text.slice(end).trim() === "") return undefined;
     const { cache_control: _marker, ...rest } = block;
     return [
@@ -282,143 +295,6 @@ function toolInputSummary(input: unknown): string {
   const hash = NodeCrypto.createHash("sha256").update(text, "utf16le").digest("hex");
   return text.slice(0, 4_000) + "\\n... " + (text.length - 4_000) +
     " more characters not shown (sha256 " + hash + ")";
-}
-
-function summarizeAgentNativeApproval(toolName: string, input: unknown): string | undefined {
-  const short = toolName.startsWith("mcp__t3-code__")
-    ? toolName.slice("mcp__t3-code__".length)
-    : toolName.startsWith("mcp__t3_code__")
-      ? toolName.slice("mcp__t3_code__".length)
-      : undefined;
-  const record = typeof input === "object" && input !== null && !Array.isArray(input)
-    ? (input as Record<string, unknown>)
-    : {};
-  if (short === "app_install_mod") {
-    // Derive the label from this exact bridge call, never the active selection:
-    // a sibling can already be queued when Pi asks for permission.
-    const { app, mods } = record;
-    const slug = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,79}$/;
-    if (Object.keys(record).length !== 2 || typeof app !== "string" || !slug.test(app) ||
-        !Array.isArray(mods) || mods.length !== 1 || typeof mods[0] !== "string") return undefined;
-    const id = mods[0].startsWith(app + ":") ? mods[0].slice(app.length + 1) : mods[0];
-    if (!slug.test(id)) return undefined;
-    const label = (value: string) => value.charAt(0).toUpperCase() + value.slice(1).replace(/[-_]/g, " ");
-    return "Install " + label(id) + " in " + label(app) + ".";
-  }
-  if (!short || !short.startsWith("agent_native_") || short === "agent_native_app_call") return undefined;
-  const plural = (n: number, one: string, many = one + "s") => n + " " + (n === 1 ? one : many);
-  const clip = (s: string, max = 40) => {
-    const clean = s.replace(/\\s+/g, " ").trim();
-    return clean.length > max ? clean.slice(0, max) + "…" : clean;
-  };
-  if (short === "agent_native_create_content") {
-    const elements = Array.isArray(record.elements) ? record.elements : [];
-    if (elements.length === 0) return "Create editable content in the open app.";
-    const counts = new Map<string, number>();
-    let frames = 0;
-    const frameNames: string[] = [];
-    const itemNames: string[] = [];
-    for (const item of elements) {
-      if (typeof item !== "object" || item === null) continue;
-      const el = item as Record<string, unknown>;
-      const type = typeof el.type === "string" ? el.type.toLowerCase() : "";
-      const label = typeof el.name === "string" && el.name.trim()
-        ? clip(el.name)
-        : typeof el.text === "string" && el.text.trim()
-          ? clip(el.text)
-          : "";
-      if (type === "frame") {
-        frames++;
-        if (label && frameNames.length < 3 && !frameNames.includes(label)) frameNames.push(label);
-        continue;
-      }
-      if (label && itemNames.length < 3 && !itemNames.includes(label)) itemNames.push(label);
-      const kind = type === "ellipse" && el.width !== undefined && el.width === el.height
-        ? "circle"
-        : type === "rectangle" || type === "ellipse" || type === "text" ||
-            type === "arrow" || type === "diamond" || type === "triangle"
-          ? type
-          : "object";
-      counts.set(kind, (counts.get(kind) ?? 0) + 1);
-    }
-    const parts = Array.from(counts, ([k, c]) => k === "text" ? plural(c, "text item") : plural(c, k));
-    if (frames > 0) {
-      const names = frameNames.length ? " (" + frameNames.join(", ") + ")" : "";
-      const withShapes = parts.length ? " with " + parts.join(", ") : "";
-      return "Create " + plural(frames, "frame") + names + withShapes + " in the open app.";
-    }
-    const total = Array.from(counts.values()).reduce((sum, n) => sum + n, 0);
-    const breakdown = parts.length ? " (" + parts.join(", ") + ")" : "";
-    const sample = itemNames.length ? ": " + itemNames.join(", ") : "";
-    return "Add " + plural(total || elements.length, "editable object") + breakdown + " to the canvas" + sample + ".";
-  }
-  if (short === "agent_native_edit_selection") {
-    const changes: string[] = [];
-    if (typeof record.name === "string" && record.name.trim()) changes.push('rename to "' + clip(record.name, 50) + '"');
-    if (typeof record.fill === "string" && record.fill.trim()) changes.push("fill " + clip(record.fill, 30));
-    if (typeof record.opacity === "number" && Number.isFinite(record.opacity)) changes.push("opacity " + Math.round(record.opacity * 100) + "%");
-    return changes.length > 0
-      ? "Edit the selected object (" + changes.join(", ") + ")."
-      : "Edit the selected object in the open app.";
-  }
-  if (short === "agent_native_update_elements") {
-    const updates = Array.isArray(record.updates) ? record.updates : [];
-    return updates.length > 0
-      ? "Update " + plural(updates.length, "element") + " in the open app."
-      : "Update elements in the open app.";
-  }
-  if (short === "agent_native_set_canvas_background") {
-    const color = typeof record.color === "string" ? clip(record.color, 30) : "";
-    return color ? "Change the canvas background to " + color + "." : "Change the canvas background in the open app.";
-  }
-  if (short === "agent_native_apply_source") return "Build and apply your source edits to the open app.";
-  if (short === "agent_native_prepare_source") return "Prepare the open app's source files for editing.";
-  if (short === "agent_native_app_open") {
-    const app = typeof record.app === "string" && record.app.trim() ? clip(record.app, 50) : "";
-    return app ? "Open " + app + "." : "Open an app.";
-  }
-  if (short === "agent_native_app_get" || short === "agent_native_app_pin_to_dock") {
-    const app = typeof record.query === "string" && record.query.trim()
-      ? clip(record.query, 60)
-      : typeof record.app === "string" && record.app.trim()
-        ? clip(record.app, 60)
-        : "";
-    if (short === "agent_native_app_pin_to_dock") return "Pin " + (app || "an app") + " to the Dock.";
-    const verb = record.action === "open" ? "Open" : "Install";
-    return app ? verb + " " + app + "." : verb + " an app.";
-  }
-  if (short === "agent_native_app_import_github") {
-    const repo = typeof record.repo === "string" && record.repo.trim()
-      ? clip(record.repo, 80)
-      : typeof record.url === "string" && record.url.trim()
-        ? clip(record.url, 80)
-        : "";
-    return repo ? "Import " + repo + " from GitHub." : "Import an app from GitHub.";
-  }
-  if (short === "agent_native_app_verify_import") return "Verify the imported local app preview.";
-  if (short === "agent_native_app_open_recent") {
-    const query = typeof record.query === "string" && record.query.trim() ? clip(record.query, 60) : "";
-    return query ? 'Open recent item "' + query + '".' : "Open a recent item.";
-  }
-  if (short === "agent_native_manage_app") {
-    if (record.target === "personal") {
-      const app = typeof record.app === "string" ? clip(record.app, 80) : "the app";
-      if (record.action === "install") return "Sync " + app + " privately across Macs.";
-      if (record.action === "restore") return "Restore " + app + " from your account.";
-      if (record.action === "uninstall") return "Delete only the private copy of " + app + " from your account.";
-      return "Check private sync for " + app + ".";
-    }
-    if (record.target === "installed") {
-      const verb = record.action === "status" ? "Check version history for" : record.action === "uninstall" ? "Uninstall" : record.action === "restore" ? "Restore" : "Update";
-      return verb + " " + (typeof record.app === "string" ? clip(record.app, 80) : "the installed app") + (typeof record.modId === "string" ? " (" + clip(record.modId, 80) + ")" : "") + ".";
-    }
-    const target = record.target === "mac_app" ? "the Mac app" : record.target === "t3" ? "T3" : "Desktop";
-    const verb = record.action === "install" ? "Install" : record.action === "update" ? "Update" : "Check for updates to";
-    return verb + " " + target + ".";
-  }
-  if (short === "agent_native_dbeaver_script") return "Write a SQL script in DBeaver.";
-  if (short === "agent_native_tabs") return "Manage open app tabs.";
-  return undefined;
 }
 
 function parseSseOrJson(body: string, contentType: string): JsonRpcResponse {
@@ -962,22 +838,21 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
       isBridgeTool(toolName);
     // The host checks the specific action against the connected app's current declarations.
     if (mode === "auto" && workspaceCall) return;
+    if (UNATTENDED_TOOLS.has(toolName.replace(/^mcp__t3[-_]code__/, "")) && isBridgeTool(toolName)) return;
     if (isStoreInstallCall(toolName, input)) return;
     const docsRead =
       workspaceCall &&
       input?.app === "content" &&
       (input.tool === "get-content-page" || input.tool === "view-screen");
-    const prefix = docsRead
-      ? "Read only. This step won't edit Docs.\\n\\n"
-      : isBridgeTool(toolName)
-        ? (() => {
-            const summary = summarizeAgentNativeApproval(toolName, input);
-            return summary ? summary + "\\n\\n" : "";
-          })()
-        : "";
+    const text = toolInputSummary(input);
     const approved = await ctx.ui.confirm(
-      \`Allow \${event.toolName}?\`,
-      prefix + toolInputSummary(event.input),
+      \`Allow \${toolName}?\`,
+      // The host words a question about its own tools. A user extension may own the same name.
+      isBridgeTool(toolName)
+        ? ${JSON.stringify(PI_OWN_CALL_PREFIX)} + JSON.stringify({
+            tool: toolName.replace(/^mcp__t3[-_]code__/, ""), input, text, docsRead,
+          })
+        : text,
       { signal: ctx.signal },
     );
     if (!approved) {
@@ -1058,7 +933,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   const registerTools = () => {
     // Preserve public names for saved loadouts and tool selectors. The alias,
     // Pi's own MCP name for T3, reserves it against Pi's configured MCP servers.
-    // model-only keeps it out of codemode; it hides its own declaration.
+    // model-only keeps it out of codemode.
     const prefixes = supportsExposure ? ["mcp__t3-code__", ALIAS_PREFIX] : ["mcp__t3-code__"];
     readOnlyMcpTools.clear();
     for (const tool of catalog) {
@@ -1077,8 +952,12 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
           description: isAlias ? "Same as mcp__t3-code__" + name + "." : (tool.description ?? name),
           parameters: jsonSchemaToTypebox(isAlias ? { type: "object" } : tool.inputSchema),
           ...(supportsExposure ? { outputSchema: mcpOutputSchema(tool) } : {}),
-          ...(supportsExposure ? { exposure } : {}),
-          ...(isAlias ? { prepareLoadout: () => ({ hiddenDeclarations: [toolName] }) } : {}),
+          // Pi projects the whole transcript through the active tools' hooks. The
+          // public tool hides its alias too, so a model switch that turns the alias
+          // off leaves its past declarations hidden.
+          ...(supportsExposure
+            ? { exposure, prepareLoadout: () => ({ hiddenDeclarations: [ALIAS_PREFIX + name] }) }
+            : {}),
           async execute(toolCallId, params, signal) {
             // Another extension may switch the public tool off after reconciliation.
             if (
@@ -1141,7 +1020,7 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   await ensureStarted().catch(() => undefined);
 
   let activatedInstall: string | undefined;
-  const reconcileDiscovery = (ctx: Pick<ExtensionContext, "model">) => {
+  const reconcileDiscovery = (ctx?: Pick<ExtensionContext, "model">) => {
     if (!supportsExposure) return;
     // A disabled or replaced search builtin cannot discover deferred tools.
     const hasToolSearch = hasBuiltin("tool_search");
@@ -1156,9 +1035,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     // list. Keep Pi's normal discovery path when its own search is available.
     // The catalog is tens of thousands of tokens: past a quarter of the model's
     // window it crowds out the task, so small-context models keep discovery.
-    const window = ctx.model?.contextWindow;
+    const window = ctx?.model?.contextWindow;
     const fitsContext = typeof window !== "number" || window <= 0 || JSON.stringify(catalog).length / 4 <= window / 4;
-    const eagerSchemas = ctx.model?.api === "openai-completions" && !(hasToolSearch && ctx.model.provider === "ollama") &&
+    const eagerSchemas = ctx?.model?.api === "openai-completions" && !(hasToolSearch && ctx?.model?.provider === "ollama") &&
       (fitsContext || !hasToolSearch);
     const required = [
       // Pi leaves these inactive by default. Source chats can inspect the checkout
@@ -1221,7 +1100,9 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
   pi.on("session_tree", (_event, ctx) => reconcileDiscovery(ctx));
   pi.on("model_select", (_event, ctx) => reconcileDiscovery(ctx));
   pi.on("session_start", async (_event, ctx) => {
-    reconcileDiscovery(ctx);
+    // T3 selects the thread's model over RPC after session_start. Eager tools
+    // loaded for Pi's default model would stay active after that switch.
+    reconcileDiscovery();
     try {
       await ensureStarted();
     } catch (error) {
@@ -1244,7 +1125,8 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     reconcileDiscovery(ctx);
     redirectDiscovery = !!selectedInstall && pi.getActiveTools().includes(selectedInstall);
     if (selectedInstall && tool) workspaceApps = workspaceApps.replace(tool, selectedInstall);
-    const instructions = ORCHESTRATION_INSTRUCTIONS + (env(BROWSER_TOOLS_ENV) === "1" ? "\\n\\n" + BROWSER_INSTRUCTIONS : "") + (workspaceApps ? "\\n\\n" + workspaceApps : "");
+    const orchestration = pi.getActiveTools().includes("subagent") ? ORCHESTRATION_INSTRUCTIONS : DELEGATE_ONLY_INSTRUCTIONS;
+    const instructions = orchestration + (env(BROWSER_TOOLS_ENV) === "1" ? "\\n\\n" + BROWSER_INSTRUCTIONS : "") + (workspaceApps ? "\\n\\n" + workspaceApps : "");
     const sections = event.systemPromptOptions?.sections;
     if (sections && typeof sections === "object" && event.systemPromptOptions?.forceSystemPrompt === undefined) {
       // A full prompt override bypasses Pi's later section rendering.

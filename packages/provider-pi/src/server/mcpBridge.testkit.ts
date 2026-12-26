@@ -78,6 +78,7 @@ export async function loadMcpBridge(
     readonly activatesOnRegistration?: boolean;
     readonly allowsTool?: (name: string) => boolean;
     readonly runtimeMode?: string;
+    readonly unattendedTools?: string;
     readonly inputSchema?: Record<string, unknown>;
     readonly argv?: ReadonlyArray<string>;
     readonly extraTools?: ReadonlyArray<{ readonly name: string; readonly description: string }>;
@@ -135,6 +136,7 @@ export async function loadMcpBridge(
             }),
         T3_PI_MCP_EXTENSION_PATH: "/fixture/pi-t3-extension.ts",
         T3_PI_RUNTIME_MODE: options.runtimeMode,
+        T3_PI_UNATTENDED_TOOLS: options.unattendedTools,
         T3_PI_WORKSPACE_APPS_FILE: options.workspaceAppsFile,
         T3_PI_STORE_INSTALL_FILE: options.storeInstallFile,
         T3_PI_SOURCE_WORKSPACE: options.sourceWorkspace,
@@ -225,7 +227,7 @@ export async function loadMcpBridge(
         ["codemode", "deferred"].includes(exposureOf(tool.name)) ||
         (exposureOf(tool.name) === "direct" && activeTools.includes(tool.name)),
     );
-  const declaredTools = () => {
+  const projectDeclarations = (names: readonly string[]) => {
     const active = modelTools();
     const loadout = {
       declared: active,
@@ -236,12 +238,13 @@ export async function loadMcpBridge(
     const hidden = new Set(
       active.flatMap((tool) => tool.prepareLoadout?.(loadout)?.hiddenDeclarations ?? []),
     );
-    return active.map((tool) => tool.name).filter((name) => !hidden.has(name));
+    return names.filter((name) => !hidden.has(name));
   };
   return {
     handlers,
     tools,
-    declaredTools,
+    declaredTools: () => projectDeclarations(modelTools().map((tool) => tool.name)),
+    projectDeclarations,
     callableTools: () => callableTools().map((tool) => tool.name),
     callModelTool: async (requestedName: string, args: Record<string, unknown>) => {
       // Pi executes the tool calls of the message its message_end handlers return.

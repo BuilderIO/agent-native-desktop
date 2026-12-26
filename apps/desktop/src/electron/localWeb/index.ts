@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 import { isLocalWebId, isStaticEditor, type LocalWebId } from "@t3tools/shared/localWebApps";
 import { createAppTab } from "../AppTab.ts";
 import { createImmichApp } from "../ImmichApp.ts";
-import { installImmich } from "../ImmichRuntime.ts";
+import { immichCompose, installImmich } from "../ImmichRuntime.ts";
 import {
   createLocalWebApp,
   installLocalWebRuntime,
@@ -36,6 +36,16 @@ const localWebManifests: readonly LocalWebManifest[] = [
   graphviz,
   jsoncrack,
 ];
+
+/** The pinned release a Get of this app installs. */
+export function localWebRelease(id: string) {
+  // The images are pinned in the compose file. The library name does not matter here.
+  if (id === "immich") return immichCompose("an-immich-" + "0".repeat(32));
+  return (
+    localWebManifests.find((manifest) => manifest.id === id) ??
+    staticEditors.find((editor) => editor.id === id)
+  );
+}
 
 // A local web app answers the same review and apply steps as every source-edited app, so the
 // app's own chat and the agent's apply tool reach it without a second path.

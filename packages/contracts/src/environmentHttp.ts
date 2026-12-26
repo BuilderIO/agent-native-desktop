@@ -11,6 +11,7 @@ import {
   SpeechSynthesisTimings,
   SpeechSynthesisTimingsRequest,
 } from "./readAloud.ts";
+import { BrowserLinkTarget } from "./settings.ts";
 import * as Context from "effect/Context";
 import type * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
@@ -197,6 +198,7 @@ export const EnvironmentInternalErrorReason = Schema.Literals([
   "orchestration_thread_snapshot_failed",
   "orchestration_thread_bounded_snapshot_failed",
   "orchestration_thread_history_failed",
+  "preview_open_failed",
   "internal_error",
 ]);
 export type EnvironmentInternalErrorReason = typeof EnvironmentInternalErrorReason.Type;
@@ -911,6 +913,38 @@ class EnvironmentPullRequestsHttpApi extends HttpApiGroup.make("pullRequests").a
   }).middleware(EnvironmentAuthenticatedAuth),
 ) {}
 
+/** A page the thread's browser can show: only http(s), never a scheme that launches an app. */
+export const EnvironmentPreviewOpenUrl = TrimmedNonEmptyString.check(
+  Schema.isMaxLength(2048),
+  Schema.makeFilter((value) => {
+    try {
+      const { protocol } = new URL(value);
+      return protocol === "http:" || protocol === "https:";
+    } catch {
+      return false;
+    }
+  }),
+);
+
+export const EnvironmentPreviewOpenRequest = Schema.Struct({
+  threadId: ThreadId,
+  url: EnvironmentPreviewOpenUrl,
+});
+export type EnvironmentPreviewOpenRequest = typeof EnvironmentPreviewOpenRequest.Type;
+
+/** `"app"`: the page opened as a tab in the thread. `"system"`: no tab, so open it on the host. */
+export const EnvironmentPreviewOpenResult = Schema.Struct({ target: BrowserLinkTarget });
+export type EnvironmentPreviewOpenResult = typeof EnvironmentPreviewOpenResult.Type;
+
+class EnvironmentPreviewHttpApi extends HttpApiGroup.make("preview").add(
+  HttpApiEndpoint.post("open", "/api/preview/open", {
+    headers: OptionalBearerHeaders,
+    payload: EnvironmentPreviewOpenRequest,
+    success: EnvironmentPreviewOpenResult,
+    error: [EnvironmentScopeRequiredError, EnvironmentInternalError],
+  }).middleware(EnvironmentAuthenticatedAuth),
+) {}
+
 export class EnvironmentVoiceBodyLimit extends HttpApiMiddleware.Service<EnvironmentVoiceBodyLimit>()(
   "EnvironmentVoiceBodyLimit",
   { error: EnvironmentRequestInvalidError },
@@ -998,6 +1032,9 @@ export class EnvironmentVoiceHttpApi extends HttpApiGroup.make("voice")
   .add(
     HttpApiEndpoint.get("cloudKeys", "/api/voice/cloud/keys", {
       headers: OptionalBearerHeaders,
+      query: Schema.Struct({
+        warm: Schema.optionalKey(CloudSpeechProvider),
+      }),
       success: CloudSpeechKeys,
       error: EnvironmentScopedOperationErrors,
     }).middleware(EnvironmentAuthenticatedAuth),
@@ -1282,6 +1319,49 @@ const assistantErrors = [
   EnvironmentResourceNotFoundError,
   EnvironmentInternalError,
 ] as const;
+
+export class ImageEditBodyLimit extends HttpApiMiddleware.Service<ImageEditBodyLimit>()(
+  "ImageEditBodyLimit",
+  { error: EnvironmentRequestInvalidError },
+) {}
+
+export const ImageEditError = Schema.Literals([
+  "not_connected",
+  "not_allowed",
+  "busy",
+  "cancelled",
+  "invalid_image",
+  "too_large",
+  "refused",
+  "offline",
+  "limit",
+  "timeout",
+  "failed",
+]);
+export type ImageEditError = typeof ImageEditError.Type;
+
+const imageEditId = Schema.String.check(Schema.isMaxLength(64));
+const pngBytes = Schema.String.check(Schema.isMaxLength(22_369_624));
+export const ImageEditRequest = Schema.Union([
+  Schema.Struct({ action: Schema.Literals(["status", "enable", "allow", "revoke"]) }),
+  Schema.Struct({ action: Schema.Literal("cancel"), id: imageEditId }),
+  Schema.Struct({
+    action: Schema.Literal("edit"),
+    id: imageEditId,
+    image: pngBytes,
+    mask: pngBytes,
+    prompt: Schema.String.check(Schema.isMaxLength(1000)),
+  }),
+]);
+export type ImageEditRequest = typeof ImageEditRequest.Type;
+export const ImageEditResponse = Schema.Struct({
+  ready: Schema.Boolean,
+  connected: Schema.Boolean,
+  image: Schema.optionalKey(pngBytes),
+  error: Schema.optionalKey(ImageEditError),
+});
+export type ImageEditResponse = typeof ImageEditResponse.Type;
+
 const assistantEndpoint = { headers: OptionalBearerHeaders, error: assistantErrors };
 const assistantParams = Schema.Struct({ id: AlwaysOnBotId });
 
@@ -1314,6 +1394,15 @@ export class EnvironmentAssistantsHttpApi extends HttpApiGroup.make("assistants"
     }).middleware(EnvironmentAuthenticatedAuth),
   )
   .add(
+    HttpApiEndpoint.post("photoFill", "/api/assistants/photocraft/fill", {
+      ...assistantEndpoint,
+      payload: ImageEditRequest,
+      success: ImageEditResponse,
+    })
+      .middleware(ImageEditBodyLimit)
+      .middleware(EnvironmentAuthenticatedAuth),
+  )
+  .add(
     HttpApiEndpoint.post("privateReply", "/api/assistants/private-replies", {
       ...assistantEndpoint,
       payload: AlwaysOnPrivateReplyInput,
@@ -1327,6 +1416,7 @@ export class EnvironmentHttpApi extends HttpApi.make("environment")
   .add(EnvironmentMcpOAuthHttpApi)
   .add(EnvironmentOrchestrationHttpApi)
   .add(EnvironmentPullRequestsHttpApi)
+  .add(EnvironmentPreviewHttpApi)
   .add(EnvironmentProjectsHttpApi)
   .add(EnvironmentVoiceHttpApi)
   .add(EnvironmentAssistantsHttpApi)

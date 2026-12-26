@@ -28,6 +28,7 @@ const authPopups = vi.hoisted(() => ({
 vi.mock("electron", async (importOriginal) => ({
   ...(await importOriginal<typeof import("electron")>()),
   app: { once: vi.fn(), off: vi.fn() },
+  webContents: { getAllWebContents: vi.fn(() => []) },
   BrowserWindow: vi.fn(function (options: { webPreferences?: { session?: unknown } }) {
     const listeners = new Map<string, (...args: readonly unknown[]) => void>();
     let destroyed = false;
@@ -54,6 +55,10 @@ vi.mock("electron", async (importOriginal) => ({
       },
     };
   }),
+  systemPreferences: {
+    subscribeNotification: vi.fn(),
+    unsubscribeNotification: vi.fn(),
+  },
   session: {
     fromPartition: vi.fn(() => ({
       getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 t3code/1.2.3"),

@@ -1,9 +1,14 @@
 import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { ownToolQuestion } from "@t3tools/shared/appActionApproval";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
 import { parseGrepOutput } from "@t3tools/shared/grepOutput";
 import { HTML_RENDER_TOOL_NAME } from "@t3tools/shared/htmlRender";
 import { resolveT3McpToolId } from "@t3tools/shared/t3McpToolPresentation";
-import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivity";
+import {
+  commandDescription,
+  formatReadToolLabel,
+  formatSearchToolLabel,
+} from "@t3tools/shared/toolActivity";
 import {
   MAX_TOOL_OUTPUT_IMAGES,
   readToolOutputImage,
@@ -12,48 +17,70 @@ import {
   type ToolOutputImage,
 } from "@t3tools/shared/toolOutput";
 
-// Keep only bounded display fields. A tool payload can include private message bodies and credentials.
-export function appCallSummary(name: string, input: Record<string, unknown>) {
-  if (!/(?:^|_)agent_native_app_call$/.test(name)) return undefined;
-  const { app, tool, arguments: args } = input;
+/** What a question about a call to one of our own tools says, once its arguments are final. */
+export function ownCallQuestion(
+  tool: string,
+  input: Record<string, unknown>,
+  describe: (tool: string, input: unknown) => string = ownToolQuestion,
+) {
+  const question = describe(tool, input);
+  const { app, arguments: args } = input;
+  // A payload can include private message bodies and credentials. These dates are all it shows.
   if (
+    tool !== "agent_native_app_call" ||
     typeof app !== "string" ||
-    !/^[\w.:-]{1,80}$/.test(app) ||
-    typeof tool !== "string" ||
-    !/^[\w.-]{1,80}$/.test(tool)
+    !/(?:^|:)calendar(?:-2)?$/i.test(app) ||
+    input.tool !== "list-events" ||
+    !args ||
+    typeof args !== "object"
   )
-    return undefined;
-  const lines = [app + " · " + tool];
-  if (
-    /(?:^|:)calendar(?:-2)?$/i.test(app) &&
-    tool === "list-events" &&
-    args &&
-    typeof args === "object"
-  ) {
-    const { from, to, connectionId, format } = args as Record<string, unknown>;
-    const boundary = (value: unknown) =>
-      typeof value === "string" &&
-      /^\d{4}-\d\d-\d\d[T\d:.+Z-]{0,30}$/.test(value) &&
-      Number.isFinite(Date.parse(value));
-    lines.push(boundary(from) && boundary(to) ? `${from} to ${to}` : "Date range unavailable");
-    lines.push(connectionId == null ? "No connection specified" : "Specific connection requested");
-    if (format === "inventory" || format === "calendar" || format === "summary")
-      lines.push("Format: " + format);
-  }
+    return question;
+  const { from, to, connectionId, format } = args as Record<string, unknown>;
+  const boundary = (value: unknown) =>
+    typeof value === "string" &&
+    /^\d{4}-\d\d-\d\d[T\d:.+Z-]{0,30}$/.test(value) &&
+    Number.isFinite(Date.parse(value));
+  const lines = [
+    question,
+    boundary(from) && boundary(to) ? `${from} to ${to}` : "Date range unavailable",
+    connectionId == null ? "No connection specified" : "Specific connection requested",
+  ];
+  if (format === "inventory" || format === "calendar" || format === "summary")
+    lines.push("Format: " + format);
   return lines.join("\n");
 }
 
+export const OPENCODE_T3_MCP_SERVER = "t3-code";
+/** OpenCode names a tool `<server>_<tool>`. */
+export const OPENCODE_T3_TOOL_PREFIX = `${OPENCODE_T3_MCP_SERVER}_`;
+
+/**
+ * True while a call that may be one of ours has not reported its final arguments. Nobody should
+ * allow that. OpenCode asks with "*" and reports the arguments right after. The name alone decides:
+ * whether the server is clearly ours only changes the wording.
+ */
+export const awaitsArguments = (action: string, patterns: readonly string[], called: boolean) =>
+  !called && /^t3-code[-_]/.test(action) && patterns.length === 1 && patterns[0] === "*";
+
+export const DECLINE_ONLY = [
+  { decision: "cancel", label: "Cancel" },
+  { decision: "decline", label: "Decline" },
+] as const;
+
+/**
+ * `ownTool` is the tool's name without its server, only when Agent-Native's server clearly owns
+ * it. Another server's tool can have the same full name, so it never gets our words.
+ */
 export function openCodePermissionPrompt(
   action: string,
   patterns: readonly string[],
+  ownTool: string | undefined,
   summary?: string,
 ) {
-  if (
-    patterns.length === 1 &&
-    patterns[0] === "*" &&
-    /(?:^|_)agent_native_app_call$/.test(action)
-  ) {
-    return (summary ?? "App call details unavailable") + "\nOpenCode permission pattern: *";
+  if (patterns.length === 1 && patterns[0] === "*") {
+    if (ownTool === undefined) return action;
+    // OpenCode can ask before it reports what the call names.
+    return summary ?? ownToolQuestion(ownTool);
   }
   return patterns.length === 0 ? action : patterns.join("\n");
 }
@@ -96,6 +123,9 @@ function openCodeToolProjectionKind(
   toolName: string,
 ): "command_execution" | "file_change" | "file_search" | "web_search" | "dynamic_tool" {
   if (toolName.startsWith("mcp__") || resolveT3McpToolId(toolName) !== null) return "dynamic_tool";
+  // OpenCode 2 registers the user's MCP servers as `t3u-<digest>-<server>`, so their tool names
+  // say nothing about what the tool does.
+  if (toolName.startsWith("t3u-")) return "dynamic_tool";
   const normalized = toolName.toLowerCase();
   if (normalized === "todowrite") {
     return "dynamic_tool";
@@ -140,16 +170,56 @@ function recordText(input: Record<string, unknown>, ...keys: ReadonlyArray<strin
   return undefined;
 }
 
-// Native apply_patch takes only patch text; the changed paths arrive in completed metadata.
-function applyPatchChanges(metadata: unknown) {
+// OpenCode 1's apply_patch and OpenCode 2's patch take only patch text, not paths.
+function patchChanges(metadata: unknown) {
   const files = (metadata as { readonly files?: unknown } | null | undefined)?.files;
   return (Array.isArray(files) ? files : []).flatMap((file: unknown) => {
-    const operation = recordString(file, "type")?.trim();
-    const path = recordString(file, "filePath")?.trim();
+    const operation = recordString(file, "type", "status")?.trim();
+    const path = recordString(file, "filePath", "file")?.trim();
     if (operation === undefined || path === undefined) return [];
     const movePath = recordString(file, "movePath")?.trim();
     return [movePath ? { operation, path: movePath, oldPath: path } : { operation, path }];
   });
+}
+
+function openCodeFileOperation(status: string | undefined) {
+  switch (status) {
+    case "added":
+      return "create" as const;
+    case "modified":
+      return "edit" as const;
+    case "deleted":
+      return "delete" as const;
+  }
+}
+
+// OpenCode 2 reports each file's unified patch and line counts under metadata.files.
+function openCodeFilePatches(metadata: unknown) {
+  const files = (metadata as { readonly files?: unknown } | null | undefined)?.files;
+  const patches: Array<string> = [];
+  let additions: number | undefined;
+  let deletions: number | undefined;
+  const count = (total: number | undefined, file: unknown, key: string) => {
+    const value = recordNumber(file, key);
+    return value !== undefined && Number.isSafeInteger(value) && value >= 0
+      ? (total ?? 0) + value
+      : total;
+  };
+  for (const file of Array.isArray(files) ? files : []) {
+    const patch = recordString(file, "patch");
+    if (patch === undefined) continue;
+    patches.push(patch.endsWith("\n") ? patch : `${patch}\n`);
+    additions = count(additions, file, "additions");
+    deletions = count(deletions, file, "deletions");
+  }
+  const single = Array.isArray(files) && files.length === 1 ? files[0] : undefined;
+  return {
+    diffStr: patches.length === 0 ? undefined : patches.join(""),
+    additions,
+    deletions,
+    path: recordString(single, "file"),
+    operation: openCodeFileOperation(recordString(single, "status")),
+  };
 }
 
 function recordNumber(input: unknown, ...keys: ReadonlyArray<string>): number | undefined {
@@ -351,6 +421,7 @@ export function openCodeToolTurnItem(
         ...base,
         type: "command_execution",
         input: recordString(input, "command", "cmd") ?? stableJson(input),
+        ...commandDescription(input),
         ...(output === undefined ? {} : { output }),
         ...(exitCode === undefined ? {} : { exitCode }),
       };
@@ -358,20 +429,37 @@ export function openCodeToolTurnItem(
     case "file_change": {
       const oldStr = recordText(input, "oldString", "oldText");
       const newStr = recordText(input, "newString", "content", "newText");
+      const filePatches = openCodeFilePatches(tool.completedMetadata);
       const diffStr =
         recordString(tool.completedMetadata, "diff", "patch") ??
+        filePatches.diffStr ??
         (base.status === "failed" && output?.trim() ? output : undefined);
-      const files = tool.name === "apply_patch" ? applyPatchChanges(tool.completedMetadata) : [];
+      const files =
+        tool.name === "apply_patch" || tool.name === "patch"
+          ? patchChanges(tool.completedMetadata)
+          : [];
       // Clients read the diff of a lone add or delete change as raw file contents.
       const lone = files.length === 1 && ["add", "delete"].includes(files[0]?.operation ?? "");
       const changes = lone ? [] : files;
+      const operation = lone
+        ? files[0]?.operation === "add"
+          ? "create"
+          : "delete"
+        : filePatches.operation;
       return {
         ...base,
         type: "file_change",
-        fileName: recordString(input, "filePath", "path", "file") ?? files[0]?.path ?? tool.name,
+        fileName:
+          recordString(input, "filePath", "path", "file") ??
+          files[0]?.path ??
+          filePatches.path ??
+          tool.name,
         ...(oldStr === undefined ? {} : { oldStr }),
         ...(newStr === undefined ? {} : { newStr }),
         ...(diffStr === undefined ? {} : { diffStr }),
+        ...(filePatches.additions === undefined ? {} : { additions: filePatches.additions }),
+        ...(filePatches.deletions === undefined ? {} : { deletions: filePatches.deletions }),
+        ...(operation === undefined || changes.length > 1 ? {} : { operation }),
         ...(changes.length === 0 ? {} : { changes }),
       };
     }

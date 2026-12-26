@@ -3,6 +3,14 @@ import type * as Electron from "electron";
 // Keep the workbench's own theme and title bar. Reserve the leading edge for the
 // three macOS window buttons only while those buttons are on top of the editor.
 export const codeServerWindow = {
+  // VS Code starts shutdown even on a synthetic beforeunload. Check inactive tabs too.
+  checkDirty: `(() => {
+    const workbench = document.querySelector(".monaco-workbench");
+    if (!workbench) return null;
+    if (workbench.querySelector(".part.editor .tab.dirty, .open-editors .dirty") || document.title.startsWith("●")) return true;
+    if (workbench.querySelector(".editor-instance") && !workbench.querySelector(".part.editor .tab")) return null;
+    return false;
+  })()`,
   frame: {
     titleBarStyle: "hiddenInset",
     trafficLightPosition: { x: 12, y: 10 },
@@ -39,8 +47,7 @@ export const codeServerWindow = {
         })
         .catch(() => {});
     }
-    // Editor shortcuts (including Close Editor and Quick Open) belong to the guest.
-    // Leave Quit, Hide, Minimize and Toggle Full Screen to the Mac menu.
+    // Keep the Mac Edit menu and system shortcuts. Other commands belong to the workbench.
     function shortcuts(_event: Electron.Event, input: Electron.Input) {
       if (input.type !== "keyDown") return;
       const system =
@@ -48,7 +55,14 @@ export const codeServerWindow = {
         !input.shift &&
         !input.alt &&
         (input.control ? input.code === "KeyF" : ["KeyQ", "KeyH", "KeyM"].includes(input.code));
-      contents.setIgnoreMenuShortcuts(!system);
+      const edit =
+        input.meta &&
+        !input.control &&
+        !input.alt &&
+        (input.shift ? ["KeyZ", "KeyV"] : ["KeyA", "KeyZ", "KeyX", "KeyC", "KeyV"]).includes(
+          input.code,
+        );
+      contents.setIgnoreMenuShortcuts(input.meta && !system && !edit);
     }
     contents.on("before-input-event", shortcuts);
     contents.on("dom-ready", update);

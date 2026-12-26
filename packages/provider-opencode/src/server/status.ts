@@ -37,7 +37,7 @@ import {
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import type { ProbedOpenCode } from "./versionProbe.ts";
 import type { Agent, ProviderListResponse } from "@opencode-ai/sdk/v2";
-import { ServiceUnavailableError } from "@opencode/protocol/errors";
+import * as Predicate from "effect/Predicate";
 import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
 
 const OPENCODE_PRESENTATION = {
@@ -313,8 +313,30 @@ interface OpenCodeRelease {
   readonly price?: string | undefined;
 }
 
-export const openCodePrice = (cost: { readonly input: number; readonly output: number }) =>
-  `${cost.input}/${cost.output}`;
+type Price = {
+  readonly input: number;
+  readonly output: number;
+  readonly cache?: { readonly read: number; readonly write: number };
+};
+
+export function openCodePrice(cost: Price, tiers: ReadonlyArray<Price> = []) {
+  const free = (price: Price) =>
+    price.input === 0 && price.output === 0 && !price.cache?.read && !price.cache?.write;
+  if (cost.input === 0 && cost.output === 0 && (!free(cost) || !tiers.every(free)))
+    return undefined;
+  return `${cost.input}/${cost.output}`;
+}
+
+/** OpenCode reports a missing price as 0, so a 0 means free only for its own service. */
+function openCodeCost(
+  providerID: string,
+  price: string | undefined,
+): Pick<ServerProviderModel, "cost"> {
+  const [input = Number.NaN, output = Number.NaN] = price?.split("/").map(Number) ?? [];
+  const known = (value: number) =>
+    Number.isFinite(value) && (value > 0 || (value === 0 && providerID === "opencode"));
+  return known(input) && known(output) ? { cost: { input, output } } : {};
+}
 
 /**
  * `claude-opus-5` and `claude-opus-5-5` are one release line; `gemini-4-carbon` is another.
@@ -371,6 +393,20 @@ function markOpenCodeLegacy(
   });
 }
 
+export const isFreeOpenCodeModel = (model: ServerProviderModel) =>
+  !model.isLegacy &&
+  !model.isCustom &&
+  model.slug.startsWith("opencode/") &&
+  model.cost?.input === 0 &&
+  model.cost.output === 0;
+
+function withFreeDefault(models: ReadonlyArray<ServerProviderModel>) {
+  const preferred = models.find(isFreeOpenCodeModel);
+  return preferred
+    ? models.map((model) => (model === preferred ? { ...model, isDefault: true } : model))
+    : models;
+}
+
 function flattenOpenCodeModels(
   input: Pick<OpenCodeRuntime.OpenCodeInventory, "providerList" | "agents">,
 ): ReadonlyArray<ServerProviderModel> {
@@ -390,12 +426,19 @@ function flattenOpenCodeModels(
 
       const subProvider = nonEmptyTrimmed(provider.name);
       const released = Date.parse(model.release_date);
+      const price =
+        model.cost &&
+        openCodePrice(model.cost, [
+          ...(model.cost.tiers ?? []),
+          ...(model.cost.experimentalOver200K ? [model.cost.experimentalOver200K] : []),
+        ]);
       entries.push({
         model: {
           slug: `${provider.id}/${model.id}`,
           name,
           ...(subProvider ? { subProvider } : {}),
           isCustom: false,
+          ...openCodeCost(provider.id, price),
           capabilities: openCodeCapabilitiesForModel({
             providerID: provider.id,
             model,
@@ -408,13 +451,15 @@ function flattenOpenCodeModels(
           family: model.family,
           released: Number.isNaN(released) ? undefined : released,
           deprecated: model.status === "deprecated",
-          price: model.cost ? openCodePrice(model.cost) : undefined,
+          price,
         },
       });
     }
   }
 
-  return markOpenCodeLegacy(entries).toSorted((left, right) => left.name.localeCompare(right.name));
+  return withFreeDefault(
+    markOpenCodeLegacy(entries).toSorted((left, right) => left.name.localeCompare(right.name)),
+  );
 }
 
 /** Undefined when OpenCode lists no models, so callers can keep the catalog they have. */
@@ -562,11 +607,12 @@ const catalogFingerprint = (models: ReadonlyArray<OpenCode2Model>) =>
 // A cold OpenCode 2.2.5 503s model reads for about a minute while its location plugins activate.
 const PLUGIN_ACTIVATION_DEADLINE = "2 minutes";
 
-const isServiceUnavailable = Schema.is(ServiceUnavailableError);
 const isActivatingPlugins = (error: unknown): boolean =>
   OpenCodeRuntime.isOpenCodeRuntimeError(error)
     ? isActivatingPlugins(error.cause)
-    : isServiceUnavailable(error) && error.service === "plugin";
+    : Predicate.isObject(error) &&
+      error._tag === "ServiceUnavailableError" &&
+      error.service === "plugin";
 
 /** A cold server can list a partial catalog; two agreeing reads reduce that startup race. */
 const settleOpenCode2Catalog = <E>(
@@ -920,21 +966,24 @@ export function openCode2ProviderModels(
   catalog: ReadonlyArray<OpenCode2Model>,
 ): ReadonlyArray<ServerProviderModel> {
   return providerModelsFromSettings(
-    markOpenCodeLegacy(
-      catalog.map((model) => {
-        const subProvider = subProviderLabelFor(model);
-        return {
-          model: {
-            slug: `${model.providerID}/${model.id}`,
-            name: model.name,
-            ...(subProvider ? { subProvider } : {}),
-            isCustom: false,
-            capabilities: openCode2ModelCapabilities(model),
-          },
-          release: model,
-        };
-      }),
-    ).toSorted((left, right) => left.name.localeCompare(right.name)),
+    withFreeDefault(
+      markOpenCodeLegacy(
+        catalog.map((model) => {
+          const subProvider = subProviderLabelFor(model);
+          return {
+            model: {
+              slug: `${model.providerID}/${model.id}`,
+              name: model.name,
+              ...(subProvider ? { subProvider } : {}),
+              isCustom: false,
+              ...openCodeCost(model.providerID, model.price),
+              capabilities: openCode2ModelCapabilities(model),
+            },
+            release: model,
+          };
+        }),
+      ).toSorted((left, right) => left.name.localeCompare(right.name)),
+    ),
     settings.customModels,
     DEFAULT_OPENCODE_MODEL_CAPABILITIES,
   );
@@ -1112,13 +1161,12 @@ export const checkOpenCodeProviderStatus = Effect.fn("checkOpenCodeProviderStatu
   }) {
     // Preserve the helper's version even when its inventory request fails.
     version = server.version;
-    return yield* openCodeRuntime.loadOpenCodeInventory(
-      openCodeRuntime.createOpenCodeSdkClient({
-        baseUrl: server.url,
-        directory: cwd,
-        ...(server.serverPassword !== undefined ? { serverPassword: server.serverPassword } : {}),
-      }),
-    );
+    const client = yield* openCodeRuntime.createOpenCodeSdkClient({
+      baseUrl: server.url,
+      directory: cwd,
+      ...(server.serverPassword !== undefined ? { serverPassword: server.serverPassword } : {}),
+    });
+    return yield* openCodeRuntime.loadOpenCodeInventory(client);
   });
   const inventoryEffect = isExternalServer
     ? openCodeRuntime

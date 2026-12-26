@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified zip entries directly into Electron responses.
-import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { hostPrintingEnabled, isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isOpenDesignBackendPath } from "./OpenDesignRuntime.ts";
 import { PRESENTON_FRAME_HEADER, presentonRequestGate } from "./PosthogRequestGate.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
@@ -20,12 +20,20 @@ import { posthogHostTarget, type PosthogHost } from "./PosthogHost.ts";
 import * as Option from "effect/Option";
 import * as Yauzl from "yauzl";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import { framePaintScript } from "@t3tools/shared/framePaint";
 import { editorStylesScript } from "./EditorStylesGuest.ts";
 import { editorAgentScript } from "./EditorAgentGuest.ts";
 import { editorDirtyScript } from "./EditorDirtyGuest.ts";
 import { editorFocusScript } from "./EditorFocusGuest.ts";
+import { editorKeysScript } from "./EditorKeysGuest.ts";
+import { editorLibraryScript, libraryRestoreBlocked } from "./EditorLibraryGuest.ts";
+import { editorDialogsScript } from "./EditorDialogsGuest.ts";
+import { editorSaveScript } from "./EditorSaveGuest.ts";
+import { editorPrintScript } from "./EditorPrintGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
+import { editorCopyScript } from "./EditorCopyGuest.ts";
+import { noteFilesScript } from "./NoteFilesGuest.ts";
 import {
   listBundledExcalidrawAssistantFonts,
   rewriteExcalidrawLocalCss,
@@ -74,6 +82,7 @@ export interface LauncherPackageHooks {
     readonly root: string;
     readonly readEntryText: (path: string, maxBytes?: number) => Promise<string>;
   }) => void | Promise<void>;
+  readonly isOpen?: (id: string) => boolean;
   readonly onBeforeRemove?: (id: string) => Promise<void>;
   readonly onBeforeUpgrade?: (context: LauncherPackageUpgrade) => void | Promise<void>;
   readonly onBeforeRollback?: (context: {
@@ -108,6 +117,7 @@ export interface LauncherPackageHooks {
     packageVersion: string,
   ) => Promise<LauncherEditionOverride | undefined>;
   readonly posthogHost?: PosthogHost;
+  readonly desktopVersion?: string;
 }
 
 type Release = LauncherPackageRelease;
@@ -118,12 +128,16 @@ type InstalledMetadata = {
   readonly checkedAt: number;
   readonly previous?: PinnedRef;
   readonly skippedSha256?: string;
+  readonly skippedVersion?: string;
   readonly pendingRollback?: PinnedRef;
+  readonly desktopVersion?: string;
 };
 
-type Frequency = "manual" | "daily" | "weekly" | "now";
+// "open" keeps the installed version but takes a new build of it: downloaded in the background,
+// used from the next Desktop start. "manual" never downloads for an installed app.
+type Frequency = "manual" | "open" | "daily" | "weekly" | "now";
 const day = 86_400_000;
-const intervals = { manual: Infinity, daily: day, weekly: 7 * day, now: 0 };
+const intervals = { manual: Infinity, open: 0, daily: day, weekly: 7 * day, now: 0 };
 const archiveBufferSize = 512 * 1024;
 const maxDownload = 256 * 1024 * 1024;
 // Local Rust builds can produce a larger module than the entire compressed release.
@@ -144,16 +158,20 @@ function parsePinRef(value: unknown): PinnedRef | undefined {
   return undefined;
 }
 
+function higherDesktopVersion(
+  existing: string | undefined,
+  incoming: string | undefined,
+): string | undefined {
+  if (!incoming) return existing;
+  if (!existing) return incoming;
+  return compareSemverVersions(incoming, existing) > 0 ? incoming : existing;
+}
+
 function validPrevious(
   active: { readonly version: string; readonly sha256: string },
   previous: PinnedRef | undefined,
 ): PinnedRef | undefined {
-  if (
-    !previous ||
-    previous.version.trim().length === 0 ||
-    previous.sha256 === active.sha256 ||
-    previous.version === active.version
-  ) {
+  if (!previous || previous.version.trim().length === 0 || previous.sha256 === active.sha256) {
     return undefined;
   }
   return previous;
@@ -195,7 +213,13 @@ async function readMetadata(directory: string): Promise<InstalledMetadata | unde
     ...(typeof raw.skippedSha256 === "string" && digest.test(raw.skippedSha256)
       ? { skippedSha256: raw.skippedSha256 }
       : {}),
+    ...(typeof raw.skippedVersion === "string" && raw.skippedVersion.trim().length > 0
+      ? { skippedVersion: raw.skippedVersion }
+      : {}),
     ...(pendingRollback ? { pendingRollback } : {}),
+    ...(typeof raw.desktopVersion === "string" && parseSemver(raw.desktopVersion)
+      ? { desktopVersion: raw.desktopVersion }
+      : {}),
   };
 }
 
@@ -316,6 +340,8 @@ type Mounted = Awaited<ReturnType<typeof mount>> & {
   checkedAt: number;
   previous?: PinnedRef;
   skippedSha256?: string;
+  skippedVersion?: string;
+  desktopVersion?: string;
 };
 
 async function fromDisk(
@@ -382,10 +408,15 @@ async function settleRollback(
       ...selected,
       checkedAt: metadata.checkedAt,
       ...(switched
-        ? { skippedSha256: from.sha256 }
+        ? {
+            skippedSha256: from.sha256,
+            ...(from.version !== to.version ? { skippedVersion: from.version } : {}),
+          }
         : {
             previous: to,
             ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
+            ...(metadata.skippedVersion ? { skippedVersion: metadata.skippedVersion } : {}),
+            ...(metadata.desktopVersion ? { desktopVersion: metadata.desktopVersion } : {}),
           }),
     };
     await writeMetadata(directory, active);
@@ -451,6 +482,8 @@ async function cached(
         checkedAt: metadata.checkedAt,
         ...(!release?.teamOnly && metadata.previous ? { previous: metadata.previous } : {}),
         ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
+        ...(metadata.skippedVersion ? { skippedVersion: metadata.skippedVersion } : {}),
+        ...(metadata.desktopVersion ? { desktopVersion: metadata.desktopVersion } : {}),
       };
     }
   }
@@ -604,25 +637,7 @@ export interface LauncherEditionOverride {
 // Upstream PhotoCraft 0.24.6 requests these files but omits them from its ZIP.
 // New team releases carry both files inside their verified editor download.
 const photoFont = "fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf";
-const photoFontDigest = "258d7156c165f2ff774b6efee637c22c3b950de0d8a10e501137061bc8085d01";
-const photoFontManifest = `BIZ UDPGothic | Regular | ${photoFont} | Jpan,Hans,Latn | OFL-1.1 | fonts/biz-ud-pgothic/OFL.txt | ${photoFontDigest} | https://github.com/googlefonts/morisawa-biz-ud-gothic/tree/18934af56b9c003ca58c54bffbf226848cb11032\n`;
-
-async function upstreamPhotoFont(signal: AbortSignal) {
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Download the pinned fallback font without session cookies.
-  const response = await fetch(
-    "https://raw.githubusercontent.com/storytold/craft-fonts/cc9269cd8d8258785dac603fba3122e5d2556795/" +
-      photoFont,
-    {
-      credentials: "omit",
-      signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
-    },
-  );
-  if (!response.ok) throw new Error("PhotoCraft font download failed");
-  const data = new Uint8Array(await response.arrayBuffer());
-  if (NodeCrypto.hash("sha256", data) !== photoFontDigest)
-    throw new Error("PhotoCraft font SHA-256 mismatch");
-  return data;
-}
+const photoFontLicense = "fonts/biz-ud-pgothic/OFL.txt";
 
 function isSafePdfcraftModelPath(name: string): boolean {
   if (!name.startsWith("models/") || name.includes("\0") || name.includes("\\")) return false;
@@ -670,6 +685,26 @@ export function createLauncherPackages(
   now = Date.now,
   hooks?: LauncherPackageHooks,
 ) {
+  // Record only a document we actually serve. Inspecting an editor or loading
+  // a pinned script, image or font must never interrupt a running edit.
+  async function recordPhotoEdition(id: string) {
+    const marker = NodePath.join(base, "editor-source", "photocraft", "served-edition");
+    const temp = marker + "." + NodeCrypto.randomUUID();
+    try {
+      if ((await NodeFSP.readFile(marker, "utf8").catch(() => "")) === id) return;
+      if (!id) {
+        await NodeFSP.rm(marker, { force: true });
+        return;
+      }
+      await NodeFSP.mkdir(NodePath.dirname(marker), { recursive: true, mode: 0o700 });
+      await NodeFSP.writeFile(temp, id, { flag: "wx", mode: 0o600 });
+      await NodeFSP.rename(temp, marker);
+    } catch {
+      // An unavailable permission marker must not block the local editor.
+      await NodeFSP.rm(temp, { force: true }).catch(() => undefined);
+      await NodeFSP.rm(marker, { force: true }).catch(() => undefined);
+    }
+  }
   const mounted = new Map<string, Mounted>();
   // Only a verified fallback document pins its assets. A new document or
   // package must resolve the selected edition again, including after repair.
@@ -792,6 +827,7 @@ export function createLauncherPackages(
       readonly sha256: string;
       readonly previous?: PinnedRef;
       readonly skippedSha256?: string;
+      readonly skippedVersion?: string;
     },
   ) {
     const previous = await hasVerifiedPrevious(directory, id, active);
@@ -808,15 +844,16 @@ export function createLauncherPackages(
         : undefined;
     const rollbackBlockedReason =
       previous &&
-      inspected?.rollbackBlockedReason &&
-      inspected.rollbackBlockedReason.trim().length > 0
-        ? inspected.rollbackBlockedReason
-        : undefined;
+      (libraryRestoreBlocked(id, active.version, previous.version) ||
+        inspected?.rollbackBlockedReason?.trim() ||
+        undefined);
     return {
       version: active.version,
-      ...(previous ? { previousVersion: previous.version } : {}),
+      sha256: active.sha256,
+      ...(previous ? { previousVersion: previous.version, previousSha256: previous.sha256 } : {}),
       canRollback: Boolean(previous) && !rollbackBlockedReason,
       ...(active.skippedSha256 ? { skippedSha256: active.skippedSha256 } : {}),
+      ...(active.skippedVersion ? { skippedVersion: active.skippedVersion } : {}),
       ...(sourceVersion ? { sourceVersion } : {}),
       ...(rollbackBlockedReason ? { rollbackBlockedReason } : {}),
     };
@@ -864,7 +901,8 @@ export function createLauncherPackages(
         if (release.teamOnly && !hasTeamDownload(id, release))
           throw new Error("The Agent Native download is unavailable. Try again later.");
         // Cold recovery can reuse a ZIP without downloading, including after an interrupted index write.
-        let priorZips = mounted.has(id) ? undefined : await pruneInterruptedDownloads(directory);
+        const inUse = mounted.has(id);
+        let priorZips = inUse ? undefined : await pruneInterruptedDownloads(directory);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
         const prior = current ?? (release.teamOnly ? await readMetadata(directory) : undefined);
         if (closedVersion && prior?.version !== closedVersion) {
@@ -894,16 +932,60 @@ export function createLauncherPackages(
           checkedAt: current.checkedAt,
         };
         const stagingJob = staging.get(id);
+        const desktopVersion =
+          hooks?.desktopVersion && parseSemver(hooks.desktopVersion)
+            ? hooks.desktopVersion
+            : undefined;
+        const sameVersion =
+          current !== undefined &&
+          current.version === release.version &&
+          current.sha256 !== release.sha256;
+        const sameArchive =
+          current !== undefined &&
+          current.version === release.version &&
+          current.sha256 === release.sha256;
+        const raisedDesktopVersion =
+          sameArchive &&
+          desktopVersion !== undefined &&
+          (!current.desktopVersion ||
+            compareSemverVersions(desktopVersion, current.desktopVersion) > 0)
+            ? desktopVersion
+            : undefined;
+        // Replace a same-version build only from a newer Desktop, or once for older installs with no note.
+        const allowSameVersion =
+          sameVersion &&
+          (!current.desktopVersion ||
+            (desktopVersion !== undefined &&
+              compareSemverVersions(desktopVersion, current.desktopVersion) > 0));
         if (
           existing &&
-          frequency !== "now" &&
-          (frequency === "manual" ||
-            stagingJob ||
-            current.skippedSha256 === release.sha256 ||
-            (checkedAt >= existing.checkedAt &&
-              checkedAt - existing.checkedAt < intervals[frequency]))
-        )
+          ((sameVersion && !allowSameVersion) ||
+            (frequency !== "now" &&
+              (frequency === "manual" ||
+                (frequency === "open" && !allowSameVersion) ||
+                (stagingJob && !closedVersion) ||
+                current.skippedSha256 === release.sha256 ||
+                current.skippedVersion === release.version ||
+                (checkedAt >= existing.checkedAt &&
+                  checkedAt - existing.checkedAt < intervals[frequency]))))
+        ) {
+          if (raisedDesktopVersion) {
+            await writeMetadata(directory, {
+              version: current.version,
+              sha256: current.sha256,
+              checkedAt: current.checkedAt,
+              ...(current.previous ? { previous: current.previous } : {}),
+              ...(current.skippedSha256 ? { skippedSha256: current.skippedSha256 } : {}),
+              ...(current.skippedVersion ? { skippedVersion: current.skippedVersion } : {}),
+              desktopVersion: raisedDesktopVersion,
+            })
+              .then(() => {
+                current.desktopVersion = raisedDesktopVersion;
+              })
+              .catch(() => {});
+          }
           return existing;
+        }
         if (stagingJob) await stagingJob.done;
 
         // The bundled catalog is authoritative. Never follow an unpinned "latest" release.
@@ -917,6 +999,11 @@ export function createLauncherPackages(
                 version,
                 verifyArchive: hooks?.verifyArchive,
               }));
+        // An open document can still load files, so never swap a background rebuild underneath it.
+        if (existing && sameVersion && frequency !== "now" && staged && inUse && !closedVersion) {
+          staged.zip.close();
+          return existing;
+        }
         if (current !== staged) priorZips ??= await pruneInterruptedDownloads(directory);
         if (!staged && existing && frequency !== "now" && !closedVersion) {
           // Keep the mounted release serving every request for this session. A later open
@@ -925,7 +1012,18 @@ export function createLauncherPackages(
           const done = withLocalModWork(() =>
             download(directory, release, id, hooks?.verifyArchive, controller.signal),
           )
-            .then((archive) => archive.zip.close())
+            .then(async (archive) => {
+              archive.zip.close();
+              if (controller.signal.aborted) return;
+              const active = mounted.get(id) ?? current;
+              const previous = validPrevious(active, active.previous);
+              const keep = new Set<string>([
+                active.sha256,
+                ...(previous ? [previous.sha256] : []),
+                release.sha256,
+              ]);
+              await pruneOldZips(directory, keep, priorZips);
+            })
             .catch(() => {
               // A failed automatic check leaves the working edition and timestamp untouched.
             })
@@ -949,6 +1047,12 @@ export function createLauncherPackages(
             if (!release.teamOnly || transfer?.signal.aborted) throw cause;
             throw new Error("The Agent Native download failed. Try again.", { cause });
           }));
+        // A closed tab only speaks for its window. Check every frame after the download,
+        // inside the queue that holds back subsequent opens until the swap finishes.
+        if (closedVersion && current && next !== current && hooks?.isOpen?.(id)) {
+          next.zip.close();
+          throw new Error("The package is still in use.");
+        }
         if (current && request) {
           try {
             await request.beforeApply?.();
@@ -960,7 +1064,8 @@ export function createLauncherPackages(
         }
         request?.onProgress("Applying the verified package");
         const upgrading = prior && prior.sha256 !== sha256;
-        if (upgrading && hooks?.onBeforeUpgrade) {
+        // A staged rebuild opens on the next launch without replaying source changes.
+        if (upgrading && (!sameVersion || frequency !== "open") && hooks?.onBeforeUpgrade) {
           try {
             await hooks.onBeforeUpgrade({
               id,
@@ -970,26 +1075,49 @@ export function createLauncherPackages(
             });
           } catch (error) {
             next.zip.close();
-            if (current && existing && frequency !== "now") {
-              current.skippedSha256 = sha256;
-              await writeMetadata(directory, {
-                version: current.version,
-                sha256: current.sha256,
-                checkedAt: current.checkedAt,
-                ...(current.previous ? { previous: current.previous } : {}),
-                skippedSha256: sha256,
-              }).catch(() => {});
-              return existing;
+            if (current) {
+              const previous = validPrevious(current, current.previous);
+              if (existing && frequency !== "now") {
+                current.skippedSha256 = sha256;
+                await writeMetadata(directory, {
+                  version: current.version,
+                  sha256: current.sha256,
+                  checkedAt: current.checkedAt,
+                  ...(previous ? { previous } : {}),
+                  skippedSha256: sha256,
+                  ...(current.skippedVersion ? { skippedVersion: current.skippedVersion } : {}),
+                  ...(current.desktopVersion ? { desktopVersion: current.desktopVersion } : {}),
+                }).catch(() => {});
+                const keep = new Set<string>([
+                  current.sha256,
+                  ...(previous ? [previous.sha256] : []),
+                ]);
+                await pruneOldZips(directory, keep, [...(priorZips ?? []), sha256 + ".zip"]);
+                return existing;
+              }
+              const keep = new Set<string>([
+                current.sha256,
+                ...(previous ? [previous.sha256] : []),
+                sha256,
+              ]);
+              await pruneOldZips(directory, keep, priorZips);
             }
             throw error;
           }
         }
+        // Keep a rollback across versions in preference to a second build of the current version.
+        const keepEarlierVersion =
+          sameVersion && current.previous && current.previous.version !== version;
         const previous = validPrevious(
           { version, sha256 },
-          upgrading && current && !release.teamOnly
+          upgrading && current && !keepEarlierVersion && !release.teamOnly
             ? { version: current.version, sha256: current.sha256 }
             : current?.previous,
         );
+        const installedDesktopVersion =
+          current === next
+            ? higherDesktopVersion(current.desktopVersion, desktopVersion)
+            : desktopVersion;
 
         try {
           await writeMetadata(directory, {
@@ -997,6 +1125,7 @@ export function createLauncherPackages(
             sha256,
             checkedAt,
             ...(previous ? { previous } : {}),
+            ...(installedDesktopVersion ? { desktopVersion: installedDesktopVersion } : {}),
           });
         } catch (error) {
           if (next !== current) next.zip.close();
@@ -1009,6 +1138,7 @@ export function createLauncherPackages(
           sha256,
           checkedAt,
           ...(previous ? { previous } : {}),
+          ...(installedDesktopVersion ? { desktopVersion: installedDesktopVersion } : {}),
         });
         if (current !== next) {
           if (!closedUpdate) current?.zip.close();
@@ -1021,7 +1151,7 @@ export function createLauncherPackages(
       });
     },
 
-    rollback(id: string, expectedVersion?: string) {
+    rollback(id: string, expectedVersion?: string, expectedSha256?: string) {
       return serialize(id, undefined, async (directory, release) => {
         const job = staging.get(id);
         job?.controller.abort();
@@ -1030,9 +1160,19 @@ export function createLauncherPackages(
         const wasMounted = mounted.has(id);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
         const target = current ? validPrevious(current, current.previous) : undefined;
-        if (!current || !target || (expectedVersion && target.version !== expectedVersion)) {
+        if (
+          !current ||
+          !target ||
+          (expectedVersion && target.version !== expectedVersion) ||
+          (expectedSha256 && target.sha256 !== expectedSha256)
+        ) {
           if (!wasMounted && current) current.zip.close();
           throw new Error("No previous package version available to roll back.");
+        }
+        const blocked = libraryRestoreBlocked(id, current.version, target.version);
+        if (blocked) {
+          if (!wasMounted) current.zip.close();
+          throw new Error(blocked);
         }
         const restored = await fromDisk(directory, target.sha256, {
           id,
@@ -1058,6 +1198,8 @@ export function createLauncherPackages(
               previous: target,
               pendingRollback: target,
               ...(current.skippedSha256 ? { skippedSha256: current.skippedSha256 } : {}),
+              ...(current.skippedVersion ? { skippedVersion: current.skippedVersion } : {}),
+              ...(current.desktopVersion ? { desktopVersion: current.desktopVersion } : {}),
             });
           }
         } catch (error) {
@@ -1180,12 +1322,19 @@ export function createLauncherPackages(
           });
         else if (!url.searchParams.has("photoCopy")) served.delete(id);
         const script =
+          (id === "notecraft" ? noteFilesScript(origin) : "") +
+          (app ? editorCopyScript(id) : "") +
           (app ? editorFocusScript(url, app, origin) : "") +
+          editorKeysScript(id) +
+          (app ? editorLibraryScript(url, app, origin) : "") +
           editorStylesScript(origin) +
           framePaintScript(origin) +
           theme +
           (app ? editorAgentScript(url, app, origin) : "") +
           (app ? editorDirtyScript(url, app, origin) : "") +
+          (app ? editorDialogsScript(url, app, origin) : "") +
+          (app ? editorSaveScript(url, app, origin) : "") +
+          (hostPrintingEnabled ? editorPrintScript(id, origin) : "") +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
           (figcraftSessionScript(url, app, origin) ?? "") +
           (app ? photoImportScript(url, app, origin) : "");
@@ -1300,6 +1449,8 @@ export function createLauncherPackages(
               const decoded = new TextDecoder("utf-8").decode(data);
               const localized = id === "excalidraw" ? rewriteExcalidrawLocalHtml(decoded) : decoded;
               content = injectIndex(localized);
+              if (id === "photocraft")
+                await recordPhotoEdition(edition.verifyAsset ? edition.id : "");
             } else if (id === "excalidraw" && name.startsWith("assets/") && name.endsWith(".css")) {
               const bundledAssistant = await listBundledExcalidrawAssistantFonts(edition.dir);
               content = rewriteExcalidrawLocalCss(
@@ -1316,7 +1467,10 @@ export function createLauncherPackages(
         // verified archive, never its index or executable code.
         if (
           !(id === "pdfcraft" && isSafePdfcraftModelPath(name)) &&
-          !(id === "photocraft" && (name === "fonts/manifest.txt" || name === photoFont))
+          !(
+            id === "photocraft" &&
+            (name === "fonts/manifest.txt" || name === photoFont || name === photoFontLicense)
+          )
         )
           return new Response(null, { status: 404 });
       }
@@ -1325,15 +1479,6 @@ export function createLauncherPackages(
       // PhotoCraft 0.24.6 imports its root snippets relative to app/photocraft-web.js.
       if (!entry && id === "photocraft" && name.startsWith("app/snippets/")) {
         entry = app.files.get(app.root + name.slice(4));
-      }
-      if (!entry && id === "photocraft" && app.version === "0.24.6") {
-        if (name === "fonts/manifest.txt")
-          return new Response(request.method === "HEAD" ? null : photoFontManifest, { headers });
-        if (name === photoFont)
-          return new Response(
-            request.method === "HEAD" ? null : await upstreamPhotoFont(request.signal),
-            { headers },
-          );
       }
       if (!entry) return new Response(null, { status: 404 });
       const body =
@@ -1344,6 +1489,8 @@ export function createLauncherPackages(
             ) as ReadableStream<Uint8Array>);
       const content =
         body && name === "index.html" ? injectIndex(await new Response(body).text()) : body;
+      if (id === "photocraft" && body && name === "index.html")
+        await recordPhotoEdition("package:" + app.sha256);
       return new Response(content, { headers });
     },
 

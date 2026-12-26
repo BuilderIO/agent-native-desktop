@@ -34,6 +34,7 @@ import {
 } from "@agent-native/shell";
 import { captureVisibleApp } from "./captureVisibleApp";
 import { applyVisibleSource } from "./applyVisibleSource";
+import { isCanvasDiscussion } from "@t3tools/shared/alwaysOnPolicy";
 import { runUserMessageIds } from "../launcher/sourceTurn";
 import { createShownChats, holdForShownChat } from "./shownChats";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
@@ -57,9 +58,12 @@ import { claimModTool } from "../launcher/modInstall";
 import { appControl } from "../launcher/liveAppState";
 import { useAdaptationHost } from "../launcher/useAdaptationHost";
 import { reviewedModsForAgent } from "../launcher/useReviewedMods";
+import { resumeInstalls } from "../launcher/resumeInstalls";
 import { manageInstalledApp, permitsBackgroundTool } from "../launcher/backgroundAction";
 import { manageApp } from "../launcher/manageApp";
 import {
+  canvasPost,
+  runCanvasPost,
   createVisibleContent,
   editVisibleSelection,
   editorScene,
@@ -203,6 +207,11 @@ export function WorkspaceAppAutomation({
   const installReviewed = useEffectEvent((ids: readonly string[]) =>
     reviewedModsForAgent.install(ids, { router, host }),
   );
+  const launcher = useEffectEvent(() => ({ router, host }));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Continues the Gets a restart cut short, once their server is known.
+  useEffect(() => {
+    if (window.desktopBridge && environmentId) void resumeInstalls(environmentId, () => launcher());
+  }, [environmentId]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the desktop's visible guest with the server's existing preview broker
   useEffect(() => {
     if (!window.desktopBridge || environmentId === null) return;
@@ -227,7 +236,29 @@ export function WorkspaceAppAutomation({
           try {
             const input = decodeInput(request.input);
             const installThread = scopeThreadRef(environmentId, ThreadId.make(request.threadId));
-            const allowed = permitsBackgroundTool(installThread, input);
+            const tagged = isCanvasDiscussion(request.threadId);
+            const allowed =
+              permitsBackgroundTool(installThread, input) &&
+              (!tagged || (!!request.canvasRunId && CANVAS_OPERATIONS.has(input.operation)));
+            const currentPost = () => {
+              const shell = readThreadShell(installThread);
+              if (
+                !request.canvasRunId ||
+                shell?.runtime?.activeRunId !== request.canvasRunId ||
+                shell.source.latestRunStopRequested
+              )
+                return;
+              const run = registry
+                .get(environmentThreadDetails.quietThreadAtom(installThread))
+                ?.projection.runs.find((item) => item.id === request.canvasRunId);
+              if (
+                !run?.userMessageId ||
+                run.threadId !== request.threadId ||
+                (run.status !== "running" && run.status !== "starting")
+              )
+                return;
+              return canvasPost(run.userMessageId);
+            };
             let gaveUp = false;
             let scene: symbol | undefined;
             const onScreen = () =>
@@ -275,6 +306,8 @@ export function WorkspaceAppAutomation({
                 status: "unavailable",
                 message: m(msg("The pane request was invalid.")),
               };
+            } else if (tagged) {
+              response = await runCanvasPost(input, currentPost, onScreen);
             } else if (
               ((input.operation === "acquireApp" && input.action === "get") ||
                 (input.operation === "appControl" && input.action === "installMod") ||

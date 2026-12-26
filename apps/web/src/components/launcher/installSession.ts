@@ -4,13 +4,16 @@ import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type {
-  MessageId,
-  ModelSelection,
-  OrchestrationV2ProviderFailureClass,
-  InstallRecovery,
-  ProviderInstanceId,
-  ScopedThreadRef,
+import {
+  storeInstallSelection,
+  type EnvironmentId,
+  type MessageId,
+  type ModelSelection,
+  type OrchestrationV2ProviderFailureClass,
+  type OrchestrationV2TurnItem,
+  type InstallRecovery,
+  type ProviderInstanceId,
+  type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
@@ -47,9 +50,21 @@ import { localWebModListings } from "./developerToolsCatalog";
 import { nativeExternalDiscoveryMods, nativeExternalListing } from "./nativeExternalClient";
 import { openModChat } from "./modAppChat";
 import { modJobGateway } from "./modJobGateway";
+import {
+  forgetSavedInstall,
+  installRevision,
+  isQuitting,
+  expireInstall,
+  savedInstalls,
+  saveInstall,
+  stillChosen,
+  writeSavedInstall,
+  type HeldInstall,
+} from "./savedInstalls";
 import { preferredAppChoice } from "./sourceAgent";
 
 type Options = {
+  catalog?: boolean;
   repairRequested?: boolean;
   batchable?: boolean | undefined;
   sourceMod?: boolean | undefined;
@@ -61,10 +76,14 @@ type Options = {
   name?: string | undefined;
   cancel?: (() => void) | undefined;
   repository?: { repo: string; revision?: string } | undefined;
+  /** A Get from before a restart. It keeps its chat and its place in `savedInstalls`. */
+  resume?: HeldInstall | undefined;
   provider?: ProviderInstanceId | undefined;
 };
 type Outcome = "review" | "reload" | "installed" | "cancelled" | "unverified";
 type Item = {
+  /** The person asked for just this app, so its installer may run without an agent. */
+  catalog?: boolean | undefined;
   members?: Item[];
   connection?: number;
   receipt?: PromiseWithResolvers<void>;
@@ -93,6 +112,9 @@ type Item = {
   hasVerifiedReceipt?: (() => boolean) | undefined;
   /** The user turns this item sent, oldest first. The timeline shows its outcome in the last. */
   messageIds?: string[] | undefined;
+  saved?: HeldInstall | undefined;
+  /** Agent-Native is quitting under this item. The Get stays saved for the next start. */
+  lost?: boolean;
 };
 type Session = {
   modName?: string | undefined;
@@ -176,6 +198,7 @@ export function isInstallThread(thread: ScopedThreadRef) {
 // the active Store message can release its reserved selection.
 export async function matchesInstallRun(thread: ScopedThreadRef, runId: string | undefined) {
   if (!runId) return false;
+  await resumedInstall(thread);
   const atom = environmentThreadDetails.quietThreadAtom(thread);
   // A background chat may not be mounted in this window yet.
   if (!appAtomRegistry.get(atom)) {
@@ -202,17 +225,66 @@ export async function matchesInstallRun(thread: ScopedThreadRef, runId: string |
   return message?.role === "user" && !isStoreTurn(message);
 }
 
+/**
+ * A queued Store turn can start before this window has picked its Get up again. Its tool call
+ * waits for that instead of losing the install.
+ */
+async function resumedInstall(thread: ScopedThreadRef) {
+  const row = savedInstalls().find(
+    (entry) =>
+      !entry.ended &&
+      entry.messageId &&
+      entry.environmentId === thread.environmentId &&
+      entry.threadId === thread.threadId,
+  );
+  const ready = () =>
+    !!sessionForThread(thread)?.items.some(
+      (item) => item.saved?.record.id === row?.id && !!item.messageId,
+    ) || !savedInstalls().some((entry) => entry.id === row?.id && !entry.ended);
+  if (!row || ready()) return;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const off = subscribeInstalls(() => ready() && resolve());
+  const timer = setTimeout(resolve, 10_000);
+  await promise;
+  clearTimeout(timer);
+  off();
+}
+
+export function runningInstallNames() {
+  return [...sessions.values()].flatMap((session) =>
+    session.ref ? session.items.filter(pending).map((item) => item.name) : [],
+  );
+}
+
 export function hasQueuedInstall(thread: ScopedThreadRef) {
   return sessionForThread(thread)?.items.some((entry) => entry.state === "queued") ?? false;
 }
 
 function authorized(session: Session) {
-  return (
-    !!session.ref &&
-    session.ref.environmentId === readPrimaryEnvironmentId() &&
-    !session.controller.signal.aborted &&
-    !!session.model &&
-    sameAccount(session.account, account(session.model.instanceId))
+  if (
+    !session.ref ||
+    session.ref.environmentId !== readPrimaryEnvironmentId() ||
+    session.controller.signal.aborted ||
+    !session.model
+  )
+    return false;
+  // A refreshed model list can change the default model, not the account the person connected.
+  return sameLogin(session.account, account(session.model.instanceId));
+}
+
+/** The install failure a chat still has to explain: nothing is running and nothing got installed. */
+export function installFailureShown(
+  snapshot: Session["snapshot"],
+  sent: OrchestrationV2TurnItem | undefined,
+  shownWithoutSession: (sent: OrchestrationV2TurnItem | undefined) => boolean,
+) {
+  const messageId = sent?.type === "user_message" ? sent.messageId : "";
+  const owners = snapshot?.items.filter((item) => item.messageIds?.includes(messageId)) ?? [];
+  if (!owners.length) return shownWithoutSession(sent);
+  return owners.some(
+    (item) =>
+      item.messageIds?.at(-1) === messageId &&
+      (item.state === "unverified" || item.state === "cancelled"),
   );
 }
 
@@ -317,9 +389,14 @@ export function claimInstallApp(thread: ScopedThreadRef, appId: string) {
     const stopped = Promise.withResolvers<{ status: "declined"; detail: string }>();
     const stop = () => stopped.resolve({ status: "declined", detail: appId });
     item.signal.addEventListener("abort", stop, { once: true });
-    const result = await Promise.race([resume(visible), stopped.promise]).finally(() =>
+    const raw = await Promise.race([resume(visible), stopped.promise]).finally(() =>
       item.signal.removeEventListener("abort", stop),
     );
+    const repairable = raw.status === "failed" && "repairable" in raw && raw.repairable === true;
+    const result =
+      raw.status === "failed" && "repairable" in raw
+        ? { status: raw.status, detail: raw.detail }
+        : raw;
     if (
       result.status === "failed" &&
       result.detail === "There is insufficient storage. Do not delete personal files."
@@ -329,15 +406,14 @@ export function claimInstallApp(thread: ScopedThreadRef, appId: string) {
       item.needsSpace = true;
       return result;
     }
-    // A second claim is possible only after a specific prerequisite was reported.
+    // A second claim is possible only after a specific prerequisite or download failure.
     // Never re-arm a generic failure, an in-flight operation or a completed install.
     if (
       session.active === item &&
       item.state === "installing" &&
       !item.repair &&
       result.status === "failed" &&
-      result.detail &&
-      /^(The managed (app needs|build needs)|The download failed)/.test(result.detail)
+      repairable
     ) {
       item.repair = true;
       item.state = "starting";
@@ -359,11 +435,13 @@ function selection(provider?: ProviderInstanceId) {
   return account(provider)?.selection;
 }
 function sameAccount(a: ReturnType<typeof account>, b: ReturnType<typeof account>) {
+  return sameLogin(a, b) && a?.selection.model === b?.selection.model;
+}
+function sameLogin(a: ReturnType<typeof account>, b: ReturnType<typeof account>) {
   return (
     !!a &&
     !!b &&
     a.selection.instanceId === b.selection.instanceId &&
-    a.selection.model === b.selection.model &&
     a.auth?.profileId === b.auth?.profileId &&
     a.auth?.email === b.auth?.email &&
     a.auth?.workspaceId === b.auth?.workspaceId &&
@@ -562,10 +640,24 @@ async function connect(session: Session) {
   }
 }
 
+function reopen(session: Session, { record }: HeldInstall, environmentId: EnvironmentId) {
+  const selected = selection();
+  const ref = { environmentId: record.environmentId, threadId: record.threadId };
+  const key = scopedThreadKey(ref);
+  if (!selected || environmentId !== record.environmentId || threads.get(key)?.active) return null;
+  session.model = selected;
+  session.account = account(selected.instanceId);
+  session.ref = ref;
+  threads.set(key, session);
+  notify(session);
+  return ref;
+}
+
 async function create(session: Session, options: Options) {
   const origin = options.fromEditor ? captureAgentChatOrigin(session.appId) : null;
   const environmentId = readPrimaryEnvironmentId();
   if (!environmentId) return null;
+  if (options.resume) return reopen(session, options.resume, environmentId);
   // Browse the Store is an onboarding preference. A live, authenticated
   // account can have become available since the user chose it.
   const model = selection(options.provider);
@@ -598,7 +690,7 @@ async function create(session: Session, options: Options) {
     ref.environmentId !== environmentId ||
     environmentId !== readPrimaryEnvironmentId() ||
     session.controller.signal.aborted ||
-    !sameAccount(session.account, account(selected.instanceId)) ||
+    !sameLogin(session.account, account(selected.instanceId)) ||
     threads.get(scopedThreadKey(ref))?.active
   )
     return null;
@@ -704,6 +796,80 @@ function nextSteps(session: Session, item: Item) {
     .join(" ");
 }
 
+const LIVE_RUN: readonly string[] = ["preparing", "queued", "starting", "running", "waiting"];
+
+/**
+ * What became of the turns that already carried this Get. One that still runs with exactly this
+ * selection goes on. Any other must have ended on the server before a new one may be sent. Null
+ * when that cannot be known.
+ */
+async function earlierTurn(
+  thread: ScopedThreadRef,
+  session: Session,
+  item: Item,
+  signal: AbortSignal,
+): Promise<{ attach?: MessageId } | null> {
+  if (item.messageIds?.length) return {};
+  const members = item.members ?? [item];
+  const messageIds = new Set(members.flatMap((member) => member.saved?.record.messageId ?? []));
+  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  const until = (done: () => boolean, stop: AbortSignal, timeoutMs: number) =>
+    waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      signal: stop,
+      timeoutMs,
+      predicate: (detail) => !!detail?.projection && done(),
+    });
+  for (const messageId of messageIds) {
+    const live = () => {
+      const run = appAtomRegistry
+        .get(atom)
+        ?.projection?.runs.find((entry) => entry.userMessageId === messageId);
+      return run && LIVE_RUN.includes(run.status) ? run : undefined;
+    };
+    const held = () => {
+      const run = live();
+      return run?.status === "queued" && run.queueHeld ? run : undefined;
+    };
+    const waiting = held();
+    if (waiting) {
+      // A restart holds the queue until the person releases it. A new turn replaces this one.
+      const refused = new AbortController();
+      void runAtomCommand(
+        appAtomRegistry,
+        threadEnvironment.cancelQueuedRun,
+        {
+          environmentId: thread.environmentId,
+          input: { threadId: thread.threadId, runId: waiting.id },
+        },
+        { reportFailure: false },
+      ).then((result) => {
+        // It may be refused because the run just moved on. That shows in the chat shortly.
+        if (result._tag !== "Success") setTimeout(() => refused.abort(), 2_000);
+      });
+      if (!(await until(() => !held(), AbortSignal.any([signal, refused.signal]), 30_000)))
+        return null;
+    }
+    if (!live()) continue;
+    const sent = storeInstallSelection(
+      appAtomRegistry.get(atom)?.projection?.messages.find((message) => message.id === messageId)
+        ?.context,
+    );
+    if (
+      messageIds.size === 1 &&
+      members.every((member) => member.saved?.record.messageId === messageId) &&
+      sent?.input.app === session.appId &&
+      JSON.stringify(sent.input.mods ?? []) ===
+        JSON.stringify(members.flatMap((member) => member.modId ?? []))
+    )
+      return { attach: messageId };
+    // It carries more or less than this. Its tool calls are refused; let it end first.
+    if (!(await until(() => !live(), signal, 30 * 60_000))) return null;
+  }
+  return {};
+}
+
 async function dispatch(
   session: Session,
   item: Item,
@@ -720,8 +886,18 @@ async function dispatch(
     return false;
   // A source repair may need its own turn in the same chat. Let earlier work drain first.
   const atom = environmentThreadDetails.quietThreadAtom(thread);
+  const earlier = await earlierTurn(thread, session, item, signal);
+  if (!earlier) {
+    // The first request may still act, so a second one could install twice. Say it stopped.
+    for (const member of item.members ?? [item])
+      if (member.saved && !member.signal.aborted) member.saved.ended ??= "stopped";
+    item.cancel();
+    return false;
+  }
+  const surviving = earlier.attach;
   if (
     item.modId &&
+    !surviving &&
     !item.nativeMod &&
     !(await waitForAtomValue({
       registry: appAtomRegistry,
@@ -737,6 +913,15 @@ async function dispatch(
     item.cancel();
     return false;
   }
+  // The wait can outlast the choice. Only a turn that already carries it goes on. A new one, also
+  // after a reply, a new model or a new sign-in, asks for what is still in time.
+  if (!surviving) {
+    for (const member of item.members ?? [item]) if (expireInstall(member.saved)) member.cancel();
+    if (item.members) {
+      item.members = item.members.filter((member) => !member.saved?.ended);
+      item.name = item.members.map((member) => member.name).join(", ");
+    }
+  }
   if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return false;
   if (!authorized(session)) {
     if (resumed) return false;
@@ -748,7 +933,7 @@ async function dispatch(
       notify(session);
     }
   }
-  const { appId } = session;
+  const { appId, model: sentModel } = session;
   const tool = item.modId ? "app_install_mod" : "agent_native_app_get";
   const mods = item.modId
     ? (item.members?.flatMap((member) => member.modId ?? []) ?? [item.modId])
@@ -794,17 +979,21 @@ async function dispatch(
     undefined,
     session.repository || repairing ? undefined : mods,
   );
-  const messageId = newMessageId();
+  const messageId = surviving ?? newMessageId();
   item.connection = session.connection;
   for (const member of [item, ...(item.members ?? [])]) {
     if (member.signal.aborted) continue;
     member.messageId = messageId;
     member.messageIds = [...(member.messageIds ?? []), messageId];
     member.state = "starting";
+    if (member.saved && (member !== item || !item.members)) {
+      member.saved.record = { ...member.saved.record, messageId };
+      writeSavedInstall(member.saved.record);
+    }
   }
   const reference = formatComposerContextReference(context);
   const text =
-    repairing || resumed || item.redirected
+    repairing || resumed || item.redirected || item.saved?.record.resumes
       ? m(msg("Continue setup")) + " " + reference
       : m(msg`Install ${{ name: reference }}`);
   if (item.nativeMod) (session.nativeTurns ??= new Set()).add(item);
@@ -855,12 +1044,13 @@ async function dispatch(
   };
   let sent = false;
   try {
-    await modJobGateway.sendTurn(
-      thread,
-      text,
-      { version: 1, records: [context] },
-      { messageId, modelSelection: session.model },
-    );
+    if (!surviving)
+      await modJobGateway.sendTurn(
+        thread,
+        text,
+        { version: 1, records: [context] },
+        { messageId, modelSelection: sentModel },
+      );
     sent = true;
     let failure = false;
     let stopped = false;
@@ -888,10 +1078,16 @@ async function dispatch(
           return true;
         }
       }
+      if (stopped && !appAtomRegistry.get(shellAtom)?.source?.latestRunStopRequested)
+        quitUnder(item);
       item.cancel();
       return false;
     }
     if (item.needsSpace && !signal.aborted) {
+      if (failure && item.catalog) {
+        await installWithoutAgent(session, item, thread, signal);
+        return item.claimed && !signal.aborted;
+      }
       await pause(session, item, "storage", signal);
       if (signal.aborted) return false;
       item.needsSpace = false;
@@ -938,7 +1134,7 @@ async function dispatch(
         session.active === item &&
         item.state === "starting" &&
         authorized(session) &&
-        items?.length === 1 &&
+        items?.filter((entry) => entry.type !== "checkpoint").length === 1 &&
         error?.retryable === true &&
         (error.class === "transport_error" || error.class === "provider_error") &&
         !error.resetAt &&
@@ -948,6 +1144,13 @@ async function dispatch(
         item.firstRecovery ??= "provider_retry";
         return await dispatch(session, item, signal, true);
       }
+      // A plain Get needs no AI, so an account that can't answer must not block it.
+      // An unanswered or declined approval still decides for the person.
+      if (
+        !projection?.runtimeRequests?.some((request) => request.nodeId === run?.rootNodeId) &&
+        (await installWithoutAgent(session, item, thread, signal))
+      )
+        return item.claimed && !signal.aborted;
       item.failureCategory =
         error?.code === "api_error_401"
           ? "auth"
@@ -980,7 +1183,13 @@ async function dispatch(
         projection.turnItems.every(
           (entry) =>
             entry.runId !== run.id ||
-            ["user_message", "assistant_message", "reasoning", "checkpoint"].includes(entry.type) ||
+            [
+              "user_message",
+              "assistant_message",
+              "reasoning",
+              "checkpoint",
+              "system_notice",
+            ].includes(entry.type) ||
             (entry.type === "dynamic_tool" &&
               /^(?:mcp__t3[-_]code__)?(?:tool_search|agent_native_app_tools|agent_native_apps|app_list_mods|store_find_apps)$/.test(
                 entry.toolName ?? "",
@@ -994,6 +1203,7 @@ async function dispatch(
     }
     return terminal && item.claimed && !signal.aborted;
   } catch {
+    if (!signal.aborted) quitUnder(item);
     if (item.claimed || item.repair || signal.aborted) return false;
     if (authorized(session)) {
       if (!sent) item.failureCategory = "turn_send";
@@ -1007,6 +1217,34 @@ async function dispatch(
     if (session.serial === item) session.serial = undefined;
     notify(session);
   }
+}
+
+function quitUnder(item: Item) {
+  if (isQuitting()) for (const member of [item, ...(item.members ?? [])]) member.lost = true;
+}
+
+/** Runs the installer the agent never finished. False means there was nothing to run. */
+async function installWithoutAgent(
+  session: Session,
+  item: Item,
+  thread: ScopedThreadRef,
+  signal: AbortSignal,
+) {
+  if (!item.catalog) return false;
+  const { acquireFromChat } = await import("./installChat");
+  const visible = () => threadSelection.current === scopedThreadKey(thread);
+  do {
+    if (item.needsSpace) {
+      await pause(session, item, "storage", signal);
+      if (signal.aborted) break;
+      item.needsSpace = false;
+      item.claimed = false;
+      item.state = "starting";
+    }
+    await acquireFromChat(thread, session.appId, "get", visible);
+  } while (item.needsSpace && !signal.aborted);
+  // A missing prerequisite releases the claim again and marks the item for repair.
+  return item.claimed || !!item.repair;
 }
 
 async function pause(
@@ -1032,7 +1270,6 @@ async function pause(
   for (const member of item.members ?? []) member.proceed = undefined;
 }
 
-/** Asks the provider again, so a refused sign-in stops showing as connected everywhere. */
 async function recheckConnection(session: Session, signal: AbortSignal) {
   const environmentId = session.ref?.environmentId;
   const instanceId = session.model?.instanceId;
@@ -1159,6 +1396,11 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     if (done) return;
     done = true;
     item.state = outcome;
+    if (item.saved) {
+      if ((!item.lost && !item.saved.ended) || outcome === "installed" || outcome === "reload")
+        forgetSavedInstall(item.saved.record.id);
+      item.saved.release();
+    }
     item.receipt?.resolve();
     setup?.resolve(outcome);
     if (
@@ -1213,15 +1455,46 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     nativeMod: options.nativeMod,
     ...(options.sourceMod && { receipt: Promise.withResolvers<void>() }),
     modId: options.modId,
+    catalog: options.catalog,
     cancel,
     signal,
     state: "queued",
     claimed: false,
+    saved: options.resume,
   };
   if (duplicate) controller.abort();
   else {
     owner.items.push(item);
     notify(owner);
+    // An import has its own review step, and a repair its own conversation.
+    if (!item.saved && !options.repository && !options.repairRequested)
+      void owner.thread.then(async (ref) => {
+        if (!ref || done) return;
+        const saved = await saveInstall(
+          {
+            appId,
+            modId: options.modId,
+            name: item.name,
+          },
+          ref,
+        );
+        if (!saved) return;
+        if (done && !item.lost) {
+          forgetSavedInstall(saved.record.id);
+          saved.release();
+          return;
+        }
+        // A turn can already be out.
+        if (item.messageId) {
+          saved.record = { ...saved.record, messageId: item.messageId };
+          writeSavedInstall(saved.record);
+        }
+        item.saved = saved;
+        const revision = await installRevision(appId, options.modId);
+        if (done || !revision) return;
+        saved.record = { ...saved.record, revision };
+        writeSavedInstall(saved.record);
+      });
   }
   const router = options.router;
   const origin = router && current() ? router.state?.location?.href : undefined;
@@ -1266,7 +1539,15 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     run(resume?: ContinueInstall, hasVerifiedReceipt?: () => boolean) {
       if (done) return result ?? Promise.resolve(false);
       if (!result) {
-        item.resume = resume;
+        // A continued Get is checked once more as its installer starts, whoever starts it.
+        item.resume =
+          resume && options.resume
+            ? async (visible) => {
+                if (await stillChosen(item.saved)) return resume(visible);
+                cancel();
+                return { status: "declined" as const, detail: appId };
+              }
+            : resume;
         item.hasVerifiedReceipt = hasVerifiedReceipt;
         const previous = owner.batch;
         const boundary = options.batchable ? batchBoundary(owner) : null;
@@ -1340,7 +1621,7 @@ export function hasAppProvider() {
 export function startCatalogInstall(
   appId: string,
   current: () => boolean,
-  options: Pick<Options, "router" | "workspace" | "name">,
+  options: Pick<Options, "router" | "workspace" | "name" | "resume">,
   repair = false,
 ) {
   if (repair || hasAppProvider()) {
@@ -1348,6 +1629,7 @@ export function startCatalogInstall(
       ...options,
       fromEditor: false,
       repairRequested: repair,
+      catalog: !repair,
     });
   }
   const controller = new AbortController();

@@ -31,6 +31,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { getTelemetryIdentity, type TelemetryOwner } from "./Identify.ts";
+import * as WaitingSignals from "./WaitingSignals.ts";
 
 declare const __AGENT_NATIVE_BUILD_POSTHOG_API_KEY__: string | undefined;
 declare const __AGENT_NATIVE_BUILD_POSTHOG_HOST__: string | undefined;
@@ -87,7 +88,7 @@ const RETRY_BASE_DELAY_MS = 2_000;
 const MAX_RECORDED_OWNERS = 1_000;
 // Few installs send the follow-up signal, so an address, version, time or id could tie one to
 // an install's other events. It carries none of those and leaves alone, at a random moment.
-// Enforced here for every caller.
+// Enforced here for every caller. It waits on disk, so a restart picks a new moment.
 const UNLINKABLE_EVENT = "desktop.precision_review.shadow";
 const UNLINKABLE_MIN_DELAY_MS = 5 * 60_000;
 const UNLINKABLE_MAX_DELAY_MS = 2 * 60 * 60_000;
@@ -311,8 +312,9 @@ export const make = Effect.gen(function* () {
   // A managed policy can switch analytics off over the environment, never on.
   const policyAllows =
     ManagedPolicy.deniedBy(yield* ManagedPolicy.ManagedPolicy, "telemetry") === undefined;
-  // A cached PATH does not establish consent from the current login shell.
-  const telemetryEnabled = Effect.suspend(() => {
+  // A cached PATH does not establish consent from the current login shell. `pending` sends
+  // nothing but, unlike `off`, keeps saved follow-up signals.
+  const consent = Effect.suspend((): Effect.Effect<"on" | "off" | "pending"> => {
     if (
       !enabledAtStartup ||
       !policyAllows ||
@@ -322,11 +324,11 @@ export const make = Effect.gen(function* () {
         DO_NOT_TRACK: Option.getOrUndefined(telemetryConfig.doNotTrack),
       })
     )
-      return Effect.succeed(false);
-    if (!awaitingShellConsent) return Effect.succeed(true);
+      return Effect.succeed("off");
+    if (!awaitingShellConsent) return Effect.succeed("on");
     if (hostEnvironment.T3CODE_DESKTOP_SHELL_DISCOVERY_PENDING === "1")
-      return Effect.succeed(false);
-    if (optedOutByEnvironment(hostEnvironment)) return Effect.succeed(false);
+      return Effect.succeed("pending");
+    if (optedOutByEnvironment(hostEnvironment)) return Effect.succeed("off");
     const preference = hostEnvironment.T3CODE_TELEMETRY_ENABLED;
     return Config.Boolean("T3CODE_TELEMETRY_ENABLED").pipe(
       Config.withDefault(enabledByDefault),
@@ -336,9 +338,11 @@ export const make = Effect.gen(function* () {
           env: preference === undefined ? {} : { T3CODE_TELEMETRY_ENABLED: preference },
         }),
       ),
-      Effect.orElseSucceed(() => false),
+      Effect.map((enabled) => (enabled ? "on" : "off")),
+      Effect.orElseSucceed(() => "off" as const),
     );
   });
+  const telemetryEnabled = Effect.map(consent, (state) => state === "on");
   const httpClient = yield* HttpClient.HttpClient;
   const serverConfig = yield* ServerConfig.ServerConfig;
   const { distinctId, installId } = yield* getTelemetryIdentity;
@@ -389,9 +393,17 @@ export const make = Effect.gen(function* () {
   >({ server: new Set(), client: new Set() });
   // The background flush and the shutdown flush must not send the same batch at once.
   const flushLock = yield* Semaphore.make(1);
-  // Delayed events live only in memory: closing this scope drops them.
+  // Closing this scope stops the waits; the saved signals stay on disk for the next start.
   const scope = yield* Effect.scope;
   let delayedEvents = 0;
+  // Bumped when usage data is turned off, so signals scheduled before then are never sent.
+  let waitingGeneration = 0;
+  let mayHaveSaved = false;
+  const waiting = WaitingSignals.make({
+    dir: `${serverConfig.stateDir}/follow-up-signals`,
+    limit: MAX_DELAYED_EVENTS,
+    randomName: crypto.uuidV4(),
+  });
   const clientType = serverConfig.mode === "desktop" ? "desktop-app" : "cli-web-client";
   const hostPlatform = yield* HostProcess.Platform;
   const hostArchitecture = yield* HostProcess.Architecture;
@@ -678,6 +690,48 @@ export const make = Effect.gen(function* () {
     { concurrency: "unbounded", discard: true },
   ).pipe(flushLock.withPermit);
 
+  const clearWaiting = Effect.suspend(() => {
+    waitingGeneration += 1;
+    mayHaveSaved = false;
+    return waiting.clear;
+  });
+
+  // Outside the queues, whose batches arrive together with the install's other events. Sent
+  // once: the saved copy is removed for good first, so a crash loses it rather than repeating it.
+  const sendLater = (entry: BufferedAnalyticsEvent, saved: string | undefined) =>
+    Effect.suspend(() => {
+      delayedEvents += 1;
+      const generation = waitingGeneration;
+      const wait = Effect.gen(function* () {
+        yield* Effect.sleep(
+          UNLINKABLE_MIN_DELAY_MS +
+            Math.floor((yield* Random.next) * (UNLINKABLE_MAX_DELAY_MS - UNLINKABLE_MIN_DELAY_MS)),
+        );
+        return generation === waitingGeneration ? yield* consent : "off";
+      });
+      return Effect.gen(function* () {
+        let state = yield* wait;
+        while (state === "pending" || (state === "on" && !distinctId)) state = yield* wait;
+        if (state === "off") {
+          if (generation === waitingGeneration) yield* clearWaiting;
+          return;
+        }
+        if (saved !== undefined && !(yield* waiting.take(saved))) return;
+        yield* Effect.forEach(sinks, (sink) => sink.sendBatch([entry]), {
+          concurrency: "unbounded",
+          discard: true,
+        });
+      }).pipe(
+        Effect.ensuring(
+          Effect.sync(() => {
+            delayedEvents -= 1;
+          }),
+        ),
+        Effect.ignoreCause,
+        Effect.forkIn(scope),
+      );
+    });
+
   const record: AnalyticsService["Service"]["record"] = Effect.fn("AnalyticsService.record")(
     function* (event, properties, options) {
       if (!(yield* telemetryEnabled) || !distinctId) return false;
@@ -713,27 +767,14 @@ export const make = Effect.gen(function* () {
       if (targets.length === 0) return false;
       if (unlinkable) {
         if (delayedEvents >= MAX_DELAYED_EVENTS) return false;
-        delayedEvents += 1;
-        const delay =
-          UNLINKABLE_MIN_DELAY_MS +
-          Math.floor((yield* Random.next) * (UNLINKABLE_MAX_DELAY_MS - UNLINKABLE_MIN_DELAY_MS));
-        // Outside the queues, whose batches arrive together with the install's other events.
-        // Sent once; each send checks consent again.
-        yield* Effect.sleep(delay).pipe(
-          Effect.andThen(
-            Effect.forEach(targets, (sink) => sink.sendBatch([entry]), {
-              concurrency: "unbounded",
-              discard: true,
-            }),
-          ),
-          Effect.ensuring(
-            Effect.sync(() => {
-              delayedEvents -= 1;
-            }),
-          ),
-          Effect.ignoreCause,
-          Effect.forkIn(scope),
-        );
+        // Kept in memory only when it cannot be saved.
+        const saved = yield* waiting.save({
+          uuid: entry.uuid,
+          day: entry.capturedAt.slice(0, 10),
+          properties: entry.properties ?? {},
+        });
+        if (saved !== undefined) mayHaveSaved = true;
+        yield* sendLater(entry, saved);
         return true;
       }
       for (const sink of targets) {
@@ -776,9 +817,41 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  yield* Effect.forever(Effect.sleep(FLUSH_INTERVAL_MS).pipe(Effect.andThen(flushWhenDue)), {
-    disableYield: true,
-  }).pipe(Effect.forkScoped);
+  // Signals saved by an earlier run wait again from now, or are deleted if usage data is off.
+  yield* Effect.gen(function* () {
+    if ((yield* consent) === "off") return yield* clearWaiting;
+    const now = yield* Clock.currentTimeMillis;
+    for (const { name, signal } of yield* waiting.load(now)) {
+      if (delayedEvents >= MAX_DELAYED_EVENTS) break;
+      mayHaveSaved = true;
+      yield* sendLater(
+        {
+          uuid: signal.uuid,
+          anonymous: true,
+          unlinkable: true,
+          event: UNLINKABLE_EVENT,
+          properties: signal.properties,
+          capturedAt: `${signal.day}T00:00:00.000Z`,
+        },
+        name,
+      );
+    }
+  }).pipe(Effect.ignoreCause);
+
+  // Turning usage data off deletes saved signals within one check.
+  const clearWhenOff = Effect.suspend(() =>
+    mayHaveSaved
+      ? Effect.flatMap(consent, (state) => (state === "off" ? clearWaiting : Effect.void))
+      : Effect.void,
+  );
+
+  yield* Effect.forever(
+    Effect.sleep(FLUSH_INTERVAL_MS).pipe(
+      Effect.andThen(clearWhenOff),
+      Effect.andThen(flushWhenDue),
+    ),
+    { disableYield: true },
+  ).pipe(Effect.forkScoped);
 
   yield* Effect.addFinalizer(() =>
     flush.pipe(Effect.timeout(SHUTDOWN_FLUSH_TIMEOUT), Effect.ignore),

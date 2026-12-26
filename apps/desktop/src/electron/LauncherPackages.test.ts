@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import { expect, it, vi } from "vite-plus/test";
 import { presentonRequestGate, PRESENTON_FRAME_HEADER } from "./PosthogRequestGate.ts";
+import { editorKeysScript } from "./EditorKeysGuest.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 
 vi.mock("node:fs/promises", async (original) => ({
@@ -247,6 +248,378 @@ it("opens the cached edition while a new pin downloads and keeps its assets unti
   }
 });
 
+it("promotes a scheduled same-version download only after the last window closes", async () => {
+  await using cache = await tempCache();
+  const original = zip({ "index.html": "original" });
+  const rebuilt = zip({ "index.html": "rebuilt" });
+  const app = { id: "editor", web: pin(original, "2") };
+  let now = day;
+  let open = true;
+  const onBeforeUpgrade = vi.fn();
+  const packages = createLauncherPackages(cache.path, origin, [app], () => now, {
+    isOpen: () => open,
+    onBeforeUpgrade,
+  });
+  const staged = Promise.withResolvers<Response>();
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(original))
+    .mockReturnValueOnce(staged.promise);
+  try {
+    await packages.ensure(app.id, "manual");
+    now += 2 * day;
+    app.web = pin(rebuilt, "2");
+    const { url } = await packages.ensure(app.id, "open");
+    expect(await (await packages.serve(new Request(url))).text()).toContain("original");
+    const close = () => packages.ensure(app.id, "daily", undefined, "2");
+    const first = close();
+    staged.resolve(new Response(rebuilt));
+    await expect(first).rejects.toThrow("still in use");
+    expect(onBeforeUpgrade).not.toHaveBeenCalled();
+    expect(await (await packages.serve(new Request(url))).text()).toContain("original");
+    open = false;
+    await close();
+    expect(await (await packages.serve(new Request(url))).text()).toContain("rebuilt");
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(onBeforeUpgrade).toHaveBeenCalledOnce();
+  } finally {
+    packages.close();
+  }
+});
+
+it("moves an installed app to a new build of the same version at the next start, never while it is open", async () => {
+  await using cache = await tempCache();
+  const earlier = zip({ "index.html": "earlier" });
+  const original = zip({ "index.html": "original" });
+  const rebuilt = zip({ "index.html": "rebuilt" });
+  const older = pin(earlier, "1");
+  const installed = pin(original, "2");
+  const build = { ...pin(rebuilt, "2"), url: "https://example.org/rebuilt.zip" };
+  const directory = NodePath.join(cache.path, "editor");
+  const index = NodePath.join(directory, "installed.json");
+  await NodeFSP.mkdir(directory);
+  await NodeFSP.writeFile(NodePath.join(directory, older.sha256 + ".zip"), earlier);
+  await NodeFSP.writeFile(NodePath.join(directory, installed.sha256 + ".zip"), original);
+  const receipt = JSON.stringify({ ...installed, checkedAt: day, previous: older });
+  await NodeFSP.writeFile(index, receipt);
+  const onBeforeUpgrade = vi.fn(async () => {
+    throw new Error("A new build must not touch mods.");
+  });
+  const app = { id: "editor", web: build };
+  const start = () =>
+    createLauncherPackages(cache.path, origin, [app], () => 2 * day, { onBeforeUpgrade });
+  using download = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
+  const settled = () => vi.waitFor(() => expect(localModWorkActive()).toBe(false));
+  const page = async (packages: ReturnType<typeof start>, frequency: "open" | "manual") => {
+    const { url } = await packages.ensure(app.id, frequency);
+    return (await packages.serve(new Request(url))).text();
+  };
+
+  const first = start();
+  try {
+    expect(await page(first, "manual")).toContain("original");
+    expect(download).not.toHaveBeenCalled();
+    // Offline, then a damaged download: the working build and its receipt stay.
+    expect(await page(first, "open")).toContain("original");
+    await settled();
+    download.mockResolvedValueOnce(new Response(original));
+    expect(await page(first, "open")).toContain("original");
+    await settled();
+    expect(await NodeFSP.readFile(index, "utf8")).toBe(receipt);
+    download.mockResolvedValueOnce(new Response(rebuilt));
+    expect(await page(first, "open")).toContain("original");
+    await settled();
+    expect(await page(first, "open")).toContain("original");
+    expect(download).toHaveBeenCalledTimes(3);
+  } finally {
+    first.close();
+  }
+
+  const optedOut = start();
+  try {
+    expect(await page(optedOut, "manual")).toContain("original");
+  } finally {
+    optedOut.close();
+  }
+
+  const second = start();
+  try {
+    expect(await page(second, "open")).toContain("rebuilt");
+    expect(await second.status(app.id)).toMatchObject({ version: "2", previousVersion: "1" });
+    expect(onBeforeUpgrade).not.toHaveBeenCalled();
+    // A newer version still waits for its own update.
+    app.web = pin(zip({ "index.html": "next version" }), "3");
+    expect(await page(second, "open")).toContain("rebuilt");
+    expect(download).toHaveBeenCalledTimes(3);
+  } finally {
+    second.close();
+  }
+});
+
+it("keeps the earlier version available to restore when Check now applies a new build of the current version", async () => {
+  await using cache = await tempCache();
+  const v1 = zip({ "index.html": "version-1" });
+  const v2a = zip({ "index.html": "version-2-a" });
+  const v2b = zip({ "index.html": "version-2-b" });
+  const app = { id: "editor", web: { ...pin(v1, "1.0.0"), url: "https://example.org/v1.zip" } };
+  const onBeforeUpgrade = vi.fn(async () => {});
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(v1))
+    .mockResolvedValueOnce(new Response(v2a))
+    .mockResolvedValueOnce(new Response(v2b));
+
+  const first = createLauncherPackages(cache.path, origin, [app], () => day, {
+    desktopVersion: "0.2.2125",
+    onBeforeUpgrade,
+  });
+  try {
+    await first.ensure(app.id, "weekly");
+    app.web = { ...pin(v2a, "2.0.0"), url: "https://example.org/v2a.zip" };
+    await first.ensure(app.id, "now");
+    expect(await first.status(app.id)).toMatchObject({
+      version: "2.0.0",
+      previousVersion: "1.0.0",
+      canRollback: true,
+    });
+    expect(onBeforeUpgrade).toHaveBeenCalledTimes(1);
+  } finally {
+    first.close();
+  }
+
+  app.web = { ...pin(v2b, "2.0.0"), url: "https://example.org/v2b.zip" };
+  const second = createLauncherPackages(cache.path, origin, [app], () => 2 * day, {
+    desktopVersion: "0.2.2126",
+    onBeforeUpgrade,
+  });
+  try {
+    const { url } = await second.ensure(app.id, "now");
+    expect(await (await second.serve(new Request(url))).text()).toContain("version-2-b");
+    expect(onBeforeUpgrade).toHaveBeenCalledTimes(2);
+    expect(onBeforeUpgrade).toHaveBeenLastCalledWith({
+      id: app.id,
+      automatic: false,
+      from: { version: "2.0.0", sha256: pin(v2a, "2.0.0").sha256 },
+      to: { version: "2.0.0", sha256: pin(v2b, "2.0.0").sha256 },
+    });
+    expect(await second.status(app.id)).toMatchObject({
+      version: "2.0.0",
+      previousVersion: "1.0.0",
+      canRollback: true,
+    });
+    const restored = await second.rollback(app.id);
+    expect(restored.version).toBe("1.0.0");
+    expect(await (await second.serve(new Request(restored.url))).text()).toContain("version-1");
+    expect(download).toHaveBeenCalledTimes(3);
+  } finally {
+    second.close();
+  }
+});
+
+it("replaces a same-version build only from a newer Desktop, never bouncing between releases", async () => {
+  await using cache = await tempCache();
+  const oldBuild = zip({ "index.html": "old-build" });
+  const newBuild = zip({ "index.html": "new-build" });
+  const oldPin = { ...pin(oldBuild, "0.26.0"), url: "https://example.org/old.zip" };
+  const newPin = { ...pin(newBuild, "0.26.0"), url: "https://example.org/new.zip" };
+  const directory = NodePath.join(cache.path, "effectcraft");
+  await NodeFSP.mkdir(directory);
+  await NodeFSP.writeFile(NodePath.join(directory, oldPin.sha256 + ".zip"), oldBuild);
+  // Older install written before desktopVersion existed.
+  await NodeFSP.writeFile(
+    NodePath.join(directory, "installed.json"),
+    JSON.stringify({ version: oldPin.version, sha256: oldPin.sha256, checkedAt: day }),
+  );
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response(newBuild));
+  const settled = () => vi.waitFor(() => expect(localModWorkActive()).toBe(false));
+  const run = (desktopVersion: string, web: typeof newPin, time = 2 * day) =>
+    createLauncherPackages(cache.path, origin, [{ id: "effectcraft", web }], () => time, {
+      desktopVersion,
+    });
+
+  // Newer Desktop replaces the unversioned install once (stages in background, promotes on next start).
+  const newer1 = run("0.2.2126", newPin);
+  try {
+    const { url } = await newer1.ensure("effectcraft", "open");
+    expect(await (await newer1.serve(new Request(url))).text()).toContain("old-build");
+    await settled();
+  } finally {
+    newer1.close();
+  }
+  const newer2 = run("0.2.2126", newPin);
+  try {
+    const { url } = await newer2.ensure("effectcraft", "open");
+    expect(await (await newer2.serve(new Request(url))).text()).toContain("new-build");
+  } finally {
+    newer2.close();
+  }
+
+  // Older Desktop must not overwrite it on open, weekly, or Check now.
+  const older = run("0.2.2125", oldPin, 10 * day);
+  try {
+    for (const freq of ["open", "weekly", "now"] as const) {
+      const { url } = await older.ensure("effectcraft", freq);
+      expect(await (await older.serve(new Request(url))).text()).toContain("new-build");
+    }
+  } finally {
+    older.close();
+  }
+
+  // Newer Desktop again: already on the new build, still one download total.
+  const newer3 = run("0.2.2126", newPin, 11 * day);
+  try {
+    const { url } = await newer3.ensure("effectcraft", "open");
+    expect(await (await newer3.serve(new Request(url))).text()).toContain("new-build");
+  } finally {
+    newer3.close();
+  }
+  expect(download).toHaveBeenCalledTimes(1);
+});
+
+it("keeps a restored app off rebuilt packages of the version the person left until Check now or a newer version", async () => {
+  await using cache = await tempCache();
+  const v1 = zip({ "index.html": "version-1" });
+  const v2a = zip({ "index.html": "version-2-a" });
+  const v2b = zip({ "index.html": "version-2-b" });
+  const v3 = zip({ "index.html": "version-3" });
+  const app = { id: "editor", web: { ...pin(v1, "1.0.0"), url: "https://example.org/v1.zip" } };
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(v1))
+    .mockResolvedValueOnce(new Response(v2a))
+    .mockResolvedValueOnce(new Response(v2b))
+    .mockResolvedValueOnce(new Response(v3));
+
+  const first = createLauncherPackages(cache.path, origin, [app], () => day, {
+    desktopVersion: "0.2.2125",
+  });
+  try {
+    await first.ensure(app.id, "weekly");
+    app.web = { ...pin(v2a, "2.0.0"), url: "https://example.org/v2a.zip" };
+    await first.ensure(app.id, "now");
+    await first.rollback(app.id);
+    expect(await first.status(app.id)).toMatchObject({
+      version: "1.0.0",
+      skippedSha256: pin(v2a, "2.0.0").sha256,
+      skippedVersion: "2.0.0",
+    });
+  } finally {
+    first.close();
+  }
+
+  // A rebuilt v2 (same version, new sha256) must still be skipped by automatic checks.
+  app.web = { ...pin(v2b, "2.0.0"), url: "https://example.org/v2b.zip" };
+  const auto = createLauncherPackages(cache.path, origin, [app], () => 10 * day, {
+    desktopVersion: "0.2.2126",
+  });
+  try {
+    for (const freq of ["open", "daily", "weekly"] as const) {
+      const { url, version } = await auto.ensure(app.id, freq);
+      expect(version).toBe("1.0.0");
+      expect(await (await auto.serve(new Request(url))).text()).toContain("version-1");
+    }
+    expect(download).toHaveBeenCalledTimes(2);
+
+    // Check now installs the rebuilt v2 when asked directly.
+    const { url, version } = await auto.ensure(app.id, "now");
+    expect(version).toBe("2.0.0");
+    expect(await (await auto.serve(new Request(url))).text()).toContain("version-2-b");
+    expect(download).toHaveBeenCalledTimes(3);
+
+    // Restore again, then a genuinely newer version v3 is picked up automatically.
+    await auto.rollback(app.id);
+  } finally {
+    auto.close();
+  }
+
+  app.web = { ...pin(v3, "3.0.0"), url: "https://example.org/v3.zip" };
+  const next = createLauncherPackages(cache.path, origin, [app], () => 20 * day, {
+    desktopVersion: "0.2.2127",
+  });
+  const settled = () => vi.waitFor(() => expect(localModWorkActive()).toBe(false));
+  try {
+    await next.ensure(app.id, "daily");
+    await settled();
+    expect(download).toHaveBeenCalledTimes(4);
+  } finally {
+    next.close();
+  }
+});
+
+it("records the highest Desktop version that verified an identical archive, even on open, and opens if the write fails", async () => {
+  await using cache = await tempCache();
+  const buildA = zip({ "index.html": "build-A" });
+  const buildB = zip({ "index.html": "build-B" });
+  const pinA = { ...pin(buildA, "0.26.0"), url: "https://example.org/a.zip" };
+  const pinB = { ...pin(buildB, "0.26.0"), url: "https://example.org/b.zip" };
+  const index = NodePath.join(cache.path, "effectcraft", "installed.json");
+  using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(buildA));
+  const run = (desktopVersion: string, web: typeof pinA, time = day) =>
+    createLauncherPackages(cache.path, origin, [{ id: "effectcraft", web }], () => time, {
+      desktopVersion,
+    });
+
+  // Install A on 0.2.2099.
+  const p2099 = run("0.2.2099", pinA, day);
+  try {
+    await p2099.ensure("effectcraft", "weekly");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).desktopVersion).toBe("0.2.2099");
+  } finally {
+    p2099.close();
+  }
+
+  // Opening the identical archive A on 0.2.10000 raises desktopVersion; a second open does not rewrite.
+  const p10000 = run("0.2.10000", pinA, 2 * day);
+  try {
+    const { url } = await p10000.ensure("effectcraft", "open");
+    expect(await (await p10000.serve(new Request(url))).text()).toContain("build-A");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).desktopVersion).toBe("0.2.10000");
+
+    const writeSpy = vi.spyOn(NodeFSP, "writeFile");
+    try {
+      await p10000.ensure("effectcraft", "open");
+      expect(writeSpy).not.toHaveBeenCalled();
+    } finally {
+      writeSpy.mockRestore();
+    }
+  } finally {
+    p10000.close();
+  }
+
+  // Opening with B on older 0.2.2111 must not replace A.
+  const p2111 = run("0.2.2111", pinB, 10 * day);
+  try {
+    for (const freq of ["open", "daily", "now"] as const) {
+      const { url } = await p2111.ensure("effectcraft", freq);
+      expect(await (await p2111.serve(new Request(url))).text()).toContain("build-A");
+    }
+  } finally {
+    p2111.close();
+  }
+
+  // Check now with identical A on 0.2.20000 also raises desktopVersion, and a failed open write still opens.
+  const p15000 = run("0.2.15000", pinA, 11 * day);
+  try {
+    using failWrite = vi.spyOn(NodeFSP, "writeFile").mockRejectedValueOnce(new Error("read-only"));
+    const { url } = await p15000.ensure("effectcraft", "open");
+    expect(failWrite).toHaveBeenCalledTimes(1);
+    expect(await (await p15000.serve(new Request(url))).text()).toContain("build-A");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).desktopVersion).toBe("0.2.10000");
+  } finally {
+    p15000.close();
+  }
+  const p20000 = run("0.2.20000", pinA, 12 * day);
+  try {
+    await p20000.ensure("effectcraft", "now");
+    expect(JSON.parse(await NodeFSP.readFile(index, "utf8")).desktopVersion).toBe("0.2.20000");
+  } finally {
+    p20000.close();
+  }
+  expect(download).toHaveBeenCalledTimes(1);
+});
+
 it("cancels a pending download on removal without recreating package files", async () => {
   await using cache = await tempCache();
   const first = zip({ "index.html": "first" });
@@ -481,26 +854,48 @@ it("lets only Skyline reach Telegram's web transport", async () => {
   }
 });
 
-it("provides the missing PhotoCraft 0.24.6 font manifest on the publisher ZIP and checks the font", async () => {
+it("serves the pinned PhotoCraft archive and font licence offline without a prior index", async () => {
   await using cache = await tempCache();
-  const data = zip({ "index.html": "upstream" });
+  const font = "fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf";
+  const license = "fonts/biz-ud-pgothic/OFL.txt";
+  const data = zip({
+    "index.html": "editor",
+    "fonts/manifest.txt": font,
+    [font]: "offline font",
+    [license]: "OFL",
+  });
   const app = { id: "photocraft", web: pin(data, "0.24.6") };
-  using download = vi
-    .spyOn(globalThis, "fetch")
-    .mockResolvedValueOnce(new Response(data))
-    .mockResolvedValueOnce(new Response("incorrect font"));
+  const dir = NodePath.join(cache.path, app.id);
+  await NodeFSP.mkdir(dir, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(dir, app.web.sha256 + ".zip"), data);
+  using download = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("offline"));
   const packages = createLauncherPackages(cache.path, origin, [app]);
   try {
     const { url } = await packages.ensure(app.id, "weekly");
-    const manifest = await packages.serve(new Request(url + "fonts/manifest.txt"));
-    expect(manifest.status).toBe(200);
-    const row = (await manifest.text()).split(" | ");
-    expect(row[3]).toBe("Jpan,Hans,Latn");
+    const marker = NodePath.join(cache.path, "editor-source", app.id, "served-edition");
+    const get = (path: string) => packages.serve(new Request(url + path));
+    expect((await get("")).status).toBe(200);
+    expect(await (await get("fonts/manifest.txt")).text()).toBe(font);
+    expect(await (await get(font)).text()).toBe("offline font");
+    expect(await (await get(license)).text()).toBe("OFL");
+    expect(await NodeFSP.readFile(marker, "utf8")).toBe("package:" + app.web.sha256);
+    expect(download).not.toHaveBeenCalled();
+  } finally {
+    packages.close();
+  }
+});
+
+it("does not fetch a missing PhotoCraft font or its manifest", async () => {
+  await using cache = await tempCache();
+  const data = zip({ "index.html": "upstream" });
+  const app = { id: "photocraft", web: pin(data, "0.24.6") };
+  using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(data));
+  const packages = createLauncherPackages(cache.path, origin, [app]);
+  try {
+    const { url } = await packages.ensure(app.id, "weekly");
+    for (const name of ["fonts/manifest.txt", "fonts/biz-ud-pgothic/BIZUDPGothic-Regular.ttf"])
+      expect((await packages.serve(new Request(url + name))).status).toBe(404);
     expect(download).toHaveBeenCalledOnce();
-    await expect(packages.serve(new Request(url + row[2]))).rejects.toThrow(
-      "font SHA-256 mismatch",
-    );
-    expect((await packages.serve(new Request(url + "fonts/unknown.ttf"))).status).toBe(404);
   } finally {
     packages.close();
   }
@@ -530,6 +925,37 @@ it("serves PhotoCraft's downloaded manifest and font to a custom build, never do
     expect((await get("agent-native.js")).status).toBe(404);
     expect((await get("index.html")).status).toBe(404);
     expect(download).toHaveBeenCalledOnce();
+  } finally {
+    packages.close();
+  }
+});
+
+it("keeps PhotoCraft permission stable during parallel requests for pinned assets", async () => {
+  await using cache = await tempCache();
+  const dir = NodePath.join(cache.path, "editor-source", "photocraft");
+  await NodeFSP.mkdir(dir, { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(dir, "index.html"), "<body></body>");
+  await NodeFSP.writeFile(NodePath.join(dir, "app.js"), "void 0");
+  const marker = NodePath.join(dir, "served-edition");
+  let id = "edition-abcdef";
+  const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
+    resolveEdition: async () => ({ dir, id, verifyAsset: () => true }),
+  });
+  const request = (path: string) =>
+    packages.serve(new Request(new URL(origin).protocol + "//photocraft.artcraft.invalid/" + path));
+  try {
+    expect((await request("")).status).toBe(200);
+    const original = await NodeFSP.stat(marker);
+    id = "edition-ghijkl";
+    await Promise.all(
+      Array.from({ length: 12 }, async () => {
+        expect((await request("app.js")).status).toBe(200);
+        expect(await NodeFSP.readFile(marker, "utf8")).toBe("edition-abcdef");
+      }),
+    );
+    expect((await NodeFSP.stat(marker)).ino).toBe(original.ino);
+    expect((await request("")).status).toBe(200);
+    expect(await NodeFSP.readFile(marker, "utf8")).toBe(id);
   } finally {
     packages.close();
   }
@@ -672,7 +1098,11 @@ it("retains the previous verified release across clean upgrades, supports rollba
     .mockResolvedValueOnce(new Response(v3));
   try {
     const first = await packages.ensure(app.id, "manual");
-    expect(await packages.status(app.id)).toEqual({ version: "0.19.0", canRollback: false });
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.19.0",
+      sha256: pin(v1, "0.19.0").sha256,
+      canRollback: false,
+    });
 
     app.web = pin(v2, "0.20.0");
     now += day;
@@ -681,7 +1111,9 @@ it("retains the previous verified release across clean upgrades, supports rollba
     expect(await (await packages.serve(new Request(first.url))).text()).toContain("v2");
     expect(await packages.status(app.id)).toEqual({
       version: "0.20.0",
+      sha256: app.web.sha256,
       previousVersion: "0.19.0",
+      previousSha256: pin(v1, "0.19.0").sha256,
       canRollback: true,
     });
 
@@ -691,8 +1123,10 @@ it("retains the previous verified release across clean upgrades, supports rollba
     expect(await (await packages.serve(new Request(first.url))).text()).toContain("v1");
     expect(await packages.status(app.id)).toEqual({
       version: "0.19.0",
+      sha256: pin(v1, "0.19.0").sha256,
       canRollback: false,
       skippedSha256: app.web.sha256,
+      skippedVersion: "0.20.0",
     });
     now += 10 * day;
     expect(await packages.ensure(app.id, "daily")).toEqual({
@@ -708,7 +1142,9 @@ it("retains the previous verified release across clean upgrades, supports rollba
     expect(newest.version).toBe("0.21.0");
     expect(await packages.status(app.id)).toEqual({
       version: "0.21.0",
+      sha256: app.web.sha256,
       previousVersion: "0.19.0",
+      previousSha256: pin(v1, "0.19.0").sha256,
       canRollback: true,
     });
     const dirEntries = await NodeFSP.readdir(NodePath.join(cache.path, app.id));
@@ -720,7 +1156,7 @@ it("retains the previous verified release across clean upgrades, supports rollba
 
 it("keeps the working version intact when a new update is incompatible, conflicts during mod replay, or corrupts on disk", async () => {
   await using cache = await tempCache();
-  const v1 = zip({ "index.html": '<canvas id="photocraft_canvas"></canvas>v1' });
+  const v1 = zip({ "index.html": '<body><canvas id="photocraft_canvas"></canvas>v1</body>' });
   const incompatible = zip({ "index.html": "<div>renamed canvas</div>" });
   const conflicting = zip({ "index.html": '<canvas id="photocraft_canvas"></canvas>v2-conflict' });
   const app = { id: "photocraft", web: pin(v1, "0.24.5") };
@@ -744,7 +1180,9 @@ it("keeps the working version intact when a new update is incompatible, conflict
     .mockResolvedValueOnce(new Response(conflicting));
   try {
     const first = await packages.ensure(app.id, "manual");
-    expect(await (await packages.serve(new Request(first.url))).text()).toContain("v1");
+    const page = await (await packages.serve(new Request(first.url))).text();
+    expect(page).toContain("v1");
+    expect(page).toContain(editorKeysScript("photocraft"));
 
     // 1. Incompatible archive is rejected before activation; v1 stays active.
     app.web = pin(incompatible, "0.24.6-bad");
@@ -939,11 +1377,13 @@ it("persists fallback metadata after active archive truncation or removal so col
     expect(packages.version("photocraft")).toBeUndefined();
     expect(await packages.status("figcraft")).toEqual({
       version: "0.19.0",
+      sha256: pin(fig19, "0.19.0").sha256,
       canRollback: false,
       skippedSha256: figApp.web.sha256,
     });
     expect(await packages.status("photocraft")).toEqual({
       version: "0.24.5",
+      sha256: pin(photo245, "0.24.5").sha256,
       canRollback: false,
       skippedSha256: photoApp.web.sha256,
     });
@@ -956,12 +1396,16 @@ it("persists fallback metadata after active archive truncation or removal so col
     expect((await packages.ensure("photocraft", "now")).version).toBe("0.24.6");
     expect(await packages.status("figcraft")).toEqual({
       version: "0.20.0",
+      sha256: figApp.web.sha256,
       previousVersion: "0.19.0",
+      previousSha256: pin(fig19, "0.19.0").sha256,
       canRollback: true,
     });
     expect(await packages.status("photocraft")).toEqual({
       version: "0.24.6",
+      sha256: photoApp.web.sha256,
       previousVersion: "0.24.5",
+      previousSha256: pin(photo245, "0.24.5").sha256,
       canRollback: true,
     });
     await expect(packages.rollback("figcraft", "0.18.0")).rejects.toThrow("No previous");
@@ -1000,6 +1444,7 @@ it("reconciles unmounted status against disk corruption before editors reopen an
     await NodeFSP.truncate(v1Zip, 0);
     expect(await packages.status("figcraft")).toEqual({
       version: "0.20.0",
+      sha256: app.web.sha256,
       canRollback: false,
     });
     await expect(packages.rollback("figcraft")).rejects.toThrow("missing or corrupted");
@@ -1011,23 +1456,25 @@ it("reconciles unmounted status against disk corruption before editors reopen an
     await NodeFSP.truncate(v2Zip, 0);
     expect(await packages.status("figcraft")).toEqual({
       version: "0.19.0",
+      sha256: pin(v1, "0.19.0").sha256,
       canRollback: false,
       skippedSha256: app.web.sha256,
     });
     expect(packages.version("figcraft")).toBeUndefined();
 
-    // 2. Self-referential previous version in installed.json is rejected by readMetadata/status/rollback.
+    // 2. Self-referential previous digest in installed.json is rejected by readMetadata/status/rollback.
     await NodeFSP.writeFile(
       NodePath.join(cache.path, "figcraft", "installed.json"),
       JSON.stringify({
         version: "0.19.0",
         sha256: pin(v1, "0.19.0").sha256,
         checkedAt: now,
-        previous: { version: "0.19.0", sha256: app.web.sha256 },
+        previous: { version: "0.19.0", sha256: pin(v1, "0.19.0").sha256 },
       }),
     );
     expect(await packages.status("figcraft")).toEqual({
       version: "0.19.0",
+      sha256: pin(v1, "0.19.0").sha256,
       canRollback: false,
     });
     await expect(packages.rollback("figcraft")).rejects.toThrow("No previous package version");
@@ -1108,6 +1555,7 @@ it("coordinates two-phase rollback with kept source editions, surfaces status bl
     await packages.ensure("figcraft", "manual");
     expect(await packages.status("figcraft")).toEqual({
       version: "0.19.0",
+      sha256: pin(v1, "0.19.0").sha256,
       canRollback: false,
       sourceVersion: "0.20.0",
     });
@@ -1120,7 +1568,9 @@ it("coordinates two-phase rollback with kept source editions, surfaces status bl
     // 1. When blocked, status() disables canRollback while surfacing previousVersion, sourceVersion, and rollbackBlockedReason.
     expect(await packages.status("figcraft")).toEqual({
       version: "0.20.0",
+      sha256: app.web.sha256,
       previousVersion: "0.19.0",
+      previousSha256: pin(v1, "0.19.0").sha256,
       canRollback: false,
       sourceVersion: "0.20.0",
       rollbackBlockedReason: "Keep or discard your active source preview.",
@@ -1133,7 +1583,9 @@ it("coordinates two-phase rollback with kept source editions, surfaces status bl
     rollbackBlockedReason = undefined;
     expect(await packages.status("figcraft")).toEqual({
       version: "0.20.0",
+      sha256: app.web.sha256,
       previousVersion: "0.19.0",
+      previousSha256: pin(v1, "0.19.0").sha256,
       canRollback: true,
       sourceVersion: "0.20.0",
     });
@@ -1218,7 +1670,9 @@ it("recovers cleanly from mid-commit failures, package write failures, and inter
     expect((await readIndex()).pendingRollback).toEqual(pending);
     expect(await packages.status("figcraft")).toEqual({
       version: v2Pin.version,
+      sha256: v2Pin.sha256,
       previousVersion: v1Pin.version,
+      previousSha256: v1Pin.sha256,
       canRollback: true,
     });
     expect((await readIndex()).pendingRollback).toBeUndefined();
@@ -1247,8 +1701,10 @@ it("recovers cleanly from mid-commit failures, package write failures, and inter
     await NodeFSP.rename(v1ZipPath + ".offline", v1ZipPath);
     expect(await packages.status("figcraft")).toEqual({
       version: "0.19.0",
+      sha256: v1Pin.sha256,
       canRollback: false,
       skippedSha256: v2Pin.sha256,
+      skippedVersion: "0.20.0",
     });
     const afterCompletedReconcile = await readIndex();
     expect(afterCompletedReconcile).toMatchObject({
@@ -1655,6 +2111,283 @@ it("keeps Presenton server files private and only lets its editor use the local 
       403,
     );
     expect(handleRuntime).toHaveBeenCalledTimes(3);
+  } finally {
+    packages.close();
+  }
+});
+
+it("exposes active sha256 in status and updates same-version packages when the pinned digest changes", async () => {
+  await using cache = await tempCache();
+  const original = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>original' });
+  const patched = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patched' });
+  const origPin = pin(original, "0.23.0");
+  const patchedPin = pin(patched, "0.23.0");
+  const app = { id: "lightcraft", web: origPin };
+  let now = day;
+  let blockUpgrade = true;
+  const upgradeCalls: Array<{ automatic: boolean; from: string; to: string }> = [];
+  const packages = createLauncherPackages(cache.path, origin, [app], () => now, {
+    async onBeforeUpgrade({ automatic, from, to }) {
+      upgradeCalls.push({ automatic, from: from.sha256, to: to.sha256 });
+      if (blockUpgrade) throw new Error("Saved edits conflict with update");
+    },
+  });
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(original))
+    .mockResolvedValueOnce(new Response(patched));
+  try {
+    await packages.ensure(app.id, "manual");
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.23.0",
+      sha256: origPin.sha256,
+      canRollback: false,
+    });
+
+    // When mod replay fails on an automatic same-version update, keep the working app and skip the digest.
+    app.web = patchedPin;
+    now += 2 * day;
+    const skipped = await packages.ensure(app.id, "daily", undefined, "0.23.0");
+    expect(skipped.version).toBe("0.23.0");
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.23.0",
+      sha256: origPin.sha256,
+      canRollback: false,
+      skippedSha256: patchedPin.sha256,
+    });
+    expect(await (await packages.serve(new Request(skipped.url))).text()).toContain("original");
+    expect(upgradeCalls).toEqual([
+      { automatic: true, from: origPin.sha256, to: patchedPin.sha256 },
+    ]);
+
+    // A later automatic check honors skippedSha256 without re-downloading or re-running onBeforeUpgrade.
+    now += 10 * day;
+    await packages.ensure(app.id, "daily", undefined, "0.23.0");
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(upgradeCalls).toHaveLength(1);
+
+    // Once resolved, a fresh digest upgrades cleanly on a due scheduled check, keeps the previous
+    // same-version archive for rollback, and skips the rolled-back digest on future scheduled checks.
+    const patched2 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patched-2' });
+    const patched2Pin = pin(patched2, "0.23.0");
+    app.web = patched2Pin;
+    blockUpgrade = false;
+    download.mockResolvedValueOnce(new Response(patched2));
+    const upgraded = await packages.ensure(app.id, "daily", undefined, "0.23.0");
+    expect(upgraded.version).toBe("0.23.0");
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.23.0",
+      sha256: patched2Pin.sha256,
+      previousVersion: "0.23.0",
+      previousSha256: origPin.sha256,
+      canRollback: true,
+    });
+    expect(await (await packages.serve(new Request(upgraded.url))).text()).toContain("patched-2");
+    await expect(
+      NodeFSP.access(NodePath.join(cache.path, app.id, origPin.sha256 + ".zip")),
+    ).resolves.toBeUndefined();
+
+    // Rolling back verifies the expected sha256, restores the earlier same-version archive,
+    // and records the rolled-back digest as skipped so scheduled updates do not reinstall it.
+    await expect(packages.rollback(app.id, "0.23.0", "f".repeat(64))).rejects.toThrow(
+      "No previous package version",
+    );
+    const rolledBack = await packages.rollback(app.id, "0.23.0", origPin.sha256);
+    expect(rolledBack.version).toBe("0.23.0");
+    expect(await (await packages.serve(new Request(rolledBack.url))).text()).toContain("original");
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.23.0",
+      sha256: origPin.sha256,
+      canRollback: false,
+      skippedSha256: patched2Pin.sha256,
+    });
+
+    now += 10 * day;
+    const afterRollback = await packages.ensure(app.id, "daily", undefined, "0.23.0");
+    expect(download).toHaveBeenCalledTimes(3);
+    expect(await (await packages.serve(new Request(afterRollback.url))).text()).toContain(
+      "original",
+    );
+    expect(await packages.status(app.id)).toEqual({
+      version: "0.23.0",
+      sha256: origPin.sha256,
+      canRollback: false,
+      skippedSha256: patched2Pin.sha256,
+    });
+  } finally {
+    packages.close();
+  }
+});
+
+it("prunes blocked same-version updates across restarts while keeping active, previous, and in-progress installs", async () => {
+  await using cache = await tempCache();
+  const v0 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>v0' });
+  const active = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>active' });
+  const p1 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patch-1' });
+  const p2 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patch-2' });
+  const p3 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patch-3' });
+  const p4 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patch-4' });
+  const p5 = zip({ "index.html": '<canvas id="lightcraft_canvas"></canvas>patch-5' });
+  const v0Pin = pin(v0, "0.23.0");
+  const activePin = pin(active, "0.23.0");
+  const patches = [
+    { bytes: p1, release: pin(p1, "0.23.0") },
+    { bytes: p2, release: pin(p2, "0.23.0") },
+    { bytes: p3, release: pin(p3, "0.23.0") },
+  ];
+  const app = { id: "lightcraft", web: v0Pin };
+  let now = day;
+  let blockUpgrade = false;
+  const makePackages = () =>
+    createLauncherPackages(cache.path, origin, [app], () => now, {
+      async onBeforeUpgrade() {
+        if (blockUpgrade) throw new Error("Saved edits conflict with update");
+      },
+    });
+  const listZips = async () =>
+    (await NodeFSP.readdir(NodePath.join(cache.path, app.id)))
+      .filter((name) => name.endsWith(".zip"))
+      .toSorted();
+
+  // 1. Single install with no previous package: 3 blocked same-version patches across restarts leave only 1 ZIP.
+  {
+    let packages = makePackages();
+    using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(v0));
+    try {
+      await packages.ensure(app.id, "manual");
+      packages.close();
+
+      blockUpgrade = true;
+      for (const patch of patches) {
+        app.web = patch.release;
+        now += 2 * day;
+        download.mockResolvedValueOnce(new Response(patch.bytes));
+        packages = makePackages();
+        const kept = await packages.ensure(app.id, "daily", undefined, "0.23.0");
+        expect(kept.version).toBe("0.23.0");
+        expect(await (await packages.serve(new Request(kept.url))).text()).toContain("v0");
+        packages.close();
+      }
+      expect(await listZips()).toEqual([v0Pin.sha256 + ".zip"]);
+    } finally {
+      packages.close();
+    }
+  }
+
+  // 2. With a retained previous package (Restore) and an active .tmp download: 3 blocked patches
+  // across restarts keep only active + previous + live .tmp, and a newer manual block replaces an older one.
+  {
+    app.web = activePin;
+    blockUpgrade = false;
+    now += 2 * day;
+    let packages = makePackages();
+    using download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(active));
+    const liveTemp = NodePath.join(
+      cache.path,
+      app.id,
+      `download-${process.pid}-11111111-1111-4111-8111-111111111111.tmp`,
+    );
+    try {
+      await packages.ensure(app.id, "now");
+      await NodeFSP.writeFile(liveTemp, "in-progress");
+      packages.close();
+
+      blockUpgrade = true;
+      for (const patch of patches) {
+        app.web = patch.release;
+        now += 2 * day;
+        download.mockResolvedValueOnce(new Response(patch.bytes));
+        packages = makePackages();
+        await packages.ensure(app.id, "daily", undefined, "0.23.0");
+        packages.close();
+      }
+      expect(await listZips()).toEqual(
+        [activePin.sha256 + ".zip", v0Pin.sha256 + ".zip"].toSorted(),
+      );
+      await expect(NodeFSP.access(liveTemp)).resolves.toBeUndefined();
+
+      packages = makePackages();
+      expect(await packages.status(app.id)).toEqual({
+        version: "0.23.0",
+        sha256: activePin.sha256,
+        previousVersion: "0.23.0",
+        previousSha256: v0Pin.sha256,
+        canRollback: true,
+        skippedSha256: patches[2]!.release.sha256,
+      });
+
+      // Manual Check now keeps only the latest blocked download for retry and removes replaced ones.
+      const p4Pin = pin(p4, "0.23.0");
+      const p5Pin = pin(p5, "0.23.0");
+      app.web = p4Pin;
+      download.mockResolvedValueOnce(new Response(p4));
+      await expect(packages.ensure(app.id, "now")).rejects.toThrow("Saved edits conflict");
+      expect(await listZips()).toEqual(
+        [activePin.sha256 + ".zip", v0Pin.sha256 + ".zip", p4Pin.sha256 + ".zip"].toSorted(),
+      );
+
+      app.web = p5Pin;
+      download.mockResolvedValueOnce(new Response(p5));
+      await expect(packages.ensure(app.id, "now")).rejects.toThrow("Saved edits conflict");
+      expect(await listZips()).toEqual(
+        [activePin.sha256 + ".zip", v0Pin.sha256 + ".zip", p5Pin.sha256 + ".zip"].toSorted(),
+      );
+      await expect(NodeFSP.access(liveTemp)).resolves.toBeUndefined();
+    } finally {
+      packages.close();
+    }
+  }
+});
+
+it("omits the host print bridge and keeps the editor sandbox unchanged", async () => {
+  await using cache = await tempCache();
+  await NodeFSP.writeFile(NodePath.join(cache.path, "index.html"), "<body>editor</body>");
+  const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
+    resolveEdition: async () => ({ dir: cache.path, id: "edition" }),
+  });
+  const expectedBasePolicy = [
+    "default-src 'self'",
+    "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
+    "style-src 'self' 'unsafe-inline'",
+    "connect-src 'self' blob:",
+    "img-src 'self' blob: data:",
+    "worker-src 'self' blob:",
+    "media-src 'self' blob: data:",
+    "font-src 'self' data:",
+    "frame-src 'none'",
+    "object-src 'none'",
+    "base-uri 'none'",
+    "form-action 'none'",
+    `frame-ancestors ${origin}`,
+    "sandbox allow-scripts allow-same-origin allow-downloads",
+  ].join("; ");
+
+  try {
+    for (const id of [
+      "wordcraft",
+      "gridcraft",
+      "pdfcraft",
+      "deckcraft",
+      "figcraft",
+      "photocraft",
+      "openpencil",
+      "excalidraw",
+    ]) {
+      const reply = await packages.serve(new Request(`t3code-dev://${id}.artcraft.invalid/`));
+      expect(reply.status).toBe(200);
+      expect(reply.headers.get("content-security-policy")).toBe(expectedBasePolicy);
+      expect(reply.headers.get("content-security-policy")).not.toContain("allow-modals");
+      const html = await reply.text();
+      expect(html).not.toContain("artcraft:print");
+    }
+
+    const opendesign = await packages.serve(
+      new Request("t3code-dev://opendesign.artcraft.invalid/"),
+    );
+    expect(opendesign.headers.get("content-security-policy")).toBe(
+      expectedBasePolicy.replace("frame-src 'none'", "frame-src 'self' blob:"),
+    );
+    expect(await opendesign.text()).not.toContain("artcraft:print");
   } finally {
     packages.close();
   }

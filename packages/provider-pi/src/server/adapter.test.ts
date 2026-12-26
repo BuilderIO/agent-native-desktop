@@ -70,6 +70,7 @@ import {
 } from "./fakePi.testkit.ts";
 import { loadMcpBridge } from "./mcpBridge.testkit.ts";
 import {
+  PI_OWN_CALL_PREFIX,
   PI_T3_COMPACTION_POINT_COMMAND,
   PI_T3_COMPACTION_POINT_STATUS,
   PI_T3_PREPARED_COMPACTION_COMMAND,
@@ -1984,23 +1985,23 @@ describe("PiAdapter", () => {
     Effect.gen(function* () {
       const { fake, harness, thread } = yield* openPi();
       yield* beginTurn(thread, fake);
-      const patch = "--- a.ts\n+++ a.ts\n@@ -1 +1 @@\n-old\n+new\n";
+      const patch = "--- @a.ts\n+++ @a.ts\n@@ -1 +1 @@\n-old\n+new\n";
       const fc = (fileName: string, status: string) =>
         awaitItem(harness, "file_change", (i) => i.fileName === fileName && i.status === status);
       yield* fake.emitAll(
         pi.toolStart("call_edit", "edit", {
-          path: "a.ts",
+          path: "@a.ts",
           edits: [{ oldText: "old", newText: "new" }],
         }),
         pi.toolEnd(
           "call_edit",
           "edit",
-          textResult("Successfully replaced 1 block(s) in a.ts.", {
+          textResult("Successfully replaced 1 block(s) in @a.ts.", {
             details: { diff: "-1 old\n+1 new", patch, firstChangedLine: 1 },
           }),
         ),
-        pi.toolStart("call_write", "write", { path: "b.ts", content: "export {};\n" }),
-        pi.toolEnd("call_write", "write", textResult("Successfully wrote to b.ts")),
+        pi.toolStart("call_write", "write", { path: "@@b.ts", content: "export {};\n" }),
+        pi.toolEnd("call_write", "write", textResult("Successfully wrote to @@b.ts")),
         pi.toolStart("call_edit_failed", "edit", {
           path: "c.ts",
           edits: [{ oldText: "missing", newText: "new" }],
@@ -2009,8 +2010,11 @@ describe("PiAdapter", () => {
           isError: true,
         }),
       );
-      assert.equal((yield* fc("a.ts", "completed")).diffStr, patch);
-      assert.equal((yield* fc("b.ts", "completed")).newStr, "export {};\n");
+      assert.equal(
+        (yield* fc("a.ts", "completed")).diffStr,
+        "--- a.ts\n+++ a.ts\n@@ -1 +1 @@\n-old\n+new\n",
+      );
+      assert.equal((yield* fc("@b.ts", "completed")).newStr, "export {};\n");
       assert.equal((yield* fc("c.ts", "failed")).diffStr, "Could not find the text in c.ts.");
     }),
   );
@@ -3003,6 +3007,44 @@ describe("PiAdapter", () => {
         );
         assert.equal(item.requestKind, requestKind);
       }
+    }),
+  );
+
+  piTest(
+    "words a question about one of our own tools like every other provider",
+    Effect.gen(function* () {
+      const { fake, harness, thread } = yield* openPi();
+      yield* thread.startTurn("Hello pi");
+      yield* fake.takeRequest("prompt");
+      const reply = { app: "mail", navigate: { compose: "reply", body: "private words" } };
+      const send = { app: "mail", tool: "send-email", arguments: { operation: "send" } };
+      for (const [index, [tool, input, summary, docsRead]] of (
+        [
+          ["app_remove_mod", { app: "mail", mods: ["one"] }, "Remove 1 mod from Mail"],
+          ["agent_native_app_open", { app: "mail" }, "Open Mail"],
+          // It would replace text, so it must not sound like opening an app.
+          ["agent_native_app_open", reply, "agent_native_app_open"],
+          ["t3_thread_send", { message: "private words" }, "t3_thread_send"],
+          ["agent_native_edit_selection", { name: "Secret" }, "Edit the selected object (rename)."],
+          ["agent_native_app_call", send, "Read only. This step won't edit Docs.", true],
+        ] as ReadonlyArray<readonly [string, object, string, boolean?]>
+      ).entries()) {
+        const fresh = afterEvents(harness);
+        const text = JSON.stringify(input, null, 2);
+        yield* fake.emit(
+          pi.confirm(
+            `ui-own-${index}`,
+            `Allow mcp__t3-code__${tool}?`,
+            PI_OWN_CALL_PREFIX + JSON.stringify({ tool, input, text, docsRead: docsRead === true }),
+          ),
+        );
+        const item = yield* awaitItem(harness, "approval_request", undefined, fresh);
+        assert.equal(item.prompt, `${summary}\n\n${text}`);
+      }
+      const fresh = afterEvents(harness);
+      yield* fake.emit(pi.confirm("ui-other", "Deploy?", "Deploy to staging?"));
+      const item = yield* awaitItem(harness, "approval_request", undefined, fresh);
+      assert.equal(item.prompt, "Deploy to staging?");
     }),
   );
 

@@ -1,6 +1,8 @@
 import * as Electron from "electron";
 import { isBackgroundProof, registerAuxiliaryWindow } from "./ElectronWindow.ts";
 import { webPreferences, type createLocalTab } from "./LocalTab.ts";
+import { protectWorkspaceWindowClose } from "../window/WorkspaceAppClose.ts";
+import { inheritQuitShortcutHost } from "../window/WorkspaceAppShortcuts.ts";
 
 type Tab = ReturnType<typeof createLocalTab>;
 
@@ -10,6 +12,8 @@ export function createGuestWindow(
   layout: () => void,
   report: () => void,
   options?: {
+    owner: Electron.WebContents;
+    close: () => Promise<boolean>;
     frame: Electron.BrowserWindowConstructorOptions;
     attach: (window: Electron.BrowserWindow, contents: Electron.WebContents) => void;
   },
@@ -20,7 +24,9 @@ export function createGuestWindow(
       return popup;
     },
     dock() {
-      if (popup && !popup.isDestroyed()) popup.close();
+      if (!popup || popup.isDestroyed()) return;
+      if (options) popup.destroy();
+      else popup.close();
     },
     show() {
       const contents = tab()?.view.webContents;
@@ -37,7 +43,12 @@ export function createGuestWindow(
         popup = window;
         registerAuxiliaryWindow(window);
         window.on("resize", layout);
-        options?.attach(window, contents);
+        if (options) {
+          const owner = Electron.BrowserWindow.fromWebContents(options.owner);
+          if (owner) inheritQuitShortcutHost(window, owner);
+          options.attach(window, contents);
+          protectWorkspaceWindowClose(window, options.close);
+        }
         window.once("closed", () => {
           popup = undefined;
           layout();

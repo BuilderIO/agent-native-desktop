@@ -38,6 +38,12 @@
   "84da4a267b180590": "Compilez l’application web dans ce dossier. La fenêtre se recharge dès que index.html apparaît.",
   "248cca9d2ff58753": "Frontend personnalisé indisponible",
   "54aa046892677e0e": "Try again",
+  "137319ec905a8959": [
+    "Agent-Native ",
+    ["version"],
+    " est disponible, mais cette copie ne peut pas l'installer automatiquement."
+  ],
+  "4ce854c0a6f7805e": "La mise à jour n'a pas pu être démarrée.",
   "986a47a9a75b3176": "Utiliser le frontend intégré",
   "90ccaf218f2b1927": "Configurer l’enregistrement de l’écran",
   "bec9cd92b8557fb9": "Configurer l’accessibilité",
@@ -202,21 +208,30 @@
   "84ebfe7e8d93b403": "Agent-Native will use the Windows backend for this launch and retry WSL the next time the app starts.",
   "09da6c23416cd900": "Falling back to the Windows backend so Agent-Native can open. Re-enable the WSL backend from Settings > Sharing & access once the WSL distro is fixed.",
   "b09563ed5e817ec8": "Another Agent-Native server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. If `t3` is missing or outdated, install it from Agent-Native desktop Settings → About → t3 command. Pass `--base-dir` with the service's T3 home to each command. Then reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server.",
-  "d1524b8931377025": [
+  "79b9e6c6f323cba9": [
+    "Another Agent-Native server, such as the background service, is using this data directory, or an older background service is set up for it. Stop that server or try `t3 update`. If the older launcher cannot update, run `t3 service uninstall` and optionally reinstall with `t3 service install` from a current CLI. If `t3` is missing or outdated, install it from Agent-Native desktop Settings → About → t3 command, and pass `",
+    ["flag"],
+    "` to each command. Then reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
+  ],
+  "ff8eaf7fd6f4c92d": [
     "The Agent-Native background service is using this T3 home (PID ",
     ["pid"],
     ", port ",
     ["port"],
     ", version ",
     ["version"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this T3 home, and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "c8ab496aab7696b3": [
+  "94157bf8edb7cd8b": [
     "The Agent-Native background service is using this T3 home (PID ",
     ["pid"],
     ", port ",
     ["port"],
-    "). Stop it with `t3 service uninstall`, passing `--base-dir` with this T3 home, and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
+    "). Stop it with `",
+    ["command"],
+    "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
   "26badf26189f30c4": [
     "Another Agent-Native server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID ",
@@ -238,6 +253,10 @@
   "095e3a45604ea530": "Zip archive",
   "8481a3c6350c8920": "Could not export diagnostics.",
   "0882d1ba3da31d11": "Please try saving to a different folder.",
+  "524cea7bbb91bbee": "LightCraft ne répond plus. Les modifications récentes non enregistrées peuvent être perdues. Vos fichiers photo d’origine et les exportations terminées ne sont pas concernés. Si une exportation était en cours, exportez les grandes photos une par une ou dans une taille plus petite.",
+  "4bbfcf1155b0b1dd": "Rouvrir LightCraft",
+  "ecfcfe3b46dfc939": "LightCraft est peut-être encore en train d’enregistrer. Si vous le rouvrez maintenant, les modifications récentes non enregistrées peuvent être perdues.",
+  "e196713a0d2a56fe": "Rouvrir quand même",
   "cee866131b09d194": ["Download ", ["tools"], " (", ["size"], " MB) for this app only."],
   "6735997c257df427": "Set up T3 for editing?",
   "e517ca2967cb647d": "The source and build files need about 6 GB of free space during setup.",
@@ -250,6 +269,9 @@
     " GB of free space during setup."
   ],
   "2b075daccabfe6c3": "Your installed editor stays available if setup fails.",
+  "78248206321c9ee8": [["name"], " a besoin des outils de développement d’Apple"],
+  "7595ac6dbad659d2": "Ils sont gratuits et le programme d’installation d’Apple les télécharge. La configuration reprend toute seule quand ils sont prêts.",
+  "03881846339df35b": "Ouvrir le programme d’installation d’Apple",
   "79c32e1b62187b36": ["Could not load the selected build of ", ["name"], "."],
   "4596eaaece41ed69": "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
@@ -291,6 +313,7 @@
   "c5ca44b6561f8bc3": "Export Diagnostics...",
   "46e53bb2fcd1ac70": "Agent-Native chargera cette interface au démarrage. Revenez à l’originale via Affichage.",
   "429c98ac058dbfbd": "Some chat images are not saved yet. Cancel to keep them, or discard them.",
+  "afd0a9723db3c6f0": ["Still installing: ", ["names"], "."],
   "7fd2577078712413": ["Download ", ["name"], " on this Mac?"],
   "998238be833eeba2": ["Update to ", ["name"], " on this Mac?"],
   "f5b487c38be0b830": ["Open ", ["name"], " in the launcher?"],
@@ -298,5 +321,6 @@
   "7d0dfd2df25e9940": ["Stop matching the launcher theme in ", ["name"], "?"],
   "b41b84f6ecb9f9f4": ["Undo the last connector theme change in ", ["name"], "?"],
   "47e42d183b693f86": "Allow once",
-  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector."
+  "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
+  "d77c43c169931811": "Cette application ne peut pas encore enregistrer ce fichier dans Agent-Native."
 }

@@ -22,11 +22,13 @@ import {
   editorCommandDeadline,
   validEditorPatch,
 } from "./EditorSourceEditions.ts";
+import * as AdaptedMods from "./AdaptedMods.ts";
 import * as ReviewedTransaction from "./ReviewedTransaction.ts";
 import { createReviewedInstaller } from "./ReviewedInstaller.ts";
 import { reviewedFailure } from "./ReviewedFailure.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
+import { preimages } from "./modPreimages.ts";
 import { shouldAutoApplyUpdate } from "../updates/autoApply.ts";
 
 // Records every temporary directory made, so a test can tell that a stopped build wrote nothing.
@@ -99,6 +101,16 @@ async function makeFakeTools(binDir: string, sysroot: string) {
   await NodeFSP.mkdir(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"), {
     recursive: true,
   });
+  // Direct sysroot binaries delegate to the PATH fakes below, mirroring a real toolchain
+  // sysroot whose bin/rustc and bin/cargo are the binaries builds actually run.
+  await NodeFSP.mkdir(NodePath.join(sysroot, "bin"), { recursive: true });
+  for (const name of ["rustc", "cargo"]) {
+    await NodeFSP.writeFile(
+      NodePath.join(sysroot, "bin", name),
+      `#!/bin/sh\nexec "${NodePath.join(binDir, name)}" "$@"\n`,
+      { mode: 0o755 },
+    );
+  }
   const writeExe = (name: string, script: string) =>
     NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   await writeExe(
@@ -115,7 +127,19 @@ type BuildCommand = NonNullable<
   NonNullable<Parameters<typeof createEditorSourceEditions>[1]>["buildCommand"]
 >;
 
-async function createTestHarness(basePath: string, earlierFooter = "Default") {
+function renderPreimages(patches: string[], extra: Record<string, string>) {
+  const files: Record<string, string> = { ...extra };
+  for (const [file, lines] of preimages(patches)) {
+    files[file] = Array.from(lines, (line, index) => line ?? `// gap ${index}`).join("\n") + "\n";
+  }
+  return files;
+}
+
+async function createTestHarness(
+  basePath: string,
+  earlierFooter = "Default",
+  patches: string[] = [],
+) {
   const upstreamDir = NodePath.join(basePath, "upstream");
   const fontsDir = NodePath.join(basePath, "fonts");
   const patchesDir = NodePath.join(basePath, "patches");
@@ -124,12 +148,15 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
   const storeRoot = NodePath.join(basePath, "store");
   const toolPath = await makeFakeTools(binDir, sysroot);
 
-  const rev1 = await makeFixtureRepo(upstreamDir, {
-    "Cargo.toml": "[workspace]\n",
-    "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
-    "apps/figcraft-web/src/web.rs": `pub const TITLE: &str = "Stock";\n`,
-    "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
-  });
+  const rev1 = await makeFixtureRepo(
+    upstreamDir,
+    renderPreimages(patches, {
+      "Cargo.toml": "[workspace]\n",
+      "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
+      "apps/figcraft-web/src/web.rs": `pub const TITLE: &str = "Stock";\n`,
+      "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
+    }),
+  );
   const fontsRev = await makeFixtureRepo(fontsDir, { "README.md": "fonts\n" });
 
   await NodeFSP.mkdir(patchesDir, { recursive: true });
@@ -179,7 +206,12 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
   let currentSource = upstreamDir;
   let currentRev = rev1;
   let currentVersion = "0.20.0";
-  const additions = [{ name: "Title", description: "Change title", sha256: extra }];
+  const additions: Array<{
+    name: string;
+    description: string;
+    sha256: string;
+    previousPatchIds?: readonly string[];
+  }> = [{ name: "Title", description: "Change title", sha256: extra }];
   const resolveSpec = (id: string): EditorSourceSpec | undefined =>
     id === "figcraft"
       ? {
@@ -224,9 +256,20 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
     buildCommand,
     reviewedFile,
     earlierPatch,
-    async add(name: string, patch: string) {
+    async add(name: string, patch: string, previousPatches: readonly string[] = []) {
       const sha256 = NodeCrypto.hash("sha256", patch);
-      additions.push({ name, description: name, sha256 });
+      const previousPatchIds: string[] = [];
+      for (const prev of previousPatches) {
+        const prevSha = NodeCrypto.hash("sha256", prev);
+        previousPatchIds.push(prevSha);
+        await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", prevSha + ".patch"), prev);
+      }
+      additions.push({
+        name,
+        description: name,
+        sha256,
+        ...(previousPatchIds.length > 0 ? { previousPatchIds } : {}),
+      });
       await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", sha256 + ".patch"), patch);
       return sha256;
     },
@@ -245,6 +288,7 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
         id: string,
       ) => { dir: string; verifyAsset?: (name: string, data: Uint8Array) => boolean } | undefined,
       disk?: { freeBytes: () => Promise<number>; diskPollMs: number; autoInstall?: boolean },
+      livePatch?: (spec: EditorSourceSpec, digest: string) => Promise<string | undefined>,
     ) {
       return createEditorSourceEditions(profile, {
         ...(onStage && { onStage }),
@@ -252,6 +296,7 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
         // Cold Rust builds ask for 10 GiB. Tests never depend on the runner's disk.
         freeBytes: async () => 64 * 1024 ** 3,
         ...disk,
+        ...(livePatch && { livePatch }),
         resolveSpec,
         basePatchesDir: (id) => (id === "figcraft" ? patchesDir : undefined),
         env: { PATH: toolPath },
@@ -814,10 +859,12 @@ it.each(["team", "linked"])(
       await cold.rollback(app);
       expect(await NodeFSP.readFile(menu, "utf8")).toBe(kept);
     } else {
-      await cold.applyReviewed(app, { ...change, operation: "remove" });
-      expect(await NodeFSP.readFile(menu, "utf8")).toBe(combined.replace("Custom V1", "Default"));
-      await fixture.makeManager().applyReviewed(app, { ...change, operation: "undo" });
+      // The person changed this file too, and its lines aren't inside a block of their own.
+      await expect(
+        cold.applyReviewed(app, { ...change, operation: "remove" }),
+      ).rejects.toMatchObject({ unclearPlace: true });
       expect(await NodeFSP.readFile(menu, "utf8")).toBe(combined);
+      expect((await cold.batchPatch(app))?.installed).toBe(true);
     }
     expect(await cold.diff(app)).toBe("");
   },
@@ -1099,13 +1146,14 @@ function makeTestZip(files: Record<string, string>) {
 async function createCoordinatedHarness(
   basePath: string,
   app: {
-    readonly id: "figcraft" | "photocraft";
+    readonly id: "figcraft" | "photocraft" | "effectcraft";
     readonly name: string;
     readonly webDir: string;
     readonly canvasId: string;
     readonly wasmBindgen: "0.2.129" | "0.2.130";
     readonly v1: string;
     readonly v2: string;
+    readonly basePatchesDir?: (id: string) => string | undefined;
   },
 ) {
   const binDir = NodePath.join(basePath, `bin-${app.id}`);
@@ -1127,12 +1175,14 @@ async function createCoordinatedHarness(
     "Cargo.toml": "[workspace]\n",
     [`${app.webDir}/index.html`]: `<!doctype html><body><canvas id="${app.canvasId}"></canvas></body>\n`,
     [`${app.webDir}/src/web.rs`]: `pub const RELEASE: &str = "${app.v1}";\n// separator\npub const LABEL: &str = "Stock";\n`,
+    "crates/export/src/encode.rs": 'pub const CODEC: &str = "none";\n',
     "crates/ui-egui/src/lib.rs": "// ui\n",
   });
   const rev2 = await makeFixtureRepo(repoV2, {
     "Cargo.toml": "[workspace]\n",
     [`${app.webDir}/index.html`]: `<!doctype html><body><canvas id="${app.canvasId}"></canvas></body>\n`,
     [`${app.webDir}/src/web.rs`]: `pub const RELEASE: &str = "${app.v2}";\n// separator\npub const LABEL: &str = "Stock";\n`,
+    "crates/export/src/encode.rs": 'pub const CODEC: &str = "none";\n',
     "crates/ui-egui/src/lib.rs": "// ui\n",
   });
 
@@ -1181,9 +1231,10 @@ async function createCoordinatedHarness(
         }
       : undefined;
 
-  const makeStack = (now = 1000) => {
+  const makeStack = (now = 1000, desktopVersion?: string) => {
     const editions = createEditorSourceEditions(storeRoot, {
       resolveSpec,
+      ...(app.basePatchesDir ? { basePatchesDir: app.basePatchesDir } : {}),
       env: { PATH: toolPath },
       freeBytes: async () => 64 * 1024 ** 3,
       buildCommand: async ({ workspace, distDir, spec }) => {
@@ -1196,13 +1247,18 @@ async function createCoordinatedHarness(
           NodePath.join(workspace, `${spec.webDir}/src/web.rs`),
           "utf8",
         );
+        const encodeRs = await NodeFSP.readFile(
+          NodePath.join(workspace, "crates/export/src/encode.rs"),
+          "utf8",
+        ).catch(() => "");
         await NodeFSP.writeFile(
           NodePath.join(distDir, "app.wasm"),
-          `built:${spec.version}:${webRs}`,
+          `built:${spec.version}:${webRs}:${encodeRs}`,
         );
       },
     });
     const packages = createLauncherPackages(pkgRoot, "t3code-dev://app", catalog, () => now, {
+      ...(desktopVersion ? { desktopVersion } : {}),
       resolveEdition: async (id, packageVersion) => {
         if (!editions.supported(id)) return undefined;
         const active = await editions.activeDist(id);
@@ -1213,8 +1269,8 @@ async function createCoordinatedHarness(
         return { dir: active.dir, id: active.id };
       },
       onBeforeRemove: (id) => editions.remove(id),
-      onBeforeUpgrade: async ({ id, automatic }) => {
-        if (!editions.supported(id)) return;
+      onBeforeUpgrade: async ({ id, automatic, from, to }) => {
+        if (from.version === to.version || !editions.supported(id)) return;
         const st = await editions.status(id);
         if (!st.prepared && !st.saved) return;
         await editions.upgrade(id, automatic);
@@ -1345,6 +1401,121 @@ it.each([
     }
   } finally {
     fetchSpy.mockRestore();
+  }
+});
+
+it("keeps EffectCraft saved and unsaved edits across a same-version build and offers Update in Mods for the new base patch", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-build-"),
+  );
+  const id = "effectcraft";
+  const webDir = "apps/effectcraft-web";
+  const patchesDir = NodePath.join(tmp.path, "base-patches");
+  await NodeFSP.mkdir(patchesDir, { recursive: true });
+  const h = await createCoordinatedHarness(tmp.path, {
+    id,
+    name: "EffectCraft",
+    webDir,
+    canvasId: "effectcraft_canvas",
+    wasmBindgen: "0.2.129",
+    v1: "0.26.0",
+    v2: "0.27.0",
+    basePatchesDir: () => patchesDir,
+  });
+  let bytes = h.zip1;
+  using _download = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async () => new Response(new Uint8Array(bytes)));
+  const wasm = async (stack: ReturnType<typeof h.makeStack>) => {
+    const request = new Request(`t3code-dev://${id}.artcraft.invalid/app.wasm`);
+    return (await stack.packages.serve(request)).text();
+  };
+  const kept = `pub const RELEASE: &str = "0.26.0";\n// separator\npub const LABEL: &str = "User Keep";\n`;
+  const draft = `pub const RELEASE: &str = "0.26.0";\n// separator\npub const LABEL: &str = "Unsaved";\n`;
+  const h264Patch = [
+    "diff --git a/crates/export/src/encode.rs b/crates/export/src/encode.rs",
+    "--- a/crates/export/src/encode.rs",
+    "+++ b/crates/export/src/encode.rs",
+    "@@ -1 +1 @@",
+    '-pub const CODEC: &str = "none";',
+    '+pub const CODEC: &str = "h264";',
+    "",
+  ].join("\n");
+  let saved: string;
+  let webFile: string;
+
+  const first = h.makeStack(1000, "0.2.2125");
+  try {
+    await first.packages.ensure(id, "weekly");
+    await first.editions.ensureTools(id, async () => true);
+    webFile = NodePath.join(await first.editions.prepare(id), `${webDir}/src/web.rs`);
+    await NodeFSP.writeFile(webFile, kept);
+    await first.editions.preview(id, await first.editions.diff(id));
+    await first.editions.save(id);
+    await NodeFSP.writeFile(webFile, draft);
+    saved = await wasm(first);
+    expect(saved).toContain("User Keep");
+    expect(saved).toContain('CODEC: &str = "none"');
+    expect((await first.editions.status(id)).updatePending).toBeFalsy();
+  } finally {
+    first.packages.close();
+  }
+
+  // A newer Desktop adds the bundled H.264 base patch and ships a rebuilt same-version archive.
+  await NodeFSP.writeFile(NodePath.join(patchesDir, "001-wasm-h264.patch"), h264Patch);
+  bytes = makeTestZip({
+    "index.html": `<!doctype html><body><canvas id="effectcraft_canvas"></canvas>rebuilt</body>`,
+    "app.wasm": "rebuilt-wasm",
+  });
+  h.release1.sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+
+  const second = h.makeStack(2000, "0.2.2126");
+  try {
+    await second.packages.ensure(id, "open");
+    const archive = NodePath.join(h.pkgRoot, id, h.release1.sha256 + ".zip");
+    await vi.waitFor(() => NodeFSP.access(archive));
+  } finally {
+    second.packages.close();
+  }
+
+  const third = h.makeStack(3000, "0.2.2126");
+  try {
+    await third.packages.ensure(id, "open");
+    const index = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(h.pkgRoot, id, "installed.json"), "utf8"),
+    );
+    expect(index.sha256).toBe(h.release1.sha256);
+    expect(index.desktopVersion).toBe("0.2.2126");
+    expect(await wasm(third)).toBe(saved);
+    expect(await NodeFSP.readFile(webFile, "utf8")).toBe(draft);
+    // Mods detects the new base patch and offers Update without touching local edits automatically.
+    expect(await third.editions.status(id)).toMatchObject({ saved: true, updatePending: true });
+  } finally {
+    third.packages.close();
+  }
+
+  // Check now on a still-newer Desktop also preserves the unsaved draft and saved edition.
+  bytes = makeTestZip({
+    "index.html": `<!doctype html><body><canvas id="effectcraft_canvas"></canvas>rebuilt-2</body>`,
+    "app.wasm": "rebuilt-wasm-2",
+  });
+  h.release1.sha256 = NodeCrypto.createHash("sha256").update(bytes).digest("hex");
+  const fourth = h.makeStack(4000, "0.2.2127");
+  try {
+    await fourth.packages.ensure(id, "now");
+    expect(await wasm(fourth)).toBe(saved);
+    expect(await NodeFSP.readFile(webFile, "utf8")).toBe(draft);
+    expect(await fourth.editions.status(id)).toMatchObject({ saved: true, updatePending: true });
+
+    // Choosing Update in Mods replays the saved edit onto the new H.264 base patch.
+    await NodeFSP.writeFile(webFile, kept);
+    await fourth.editions.upgrade(id);
+    expect((await fourth.editions.status(id)).updatePending).toBeFalsy();
+    const replayed = await wasm(fourth);
+    expect(replayed).toContain("User Keep");
+    expect(replayed).toContain('CODEC: &str = "h264"');
+  } finally {
+    fourth.packages.close();
   }
 });
 
@@ -2374,6 +2545,17 @@ it("distinguishes Excalidraw source errors from missing native dependencies acro
   ).toBe("{}");
 });
 
+it("loads both bundled LightCraft patches", async () => {
+  const spec = editorSourceById("lightcraft")!;
+  for (const name of ["001-export-memory.patch", "002-toast-contrast.patch"]) {
+    const patch = await NodeFSP.readFile(
+      new URL(`../../../../agent-native/upstream/mods/lightcraft/${name}`, import.meta.url),
+      "utf8",
+    );
+    expect(validEditorPatch(spec, patch, "base")).toBe(true);
+  }
+});
+
 it("loads Excalidraw's keyboard history fixture only in the bundled base patch", async () => {
   const spec = editorSourceById("excalidraw")!;
   const bundled = await NodeFSP.readFile(
@@ -2635,6 +2817,14 @@ it("registers managed GridCraft 0.20.0 rust-trunk source spec and enforces edita
   expect(spec.minRustMinor).toBe(95);
   expect(spec.fontsRevision).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
   expect(spec.canvasId).toBe("gridcraft_canvas");
+  const bundled = await NodeFSP.readFile(
+    new URL(
+      "../../../../agent-native/upstream/mods/gridcraft/001-total-row-refuse-occupied.patch",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  expect(validEditorPatch(spec, bundled, "base")).toBe(true);
 
   const allowedPatch = [
     "diff --git a/crates/engine/src/cmd/data/unpivot.rs b/crates/engine/src/cmd/data/unpivot.rs",
@@ -2658,14 +2848,14 @@ it("registers managed GridCraft 0.20.0 rust-trunk source spec and enforces edita
   expect(validEditorPatch(spec, blockedPatch)).toBe(false);
 });
 
-it("registers managed NoteCraft 0.0.34 and MailCraft 0.17.1 rust-trunk specs and enforces patch boundaries", async () => {
+it("registers managed NoteCraft 0.0.42 and MailCraft 0.17.1 rust-trunk specs and enforces patch boundaries", async () => {
   const { editorSourceById, isSourceEditableEditor } =
     await import("@agent-native/shell/editorSources");
 
   const notecraft = editorSourceById("notecraft");
   expect(notecraft?.kind).toBe("rust-trunk");
-  expect(notecraft?.version).toBe("0.0.34");
-  expect(notecraft?.revision).toBe("f3b267d4c2e13ea82058001ad140839b9d851b0e");
+  expect(notecraft?.version).toBe("0.0.42");
+  expect(notecraft?.revision).toBe("54e9c1ff76c9c4844569d90e18003cf6104edfe5");
   expect(isSourceEditableEditor("notecraft")).toBe(true);
   if (!notecraft || notecraft.kind !== "rust-trunk") {
     throw new Error("Expected rust-trunk notecraft spec");
@@ -2766,13 +2956,13 @@ it("registers managed VectorCraft 0.25.3 rust-trunk source spec and enforces edi
   expect(validEditorPatch(spec, blockedPatch)).toBe(false);
 });
 
-it("registers managed LightCraft 0.22.0 rust source spec built by its own xtask bundler", async () => {
+it("registers managed LightCraft 0.23.0 rust source spec built by its own xtask bundler", async () => {
   const { editorSourceById, isSourceEditableEditor } =
     await import("@agent-native/shell/editorSources");
   const spec = editorSourceById("lightcraft");
   expect(spec?.kind).toBe("rust-trunk");
-  expect(spec?.version).toBe("0.22.0");
-  expect(spec?.revision).toBe("84fad67b66816941bd8b35adf86f60ec5155413c");
+  expect(spec?.version).toBe("0.23.0");
+  expect(spec?.revision).toBe("4ddea79fae78d10b3d2b86ac108a26fa9ed01581");
   expect(isSourceEditableEditor("lightcraft")).toBe(true);
   if (!spec || spec.kind !== "rust-trunk") throw new Error("Expected rust spec for lightcraft");
   expect(spec.build).toBe("xtask-web");
@@ -3216,6 +3406,50 @@ it("installs the exact reviewed editor patch and restores stock on removal with 
   expect((await relaunched.batchPatch(id))?.installed).toBe(false);
 });
 
+it("installs a mod reviewed after this app shipped, and removes it, only from its checked copy", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "live-editor-"));
+  const fixture = await createTestHarness(tmp.path);
+  const id = "figcraft";
+  const checked = new Map<string, string>();
+  const make = () =>
+    fixture.makeManager(
+      fixture.buildCommand,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async (_spec, digest) => checked.get(digest),
+    );
+  const mgr = make();
+  const patch = fixture.earlierPatch.replace("Custom V0", "Live");
+  const digest = NodeCrypto.hash("sha256", patch);
+  // Unknown until the index lists it, and without text until its Get.
+  expect(await mgr.batchPatch(id, digest)).toBeUndefined();
+  expect(await mgr.batchPatch(id, digest, true)).toMatchObject({ text: "", installed: false });
+  await mgr.ensureReviewed(id, async () => true);
+  await mgr.prepare(id);
+  const change = (text: string) => ({
+    operation: "install" as const,
+    patches: [{ id: id + ":" + digest, name: "Live", patch: text }],
+    signal: new AbortController().signal,
+  });
+  await expect(mgr.applyReviewed(id, change(patch))).rejects.toThrow("changed");
+  await expect(mgr.applyReviewed(id, change(""))).rejects.toThrow("changed");
+  checked.set(digest, patch);
+  await mgr.applyReviewed(id, change(patch));
+  const cold = make();
+  expect(await cold.batchPatch(id, digest)).toMatchObject({ text: patch, installed: true });
+  const dist = (await cold.activeDist(id))!;
+  expect(await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8")).toContain(
+    "Live",
+  );
+  await cold.applyReviewed(id, { ...change(patch), operation: "remove" });
+  expect((await cold.batchPatch(id, digest))?.installed).toBe(false);
+  expect(await cold.activeDist(id)).toBeUndefined();
+  await cold.applyReviewed(id, { ...change(patch), operation: "undo" });
+  expect((await cold.batchPatch(id, digest))?.installed).toBe(true);
+});
+
 it("offers an installed earlier reviewed version an Update that replaces it in place", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "reviewed-update-"),
@@ -3259,6 +3493,97 @@ it("offers an installed earlier reviewed version an Update that replaces it in p
   const bundle = await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8");
   expect(bundle).toContain("Custom V1");
   expect(bundle).not.toContain("Custom V0");
+});
+
+it.each(["update", "remove"] as const)(
+  "can %s a saved Smooth brush v1 installation after restart",
+  async (operation) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "brush-"));
+    const dir = NodePath.resolve(
+      import.meta.dirname,
+      "../../../../agent-native/upstream/mods/photocraft/photocraft-smooth-brush",
+    );
+    const previous = "93ffccfe304d4324114606ba76caa954d308a8e8d992e8b56a2bc2c4173059fb";
+    const old = await NodeFSP.readFile(NodePath.join(dir, "previous", previous + ".patch"), "utf8");
+    const current = await NodeFSP.readFile(NodePath.join(dir, "changes.patch"), "utf8");
+    // Use the editor harness with the source lines shared by both packaged patches.
+    const fixture = await createTestHarness(tmp.path, "Default", [old, current]);
+    const name = "Smooth brush";
+    const sha = await fixture.add(name, current, [old]);
+    const id = "figcraft";
+    const mgr = fixture.makeManager();
+    await mgr.ensureReviewed(id, async () => true);
+    await mgr.prepare(id);
+    const signal = new AbortController().signal;
+    await mgr.applyReviewed(id, {
+      operation: "install",
+      patches: [{ id: id + ":" + previous, name, patch: old }],
+      signal,
+    });
+
+    const cold = fixture.makeManager();
+    const offered = (await cold.batchPatch(id, sha))!;
+    const target = id + ":" + sha;
+    expect(offered.installed).toBe(true);
+    expect(offered.text).toBe(old);
+    expect(offered.replacement).toEqual({ id: target, patch: current });
+    const item = { id: target, name, patch: offered.text };
+    await cold.applyReviewed(id, {
+      operation,
+      patches: operation === "update" ? [{ ...item, replacement: offered.replacement! }] : [item],
+      signal,
+    });
+    const after = (await fixture.makeManager().batchPatch(id, sha))!;
+    expect(after.installed).toBe(operation === "update");
+    expect(after.replacement).toBeUndefined();
+  },
+);
+
+it("offers an installed earlier additional reviewed mod an Update that replaces it in place", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "additional-reviewed-update-"),
+  );
+  const fixture = await createTestHarness(tmp.path);
+  const v0Patch = [
+    "diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs",
+    "--- a/apps/figcraft-web/src/web.rs",
+    "+++ b/apps/figcraft-web/src/web.rs",
+    "@@ -1 +1 @@",
+    '-pub const TITLE: &str = "Stock";',
+    '+pub const TITLE: &str = "Extra V0";',
+    "",
+  ].join("\n");
+  const v1Patch = v0Patch.replace("Extra V0", "Extra V1");
+  const v1Sha = await fixture.add("Extra mod", v1Patch, [v0Patch]);
+  const mgr = fixture.makeManager();
+  const id = "figcraft";
+  const newId = id + ":" + v1Sha;
+  await mgr.ensureReviewed(id, async () => true);
+  await mgr.prepare(id);
+  const signal = new AbortController().signal;
+  await mgr.applyReviewed(id, {
+    operation: "install",
+    patches: [{ id: "extra-earlier", name: "Extra mod", patch: v0Patch }],
+    signal,
+  });
+
+  const cold = fixture.makeManager();
+  const offered = (await cold.batchPatch(id, v1Sha))!;
+  expect(offered.installed).toBe(true);
+  expect(offered.text).toBe(v0Patch);
+  expect(offered.replacement).toEqual({ id: newId, patch: v1Patch });
+
+  await cold.applyReviewed(id, {
+    operation: "update",
+    patches: [
+      { id: newId, name: "Extra mod", patch: offered.text, replacement: offered.replacement! },
+    ],
+    signal,
+  });
+
+  const after = (await fixture.makeManager().batchPatch(id, v1Sha))!;
+  expect(after.installed).toBe(true);
+  expect(after.replacement).toBeUndefined();
 });
 
 it.each(["Default", "Old footer"])(
@@ -3322,6 +3647,92 @@ it.each(["Default", "Old footer"])(
       installed: true,
       text: fixture.earlierPatch,
     });
+  },
+);
+
+it.each(["the same version", "a newer version"])(
+  "takes over a downloaded mod when the next Desktop ships %s",
+  async (next) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "live-takeover-"),
+    );
+    const fixture = await createTestHarness(tmp.path);
+    const id = "figcraft";
+    const menu = (footer: string) =>
+      [
+        "diff --git a/crates/ui-egui/src/menus.rs b/crates/ui-egui/src/menus.rs",
+        "--- a/crates/ui-egui/src/menus.rs",
+        "+++ b/crates/ui-egui/src/menus.rs",
+        "@@ -1,2 +1,2 @@",
+        ' pub const MENU: &str = "Edit copy in PhotoCraft";',
+        '-pub const FOOTER: &str = "Default";',
+        `+pub const FOOTER: &str = "${footer}";`,
+        "",
+      ].join("\n");
+    const live = menu("Live one");
+    const liveSha = NodeCrypto.hash("sha256", live);
+    const open = () =>
+      fixture.makeManager(
+        fixture.buildCommand,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        async (_, digest) => (digest === liveSha ? live : undefined),
+      );
+    const signal = new AbortController().signal;
+    const mgr = open();
+    await mgr.ensureReviewed(id, async () => true);
+    await mgr.prepare(id);
+    const extra = (await mgr.batchPatch(id, fixture.extra))!.text;
+    await mgr.applyReviewed(id, {
+      operation: "install",
+      patches: [
+        { id: id + ":" + liveSha, name: "Live", patch: live },
+        { id: id + ":" + fixture.extra, name: "Title", patch: extra },
+      ],
+      signal,
+    });
+    const bundle = async (manager: typeof mgr) =>
+      NodeFSP.readFile(
+        NodePath.join((await manager.activeDist(id))!.dir, "figcraft-web.js"),
+        "utf8",
+      );
+    expect(await bundle(mgr)).toContain("Live one");
+
+    // The next Desktop has the mod inside, and the downloaded copy is still on this Mac.
+    const same = next === "the same version";
+    const shipped = await fixture.add("Live", same ? live : menu("Shipped two"));
+    const earlier = same ? [] : [liveSha];
+    const desktop = open();
+    const row = (await desktop.batchPatch(id, shipped, false, earlier))!;
+    expect(row).toMatchObject({ installed: true, text: live });
+    if (same) expect(row.replacement).toBeUndefined();
+    else {
+      expect(await bundle(desktop)).toContain("Live one");
+      await desktop.applyReviewed(id, {
+        operation: "update",
+        patches: [
+          { id: row.replacement!.id, name: "Live", patch: live, replacement: row.replacement! },
+        ],
+        signal,
+      });
+      expect(await bundle(desktop)).toContain("Shipped two");
+      expect((await open().batchPatch(id, liveSha))?.installed).toBe(false);
+    }
+    const reopened = open();
+    const current = (await reopened.batchPatch(id, shipped, false, earlier))!;
+    expect(current.installed).toBe(true);
+    expect(current.replacement).toBeUndefined();
+    expect((await reopened.batchPatch(id, fixture.extra))?.installed).toBe(true);
+    await reopened.applyReviewed(id, {
+      operation: "remove",
+      patches: [{ id: id + ":" + shipped, name: "Live", patch: current.text }],
+      signal,
+    });
+    expect(await bundle(reopened)).toContain('"Default"');
+    expect((await reopened.batchPatch(id, shipped, false, earlier))?.installed).toBe(false);
+    expect((await reopened.batchPatch(id, fixture.extra))?.installed).toBe(true);
   },
 );
 
@@ -3500,7 +3911,26 @@ it("retains both reviewed editor listings over saved changes and protects an uns
   expect((await mgr.batchPatch(id, fixture.extra))?.installed).toBe(true);
   expect(await NodeFSP.readFile(path, "utf8")).toContain("Other");
   fixture.setRelease("a".repeat(40), "0.21.0");
+  // An installed mod stays visible and removable on the old base; uninstalled mods require adaptation.
   expect(await mgr.batchPatch(id, fixture.extra)).toMatchObject({
+    installed: true,
+    blocked: undefined,
+    drift: false,
+  });
+  const uninstalledExtra = await fixture.add(
+    "Uninstalled",
+    [
+      "diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs",
+      "--- a/apps/figcraft-web/src/web.rs",
+      "+++ b/apps/figcraft-web/src/web.rs",
+      "@@ -1 +1 @@",
+      '-pub const TITLE: &str = "Stock";',
+      '+pub const TITLE: &str = "Uninstalled";',
+      "",
+    ].join("\n"),
+  );
+  expect(await mgr.batchPatch(id, uninstalledExtra)).toMatchObject({
+    installed: false,
     blocked: expect.stringContaining("adaptation"),
     drift: true,
   });
@@ -3712,6 +4142,9 @@ async function excalidrawFixture(
   root: string,
   onBuild?: (workspace: string) => Promise<void>,
   afterTitle: readonly string[] = [],
+  beforeTitle: readonly string[] = [],
+  titleOf = (name: string) => `export const title = '${name}';`,
+  file = "app.ts",
 ) {
   const upstreamDir = NodePath.join(root, "upstream-ex");
   const patchesDir = NodePath.join(root, "patches");
@@ -3733,17 +4166,20 @@ async function excalidrawFixture(
 
   const rev = await makeFixtureRepo(upstreamDir, {
     "excalidraw-app/index.html": "<html><body>Excalidraw Stock</body></html>\n",
-    "excalidraw-app/app.ts": ["export const title = 'Stock';", ...afterTitle, ""].join("\n"),
+    ["excalidraw-app/" + file]: [...beforeTitle, titleOf("Stock"), ...afterTitle, ""].join("\n"),
   });
   const context = afterTitle.slice(0, 3);
-  const count = 1 + context.length;
+  const above = beforeTitle.slice(-3);
+  const start = beforeTitle.length - above.length + 1;
+  const count = above.length + 1 + context.length;
   const patchA = [
-    "diff --git a/excalidraw-app/app.ts b/excalidraw-app/app.ts",
-    "--- a/excalidraw-app/app.ts",
-    "+++ b/excalidraw-app/app.ts",
-    `@@ -1,${count} +1,${count} @@`,
-    "-export const title = 'Stock';",
-    "+export const title = 'CodeWindow';",
+    `diff --git a/excalidraw-app/${file} b/excalidraw-app/${file}`,
+    "--- a/excalidraw-app/" + file,
+    "+++ b/excalidraw-app/" + file,
+    `@@ -${start},${count} +${start},${count} @@`,
+    ...above.map((line) => " " + line),
+    "-" + titleOf("Stock"),
+    "+" + titleOf("CodeWindow"),
     ...context.map((line) => " " + line),
     "",
   ].join("\n");
@@ -3791,7 +4227,7 @@ async function excalidrawFixture(
           "utf8",
         );
         const app = await NodeFSP.readFile(
-          NodePath.join(workspace, "excalidraw-app/app.ts"),
+          NodePath.join(workspace, "excalidraw-app", file),
           "utf8",
         );
         await NodeFSP.writeFile(
@@ -3806,13 +4242,13 @@ async function excalidrawFixture(
   const mgr1 = makeMgr();
   await mgr1.ensureTools("excalidraw", async () => true);
   const wsDir = await mgr1.prepare("excalidraw");
-  const appFile = NodePath.join(wsDir, "excalidraw-app/app.ts");
+  const appFile = NodePath.join(wsDir, "excalidraw-app", file);
   const change = {
     operation: "install" as const,
     patches: [{ id: "excalidraw:" + digest, name: "Code window", patch }],
     signal: new AbortController().signal,
   };
-  return { profileDir, makeMgr, wsDir, appFile, patchA, rev, change, mgr1 };
+  return { profileDir, makeMgr, wsDir, appFile, patchA, rev, change, mgr1, spec, patchesDir };
 }
 
 it("removes a source-only Excalidraw and its reviewed mod before a cold Get", async () => {
@@ -4168,6 +4604,333 @@ it.each(["undo", "remove"] as const)(
     expect(build).toHaveBeenCalledTimes(operation === "remove" ? 2 : 1);
   },
 );
+
+describe("unsaved edits across editor transactions", () => {
+  const id = "excalidraw";
+  const title = (value: string) => "  title = '" + value + "';";
+  const many = (name: string, count: number) =>
+    Array.from({ length: count }, (_, i) => `export const ${name}${i} = ${i};`);
+  const top = many("top", 5);
+  const footer = many("end", 5);
+  const start = ["function menu() {", "  open();", "  resize();", "  focus();"];
+  const end = ["  zoom();", "  draw();", "  close();", "}"];
+  const early = "export const mine = true;";
+  const full = (body: string[]) => [...top, ...body, ...footer, ""].join("\n");
+  async function setup(
+    root: string,
+    agent: boolean,
+    upgrade = false,
+    header = start[0]!,
+    fileName = "app.ts",
+  ) {
+    const opening = start.with(0, header);
+    const fixture = await excalidrawFixture(
+      root,
+      undefined,
+      [...end, ...footer],
+      [...top, ...opening],
+      title,
+      fileName,
+    );
+    const { mgr1, appFile, rev, change } = fixture;
+    if (!agent) return fixture;
+    await NodeFSP.writeFile(appFile, full([...opening, title("Stock"), ...end, early]));
+    if (upgrade) await addBundledPatch(root, "excalidraw-app/defaults.ts");
+    const mods = [
+      {
+        version: 1 as const,
+        app: id,
+        base: rev,
+        name: "Code window",
+        instructions: "Add a button.",
+        patch: change.patches[0]!.patch,
+      },
+    ] as const;
+    const { candidate } = await mgr1.adapt(id, { action: "reviewedAdapt", mods });
+    if (!candidate) throw new Error("No candidate");
+    try {
+      const dir = NodePath.join(candidate.workspace, "excalidraw-app");
+      const file = NodePath.join(dir, fileName);
+      await NodeFSP.writeFile(
+        file,
+        (await NodeFSP.readFile(file, "utf8")).replace("'Stock'", "'CodeWindow'"),
+      );
+      await NodeFSP.writeFile(NodePath.join(dir, "codeWindow.ts"), "export const code = true;\n");
+      const { patch } = await mgr1.adapt(id, { action: "reviewedInspect", mods, candidate });
+      await mgr1.adapt(id, { action: "reviewedApply", mods, candidate, expected: patch });
+    } finally {
+      await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+    }
+    return fixture;
+  }
+  async function update({
+    change,
+    rev,
+    spec,
+    patchesDir,
+    makeMgr,
+  }: Pick<
+    Awaited<ReturnType<typeof setup>>,
+    "change" | "rev" | "spec" | "patchesDir" | "makeMgr"
+  >) {
+    const old = change.patches[0]!;
+    const patch = old.patch.replace("'CodeWindow'", "'CodeWindow2'");
+    const digest = NodeCrypto.hash("sha256", patch);
+    const previous = NodeCrypto.hash("sha256", old.patch);
+    for (const [key, text] of [
+      [digest, patch],
+      [previous, old.patch],
+      [rev, patch],
+    ] as const)
+      await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", key + ".patch"), text);
+    Object.assign(spec, { reviewedPatchSha256: digest, previousReviewedPatchSha256: [previous] });
+    const cold = makeMgr();
+    const replacement = { id: "excalidraw:" + digest, patch };
+    return cold.applyReviewed(id, {
+      ...change,
+      operation: "update",
+      patches: [{ ...old, id: replacement.id, replacement }],
+    });
+  }
+  for (const [fileName, header] of [
+    ["app.css", ".menu {"],
+    ["app.ts", "interface Menu {"],
+    ["app.ts", "abstract class Menu {"],
+    ["app.ts", 'register("menu", () => {'],
+  ] as const) {
+    for (const position of ["above", "below"]) {
+      it.each(["install", "base", "remove", "agent remove", "agent undo", "agent update"] as const)(
+        `refuses %s with a copy of ${header} ${position} the edited original`,
+        async (action) => {
+          await using tmp = await NodeFSP.mkdtempDisposable(
+            NodePath.join(NodeOS.tmpdir(), "editor-place-"),
+          );
+          const agent = action.startsWith("agent");
+          const fixture = await setup(tmp.path, agent, false, header, fileName);
+          const { change, mgr1, makeMgr, appFile } = fixture;
+          if (action === "remove") await mgr1.applyReviewed(id, change);
+          const copy = [
+            ...start.with(0, header),
+            title(agent || action === "remove" ? "CodeWindow" : "Stock"),
+            ...end,
+          ];
+          const edited = copy.with(1, "  open(2);");
+          const body = position === "above" ? [...copy, ...edited] : [...edited, ...copy];
+          const text = full(agent ? [...body, early] : body);
+          await NodeFSP.writeFile(appFile, text);
+          if (action === "base") await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+          const cold = makeMgr();
+          const operation =
+            action === "agent undo"
+              ? "undo"
+              : action === "remove" || action === "agent remove"
+                ? "remove"
+                : "install";
+          await expect(
+            action === "agent update"
+              ? update(fixture)
+              : cold.applyReviewed(id, { ...change, operation }),
+          ).rejects.toMatchObject({ _tag: "ReviewedConflict" });
+          expect(await NodeFSP.readFile(appFile, "utf8")).toBe(text);
+          expect(await cold.prepare(id)).toBe(fixture.wsDir);
+        },
+      );
+    }
+  }
+  it("removes a public-version adaptation without taking its earlier personal line", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "editor-old-"),
+    );
+    // Write the old receipt before fingerprinting, then restart with the current reader.
+    const write = AdaptedMods.writeAdapted;
+    const legacy = vi.spyOn(AdaptedMods, "writeAdapted").mockImplementation(async (dir, mods) =>
+      write(
+        dir,
+        mods.map((mod) => {
+          const saved = { ...mod };
+          delete saved.removal;
+          delete saved.draftRemoval;
+          return saved;
+        }),
+      ),
+    );
+    const fixture = await setup(tmp.path, true).finally(() => legacy.mockRestore());
+    const { appFile, makeMgr, change } = fixture;
+    const installed = await NodeFSP.readFile(appFile, "utf8");
+    await makeMgr().applyReviewed(id, { ...change, operation: "remove" });
+    expect(await NodeFSP.readFile(appFile, "utf8")).toBe(
+      installed.replace("'CodeWindow'", "'Stock'"),
+    );
+    expect(installed).toContain(early);
+  });
+  it("keeps an approved contribution and personal line across a bundled change", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "editor-base-"),
+    );
+    const { makeMgr } = await setup(tmp.path, true, true);
+    const dir = NodePath.join(await makeMgr().prepare(id), "excalidraw-app");
+    expect(await NodeFSP.readFile(NodePath.join(dir, "app.ts"), "utf8")).toBe(
+      full([...start, title("CodeWindow"), ...end, early]),
+    );
+    expect(await NodeFSP.readFile(NodePath.join(dir, "defaults.ts"), "utf8")).toContain(
+      "Bundled change",
+    );
+  });
+  for (const operation of ["remove", "undo", "install"] as const) {
+    const agent = operation !== "install";
+    const line = title(agent ? "CodeWindow" : "Stock");
+    const original = [...start, line, ...end];
+    const mine = original.with(0, "function mine() {");
+    const edited = ["function menu() {", "  resize();", line, "  draw(2);", "}"];
+    const changed = original.map((entry) => entry.replace("close();", "close(1);"));
+    const cases: [string, string[], boolean][] = [
+      ["similar copy", [...mine, ...edited], false],
+      ["unrelated line", [...original, "const other = 1;"], true],
+    ];
+    if (agent) {
+      cases.push(
+        ["comment", ["/*", ...original, "*/", ...many("gap", 30), ...edited], false],
+        ["moved original", [...mine, ...many("gap", 30), ...edited], false],
+        ["no further edits", original, true],
+      );
+    } else {
+      cases.push(
+        ["changed function", changed, true],
+        ["duplicate name", [...original, ...changed], false],
+        ["another copy", [...mine, ...original], true],
+      );
+    }
+    it.each(cases)(operation + " with %s", async (_, body, safe) => {
+      await using tmp = await NodeFSP.mkdtempDisposable(
+        NodePath.join(NodeOS.tmpdir(), "editor-copy-"),
+      );
+      const { makeMgr, change, appFile } = await setup(tmp.path, agent);
+      const text = full(agent ? [...body, early] : body);
+      await NodeFSP.writeFile(appFile, text);
+      if (!agent) await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+      const cold = makeMgr();
+      const result = cold.applyReviewed(id, { ...change, operation });
+      if (safe) {
+        await result;
+        const file = NodePath.join(await cold.prepare(id), "excalidraw-app/app.ts");
+        const at = text.lastIndexOf(line);
+        expect(await NodeFSP.readFile(file, "utf8")).toBe(
+          text.slice(0, at) + title(agent ? "Stock" : "CodeWindow") + text.slice(at + line.length),
+        );
+      } else {
+        await expect(result).rejects.toMatchObject({
+          _tag: "ReviewedConflict",
+          ...(agent && {
+            unclearPlace: true,
+            message: expect.stringContaining("nothing was changed"),
+          }),
+        });
+        expect(await NodeFSP.readFile(appFile, "utf8")).toBe(text);
+        if (agent) expect((await cold.batchPatch(id))?.installed).toBe(true);
+      }
+    });
+  }
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ] as const)(
+    "preserves earlier edits on Update (agent %s, later edit %s)",
+    async (agent, later) => {
+      await using tmp = await NodeFSP.mkdtempDisposable(
+        NodePath.join(NodeOS.tmpdir(), "editor-update-"),
+      );
+      const { mgr1, makeMgr, change, appFile, rev, spec, patchesDir } = await setup(
+        tmp.path,
+        agent,
+      );
+      if (!agent) {
+        await NodeFSP.writeFile(appFile, full([...start, title("Stock"), ...end, early]));
+        await mgr1.applyReviewed(id, change);
+      }
+      if (later) await NodeFSP.appendFile(appFile, "const later = true;\n");
+      const before = await NodeFSP.readFile(appFile, "utf8");
+      await update({ change, rev, spec, patchesDir, makeMgr });
+      expect(await NodeFSP.readFile(appFile, "utf8")).toBe(
+        before.replace("'CodeWindow'", "'CodeWindow2'"),
+      );
+    },
+  );
+});
+
+describe.each(["install", "remove", "undo"] as const)("an unsaved draft on %s", (operation) => {
+  const [from, to] = operation === "install" ? ["Stock", "CodeWindow"] : ["CodeWindow", "Stock"];
+  const titleOf = (name: string) => `  title = '${name}';`;
+  const many = (name: string, count: number) =>
+    Array.from({ length: count }, (_, i) => `export const ${name}${i} = ${i};`);
+  const block = (name: string, title: string) => [
+    `function ${name}() {`,
+    "  open();",
+    "  resize();",
+    "  focus();",
+    titleOf(title),
+    "  zoom();",
+    "  draw();",
+    "  close();",
+    "}",
+  ];
+  // The person changed the function the mod is in, so its exact text is no longer there.
+  const edited = ["function menu() {", "  resize();", titleOf(from), "  draw(2);", "}"];
+  const withDraft = async (body: readonly string[]) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "ex-draft-place-"),
+    );
+    const [head, ...rest] = block("menu", from);
+    const at = rest.indexOf(titleOf(from));
+    const { mgr1, appFile, change } = await excalidrawFixture(
+      tmp.path,
+      undefined,
+      [...rest.slice(at + 1), ...many("end", 5)],
+      [...many("top", 5), head!, ...rest.slice(0, at)],
+      titleOf,
+    );
+    if (operation !== "install") await mgr1.applyReviewed("excalidraw", change);
+    const draft = [...many("top", 5), ...body, ...many("end", 5), ""].join("\n");
+    await NodeFSP.writeFile(appFile, draft);
+    const error = await mgr1.applyReviewed("excalidraw", { ...change, operation }).then(
+      () => undefined,
+      (cause: unknown) => cause,
+    );
+    return { draft, error, text: await NodeFSP.readFile(appFile, "utf8") };
+  };
+
+  it("never reports success while leaving a moved old line behind", async () => {
+    const body = [...block("menu", to), ...many("middle", 12), titleOf(from)];
+    const { draft, error, text } = await withDraft(body);
+    expect(error).toBeDefined();
+    expect(text).toBe(draft);
+  });
+
+  it.each([
+    ["a duplicate name", [...block("menu", from), ...edited]],
+    [
+      "a copy in a template after a regex",
+      ["if (a) /`/.test(b);", "const example = `", ...block("menu", from), "`;", ...edited],
+    ],
+    ["similar code in the old place", [...block("mine", from), ...many("middle", 30), ...edited]],
+    ["similar code beside it", [...block("mine", from), ...edited]],
+    ["a copy in a comment", ["/*", ...block("menu", from), "*/", ...many("middle", 30), ...edited]],
+  ])("is left alone when there is %s", async (_, body) => {
+    const { draft, error, text } = await withDraft(body);
+    expect(text).toBe(draft);
+    expect(error).toMatchObject({ _tag: "ReviewedConflict" });
+  });
+
+  it.each([
+    ["the function only moved", [...many("middle", 30), ...block("menu", from)]],
+    ["another function changed", [...block("menu", from), "function mine() {", "  own();", "}"]],
+  ])("still takes the change when %s", async (_, body) => {
+    const { draft, error, text } = await withDraft(body);
+    expect(error).toBeUndefined();
+    expect(text).toBe(draft.replace(titleOf(from), titleOf(to)));
+  });
+});
 
 it("clears only its own pending journal if a draft changes before the live write", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-race-"));
@@ -5991,7 +6754,7 @@ describe.each(["batch", "sequential", "context", "update"])(
             const status = (await upgrade.handle("reviewedList")).reviewedStatus.items[0]!;
             expect(status).toMatchObject({
               canAdapt: true,
-              canDiagnose: true,
+              canDiagnose: false,
               failure: { kind: "conflict" },
             });
             expect(upgrade.canAdaptUpdate(row.id, status.attempt!.id, row)).toBe(true);
@@ -6023,6 +6786,7 @@ describe.each(["batch", "sequential", "context", "update"])(
                 candidate,
                 ...request,
               });
+              // The recorded combination still matches the entire saved source.
               await mgr.adapt(app, {
                 action: "reviewedApply",
                 candidate,
@@ -6052,10 +6816,52 @@ describe.each(["batch", "sequential", "context", "update"])(
             patches: [item],
             signal: new AbortController().signal,
           });
+        // Both mods share one line. The one added last comes out first.
+        const files = async (folder: string) =>
+          Object.fromEntries(
+            await Promise.all(
+              (await NodeFSP.readdir(folder, { recursive: true, withFileTypes: true }))
+                .filter((item) => item.isFile() && !item.parentPath.includes("/.git"))
+                .map(async (item) => {
+                  const path = NodePath.join(item.parentPath, item.name);
+                  return [path, await NodeFSP.readFile(path, "utf8")] as const;
+                }),
+            ),
+          );
+        // Everything the person has: their source, the version that opens, and the mods in it.
+        const kept = async () => {
+          const { dir } = (await cold.activeDist(app))!;
+          return {
+            dir,
+            source: await files(cwd),
+            edition: await files(NodePath.dirname(dir)),
+            draft: await cold.diff(app),
+            installed: [
+              (await cold.batchPatch(app))?.installed,
+              (await cold.batchPatch(app, digest))?.installed,
+              (await cold.batchPatch(app, fixture.extra))?.installed,
+            ],
+          };
+        };
+        const before = await kept();
+        const line = classic + " + Tools";
+        expect(before.source[NodePath.join(cwd, file)]).toContain(line);
+        expect(before.edition[NodePath.join(before.dir, "figcraft-web.js")]).toContain(line);
+        expect(Object.keys(before.edition).join()).toContain("adapted.json");
+        expect(before.installed).toEqual([true, true, true]);
         await remove(a);
-        expect((await cold.batchPatch(app, digest))?.installed).toBe(true);
+        expect((await kept()).installed).toEqual([false, true, true]);
         expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Tools");
+        await cold.applyReviewed(app, {
+          operation: "undo",
+          patches: [a],
+          signal: new AbortController().signal,
+        });
+        expect(await kept()).toEqual(before);
         await remove(b);
+        expect((await cold.batchPatch(app))?.installed).toBe(true);
+        expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain(classic);
+        await remove(a);
         expect(await NodeFSP.readFile(NodePath.join(cwd, file), "utf8")).toContain("Default");
         expect((await cold.batchPatch(app, fixture.extra))?.installed).toBe(true);
       } finally {
@@ -6217,22 +7023,20 @@ it.each([
   },
 );
 
-it("allows FilmCraft's encoder manifests only in the bundled base patch", async () => {
-  const spec = editorSourceById("filmcraft")!;
+it.each([
+  ["filmcraft", "crates/codecs/", "crates/export/"],
+  ["effectcraft", "crates/export/", "crates/media/"],
+])("allows %s's build files only in the bundled base patch", async (id, crate, other) => {
+  const spec = editorSourceById(id)!;
   const bundled = await NodeFSP.readFile(
-    new URL(
-      "../../../../agent-native/upstream/mods/filmcraft/001-wasm-h264.patch",
-      import.meta.url,
-    ),
+    new URL(`../../../../agent-native/upstream/mods/${id}/001-wasm-h264.patch`, import.meta.url),
     "utf8",
   );
   expect(validEditorPatch(spec, bundled, "base")).toBe(true);
-  for (const patch of bundled.split(/(?=^diff --git )/m)) {
-    expect(validEditorPatch(spec, patch)).toBe(false);
-  }
-  expect(
-    validEditorPatch(spec, bundled.replaceAll("crates/codecs/", "crates/export/"), "base"),
-  ).toBe(false);
+  expect(validEditorPatch(spec, bundled)).toBe(false);
+  for (const patch of bundled.split(/(?=^diff --git )/m))
+    if (/^diff --git \S*Cargo\./.test(patch)) expect(validEditorPatch(spec, patch)).toBe(false);
+  expect(validEditorPatch(spec, bundled.replaceAll(crate, other), "base")).toBe(false);
 });
 
 it("builds the FilmCraft library with its own loader and audio worklet", async () => {
@@ -6299,6 +7103,8 @@ echo "worker" > "$dist/worker.js"
   const source = NodePath.join(tmp.path, "upstream");
   const revision = await makeFixtureRepo(source, {
     "Cargo.toml": "[workspace]\n",
+    "Cargo.lock": "version = 4\n",
+    "crates/export/Cargo.toml": "[package]\n",
     "apps/effectcraft-web/web/index.html": '<canvas id="effectcraft_canvas"></canvas>\n',
     "crates/ui-egui/src/lib.rs": 'pub const TITLE: &str = "Original";\n',
   });
@@ -6686,4 +7492,898 @@ it("pins personal editions to bundled edits and keeps the restored source privat
   );
   await expect(cold.personalEdition(id)).rejects.toThrow("Update");
   await expect(cold.restorePersonal(id, stock, saved.patch)).rejects.toThrow("Update");
+});
+
+it("checks out repos without Git LFS unchanged and skips LFS filters when present", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "editor-fetch-lfs-"),
+  );
+  const binDir = NodePath.join(tmp.path, "bin");
+  const sysroot = NodePath.join(tmp.path, "sysroot");
+  const toolPath = await makeFakeTools(binDir, sysroot);
+  const fontsDir = NodePath.join(tmp.path, "fonts");
+  const fontsRev = await makeFixtureRepo(fontsDir, { "README.md": "fonts\n" });
+
+  for (const kind of ["plain", "lfs"] as const) {
+    const caseDir = NodePath.join(tmp.path, kind);
+    const upstreamDir = NodePath.join(caseDir, "upstream");
+    const patchesDir = NodePath.join(caseDir, "patches");
+    const storeRoot = NodePath.join(caseDir, "store");
+    await NodeFSP.mkdir(patchesDir, { recursive: true });
+    const lfsPointer =
+      "version https://git-lfs.github.com/spec/v1\noid sha256:0123456789abcdef\nsize 4\n";
+    const files: Record<string, string> = {
+      "Cargo.toml": "[workspace]\n",
+      "apps/notecraft-web/index.html":
+        '<!doctype html><body><canvas id="notecraft_canvas"></canvas></body>\n',
+      "crates/model/src/lib.rs": 'pub const VALUE: &str = "ok";\n',
+      ...(kind === "lfs"
+        ? {
+            ".gitattributes": "fixtures/*.one filter=lfs diff=lfs merge=lfs -text\n",
+            "fixtures/sample.one": lfsPointer,
+          }
+        : {}),
+    };
+    const rev = await makeFixtureRepo(upstreamDir, files);
+    const spec: EditorSourceSpec = {
+      kind: "rust-trunk",
+      id: "notecraft",
+      name: "NoteCraft",
+      source: upstreamDir,
+      version: "0.0.42",
+      revision: rev,
+      webDir: "apps/notecraft-web",
+      cargoBin: "notecraft-web",
+      cargoProfile: "release",
+      wasmBindgen: "0.2.129",
+      minRustMinor: 95,
+      fontsSource: fontsDir,
+      fontsRevision: fontsRev,
+      canvasId: "notecraft_canvas",
+      editableRoots: ["apps/notecraft-web/", "crates/"],
+    };
+    const mgr = createEditorSourceEditions(storeRoot, {
+      env: {
+        PATH: toolPath,
+        ...(kind === "lfs"
+          ? {
+              GIT_CONFIG_COUNT: "2",
+              GIT_CONFIG_KEY_0: "filter.lfs.smudge",
+              GIT_CONFIG_VALUE_0: "false",
+              GIT_CONFIG_KEY_1: "filter.lfs.required",
+              GIT_CONFIG_VALUE_1: "true",
+            }
+          : {}),
+      },
+      resolveSpec: (id) => (id === "notecraft" ? spec : undefined),
+      basePatchesDir: () => patchesDir,
+      buildCommand: async () => {},
+    });
+    await mgr.ensureTools("notecraft", async () => true);
+    const workspace = await mgr.prepare("notecraft");
+    expect(
+      await NodeFSP.readFile(NodePath.join(workspace, "crates/model/src/lib.rs"), "utf8"),
+    ).toBe('pub const VALUE: &str = "ok";\n');
+    if (kind === "lfs") {
+      expect(await NodeFSP.readFile(NodePath.join(workspace, "fixtures/sample.one"), "utf8")).toBe(
+        lfsPointer,
+      );
+    }
+  }
+});
+
+describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 and 0.0.42 patches", () => {
+  const notecraftModsRoot = NodePath.resolve(
+    import.meta.dirname,
+    "../../../../agent-native/upstream/mods/notecraft",
+  );
+
+  async function readRealNoteCraftPatches() {
+    const read = (rel: string) => NodeFSP.readFile(NodePath.join(notecraftModsRoot, rel), "utf8");
+    const broken034 = await read(
+      "notecraft-find-broken-links/previous/da18e42578d9ef948815b5ff86c71341b59e4f6dfc9e06644e74543f2d7b4f96.patch",
+    );
+    const broken042 = await read("notecraft-find-broken-links/changes.patch");
+    const backlinks034 = await read(
+      "notecraft-show-backlinks/previous/62e4d21ea55fb05a1c07c34b884d2d1232b49c37595cb99890cb9220412bf15f.patch",
+    );
+    const backlinks042 = await read("notecraft-show-backlinks/changes.patch");
+    return {
+      broken034,
+      broken034Sha: NodeCrypto.hash("sha256", broken034),
+      broken042,
+      broken042Sha: NodeCrypto.hash("sha256", broken042),
+      backlinks034,
+      backlinks034Sha: NodeCrypto.hash("sha256", backlinks034),
+      backlinks042,
+      backlinks042Sha: NodeCrypto.hash("sha256", backlinks042),
+    };
+  }
+
+  async function createRealNoteCraftUpgradeFixture(basePath: string) {
+    const real = await readRealNoteCraftPatches();
+    const upstreamDir = NodePath.join(basePath, "upstream");
+    const fontsDir = NodePath.join(basePath, "fonts");
+    const patchesDir = NodePath.join(basePath, "patches");
+    const reviewedDir = NodePath.join(patchesDir, "reviewed");
+    const binDir = NodePath.join(basePath, "bin");
+    const sysroot = NodePath.join(basePath, "sysroot");
+    const storeRoot = NodePath.join(basePath, "store");
+    const toolPath = await makeFakeTools(binDir, sysroot);
+    const fontsRev = await makeFixtureRepo(fontsDir, { "README.md": "fonts\n" });
+
+    const common = {
+      "Cargo.toml": "[workspace]\n",
+      "apps/figcraft-web/index.html":
+        '<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n',
+      "crates/ui-egui/src/personal.rs": 'pub const NOTE: &str = "stock";\n',
+    };
+    const rev034 = await makeFixtureRepo(
+      upstreamDir,
+      renderPreimages([real.broken034, real.backlinks034], common),
+    );
+    const files042 = renderPreimages([real.broken042, real.backlinks042], common);
+    for (const [rel, content] of Object.entries(files042)) {
+      const full = NodePath.join(upstreamDir, rel);
+      await NodeFSP.mkdir(NodePath.dirname(full), { recursive: true });
+      await NodeFSP.writeFile(full, content);
+    }
+    await git(upstreamDir, ["add", "."]);
+    await git(upstreamDir, ["commit", "--quiet", "-m", "notecraft 0.0.42"]);
+    const rev042 = await git(upstreamDir, ["rev-parse", "HEAD"]);
+
+    await NodeFSP.mkdir(reviewedDir, { recursive: true });
+    for (const [sha, text] of [
+      [real.broken034Sha, real.broken034],
+      [real.broken042Sha, real.broken042],
+      [real.backlinks034Sha, real.backlinks034],
+      [real.backlinks042Sha, real.backlinks042],
+    ] as const) {
+      await NodeFSP.writeFile(NodePath.join(reviewedDir, sha + ".patch"), text);
+    }
+
+    let currentRev = rev034;
+    let currentVersion = "0.0.34";
+    let currentMods: Array<{
+      name: string;
+      description: string;
+      sha256: string;
+      previousPatchIds?: readonly string[];
+    }> = [
+      {
+        name: "Find broken links",
+        description: "Find broken links",
+        sha256: real.broken034Sha,
+      },
+      {
+        name: "Show backlinks",
+        description: "Show backlinks",
+        sha256: real.backlinks034Sha,
+      },
+    ];
+
+    const id = "figcraft" as const;
+    const resolveSpec = (editorId: string): EditorSourceSpec | undefined =>
+      editorId === id
+        ? {
+            kind: "rust-trunk",
+            id,
+            name: "NoteCraft",
+            source: upstreamDir,
+            version: currentVersion,
+            revision: currentRev,
+            additionalReviewedPatches: currentMods,
+            webDir: "apps/figcraft-web",
+            cargoBin: "figcraft-web",
+            cargoProfile: "release",
+            wasmBindgen: "0.2.129",
+            minRustMinor: 95,
+            fontsSource: fontsDir,
+            fontsRevision: fontsRev,
+            canvasId: "figcraft_canvas",
+            editableRoots: ["apps/figcraft-web/", "crates/"],
+          }
+        : undefined;
+
+    const buildCommand: BuildCommand = async ({ workspace, distDir }) => {
+      await NodeFSP.mkdir(distDir, { recursive: true });
+      const html = await NodeFSP.readFile(
+        NodePath.join(workspace, "apps/figcraft-web/index.html"),
+        "utf8",
+      );
+      const app = await NodeFSP.readFile(
+        NodePath.join(workspace, "crates/ui-egui/src/app.rs"),
+        "utf8",
+      );
+      const personal = await NodeFSP.readFile(
+        NodePath.join(workspace, "crates/ui-egui/src/personal.rs"),
+        "utf8",
+      );
+      const broken = await NodeFSP.readFile(
+        NodePath.join(workspace, "crates/store/src/broken_links.rs"),
+        "utf8",
+      ).catch(() => "");
+      await NodeFSP.writeFile(NodePath.join(distDir, "index.html"), html);
+      await NodeFSP.writeFile(
+        NodePath.join(distDir, "figcraft-web.js"),
+        JSON.stringify({ app, personal, broken }),
+      );
+      await NodeFSP.writeFile(NodePath.join(distDir, "figcraft-web_bg.wasm"), "wasm");
+    };
+
+    const makeManager = (customBuild: BuildCommand = buildCommand) =>
+      createEditorSourceEditions(storeRoot, {
+        env: { PATH: toolPath },
+        resolveSpec,
+        basePatchesDir: () => patchesDir,
+        buildCommand: customBuild,
+      });
+
+    const readActive = async (mgr: ReturnType<typeof makeManager>) => {
+      const dist = await mgr.activeDist(id);
+      if (!dist) return undefined;
+      return JSON.parse(
+        await NodeFSP.readFile(NodePath.join(dist.dir, "figcraft-web.js"), "utf8"),
+      ) as { app: string; personal: string; broken: string };
+    };
+
+    const switchTo042 = () => {
+      currentRev = rev042;
+      currentVersion = "0.0.42";
+      currentMods = [
+        {
+          name: "Find broken links",
+          description: "Find broken links",
+          sha256: real.broken042Sha,
+          previousPatchIds: [real.broken034Sha],
+        },
+        {
+          name: "Show backlinks",
+          description: "Show backlinks",
+          sha256: real.backlinks042Sha,
+          previousPatchIds: [real.backlinks034Sha],
+        },
+      ];
+    };
+
+    const installOn034 = async (mods: Array<"broken" | "backlinks">) => {
+      const mgr = makeManager();
+      await mgr.ensureReviewed(id, async () => true);
+      const workspace = await mgr.prepare(id);
+      for (const which of mods) {
+        const sha = which === "broken" ? real.broken034Sha : real.backlinks034Sha;
+        const name = which === "broken" ? "Find broken links" : "Show backlinks";
+        const entry = (await mgr.batchPatch(id, sha))!;
+        await mgr.applyReviewed(id, {
+          operation: "install",
+          patches: [{ id: `${id}:${sha}`, name, patch: entry.text }],
+          signal: new AbortController().signal,
+        });
+      }
+      return { mgr, workspace };
+    };
+
+    return {
+      id,
+      real,
+      reviewedDir,
+      addMod: async (name: string, patch: string) => {
+        const sha256 = NodeCrypto.hash("sha256", patch);
+        await NodeFSP.writeFile(NodePath.join(reviewedDir, sha256 + ".patch"), patch);
+        currentMods.push({ name, description: name, sha256 });
+        return { id: id + ":" + sha256, name, patch };
+      },
+      versions: async (mgr: ReturnType<typeof makeManager>) => {
+        const dist = await mgr.activeDist(id);
+        if (!dist) throw new Error("Missing active edition");
+        return (await AdaptedMods.readAdapted(NodePath.dirname(dist.dir))).map(
+          (mod) => mod.version,
+        );
+      },
+      rev034,
+      rev042,
+      storeRoot,
+      buildCommand,
+      makeManager,
+      readActive,
+      switchTo042,
+      installOn034,
+    };
+  }
+
+  it("swaps an unchanged Find Broken Links 0.0.34 build onto 0.0.42 and supports rollback", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-only-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr } = await fx.installOn034(["broken"]);
+    const beforeDist = await mgr.activeDist(fx.id);
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await next.upgrade(fx.id, false);
+
+    const status = await next.status(fx.id);
+    expect(status.version).toBe("0.0.42");
+    expect(status.updatePending).toBeUndefined();
+    expect(status.canRollback).toBe(true);
+    const card = await next.batchPatch(fx.id, fx.real.broken042Sha);
+    expect(card).toMatchObject({
+      installed: true,
+      drift: false,
+      blocked: undefined,
+      text: fx.real.broken042,
+    });
+    const built = await fx.readActive(next);
+    expect(built?.broken).toContain("BrokenReason");
+    expect(built?.app).toContain("broken_links");
+
+    await next.rollback(fx.id);
+    expect(await next.activeDist(fx.id)).toEqual(beforeDist);
+  });
+
+  it("swaps both NoteCraft mods exactly once and removes only the selected one", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-both-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    await fx.installOn034(["broken", "backlinks"]);
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await next.upgrade(fx.id, false);
+
+    const { broken042Sha, backlinks042Sha } = fx.real;
+    expect(await fx.versions(next)).toEqual([broken042Sha, backlinks042Sha]);
+    const built = await fx.readActive(next);
+    expect(built?.app.match(/mod broken_links;/g)).toHaveLength(1);
+    expect(built?.app.match(/mod backlinks;/g)).toHaveLength(1);
+    const card = await next.batchPatch(fx.id, broken042Sha);
+    expect(card).toMatchObject({ installed: true, text: fx.real.broken042 });
+    await next.applyReviewed(fx.id, {
+      operation: "remove",
+      patches: [{ id: fx.id + ":" + broken042Sha, name: "Find broken links", patch: card!.text }],
+      signal: new AbortController().signal,
+    });
+    expect(await fx.versions(next)).toEqual([backlinks042Sha]);
+    const remaining = await fx.readActive(next);
+    expect(remaining?.broken).toBe("");
+    expect(remaining?.app).not.toContain("mod broken_links;");
+    expect(remaining?.app.match(/mod backlinks;/g)).toHaveLength(1);
+    expect(await next.batchPatch(fx.id, backlinks042Sha)).toMatchObject({
+      installed: true,
+      text: fx.real.backlinks042,
+    });
+  });
+
+  it("recognizes and upgrades a saved NoteCraft mod without receipts", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-legacy-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr, workspace } = await fx.installOn034([]);
+    await git(workspace, ["apply", NodePath.join(fx.reviewedDir, fx.real.broken034Sha + ".patch")]);
+    await mgr.preview(fx.id, await mgr.diff(fx.id));
+    await mgr.save(fx.id);
+    expect(await fx.versions(mgr)).toEqual([]);
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await next.upgrade(fx.id, false);
+    expect(await fx.versions(next)).toEqual([fx.real.broken042Sha]);
+    expect((await fx.readActive(next))?.app.match(/mod broken_links;/g)).toHaveLength(1);
+  });
+
+  it("replays an unknown saved mod while swapping a known NoteCraft mod", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-unknown-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const unknown = await fx.addMod(
+      "Custom label",
+      [
+        "diff --git a/crates/ui-egui/src/personal.rs b/crates/ui-egui/src/personal.rs",
+        "--- a/crates/ui-egui/src/personal.rs",
+        "+++ b/crates/ui-egui/src/personal.rs",
+        "@@ -1 +1 @@",
+        '-pub const NOTE: &str = "stock";',
+        '+pub const NOTE: &str = "custom";',
+        "",
+      ].join("\n"),
+    );
+    const { mgr } = await fx.installOn034(["broken"]);
+    await mgr.applyReviewed(fx.id, {
+      operation: "install",
+      patches: [unknown],
+      signal: new AbortController().signal,
+    });
+    expect(await fx.versions(mgr)).toEqual([
+      fx.real.broken034Sha,
+      NodeCrypto.hash("sha256", unknown.patch),
+    ]);
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await next.upgrade(fx.id, false);
+    expect(await fx.versions(next)).toEqual([fx.real.broken042Sha]);
+    const built = await fx.readActive(next);
+    expect(built?.personal).toBe('pub const NOTE: &str = "custom";\n');
+    expect(built?.broken).toContain("BrokenReason");
+  });
+
+  it("swaps Find Broken Links onto 0.0.42 while keeping a personal change elsewhere", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-personal-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr, workspace } = await fx.installOn034(["broken"]);
+    await NodeFSP.writeFile(
+      NodePath.join(workspace, "crates/ui-egui/src/personal.rs"),
+      'pub const NOTE: &str = "mine";\n',
+    );
+    await mgr.preview(fx.id, await mgr.diff(fx.id));
+    await mgr.save(fx.id);
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await next.upgrade(fx.id, false);
+
+    const built = await fx.readActive(next);
+    expect(built?.personal).toBe('pub const NOTE: &str = "mine";\n');
+    expect(built?.broken).toContain("BrokenReason");
+    expect(await next.batchPatch(fx.id, fx.real.broken042Sha)).toMatchObject({
+      installed: true,
+      drift: false,
+      blocked: undefined,
+    });
+  });
+
+  it("refuses to upgrade when the person edited inside Find Broken Links, keeping 0.0.34 active", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-edited-mod-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr, workspace } = await fx.installOn034(["broken"]);
+    const modFile = NodePath.join(workspace, "crates/store/src/broken_links.rs");
+    await NodeFSP.writeFile(
+      modFile,
+      (await NodeFSP.readFile(modFile, "utf8")).replace("Missing target", "Custom missing label"),
+    );
+    await mgr.preview(fx.id, await mgr.diff(fx.id));
+    await mgr.save(fx.id);
+    const beforeDist = await mgr.activeDist(fx.id);
+    const stateFile = NodePath.join(fx.storeRoot, fx.id, "editions.json");
+    const beforeState = await NodeFSP.readFile(stateFile, "utf8");
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await expect(next.upgrade(fx.id, false)).rejects.toThrow(/conflict|merge/i);
+
+    expect(await next.activeDist(fx.id)).toEqual(beforeDist);
+    expect(await NodeFSP.readFile(stateFile, "utf8")).toBe(beforeState);
+    expect((await fx.readActive(next))?.broken).toContain("Custom missing label");
+  });
+
+  it("refuses to upgrade when one of two installed mods has no 0.0.42 version", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-missing-mod-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr } = await fx.installOn034(["broken", "backlinks"]);
+    const beforeDist = await mgr.activeDist(fx.id);
+    const stateFile = NodePath.join(fx.storeRoot, fx.id, "editions.json");
+    const beforeState = await NodeFSP.readFile(stateFile, "utf8");
+
+    fx.switchTo042();
+    await NodeFSP.unlink(NodePath.join(fx.reviewedDir, fx.real.backlinks042Sha + ".patch"));
+    const next = fx.makeManager();
+    await expect(next.upgrade(fx.id, false)).rejects.toThrow(/does not have an update/i);
+
+    expect(await next.activeDist(fx.id)).toEqual(beforeDist);
+    expect(await NodeFSP.readFile(stateFile, "utf8")).toBe(beforeState);
+  });
+
+  it("leaves 0.0.34 active when the upgrade is cancelled or crashes mid-build", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-cancel-crash-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr } = await fx.installOn034(["broken"]);
+    const beforeDist = await mgr.activeDist(fx.id);
+    const appDir = NodePath.join(fx.storeRoot, fx.id);
+    const stateFile = NodePath.join(appDir, "editions.json");
+    const beforeState = await NodeFSP.readFile(stateFile, "utf8");
+    const stages = async () =>
+      (await NodeFSP.readdir(appDir)).filter((entry) => entry.startsWith("workspace-"));
+
+    fx.switchTo042();
+
+    // 1. Cancel in the middle of the build.
+    const abort = new AbortController();
+    const cancelled = fx.makeManager(async (ctx) => {
+      abort.abort(new Error("user cancelled"));
+      await fx.buildCommand(ctx);
+    });
+    await expect(cancelled.upgrade(fx.id, false, abort.signal)).rejects.toThrow("user cancelled");
+    expect(await cancelled.activeDist(fx.id)).toEqual(beforeDist);
+    expect(await NodeFSP.readFile(stateFile, "utf8")).toBe(beforeState);
+    expect(await stages()).toEqual([]);
+
+    // 2. Crash mid-build.
+    const crashed = fx.makeManager(async () => {
+      throw new Error("simulated crash during build");
+    });
+    await expect(crashed.upgrade(fx.id, false)).rejects.toThrow("simulated crash during build");
+    expect(await crashed.activeDist(fx.id)).toEqual(beforeDist);
+    expect(await NodeFSP.readFile(stateFile, "utf8")).toBe(beforeState);
+    expect(await stages()).toEqual([]);
+
+    // 3. Subsequent retry completes cleanly.
+    const recovered = fx.makeManager();
+    await recovered.upgrade(fx.id, false);
+    expect((await recovered.status(fx.id)).version).toBe("0.0.42");
+  });
+
+  it("shows Find Broken Links as installed on 0.0.34 and lets Remove succeed there", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-remove-on-034-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    await fx.installOn034(["broken"]);
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    const card = await next.batchPatch(fx.id, fx.real.broken042Sha);
+    expect(card).toMatchObject({
+      installed: true,
+      drift: false,
+      blocked: undefined,
+      text: fx.real.broken034,
+    });
+    expect(card?.replacement).toBeUndefined();
+
+    await next.applyReviewed(fx.id, {
+      operation: "remove",
+      patches: [
+        {
+          id: `${fx.id}:${fx.real.broken042Sha}`,
+          name: "Find broken links",
+          patch: card!.text,
+        },
+      ],
+      signal: new AbortController().signal,
+    });
+
+    expect(await next.batchPatch(fx.id, fx.real.broken042Sha)).toMatchObject({
+      installed: false,
+      drift: true,
+      blocked: expect.stringContaining("adaptation"),
+    });
+    const state = JSON.parse(
+      await NodeFSP.readFile(NodePath.join(fx.storeRoot, fx.id, "editions.json"), "utf8"),
+    ) as { active: { revision: string; version?: string } };
+    expect(state.active.revision).toBe(fx.rev034);
+    expect(state.active.version).toBe("0.0.34");
+  });
+
+  it("refuses atomically when an installed mod carries a draftPatch alongside a distant personal edit and a normal sibling", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-swap-draftpatch-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const { mgr, workspace } = await fx.installOn034(["backlinks"]);
+    // Create a distant personal draft on 0.0.34 in a file shared with Find Broken Links (app.rs line 1, far from mod hunks) so reviewedApply creates a real draftPatch receipt.
+    const appFile = NodePath.join(workspace, "crates/ui-egui/src/app.rs");
+    await NodeFSP.writeFile(
+      appFile,
+      (await NodeFSP.readFile(appFile, "utf8")).replace("// gap 0", "// distant personal line"),
+    );
+    const mods = [
+      {
+        version: 1 as const,
+        app: fx.id as "figcraft",
+        base: fx.rev034,
+        name: "Find broken links",
+        instructions: "Install Find broken links beside draft.",
+        patch: fx.real.broken034,
+      },
+    ];
+    const { candidate } = await mgr.adapt(fx.id, { action: "reviewedAdapt", mods });
+    if (!candidate) throw new Error("Expected adapt candidate");
+    try {
+      await git(candidate.workspace, [
+        "apply",
+        "--whitespace=nowarn",
+        NodePath.join(tmp.path, "patches/reviewed", fx.real.broken034Sha + ".patch"),
+      ]);
+      const { patch } = await mgr.adapt(fx.id, { action: "reviewedInspect", mods, candidate });
+      await mgr.adapt(fx.id, { action: "reviewedApply", mods, candidate, expected: patch });
+    } finally {
+      await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+    }
+    // reviewedApply already saved the adapted edition (distant personal line + draftPatch receipt) with a clean checkout.
+    const appDir = NodePath.join(fx.storeRoot, fx.id);
+    const stateFile = NodePath.join(appDir, "editions.json");
+    const beforeDist = await mgr.activeDist(fx.id);
+    const beforeState = await NodeFSP.readFile(stateFile, "utf8");
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    await expect(next.upgrade(fx.id, false)).rejects.toThrow(/personal edits/i);
+
+    expect(await next.activeDist(fx.id)).toEqual(beforeDist);
+    expect(await NodeFSP.readFile(stateFile, "utf8")).toBe(beforeState);
+    expect(await NodeFSP.readFile(appFile, "utf8")).toContain("distant personal line");
+  });
+
+  it("removes an old 0.0.34 draftPatch receipt using the current 0.0.42 card ID and cleans draftMods", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-remove-draftpatch-034-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const mgr = fx.makeManager();
+    await mgr.ensureReviewed(fx.id, async () => true);
+    const workspace = await mgr.prepare(fx.id);
+    // Live draft in a file shared with Find Broken Links (app.rs line 1, far from mod hunks) so reviewedApply records draftPatch + draftMods.
+    const appFile = NodePath.join(workspace, "crates/ui-egui/src/app.rs");
+    await NodeFSP.writeFile(
+      appFile,
+      (await NodeFSP.readFile(appFile, "utf8")).replace("// gap 0", "// live draft line"),
+    );
+    const mods = [
+      {
+        version: 1 as const,
+        app: fx.id as "figcraft",
+        base: fx.rev034,
+        name: "Find broken links",
+        instructions: "Install Find broken links beside live draft.",
+        patch: fx.real.broken034,
+      },
+    ];
+    const { candidate } = await mgr.adapt(fx.id, { action: "reviewedAdapt", mods });
+    if (!candidate) throw new Error("Expected adapt candidate");
+    try {
+      await git(candidate.workspace, [
+        "apply",
+        "--whitespace=nowarn",
+        NodePath.join(tmp.path, "patches/reviewed", fx.real.broken034Sha + ".patch"),
+      ]);
+      const { patch } = await mgr.adapt(fx.id, { action: "reviewedInspect", mods, candidate });
+      await mgr.adapt(fx.id, { action: "reviewedApply", mods, candidate, expected: patch });
+    } finally {
+      await NodeFSP.rm(candidate.workspace, { recursive: true, force: true });
+    }
+
+    const stateFile = NodePath.join(fx.storeRoot, fx.id, "editions.json");
+    const beforeState = JSON.parse(await NodeFSP.readFile(stateFile, "utf8")) as {
+      draftMods?: string[];
+    };
+    expect(beforeState.draftMods).toContain(`${fx.id}:${fx.real.broken034Sha}`);
+
+    fx.switchTo042();
+    const next = fx.makeManager();
+    const card = await next.batchPatch(fx.id, fx.real.broken042Sha);
+    expect(card).toMatchObject({
+      installed: true,
+      drift: false,
+      blocked: undefined,
+      text: fx.real.broken034,
+    });
+    expect(card?.replacement).toBeUndefined();
+
+    await next.applyReviewed(fx.id, {
+      operation: "remove",
+      patches: [
+        {
+          id: `${fx.id}:${fx.real.broken042Sha}`,
+          name: "Find broken links",
+          patch: card!.text,
+        },
+      ],
+      signal: new AbortController().signal,
+    });
+
+    const afterState = JSON.parse(await NodeFSP.readFile(stateFile, "utf8")) as {
+      draftMods?: string[];
+    };
+    expect(afterState.draftMods ?? []).not.toContain(`${fx.id}:${fx.real.broken034Sha}`);
+    expect(await NodeFSP.readFile(appFile, "utf8")).toContain("live draft line");
+    expect(await next.batchPatch(fx.id, fx.real.broken042Sha)).toMatchObject({
+      installed: false,
+      drift: true,
+    });
+  });
+
+  it("prefers the recorded family receipt over an overlapping v1 patch so Remove leaves neither v2 file behind", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-family-receipt-v2-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const v1 = [
+      "diff --git a/crates/store/src/file_a.rs b/crates/store/src/file_a.rs",
+      "new file mode 100644",
+      "--- /dev/null",
+      "+++ b/crates/store/src/file_a.rs",
+      "@@ -0,0 +1 @@",
+      "+pub const A: u32 = 1;",
+      "",
+    ].join("\n");
+    const v2 =
+      v1 +
+      [
+        "diff --git a/crates/store/src/file_b.rs b/crates/store/src/file_b.rs",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/crates/store/src/file_b.rs",
+        "@@ -0,0 +1 @@",
+        "+pub const B: u32 = 2;",
+        "",
+      ].join("\n");
+    const v1Sha = NodeCrypto.hash("sha256", v1);
+    const v2Sha = NodeCrypto.hash("sha256", v2);
+    const reviewedDir = NodePath.join(tmp.path, "patches", "reviewed");
+    await NodeFSP.writeFile(NodePath.join(reviewedDir, v1Sha + ".patch"), v1);
+    await NodeFSP.writeFile(NodePath.join(reviewedDir, v2Sha + ".patch"), v2);
+
+    let rev = fx.rev034;
+    const id = fx.id;
+    const fontsRev = await git(NodePath.join(tmp.path, "fonts"), ["rev-parse", "HEAD"]);
+    const mgr = createEditorSourceEditions(fx.storeRoot, {
+      env: {
+        PATH: [NodePath.join(tmp.path, "bin"), NodePath.dirname(await gitBinary)].join(
+          NodePath.delimiter,
+        ),
+      },
+      resolveSpec: (editorId) =>
+        editorId === id
+          ? {
+              kind: "rust-trunk",
+              id,
+              name: "NoteCraft",
+              source: NodePath.join(tmp.path, "upstream"),
+              version: rev === fx.rev034 ? "0.0.34" : "0.0.42",
+              revision: rev,
+              additionalReviewedPatches: [
+                {
+                  name: "Two-file mod",
+                  description: "Adds A and B",
+                  sha256: v2Sha,
+                  previousPatchIds: [v1Sha],
+                },
+              ],
+              webDir: "apps/figcraft-web",
+              cargoBin: "figcraft-web",
+              cargoProfile: "release",
+              wasmBindgen: "0.2.129",
+              minRustMinor: 95,
+              fontsSource: NodePath.join(tmp.path, "fonts"),
+              fontsRevision: fontsRev,
+              canvasId: "figcraft_canvas",
+              editableRoots: ["apps/figcraft-web/", "crates/"],
+            }
+          : undefined,
+      basePatchesDir: () => NodePath.join(tmp.path, "patches"),
+      buildCommand: fx.buildCommand,
+    });
+    await mgr.ensureReviewed(id, async () => true);
+    const workspace = await mgr.prepare(id);
+    await mgr.applyReviewed(id, {
+      operation: "install",
+      patches: [{ id: `${id}:${v2Sha}`, name: "Two-file mod", patch: v2 }],
+      signal: new AbortController().signal,
+    });
+    // Switch base revision so mismatch is true; both v1 and v2 reverse-check, but v2's receipt must win.
+    rev = fx.rev042;
+    const card = await mgr.batchPatch(id, v2Sha);
+    expect(card).toMatchObject({ installed: true, drift: false, blocked: undefined, text: v2 });
+
+    await mgr.applyReviewed(id, {
+      operation: "remove",
+      patches: [{ id: `${id}:${v2Sha}`, name: "Two-file mod", patch: card!.text }],
+      signal: new AbortController().signal,
+    });
+    await expect(
+      NodeFSP.access(NodePath.join(workspace, "crates/store/src/file_a.rs")),
+    ).rejects.toThrow();
+    await expect(
+      NodeFSP.access(NodePath.join(workspace, "crates/store/src/file_b.rs")),
+    ).rejects.toThrow();
+  });
+
+  it("refuses ambiguous no-receipt v1/v2 fallback matches without modifying either file", async () => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "notecraft-ambiguous-fallback-"),
+    );
+    const fx = await createRealNoteCraftUpgradeFixture(tmp.path);
+    const v1 = [
+      "diff --git a/crates/store/src/file_a.rs b/crates/store/src/file_a.rs",
+      "new file mode 100644",
+      "--- /dev/null",
+      "+++ b/crates/store/src/file_a.rs",
+      "@@ -0,0 +1 @@",
+      "+pub const A: u32 = 1;",
+      "",
+    ].join("\n");
+    const v2 =
+      v1 +
+      [
+        "diff --git a/crates/store/src/file_b.rs b/crates/store/src/file_b.rs",
+        "new file mode 100644",
+        "--- /dev/null",
+        "+++ b/crates/store/src/file_b.rs",
+        "@@ -0,0 +1 @@",
+        "+pub const B: u32 = 2;",
+        "",
+      ].join("\n");
+    const v1Sha = NodeCrypto.hash("sha256", v1);
+    const v2Sha = NodeCrypto.hash("sha256", v2);
+    const reviewedDir = NodePath.join(tmp.path, "patches", "reviewed");
+    await NodeFSP.writeFile(NodePath.join(reviewedDir, v1Sha + ".patch"), v1);
+    await NodeFSP.writeFile(NodePath.join(reviewedDir, v2Sha + ".patch"), v2);
+
+    let rev = fx.rev034;
+    const id = fx.id;
+    const fontsRev = await git(NodePath.join(tmp.path, "fonts"), ["rev-parse", "HEAD"]);
+    const mgr = createEditorSourceEditions(fx.storeRoot, {
+      env: {
+        PATH: [NodePath.join(tmp.path, "bin"), NodePath.dirname(await gitBinary)].join(
+          NodePath.delimiter,
+        ),
+      },
+      resolveSpec: (editorId) =>
+        editorId === id
+          ? {
+              kind: "rust-trunk",
+              id,
+              name: "NoteCraft",
+              source: NodePath.join(tmp.path, "upstream"),
+              version: rev === fx.rev034 ? "0.0.34" : "0.0.42",
+              revision: rev,
+              additionalReviewedPatches: [
+                {
+                  name: "Two-file mod",
+                  description: "Adds A and B",
+                  sha256: v2Sha,
+                  previousPatchIds: [v1Sha],
+                },
+              ],
+              webDir: "apps/figcraft-web",
+              cargoBin: "figcraft-web",
+              cargoProfile: "release",
+              wasmBindgen: "0.2.129",
+              minRustMinor: 95,
+              fontsSource: NodePath.join(tmp.path, "fonts"),
+              fontsRevision: fontsRev,
+              canvasId: "figcraft_canvas",
+              editableRoots: ["apps/figcraft-web/", "crates/"],
+            }
+          : undefined,
+      basePatchesDir: () => NodePath.join(tmp.path, "patches"),
+      buildCommand: fx.buildCommand,
+    });
+    await mgr.ensureReviewed(id, async () => true);
+    const workspace = await mgr.prepare(id);
+    // Save both file_a.rs and file_b.rs manually (no adapted.json receipt), so both v1 and v2 reverse-check.
+    await NodeFSP.writeFile(
+      NodePath.join(workspace, "crates/store/src/file_a.rs"),
+      "pub const A: u32 = 1;\n",
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(workspace, "crates/store/src/file_b.rs"),
+      "pub const B: u32 = 2;\n",
+    );
+    await mgr.preview(id, await mgr.diff(id));
+    await mgr.save(id);
+    const beforeDist = await mgr.activeDist(id);
+
+    rev = fx.rev042;
+    expect(await mgr.batchPatch(id, v2Sha)).toMatchObject({ installed: false, drift: true });
+    await expect(mgr.upgrade(id, false)).rejects.toThrow(/more than one version/i);
+    expect(await mgr.activeDist(id)).toEqual(beforeDist);
+    expect(
+      await NodeFSP.readFile(NodePath.join(workspace, "crates/store/src/file_a.rs"), "utf8"),
+    ).toBe("pub const A: u32 = 1;\n");
+    expect(
+      await NodeFSP.readFile(NodePath.join(workspace, "crates/store/src/file_b.rs"), "utf8"),
+    ).toBe("pub const B: u32 = 2;\n");
+  });
 });

@@ -7,11 +7,17 @@ const origin = "t3code-dev://app";
 const pin = (id: string) => artcraftCatalog.find((app) => app.id === id)!.web!;
 const entry = (id: string, path = "/") => new URL(`t3code-dev://${id}.artcraft.invalid${path}`);
 
-it("guards only the pinned entry page of DeckCraft, GridCraft and PdfCraft", () => {
-  for (const id of ["deckcraft", "gridcraft", "pdfcraft"])
-    expect(editorFocusScript(entry(id), pin(id), origin)).toMatch(/^<script>/);
-  expect(editorFocusScript(entry("deckcraft", "/?control"), pin("deckcraft"), origin)).not.toBe("");
-  expect(editorFocusScript(entry("wordcraft"), pin("wordcraft"), origin)).toBe("");
+it("guards the pinned entry page of every catalog web editor", () => {
+  for (const app of artcraftCatalog) {
+    if (!app.web) continue;
+    expect(editorFocusScript(entry(app.id), app.web, origin)).toMatch(/^<script>/);
+  }
+  expect(editorFocusScript(entry("figcraft", "/?control"), pin("figcraft"), origin)).not.toBe("");
+  expect(editorFocusScript(entry("vectorcraft", "/?control"), pin("vectorcraft"), origin)).not.toBe(
+    "",
+  );
+  expect(editorFocusScript(entry("materialcraft"), pin("materialcraft"), origin)).not.toBe("");
+  expect(editorFocusScript(entry("unknown-app"), pin("deckcraft"), origin)).toBe("");
   expect(editorFocusScript(entry("deckcraft", "/other"), pin("deckcraft"), origin)).toBe("");
   expect(editorFocusScript(entry("deckcraft"), { ...pin("deckcraft"), sha256: "a" }, origin)).toBe(
     "",
@@ -21,77 +27,68 @@ it("guards only the pinned entry page of DeckCraft, GridCraft and PdfCraft", () 
   ).toBe("");
 });
 
-function mount(size = { w: 800, h: 600 }) {
+function mount(hasKeyboard: boolean) {
   const calls: string[] = [];
   class Element {
-    focus(_options?: object) {
-      calls.push("element");
+    readonly name: string;
+    constructor(name: string) {
+      this.name = name;
+    }
+    focus() {
+      calls.push(this.name);
+      page.activeElement = this;
     }
   }
-  let report!: (entries: { isIntersecting: boolean; isVisible: boolean }[]) => void;
-  const win = {
+  const canvas = new Element("canvas");
+  const body = new Element("body");
+  const documentElement = new Element("html");
+  const page = {
+    body,
+    documentElement,
+    activeElement: body as Element | null,
+    hasFocus: () => hasKeyboard,
+    querySelector: (selector: string) =>
+      selector === "canvas[tabindex]" || selector === "canvas" ? canvas : null,
+  };
+  const win = Object.assign(new EventTarget(), {
     parent: {},
-    innerWidth: size.w,
-    innerHeight: size.h,
-    focus: () => calls.push("window"),
-  };
-  class Observer {
-    constructor(callback: typeof report, options: object) {
-      report = callback;
-      Object.assign(win, { observerOptions: options });
-    }
-    observe() {}
-  }
+    focus: () => void calls.push("window"),
+  });
   NodeVM.runInNewContext(
-    editorFocusScript(entry("deckcraft"), pin("deckcraft"), origin).slice(8, -9),
-    {
-      window: win,
-      HTMLElement: Element,
-      IntersectionObserver: Observer,
-      document: { documentElement: {} },
-    },
+    editorFocusScript(entry("figcraft"), pin("figcraft"), origin).slice(8, -9),
+    { window: win, HTMLElement: Element, document: page },
   );
-  return {
-    calls,
-    win,
-    element: new Element(),
-    report: (...entries: Parameters<typeof report>[0]) => report(entries),
+  const giveKeyboard = () => {
+    hasKeyboard = true;
+    win.dispatchEvent(new Event("focus"));
   };
+  const blurToBody = () => {
+    hasKeyboard = false;
+    page.activeElement = body;
+  };
+  return { calls, win, page, giveKeyboard, blurToBody, input: new Element("input") };
 }
 
-it("keeps focus() to itself until the frame has reported itself painted", () => {
-  const frame = mount();
-  expect(frame.win).toMatchObject({ observerOptions: { trackVisibility: true } });
-  frame.element.focus();
-  frame.win.focus();
-  expect(frame.calls).toEqual([]);
-
-  frame.report({ isIntersecting: true, isVisible: true });
-  frame.element.focus();
-  frame.win.focus();
-  expect(frame.calls).toEqual(["element", "window"]);
+it("lets an editor focus itself while its frame has the keyboard", () => {
+  const { calls, input, giveKeyboard } = mount(true);
+  input.focus();
+  // Coming back to the frame leaves the keyboard where the editor put it.
+  giveKeyboard();
+  expect(calls).toEqual(["input"]);
 });
 
-it.each([
-  ["display:none", { isIntersecting: false, isVisible: false }],
-  ["visibility:hidden or opacity:0", { isIntersecting: true, isVisible: false }],
-])("suppresses focus() while %s and resumes when shown", (_name, hidden) => {
-  const frame = mount();
-  frame.report({ isIntersecting: true, isVisible: true });
-  frame.report(hidden);
-  frame.element.focus();
-  frame.win.focus();
-  expect(frame.calls).toEqual([]);
-  frame.report({ isIntersecting: true, isVisible: true });
-  frame.element.focus();
-  expect(frame.calls).toEqual(["element"]);
-});
-
-it("suppresses focus() in a frame with no size", () => {
-  const frame = mount({ w: 0, h: 0 });
-  frame.report({ isIntersecting: true, isVisible: true });
-  frame.element.focus();
-  expect(frame.calls).toEqual([]);
+it("blocks unfocused focus() steals (e.g. reload beside chat) and restores canvas on window focus", () => {
+  const { calls, win, input, giveKeyboard, blurToBody } = mount(false);
+  input.focus();
+  win.focus();
+  expect(calls).toEqual([]);
+  // Shell gives the frame keyboard focus (e.g. Close others or warm sidebar switch).
+  giveKeyboard();
+  expect(calls).toEqual(["canvas"]);
+  // Hiding/blurring back to body and returning focuses the canvas again.
+  blurToBody();
+  giveKeyboard();
+  expect(calls).toEqual(["canvas", "canvas"]);
 });
 
 it("does nothing outside a frame", () => {

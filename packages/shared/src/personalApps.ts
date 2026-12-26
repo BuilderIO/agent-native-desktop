@@ -11,6 +11,7 @@ export const portableMods = Schema.Array(
     "agent-mentions",
     "color-variants",
     "photo-copy",
+    "photo-fill",
   ]),
 ).check(Schema.isMaxLength(6));
 export const personalHead = Schema.Struct({

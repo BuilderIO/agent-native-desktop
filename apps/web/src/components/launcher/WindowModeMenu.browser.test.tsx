@@ -13,9 +13,9 @@ const mocks = vi.hoisted(() => ({
       ({}) as Record<string, unknown>,
   ),
 }));
+vi.mock("./library", () => ({ hasMacTools: true }));
 vi.mock("./sourceClient", () => ({
   hasT3: true,
-  hasSource: true,
   hasT3Shortcut: false,
   subscribeToT3Window: mocks.subscribe,
   source: mocks.call,

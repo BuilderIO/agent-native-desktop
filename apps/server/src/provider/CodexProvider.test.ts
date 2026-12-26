@@ -19,6 +19,7 @@ import {
   checkCodexProviderStatus,
   codexCustomEndpoint,
   codexRoutesSpendNativeQuota,
+  codexSupportedRuntimeModes,
   makeCodexSkillsProbe,
   mapCodexModelCapabilities,
 } from "./CodexProvider.ts";
@@ -376,6 +377,14 @@ it("reports native quota only for an OpenAI login on a native route", () => {
     ["openai proxy url", chatgpt, true, { openai_base_url: "https://proxy.example.com" }, false],
     ["custom provider", chatgpt, true, hub, false],
     ["unknown provider id", chatgpt, true, { model_provider: "missing" }, false],
+    ["built-in local provider", chatgpt, true, { model_provider: "ollama" }, false],
+    [
+      "provider without an address",
+      chatgpt,
+      true,
+      { model_provider: "other", model_providers: { other: {} } },
+      false,
+    ],
     ["unreadable config", chatgpt, true, null, false],
     ["login not required", chatgpt, false, {}, false],
     ["api key", { type: "apiKey" }, true, {}, false],
@@ -395,4 +404,20 @@ it("reports native quota only for an OpenAI login on a native route", () => {
   );
   assert.strictEqual(codexCustomEndpoint({ openai_base_url: "https://chatgpt.com/x" }), undefined);
   assert.strictEqual(codexCustomEndpoint({}), undefined);
+});
+
+it("offers only the modes whose sandbox Codex's managed requirements allow", () => {
+  assert.deepStrictEqual(
+    codexSupportedRuntimeModes({
+      requirements: { allowedSandboxModes: ["read-only", "workspace-write"] },
+    }),
+    ["approval-required", "auto-accept-edits", "auto"],
+  );
+  assert.deepStrictEqual(
+    codexSupportedRuntimeModes({ requirements: { allowedSandboxModes: ["workspace-write"] } }),
+    ["auto-accept-edits", "auto"],
+  );
+  assert.strictEqual(codexSupportedRuntimeModes({ requirements: null }), undefined);
+  assert.strictEqual(codexSupportedRuntimeModes({ requirements: {} }), undefined);
+  assert.strictEqual(codexSupportedRuntimeModes(undefined), undefined);
 });

@@ -42,8 +42,20 @@ vi.mock("~/rpc/atomRegistry", () => ({
         [
           "local",
           {
-            settings: {},
-            providers: [{ instanceId: "codex", enabled: true, auth: { status: "authenticated" } }],
+            settings: { providerInstances: {}, projectSettingsOverrides: {} },
+            providers: [
+              {
+                instanceId: "codex",
+                driver: "codex",
+                enabled: true,
+                installed: true,
+                status: "ready",
+                auth: { status: "authenticated" },
+                models: [],
+                slashCommands: [],
+                skills: [],
+              },
+            ],
           },
         ],
       ]),
@@ -404,3 +416,69 @@ it.each(["installed", "cancelled", "unverified"] as const)(
     }
   },
 );
+
+it("re-arms one repair turn from the repairable field while keeping storage and cancel rules", async () => {
+  api.connected = true;
+  const repairThread = scope("repair-field");
+  api.createThread.mockResolvedValueOnce(repairThread);
+  const repairable = startAppInstall("dbeaver", here);
+  const resume = vi
+    .fn()
+    .mockResolvedValueOnce({
+      status: "failed" as const,
+      detail: "The automatic install did not finish. Check the app’s current state first.",
+      repairable: true,
+    })
+    .mockResolvedValueOnce({ status: "superseded" as const, detail: "DBeaver" });
+  const returned: unknown[] = [];
+  api.sendTurn.mockImplementation(async (ref: ScopedThreadRef) => {
+    returned.push(await acquireFromChat(ref, "dbeaver", "get", here));
+  });
+  try {
+    expect(await repairable.run(resume)).toBe(true);
+    expect(resume).toHaveBeenCalledTimes(2);
+    expect(returned[0]).toEqual({
+      status: "failed",
+      detail: "The automatic install did not finish. Check the app’s current state first.",
+    });
+
+    const spaceThread = scope("repair-space");
+    api.createThread.mockResolvedValueOnce(spaceThread);
+    const lowSpace = startAppInstall("excalidraw", here);
+    const spaceResume = vi.fn().mockResolvedValueOnce({
+      status: "failed" as const,
+      detail: "There is insufficient storage. Do not delete personal files.",
+      repairable: true,
+    });
+    api.sendTurn.mockImplementationOnce(async (ref: ScopedThreadRef) => {
+      await acquireFromChat(ref, "excalidraw", "get", here);
+    });
+    const spaceRun = lowSpace.run(spaceResume);
+    await vi.waitFor(() => expect(sessionForThread(spaceThread)?.items[0]?.state).toBe("storage"));
+    expect(spaceResume).toHaveBeenCalledOnce();
+    lowSpace.cancel();
+    expect(await spaceRun).toBe(false);
+    lowSpace.finish("cancelled");
+
+    const cancelThread = scope("repair-cancel");
+    api.createThread.mockResolvedValueOnce(cancelThread);
+    const cancelled = startAppInstall("ghostty", here);
+    const cancelResume = vi.fn(async () => {
+      cancelled.cancel();
+      return {
+        status: "failed" as const,
+        detail: "The automatic install did not finish. Check the app’s current state first.",
+        repairable: true,
+      };
+    });
+    api.sendTurn.mockImplementationOnce(async (ref: ScopedThreadRef) => {
+      await acquireFromChat(ref, "ghostty", "get", here);
+    });
+    expect(await cancelled.run(cancelResume)).toBe(false);
+    expect(cancelResume).toHaveBeenCalledOnce();
+    cancelled.finish("cancelled");
+  } finally {
+    repairable.finish("installed");
+    api.sendTurn.mockReset();
+  }
+});
