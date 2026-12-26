@@ -12,6 +12,7 @@ export { FLOATING_POINTER_HOVER_CHANNEL } from "../native/FloatingPointerBridge.
 export const NATIVE_VOICE_PREFERENCES_CHANNEL = "desktop:native-voice-preferences";
 export const NATIVE_VOICE_ENABLED_CHANNEL = "desktop:native-voice-enabled";
 export const NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL = "desktop:native-voice-launch-at-login";
+export const NATIVE_LOGIN_ITEM_CHANNEL = "desktop:native-login-item";
 export const NATIVE_VOICE_MICROPHONES_CHANNEL = "desktop:native-voice-microphones";
 export const NATIVE_VOICE_UPDATE_CHANNEL = "desktop:native-voice-update";
 export const BROWSER_CONTROL_GET_CHANNEL = "agent-native:browser-control:get";
