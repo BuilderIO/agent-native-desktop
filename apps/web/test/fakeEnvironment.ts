@@ -641,27 +641,16 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
-    readonly voiceTranscription?: boolean;
   },
 ): Disposable {
   threads = fixtures;
-  const config = makeServerConfig(
-    options?.providers ?? [CODEX_PROVIDER],
-    fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
-    options?.settings,
-    options?.scratchWorkspaceRoot,
-  );
-  const { environment } = config;
   baseServerConfig = {
-    ...config,
-    ...(options?.voiceTranscription
-      ? {
-          environment: {
-            ...environment,
-            capabilities: { ...environment.capabilities, voiceTranscription: true },
-          },
-        }
-      : {}),
+    ...makeServerConfig(
+      options?.providers ?? [CODEX_PROVIDER],
+      fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
+      options?.settings,
+      options?.scratchWorkspaceRoot,
+    ),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
     ...(options?.useScratchProject ? { scratchWorkspaceRoot: project.workspaceRoot } : {}),
   };

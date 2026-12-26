@@ -5,6 +5,7 @@ import {
   voiceInputBlocksSubmission,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
+  type VoiceRecordingHandler,
   type VoiceInputFailure,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
@@ -20,11 +21,11 @@ import type {
   SpeechStreamText,
   SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
-import { encodeSpeechWav, resolveSpeechVocabulary } from "@t3tools/shared/speech";
+import { DEFAULT_CLIENT_SETTINGS, EnvironmentInternalError } from "@t3tools/contracts";
+import { resolveSpeechVocabulary } from "@t3tools/shared/speech";
+import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";
 
-import { resolveCleanupScope, type CleanupOwner, type CleanupTarget } from "./cleanupScope";
 import { toastManager } from "../components/ui/toast";
 import { chooseRecordingMicrophone } from "./browserMicrophones";
 import {
@@ -41,6 +42,8 @@ import {
 import { getMessages, msg, useMessages } from "gt-react";
 import { translatableError } from "@t3tools/client-runtime/errors";
 
+const isEnvironmentInternalError = Schema.is(EnvironmentInternalError);
+
 export const IDLE_VOICE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 
 type DraftInput = {
@@ -48,25 +51,20 @@ type DraftInput = {
   readonly selection: { readonly start: number; readonly end: number };
 };
 
-/** Cleanup reads the editor again at dispatch, including when retrying saved audio. */
+/** What a recording needs from its editor, read once when it starts. */
 export type VoiceRecordingContext = {
   readonly environmentId: EnvironmentId;
   readonly projectName: string | null;
   readonly projectWords: SpeechCustomWords;
   readonly clientSettings: ClientSettings;
   readonly cleanup: boolean;
-  readonly cleanupScope: CleanupTarget | null;
   readonly cleanupPrepared: PreparedConnection | null;
   /** False when the editor shows no live transcript, so the stream skips partial text. */
   readonly partialText: boolean;
 };
 
 export type VoiceInputTarget = {
-  /** The editor that holds the recording. Only its leaving can end it. */
-  readonly view: symbol;
-  /** Whether that editor is open, enabled and still shows this draft. */
-  readonly isLive: () => boolean;
-  readonly attachRecording?: ((wav: Uint8Array<ArrayBuffer>) => Promise<void>) | null;
+  readonly attachRecording?: VoiceRecordingHandler | null;
   readonly ownerKey: string;
   /** Names the draft in the indicator shown while its editor is off screen. */
   readonly label: string | null;
@@ -78,13 +76,6 @@ export type VoiceInputTarget = {
   readonly readDraft: () => DraftInput | null;
   readonly commitDraft: (text: string, selection: DraftInput["selection"]) => void;
   readonly readContext: () => VoiceRecordingContext;
-};
-
-/** An enabled editor that can take over its draft's recording. */
-type VoiceInputView = {
-  readonly ownerKey: string;
-  /** Null when the editor is about to leave the draft or be disabled. */
-  readonly createTarget: () => VoiceInputTarget | null;
 };
 
 export type VoiceInputSessionSnapshot = {
@@ -137,7 +128,6 @@ export class VoiceInputSession {
   readonly key: SessionKey;
   private readonly controller: VoiceInputController;
   private target: VoiceInputTarget | null = null;
-  private readonly views = new Map<symbol, VoiceInputView>();
   private pendingSubmission: {
     readonly ownerKey: string;
     readonly submit: (text: string) => void;
@@ -166,7 +156,6 @@ export class VoiceInputSession {
       | {
           readonly cleanup: SpeechPostProcessingOptions | null;
           readonly cleanupGrant: string | null;
-          readonly cleanupOrigin: CleanupOwner | null;
           readonly cleanupPrepared: PreparedConnection | null;
         }
       | undefined;
@@ -191,7 +180,6 @@ export class VoiceInputSession {
         });
         recordingPreferences = {
           cleanupGrant,
-          cleanupOrigin: context.cleanupScope?.owner ?? null,
           cleanupPrepared: context.cleanupPrepared,
           cleanup: cleanupEnabled
             ? {
@@ -233,14 +221,6 @@ export class VoiceInputSession {
           },
         })
       : createAppleSpeechVoiceInputPlatform(platformInput);
-    const cleanupUnavailable = async () => {
-      const m = await getMessages();
-      toastManager.add({
-        type: "info",
-        title: m(msg("Transcript cleanup failed")),
-        description: m(msg("The original transcript was added.")),
-      });
-    };
     const postProcess: NonNullable<VoiceInputControllerDependencies["postProcess"]> = (
       transcript,
       options,
@@ -253,8 +233,7 @@ export class VoiceInputSession {
         this.target?.ownerKey !== options.draft.ownerKey
       )
         return null;
-      const origin = preferences.cleanupOrigin;
-      if (!preferences.cleanupPrepared || !origin)
+      if (!preferences.cleanupPrepared)
         return Promise.reject(
           translatableError(msg("The draft's environment is unavailable for transcript cleanup.")),
         );
@@ -264,40 +243,24 @@ export class VoiceInputSession {
           transcript,
           cleanupContext(options.draft),
           preferences.cleanup,
-          () => {
-            const target = this.target;
-            if (!target || target.ownerKey !== options.draft.ownerKey) return null;
-            const current = target.readContext();
-            if (!current.cleanup || current.cleanupPrepared !== preferences.cleanupPrepared) {
-              return null;
-            }
-            return resolveCleanupScope(origin, current.cleanupScope);
-          },
           () => hasAudioConsent() && preferences.cleanupGrant === readCleanupGrant(),
         ),
         options,
-      ).then((result) => {
-        if (result.skipped && !options.signal.aborted) void cleanupUnavailable();
-        return result.text;
-      });
+      ).then((result) => result.text);
     };
     this.controller = new VoiceInputController({
       retryFailedRecording: true,
       recorder: platform.recorder,
       canStart: () => !this.target?.attachRecording || readRawAudioChoice() === true,
       getRecordingHandler: () => {
-        const attach = this.target?.attachRecording;
-        if (!attach) return null;
-        return async (uri, { signal }) => {
-          const response = await fetch(uri, { signal });
-          const samples = new Float32Array(await response.arrayBuffer());
-          signal.throwIfAborted();
-          const wav = encodeSpeechWav(samples);
-          // Another view can take over during each wait, so ask who holds the recording after it.
-          await (this.currentTarget()?.attachRecording ?? attach)(wav);
-          if (this.pendingSubmission) await this.currentTarget()?.waitForSubmission?.(signal);
-          const target = this.currentTarget();
-          if (!signal.aborted && target && this.pendingSubmission?.ownerKey === target.ownerKey) {
+        const target = this.target;
+        const attach = target?.attachRecording;
+        if (!target || !attach) return null;
+        return async (uri, options) => {
+          await attach(uri, options);
+          const waiting = this.pendingSubmission && target.waitForSubmission?.(options.signal);
+          if (waiting) await waiting;
+          if (!options.signal.aborted && this.pendingSubmission?.ownerKey === target.ownerKey) {
             const draft = target.readDraft();
             if (draft) this.pendingSubmission.text = draft.text;
           }
@@ -309,17 +272,26 @@ export class VoiceInputSession {
       releaseRecording: async () => platform.cancelRecording(),
       deleteRecording: platform.deleteRecording,
       postProcess,
-      onPostProcessingError: cleanupUnavailable,
+      onPostProcessingError: async (error) => {
+        const m = await getMessages();
+        const added = m(msg("The original transcript was added."));
+        const detail = isEnvironmentInternalError(error) ? error.detail : undefined;
+        toastManager.add({
+          type: "warning",
+          title: m(msg("Transcript cleanup failed")),
+          description: detail ? `${detail} ${added}` : added,
+        });
+      },
       waitForDraft: (signal) => {
         const target = this.target;
         const waiting = this.pendingSubmission && target?.waitForSubmission?.(signal);
         if (!waiting) return target?.waitForDraft?.(signal);
         return waiting.then(() =>
-          signal.aborted ? undefined : this.currentTarget()?.waitForDraft?.(signal),
+          signal.aborted ? undefined : this.target?.waitForDraft?.(signal),
         );
       },
       readDraft: (): VoiceDraftSnapshot | null => {
-        const target = this.currentTarget();
+        const target = this.target;
         const draft = target?.readDraft();
         return target && draft ? { ownerKey: target.ownerKey, ...draft } : null;
       },
@@ -410,47 +382,11 @@ export class VoiceInputSession {
     return this.controller.start();
   }
 
-  /** A view that opens takes over a recording whose own view is gone, never one still held. */
-  join(id: symbol, view: VoiceInputView): void {
-    this.views.set(id, view);
-    this.currentTarget();
-  }
-
-  /**
-   * A view closed, switched drafts or was disabled. If it held the recording, another view of the
-   * draft takes over. Otherwise a stored draft keeps recording under the global Stop button.
-   */
-  leave(id: symbol, disabled: boolean): void {
-    const ownerKey = this.views.get(id)?.ownerKey;
-    this.views.delete(id);
-    const target = this.target;
-    if (!target || target.view !== id || target.ownerKey !== ownerKey || this.handOver()) return;
-    if (!disabled && target.persistent && target.readDraft() !== null) return;
-    this.cancel();
-  }
-
-  /** The view that holds the recording, after another one takes over from a view that is not live. */
-  private currentTarget(): VoiceInputTarget | null {
-    if (this.target && !this.target.isLive()) this.handOver();
-    return this.target;
-  }
-
-  private handOver(): boolean {
-    const previous = this.target;
-    if (!previous || this.state.phase === "idle") return false;
-    for (const view of this.views.values()) {
-      const next = view.ownerKey === previous.ownerKey ? view.createTarget() : null;
-      if (!next) continue;
-      // The new view's model may differ, but this stays the kind of recording it started as.
-      const attachRecording = previous.attachRecording
-        ? (next.attachRecording ?? previous.attachRecording)
-        : null;
-      const target = { ...next, attachRecording };
-      this.target = target;
-      this.publish({ ...this.snapshot, target });
-      return true;
-    }
-    return false;
+  /** A newly mounted editor for the recording's draft replaces the target that started it. */
+  adopt(target: VoiceInputTarget): void {
+    if (this.disposed || this.target?.ownerKey !== target.ownerKey) return;
+    this.target = target;
+    this.publish({ ...this.snapshot, target });
   }
 
   /** Only a successful transcript or recording attachment releases the queued send. */
@@ -481,6 +417,14 @@ export class VoiceInputSession {
 
   skipPostProcessing(): void {
     this.controller.skipPostProcessing();
+  }
+
+  /** The editor for `ownerKey` now shows another draft; only a persistent target whose stored draft still exists keeps going. */
+  ownerChanged(ownerKey: string): void {
+    if (this.target?.ownerKey !== ownerKey) return;
+    if (this.target.persistent && this.target.readDraft() !== null) return;
+    this.pendingSubmission = null;
+    this.controller.ownerChanged();
   }
 
   dispose(): void {
@@ -642,7 +586,7 @@ export function useVoiceInputSessionActivity<T>(
   );
 }
 
-// Enabled editors register the owner they show, so the indicator appears only while none can stop it.
+// Editors register the owner they show, so the indicator appears only while its draft is off screen.
 const presentedOwners = new Map<string, number>();
 const presentationListeners = new Set<() => void>();
 

@@ -184,26 +184,6 @@ it("cancels the recording on Escape outside other shown dictation editors", asyn
   expect(speech.cancel).toHaveBeenCalledTimes(2);
 });
 
-it("cancels on Escape from the focused one of two views of a recording chat", async () => {
-  const main = recording();
-  const pane = recording();
-  const paneRef = createRef<HTMLElement>();
-  await using screen = await render(
-    <>
-      <Probe speech={main} />
-      <Probe speech={pane} targetRef={paneRef} />
-      <section ref={paneRef}>
-        <textarea aria-label="Side chat" />
-      </section>
-    </>,
-  );
-  const field = screen.getByRole("textbox", { name: "Side chat" }).element() as HTMLElement;
-  field.focus();
-  field.dispatchEvent(escape());
-  expect(pane.cancel).toHaveBeenCalledOnce();
-  expect(main.cancel).not.toHaveBeenCalled();
-});
-
 function StashComposer({ speech }: { speech: ShortcutInput["speech"] }) {
   const formRef = useRef<HTMLFormElement>(null);
   const [open, setOpen] = useState(true);
