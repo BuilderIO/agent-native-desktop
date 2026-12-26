@@ -7,7 +7,7 @@ export const dbeaverComparePatchSha256 =
 export const dbeaverMermaidPatchSha256 =
   "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const photoCraftCommentsSha256 =
-  "38c44553eaa5502b8e7e52e16f7123cf845e9fee61e89e67ed8087a73e93c87f";
+  "09a0e7bf7b642319f691278c7bcf2ce88a9766c73d37a1f51a7b94a87a9a1673";
 export const splitInboxPatchSha256 =
   "3bfd6cf6e3517aeef7b46b70eb4a12705fbaa97726d8d3c6fa05d96a210198d8";
 export const checkRecipientsPatchSha256 =
@@ -595,9 +595,19 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["photocraft-check-fringes"].patchId,
       },
       {
+        name: sourcePackages["photocraft-smooth-brush"].manifest.title,
+        description: sourcePackages["photocraft-smooth-brush"].manifest.description,
+        sha256: sourcePackages["photocraft-smooth-brush"].patchId,
+      },
+      {
         name: sourcePackages["photocraft-keep-the-warp"].manifest.title,
         description: sourcePackages["photocraft-keep-the-warp"].manifest.description,
         sha256: sourcePackages["photocraft-keep-the-warp"].patchId,
+      },
+      {
+        name: sourcePackages["photocraft-clean-cutout"].manifest.title,
+        description: sourcePackages["photocraft-clean-cutout"].manifest.description,
+        sha256: sourcePackages["photocraft-clean-cutout"].patchId,
       },
     ],
     canvasId: "photocraft_canvas",

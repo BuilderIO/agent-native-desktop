@@ -224,9 +224,13 @@ it.each([
       const update = change(together, receipts, "update", old);
       if (direct) await expect(update).resolves.toBeDefined();
       else {
-        const failure = await update.catch((error: unknown) => error);
-        expect(failure).toMatchObject({ _tag: "ReviewedConflict" });
-        expect(failure).not.toMatchObject({ unclearPlace: true });
+        // If the sibling cannot be separated, an automatic retry could overwrite its edits.
+        await expect(update).rejects.toMatchObject({
+          _tag: "ReviewedConflict",
+          modId: first,
+          message: "These changes cannot be separated safely.",
+          unclearPlace: true,
+        });
       }
     }
   },

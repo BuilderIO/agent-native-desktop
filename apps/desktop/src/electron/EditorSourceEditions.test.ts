@@ -127,7 +127,19 @@ type BuildCommand = NonNullable<
   NonNullable<Parameters<typeof createEditorSourceEditions>[1]>["buildCommand"]
 >;
 
-async function createTestHarness(basePath: string, earlierFooter = "Default") {
+function renderPreimages(patches: string[], extra: Record<string, string>) {
+  const files: Record<string, string> = { ...extra };
+  for (const [file, lines] of preimages(patches)) {
+    files[file] = Array.from(lines, (line, index) => line ?? `// gap ${index}`).join("\n") + "\n";
+  }
+  return files;
+}
+
+async function createTestHarness(
+  basePath: string,
+  earlierFooter = "Default",
+  patches: string[] = [],
+) {
   const upstreamDir = NodePath.join(basePath, "upstream");
   const fontsDir = NodePath.join(basePath, "fonts");
   const patchesDir = NodePath.join(basePath, "patches");
@@ -136,12 +148,15 @@ async function createTestHarness(basePath: string, earlierFooter = "Default") {
   const storeRoot = NodePath.join(basePath, "store");
   const toolPath = await makeFakeTools(binDir, sysroot);
 
-  const rev1 = await makeFixtureRepo(upstreamDir, {
-    "Cargo.toml": "[workspace]\n",
-    "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
-    "apps/figcraft-web/src/web.rs": `pub const TITLE: &str = "Stock";\n`,
-    "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
-  });
+  const rev1 = await makeFixtureRepo(
+    upstreamDir,
+    renderPreimages(patches, {
+      "Cargo.toml": "[workspace]\n",
+      "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
+      "apps/figcraft-web/src/web.rs": `pub const TITLE: &str = "Stock";\n`,
+      "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
+    }),
+  );
   const fontsRev = await makeFixtureRepo(fontsDir, { "README.md": "fonts\n" });
 
   await NodeFSP.mkdir(patchesDir, { recursive: true });
@@ -3479,6 +3494,50 @@ it("offers an installed earlier reviewed version an Update that replaces it in p
   expect(bundle).toContain("Custom V1");
   expect(bundle).not.toContain("Custom V0");
 });
+
+it.each(["update", "remove"] as const)(
+  "can %s a saved Smooth brush v1 installation after restart",
+  async (operation) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "brush-"));
+    const dir = NodePath.resolve(
+      import.meta.dirname,
+      "../../../../agent-native/upstream/mods/photocraft/photocraft-smooth-brush",
+    );
+    const previous = "93ffccfe304d4324114606ba76caa954d308a8e8d992e8b56a2bc2c4173059fb";
+    const old = await NodeFSP.readFile(NodePath.join(dir, "previous", previous + ".patch"), "utf8");
+    const current = await NodeFSP.readFile(NodePath.join(dir, "changes.patch"), "utf8");
+    // Use the editor harness with the source lines shared by both packaged patches.
+    const fixture = await createTestHarness(tmp.path, "Default", [old, current]);
+    const name = "Smooth brush";
+    const sha = await fixture.add(name, current, [old]);
+    const id = "figcraft";
+    const mgr = fixture.makeManager();
+    await mgr.ensureReviewed(id, async () => true);
+    await mgr.prepare(id);
+    const signal = new AbortController().signal;
+    await mgr.applyReviewed(id, {
+      operation: "install",
+      patches: [{ id: id + ":" + previous, name, patch: old }],
+      signal,
+    });
+
+    const cold = fixture.makeManager();
+    const offered = (await cold.batchPatch(id, sha))!;
+    const target = id + ":" + sha;
+    expect(offered.installed).toBe(true);
+    expect(offered.text).toBe(old);
+    expect(offered.replacement).toEqual({ id: target, patch: current });
+    const item = { id: target, name, patch: offered.text };
+    await cold.applyReviewed(id, {
+      operation,
+      patches: operation === "update" ? [{ ...item, replacement: offered.replacement! }] : [item],
+      signal,
+    });
+    const after = (await fixture.makeManager().batchPatch(id, sha))!;
+    expect(after.installed).toBe(operation === "update");
+    expect(after.replacement).toBeUndefined();
+  },
+);
 
 it("offers an installed earlier additional reviewed mod an Update that replaces it in place", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
@@ -7539,14 +7598,6 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
       backlinks042,
       backlinks042Sha: NodeCrypto.hash("sha256", backlinks042),
     };
-  }
-
-  function renderPreimages(patches: string[], extra: Record<string, string>) {
-    const files: Record<string, string> = { ...extra };
-    for (const [file, lines] of preimages(patches)) {
-      files[file] = Array.from(lines, (line, index) => line ?? `// gap ${index}`).join("\n") + "\n";
-    }
-    return files;
   }
 
   async function createRealNoteCraftUpgradeFixture(basePath: string) {
