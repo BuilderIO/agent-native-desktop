@@ -403,9 +403,11 @@ async function openWorktreeDraft(slug: string) {
   disposables.defer(async () => {
     lookups.resolve();
     launch.release();
-    await vi.waitFor(() =>
-      expect(useComposerDraftStore.getState().getDraftSession(draftId)?.promotedTo).toBeFalsy(),
-    );
+    await vi.waitFor(() => {
+      expect(useComposerDraftStore.getState().getDraftSession(draftId)?.promotedTo).toBeFalsy();
+      // The message returns only once every launch of its send has failed.
+      if (launch.calls.length > 0) expect(readComposerDraftPrompt(draftId)).not.toBe("");
+    });
   });
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toBeVisible();
