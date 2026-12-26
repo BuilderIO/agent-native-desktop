@@ -217,7 +217,7 @@ export function AgentNativeBottomRow() {
       : undefined;
 
   const submitEdit = (prompt: string) => {
-    if (portraitDrawerActive && !portraitDrawerOpen) setCompanionMode(cKey, "chat");
+    if (!isLandscapeSplit || isLandscapeCollapsed) setCompanionMode(cKey, "chat");
     void edit.send(prompt);
   };
   const hasText = text.trim().length > 0;

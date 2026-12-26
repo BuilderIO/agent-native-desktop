@@ -10,6 +10,7 @@ import {
 } from "@agent-native/shell/authPolicy";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -497,6 +498,7 @@ export const make = Effect.gen(function* () {
     environment.platform === "darwin" ? electronApp.wasOpenedAtLogin : Effect.succeed(false),
   );
   const backendReadyRef = yield* Ref.make(false);
+  const firstBackendWindow = yield* Deferred.make<void>();
   let backendHasStarted = false;
   let mainClosedDuringStartup = false;
   let hasCreatedMainWindow = false;
@@ -1852,7 +1854,16 @@ export const make = Effect.gen(function* () {
   return DesktopWindow.of({
     createMain: createMain.pipe(Effect.flatMap(requireWindow)),
     ensureMain: ensureMain.pipe(Effect.flatMap(requireWindow)),
-    ensureBackgroundMain,
+    ensureBackgroundMain: Effect.gen(function* () {
+      // Recovery starts before the backend. Let normal startup create its window first.
+      if (!backendHasStarted && (yield* waitingForBackend)) {
+        const ready = yield* Deferred.await(firstBackendWindow).pipe(
+          Effect.timeoutOption("1 minute"),
+        );
+        if (Option.isNone(ready)) return Option.none<Electron.BrowserWindow>();
+      }
+      return yield* ensureBackgroundMain;
+    }),
     revealOrCreateMain,
     prepareCaptureReveal: Effect.gen(function* () {
       const existingWindow = yield* currentMainWindow;
@@ -1888,6 +1899,7 @@ export const make = Effect.gen(function* () {
       yield* Ref.set(backendReadyRef, true);
       yield* logWindowInfo("backend ready", { source: "http", url: httpBaseUrl.href });
       if (!mainClosedDuringStartup) yield* createMainIfBackendReady;
+      yield* Deferred.succeed(firstBackendWindow, undefined);
     }),
     handleBackendNotReady: Ref.set(backendReadyRef, false).pipe(
       Effect.withSpan("desktop.window.handleBackendNotReady"),

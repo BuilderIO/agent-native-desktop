@@ -123,6 +123,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   origin: string,
   transport?: CommunityTransport,
   ensureBackgroundMain?: Effect.Effect<Option.Option<Electron.BrowserWindow>>,
+  isQuitting = () => false,
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
   let resolveEditorEdition: LauncherPackageHooks["resolveEdition"];
@@ -554,7 +555,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
           phoneRequests: launcher.phoneRequests,
           ...(Option.isSome(electronWindow)
             ? {
-                editApp: async (input: PhoneDispatch) => {
+                editApp: async function editApp(input: PhoneDispatch) {
                   let main = Option.getOrUndefined(await runPromise(electronWindow.value.main));
                   if ((!main || main.isDestroyed()) && ensureBackgroundMain) {
                     main = Option.getOrUndefined(await runPromise(ensureBackgroundMain));
@@ -653,6 +654,27 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
                         stop();
                       }
                     });
+                    if (input.action === "send" || input.action === "recover") {
+                      const contents = main.webContents;
+                      const requests = launcher.phoneRequests;
+                      const { signal } = requests.operation(input.id, input.messageId);
+                      signal.throwIfAborted();
+                      const detach = () => {
+                        contents.off("destroyed", lost);
+                        contents.off("render-process-gone", lost);
+                        contents.off("did-navigate", lost);
+                        signal.removeEventListener("abort", detach);
+                      };
+                      const lost = () => {
+                        detach();
+                        if (isQuitting() || signal.aborted) return;
+                        void requests.rendererLost(input.messageId, editApp).catch(() => {});
+                      };
+                      contents.once("destroyed", lost);
+                      contents.once("render-process-gone", lost);
+                      contents.once("did-navigate", lost);
+                      signal.addEventListener("abort", detach, { once: true });
+                    }
                     port1.start();
                     main.webContents.mainFrame.postMessage(
                       LAUNCHER_PHONE_EDIT_CHANNEL,

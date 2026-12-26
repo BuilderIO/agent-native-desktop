@@ -1002,6 +1002,14 @@ it("keeps a busy phone edit, retries the latest words and hides editing for olde
       clear();
       clear = registerPhoneEditorTarget(url, target);
     });
+    mockDraftText = "a".repeat(8001);
+    await act(async () => container.querySelector("button")!.click());
+    expect((await import("../../components/ui/Dialog")).alert).toHaveBeenCalledWith(
+      "Please shorten your request.",
+    );
+    expect(phoneSend).not.toHaveBeenCalled();
+    expect(mockDraftText).toHaveLength(8001);
+    mockDraftText = "Latest";
     const request = {
       state: "busy",
       requestId: "phone-request",

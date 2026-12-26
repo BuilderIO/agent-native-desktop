@@ -68,6 +68,7 @@ export function createPhoneRequests(
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") error = unavailable;
   }
+  const writeFailure = "Can’t store changes on this Mac. Check free space and try again.";
   function persist() {
     const counts = new Map<string, number>();
     const rows = [...records.values()].sort((a, b) => b.updated - a.updated);
@@ -87,9 +88,12 @@ export function createPhoneRequests(
       });
       NodeFS.renameSync(stage, file);
     } catch {
-      error = "Can’t store changes on this Mac. Check free space and try again.";
-      for (const op of operations.values()) op.abort();
-      throw new Error(error);
+      // Stop all outstanding work without making a temporary disk error permanent.
+      for (const row of rows) {
+        if (pending(row)) replace(row, { state: "failed", reason: writeFailure });
+      }
+      savedAppsChanged();
+      throw new Error(writeFailure);
     } finally {
       NodeFS.rmSync(stage, { force: true });
     }
@@ -117,7 +121,7 @@ export function createPhoneRequests(
     timer.unref();
     op.signal.addEventListener("abort", () => clearTimeout(timer), { once: true });
   }
-  function update(row: Row, patch: Partial<Row>) {
+  function replace(row: Row, patch: Partial<Row>) {
     const current = records.get(row.messageId);
     if (!current || (!pending(current) && patch.state !== "saved") || current.state === "saved")
       return current ?? row;
@@ -134,6 +138,12 @@ export function createPhoneRequests(
     // Keep the latest write last even for updates within the same millisecond.
     records.delete(next.messageId);
     records.set(next.messageId, next);
+    return next;
+  }
+  function update(row: Row, patch: Partial<Row>) {
+    const previous = records.get(row.messageId);
+    const next = replace(row, patch);
+    if (!previous || next === previous) return next;
     persist();
     return next;
   }
@@ -254,7 +264,12 @@ export function createPhoneRequests(
     );
     records.set(messageId, row);
     arm(row);
-    const current = update(row, { state: "working" });
+    let current: Row;
+    try {
+      current = update(row, { state: "working" });
+    } catch {
+      return visible(records.get(messageId)!);
+    }
     if (busy)
       return visible(update(current, { state: "busy", reason: "Another change is in progress." }));
     try {
@@ -349,6 +364,20 @@ export function createPhoneRequests(
       return (
         !!r && active(r) && r.setup?.digest === digest([r.mod, plan]) && r.deadline > Date.now()
       );
+    },
+    async rendererLost(messageId: string, send: Dispatch) {
+      const row = records.get(messageId);
+      if (!row || !active(row)) return;
+      // Reattach to the recorded turn only. Never send a second prompt or repeat an install.
+      if (row.threadId && !row.mod && row.deadline > Date.now()) {
+        try {
+          await dispatch(row, send, "recover");
+          return;
+        } catch {
+          // The Mac window may also be shutting down.
+        }
+      }
+      update(row, { state: "failed", reason: "The Mac window closed. Check the app on your Mac." });
     },
     async start(check: typeof checkAccess, send: Dispatch) {
       checkAccess = check;

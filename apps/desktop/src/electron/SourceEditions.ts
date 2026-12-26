@@ -1283,7 +1283,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       const plan = await tools.ensure(!prepared);
       if (prepared)
         await repo.assertClean(state.saved).catch(() => {
-          throw new Error("Another change is in progress.");
+          throw new Error(
+            "Check this app on your Mac. Save or discard unfinished changes there, then try again.",
+          );
         });
       return plan;
     }),

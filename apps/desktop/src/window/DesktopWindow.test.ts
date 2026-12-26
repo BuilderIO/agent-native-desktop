@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { DesktopSnapShotId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -1779,7 +1780,12 @@ describe("DesktopWindow", () => {
 
         yield* Effect.gen(function* () {
           const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          const recovery = yield* desktopWindow.ensureBackgroundMain.pipe(Effect.forkChild);
+          yield* Effect.yieldNow;
+          assert.equal(yield* Ref.get(createCount), 0);
           yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          assert.isTrue(Option.isSome(yield* Fiber.join(recovery)));
+          assert.equal(yield* Ref.get(createCount), 1);
           fakeWindow.windowListeners.get("ready-to-show")?.();
           // Simulate user closing the window while the macOS app keeps running.
           fakeWindow.windowListeners.get("closed")?.();

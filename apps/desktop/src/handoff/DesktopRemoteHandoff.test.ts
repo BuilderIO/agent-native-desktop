@@ -985,6 +985,34 @@ describe("paired app requests", () => {
       t.store.progress(messageId, { threadId: "chat", runId: "queued", state: "working" }),
     );
   });
+  it("reattaches only to an active edit after losing the Mac window", async () => {
+    using t = fixture();
+    const row = await t.store.request(t.edit, t.send);
+    await t.store.rendererLost(row.messageId, t.send);
+    assert.deepEqual(t.actions, ["send", "recover"]);
+    await t.stop();
+    await t.store.rendererLost(row.messageId, t.send);
+    assert.deepEqual(t.actions, ["send", "recover", "stop"]);
+  });
+
+  it("allows a new edit after a storage failure without reviving the old one", async () => {
+    using t = fixture();
+    const file = NodePath.join(t.root, "phone-requests.json");
+    NodeFS.mkdirSync(file);
+    const failed = await t.store.request(t.edit, t.send);
+    assert.equal(failed.state, "failed");
+    assert.deepEqual(t.actions, []);
+    NodeFS.rmdirSync(file);
+    const next = await t.store.request(
+      { ...t.edit, input: { ...t.edit.input, requestId: "next" } },
+      t.send,
+    );
+    assert.equal(next.state, "working");
+    assert.equal((await t.store.request(t.edit, t.send)).state, "failed");
+    assert.deepEqual(t.actions, ["send"]);
+    t.store.remove("a");
+  });
+
   it("refuses unreadable records without replacing them", async () => {
     using t = fixture();
     const file = NodePath.join(t.root, "phone-requests.json");

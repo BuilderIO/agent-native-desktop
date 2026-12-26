@@ -77,6 +77,10 @@ export function usePhoneEditor(baseUrl?: string) {
   const draft = () => getComposerDraftSnapshot("edit:" + url).text.trim();
   function send(prompt = draft()) {
     if (!target || !prompt || working || sending || record?.state === "needs_setup") return;
+    if (prompt.length > 8000) {
+      Dialog.alert(gt`Please shorten your request.`);
+      return;
+    }
     return start({
       action: "edit",
       id: target.appId,
