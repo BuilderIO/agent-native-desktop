@@ -21,8 +21,6 @@ function installSaveResult(id: string, canConfirm: boolean) {
   // Equal times come from two windows, so their order is unknown.
   const earlier = (kept: Save) => (newest.get(kept.name) ?? 0) >= kept.order;
   let last = 0;
-  // This build waits for Desktop's answer and shows a cancelled or failed save itself.
-  let confirms = false;
   const create = URL.createObjectURL.bind(URL);
   const revoke = URL.revokeObjectURL.bind(URL);
   URL.createObjectURL = (object) => {
@@ -144,15 +142,24 @@ function installSaveResult(id: string, canConfirm: boolean) {
     if (!documents[index]!.dirty) await api.execute("document.setSaved", { index, saved: false });
   };
 
-  window.addEventListener("agentNative.download", (event) => {
-    const { url, state } = (event as CustomEvent<{ url: string; state: string }>).detail;
+  const download = "agentNative.download";
+  window.addEventListener(download, async (event) => {
+    const detail = (event as CustomEvent<{ url: string; state: string; name?: string }>).detail;
+    const { url, state } = detail;
     const saved = saves.get(url);
     if (!saved) return;
-    event.preventDefault();
+    const { name } = saved;
+    if (!canConfirm) {
+      event.preventDefault();
+    } else if (!saved.notice) {
+      // Desktop withholds the chosen name from sibling frames. Only the owner knows this blob.
+      if (id === "wordcraft" && state === "completed") detail.name ??= name;
+      // Let the editor acknowledge this event before deciding whether to keep a retry.
+      await Promise.resolve();
+    }
     saves.delete(url);
     report();
-    if (confirms) return;
-    const { name } = saved;
+    if (canConfirm && event.defaultPrevented && !saved.notice) return;
     if (state === "completed") {
       // An earlier file was offered under another name, so it didn't replace the newest.
       if (!earlier(saved)) {
@@ -174,12 +181,29 @@ function installSaveResult(id: string, canConfirm: boolean) {
     if (id === "vectorcraft") markUnsaved(name).catch(() => {});
   });
 
-  // Only a build that waits for the answer listens for it. It starts after this script.
-  if (canConfirm) {
+  // WordCraft acknowledges the matching save itself. DeckCraft and GridCraft only listen,
+  // so acknowledge after their callback runs. Native dispatch still handles once and abort.
+  if (id === "deckcraft" || id === "gridcraft") {
+    const wrappers = new WeakMap<EventListenerOrEventListenerObject, EventListener>();
     const listen = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
     window.addEventListener = (...args: Parameters<typeof listen>) => {
-      if (args[0] === "agentNative.download") confirms = true;
-      listen(...args);
+      const [type, listener, options] = args;
+      if (type !== download || !listener) return listen(...args);
+      if (!wrappers.has(listener)) {
+        wrappers.set(listener, (event) => {
+          if (typeof listener === "function") listener.call(window, event);
+          else listener.handleEvent(event);
+          const { url } = (event as CustomEvent<{ url: string }>).detail;
+          if (saves.has(url)) event.preventDefault();
+        });
+      }
+      listen(type, wrappers.get(listener)!, options);
+    };
+    window.removeEventListener = (...args: Parameters<typeof remove>) => {
+      const [type, listener, options] = args;
+      if (type !== download || !listener) return remove(...args);
+      remove(type, wrappers.get(listener) ?? listener, options);
     };
   }
 }

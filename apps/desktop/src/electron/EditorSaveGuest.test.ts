@@ -108,11 +108,11 @@ function editor(app: string, BroadcastChannel = windows()) {
     link.href = (links.createObjectURL as (blob: Blob) => string)(new Work(contents));
     link.click();
   };
-  const finish = async (state: string, at = count - 1) => {
+  const finish = async (state: string, at = count - 1, name?: string) => {
     const handled = !win.dispatchEvent(
       new CustomEvent("agentNative.download", {
         cancelable: true,
-        detail: { url: `blob:${at}`, state },
+        detail: { url: `blob:${at}`, state, ...(name ? { name } : {}) },
       }),
     );
     for (let index = 0; index < 20; index++) await Promise.resolve();
@@ -254,16 +254,17 @@ it.each(["gridcraft", "deckcraft", "wordcraft"])(
   async (id) => {
     const older = editor(id);
     older.save("Work.file");
-    expect(await older.finish("cancelled")).toBe(true);
+    expect(await older.finish("cancelled")).toBe(false);
     expect(older.notices()).toHaveLength(1);
     expect(older.unsaved()).toBe(true);
 
     const current = editor(id);
     const answers: string[] = [];
     current.win.addEventListener("keydown", () => {});
-    current.win.addEventListener("agentNative.download", (event) =>
-      answers.push((event as CustomEvent<{ state: string }>).detail.state),
-    );
+    current.win.addEventListener("agentNative.download", (event) => {
+      answers.push((event as CustomEvent<{ state: string }>).detail.state);
+      if (id === "wordcraft") event.preventDefault();
+    });
     current.save("Work.file");
     expect(await current.finish("cancelled")).toBe(true);
     expect(answers).toEqual(["cancelled"]);
@@ -271,6 +272,68 @@ it.each(["gridcraft", "deckcraft", "wordcraft"])(
     expect(current.unsaved()).toBe(false);
   },
 );
+
+it("keeps the stage and a retry when the editor stops listening during Save", async () => {
+  const { win, save, finish, notices, unsaved, suggested } = editor("gridcraft");
+  const listener = () => {};
+  win.addEventListener("agentNative.download", listener);
+  save("Book.xlsx");
+  win.removeEventListener("agentNative.download", listener);
+  expect(await finish("cancelled")).toBe(false);
+  expect(unsaved()).toBe(true);
+  expect(notices()[0]!.children.map((child) => child.textContent)).toEqual([
+    "“Book.xlsx” wasn't saved.",
+    "Save…",
+    "Don't save",
+  ]);
+  win.addEventListener("agentNative.download", listener);
+  notices()[0]!.children[1]!.click();
+  expect(suggested()).toBe("Book.xlsx");
+  expect(await finish("cancelled")).toBe(false);
+  expect(notices()).toHaveLength(1);
+  notices()[0]!.children[1]!.click();
+  await finish("completed");
+  expect(notices()).toEqual([]);
+  expect(unsaved()).toBe(false);
+});
+
+it("keeps an interrupted save after a one-time startup listener has run", async () => {
+  const { win, save, finish, notices, unsaved } = editor("deckcraft");
+  win.addEventListener("agentNative.download", () => {}, { once: true });
+  expect(await finish("completed", 99)).toBe(false);
+  save("Slides.pptx");
+  expect(await finish("interrupted")).toBe(false);
+  expect(unsaved()).toBe(true);
+  expect(notices()).toHaveLength(1);
+  notices()[0]!.children[2]!.click();
+  expect(unsaved()).toBe(false);
+});
+
+it("keeps a cancelled save if WordCraft ignores that particular answer", async () => {
+  const { win, save, finish, notices, unsaved } = editor("wordcraft");
+  win.addEventListener("agentNative.download", () => {});
+  save("Notes.docx");
+  expect(await finish("cancelled")).toBe(false);
+  expect(unsaved()).toBe(true);
+  expect(notices()).toHaveLength(1);
+});
+
+it("gives only the owning WordCraft document its own name when Desktop omits it", async () => {
+  const { win, save, finish, unsaved } = editor("wordcraft");
+  const names: (string | undefined)[] = [];
+  win.addEventListener("agentNative.download", (event) => {
+    const { name } = (event as CustomEvent<{ name?: string }>).detail;
+    names.push(name);
+    if (name) event.preventDefault();
+  });
+  save("Notes.docx");
+  expect(await finish("completed", 99)).toBe(false);
+  expect(await finish("completed")).toBe(true);
+  save("Notes.docx");
+  expect(await finish("completed", 1, "Chosen.docx")).toBe(true);
+  expect(names).toEqual([undefined, "Notes.docx", "Chosen.docx"]);
+  expect(unsaved()).toBe(false);
+});
 
 it("reaches an older cached release of an editor that now waits for Desktop's answer", () => {
   const older = { version: "0.0.1", sha256: "0".repeat(64) };
