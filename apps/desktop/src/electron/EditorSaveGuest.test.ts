@@ -1,7 +1,7 @@
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { expect, it } from "vite-plus/test";
-import { editorSaveScript } from "./EditorSaveGuest.ts";
+import { editorSaveScript, SELF_MANAGED_SAVE_EDITORS } from "./EditorSaveGuest.ts";
 
 class FakeElement extends EventTarget {
   children: FakeElement[] = [];
@@ -247,4 +247,10 @@ it("signals handled via preventDefault only when the guest owns that blob URL", 
   save("project.ecproj");
   expect(await finish("cancelled")).toBe(true);
   expect(await finish("cancelled")).toBe(false);
+});
+
+it("leaves cancelled saves to editors that wait for Desktop's answer, and to no others", () => {
+  expect(["gridcraft", "deckcraft"].every((id) => SELF_MANAGED_SAVE_EDITORS.has(id))).toBe(true);
+  // WordCraft counts a document as saved before the save window opens.
+  expect(SELF_MANAGED_SAVE_EDITORS.has("wordcraft")).toBe(false);
 });

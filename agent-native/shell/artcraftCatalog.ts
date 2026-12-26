@@ -30,6 +30,7 @@ export const editorDownloads: Partial<
     | "filmcraft"
     | "effectcraft"
     | "gridcraft"
+    | "deckcraft"
     | "notecraft"
     | "mailcraft"
     | "lightcraft",
@@ -204,6 +205,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.20.0",
       url: "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-web-0.20.0.zip",
       sha256: "43df09982a8472b7abf3519b9018c049f3b5024e77f7983ed7fd9644860e0551",
+      ...editorDownloads.deckcraft,
       matchTheme: true,
     },
   },

@@ -176,6 +176,8 @@ export const SELF_MANAGED_SAVE_EDITORS: ReadonlySet<string> = new Set([
   "figcraft",
   "photocraft",
   "notecraft",
+  "gridcraft",
+  "deckcraft",
 ]);
 
 export function editorSaveScript(
