@@ -3,7 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { loadLocalGuest, type GuestRecovery } from "./GuestRecovery.ts";
 import { configureGuestWrites } from "./T3GuestLinks.ts";
-import { createLocalTab, webPreferences } from "./LocalTab.ts";
+import { createLocalTab } from "./LocalTab.ts";
 import * as Option from "effect/Option";
 import * as Electron from "electron";
 
@@ -11,7 +11,7 @@ import { LAUNCHER_T3_WINDOW_CHANNEL } from "../ipc/channels.ts";
 import { localAppOrigin } from "../preview/customAppOrigin.ts";
 import { closeGuest as closeGuestContents } from "../window/WorkspaceAppClose.ts";
 import { parseWebExternalUrl } from "./ElectronShell.ts";
-import { isBackgroundProof, registerAuxiliaryWindow } from "./ElectronWindow.ts";
+import { createGuestWindow } from "./GuestWindow.ts";
 import { hostAppearance, type GuestTheme } from "./T3Appearance.ts";
 import type { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createT3GuestPreview } from "./T3GuestPreview.ts";
@@ -72,14 +72,14 @@ export function createT3View(
   let embedded:
     | { window: Electron.BrowserWindow; rect: Electron.Rectangle; theme: GuestTheme }
     | undefined;
-  let popup: Electron.BrowserWindow | undefined;
+  const popup = createGuestWindow("T3", () => guest?.tab, layout, reportWindow);
   let disposed = false;
   const preview = createT3GuestPreview();
 
   function reportWindow() {
     const owner = embedded?.window;
     if (owner && !owner.isDestroyed() && !owner.webContents.isDestroyed()) {
-      owner.webContents.send(LAUNCHER_T3_WINDOW_CHANNEL, !!popup);
+      owner.webContents.send(LAUNCHER_T3_WINDOW_CHANNEL, !!popup.window);
     }
   }
 
@@ -88,7 +88,7 @@ export function createT3View(
       preview.syncHostLayout(undefined, null);
       return;
     }
-    const target = popup ? { window: popup, rect: null } : embedded;
+    const target = popup.window ? { window: popup.window, rect: null } : embedded;
     if (!target) {
       preview.syncHostLayout(undefined, null);
       return guest.tab.detach();
@@ -99,7 +99,7 @@ export function createT3View(
       target.window,
       guestBounds.width > 0 && guestBounds.height > 0 ? guestBounds : null,
     );
-    const mode = popup ? null : (embedded?.theme ?? null);
+    const mode = popup.window ? null : (embedded?.theme ?? null);
     if (guest.theme !== mode) {
       guest.tab.view.webContents.send(hostAppearance, mode);
       guest.theme = mode;
@@ -214,54 +214,29 @@ export function createT3View(
       const window = !owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(owner);
       const previous = embedded?.window;
       embedded = window && rect ? { window, rect, theme } : undefined;
-      if (!popup) layout();
+      if (!popup.window) layout();
       // A standalone shortcut can open T3 before its tab mounts, or while another tab is active.
       if (embedded && previous !== embedded.window) reportWindow();
     },
     dock(): void {
-      if (!disposed && popup && !popup.isDestroyed()) popup.close();
+      if (!disposed) popup.dock();
     },
     capture(owner: Electron.WebContents): Electron.WebContents | undefined {
-      if (disposed || popup || !guest || !embedded) return undefined;
+      if (disposed || popup.window || !guest || !embedded) return undefined;
       const window = !owner.isDestroyed() && Electron.BrowserWindow.fromWebContents(owner);
       if (!window || embedded.window !== window || !guest.tab.isVisible(window)) return undefined;
       const contents = guest.tab.view.webContents;
       return contents.isDestroyed() ? undefined : contents;
     },
     popOut(): void {
-      if (!guest || disposed) return;
-      if (!popup) {
-        popup = new Electron.BrowserWindow({
-          title: "T3",
-          width: 1200,
-          height: 800,
-          show: false,
-          webPreferences: { ...webPreferences, session: guest.tab.view.webContents.session },
-        });
-        registerAuxiliaryWindow(popup);
-        popup.on("resize", layout);
-        popup.once("closed", () => {
-          popup = undefined;
-          layout();
-          reportWindow();
-          if (guest?.tab.focused() && !isBackgroundProof()) guest?.tab.view.webContents.focus();
-        });
-        layout();
-        reportWindow();
-      }
-      if (!isBackgroundProof()) {
-        if (popup.isMinimized()) popup.restore();
-        popup.show();
-        popup.focus();
-        guest.tab.view.webContents.focus();
-      }
+      if (!disposed) popup.show();
     },
     dispose() {
       disposed = true;
       preview.dispose();
       const closing = closeGuest();
       embedded = undefined;
-      popup?.destroy();
+      popup.window?.destroy();
       return closing;
     },
   };
