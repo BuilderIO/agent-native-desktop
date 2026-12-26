@@ -16,6 +16,7 @@ import {
   QUIT_SETTLE_AFTER_INPUT_MS,
   QUIT_TOTAL_WAIT_CAP_MS,
   setUnsavedEditorsDeps,
+  watchPendingSave,
   watchUnsavedEditors,
   watchUnsavedView,
 } from "./UnsavedEditors.ts";
@@ -971,6 +972,8 @@ describe("isolated view unload across quit, tab close, reload, and automatic upd
 
   it("joins duplicate Cmd+Q requests into a single dialog", async () => {
     const window = host([{ id: "vectorcraft", title: "VectorCraft", unsaved: "true" }]);
+    cleanup.push(watchPendingSave(window as unknown as BrowserWindow, "Budget.xlsx"));
+    view(window, "SVG-Edit", (event) => void (event.returnValue = "Unsaved"));
     const pendingDialog = Promise.withResolvers<{ response: number; checkboxChecked: boolean }>();
     const showMessageBox = vi.fn(
       (_window: BrowserWindow, _options: MessageBoxOptions) => pendingDialog.promise,
@@ -981,6 +984,10 @@ describe("isolated view unload across quit, tab close, reload, and automatic upd
     const second = confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], "quit");
 
     await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledOnce());
+    const detail = asked(showMessageBox).detail;
+    expect(detail).toContain("Budget.xlsx");
+    expect(detail).toContain("VectorCraft");
+    expect(detail).toContain("SVG-Edit");
     pendingDialog.resolve({ response: 0, checkboxChecked: false });
     expect(await Promise.all([first, second])).toEqual([false, false]);
     expect(showMessageBox).toHaveBeenCalledOnce();

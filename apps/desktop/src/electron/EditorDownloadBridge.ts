@@ -17,6 +17,7 @@ export type EditorDownloadState = "completed" | "cancelled" | "interrupted";
 interface EditorDownloadEventDetail {
   readonly url: string;
   readonly state: EditorDownloadState;
+  readonly name?: string;
 }
 
 export interface EditorDownloadFrameLike {
@@ -36,6 +37,7 @@ export interface EditorDownloadWebContentsLike {
 export interface EditorDownloadItemLike {
   getURL: () => string;
   getFilename?: () => string;
+  getSavePath?: () => string;
   getMimeType?: () => string;
   getReceivedBytes?: () => number;
   getTotalBytes?: () => number;
@@ -125,12 +127,40 @@ function editorIdFromOriginKey(originKey: string): string | undefined {
   return host.slice(0, -ARTCRAFT_HOST_SUFFIX.length) || undefined;
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function bareFileName(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const lastSlash = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  const base = lastSlash >= 0 ? trimmed.slice(lastSlash + 1) : trimmed;
+  if (
+    !base ||
+    base === "." ||
+    base === ".." ||
+    base.includes("/") ||
+    base.includes("\\") ||
+    hasControlChar(base)
+  ) {
+    return undefined;
+  }
+  return base;
+}
+
 export function formatEditorDownloadDispatchScript(detail: EditorDownloadEventDetail): string {
-  // Never pass filesystem paths or file contents over IPC; only original blob URL + state.
+  const name = detail.state === "completed" ? bareFileName(detail.name) : undefined;
   // Returns true only when the guest recognized this blob URL and called event.preventDefault().
   const serialized = JSON.stringify({
     url: detail.url,
     state: detail.state,
+    ...(name ? { name } : {}),
   });
   return `!window.dispatchEvent(new CustomEvent("agentNative.download", { cancelable: true, detail: ${serialized} }));`;
 }
@@ -196,30 +226,6 @@ export function attachEditorDownloadBridge(
       return;
     }
     void defaultShowErrorBox(title, message).catch(() => {});
-  };
-
-  const dispatchDownload = async (
-    webContents: EditorDownloadWebContentsLike,
-    targetOriginKey: string,
-    detail: EditorDownloadEventDetail,
-  ): Promise<"handled" | "delivered" | "missing"> => {
-    if (webContents.isDestroyed?.()) return "missing";
-    const frames = webContents.mainFrame?.framesInSubtree;
-    if (!frames || frames.length === 0) return "missing";
-    const script = formatEditorDownloadDispatchScript(detail);
-    let outcome: "handled" | "delivered" | "missing" = "missing";
-    for (const frame of frames) {
-      if (frame.isDestroyed?.()) continue;
-      if (frameOriginKey(frame.url) !== targetOriginKey) continue;
-      try {
-        const result = await frame.executeJavaScript(script);
-        if (result === true) outcome = "handled";
-        else if (outcome === "missing") outcome = "delivered";
-      } catch {
-        // Frame may navigate or unmount between check and dispatch; ignore safely.
-      }
-    }
-    return outcome;
   };
 
   const enqueueWindowSave = (
@@ -293,9 +299,39 @@ export function attachEditorDownloadBridge(
       return;
     }
 
+    const focused = webContents.focusedFrame;
+    const matches = (frame: EditorDownloadFrameLike) =>
+      !frame.isDestroyed?.() && frameOriginKey(frame.url) === targetOriginKey;
+    const recipients =
+      focused && matches(focused)
+        ? [focused]
+        : (webContents.mainFrame?.framesInSubtree ?? []).filter(matches);
+    const source = recipients.length === 1 ? recipients[0]?.url : undefined;
+    const dispatchDownload = async (
+      detail: EditorDownloadEventDetail,
+    ): Promise<"handled" | "delivered" | "missing"> => {
+      if (webContents.isDestroyed?.()) return "missing";
+      // Never send a file name to siblings, even if all but one closed during Save As.
+      const script = formatEditorDownloadDispatchScript(
+        source ? detail : { url: detail.url, state: detail.state },
+      );
+      let outcome: "handled" | "delivered" | "missing" = "missing";
+      for (const frame of recipients) {
+        if (!matches(frame) || (source && frame.url !== source)) continue;
+        try {
+          const result = await frame.executeJavaScript(script);
+          if (result === true) outcome = "handled";
+          else if (outcome === "missing") outcome = "delivered";
+        } catch {
+          // Frame may navigate or unmount between check and dispatch; ignore safely.
+        }
+      }
+      return outcome;
+    };
+
     if (concealed) {
       item.once("done", (_doneEvent, state) => {
-        void dispatchDownload(webContents, targetOriginKey, { url, state });
+        void dispatchDownload({ url, state });
       });
       item.cancel();
       return;
@@ -310,7 +346,8 @@ export function attachEditorDownloadBridge(
 
     if (typeof item.setSavePath !== "function" || !stageRoot) {
       item.once("done", (_doneEvent, state) => {
-        void dispatchDownload(webContents, targetOriginKey, { url, state });
+        const name = state === "completed" ? bareFileName(item.getSavePath?.()) : undefined;
+        void dispatchDownload({ url, state, ...(name ? { name } : {}) });
       });
       return;
     }
@@ -326,7 +363,7 @@ export function attachEditorDownloadBridge(
     } catch {
       item.cancel();
       reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
-      void dispatchDownload(webContents, targetOriginKey, { url, state: "interrupted" });
+      void dispatchDownload({ url, state: "interrupted" });
       return;
     }
 
@@ -357,7 +394,7 @@ export function attachEditorDownloadBridge(
               "The download was interrupted. Try saving again.",
             );
           }
-          await dispatchDownload(webContents, targetOriginKey, { url, state });
+          await dispatchDownload({ url, state });
           return;
         }
 
@@ -371,12 +408,12 @@ export function attachEditorDownloadBridge(
               "Could not save the file",
               "The app produced an empty or incomplete file. Try saving again.",
             );
-            await dispatchDownload(webContents, targetOriginKey, { url, state: "interrupted" });
+            await dispatchDownload({ url, state: "interrupted" });
             return;
           }
         } catch {
           reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
-          await dispatchDownload(webContents, targetOriginKey, { url, state: "interrupted" });
+          await dispatchDownload({ url, state: "interrupted" });
           return;
         }
 
@@ -395,7 +432,7 @@ export function attachEditorDownloadBridge(
         };
         const result = await showSaveDialog(owner, options);
         if (result.canceled || !result.filePath) {
-          const delivery = await dispatchDownload(webContents, targetOriginKey, {
+          const delivery = await dispatchDownload({
             url,
             state: "cancelled",
           });
@@ -419,21 +456,22 @@ export function attachEditorDownloadBridge(
         if (problem) {
           // Keep the staged file on failed move or full disk so the user can save again.
           reportError("Could not save the file", problem);
-          await dispatchDownload(webContents, targetOriginKey, {
+          await dispatchDownload({
             url,
             state: "interrupted",
           });
           return;
         }
         await NodeFSP.unlink(stagePath).catch(() => {});
-        await dispatchDownload(webContents, targetOriginKey, {
+        await dispatchDownload({
           url,
           state: "completed",
+          name: result.filePath,
         });
       } catch {
         // Keep the staged file on unexpected dialog or publish failure.
         reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
-        await dispatchDownload(webContents, targetOriginKey, {
+        await dispatchDownload({
           url,
           state: "interrupted",
         });
