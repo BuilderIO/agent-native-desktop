@@ -19,12 +19,11 @@ import { activeComposerDraftKey, getQueuedRunEdit, isQueuedRunEditSaving } from 
 import { readEnvironmentScope } from "./session";
 import { environmentThreadShells, threadEnvironment } from "./threads";
 import {
-  addOwnThreadModelSave,
+  beginThreadModelSave,
   releaseComposerDraftModelSelection,
-  settleOwnThreadModelSave,
+  settleThreadModelSave,
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
-import { confirmedThreadModelSelection } from "./confirmedThreadModel";
 
 /** Sets an existing thread's pick on the thread, so any next turn runs on it. */
 export function selectThreadModel(
@@ -44,19 +43,14 @@ export function selectThreadModel(
   );
   if (draftKey !== threadKey && isQueuedRunEditSaving(threadKey)) return;
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
-  const modelSelectionBase =
-    confirmedThreadModelSelection(ref.environmentId, ref.threadId) ?? thread?.modelSelection;
-  updateComposerDraftSettings(draftKey, {
-    modelSelection,
-    ...(draftKey === threadKey && modelSelectionBase ? { modelSelectionBase } : {}),
-  });
+  updateComposerDraftSettings(draftKey, { modelSelection });
   // Another instance replaces the live session, which may hold an open question; that pick
   // still waits for a sent message.
   const canSave =
     draftKey === threadKey &&
     thread?.modelSelection.instanceId === modelSelection.instanceId &&
     Boolean(readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope));
-  if (canSave) addOwnThreadModelSave(threadKey, modelSelection);
+  if (canSave) beginThreadModelSave(threadKey, modelSelection);
   if (!canSave) return;
   void runAtomCommand(
     appAtomRegistry,
@@ -64,8 +58,8 @@ export function selectThreadModel(
     { environmentId: ref.environmentId, input: { threadId: ref.threadId, modelSelection } },
     { label: "change model", reportFailure: true, reportDefect: true },
   ).then((result) => {
-    // A settled save that did not land ends the pick; reconciliation releases it on a live match.
-    settleOwnThreadModelSave(threadKey, modelSelection, result._tag === "Success");
+    // A refused save ends the pick; a landed one is released when the live chat shows it.
+    settleThreadModelSave(threadKey, modelSelection);
     if (result._tag === "Failure") {
       releaseComposerDraftModelSelection(threadKey, modelSelection);
     }
