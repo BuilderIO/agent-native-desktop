@@ -247,7 +247,7 @@ export const makeManagedCodexProvider = Effect.fn("makeManagedCodexProvider")(fu
       Effect.map((draft) =>
         stamp({
           ...draft,
-          auth: managedAuth,
+          auth: { ...managedAuth, ...draft.auth },
           version: draft.version ?? executable.value.version,
           usageLimits,
           models: draft.models.map((model) => ({

@@ -5,6 +5,7 @@ import * as ServerEnvironment from "../../environment/ServerEnvironment.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import { EnvironmentId, ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
@@ -40,6 +41,7 @@ import {
   resolveLatestProviderVersion,
 } from "@t3tools/provider-core/server/maintenanceResolver";
 import { codexAppServerArgs } from "../codexLaunchArgs.ts";
+import * as CodexProvider from "../CodexProvider.ts";
 import { CodexDriver, CodexHomeParentWatcher } from "./CodexDriver.ts";
 import * as CodexAdapterSupport from "../../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
@@ -275,6 +277,40 @@ it.layer(layerTest)("CodexDriver", (it) => {
         );
         failAcquire = false;
         expect(Exit.isFailure(runtimeScan)).toBe(true);
+        const check = CodexProvider.checkCodexProviderStatus;
+        let firstPartyRoute = true;
+        using _status = vi
+          .spyOn(CodexProvider, "checkCodexProviderStatus")
+          .mockImplementation((settings, _probe, environment, auth) =>
+            check(
+              settings,
+              () =>
+                Effect.succeed({
+                  account: { account: null, requiresOpenaiAuth: false },
+                  version: executable.version,
+                  models: [],
+                  skills: [],
+                  firstPartyRoute,
+                  endpoint: firstPartyRoute ? undefined : "https://proxy.example.com",
+                }),
+              environment,
+              auth,
+            ),
+          );
+        const checked = yield* instance.snapshot.refresh;
+        expect(checked.status).toBe("ready");
+        expect(checked.auth).toMatchObject({
+          status: "authenticated",
+          profileId: "oaiapp_test",
+          firstPartyRoute: true,
+        });
+        firstPartyRoute = false;
+        const custom = yield* instance.snapshot.refresh;
+        expect(custom.auth.endpoint).toBe("https://proxy.example.com");
+        expect(custom.auth.firstPartyRoute).toBeUndefined();
+        expect(restored.status).toBe("error");
+        expect(restored.auth.status).toBe("unknown");
+        expect(restored.auth.firstPartyRoute).toBeUndefined();
         yield* Deferred.await(observedAccount);
 
         const threadId = ThreadId.make("managed-account-thread");
