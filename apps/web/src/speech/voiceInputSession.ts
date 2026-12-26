@@ -226,7 +226,8 @@ export class VoiceInputSession {
       const m = await getMessages();
       toastManager.add({
         type: "info",
-        title: m(msg("Cleanup model unavailable. Kept the original transcript.")),
+        title: m(msg("Transcript cleanup failed")),
+        description: m(msg("The original transcript was added.")),
       });
     };
     const postProcess: NonNullable<VoiceInputControllerDependencies["postProcess"]> = (

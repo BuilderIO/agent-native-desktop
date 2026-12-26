@@ -33,7 +33,6 @@ import * as SourceControlProviderRegistry from "../sourceControl/SourceControlPr
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as SpeechPostProcessing from "../speech/postProcessing.ts";
-import * as SpeechPostProcessing from "../speech/postProcessing.ts";
 import * as TextGeneration from "./TextGeneration.ts";
 import * as TextGenerators from "./TextGenerators.ts";
 
@@ -486,14 +485,16 @@ it.effect(
       const cleanup = yield* SpeechPostProcessing.SpeechPostProcessing;
       const input = {
         transcript: "orchid",
-        draft: { text: "", selection: { start: 0, end: 0 } },
+        target: {
+          scope: { kind: "outsideChat" as const },
+          draft: { text: "", selection: { start: 0, end: 0 } },
+        },
         options: {
           speechCustomWords: [],
           speechPostProcessingPrompt: { mode: "default" as const, customInstructions: "" },
         },
       };
-      const failure = yield* Effect.flip(cleanup.process(input));
-      expect(failure.cause).toMatchObject({ detail: expect.stringContaining("Cleanup model") });
+      expect(yield* cleanup.process(input)).toEqual({ text: input.transcript, skipped: true });
       expect(calls).toEqual([]);
       const model = DEFAULT_SERVER_SETTINGS.textGenerationModelSelection;
       yield* settings.updateSettings({ speechPostProcessingModelSelection: model });
@@ -501,7 +502,10 @@ it.effect(
       expect(calls).toEqual([model]);
     }).pipe(
       Effect.provide(
-        SpeechPostProcessing.layer.pipe(
+        Layer.effect(
+          SpeechPostProcessing.SpeechPostProcessing,
+          SpeechPostProcessing.make(() => Effect.die("Unexpected chat lookup")),
+        ).pipe(
           Layer.provideMerge(ServerSettings.layerTest()),
           Layer.provide(
             Layer.succeed(

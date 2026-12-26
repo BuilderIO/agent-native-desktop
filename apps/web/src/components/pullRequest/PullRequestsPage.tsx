@@ -1687,7 +1687,7 @@ export function PullRequestsPage() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [keybindings]);
 
-  const page = (
+  const view = (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="relative flex min-h-0 flex-1">
         {pullRequestsSupported && rightPanelPresent ? openPanelControls : null}
@@ -1825,7 +1825,7 @@ export function PullRequestsPage() {
       </div>
     </SidebarInset>
   );
-  return <SpeechCleanupContext.Provider value={outsideChat}>{page}</SpeechCleanupContext.Provider>;
+  return <SpeechCleanupContext.Provider value={outsideChat}>{view}</SpeechCleanupContext.Provider>;
 }
 
 function PullRequestFiltersMenuInSidebarOrder(
