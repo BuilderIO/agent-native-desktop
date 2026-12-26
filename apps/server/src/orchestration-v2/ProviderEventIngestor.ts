@@ -166,29 +166,12 @@ function runsOffNativeBranch(input: {
   readonly reportingRunId: RunId | undefined;
 }): ReadonlyArray<OrchestrationV2Run> {
   const { attempts, providerTurns, runs } = input.projection;
-  const attemptById = new Map<string, (typeof attempts)[number]>();
-  for (const attempt of attempts) {
-    if (!attemptById.has(attempt.id)) attemptById.set(attempt.id, attempt);
-  }
-  const turnIndexById = new Map<string, number>();
-  const turnIndexByAttemptId = new Map<string, number>();
-  providerTurns.forEach((turn, index) => {
-    if (!turnIndexById.has(turn.id)) turnIndexById.set(turn.id, index);
-    if (turn.runAttemptId !== null && !turnIndexByAttemptId.has(turn.runAttemptId)) {
-      turnIndexByAttemptId.set(turn.runAttemptId, index);
-    }
-  });
   const nativeTurnId = (run: OrchestrationV2Run) => {
-    if (run.activeAttemptId === null) return null;
-    const attempt = attemptById.get(run.activeAttemptId);
+    const attempt = attempts.find((candidate) => candidate.id === run.activeAttemptId);
     if (attempt === undefined) return null;
-    // Earliest turn matching either key, as a single list scan would pick.
-    const index = Math.min(
-      (attempt.providerTurnId === null ? undefined : turnIndexById.get(attempt.providerTurnId)) ??
-        Infinity,
-      turnIndexByAttemptId.get(attempt.id) ?? Infinity,
-    );
-    const ref = providerTurns[index]?.nativeTurnRef;
+    const ref = providerTurns.find(
+      (turn) => turn.id === attempt.providerTurnId || turn.runAttemptId === attempt.id,
+    )?.nativeTurnRef;
     return ref?.strength === "strong" ? ref.nativeId : null;
   };
   const settled = runs.flatMap((run) =>
