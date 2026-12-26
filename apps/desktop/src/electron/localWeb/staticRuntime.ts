@@ -20,7 +20,7 @@ import {
 } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/drawdbMods.ts";
 import { mods as mermaid } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/mermaidMods.ts";
 import { mods as stackedit } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/stackeditMods.ts";
-import { connectEditor, type StaticEditor } from "./staticEditors.ts";
+import { connectEditor, mermaidDownloads, type StaticEditor } from "./staticEditors.ts";
 
 const catalogs = { drawdb, stackedit, mermaid };
 const version = (editor: StaticEditor) => editor.sha256.slice(0, 12);
@@ -160,10 +160,10 @@ export function createStaticEditor(editor: StaticEditor, base: string) {
             storage,
             headers: { [LOCAL_WEB_TOKEN_HEADER]: token },
             blobUrls: true,
-            exportExtensions: {
-              drawdb: drawDBExportExtensions,
-              stackedit: ["md", "html", "txt", "json"],
-              mermaid: ["mmd", "svg", "png"],
+            ...{
+              drawdb: { exportExtensions: drawDBExportExtensions },
+              stackedit: { exportExtensions: ["md", "html", "txt", "json"] },
+              mermaid: mermaidDownloads,
             }[editor.id],
           },
         };
