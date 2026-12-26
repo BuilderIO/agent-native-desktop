@@ -354,7 +354,7 @@ export const postProcessEnvironmentTranscript = (
     readonly selection: { readonly start: number; readonly end: number };
   },
   options: SpeechPostProcessingOptions,
-  scope: SpeechCleanupScope,
+  readScope: () => SpeechCleanupScope | null,
   canSend: () => boolean,
 ) =>
   request({
@@ -364,8 +364,15 @@ export const postProcessEnvironmentTranscript = (
     path: (urls) => urls.postProcess(),
     canSend,
     timeoutMs: 20_000,
-    run: ({ client, headers }) =>
-      client.postProcess({ headers, payload: { transcript, target: { scope, draft }, options } }),
+    run: ({ client, headers }) => {
+      // Authorization and retries can outlive a model change. Resolve the destination on dispatch.
+      const scope = readScope();
+      if (!scope) return Effect.succeed({ text: transcript, skipped: true as const });
+      return client.postProcess({
+        headers,
+        payload: { transcript, target: { scope, draft }, options },
+      });
+    },
   });
 
 export const updateEnvironmentSpeechAcceleration = (

@@ -49,7 +49,7 @@ type DraftInput = {
   readonly selection: { readonly start: number; readonly end: number };
 };
 
-/** What a recording needs from its editor, read once when it starts. */
+/** Cleanup reads the editor again at dispatch, including when retrying saved audio. */
 export type VoiceRecordingContext = {
   readonly environmentId: EnvironmentId;
   readonly projectName: string | null;
@@ -155,7 +155,7 @@ export class VoiceInputSession {
       | {
           readonly cleanup: SpeechPostProcessingOptions | null;
           readonly cleanupGrant: string | null;
-          readonly cleanupScope: SpeechCleanupScope | null;
+          readonly cleanupOrigin: SpeechCleanupScope | null;
           readonly cleanupPrepared: PreparedConnection | null;
         }
       | undefined;
@@ -180,7 +180,7 @@ export class VoiceInputSession {
         });
         recordingPreferences = {
           cleanupGrant,
-          cleanupScope: context.cleanupScope,
+          cleanupOrigin: context.cleanupScope,
           cleanupPrepared: context.cleanupPrepared,
           cleanup: cleanupEnabled
             ? {
@@ -242,7 +242,8 @@ export class VoiceInputSession {
         this.target?.ownerKey !== options.draft.ownerKey
       )
         return null;
-      if (!preferences.cleanupPrepared || !preferences.cleanupScope)
+      const origin = preferences.cleanupOrigin;
+      if (!preferences.cleanupPrepared || !origin)
         return Promise.reject(
           translatableError(msg("The draft's environment is unavailable for transcript cleanup.")),
         );
@@ -252,7 +253,26 @@ export class VoiceInputSession {
           transcript,
           cleanupContext(options.draft),
           preferences.cleanup,
-          preferences.cleanupScope,
+          () => {
+            const target = this.target;
+            if (!target || target.ownerKey !== options.draft.ownerKey) return null;
+            const current = target.readContext();
+            if (!current.cleanup || current.cleanupPrepared !== preferences.cleanupPrepared) {
+              return null;
+            }
+            const scope = current.cleanupScope;
+            if (!scope) return null;
+            switch (origin.kind) {
+              case "thread":
+                return scope.kind === "thread" && scope.threadId === origin.threadId ? scope : null;
+              case "draft":
+                return scope.kind === "draft" && scope.projectId === origin.projectId
+                  ? scope
+                  : null;
+              case "outsideChat":
+                return scope.kind === "outsideChat" ? scope : null;
+            }
+          },
           () => hasAudioConsent() && preferences.cleanupGrant === readCleanupGrant(),
         ),
         options,

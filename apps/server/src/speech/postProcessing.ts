@@ -62,34 +62,33 @@ export const make = (findThread: (id: ThreadId) => Effect.Effect<CleanupThread |
       }
     });
 
-    const clean = Effect.fn("SpeechPostProcessing.clean")(
-      function* (input: EnvironmentSpeechPostProcessingRequest) {
-        if (!input.target) return null;
-        const { scope, draft } = input.target;
-        const selection = yield* resolve(scope);
-        if (!selection) return null;
-        const { mode, customInstructions } = input.options.speechPostProcessingPrompt;
-        const instructions =
-          (mode === "custom" ? customInstructions.trim() : "") ||
-          DEFAULT_SPEECH_POST_PROCESSING_PROMPT;
-        // Providers run in a working directory. Cleanup must not read a checkout.
-        const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-voice-cleanup-" });
-        const generated = yield* textGeneration.generateTranscriptionPostProcessing({
-          cwd,
-          prompt: buildTranscriptionPostProcessingPrompt(
-            instructions,
-            input.transcript,
-            draft,
-            input.options.speechCorrectionWord,
-          ),
-          ...selection,
-          fromChat: scope.kind !== "outsideChat",
-        });
-        const text = generated.transcription.trim();
-        return text.length > 0 ? applySpeechAliases(text, input.options.speechCustomWords) : null;
-      },
-      Effect.scoped,
-    );
+    const clean = Effect.fn("SpeechPostProcessing.clean")(function* (
+      input: EnvironmentSpeechPostProcessingRequest,
+    ) {
+      if (!input.target) return null;
+      const { scope, draft } = input.target;
+      const selection = yield* resolve(scope);
+      if (!selection) return null;
+      const { mode, customInstructions } = input.options.speechPostProcessingPrompt;
+      const instructions =
+        (mode === "custom" ? customInstructions.trim() : "") ||
+        DEFAULT_SPEECH_POST_PROCESSING_PROMPT;
+      // Providers run in a working directory. Cleanup must not read a checkout.
+      const cwd = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-voice-cleanup-" });
+      const generated = yield* textGeneration.generateTranscriptionPostProcessing({
+        cwd,
+        prompt: buildTranscriptionPostProcessingPrompt(
+          instructions,
+          input.transcript,
+          draft,
+          input.options.speechCorrectionWord,
+        ),
+        ...selection,
+        fromChat: scope.kind !== "outsideChat",
+      });
+      const text = generated.transcription.trim();
+      return text.length > 0 ? applySpeechAliases(text, input.options.speechCustomWords) : null;
+    }, Effect.scoped);
 
     return SpeechPostProcessing.of({
       process: Effect.fn("SpeechPostProcessing.process")(function* (input) {

@@ -16,6 +16,7 @@ import type { ManagedServerProvider } from "@t3tools/provider-core/server/snapsh
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import * as Quiescence from "@t3tools/shared/Quiescence";
 import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as HttpClient from "effect/http/HttpClient";
@@ -120,6 +121,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
     );
     const fallback = ProviderInstanceId.make("claude_work");
     const projectId = ProjectId.make("project-a");
+    const blockedProjectId = ProjectId.make("no-local-provider");
     const selection = {
       instanceId: primary,
       model: local ? "ollama/local" : "chat-model",
@@ -217,13 +219,12 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       },
       defaultModelSelection: threadDefault,
       speechPostProcessingModelSelection: threadDefault,
-      ...(primaryState === "disabled, fallback disabled for project"
-        ? {
-            projectSettingsOverrides: {
-              [projectId]: { providerInstances: { [fallback]: { enabled: false } } },
-            },
-          }
-        : {}),
+      projectSettingsOverrides: {
+        [blockedProjectId]: { providerInstances: { [primary]: { enabled: false } } },
+        ...(primaryState === "disabled, fallback disabled for project"
+          ? { [projectId]: { providerInstances: { [fallback]: { enabled: false } } } }
+          : {}),
+      },
     });
     const service = yield* TextGeneration.make.pipe(
       Effect.provide(
@@ -281,16 +282,23 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
     if (local) {
       // A hosted cleanup model is selected and available. Only the chat model may see this text.
       const threadId = ThreadId.make("local-thread");
-      const speech = yield* SpeechPostProcessing.make((id) =>
-        Effect.succeed(
-          id === threadId
-            ? { projectId, modelSelection: selection, providerInstanceId: primary, deletedAt: null }
-            : null,
-        ),
-      ).pipe(
+      const blocked = ThreadId.make("blocked");
+      const deleted = ThreadId.make("deleted");
+      const changed = ThreadId.make("changed-provider");
+      const thread = { projectId, modelSelection: selection, providerInstanceId: primary };
+      const now = yield* DateTime.now;
+      const makeSpeech = SpeechPostProcessing.make((id) => {
+        if (id === deleted) return Effect.succeed({ ...thread, deletedAt: now });
+        if (id === changed) {
+          return Effect.succeed({ ...thread, providerInstanceId: fallback, deletedAt: null });
+        }
+        if (id === blocked) {
+          return Effect.succeed({ ...thread, projectId: blockedProjectId, deletedAt: null });
+        }
+        return Effect.succeed(id === threadId ? { ...thread, deletedAt: null } : null);
+      }).pipe(Effect.provide(settingsLayer), Effect.provide(NodeServices.layer));
+      const speech = yield* makeSpeech.pipe(
         Effect.provideService(TextGeneration.TextGeneration, service),
-        Effect.provide(settingsLayer),
-        Effect.provide(NodeServices.layer),
       );
       const request = {
         transcript: "private transcript",
@@ -302,13 +310,14 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       const draft = { text: "private draft", selection: { start: 1, end: 1 } };
       const skipped = { text: request.transcript, skipped: true };
       expect(yield* speech.process(request)).toEqual(skipped);
-      expect(
-        yield* speech.process({
+      for (const id of [ThreadId.make("missing"), deleted, changed, blocked]) {
+        const result = yield* speech.process({
           ...request,
-          target: { draft, scope: { kind: "thread", threadId: ThreadId.make("missing") } },
-        }),
-      ).toEqual(skipped);
-      expect(calls).toEqual([]);
+          target: { draft, scope: { kind: "thread", threadId: id } },
+        });
+        expect(result).toEqual(skipped);
+        expect(calls).toEqual([]);
+      }
       for (const scope of [
         { kind: "thread", threadId },
         { kind: "draft", projectId, modelSelection: selection },
@@ -332,6 +341,41 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       expect(calls).toEqual([]);
 
       const common = { cwd: "/tmp", modelSelection: selection, projectId };
+      if (ready) {
+        // A text generator with the chat provider's ID must never receive chat content.
+        const generatorCalls: ModelSelection[] = [];
+        const runner: TextGenerationOperations.Runner = (input) => {
+          generatorCalls.push(input.modelSelection);
+          return TextGenerationOperations.decodeJsonReply(
+            input,
+            "Hosted",
+            JSON.stringify({ transcription: "Hosted result" }),
+          );
+        };
+        const collision = yield* TextGeneration.make.pipe(
+          Effect.provideService(TextGenerators.TextGenerators, {
+            runner: (id) => Effect.succeed(id === primary ? runner : undefined),
+            listModels: () => Effect.die("Unexpected model discovery"),
+          }),
+          Effect.provide(layerProviderInstanceRegistry(instances)),
+          Effect.provide(layerEmptySourceControlRegistry),
+          Effect.provide(ProviderInstallationGate.layer),
+          Effect.provide(settingsLayer),
+        );
+        const chat = yield* makeSpeech.pipe(
+          Effect.provideService(TextGeneration.TextGeneration, collision),
+        );
+        const result = yield* chat.process({
+          ...request,
+          target: { draft, scope: { kind: "thread", threadId } },
+        });
+        expect(result).toEqual({ text: "Private note" });
+        expect(generatorCalls).toEqual([]);
+        expect(calls.splice(0)).toEqual([selection]);
+        yield* collision.generateTranscriptionPostProcessing({ ...common, prompt: "dictation" });
+        expect(generatorCalls).toEqual([selection]);
+        expect(calls).toEqual([]);
+      }
       const attempts: Effect.Effect<unknown, TextGenerationError>[] = [
         service.generateBranchName({ ...common, message: "private note" }),
         service.generateCommitMessage({

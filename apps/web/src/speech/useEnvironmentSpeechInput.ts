@@ -404,7 +404,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       };
     };
     // Once this editor shows another draft, its environment and cleanup must not see this one.
-    const startContext = readContext();
+    // A detached draft has no live model picker. Never reuse its last model for cleanup.
+    const startContext = { ...readContext(), cleanupScope: null };
     const persistent = latestRef.current.input.persistentDraft ?? null;
     // While this editor shows the owner, the live editor is the draft; otherwise the stored one.
     const live = () => mountedRef.current && latestRef.current.input.ownerKey === owner;
