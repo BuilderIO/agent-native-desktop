@@ -57,6 +57,7 @@ jobs:
             filmcraft,
             effectcraft,
             gridcraft,
+            deckcraft,
             notecraft,
             mailcraft,
             lightcraft,
@@ -104,6 +105,12 @@ jobs:
           elif [[ "${{ matrix.app }}" == gridcraft ]]; then
             test "$(cat VERSION)" = 0.20.0
             grep -Fq 'id="gridcraft_canvas"' index.html
+            for file in ./*.js NOTICE LICENSE-MIT LICENSE-APACHE LICENSE-brand.txt ATTRIBUTION.md font-notices/ATTRIBUTION.md; do
+              test -s "$file"
+            done
+          elif [[ "${{ matrix.app }}" == deckcraft ]]; then
+            test "$(cat VERSION)" = 0.20.0
+            grep -Fq 'id="deckcraft_canvas"' index.html
             for file in ./*.js NOTICE LICENSE-MIT LICENSE-APACHE LICENSE-brand.txt ATTRIBUTION.md font-notices/ATTRIBUTION.md; do
               test -s "$file"
             done
@@ -625,7 +632,7 @@ jobs:
           version="0.2.$GITHUB_RUN_NUMBER"
           current_build=$GITHUB_RUN_NUMBER
           tag="v$version"
-          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,effectcraft,gridcraft,notecraft,mailcraft,lightcraft}.zip)
+          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,effectcraft,gridcraft,deckcraft,notecraft,mailcraft,lightcraft}.zip)
           assets=(release/* "${editors[@]}")
 
           repo=BuilderIO/agent-native-desktop-releases
