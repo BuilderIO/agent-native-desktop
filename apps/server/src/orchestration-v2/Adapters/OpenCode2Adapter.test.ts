@@ -797,7 +797,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         ...req("agent.list", "<any>", planAgents),
         ...reqData(
           "session.create",
-          { location: { directory: WORK }, model: "<any>", permissions: planRules },
+          { title: TITLE, location: { directory: WORK }, model: "<any>", permissions: planRules },
           sessionInfo({ permissions: planRules }),
         ),
         ...req("session.switchAgent", { sessionID: SESSION, agent: "plan" }),
@@ -1858,6 +1858,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         ...reqData(
           "session.create",
           {
+            title: "Chat",
             location: { directory: WORK },
             model: { providerID: "opencode", id: "big-pickle" },
             permissions,

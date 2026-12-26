@@ -3,6 +3,8 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
   type ChatAttachment,
+  ChatAttachmentId,
+  type ModelSelection,
   EventId,
   MessageId,
   ProjectId,
@@ -50,6 +52,7 @@ const adapter = {
 
 function makeHarness(
   options: {
+    readonly selection?: ModelSelection;
     readonly generateTitle?: TextGeneration.TextGeneration["Service"]["generateThreadTitle"];
   } = {},
 ) {
@@ -57,11 +60,24 @@ function makeHarness(
   const generateThreadTitle = vi.fn(
     options.generateTitle ?? (() => Effect.succeed({ title: "Generated title" })),
   );
+  const selectedAdapter = options.selection
+    ? {
+        ...adapter,
+        instanceId: options.selection.instanceId,
+        driver: ProviderDriverKind.make(
+          options.selection.instanceId === "codex" ? "codex" : "opencode",
+        ),
+      }
+    : adapter;
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "thread-title-regeneration" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
+    ProviderAdapterRegistry.layerFromAdapters([selectedAdapter]),
     {
       databaseLayer: layerDatabase,
+      settings: ProviderReplayHarness.enabledInstanceSettings({
+        driver: selectedAdapter.driver,
+        modelSelection: selectedAdapter,
+      }),
       runEffectWorker: false,
       textGeneration: { generateThreadTitle },
     },
@@ -360,7 +376,18 @@ describe("ThreadTitleRegenerationService", () => {
                     : "Draw a signup flowchart\n\n[Excalidraw](t3-context://v1/app-view/pane)",
                 titleSeed: mode === "seedMismatch" ? "Draw a signup flowchart" : "Excalidraw",
                 context: { version: 1, records: [], appChat: true },
-                attachments: [],
+                attachments:
+                  mode === "success" && n === 1
+                    ? [
+                        {
+                          id: ChatAttachmentId.make("private-image"),
+                          name: "private.png",
+                          sizeBytes: 3,
+                          mimeType: "image/png",
+                          type: "image",
+                        },
+                      ]
+                    : [],
                 modelSelection,
                 dispatchMode: { type: "defer_start" },
                 createdBy: "user",
@@ -406,9 +433,9 @@ describe("ThreadTitleRegenerationService", () => {
           });
           assert.lengthOf(yield* send(2), 0);
           assert.equal(harness.generateThreadTitle.mock.calls.length, 1);
+          assert.deepEqual(harness.generateThreadTitle.mock.calls[0]?.[0]?.attachments, []);
           assert.include(harness.generateThreadTitle.mock.calls[0]![0], {
             message: "Draw a signup flowchart",
-            allowProviderFallback: false,
             linkedContext: "",
           });
           assert.deepEqual(
@@ -428,6 +455,76 @@ describe("ThreadTitleRegenerationService", () => {
         }).pipe(Effect.provide(harness.layer));
       }),
   );
+  it.effect.each(["opencode", "opencode-local", "codex"])(
+    "keeps the first message on its chat model for %s",
+    (id) =>
+      Effect.gen(function* () {
+        const chat = {
+          instanceId: ProviderInstanceId.make(id),
+          model: id === "codex" ? "gpt-5.1-codex" : "ollama/local",
+        };
+        const harness = makeHarness({
+          selection: chat,
+          generateTitle: () =>
+            Effect.fail(
+              new TextGenerationError({
+                operation: "generateThreadTitle",
+                detail: "quota exhausted",
+              }),
+            ),
+        });
+        yield* Effect.gen(function* () {
+          const threads = yield* ThreadManagement.ThreadManagementService;
+          const outbox = yield* EffectOutbox.EffectOutboxV2;
+          const service = yield* ThreadTitleRegeneration.ThreadTitleRegenerationService;
+          const threadId = ThreadId.make("thread:privacy");
+          const requestId = CommandId.make("send-first");
+          yield* threads.dispatch({
+            type: "thread.create",
+            commandId: CommandId.make("create-first"),
+            threadId,
+            projectId,
+            title: "New thread",
+            modelSelection: chat,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+            createdBy: "user",
+            creationSource: "web",
+          });
+          yield* threads.dispatch({
+            type: "message.dispatch",
+            commandId: requestId,
+            threadId,
+            messageId: MessageId.make("first"),
+            text: "Private note",
+            titleSeed: "Private note",
+            attachments: [],
+            modelSelection: chat,
+            dispatchMode: { type: "defer_start" },
+            createdBy: "user",
+            creationSource: "web",
+          });
+          const request = (yield* outbox.listByCommandId(requestId)).find(
+            (e) => e.request.type === "thread-title.generate",
+          )?.request;
+          if (request?.type !== "thread-title.generate")
+            return assert.fail("Missing title request");
+          yield* service.execute({ threadId, requestId, kind: request.kind });
+          assert.deepEqual(
+            harness.generateThreadTitle.mock.calls.map(([input]) => input?.modelSelection),
+            [chat],
+          );
+          assert.equal(harness.generateThreadTitle.mock.calls[0]?.[0]?.linkedContext, "");
+          const result = yield* threads.getThreadProjection(threadId);
+          assert.equal(result.thread.title, "Private note");
+          assert.isNotOk(result.thread.titleRegeneration);
+          assert.isNotOk(result.thread.lastTitleRegeneration);
+        }).pipe(Effect.provide(harness.layer));
+      }),
+  );
+
   it.effect("keeps a title set before the first message unless it is a placeholder", () =>
     Effect.gen(function* () {
       const seed = "work on this and pr to dev";
@@ -527,7 +624,7 @@ describe("ThreadTitleRegenerationService", () => {
         assert.equal(armed.thread.titleRegeneration?.requestId, firstRequest);
         assert.deepEqual(
           (yield* outbox.listByCommandId(firstRequest)).map((effect) => effect.request),
-          [{ type: "thread-title.generate", kind: { type: "regenerate" } }],
+          [{ type: "thread-title.generate", kind: { type: "regenerate", modelSelection } }],
         );
 
         yield* threads.dispatch({
@@ -586,6 +683,7 @@ describe("ThreadTitleRegenerationService", () => {
           yield* titleRegeneration.execute({ threadId, requestId, kind: { type: "regenerate" } });
 
           const call = harness.generateThreadTitle.mock.calls[index]?.[0];
+          assert.deepEqual(call?.modelSelection, modelSelection);
           assert.equal(call?.previousTitle, "Seed title");
           assert.equal(call?.cwd, testCase.cwd);
           assert.include(call?.message, "USER:\nInvestigate the flaky login test");
@@ -637,6 +735,7 @@ describe("ThreadTitleRegenerationService", () => {
           });
 
           const call = harness.generateThreadTitle.mock.calls[0]?.[0];
+          assert.deepEqual(call?.modelSelection, modelSelection);
           assert.equal(call?.message, followUp ? "Try SQLite instead" : "");
           assert.equal(call?.forkSource?.title, "Seed title");
           assert.include(call?.forkSource?.history, "Move session storage from Redis to Postgres");

@@ -4764,9 +4764,11 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               const disabledSkills =
                 (yield* mcpSessions.read(threadInput.threadId))?.tools?.disabledSkills ?? [];
               const permission = openCodePermissionRules(threadInput.runtimePolicy, disabledSkills);
-              // OpenCode generates a title only when session.create leaves it unset.
               const response = yield* sdkCall("session.create", { permission }, () =>
-                client.session.create({ permission }),
+                client.session.create({
+                  permission,
+                  title: OpenCodeRuntime.openCodeSessionTitle(threadInput.title),
+                }),
               );
               const nativeSession = unwrapData("session.create", response);
               const createdAt = yield* DateTime.now;

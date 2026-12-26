@@ -11,6 +11,7 @@ import * as Queue from "effect/Queue";
 import * as Tracer from "effect/Tracer";
 import {
   ProjectId,
+  ProviderInstanceId,
   SourceControlProviderKind,
   TextGenerationError,
   type PullRequestActivity,
@@ -247,6 +248,10 @@ const makeService = (input: {
       Layer.provide(
         ServerSettings.layerTest({
           reviewGuidesEnabled: true,
+          reviewGuideModelSelection: {
+            instanceId: ProviderInstanceId.make("codex"),
+            model: "gpt-5",
+          },
           ...(input.worktreesDirectory === undefined
             ? {}
             : { worktreesDirectory: input.worktreesDirectory }),

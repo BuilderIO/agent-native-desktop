@@ -2912,10 +2912,11 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         assert.equal(adopted.nativeThreadRef?.nativeId, "ses_native_1");
         const minted = (yield* c.harness.ensureThread({
           threadId: c.threadId,
+          title: "New session - 2026-12-25T23:00:00.000Z",
         })).currentProviderThread();
         assert.notEqual(minted.id, placeholder.id);
         assert.equal(minted.nativeThreadRef?.nativeId, "ses_native_2");
-        for (const input of createInputs) assert.notProperty(input, "title");
+        for (const input of createInputs) assert.propertyVal(input, "title", "Chat");
       }),
   );
 

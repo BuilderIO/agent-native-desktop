@@ -438,7 +438,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
   );
 
   it.effect.each(["codex"])(
-    "falls back to enabled instance %s after disabling the selection",
+    "keeps an unavailable text model selected even when %s is ready to generate text",
     (fallbackId) =>
       Effect.scoped(
         Effect.gen(function* () {
@@ -477,17 +477,13 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
               [writerId]: { ...providerInstances[writerId]!, enabled: false },
             },
           });
-          const fallbackSelection = {
-            instanceId: fallbackInstanceId,
-            model: DEFAULT_SERVER_SETTINGS.textGenerationModelSelection.model,
-          };
-          assert.deepEqual(next.textGenerationModelSelection, fallbackSelection);
+          assert.deepEqual(next.textGenerationModelSelection, selection);
           assert.deepEqual(
             (yield* serverSettings.getSettings).textGenerationModelSelection,
-            fallbackSelection,
+            selection,
           );
           const change = Option.getOrUndefined(yield* Stream.runHead(changes));
-          assert.deepEqual(change?.textGenerationModelSelection, fallbackSelection);
+          assert.deepEqual(change?.textGenerationModelSelection, selection);
 
           const persisted = yield* fileSystem
             .readFileString(serverConfig.settingsPath)
@@ -502,7 +498,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
       ).pipe(Effect.provide(layerServerSettings())),
   );
 
-  it.effect("skips explicitly disabled default instances when choosing a fallback", () =>
+  it.effect("does not invent a writer when the default instance is disabled", () =>
     Effect.gen(function* () {
       const serverSettings = yield* ServerSettingsModule.ServerSettingsService;
       const next = yield* serverSettings.updateSettings({
@@ -515,8 +511,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("server settings"
         },
       });
 
-      assert.equal(next.textGenerationModelSelection.instanceId, "claudeAgent");
-      assert.equal(next.textGenerationModelSelection.model, "claude-haiku-5-5");
+      assert.isNull(ServerSettingsModule.chosenTextModel(next, null));
     }).pipe(Effect.provide(layerServerSettings())),
   );
 
@@ -2148,8 +2143,8 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const settings = yield* service.getSettings;
         // Never deleted: the instance stays for its threads, and the registry shows it unavailable.
         assert.equal(settings.providerInstances[cursorId]?.driver, cursor);
-        // Built-in text generation does not fall back onto a disallowed driver either.
-        assert.equal(settings.textGenerationModelSelection.instanceId, "claudeAgent");
+        // A blocked writer is unavailable, not permission to send text elsewhere.
+        assert.equal(settings.textGenerationModelSelection.instanceId, cursorId);
 
         const rejected = yield* service
           .updateProviderInstance({

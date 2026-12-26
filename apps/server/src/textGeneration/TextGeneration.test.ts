@@ -2,11 +2,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
 import {
-  DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER,
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ModelSelection,
+  type TextGenerationError,
   type ServerProvider,
 } from "@t3tools/contracts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
@@ -97,6 +97,11 @@ const layerEmptySourceControlRegistry = Layer.effect(
 const PREFLIGHT_PRIMARY_STATES = [
   "ready",
   "pending",
+  "signed out",
+  "local ready",
+  "named local ready",
+  "local quota exhausted",
+  "named local quota exhausted",
   "exhausted",
   "not installed",
   "disabled",
@@ -106,12 +111,15 @@ const PREFLIGHT_PRIMARY_STATES = [
 
 it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (primaryState) =>
   Effect.gen(function* () {
-    const primary = ProviderInstanceId.make("codex");
+    const local = primaryState.includes("local");
+    const primary = ProviderInstanceId.make(
+      local ? (primaryState.startsWith("named") ? "work-local" : "opencode") : "codex",
+    );
     const fallback = ProviderInstanceId.make("claude_work");
     const projectId = ProjectId.make("project-a");
     const selection = {
       instanceId: primary,
-      model: "chat-model",
+      model: local ? "ollama/local" : "chat-model",
       options: [{ id: "effort", value: "high" }],
     };
     const threadDefault = {
@@ -121,7 +129,9 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
     };
     const calls: ModelSelection[] = [];
     const instances: ProviderInstance[] = [primary, fallback].map((instanceId) => {
-      const driver = ProviderDriverKind.make(instanceId === primary ? "codex" : "claudeAgent");
+      const driver = ProviderDriverKind.make(
+        instanceId === primary ? (local ? "opencode" : "codex") : "claudeAgent",
+      );
       const snapshot: ServerProvider = {
         instanceId,
         driver,
@@ -157,7 +167,11 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ...(primaryState.startsWith("disabled") && instanceId === primary
           ? { enabled: false, status: "disabled" }
           : {}),
-        ...(primaryState === "exhausted" && instanceId === primary
+        ...(primaryState === "signed out" && instanceId === primary
+          ? { auth: { status: "unauthenticated" } }
+          : {}),
+        ...((primaryState === "exhausted" || primaryState.endsWith("quota exhausted")) &&
+        instanceId === primary
           ? {
               usageLimits: {
                 checkedAt: "1970-01-01T00:00:00Z",
@@ -176,12 +190,23 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         orchestrationAdapter: makeTestOrchestrationAdapter(instanceId, driver),
         textGeneration: makeRecordingTextGeneration(
           calls,
-          JSON.stringify({ title: "Generated title" }),
+          JSON.stringify({
+            title: "Generated title",
+            subject: "Update file",
+            body: "Update description",
+            branch: "update-file",
+            transcription: "Private note",
+          }),
         ),
       };
     });
     const settingsLayer = ServerSettings.layerTest({
       providerInstances: {
+        [primary]: {
+          driver: ProviderDriverKind.make(local ? "opencode" : "codex"),
+          enabled: true,
+          config: {},
+        },
         [fallback]: {
           driver: ProviderDriverKind.make("claudeAgent"),
           config: { customModels: [threadDefault.model] },
@@ -215,20 +240,6 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         ).pipe(Layer.provideMerge(settingsLayer)),
       ),
     );
-    if (primaryState === "disabled" || primaryState === "exhausted" || primaryState === "ready") {
-      const restricted = yield* service
-        .generateThreadTitle({
-          cwd: "/tmp",
-          message: "app title",
-          linkedContext: "",
-          modelSelection: selection,
-          projectId,
-          allowProviderFallback: false,
-        })
-        .pipe(Effect.exit);
-      expect(Exit.isSuccess(restricted)).toBe(primaryState === "ready");
-      expect(calls.splice(0)).toEqual(primaryState === "ready" ? [selection] : []);
-    }
     const generated = yield* service
       .generateThreadTitle({
         cwd: "/tmp",
@@ -241,28 +252,51 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         projectId,
       })
       .pipe(Effect.exit);
-    if (primaryState === "disabled, fallback disabled for project") {
-      expect(Exit.isFailure(generated)).toBe(true);
-      expect(calls).toEqual([]);
-      return;
+    const ready = primaryState.endsWith("ready");
+    expect(Exit.isSuccess(generated)).toBe(ready);
+    expect(calls.splice(0)).toEqual(ready ? [selection] : []);
+    if (local) {
+      const common = { cwd: "/tmp", modelSelection: selection, projectId };
+      const attempts: Effect.Effect<unknown, TextGenerationError>[] = [
+        service.generateBranchName({ ...common, message: "private note" }),
+        service.generateCommitMessage({
+          ...common,
+          branch: "main",
+          stagedPatch: "private",
+          stagedSummary: "summary",
+        }),
+        service.generatePrContent({
+          ...common,
+          baseBranch: "main",
+          headBranch: "test",
+          commitSummary: "private",
+          diffPatch: "patch",
+          diffSummary: "summary",
+        }),
+        service.generateTranscriptionPostProcessing({ ...common, prompt: "private transcript" }),
+      ];
+      for (const attempt of attempts) {
+        expect(Exit.isSuccess(yield* Effect.exit(attempt))).toBe(ready);
+      }
+      yield* Effect.flip(
+        service.generateReviewGuide({
+          ...common,
+          projectCwd: "/tmp",
+          number: 1,
+          title: "private",
+          description: "",
+          baseBranch: "main",
+          baseCommit: "abc",
+          settledReview: "",
+        }),
+      );
+      expect(calls).toEqual(ready ? [selection, selection, selection, selection] : []);
     }
-    expect(generated).toEqual(Exit.succeed({ title: "Generated title" }));
-    expect(calls).toEqual([
-      primaryState === "ready" || primaryState === "pending"
-        ? selection
-        : primaryState === "disabled, thread default model cannot generate text"
-          ? {
-              instanceId: fallback,
-              model:
-                DEFAULT_TEXT_GENERATION_MODEL_BY_PROVIDER[ProviderDriverKind.make("claudeAgent")],
-            }
-          : threadDefault,
-    ]);
   }),
 );
 
 it.effect.each(["openrouter", "opencode"] as const)(
-  "a review guide aimed at %s falls back to an agent that can read the checkout",
+  "a review guide aimed at %s does not transfer the checkout to an unselected agent",
   (writer) =>
     Effect.gen(function* () {
       const claude = ProviderInstanceId.make("claudeAgent");
@@ -356,8 +390,8 @@ it.effect.each(["openrouter", "opencode"] as const)(
         modelSelection: { instanceId: writerId, model: "some/model" },
       };
       const writers = writer === "opencode" ? [openCode] : [];
-      yield* (yield* serviceWith([...writers, instance])).generateReviewGuide(input);
-      expect(calls.map((selection) => selection.instanceId)).toEqual([claude]);
+      yield* Effect.flip((yield* serviceWith([...writers, instance])).generateReviewGuide(input));
+      expect(calls).toEqual([]);
 
       // With no agent ready, it says what is missing instead of calling the selected writer.
       const failure = yield* Effect.flip((yield* serviceWith(writers)).generateReviewGuide(input));

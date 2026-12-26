@@ -865,8 +865,9 @@ function pendingThreadTitleGenerationEffect(
         readonly type: "initial";
         readonly messageId: MessageId;
         readonly appModelSelection?: ModelSelection | undefined;
+        readonly modelSelection?: ModelSelection | undefined;
       }
-    | { readonly type: "regenerate" },
+    | { readonly type: "regenerate"; readonly modelSelection?: ModelSelection | undefined },
 ): PendingOrchestrationEffectV2 {
   return {
     id: `effect:${commandId}:thread-title.generate`,
@@ -3969,7 +3970,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     if (run.status !== "completed" || run.ordinal !== 1) return;
     const commandId = CommandId.make(`command:voice-thread-title:${run.id}`);
-    const effect = pendingThreadTitleGenerationEffect(commandId, threadId, { type: "regenerate" });
+    const effect = pendingThreadTitleGenerationEffect(commandId, threadId, {
+      type: "regenerate",
+      modelSelection: run.modelSelection,
+    });
     if (Option.isSome(yield* effectOutbox.get(effect.id))) return;
     const { thread, messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
       messageIds: [run.userMessageId],
@@ -6589,6 +6593,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...existing,
         pendingThreadTitleGenerationEffect(command.commandId, command.threadId, {
           type: "regenerate",
+          modelSelection: updatedThread.modelSelection,
         }),
       ]);
     }
@@ -8669,7 +8674,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // The user can switch providers before the title worker runs.
           ...(command.context?.appChat
             ? { appModelSelection: command.modelSelection ?? projection.thread.modelSelection }
-            : {}),
+            : { modelSelection: command.modelSelection ?? projection.thread.modelSelection }),
         }),
       ]);
       projection = applyToProjection(projection, event);

@@ -46,8 +46,9 @@ export class ThreadTitleRegenerationService extends Context.Service<
             readonly type: "initial";
             readonly messageId: MessageId;
             readonly appModelSelection?: ModelSelection | undefined;
+            readonly modelSelection?: ModelSelection | undefined;
           }
-        | { readonly type: "regenerate" };
+        | { readonly type: "regenerate"; readonly modelSelection?: ModelSelection | undefined };
     }) => Effect.Effect<
       void,
       | OrchestratorV2Error
@@ -248,8 +249,8 @@ const make = Effect.gen(function* () {
         ...(input.kind.type === "regenerate" ? { previousTitle: projection.thread.title } : {}),
         ...(inherited === undefined ? {} : { forkSource: inherited }),
         instructions: settings.threadTitleInstructions,
-        modelSelection: appModel ?? settings.textGenerationModelSelection,
-        ...(appModel ? { allowProviderFallback: false, linkedContext: "" } : {}),
+        modelSelection: appModel ?? input.kind.modelSelection ?? projection.thread.modelSelection,
+        linkedContext: "",
         projectId: projection.thread.projectId,
       });
       const generatedTitle = result.title.trim();

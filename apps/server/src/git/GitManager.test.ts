@@ -726,7 +726,10 @@ function makeManager(input?: {
     prefix: "t3-git-manager-test-",
   });
 
-  const layerServerSettings = ServerSettings.ServerSettingsService.layerTest(input?.serverSettings);
+  const layerServerSettings = ServerSettings.ServerSettingsService.layerTest({
+    textGenerationModelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+    ...input?.serverSettings,
+  });
 
   const gitCommands = input?.gitCommands;
   const gitSpawnGate = input?.gitSpawnGate;
@@ -2552,6 +2555,10 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
         serverSettings: {
           projectSettingsOverrides: {
             [projectId]: {
+              textGenerationModelSelection: {
+                instanceId: ProviderInstanceId.make("claudeAgent"),
+                model: "claude-sonnet-4-6",
+              },
               providerInstances: { [disabledInstanceId]: { enabled: false } },
             },
           },
@@ -3531,6 +3538,73 @@ it.layer(layerGitManagerTest)("GitManager", (it) => {
       });
     }
   });
+
+  it.effect.each(["local chat", "chosen writer", "no writer"] as const)(
+    "routes commit and PR text without an implicit writer: %s",
+    (mode) =>
+      Effect.gen(function* () {
+        const cwd = yield* makeTempDir("t3-writer-");
+        yield* initRepo(cwd);
+        yield* runGit(cwd, ["checkout", "-b", "feature/writer"]);
+        const bare = yield* createBareRemote();
+        yield* runGit(cwd, ["remote", "add", "origin", bare]);
+        NodeFS.writeFileSync(NodePath.join(cwd, "README.md"), "Private change\n");
+        const local = {
+          instanceId: ProviderInstanceId.make("local-opencode"),
+          model: "ollama/local",
+        };
+        const writer = { instanceId: ProviderInstanceId.make("codex"), model: "custom-writer" };
+        const threadId = ThreadId.make("thread:private");
+        const calls: ModelSelection[] = [];
+        const { manager } = yield* makeManager({
+          serverSettings: {
+            textGenerationModelSelection:
+              mode === "no writer" ? DEFAULT_SERVER_SETTINGS.textGenerationModelSelection : writer,
+          },
+          seed: seedPrThread({
+            threadId,
+            worktreePath: cwd,
+            runs: [{ modelSelection: local, text: "Private note" }],
+          }),
+          textGeneration: {
+            generateCommitMessage: (input) => {
+              calls.push(input.modelSelection);
+              return Effect.succeed({ subject: "Local change", body: "" });
+            },
+            generatePrContent: (input) => {
+              calls.push(input.modelSelection);
+              return Effect.succeed({ title: "Local change", body: "Description" });
+            },
+          },
+        });
+        const request = {
+          cwd,
+          actionId: "private",
+          ...(mode === "local chat" ? { threadId } : {}),
+        };
+        if (mode === "no writer") {
+          const failure = yield* Effect.flip(
+            manager.runStackedAction({ ...request, action: "commit" }),
+          );
+          expect(failure.message).toContain("Enter a commit message");
+          yield* manager.runStackedAction({
+            ...request,
+            actionId: "manual",
+            action: "commit",
+            commitMessage: "Manual change",
+          });
+          const pr = yield* Effect.flip(
+            manager.runStackedAction({ ...request, actionId: "manual-pr", action: "create_pr" }),
+          );
+          expect(pr.message).toContain("Write it manually");
+          expect(calls).toEqual([]);
+        } else {
+          yield* manager.runStackedAction({ ...request, action: "commit_push_pr" });
+          const selected = mode === "local chat" ? local : writer;
+          expect(calls).toMatchObject([selected, selected]);
+        }
+      }),
+  );
 
   const createPrPrompt = Effect.fnUntraced(function* (
     seed: (
