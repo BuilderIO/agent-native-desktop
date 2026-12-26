@@ -309,7 +309,7 @@ it.layer(layerTest)("CodexDriver", (it) => {
         expect(custom.auth.endpoint).toBe("https://proxy.example.com");
         expect(custom.auth.firstPartyRoute).toBeUndefined();
         expect(restored.status).toBe("error");
-        expect(restored.auth.status).toBe("unknown");
+        expect(restored.auth.status).toBe("authenticated");
         expect(restored.auth.firstPartyRoute).toBeUndefined();
         yield* Deferred.await(observedAccount);
 
