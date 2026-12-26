@@ -66,7 +66,12 @@ import {
   NATIVE_EXTERNAL_APP_MANIFESTS,
 } from "./NativeExternalApp.ts";
 import { createNativeAppReload, type NativeReloadAdapter } from "./NativeAppReload.ts";
-import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTools.ts";
+import { installAppleTools } from "./AppleTools.ts";
+import {
+  appleToolsNeeded,
+  createEditorBuildTools,
+  EditorPrerequisiteError,
+} from "./EditorBuildTools.ts";
 import { createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
@@ -79,6 +84,7 @@ import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
 import { isReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
+import { installRevision } from "./InstallRevision.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
   appFlowyMentionsSha256,
@@ -315,6 +321,44 @@ async function confirmEditorSetup(
   return showSetupDialog(options, owner, signal);
 }
 
+/** Settles before any download, so macOS never opens its own install prompt during a build. */
+async function appleToolsReady(
+  appId: string,
+  owner: Electron.WebContents | undefined,
+  signal: AbortSignal,
+) {
+  const spec = editorSourceById(appId);
+  if (
+    HostProcess.Platform.defaultValue() !== "darwin" ||
+    spec?.kind !== "rust-trunk" ||
+    !spec.needsAppleTools
+  )
+    return true;
+  const { m } = await import("../i18n/messages.ts");
+  return installAppleTools(
+    async () =>
+      !!owner &&
+      showSetupDialog(
+        {
+          type: "question",
+          message: m(msg`${{ name: spec.name }} needs Apple’s developer tools`),
+          detail: m(
+            msg(
+              "They’re free, and Apple’s installer downloads them. Setup continues by itself when they’re ready.",
+            ),
+          ),
+          buttons: [m(msg("Open Apple’s installer")), m(msg("Cancel"))],
+          defaultId: 0,
+          cancelId: 1,
+        },
+        owner,
+        signal,
+      ),
+    process.env,
+    signal,
+  );
+}
+
 export function resolveBundledEditorDir(
   kind: "editor-mods" | "editor-defaults",
   id: string,
@@ -379,6 +423,7 @@ export const sourceRequest = Schema.Struct({
     "reviewedInspect",
     "reviewedDiscard",
     "reviewedClaimDiagnosis",
+    "installRevision",
     ...reviewedCommands,
     "personalApps",
     "teamList",
@@ -1478,6 +1523,11 @@ export function createSourceLauncher(
     }
     const spec = editorSourceById(appId);
     if (!spec) throw new Error("Unknown editor.");
+    // Apple's installer can take many minutes. Wait here so that other apps' setups don't.
+    const owner = gets.ownerOf(appId) ?? requesters.get(appId) ?? shellWindow;
+    if (!(await appleToolsReady(appId, owner, signal)))
+      throw new EditorPrerequisiteError(appleToolsNeeded);
+    signal.throwIfAborted();
     // Editor toolchains share a cache. Source downloads are independent.
     const setup = new Promise<void>((resolve, reject) => {
       if (signal.aborted) {
@@ -1888,6 +1938,7 @@ export function createSourceLauncher(
       !owner.isDestroyed() &&
       request.action !== "cancelOpen" &&
       !isBackgroundOpen &&
+      !approvals.has(requestApp) &&
       !gets.has(requestApp)
     ) {
       requesters.set(requestApp, owner);
@@ -1950,6 +2001,7 @@ export function createSourceLauncher(
       case "styleStatus":
       case "styleDraftDigest":
       case "reviewedList":
+      case "installRevision":
       case "localList":
       case "githubStatus":
       case "communityList":
@@ -2401,6 +2453,20 @@ export function createSourceLauncher(
       if (!owner || owner.isDestroyed() || ids?.length !== 1 || !attemptId || !diagnosisThread)
         return { claimed: false };
       return { claimed: await installer.claimDiagnosis(ids[0]!, attemptId, diagnosisThread) };
+    }
+    if (action === "installRevision") {
+      if (!id) return {};
+      const [selected] = ids ?? [];
+      // Like the list below: a running build keeps the checkout, so use the last read then.
+      const patchDigest =
+        selected &&
+        (await installer.patchDigest(id, selected, !updating && busy !== "productionBuild"));
+      return {
+        installRevision: installRevision(id, selected, {
+          patchDigest: patchDigest || undefined,
+          t3Base: base,
+        }),
+      };
     }
     if (isReviewedCommand(action)) {
       if (!owner || owner.isDestroyed())
@@ -3250,13 +3316,19 @@ export function createSourceLauncher(
         let cancelled = false;
         const setup = new AbortController();
         const signal = cancel ? AbortSignal.any([cancel, setup.signal]) : setup.signal;
+        // Background checks cannot ask for approval or take over a pending question.
+        const quiet = background && (action === "editorReview" || action === "editorPreview");
+        if (!quiet) {
+          if (approvals.has(id!)) return "cancelled";
+          approvals.set(id!, setup);
+        }
         try {
+          if (!quiet && !(await appleToolsReady(id!, owner ?? shellWindow, signal)))
+            return "cancelled";
           await editorEditions.ensureTools(
             id!,
             async (plan) => {
-              if (background && (action === "editorReview" || action === "editorPreview"))
-                return false;
-              approvals.set(plan.appId, setup);
+              if (quiet) return false;
               // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
               // pinned, profile-local setup runs without asking, as a reviewed Get does.
               // Background installs and preparation still require confirmation.
@@ -4108,6 +4180,7 @@ export function createSourceLauncher(
       if (current.previewing) {
         throw new Error("Keep or discard your active source preview before updating this editor.");
       }
+      if (context.from.version === context.to.version) return;
       if (current.version !== context.to.version) {
         throw new Error(
           `Source editing is pinned to ${current.version}; wait for matching source metadata before upgrading to ${context.to.version}.`,

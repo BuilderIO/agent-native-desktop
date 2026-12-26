@@ -169,12 +169,7 @@ function validPrevious(
   active: { readonly version: string; readonly sha256: string },
   previous: PinnedRef | undefined,
 ): PinnedRef | undefined {
-  if (
-    !previous ||
-    previous.version.trim().length === 0 ||
-    previous.sha256 === active.sha256 ||
-    previous.version === active.version
-  ) {
+  if (!previous || previous.version.trim().length === 0 || previous.sha256 === active.sha256) {
     return undefined;
   }
   return previous;
@@ -411,7 +406,10 @@ async function settleRollback(
       ...selected,
       checkedAt: metadata.checkedAt,
       ...(switched
-        ? { skippedSha256: from.sha256, skippedVersion: from.version }
+        ? {
+            skippedSha256: from.sha256,
+            ...(from.version !== to.version ? { skippedVersion: from.version } : {}),
+          }
         : {
             previous: to,
             ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
@@ -847,7 +845,8 @@ export function createLauncherPackages(
         undefined);
     return {
       version: active.version,
-      ...(previous ? { previousVersion: previous.version } : {}),
+      sha256: active.sha256,
+      ...(previous ? { previousVersion: previous.version, previousSha256: previous.sha256 } : {}),
       canRollback: Boolean(previous) && !rollbackBlockedReason,
       ...(active.skippedSha256 ? { skippedSha256: active.skippedSha256 } : {}),
       ...(active.skippedVersion ? { skippedVersion: active.skippedVersion } : {}),
@@ -1009,7 +1008,18 @@ export function createLauncherPackages(
           const done = withLocalModWork(() =>
             download(directory, release, id, hooks?.verifyArchive, controller.signal),
           )
-            .then((archive) => archive.zip.close())
+            .then(async (archive) => {
+              archive.zip.close();
+              if (controller.signal.aborted) return;
+              const active = mounted.get(id) ?? current;
+              const previous = validPrevious(active, active.previous);
+              const keep = new Set<string>([
+                active.sha256,
+                ...(previous ? [previous.sha256] : []),
+                release.sha256,
+              ]);
+              await pruneOldZips(directory, keep, priorZips);
+            })
             .catch(() => {
               // A failed automatic check leaves the working edition and timestamp untouched.
             })
@@ -1044,8 +1054,8 @@ export function createLauncherPackages(
         }
         request?.onProgress("Applying the verified package");
         const upgrading = prior && prior.sha256 !== sha256;
-        // Customized editors do not get base fixes automatically; the person must press Update.
-        if (upgrading && !sameVersion && hooks?.onBeforeUpgrade) {
+        // A staged rebuild opens on the next launch without replaying source changes.
+        if (upgrading && (!sameVersion || frequency !== "open") && hooks?.onBeforeUpgrade) {
           try {
             await hooks.onBeforeUpgrade({
               id,
@@ -1055,25 +1065,42 @@ export function createLauncherPackages(
             });
           } catch (error) {
             next.zip.close();
-            if (current && existing && frequency !== "now") {
-              current.skippedSha256 = sha256;
-              await writeMetadata(directory, {
-                version: current.version,
-                sha256: current.sha256,
-                checkedAt: current.checkedAt,
-                ...(current.previous ? { previous: current.previous } : {}),
-                skippedSha256: sha256,
-                ...(current.skippedVersion ? { skippedVersion: current.skippedVersion } : {}),
-                ...(current.desktopVersion ? { desktopVersion: current.desktopVersion } : {}),
-              }).catch(() => {});
-              return existing;
+            if (current) {
+              const previous = validPrevious(current, current.previous);
+              if (existing && frequency !== "now") {
+                current.skippedSha256 = sha256;
+                await writeMetadata(directory, {
+                  version: current.version,
+                  sha256: current.sha256,
+                  checkedAt: current.checkedAt,
+                  ...(previous ? { previous } : {}),
+                  skippedSha256: sha256,
+                  ...(current.skippedVersion ? { skippedVersion: current.skippedVersion } : {}),
+                  ...(current.desktopVersion ? { desktopVersion: current.desktopVersion } : {}),
+                }).catch(() => {});
+                const keep = new Set<string>([
+                  current.sha256,
+                  ...(previous ? [previous.sha256] : []),
+                ]);
+                await pruneOldZips(directory, keep, [...(priorZips ?? []), sha256 + ".zip"]);
+                return existing;
+              }
+              const keep = new Set<string>([
+                current.sha256,
+                ...(previous ? [previous.sha256] : []),
+                sha256,
+              ]);
+              await pruneOldZips(directory, keep, priorZips);
             }
             throw error;
           }
         }
+        // Keep a rollback across versions in preference to a second build of the current version.
+        const keepEarlierVersion =
+          sameVersion && current.previous && current.previous.version !== version;
         const previous = validPrevious(
           { version, sha256 },
-          upgrading && current && !sameVersion && !release.teamOnly
+          upgrading && current && !keepEarlierVersion && !release.teamOnly
             ? { version: current.version, sha256: current.sha256 }
             : current?.previous,
         );
@@ -1114,7 +1141,7 @@ export function createLauncherPackages(
       });
     },
 
-    rollback(id: string, expectedVersion?: string) {
+    rollback(id: string, expectedVersion?: string, expectedSha256?: string) {
       return serialize(id, undefined, async (directory, release) => {
         const job = staging.get(id);
         job?.controller.abort();
@@ -1123,7 +1150,12 @@ export function createLauncherPackages(
         const wasMounted = mounted.has(id);
         const current = mounted.get(id) ?? (await cached(directory, release, id, hooks));
         const target = current ? validPrevious(current, current.previous) : undefined;
-        if (!current || !target || (expectedVersion && target.version !== expectedVersion)) {
+        if (
+          !current ||
+          !target ||
+          (expectedVersion && target.version !== expectedVersion) ||
+          (expectedSha256 && target.sha256 !== expectedSha256)
+        ) {
           if (!wasMounted && current) current.zip.close();
           throw new Error("No previous package version available to roll back.");
         }

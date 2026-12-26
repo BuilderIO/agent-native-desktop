@@ -72,6 +72,8 @@ export interface RustTrunkEditorSourceSpec {
   readonly build?: "xtask-web";
   readonly wasmBindgen: "0.2.129" | "0.2.130";
   readonly minRustMinor: number;
+  /** Its build scripts link Apple's own libraries, which the bundled linker does not have. */
+  readonly needsAppleTools?: true;
   readonly fontsSource: string;
   readonly fontsRevision: string;
   readonly canvasId: string;
@@ -638,6 +640,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     cargoProfile: "release",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
+    needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "pdfcraft",
@@ -849,6 +852,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     cargoProfile: "release",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
+    needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "effectcraft_canvas",
@@ -881,6 +885,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     cargoProfile: "release",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
+    needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "gridcraft_canvas",
@@ -970,6 +975,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     cargoProfile: "debug",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
+    needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "16bbfc3d451fad51971ca3f2a28c1e69e279b67c",
     canvasId: "vectorcraft_canvas",
@@ -1007,6 +1013,28 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "lightcraft_canvas",
+    baseOnlyPaths: [
+      "apps/lightcraft/src/session.rs",
+      "crates/engine/tests/export_memory.rs",
+      "crates/ui-egui/locales/cs.json",
+      "crates/ui-egui/locales/de-formats.json",
+      "crates/ui-egui/locales/de.json",
+      "crates/ui-egui/locales/es.json",
+      "crates/ui-egui/locales/fi.json",
+      "crates/ui-egui/locales/fr.json",
+      "crates/ui-egui/locales/id.json",
+      "crates/ui-egui/locales/it.json",
+      "crates/ui-egui/locales/ja.json",
+      "crates/ui-egui/locales/ka.json",
+      "crates/ui-egui/locales/pl.json",
+      "crates/ui-egui/locales/pt-br.json",
+      "crates/ui-egui/locales/ru.json",
+      "crates/ui-egui/locales/sv.json",
+      "crates/ui-egui/locales/uk.json",
+      "crates/ui-egui/locales/vi.json",
+      "crates/ui-egui/locales/zh-hans.json",
+      "crates/ui-egui/locales/zh-hant.json",
+    ],
     editableRoots: ["apps/lightcraft-web/", "crates/"],
   },
   {
@@ -1029,6 +1057,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     cargoProfile: "web-release",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
+    needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "solidcraft_canvas",
@@ -1054,6 +1083,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     cargoProfile: "wasm-release",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
+    needsAppleTools: true,
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "aced4137c022f1f587624d48e81ec77e1914a9cc",
     canvasId: "texturecraft_canvas",

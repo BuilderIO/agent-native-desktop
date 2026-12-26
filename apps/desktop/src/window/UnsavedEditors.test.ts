@@ -19,6 +19,7 @@ import {
   watchPendingSave,
   watchUnsavedEditors,
   watchUnsavedView,
+  withdrawQuit,
 } from "./UnsavedEditors.ts";
 import { protectWorkspaceWindowClose } from "./WorkspaceAppClose.ts";
 import { attachAppView } from "./WorkspaceAppShortcuts.ts";
@@ -33,7 +34,7 @@ afterEach(() => {
 type Frame = { id: string; title: string; unsaved: string | null; synced?: boolean };
 type Reply =
   | Frame[]
-  | { synced: boolean; frames: Frame[]; unsavedChatImages?: boolean }
+  | { synced: boolean; frames: Frame[]; unsavedChatImages?: boolean; installs?: string[] }
   | "reject"
   | "hang"
   | "malformed";
@@ -61,7 +62,8 @@ function host(...replies: Reply[]) {
   const window = Object.assign(new NodeEvents.EventEmitter(), {
     isDestroyed: (): boolean => false,
     webContents: {
-      executeJavaScript: vi.fn(() => {
+      executeJavaScript: vi.fn((script: string) => {
+        if (script.includes("agent-native:quitting")) return Promise.resolve();
         const reply = replies[Math.min(calls++, replies.length - 1)]!;
         if (reply === "reject") return Promise.reject(new Error("busy"));
         if (reply === "hang") return new Promise<never>(() => {});
@@ -152,6 +154,76 @@ describe("quit with unsaved work in an app's own view", () => {
     const box = choose(0);
     expect(await confirmQuit()).toBe(true);
     expect(box).not.toHaveBeenCalled();
+  });
+});
+
+describe("quit during an install", () => {
+  const installing = (frames: Frame[] = []) => ({
+    synced: true,
+    frames,
+    installs: ["Darkroom Layout", "openDAW"],
+  });
+
+  it.each(["quit", "restart"] as const)("names the running installs before %s", async (action) => {
+    const window = host(installing());
+    const confirm = () =>
+      confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], action);
+    const box = choose(0);
+    expect(await confirm()).toBe(false);
+    expect(asked(box)).toMatchObject({
+      buttons: ["Cancel", action === "quit" ? "Quit" : "Restart"],
+      message: expect.stringContaining("during an install?"),
+      detail: "Still installing: Darkroom Layout, openDAW.",
+    });
+    choose(1);
+    expect(await confirm()).toBe(true);
+  });
+
+  it.each(["close", "reload"] as const)("does not ask before %s", async (action) => {
+    const window = host(installing());
+    const box = choose(0);
+    expect(await confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], action)).toBe(
+      true,
+    );
+    expect(box).not.toHaveBeenCalled();
+  });
+
+  const told = (window: ReturnType<typeof host>) =>
+    window.webContents.executeJavaScript.mock.calls.flatMap(
+      ([script]) => /"agent-native:quitting".*quitting: (true|false)/.exec(script)?.[1] ?? [],
+    );
+
+  it("tells the page it is quitting only once the person accepted", async () => {
+    const window = host(installing());
+    choose(0);
+    expect(await confirmQuit()).toBe(false);
+    expect(told(window)).toEqual([]);
+    choose(1);
+    expect(await confirmQuit()).toBe(true);
+    expect(told(window)).toEqual(["true"]);
+    withdrawQuit();
+    expect(told(window)).toEqual(["true", "false"]);
+  });
+
+  it("does not call a close, a reload or an update check a quit", async () => {
+    const window = host(installing());
+    choose(1);
+    for (const action of ["close", "reload"] as const)
+      await confirmDiscardUnsavedEditors([window as unknown as BrowserWindow], action);
+    await flushWatchedEditors();
+    expect(told(window)).toEqual([]);
+  });
+
+  it("asks once about unsaved work and an install", async () => {
+    host(installing([figcraft("true")]));
+    const box = choose(0);
+    expect(await confirmQuit()).toBe(false);
+    expect(box).toHaveBeenCalledOnce();
+    expect(asked(box)).toMatchObject({
+      buttons: ["Cancel", "Discard and Quit"],
+      message: "Quit with unsaved changes?",
+      detail: expect.stringMatching(/FigCraft has changes.*Still installing: Darkroom Layout/),
+    });
   });
 });
 

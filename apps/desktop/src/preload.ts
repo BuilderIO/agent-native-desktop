@@ -221,8 +221,12 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     appOpened: (id: string) =>
       invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, { action: "appOpened", id }),
     status: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_STATUS_CHANNEL, id),
-    rollback: (id: string, expectedVersion: string) =>
-      invokeLauncher(IpcChannels.LAUNCHER_ROLLBACK_CHANNEL, { id, expectedVersion }),
+    rollback: (id: string, expectedVersion: string, expectedSha256?: string) =>
+      invokeLauncher(IpcChannels.LAUNCHER_ROLLBACK_CHANNEL, {
+        id,
+        expectedVersion,
+        ...(expectedSha256 ? { expectedSha256 } : {}),
+      }),
     remove: (id: string) => invokeLauncher(IpcChannels.LAUNCHER_REMOVE_CHANNEL, id),
   });
 }

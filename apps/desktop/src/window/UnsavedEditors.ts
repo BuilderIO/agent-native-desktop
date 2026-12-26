@@ -1,7 +1,9 @@
 // oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- Quit save-settle and bounded renderer queries coordinate native timers outside the Effect runtime.
 import {
   CHECK_CHAT_IMAGES_EVENT,
+  CHECK_INSTALLS_EVENT,
   FLUSH_EDITORS_EVENT,
+  QUITTING_EVENT,
   protectedEditors,
   type EditorProtection,
 } from "@agent-native/shell/unsavedEditors";
@@ -23,7 +25,7 @@ import {
   restoreAppViewOnAttach,
 } from "./WorkspaceAppShortcuts.ts";
 
-type UnsavedWork = EditorProtection | "chatImages";
+type UnsavedWork = EditorProtection | "chatImages" | { readonly installing: string };
 
 /**
  * Editor frames sit inside the host window, so Electron's guest beforeunload never sees them.
@@ -36,7 +38,9 @@ const EDITOR_FRAMES_SCRIPT = `(async () => {
   const synced = (await Promise.all(pending)).every(Boolean);
   await new Promise((resolve) => setTimeout(resolve, 0));
   const unsavedChatImages = !window.dispatchEvent(new Event(${JSON.stringify(CHECK_CHAT_IMAGES_EVENT)}, { cancelable: true }));
-  return { synced, unsavedChatImages, frames: Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null, synced: frame.dataset.unsavedSync === "ok" ? true : frame.dataset.unsavedSync === "stale" ? false : undefined })) };
+  const names = [];
+  window.dispatchEvent(new CustomEvent(${JSON.stringify(CHECK_INSTALLS_EVENT)}, { detail: { names } }));
+  return { synced, unsavedChatImages, installs: names, frames: Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null, synced: frame.dataset.unsavedSync === "ok" ? true : frame.dataset.unsavedSync === "stale" ? false : undefined })) };
 })()`;
 // Some pages only set the event's returnValue, which works on the browser's own event type alone.
 const LEAVE_SCRIPT = `(() => {
@@ -326,7 +330,13 @@ async function restoreFocusAfterCancel(savedList: readonly SavedFocus[]) {
 async function readEditors(window: BrowserWindow, deadline: number): Promise<UnsavedWork[] | null> {
   const reply = await ask(window.webContents, EDITOR_FRAMES_SCRIPT, remainingFor(deadline));
   const editors = protectedEditors(reply);
-  return editors && reply.unsavedChatImages === true ? [...editors, "chatImages"] : editors;
+  if (!editors) return null;
+  const installs: unknown[] = Array.isArray(reply.installs) ? reply.installs : [];
+  return [
+    ...editors,
+    ...(reply.unsavedChatImages === true ? (["chatImages"] as const) : []),
+    ...installs.flatMap((name) => (typeof name === "string" ? [{ installing: name }] : [])),
+  ];
 }
 
 function didBlurField(value: unknown) {
@@ -392,6 +402,7 @@ function promptDiscardUnsaved(
   action: "quit" | "close" | "restart" | "reload",
   editors: readonly EditorProtection[],
   chatImages: boolean,
+  installs?: ReadonlySet<string>,
 ): Promise<boolean> {
   revealConcealedWindow(host);
   const label = (editor: EditorProtection) => editor.title || "Untitled";
@@ -409,17 +420,20 @@ function promptDiscardUnsaved(
     chatImages
       ? m(msg("Some chat images are not saved yet. Cancel to keep them, or discard them."))
       : "",
+    installs?.size ? m(msg`Still installing: ${{ names: [...installs].join(", ") }}.`) : "",
   ]
     .filter(Boolean)
     .join(" ");
+  const unsaved = chatImages || editors.length > 0;
   const show = deps?.showMessageBox ?? defaultShowMessageBox;
   return show(host, {
     type: "warning",
-    buttons: ["Cancel", `Discard and ${verb}`],
+    buttons: ["Cancel", unsaved ? `Discard and ${verb}` : verb],
     defaultId: 0,
     cancelId: 0,
-    message:
-      chatImages || known.length
+    message: !unsaved
+      ? `${verb} during an install?`
+      : chatImages || known.length
         ? `${verb} with unsaved changes?`
         : `${verb} with possibly unsaved changes?`,
     detail,
@@ -445,6 +459,7 @@ async function runConfirmDiscardUnsavedEditors(
   let host: BrowserWindow | undefined;
   const editors: EditorProtection[] = [];
   let chatImages = false;
+  const installs = new Set<string>();
 
   try {
     let settleUntil = 0;
@@ -471,11 +486,13 @@ async function runConfirmDiscardUnsavedEditors(
 
     for (const window of live) {
       const found = await editorsToConfirm(window, totalDeadline);
-      if (found.length === 0) continue;
-      host ??= window;
       for (const item of found) {
         if (item === "chatImages") chatImages = true;
-        else editors.push(item);
+        else if ("installing" in item) {
+          if (action !== "quit" && action !== "restart") continue;
+          installs.add(item.installing);
+        } else editors.push(item);
+        host ??= window;
       }
     }
   } finally {
@@ -489,7 +506,7 @@ async function runConfirmDiscardUnsavedEditors(
     for (const window of live) clearRecentQuitView(window);
     return true;
   }
-  const confirmed = await promptDiscardUnsaved(host, action, editors, chatImages);
+  const confirmed = await promptDiscardUnsaved(host, action, editors, chatImages, installs);
   if (!confirmed) {
     if (savedFocus.some((saved) => saved.view || saved.guest || saved.blurredHost)) {
       await restoreFocusAfterCancel(savedFocus);
@@ -653,9 +670,11 @@ export function confirmDiscardUnsavedEditors(
 ): Promise<boolean> {
   const live = windows.filter((window) => !window.isDestroyed?.());
   if (live.length === 0) return Promise.resolve(true);
-  return enqueueConfirm({ kind: "windows", action, targets: new Set(live) }, () =>
-    runConfirmDiscardUnsavedEditors(live, action),
-  );
+  return enqueueConfirm({ kind: "windows", action, targets: new Set(live) }, async () => {
+    const accepted = await runConfirmDiscardUnsavedEditors(live, action);
+    if (accepted && (action === "quit" || action === "restart")) await tellQuitting(true);
+    return accepted;
+  });
 }
 
 export function hasWatchedEditorWindows(): boolean {
@@ -668,6 +687,21 @@ export function confirmUnsavedEditorsQuit(
 ): Promise<boolean> | null {
   const windows = [...watched].filter((window) => !window.isDestroyed());
   return windows.length ? confirmDiscardUnsavedEditors(windows, action) : null;
+}
+
+/** Ending the running turns must read as this quit, not as the person's Stop. */
+async function tellQuitting(quitting: boolean) {
+  const script = `void window.dispatchEvent(new CustomEvent(${JSON.stringify(QUITTING_EVENT)}, { detail: { quitting: ${quitting} } }))`;
+  await Promise.all(
+    [...watched]
+      .filter((window) => !window.isDestroyed())
+      .map((window) => ask(window.webContents, script)),
+  );
+}
+
+/** An accepted quit did not go through, so the windows stay. */
+export function withdrawQuit() {
+  void tellQuitting(false);
 }
 
 /**

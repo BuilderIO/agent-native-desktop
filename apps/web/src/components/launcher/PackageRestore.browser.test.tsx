@@ -463,3 +463,159 @@ it("runs a due update after closing the last document and verifies the package b
     await removeEditor(app);
   }
 });
+
+it("updates a same-version package when its pinned checksum changes, honors skipped digests, and throttles failed retries", async () => {
+  const app = editors.find((editor) => editor.id === "figcraft")!;
+  const url = "t3code://figcraft.artcraft.invalid/";
+  const oldSha = "1".repeat(64);
+  const newSha = app.web!.sha256;
+  const original = { url, version: app.web!.version, checkedAt: 123 };
+  const patched = { url, version: app.web!.version, checkedAt: Date.UTC(2026, 11, 24, 18) };
+  let activeSha = oldSha;
+  let skippedSha: string | undefined;
+  let failDownload = true;
+
+  runtime.ensure.mockImplementation(async (_id, _frequency, closedVersion) => {
+    if (!closedVersion) return original;
+    if (failDownload) throw new Error("Package SHA-256 mismatch");
+    activeSha = newSha;
+    skippedSha = undefined;
+    return patched;
+  });
+  runtime.status.mockImplementation(async () => ({
+    version: app.web!.version,
+    sha256: activeSha,
+    canRollback: false,
+    ...(skippedSha ? { skippedSha256: skippedSha } : {}),
+  }));
+
+  let now = Date.UTC(2026, 11, 24, 12);
+  using _clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  await acquire(app, "open");
+  try {
+    preferences(app.id, { schedule: "daily" });
+    const startRuns = agent.runs.size;
+
+    // 1. A failed download / checksum mismatch does not loop on repeated closes within the interval.
+    const firstAttempt = Promise.withResolvers<void>();
+    agent.receipts.mockImplementationOnce(() => firstAttempt.resolve());
+    closeEditor(app.id);
+    await firstAttempt.promise;
+    expect(agent.runs.size).toBe(startRuns + 1);
+    expect(agent.receipts).toHaveBeenLastCalledWith(expect.objectContaining({ status: "failed" }));
+
+    const statusAfterFirst = runtime.status.mock.calls.length;
+    await acquire(app, "open");
+    closeEditor(app.id);
+    await Promise.resolve();
+    expect(runtime.status).toHaveBeenCalledTimes(statusAfterFirst);
+    expect(agent.runs.size).toBe(startRuns + 1);
+
+    // 2. A skipped digest stays skipped even after the schedule interval passes.
+    now += 2 * 86_400_000;
+    skippedSha = newSha;
+    const statusBeforeSkipped = runtime.status.mock.calls.length;
+    await acquire(app, "open");
+    closeEditor(app.id);
+    await vi.waitFor(() => expect(runtime.status).toHaveBeenCalledTimes(statusBeforeSkipped + 1));
+    expect(agent.runs.size).toBe(startRuns + 1);
+
+    // 3. When not skipped and due, the same-version new-checksum update runs and verifies sha256.
+    skippedSha = undefined;
+    failDownload = false;
+    const upgraded = Promise.withResolvers<void>();
+    agent.receipts.mockImplementationOnce(() => upgraded.resolve());
+    await acquire(app, "open");
+    closeEditor(app.id);
+    await upgraded.promise;
+    expect(agent.runs.size).toBe(startRuns + 2);
+    expect(runtime.ensure).toHaveBeenLastCalledWith(app.id, "daily", app.web!.version);
+    expect(agent.receipts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "ok", version: app.web!.version }),
+    );
+    expect(activeSha).toBe(newSha);
+    await vi.waitFor(() =>
+      expect(
+        JSON.parse(localStorage.getItem("agent-native:launcher-update-attempt:v1") ?? "{}")
+          .figcraft,
+      ).toBeUndefined(),
+    );
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
+it("offers clear wording to restore a same-version update and skips the rolled-back build on schedule", async () => {
+  const app = editors.find((editor) => editor.id === "figcraft")!;
+  const url = "t3code://figcraft.artcraft.invalid/";
+  const ver = app.web!.version;
+  const oldSha = "1".repeat(64);
+  const newSha = app.web!.sha256;
+  const updated = { url, version: ver, checkedAt: Date.UTC(2026, 11, 24, 10) };
+  let activeSha = newSha;
+  let previousSha: string | undefined = oldSha;
+  let skippedSha: string | undefined;
+
+  runtime.ensure.mockResolvedValue(updated);
+  runtime.status.mockImplementation(async () => ({
+    version: ver,
+    sha256: activeSha,
+    ...(previousSha ? { previousVersion: ver, previousSha256: previousSha } : {}),
+    canRollback: Boolean(previousSha),
+    ...(skippedSha ? { skippedSha256: skippedSha } : {}),
+  }));
+  runtime.rollback.mockImplementationOnce(async () => {
+    activeSha = oldSha;
+    previousSha = undefined;
+    skippedSha = newSha;
+    return updated;
+  });
+
+  let now = Date.UTC(2026, 11, 24, 12);
+  using _clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  await acquire(app, "open");
+  preferences(app.id, { schedule: "daily" });
+  try {
+    await using screen = await renderLauncher();
+    await screen.getByRole("button", { name: "Apps & Mods", exact: true }).click();
+    await screen.getByRole("tab", { name: "Installed", exact: true }).click();
+
+    await expect
+      .element(screen.getByText("Close FigCraft to restore the previous version."))
+      .toBeVisible();
+    const restore = screen.getByRole("button", { name: "Restore previous version" });
+    await expect.element(restore).not.toBeInTheDocument();
+
+    await act(() => closeEditor(app.id));
+    await expect.element(restore).toBeVisible();
+    await restore.click();
+    await expect
+      .element(page.getByRole("alertdialog").getByText("Restore the previous version of FigCraft?"))
+      .toBeVisible();
+    await page
+      .getByRole("alertdialog")
+      .getByRole("button", { name: "Confirm", exact: true })
+      .click();
+
+    await expect.element(restore).not.toBeInTheDocument();
+    expect(runtime.rollback).toHaveBeenCalledExactlyOnceWith(app.id, ver, oldSha);
+    expect(activeSha).toBe(oldSha);
+    expect(skippedSha).toBe(newSha);
+
+    // A later due scheduled check must not reinstall the rolled-back digest.
+    now += 2 * 86_400_000;
+    const runsAfterRestore = agent.runs.size;
+    await act(() => acquire(app, "open"));
+    const statusBeforeClose = runtime.status.mock.calls.length;
+    await act(() => closeEditor(app.id));
+    await vi.waitFor(() =>
+      expect(runtime.status.mock.calls.length).toBeGreaterThan(statusBeforeClose),
+    );
+    expect(agent.runs.size).toBe(runsAfterRestore);
+    expect(activeSha).toBe(oldSha);
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});

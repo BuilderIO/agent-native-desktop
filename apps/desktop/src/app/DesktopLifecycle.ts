@@ -22,7 +22,11 @@ import * as ElectronTheme from "../electron/ElectronTheme.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import * as DesktopState from "./DesktopState.ts";
 import * as DesktopWindow from "../window/DesktopWindow.ts";
-import { confirmUnsavedEditorsQuit, revealWatchedWindows } from "../window/UnsavedEditors.ts";
+import {
+  confirmUnsavedEditorsQuit,
+  revealWatchedWindows,
+  withdrawQuit,
+} from "../window/UnsavedEditors.ts";
 import { closeWorkspaceGuests, hasWorkspaceGuests } from "../window/WorkspaceAppClose.ts";
 import { confirmQuit, holdQuit, prepareForcedQuit } from "./QuitConfirmation.ts";
 
@@ -161,6 +165,7 @@ function handleBeforeQuit(
     if (quit.phase !== "checking") return;
     quit.phase = "running";
     revealWatchedWindows();
+    if (quit.confirmed) withdrawQuit();
     if (quit.held) void runEffect(revealAfterVetoedQuit);
     quit.held = false;
     quit.confirmed = false;
@@ -285,7 +290,10 @@ export const make = DesktopLifecycle.of({
       yield* Effect.yieldNow;
       const confirmation = confirmUnsavedEditorsQuit("restart");
       if (confirmation && !(yield* Effect.promise(() => confirmation))) return;
-      if (!(yield* Effect.promise(() => closeWorkspaceGuests()))) return;
+      if (!(yield* Effect.promise(() => closeWorkspaceGuests()))) {
+        withdrawQuit();
+        return;
+      }
       yield* Ref.set(state.quitting, true);
       const shutdown = requestDesktopShutdownAndWait();
       yield* channelSwitch ? shutdown.pipe(Effect.timeout(SHUTDOWN_STALL_THRESHOLD)) : shutdown;

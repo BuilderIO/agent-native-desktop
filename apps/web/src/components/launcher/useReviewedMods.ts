@@ -93,6 +93,7 @@ import { msg, useMessages } from "gt-react";
 import { m as message } from "~/i18n/messages";
 import { didReloadT3, editionTabs, noteModChanges, useLibrary } from "./library";
 import { reviewedEditorIdea } from "./reviewedEditorIdea";
+import type { HeldInstall } from "./savedInstalls";
 import { hasSource, source } from "./sourceClient";
 import { attachModJobChat } from "./modJobChat";
 import { modJobGateway, resumeModJobs } from "./modJobGateway";
@@ -1004,6 +1005,8 @@ const actions = {
 type GetContext = {
   readonly appId?: string | undefined;
   readonly background?: boolean;
+  /** The saved Get this one continues after a restart. */
+  readonly resume?: HeldInstall | undefined;
   readonly router: ReturnType<typeof useRouter>;
   readonly host: ReturnType<typeof useAdaptationHost>;
 };
@@ -1012,7 +1015,7 @@ type GetContext = {
 async function installMods(
   ids: readonly string[],
   items: readonly ReviewedMod[],
-  { appId, router, host, background }: GetContext,
+  { appId, router, host, background, resume }: GetContext,
   retry = false,
 ) {
   await Promise.all(
@@ -1027,6 +1030,7 @@ async function installMods(
         ...(background
           ? { background }
           : { cancelNative: () => void request("reviewedCancel", [id]) }),
+        resume,
         router,
         host,
         latest: () => state.items.find((row) => row.id === id),
@@ -1072,6 +1076,10 @@ export const reviewedModsForAgent = {
   /** Queues the Gets and returns at once; installs finish in the background like a Store Get. */
   install(ids: readonly string[], context: Omit<GetContext, "appId">) {
     void installMods(ids, state.items, { ...context, background: true });
+  },
+  /** Continues one Get from before a restart, in the chat it already has. */
+  resume(id: string, context: Pick<GetContext, "router" | "host">, resume: HeldInstall) {
+    return installMods([id], state.items, { ...context, resume });
   },
   async remove(id: string, appId?: string) {
     if (!(await removeReviewed(id, true, appId)))
