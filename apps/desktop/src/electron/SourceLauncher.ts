@@ -4119,6 +4119,7 @@ export function createSourceLauncher(
       if (current.previewing) {
         throw new Error("Keep or discard your active source preview before updating this editor.");
       }
+      if (context.from.version === context.to.version) return;
       if (current.version !== context.to.version) {
         throw new Error(
           `Source editing is pinned to ${current.version}; wait for matching source metadata before upgrading to ${context.to.version}.`,

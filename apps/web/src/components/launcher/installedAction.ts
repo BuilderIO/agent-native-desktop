@@ -47,22 +47,29 @@ export async function installedAction(
   if (action !== "status" && action !== "restore") return unavailable;
   const history = await packageHistory(app).catch(() => null);
   if (!history) return unavailable;
-  const { version, previousVersion, sourceVersion } = history;
+  const { version, previousVersion, previousSha256, sourceVersion } = history;
+  const sameVersion = previousVersion === version;
   if (action === "status")
     return {
       status: "ok",
       installed: true,
       version,
       message: previousVersion
-        ? "Available to restore: " + previousVersion
+        ? sameVersion
+          ? "Available to restore: previous " + previousVersion
+          : "Available to restore: " + previousVersion
         : history.mismatch || history.rollbackBlockedReason
           ? messages.blocked
           : messages.read,
     };
   if (!previousVersion) return unavailable;
-  if (!(await confirmPackageRestore(app, previousVersion, sourceVersion)))
+  if (!(await confirmPackageRestore(app, previousVersion, sourceVersion, sameVersion)))
     return { status: "declined", message: messages.declined };
-  return applyPackageChange(app, signal, { version: previousVersion, sourceVersion });
+  return applyPackageChange(app, signal, {
+    version: previousVersion,
+    sha256: previousSha256,
+    sourceVersion,
+  });
 }
 
 const editionMessages = {

@@ -301,21 +301,28 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
   }
   const previous = history?.previousVersion;
   if (!previous) return null;
+  const sameVersion = previous === history.version;
   if (running)
     return (
       <span className="text-xs text-muted-foreground">
-        {gt`Close ${{ name: app.name }} to restore ${{ version: previous }}.`}
+        {sameVersion
+          ? gt`Close ${{ name: app.name }} to restore the previous version.`
+          : gt`Close ${{ name: app.name }} to restore ${{ version: previous }}.`}
       </span>
     );
   async function confirm(version: string) {
-    if (await confirmPackageRestore(app, version, history?.sourceVersion)) {
-      await requestPackageChange(app, { version, sourceVersion: history?.sourceVersion });
+    if (await confirmPackageRestore(app, version, history?.sourceVersion, sameVersion)) {
+      await requestPackageChange(app, {
+        version,
+        sha256: history?.previousSha256,
+        sourceVersion: history?.sourceVersion,
+      });
       setHistory(undefined);
     }
   }
   return (
     <Button size="sm" variant="outline" disabled={!!busy} onClick={() => void confirm(previous)}>
-      {gt`Restore ${{ version: previous }}`}
+      {sameVersion ? gt`Restore previous version` : gt`Restore ${{ version: previous }}`}
     </Button>
   );
 }

@@ -71,7 +71,9 @@ export interface DesktopLauncherHandoffRuntime {
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
     readonly status: (id: string) => Promise<{
       readonly version?: string;
+      readonly sha256?: string;
       readonly previousVersion?: string;
+      readonly previousSha256?: string;
       readonly canRollback: boolean;
       readonly skippedSha256?: string;
       readonly skippedVersion?: string;
@@ -81,6 +83,7 @@ export interface DesktopLauncherHandoffRuntime {
     readonly rollback: (
       id: string,
       expectedVersion: string,
+      expectedSha256?: string,
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
   };
   readonly source?: {
@@ -248,7 +251,9 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
       payload: Schema.String,
       result: Schema.Struct({
         version: Schema.optional(Schema.String),
+        sha256: Schema.optional(Schema.String),
         previousVersion: Schema.optional(Schema.String),
+        previousSha256: Schema.optional(Schema.String),
         canRollback: Schema.Boolean,
         skippedSha256: Schema.optional(Schema.String),
         skippedVersion: Schema.optional(Schema.String),
@@ -261,14 +266,18 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
       channel: Channels.LAUNCHER_ROLLBACK_CHANNEL,
-      payload: Schema.Struct({ id: Schema.String, expectedVersion: Schema.NonEmptyString }),
+      payload: Schema.Struct({
+        id: Schema.String,
+        expectedVersion: Schema.NonEmptyString,
+        expectedSha256: Schema.optional(Schema.NonEmptyString),
+      }),
       result: Schema.Struct({
         url: Schema.String,
         version: Schema.String,
         checkedAt: Schema.Number,
       }),
-      handler: ({ id, expectedVersion }, event) =>
-        invoke(event, () => packages.rollback(id, expectedVersion)),
+      handler: ({ id, expectedVersion, expectedSha256 }, event) =>
+        invoke(event, () => packages.rollback(id, expectedVersion, expectedSha256)),
     }),
   );
   yield* ipc.handle(

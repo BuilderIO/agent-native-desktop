@@ -67,14 +67,16 @@ type Runtime = {
   appOpened?(id: string): Promise<void>;
   status?(id: string): Promise<{
     version?: string;
+    sha256?: string;
     previousVersion?: string;
+    previousSha256?: string;
     canRollback: boolean;
     skippedSha256?: string;
     skippedVersion?: string;
     sourceVersion?: string;
     rollbackBlockedReason?: string;
   }>;
-  rollback?(id: string, expectedVersion: string): Promise<Edition>;
+  rollback?(id: string, expectedVersion: string, expectedSha256?: string): Promise<Edition>;
   remove(id: string): Promise<void>;
 };
 import { formatLauncherError } from "./launcherError";
@@ -1622,6 +1624,7 @@ export function preferences(id: string, change: Partial<Pick<Install, "mods" | "
       },
       { requireSave: true },
     );
+  if (prev && change.schedule && change.schedule !== prev.schedule) writeScheduledAttempt(id);
   if (prev && change.mods) globalThis.window?.dispatchEvent?.(new Event("launcher-mods-changed"));
 }
 /** The app's runtime mod flags, as subscribeEditorMod reads them. */
@@ -3261,7 +3264,9 @@ export async function packageHistory(app: ArtcraftApp) {
   const before = session.library.installed[id];
   const {
     version,
+    sha256,
     previousVersion,
+    previousSha256,
     canRollback,
     skippedSha256,
     sourceVersion,
@@ -3287,18 +3292,20 @@ export async function packageHistory(app: ArtcraftApp) {
     return;
   }
   const mismatch = !!sourceVersion && sourceVersion !== version;
-  const restorable =
-    canRollback &&
-    !rollbackBlockedReason &&
-    !mismatch &&
-    previousVersion?.trim() &&
-    previousVersion.trim() !== version;
+  const sameVersion = previousVersion?.trim() === version;
+  const distinctPackage =
+    !!previousVersion?.trim() &&
+    (sameVersion
+      ? Boolean(sha256 && previousSha256 && sha256 !== previousSha256)
+      : !sha256 || !previousSha256 || sha256 !== previousSha256);
+  const restorable = canRollback && !rollbackBlockedReason && !mismatch && distinctPackage;
   return {
     version,
     sourceVersion,
     mismatch,
     rollbackBlockedReason,
     previousVersion: restorable ? previousVersion : undefined,
+    previousSha256: restorable ? previousSha256 : undefined,
   };
 }
 
@@ -3311,12 +3318,88 @@ const packageMessages = {
   failed: "The package could not be verified. Check the installed version and retained copy.",
 };
 
+type ScheduledAttempt = { readonly sha256: string; readonly at: number };
+const scheduledUpdateAttemptKey = "agent-native:launcher-update-attempt:v1";
+const scheduledUpdateAttempts = new Map<string, ScheduledAttempt>();
+
+function parseScheduledAttempts(raw: string | null): {
+  readonly data: Record<string, ScheduledAttempt>;
+  readonly repaired: boolean;
+} {
+  if (!raw) return { data: {}, repaired: false };
+  try {
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      return { data: {}, repaired: true };
+    }
+    const data: Record<string, ScheduledAttempt> = {};
+    let repaired = false;
+    for (const [key, value] of Object.entries(parsed)) {
+      if (
+        value &&
+        typeof value === "object" &&
+        typeof (value as { sha256?: unknown }).sha256 === "string" &&
+        typeof (value as { at?: unknown }).at === "number" &&
+        Number.isFinite((value as { at?: unknown }).at)
+      ) {
+        data[key] = {
+          sha256: (value as { sha256: string }).sha256,
+          at: (value as { at: number }).at,
+        };
+      } else {
+        repaired = true;
+      }
+    }
+    return { data, repaired };
+  } catch {
+    return { data: {}, repaired: true };
+  }
+}
+
+function readScheduledAttempt(id: string) {
+  const cached = scheduledUpdateAttempts.get(id);
+  if (cached) return cached;
+  try {
+    const entry = parseScheduledAttempts(localStorage.getItem(scheduledUpdateAttemptKey)).data[id];
+    if (entry) {
+      scheduledUpdateAttempts.set(id, entry);
+      return entry;
+    }
+  } catch {
+    // Ignore unreadable localStorage; the memory map still bounds retries in this session.
+  }
+  return undefined;
+}
+
+function writeScheduledAttempt(id: string, entry?: ScheduledAttempt) {
+  const hadCached = scheduledUpdateAttempts.has(id);
+  if (entry) scheduledUpdateAttempts.set(id, entry);
+  else scheduledUpdateAttempts.delete(id);
+  try {
+    const raw = localStorage.getItem(scheduledUpdateAttemptKey);
+    if (!entry && !hadCached && !raw) return;
+    const { data, repaired } = parseScheduledAttempts(raw);
+    if (!entry && !repaired && !(id in data)) return;
+    if (entry) data[id] = entry;
+    else delete data[id];
+    localStorage.setItem(scheduledUpdateAttemptKey, JSON.stringify(data));
+  } catch {
+    // Ignore storage failures; the in-memory throttle still prevents retry loops.
+  }
+}
+
 async function schedulePackageUpdate(app: ArtcraftApp) {
   const saved = session.library.installed[app.id];
   if (!saved || !app.web || !runtime?.status || saved.schedule === "manual" || appBusy(app.id))
     return;
   const interval = (saved.schedule === "daily" ? 1 : 7) * 86_400_000;
-  if (Date.now() - saved.checkedAt < interval) return;
+  const now = Date.now();
+  const priorAttempt = readScheduledAttempt(app.id);
+  const lastAttempt =
+    priorAttempt?.sha256 === app.web.sha256 && now >= priorAttempt.at
+      ? Math.max(saved.checkedAt, priorAttempt.at)
+      : saved.checkedAt;
+  if (now >= lastAttempt && now - lastAttempt < interval) return;
   const status = await runtime.status(app.id).catch(() => null);
   if (
     !status?.version ||
@@ -3327,29 +3410,42 @@ async function schedulePackageUpdate(app: ArtcraftApp) {
     packageTab(session.tabs, app.id)
   )
     return;
-  if (status.version === app.web.version && !status.skippedSha256) return;
-  await requestPackageChange(app, undefined, saved);
+  if (
+    status.version === app.web.version &&
+    (status.sha256 ? status.sha256 === app.web.sha256 : !status.skippedSha256)
+  )
+    return;
+  writeScheduledAttempt(app.id, { sha256: app.web.sha256, at: Date.now() });
+  const result = await requestPackageChange(app, undefined, saved);
+  if (result?.status === "ok") writeScheduledAttempt(app.id);
 }
 
 export async function confirmPackageRestore(
   app: ArtcraftApp,
   version: string,
   sourceVersion?: string,
+  sameVersion = false,
 ) {
   const { requestConfirmDialog } = await import("~/confirmDialog");
   return requestConfirmDialog(
-    sourceVersion
-      ? m(
-          msg`Restore ${{ name: app.name }} and your saved source build to ${{ version }}? This switches to the edits saved for that version.`,
-        )
-      : m(
-          msg`Restore ${{ name: app.name }} to ${{ version }}? Your mod settings will stay in place. Use Check now to install this update again.`,
-        ),
+    sameVersion
+      ? m(msg`Restore the previous version of ${{ name: app.name }}?`)
+      : sourceVersion
+        ? m(
+            msg`Restore ${{ name: app.name }} and your saved source build to ${{ version }}? This switches to the edits saved for that version.`,
+          )
+        : m(
+            msg`Restore ${{ name: app.name }} to ${{ version }}? Your mod settings will stay in place. Use Check now to install this update again.`,
+          ),
     { variant: "default" },
   );
 }
 
-type Restore = { version: string; sourceVersion?: string | undefined };
+type Restore = {
+  version: string;
+  sha256?: string | undefined;
+  sourceVersion?: string | undefined;
+};
 export async function requestPackageChange(
   app: ArtcraftApp,
   restore?: Restore,
@@ -3362,7 +3458,9 @@ export async function requestPackageChange(
     appId: app.id,
     action: restore ? "restore" : "update",
     title: restore
-      ? m(msg`Restore ${{ version: restore.version }}`)
+      ? restore.version === before.version
+        ? m(msg("Restore previous version"))
+        : m(msg`Restore ${{ version: restore.version }}`)
       : m(msg`Update ${{ name: app.name }}`),
     retryable: !restore,
     execute: (signal) => applyPackageChange(app, signal, restore, automatic, before),
@@ -3405,6 +3503,7 @@ export async function applyPackageChange(
       if (
         !runtime.rollback ||
         history?.previousVersion !== restore.version ||
+        (restore.sha256 && history?.previousSha256 !== restore.sha256) ||
         history.sourceVersion !== restore.sourceVersion
       )
         return { status: "unavailable", message: packageMessages.changed };
@@ -3412,13 +3511,20 @@ export async function applyPackageChange(
     if (stale() || packageTab(session.tabs, id))
       return { status: "busy", message: packageMessages.changed };
     const result = restore
-      ? await runtime.rollback!(id, restore.version)
+      ? restore.sha256
+        ? await runtime.rollback!(id, restore.version, restore.sha256)
+        : await runtime.rollback!(id, restore.version)
       : await runtime.ensure(id, automatic?.schedule ?? "now", before!.version);
     const after = await runtime.status(id);
     const expected = restore?.version ?? app.web.version;
+    if (!restore && after.skippedSha256 === app.web.sha256 && after.sha256 !== app.web.sha256)
+      return { status: "busy", message: packageMessages.blocked };
     if (
       after.version !== result.version ||
       result.version !== expected ||
+      (restore
+        ? restore.sha256 && after.sha256 !== restore.sha256
+        : after.sha256 && after.sha256 !== app.web.sha256) ||
       (after.sourceVersion && after.sourceVersion !== expected) ||
       !session.library.installed[id]
     )
@@ -3426,6 +3532,7 @@ export async function applyPackageChange(
     rememberInstall(app, result);
     if (session.library.installed[id]?.version !== expected)
       return { status: "failed", message: packageMessages.failed };
+    writeScheduledAttempt(id);
     return {
       status: "ok",
       message: packageMessages.verified,
@@ -3509,6 +3616,7 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
       { requireSave: true },
     );
     if (isAppInstalled(app.id)) return false;
+    writeScheduledAttempt(app.id);
     const link = personalLinkKey(app.id);
     if (localStorage.getItem(link)) localStorage.removeItem(link);
     window.dispatchEvent(new Event("launcher-mods-changed"));
