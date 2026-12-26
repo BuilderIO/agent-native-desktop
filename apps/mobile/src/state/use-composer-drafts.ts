@@ -511,6 +511,8 @@ export interface ComposerDraft {
   readonly modelSelection?: ModelSelection;
   /** Thread model held when this draft pick was made; a chat that moves to any other model ends the pick. */
   readonly modelSelectionBase?: ModelSelection;
+  /** Models this device saved that the live thread has not shown yet, oldest first. */
+  readonly ownSavedModelSelections?: ReadonlyArray<ModelSelection>;
   readonly runtimeMode?: RuntimeMode;
   readonly interactionMode?: ProviderInteractionMode;
   /** `/clear` armed this draft: its next message starts a fresh provider session. */
@@ -555,6 +557,7 @@ export type ComposerDraftSettingsUpdate = Pick<
   ComposerDraft,
   | "modelSelection"
   | "modelSelectionBase"
+  | "ownSavedModelSelections"
   | "runtimeMode"
   | "interactionMode"
   | "freshContext"
@@ -591,6 +594,7 @@ const ComposerDraftSchema = Schema.Struct({
   importedShareIds: Schema.optional(Schema.Array(Schema.String)),
   modelSelection: Schema.optional(ModelSelectionSchema),
   modelSelectionBase: Schema.optional(ModelSelectionSchema),
+  ownSavedModelSelections: Schema.optional(Schema.Array(ModelSelectionSchema)),
   runtimeMode: Schema.optional(RuntimeModeSchema),
   interactionMode: Schema.optional(ProviderInteractionModeSchema),
   freshContext: Schema.optional(Schema.Boolean),
@@ -778,7 +782,7 @@ export function readThreadWriterInput(
   const threadKey = scopedThreadKey(thread.environmentId, thread.id);
   const pick = getComposerDraftSnapshot(threadKey).modelSelection;
   const usable = pick ? (pick.model.trim() ? pick : null) : undefined;
-  const pendingOwn = latestPendingOwnThreadModelPick(threadKey);
+  const pendingOwn = pendingThreadModelSavesByThread.get(threadKey);
   if (supportsPickedModel) {
     if (usable !== undefined) return { threadId: thread.id, pickedModelSelection: usable };
     if (pendingOwn) return { threadId: thread.id, pickedModelSelection: pendingOwn };
@@ -806,6 +810,7 @@ function isEmptyDraft(draft: ComposerDraft): boolean {
     draft.attachments.length === 0 &&
     draft.modelSelection === undefined &&
     draft.modelSelectionBase === undefined &&
+    (draft.ownSavedModelSelections === undefined || draft.ownSavedModelSelections.length === 0) &&
     draft.runtimeMode === undefined &&
     draft.interactionMode === undefined &&
     draft.freshContext !== true &&
@@ -876,7 +881,12 @@ export function decodePersistedComposerState(value: unknown): {
               draft.runtimeMode === undefined &&
               draft.interactionMode === undefined &&
               draft.workspaceSelection === undefined
-              ? { ...draft, modelSelection: undefined, modelSelectionBase: undefined }
+              ? {
+                  ...draft,
+                  modelSelection: undefined,
+                  modelSelectionBase: undefined,
+                  ownSavedModelSelections: undefined,
+                }
               : draft,
             now,
           ),
@@ -1750,7 +1760,9 @@ export function updateComposerDraftSettings(
   // A pick set without its base starts fresh, so a stale base cannot end it later.
   const nextSettings =
     "modelSelection" in settings && !("modelSelectionBase" in settings)
-      ? { ...settings, modelSelectionBase: undefined }
+      ? settings.modelSelection === undefined
+        ? { ...settings, modelSelectionBase: undefined, ownSavedModelSelections: undefined }
+        : { ...settings, modelSelectionBase: undefined }
       : settings;
   updateComposerDrafts((current) => {
     const draft = {
@@ -1766,88 +1778,77 @@ export function updateComposerDraftSettings(
     !isQueuedEditDraftKey(draftKey)
   ) {
     if (nextSettings.modelSelection) {
-      registerOwnThreadModelPick(draftKey, nextSettings.modelSelection);
+      if (nextSettings.modelSelectionBase) {
+        implicitModelBasesByThread.delete(draftKey);
+      } else {
+        implicitModelBasesByThread.set(draftKey, {
+          pick: nextSettings.modelSelection,
+          modelSelection: undefined,
+        });
+      }
     } else {
-      const kept = (ownThreadModelPicksByThread.get(draftKey) ?? []).filter(
-        (entry) => entry.pendingSave,
-      );
-      if (kept.length > 0) ownThreadModelPicksByThread.set(draftKey, kept);
-      else ownThreadModelPicksByThread.delete(draftKey);
+      implicitModelBasesByThread.delete(draftKey);
     }
   }
 }
 
-interface OwnThreadModelPick {
-  readonly modelSelection: ModelSelection;
-  pendingSave: boolean;
-}
+const MAX_OWN_SAVED_MODEL_SELECTIONS = 8;
 
-const ownThreadModelPicksByThread = new Map<string, Array<OwnThreadModelPick>>();
+const pendingThreadModelSavesByThread = new Map<string, ModelSelection>();
 const implicitModelBasesByThread = new Map<
   string,
-  { readonly pick: ModelSelection; readonly modelSelection: ModelSelection }
+  { readonly pick: ModelSelection; readonly modelSelection: ModelSelection | undefined }
 >();
 
 function sameModelSelection(left: ModelSelection, right: ModelSelection): boolean {
   return draftModelPickMatchesThread(left, right) || draftModelPickMatchesThread(right, left);
 }
 
-function registerOwnThreadModelPick(threadKey: string, modelSelection: ModelSelection): void {
-  const existing = ownThreadModelPicksByThread.get(threadKey) ?? [];
-  const kept = existing.filter(
-    (entry) => entry.pendingSave || entry.modelSelection === modelSelection,
-  );
-  if (!kept.some((entry) => entry.modelSelection === modelSelection)) {
-    kept.push({ modelSelection, pendingSave: false });
-  }
-  ownThreadModelPicksByThread.set(threadKey, kept);
+function truncateOwnSavedModelSelections(
+  saved: ReadonlyArray<ModelSelection> | undefined,
+  shown: ModelSelection,
+): ReadonlyArray<ModelSelection> | undefined {
+  if (!saved) return undefined;
+  const index = saved.findIndex((entry) => sameModelSelection(entry, shown));
+  if (index < 0) return saved;
+  const kept = saved.slice(index + 1);
+  return kept.length > 0 ? kept : undefined;
 }
 
-/** Remembers a pick made on this device; unfinished saves stay remembered until they settle. */
-export function noteOwnThreadModelPick(
-  threadKey: string,
-  modelSelection: ModelSelection,
-  pendingSave: boolean,
-): void {
-  const existing = ownThreadModelPicksByThread.get(threadKey) ?? [];
-  const kept = existing.filter(
-    (entry) => entry.pendingSave && entry.modelSelection !== modelSelection,
-  );
-  kept.push({ modelSelection, pendingSave });
-  ownThreadModelPicksByThread.set(threadKey, kept);
+/** Records a save this device started; the draft keeps it until the live thread shows it. */
+export function addOwnThreadModelSave(threadKey: string, modelSelection: ModelSelection): void {
+  pendingThreadModelSavesByThread.set(threadKey, modelSelection);
+  updateComposerDrafts((current) => {
+    const existing = current[threadKey];
+    if (!existing) return current;
+    const saved = [...(existing.ownSavedModelSelections ?? []), modelSelection].slice(
+      -MAX_OWN_SAVED_MODEL_SELECTIONS,
+    );
+    return withComposerDraft(current, threadKey, { ...existing, ownSavedModelSelections: saved });
+  });
 }
 
-/** Marks a remembered pick settled, or forgets it when the save did not land. */
-export function settleOwnThreadModelPick(
+/** Settles a recorded save; a failed save also removes it from the draft. */
+export function settleOwnThreadModelSave(
   threadKey: string,
   modelSelection: ModelSelection,
   landed: boolean,
 ): void {
-  const existing = ownThreadModelPicksByThread.get(threadKey);
-  if (!existing) return;
-  const next = existing.flatMap((entry) =>
-    entry.modelSelection !== modelSelection
-      ? [entry]
-      : landed
-        ? [{ ...entry, pendingSave: false }]
-        : [],
-  );
-  if (next.length > 0) ownThreadModelPicksByThread.set(threadKey, next);
-  else ownThreadModelPicksByThread.delete(threadKey);
-}
-
-function latestPendingOwnThreadModelPick(threadKey: string): ModelSelection | undefined {
-  const picks = ownThreadModelPicksByThread.get(threadKey) ?? [];
-  for (let index = picks.length - 1; index >= 0; index -= 1) {
-    const entry = picks[index];
-    if (entry?.pendingSave) return entry.modelSelection;
+  if (pendingThreadModelSavesByThread.get(threadKey) === modelSelection) {
+    pendingThreadModelSavesByThread.delete(threadKey);
   }
-  return undefined;
-}
-
-function forgetOwnThreadModelPicks(threadKey: string): void {
-  ownThreadModelPicksByThread.delete(threadKey);
-  implicitModelBasesByThread.delete(threadKey);
+  if (landed) return;
+  updateComposerDrafts((current) => {
+    const existing = current[threadKey];
+    if (!existing?.ownSavedModelSelections) return current;
+    const saved = existing.ownSavedModelSelections.filter(
+      (entry) => !sameModelSelection(entry, modelSelection),
+    );
+    return withComposerDraft(current, threadKey, {
+      ...existing,
+      ownSavedModelSelections: saved.length > 0 ? saved : undefined,
+    });
+  });
 }
 
 /** Ends a draft pick and its base together, only while that exact pick is still the draft's. */
@@ -1891,12 +1892,18 @@ export function subscribeComposerDraftModelReconciliation(input: {
   );
   const threadKeysAtom = Atom.map(input.threadRefsAtom, lazyScopedThreadKeySet);
   type ModelPickRelease =
-    | { readonly key: string; readonly draft: ComposerDraft; readonly kind: "clear" }
+    | {
+        readonly key: string;
+        readonly draft: ComposerDraft;
+        readonly kind: "clear";
+        readonly ownSavedModelSelections: ReadonlyArray<ModelSelection> | undefined;
+      }
     | {
         readonly key: string;
         readonly draft: ComposerDraft;
         readonly kind: "rebase";
         readonly modelSelectionBase: ModelSelection;
+        readonly ownSavedModelSelections: ReadonlyArray<ModelSelection> | undefined;
       }
     | {
         readonly key: string;
@@ -1924,33 +1931,48 @@ export function subscribeComposerDraftModelReconciliation(input: {
       if (!authoritativeThread) continue;
       const authoritative = authoritativeThread.modelSelection;
       const pick = draft.modelSelection;
+      const saved = draft.ownSavedModelSelections;
       if (
         draftModelPickMatchesThread(pick, thread.modelSelection) &&
         draftModelPickMatchesThread(pick, authoritative)
       ) {
-        releases.push({ key, draft, kind: "clear" });
+        releases.push({
+          key,
+          draft,
+          kind: "clear",
+          ownSavedModelSelections: truncateOwnSavedModelSelections(saved, authoritative),
+        });
         continue;
       }
       if (draftModelPickMatchesThread(pick, authoritative)) continue;
-      const ownPicks = ownThreadModelPicksByThread.get(key) ?? [];
-      if (ownPicks.some((entry) => sameModelSelection(entry.modelSelection, authoritative))) {
-        // The chat moved to a model this device picked itself, so the newer pick stays.
-        releases.push({ key, draft, kind: "rebase", modelSelectionBase: authoritative });
+      if (saved?.some((entry) => sameModelSelection(entry, authoritative))) {
+        // The chat moved to a model this device saved itself, so the newer pick stays.
+        releases.push({
+          key,
+          draft,
+          kind: "rebase",
+          modelSelectionBase: authoritative,
+          ownSavedModelSelections: truncateOwnSavedModelSelections(saved, authoritative),
+        });
       } else if (draft.modelSelectionBase) {
         if (!sameModelSelection(draft.modelSelectionBase, authoritative)) {
-          releases.push({ key, draft, kind: "clear" });
-        }
-      } else if (ownPicks.length > 0) {
-        // A pick made in this session with no saved base: the first live model is its base.
-        const implicit = implicitModelBasesByThread.get(key);
-        if (!implicit || implicit.pick !== pick) {
-          releases.push({ key, draft, kind: "note-base", modelSelectionBase: authoritative });
-        } else if (!sameModelSelection(implicit.modelSelection, authoritative)) {
-          releases.push({ key, draft, kind: "clear" });
+          releases.push({ key, draft, kind: "clear", ownSavedModelSelections: undefined });
         }
       } else {
-        // A pick saved before bases existed ends at the first live model that differs from it.
-        releases.push({ key, draft, kind: "clear" });
+        // A pick made in this session with no saved base: the first live model is its base.
+        // A pick loaded from an older draft has no such note and ends at that first model.
+        const implicit = implicitModelBasesByThread.get(key);
+        if (implicit?.pick === pick && implicit.modelSelection === undefined) {
+          releases.push({ key, draft, kind: "note-base", modelSelectionBase: authoritative });
+        } else if (
+          implicit?.pick === pick &&
+          implicit.modelSelection &&
+          !sameModelSelection(implicit.modelSelection, authoritative)
+        ) {
+          releases.push({ key, draft, kind: "clear", ownSavedModelSelections: undefined });
+        } else if (!implicit || implicit.pick !== pick) {
+          releases.push({ key, draft, kind: "clear", ownSavedModelSelections: undefined });
+        }
       }
     }
     return releases;
@@ -1980,12 +2002,8 @@ export function subscribeComposerDraftModelReconciliation(input: {
             next = withComposerDraft(next, release.key, {
               ...release.draft,
               modelSelectionBase: release.modelSelectionBase,
+              ownSavedModelSelections: release.ownSavedModelSelections,
             });
-            const kept = (ownThreadModelPicksByThread.get(release.key) ?? []).filter(
-              (entry) => !sameModelSelection(entry.modelSelection, release.modelSelectionBase),
-            );
-            if (kept.length > 0) ownThreadModelPicksByThread.set(release.key, kept);
-            else ownThreadModelPicksByThread.delete(release.key);
             implicitModelBasesByThread.delete(release.key);
             applied = true;
             continue;
@@ -1993,10 +2011,19 @@ export function subscribeComposerDraftModelReconciliation(input: {
           const {
             modelSelection: _modelSelection,
             modelSelectionBase: _modelSelectionBase,
+            ownSavedModelSelections: _ownSavedModelSelections,
             ...draft
           } = release.draft;
-          next = withComposerDraft(next, release.key, draft);
-          forgetOwnThreadModelPicks(release.key);
+          next = withComposerDraft(next, release.key, {
+            ...draft,
+            ...(release.ownSavedModelSelections
+              ? { ownSavedModelSelections: release.ownSavedModelSelections }
+              : {}),
+          });
+          implicitModelBasesByThread.delete(release.key);
+          if (pendingThreadModelSavesByThread.get(release.key) === release.draft.modelSelection) {
+            pendingThreadModelSavesByThread.delete(release.key);
+          }
           applied = true;
         }
         return applied ? next : current;
@@ -2027,6 +2054,7 @@ export function clearComposerDraftContentState(
     context: _context,
     modelSelection,
     modelSelectionBase,
+    ownSavedModelSelections,
     workspaceSelection,
     project: _project,
     ...retained
@@ -2038,6 +2066,7 @@ export function clearComposerDraftContentState(
       : {
           modelSelection,
           ...(modelSelectionBase === undefined ? {} : { modelSelectionBase }),
+          ...(ownSavedModelSelections === undefined ? {} : { ownSavedModelSelections }),
         }),
     ...(options?.clearWorkspaceSelection || workspaceSelection === undefined
       ? {}
@@ -2197,6 +2226,7 @@ export function sameComposerDraftState(a: ComposerDraft, b: ComposerDraft): bool
     a.importedShareIds === b.importedShareIds &&
     a.modelSelection === b.modelSelection &&
     a.modelSelectionBase === b.modelSelectionBase &&
+    a.ownSavedModelSelections === b.ownSavedModelSelections &&
     a.runtimeMode === b.runtimeMode &&
     a.interactionMode === b.interactionMode &&
     a.freshContext === b.freshContext &&
@@ -2228,6 +2258,7 @@ export function undoComposerDraftMergeState(
     K extends
       | "modelSelection"
       | "modelSelectionBase"
+      | "ownSavedModelSelections"
       | "runtimeMode"
       | "interactionMode"
       | "freshContext"
@@ -2250,6 +2281,7 @@ export function undoComposerDraftMergeState(
     ),
     modelSelection: undoSetting("modelSelection"),
     modelSelectionBase: undoSetting("modelSelectionBase"),
+    ownSavedModelSelections: undoSetting("ownSavedModelSelections"),
     runtimeMode: undoSetting("runtimeMode"),
     interactionMode: undoSetting("interactionMode"),
     freshContext: undoSetting("freshContext"),
@@ -2325,8 +2357,8 @@ export function removeComposerDraftsForEnvironment(
   environmentId: EnvironmentId,
 ): Record<string, ComposerDraft> {
   const environmentPrefix = `${environmentId}:`;
-  for (const threadKey of ownThreadModelPicksByThread.keys()) {
-    if (threadKey.startsWith(environmentPrefix)) forgetOwnThreadModelPicks(threadKey);
+  for (const threadKey of pendingThreadModelSavesByThread.keys()) {
+    if (threadKey.startsWith(environmentPrefix)) pendingThreadModelSavesByThread.delete(threadKey);
   }
   for (const threadKey of implicitModelBasesByThread.keys()) {
     if (threadKey.startsWith(environmentPrefix)) implicitModelBasesByThread.delete(threadKey);

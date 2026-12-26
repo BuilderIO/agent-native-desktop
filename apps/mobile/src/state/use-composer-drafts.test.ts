@@ -225,8 +225,8 @@ import {
   waitForComposerDraftsLoaded,
   stickyComposerModelSelectionAtom,
   undoComposerDraftMergeState,
-  noteOwnThreadModelPick,
-  settleOwnThreadModelPick,
+  addOwnThreadModelSave,
+  settleOwnThreadModelSave,
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
 
@@ -421,21 +421,27 @@ function optimisticModelHarness(environmentId: EnvironmentId, threadId: ThreadId
     threadGroupsEnabledAtom: () => Atom.make(true),
   });
   onTestFinished(registry.mount(shells.threadShellAtom({ environmentId, threadId })));
-  onTestFinished(
-    subscribeComposerDraftModelReconciliation({
-      registry,
-      threadShellAtom: shells.threadShellAtom,
-      threadRefsAtom: shells.threadRefsAtom,
-      shellStateAtom: () => shellResultAtom,
-      pendingThreadIdsAtom: () => pendingIdsAtom,
-    }),
-  );
+  const unsubscribe = subscribeComposerDraftModelReconciliation({
+    registry,
+    threadShellAtom: shells.threadShellAtom,
+    threadRefsAtom: shells.threadRefsAtom,
+    shellStateAtom: () => shellResultAtom,
+    pendingThreadIdsAtom: () => pendingIdsAtom,
+  });
+  onTestFinished(() => {
+    unsubscribe();
+    registry.dispose();
+  });
   flush();
   const authoritative = () =>
     Option.getOrThrow(registry.get(shellStateAtom).snapshot).threads[0]!.modelSelection;
   const modelsByEntry = new Map<ThreadCommandQueue.PendingThreadUpdate, ModelSelection>();
   return {
     key,
+    close: () => {
+      unsubscribe();
+      registry.dispose();
+    },
     pick(modelSelection: ModelSelection, saving: boolean) {
       updateComposerDraftSettings(key, {
         modelSelection,
@@ -445,7 +451,7 @@ function optimisticModelHarness(environmentId: EnvironmentId, threadId: ThreadId
         flush();
         return null;
       }
-      noteOwnThreadModelPick(key, modelSelection, true);
+      addOwnThreadModelSave(key, modelSelection);
       const entry: ThreadCommandQueue.PendingThreadUpdate = {
         threadId,
         sequence: undefined,
@@ -463,7 +469,7 @@ function optimisticModelHarness(environmentId: EnvironmentId, threadId: ThreadId
         registry.get(pendingAtom).filter((candidate) => candidate !== entry),
       );
       const modelSelection = modelsByEntry.get(entry);
-      if (modelSelection) settleOwnThreadModelPick(key, modelSelection, landed);
+      if (modelSelection) settleOwnThreadModelSave(key, modelSelection, landed);
       flush();
     },
     advance(changes: Partial<OrchestrationV2ThreadShell>) {
@@ -720,6 +726,77 @@ describe("mobile composer drafts", () => {
     expect(after.text).toBe("keep this text");
   });
 
+  it("A-B-C with B settled before C is picked: B arriving does not end C", () => {
+    const h = optimisticModelHarness(
+      EnvironmentId.make("environment-o7"),
+      ThreadId.make("thread-o7"),
+    );
+    const modelB: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.5",
+    };
+    const modelC: ModelSelection = {
+      instanceId: ProviderInstanceId.make("claude"),
+      model: "sonnet",
+    };
+    const modelD: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.6",
+    };
+    setComposerDraftText(h.key, "keep this text");
+    const bSave = h.pick(modelB, true)!;
+    h.settle(bSave);
+    expect(h.draft().modelSelection).toEqual(modelB);
+    expect(h.draft().ownSavedModelSelections).toEqual([modelB]);
+    h.pick(modelC, false);
+    expect(h.draft().ownSavedModelSelections).toEqual([modelB]);
+    h.advance({ modelSelection: modelB });
+    expect(h.draft().modelSelection).toEqual(modelC);
+    expect(h.draft().modelSelectionBase).toEqual(modelB);
+    expect(h.draft().ownSavedModelSelections).toBeUndefined();
+    h.advance({ modelSelection: modelD });
+    expect(h.draft().modelSelection).toBeUndefined();
+    expect(h.draft().text).toBe("keep this text");
+  });
+
+  it("A-B-C across a restart: B saved before close does not end C when B is live on reopen", () => {
+    const environmentId = EnvironmentId.make("environment-o8");
+    const threadId = ThreadId.make("thread-o8");
+    const h = optimisticModelHarness(environmentId, threadId);
+    const modelB: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.5",
+    };
+    const modelC: ModelSelection = {
+      instanceId: ProviderInstanceId.make("claude"),
+      model: "sonnet",
+    };
+    const modelD: ModelSelection = {
+      instanceId: ProviderInstanceId.make("codex"),
+      model: "gpt-5.6",
+    };
+    setComposerDraftText(h.key, "keep this text");
+    h.pick(modelB, true);
+    h.pick(modelC, false);
+    expect(h.draft().ownSavedModelSelections).toEqual([modelB]);
+    const decoded = decodePersistedComposerState({
+      schemaVersion: 1,
+      drafts: { [h.key]: h.draft() },
+    });
+    expect(decoded.drafts[h.key]?.ownSavedModelSelections).toEqual([modelB]);
+    h.close();
+    appAtomRegistry.set(composerDraftsAtom, decoded.drafts);
+    const reopened = optimisticModelHarness(environmentId, threadId);
+    expect(reopened.draft().modelSelection).toEqual(modelC);
+    reopened.advance({ modelSelection: modelB });
+    expect(reopened.draft().modelSelection).toEqual(modelC);
+    expect(reopened.draft().modelSelectionBase).toEqual(modelB);
+    expect(reopened.draft().ownSavedModelSelections).toBeUndefined();
+    reopened.advance({ modelSelection: modelD });
+    expect(reopened.draft().modelSelection).toBeUndefined();
+    expect(reopened.draft().text).toBe("keep this text");
+  });
+
   it("A-B-C late confirmation: B arriving does not end C, a later desktop move does", () => {
     const h = optimisticModelHarness(
       EnvironmentId.make("environment-o1"),
@@ -828,6 +905,7 @@ describe("mobile composer drafts", () => {
     const bSave = h.pick(modelB, true)!;
     const aSave = h.pick(modelA, true)!;
     h.settle(bSave, false);
+    expect(h.draft().ownSavedModelSelections).toEqual([modelA]);
     expect(h.draft().modelSelection).toEqual(modelA);
     h.settle(aSave);
     expect(h.draft().modelSelection).toBeUndefined();
