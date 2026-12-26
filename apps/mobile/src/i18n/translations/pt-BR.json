@@ -10908,6 +10908,7 @@
   "c10c63f28bc019af": "Não foi possível restaurar as mensagens da fila.",
   "25ea9413fd563724": "Falha ao parear com o ambiente.",
   "ba2b444c4aebc6ec": "Esta conexão não pode atualizar o branch da thread.",
+  "fb4f4f7367a78103": "This environment's server does not support this chat's picked model yet. Update the server to use it.",
   "9ca21d8f7622f31a": "Os anexos não estão prontos",
   "e8e508394f9ae7ab": "Aguarde os envios terminarem ou tente novamente os que falharam.",
   "7f900c33fec31cf9": [

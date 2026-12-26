@@ -10943,6 +10943,7 @@
   "c10c63f28bc019af": "Eingereihte Nachrichten konnten nicht wiederhergestellt werden.",
   "25ea9413fd563724": "Kopplung mit der Umgebung fehlgeschlagen.",
   "ba2b444c4aebc6ec": "Diese Verbindung kann den Branch des Threads nicht aktualisieren.",
+  "fb4f4f7367a78103": "This environment's server does not support this chat's picked model yet. Update the server to use it.",
   "9ca21d8f7622f31a": "Anhänge sind nicht bereit",
   "e8e508394f9ae7ab": "Warte, bis die Uploads abgeschlossen sind, oder wiederhole fehlgeschlagene Uploads.",
   "7f900c33fec31cf9": [

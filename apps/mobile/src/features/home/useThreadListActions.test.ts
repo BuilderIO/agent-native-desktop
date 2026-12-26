@@ -40,6 +40,7 @@ const state = vi.hoisted(() => ({
   afterRequest: undefined as (() => void) | undefined,
   unsettleValue: undefined as unknown,
   heldActions: new Map<string, Promise<void>>(),
+  chatTextModelPick: true,
 }));
 
 vi.mock("gt-react-native", async (importOriginal) => {
@@ -114,6 +115,7 @@ vi.mock("../../state/atom-registry", async () => {
                             threadPinning: true,
                             threadPinReorder: true,
                             threadTitleRegeneration: true,
+                            ...(state.chatTextModelPick ? { chatTextModelPick: true } : {}),
                           },
                         },
                       },
@@ -259,6 +261,7 @@ beforeEach(() => {
   state.afterRequest = undefined;
   state.unsettleValue = undefined;
   state.heldActions = new Map();
+  state.chatTextModelPick = true;
 });
 
 afterEach(() => {
@@ -295,6 +298,45 @@ describe("thread list operation permissions", () => {
         picked,
         { threadId: other.id },
       ]);
+    } finally {
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
+  it("does not regenerate titles with an unsaved pick on a server without picked-model support", async () => {
+    state.chatTextModelPick = false;
+    const thread = makeThread({ hasPendingUserInput: true });
+    const other = makeThread({ environmentId: otherEnvironmentId });
+    state.scopes.get(otherEnvironmentId)!.add(AuthOrchestrationOperateScope);
+    const actions = useThreadListActions();
+    const pick = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" };
+    appAtomRegistry.set(composerDraftsAtom, {
+      "primary:thread": { text: "", attachments: [], modelSelection: pick },
+    });
+    try {
+      expect(await actions.regenerateThreadTitle(thread)).toBe(false);
+      expect(await actions.regenerateThreadTitles([thread, other])).toBe(1);
+      expect(state.requests.map(({ input }) => input)).toEqual([{ threadId: other.id }]);
+      expect(state.alerts.map(({ title }) => title)).toEqual([
+        "Could not regenerate title",
+        "Could not regenerate title",
+      ]);
+    } finally {
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
+  it("regenerates a title without a pick field when the pick is already the chat's model", async () => {
+    state.chatTextModelPick = false;
+    const thread = makeThread();
+    const actions = useThreadListActions();
+    const saved = { instanceId: ProviderInstanceId.make("codex"), model: "model" };
+    appAtomRegistry.set(composerDraftsAtom, {
+      "primary:thread": { text: "", attachments: [], modelSelection: saved },
+    });
+    try {
+      expect(await actions.regenerateThreadTitle(thread)).toBe(true);
+      expect(state.requests.map(({ input }) => input)).toEqual([{ threadId: thread.id }]);
     } finally {
       appAtomRegistry.set(composerDraftsAtom, {});
     }

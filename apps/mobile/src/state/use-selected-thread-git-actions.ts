@@ -38,6 +38,7 @@ import {
   showGitActionResult,
   type GitActionResultNotification,
 } from "./use-vcs-action-state";
+import { environmentServerConfigsAtom } from "./server";
 import { readThreadWriterInput } from "./use-composer-drafts";
 import { useThreadSelection } from "./use-thread-selection";
 import { useSelectedThreadWorktree } from "./use-selected-thread-worktree";
@@ -45,6 +46,15 @@ import { useSelectedThreadWorktree } from "./use-selected-thread-worktree";
 function refreshFailureMessage(cause: Cause.Cause<unknown>, m: M): string {
   const error = Cause.squash(cause);
   return errorDisplayMessage(error, m) ?? m(msg("Failed to refresh git status."));
+}
+
+function environmentSupportsChatTextModelPick(
+  environmentId: EnvironmentThreadShell["environmentId"],
+) {
+  return (
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
+      .chatTextModelPick === true
+  );
 }
 
 // Selecting a thread or reconnecting its environment refreshes the checkout's
@@ -418,6 +428,23 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
       "run_change_request",
       m(msg("Running source control action")),
       async ({ thread, cwd }) => {
+        const writerInput = readThreadWriterInput(
+          thread,
+          environmentSupportsChatTextModelPick(thread.environmentId),
+        );
+        if (!writerInput) {
+          return AsyncResult.failure(
+            Cause.fail(
+              new Error(
+                m(
+                  msg(
+                    "This environment's server does not support this chat's picked model yet. Update the server to use it.",
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
         const result = await runStackedAction({
           actionId,
           action: input.action,
@@ -425,7 +452,7 @@ export function useSelectedThreadGitActions(repository?: GitRepositoryTarget) {
           ...(input.featureBranch ? { featureBranch: input.featureBranch } : {}),
           ...(input.expectedBranch !== undefined ? { expectedBranch: input.expectedBranch } : {}),
           ...(input.filePaths?.length ? { filePaths: [...input.filePaths] } : {}),
-          ...readThreadWriterInput(thread),
+          ...writerInput,
           ...(input.onProgress ? { onProgress: input.onProgress } : {}),
         });
         if (AsyncResult.isFailure(result)) {

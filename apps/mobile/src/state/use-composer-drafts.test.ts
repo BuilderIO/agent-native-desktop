@@ -527,6 +527,58 @@ describe("mobile composer drafts", () => {
     expect(appAtomRegistry.get(composerDraftsAtom)[key]).toBeUndefined();
   });
 
+  it("drops a picked model at restart when the chat moved from the model held at pick time", () => {
+    const environmentId = EnvironmentId.make("environment-1");
+    const threadId = ThreadId.make("thread-1");
+    const key = `${environmentId}:${threadId}`;
+    const held: ModelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+    const pick: ModelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
+    setComposerDraftText(key, "keep this text");
+    updateComposerDraftSettings(key, { modelSelection: pick, modelSelectionBase: held });
+    const h = modelReconciliationHarness(environmentId, threadId);
+    expect(h.model()).toEqual(held);
+    expect(getComposerDraftSnapshot(key).modelSelection).toEqual(pick);
+
+    const decoded = decodePersistedComposerState({
+      schemaVersion: 1,
+      drafts: { [key]: getComposerDraftSnapshot(key) },
+    });
+    expect(decoded.drafts[key]?.modelSelectionBase).toEqual(held);
+    appAtomRegistry.set(composerDraftsAtom, decoded.drafts);
+    const restarted = modelReconciliationHarness(environmentId, threadId);
+    expect(getComposerDraftSnapshot(key).modelSelection).toEqual(pick);
+    restarted.update({
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6" },
+    });
+    const after = getComposerDraftSnapshot(key);
+    expect(after.modelSelection).toBeUndefined();
+    expect(after.modelSelectionBase).toBeUndefined();
+    expect(after.text).toBe("keep this text");
+    expect(restarted.model().model).toBe("gpt-5.6");
+  });
+
+  it("keeps a picked model while the connection is not live and drops it on reconnect when the chat moved", () => {
+    const environmentId = EnvironmentId.make("environment-1");
+    const threadId = ThreadId.make("thread-1");
+    const key = `${environmentId}:${threadId}`;
+    const held: ModelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+    const pick: ModelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
+    setComposerDraftText(key, "keep this text");
+    updateComposerDraftSettings(key, { modelSelection: pick, modelSelectionBase: held });
+    const before = getComposerDraftSnapshot(key);
+    const h = modelReconciliationHarness(environmentId, threadId);
+    h.update(
+      { modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.6" } },
+      "synchronizing",
+    );
+    expect(getComposerDraftSnapshot(key)).toEqual(before);
+    h.setStatus("live");
+    const after = getComposerDraftSnapshot(key);
+    expect(after.modelSelection).toBeUndefined();
+    expect(after.modelSelectionBase).toBeUndefined();
+    expect(after.text).toBe("keep this text");
+  });
+
   it("drops chips and records for attachments a replace no longer keeps", () => {
     const key = "new-task:draft-1";
     const kept = {

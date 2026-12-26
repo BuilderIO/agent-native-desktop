@@ -18,7 +18,10 @@ import { appAtomRegistry } from "./atom-registry";
 import { activeComposerDraftKey, getQueuedRunEdit, isQueuedRunEditSaving } from "./queued-run-edit";
 import { readEnvironmentScope } from "./session";
 import { environmentThreadShells, threadEnvironment } from "./threads";
-import { updateComposerDraftSettings } from "./use-composer-drafts";
+import {
+  releaseComposerDraftModelSelection,
+  updateComposerDraftSettings,
+} from "./use-composer-drafts";
 
 /** Sets an existing thread's pick on the thread, so any next turn runs on it. */
 export function selectThreadModel(
@@ -37,9 +40,12 @@ export function selectThreadModel(
     getQueuedRunEdit(threadKey),
   );
   if (draftKey !== threadKey && isQueuedRunEditSaving(threadKey)) return;
-  updateComposerDraftSettings(draftKey, { modelSelection });
-  if (draftKey !== threadKey) return;
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
+  updateComposerDraftSettings(draftKey, {
+    modelSelection,
+    ...(draftKey === threadKey && thread ? { modelSelectionBase: thread.modelSelection } : {}),
+  });
+  if (draftKey !== threadKey) return;
   // Another instance replaces the live session, which may hold an open question; that pick
   // still waits for a sent message.
   if (
@@ -54,7 +60,10 @@ export function selectThreadModel(
     { environmentId: ref.environmentId, input: { threadId: ref.threadId, modelSelection } },
     { label: "change model", reportFailure: true, reportDefect: true },
   ).then((result) => {
-    // The reply can precede the shell event. Reconciliation releases the pick on a live match.
+    // A settled save that did not land ends the pick; reconciliation releases it on a live match.
+    if (result._tag === "Failure") {
+      releaseComposerDraftModelSelection(threadKey, modelSelection);
+    }
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
