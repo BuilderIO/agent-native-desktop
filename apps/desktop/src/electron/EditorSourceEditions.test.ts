@@ -2848,7 +2848,7 @@ it("registers managed GridCraft 0.20.0 rust-trunk source spec and enforces edita
   expect(validEditorPatch(spec, blockedPatch)).toBe(false);
 });
 
-it("registers managed NoteCraft 0.0.42 and MailCraft 0.17.1 rust-trunk specs and enforces patch boundaries", async () => {
+it("registers managed NoteCraft 0.0.42 and MailCraft 0.19.0 rust-trunk specs and enforces patch boundaries", async () => {
   const { editorSourceById, isSourceEditableEditor } =
     await import("@agent-native/shell/editorSources");
 
@@ -2887,8 +2887,8 @@ it("registers managed NoteCraft 0.0.42 and MailCraft 0.17.1 rust-trunk specs and
 
   const mailcraft = editorSourceById("mailcraft");
   expect(mailcraft?.kind).toBe("rust-trunk");
-  expect(mailcraft?.version).toBe("0.17.1");
-  expect(mailcraft?.revision).toBe("6fb3439400eccf50ff2627dd4f4383fc1e433c46");
+  expect(mailcraft?.version).toBe("0.19.0");
+  expect(mailcraft?.revision).toBe("04be4d35179ec6f015729dfd952b5d5ad43f08c3");
   expect(isSourceEditableEditor("mailcraft")).toBe(true);
   if (!mailcraft || mailcraft.kind !== "rust-trunk") {
     throw new Error("Expected rust-trunk mailcraft spec");
