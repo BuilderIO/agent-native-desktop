@@ -406,7 +406,10 @@ async function settleRollback(
       ...selected,
       checkedAt: metadata.checkedAt,
       ...(switched
-        ? { skippedSha256: from.sha256, ...(from.version !== to.version ? { skippedVersion: from.version } : {}) }
+        ? {
+            skippedSha256: from.sha256,
+            ...(from.version !== to.version ? { skippedVersion: from.version } : {}),
+          }
         : {
             previous: to,
             ...(metadata.skippedSha256 ? { skippedSha256: metadata.skippedSha256 } : {}),
@@ -1093,7 +1096,8 @@ export function createLauncherPackages(
           }
         }
         // Keep a rollback across versions in preference to a second build of the current version.
-        const keepEarlierVersion = sameVersion && current.previous && current.previous.version !== version;
+        const keepEarlierVersion =
+          sameVersion && current.previous && current.previous.version !== version;
         const previous = validPrevious(
           { version, sha256 },
           upgrading && current && !keepEarlierVersion && !release.teamOnly

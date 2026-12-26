@@ -1254,8 +1254,8 @@ async function createCoordinatedHarness(
         return { dir: active.dir, id: active.id };
       },
       onBeforeRemove: (id) => editions.remove(id),
-      onBeforeUpgrade: async ({ id, automatic }) => {
-        if (!editions.supported(id)) return;
+      onBeforeUpgrade: async ({ id, automatic, from, to }) => {
+        if (from.version === to.version || !editions.supported(id)) return;
         const st = await editions.status(id);
         if (!st.prepared && !st.saved) return;
         await editions.upgrade(id, automatic);
