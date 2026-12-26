@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Verifies staged file lifecycle on a temporary directory.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Verifies staged file lifecycle on a temporary directory.
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -462,6 +462,56 @@ describe("attachEditorDownloadBridge", () => {
     }
     expect(owner.listenerCount("focus")).toBe(0);
     expect(owner.listenerCount("closed")).toBe(0);
+  });
+
+  it("opens no Save window for a waiting save after its work is discarded", async () => {
+    const dir = await makeTempDir();
+    const session = new FakeSession(dir);
+    const owner = new FakeWindow(false);
+    const browserWindow = owner as unknown as Electron.BrowserWindow;
+    stoppers.push(watchUnsavedEditors(browserWindow));
+    setUnsavedEditorsDeps({
+      showMessageBox: async () => {
+        // The question closes and the window is focused before the answer is handled.
+        owner.focused = true;
+        await new Promise((resolve) => setTimeout(resolve, 450));
+        return { response: 1, checkboxChecked: false };
+      },
+    });
+    const showSaveDialog = vi.fn(async () => ({
+      canceled: false,
+      filePath: NodePath.join(dir, "later.ecproj"),
+    }));
+    const showErrorBox = vi.fn();
+    stoppers.push(
+      attachEditorDownloadBridge(session, () => owner, { showSaveDialog, showErrorBox }),
+    );
+    const exec = vi.fn().mockResolvedValue(undefined);
+    const origin = "t3code://effectcraft.artcraft.invalid/";
+    const contents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: { framesInSubtree: [{ url: origin, executeJavaScript: exec }] },
+    };
+    const save = (name: string) => {
+      const item = new FakeDownloadItem(`blob:${origin}${name}`, name, name);
+      session.emit("will-download", {}, item, contents);
+      item.finish("completed");
+      return item;
+    };
+    const dropped = save("dropped.ecproj");
+    await vi.waitFor(() => expect(owner.listenerCount("focus")).toBe(1));
+
+    expect(await confirmDiscardUnsavedEditors([browserWindow], "reload")).toBe(true);
+    await vi.waitFor(() => expect(owner.listenerCount("focus")).toBe(0));
+    expect(showSaveDialog).not.toHaveBeenCalled();
+    expect(showErrorBox).not.toHaveBeenCalled();
+    expect(NodeFS.existsSync(dropped.savePath!)).toBe(true);
+
+    // The next save in the same window works.
+    save("later.ecproj");
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledOnce());
+    expect(showSaveDialog).toHaveBeenCalledOnce();
+    expect(await NodeFSP.readFile(NodePath.join(dir, "later.ecproj"), "utf8")).toBe("later.ecproj");
   });
 
   it("deletes stage on explicit Cancel only when the guest confirms ownership, and keeps stage after reload or gone frame", async () => {

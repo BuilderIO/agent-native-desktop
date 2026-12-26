@@ -4,7 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type * as Electron from "electron";
-import { watchPendingSave } from "../window/UnsavedEditors.ts";
+import { isConfirmingUnsavedEditors, watchPendingSave } from "../window/UnsavedEditors.ts";
 import { SELF_MANAGED_SAVE_EDITORS } from "./EditorSaveGuest.ts";
 import {
   cleanOldStagedFiles,
@@ -182,11 +182,15 @@ async function defaultShowErrorBox(title: string, content: string) {
 
 /**
  * Waits until an unfocused owner window regains focus (e.g. after an Open panel closes),
- * or resolves `"closed"` if the window closes first. Never times out while a panel stays open.
- * macOS sends no `focus` event when an attached sheet closes, so the state is checked again too.
+ * or resolves `"closed"` if the window closes or its work is discarded first. Never times out while
+ * a panel stays open. macOS sends no `focus` event when an attached sheet closes, so the state is
+ * checked again too, but not while the person is still answering a question about unsaved work.
  */
-function waitForWindowFocus(owner: EditorDownloadWindowLike): Promise<"focused" | "closed"> {
-  if (owner.isDestroyed?.()) return Promise.resolve("closed");
+function waitForWindowFocus(
+  owner: EditorDownloadWindowLike,
+  discarded: AbortSignal,
+): Promise<"focused" | "closed"> {
+  if (discarded.aborted || owner.isDestroyed?.()) return Promise.resolve("closed");
   if (typeof owner.isFocused !== "function" || owner.isFocused()) return Promise.resolve("focused");
   const emitter = owner as {
     once?: (event: string, listener: () => void) => unknown;
@@ -196,18 +200,20 @@ function waitForWindowFocus(owner: EditorDownloadWindowLike): Promise<"focused" 
   return new Promise((resolve) => {
     const timer = setInterval(() => {
       if (owner.isDestroyed?.()) done("closed");
-      else if (owner.isFocused?.()) done("focused");
+      else if (!isConfirmingUnsavedEditors() && owner.isFocused?.()) done("focused");
     }, 200);
     const done = (outcome: "focused" | "closed") => {
       clearInterval(timer);
       emitter.removeListener?.("focus", onFocus);
       emitter.removeListener?.("closed", onClosed);
+      discarded.removeEventListener("abort", onClosed);
       resolve(outcome);
     };
     const onFocus = () => done("focused");
     const onClosed = () => done("closed");
     emitter.once!("focus", onFocus);
     emitter.once!("closed", onClosed);
+    discarded.addEventListener("abort", onClosed);
   });
 }
 
@@ -373,8 +379,11 @@ export function attachEditorDownloadBridge(
     }
 
     activeStages.add(stagePath);
+    const discarded = new AbortController();
     const stopWatching = owner
-      ? watchPendingSave(owner as unknown as Electron.BrowserWindow, suggestedName)
+      ? watchPendingSave(owner as unknown as Electron.BrowserWindow, suggestedName, () =>
+          discarded.abort(),
+        )
       : undefined;
 
     const releaseWatch = () => {
@@ -423,9 +432,9 @@ export function attachEditorDownloadBridge(
         }
 
         if (owner) {
-          const focusState = await waitForWindowFocus(owner);
+          const focusState = await waitForWindowFocus(owner, discarded.signal);
           if (focusState === "closed" || owner.isDestroyed?.()) {
-            // Keep the staged file on disk on quit or window close.
+            // Keep the staged file on disk on quit, window close or discard.
             return;
           }
         }

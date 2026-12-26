@@ -120,7 +120,10 @@ interface PendingConfirm {
   promise: Promise<boolean>;
 }
 
-const pendingSaves = new Map<symbol, { window: BrowserWindow; title: string }>();
+const pendingSaves = new Map<
+  symbol,
+  { window: BrowserWindow; title: string; onDiscard: (() => void) | undefined }
+>();
 let deps: UnsavedEditorsDeps | undefined;
 const pendingConfirms: PendingConfirm[] = [];
 
@@ -181,10 +184,17 @@ export function watchUnsavedView(window: BrowserWindow, contents: WebContents, t
   contents.once("destroyed", () => views.delete(contents));
 }
 
-/** Registers a staged editor save waiting for confirmation so quit, close, and updates protect it. */
-export function watchPendingSave(window: BrowserWindow, title: string): () => void {
+/**
+ * Registers a staged editor save waiting for confirmation so quit, close, and updates protect it.
+ * `onDiscard` runs when the person chooses to discard the window's unsaved work.
+ */
+export function watchPendingSave(
+  window: BrowserWindow,
+  title: string,
+  onDiscard?: () => void,
+): () => void {
   const token = Symbol("pending-save");
-  pendingSaves.set(token, { window, title });
+  pendingSaves.set(token, { window, title, onDiscard });
   return () => {
     pendingSaves.delete(token);
   };
@@ -672,6 +682,9 @@ export function confirmDiscardUnsavedEditors(
   if (live.length === 0) return Promise.resolve(true);
   return enqueueConfirm({ kind: "windows", action, targets: new Set(live) }, async () => {
     const accepted = await runConfirmDiscardUnsavedEditors(live, action);
+    if (accepted) {
+      for (const save of pendingSaves.values()) if (live.includes(save.window)) save.onDiscard?.();
+    }
     if (accepted && (action === "quit" || action === "restart")) await tellQuitting(true);
     return accepted;
   });
