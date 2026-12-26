@@ -2234,6 +2234,7 @@ export default function ChatView(props: ChatViewProps) {
   });
   const onCancelWorktreeSetupStable = useStableCallback(() => void cancelWorktreeSetup());
   const [dockedDraftHeroThreadKey, setDockedDraftHeroThreadKey] = useState<string | null>(null);
+  const [draftGitControlsThreadKey, setDraftGitControlsThreadKey] = useState<string | null>(null);
   const draftHeroDockRequested =
     activeThreadKey !== null && dockedDraftHeroThreadKey === activeThreadKey;
   const buildHero = buildDraft === draftId && timelineEmpty && !isWorking;
@@ -4017,6 +4018,7 @@ export default function ChatView(props: ChatViewProps) {
     handleNewThreadInActiveProject,
     persistThreadSettingsForNextTurn,
     linkCheckoutPullRequest,
+    setDraftGitControlsThreadKey,
   });
 
   const onWorktreeSetupWorkLocally = () => {
@@ -5334,7 +5336,9 @@ export default function ChatView(props: ChatViewProps) {
                                     workspaceModesOffered &&
                                     (!IS_AGENT_NATIVE ||
                                       !isDraftHeroState ||
-                                      multipleModelSelections !== null)
+                                      multipleModelSelections !== null ||
+                                      (draftGitControlsThreadKey !== null &&
+                                        draftGitControlsThreadKey === activeThreadKey))
                                   }
                                   showBranchControls={isGitRepo}
                                   {...(routeKind === "draft" && draftId ? { draftId } : {})}

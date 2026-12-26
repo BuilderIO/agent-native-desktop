@@ -75,7 +75,7 @@ describe("multipleModelSendBlock", () => {
     serverSupportsWorktreeBootstrap: true,
     isLocalDraftThread: true,
     isGitRepo: true,
-    branch: "main",
+    hasBaseBranch: true,
   };
 
   it("lets a new Git draft with a branch and models start", () => {
@@ -95,7 +95,7 @@ describe("multipleModelSendBlock", () => {
   it.each([
     { isLocalDraftThread: false },
     { isGitRepo: false },
-    { branch: null },
+    { hasBaseBranch: false },
     { selectionCount: 0 },
   ])("needs a new Git thread with a branch and models (%o)", (override) => {
     expect(multipleModelSendBlock({ ...ready, ...override })).toBe("needs-new-git-thread");

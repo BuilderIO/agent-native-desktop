@@ -94,20 +94,15 @@ export function showDownloadRefusal(contents: Electron.WebContents | null) {
   void sheet.then(closed, closed);
 }
 
-export interface ImageDownloads {
+export interface DataDownloads {
   readonly origin: string;
-  readonly extensions: readonly string[];
+  readonly prefixes: Readonly<Record<string, string>>;
 }
 
-// Accept only the encodings used by the image exporters, with matching suffixes.
-function allowedImage(item: Electron.DownloadItem, url: string, images: ImageDownloads) {
+function allowedData(item: Electron.DownloadItem, url: string, data: DataDownloads) {
   const extension = NodePath.extname(item.getFilename()).slice(1).toLowerCase();
-  if (!images.extensions.includes(extension)) return false;
-  if (extension === "svg") return url.startsWith("data:image/svg+xml;charset=utf-8,");
-  return (
-    (extension === "png" || extension === "jpeg") &&
-    url.startsWith("data:image/" + extension + ";base64,")
-  );
+  const prefix = data.prefixes[extension];
+  return typeof prefix === "string" && prefix.startsWith("data:") && url.startsWith(prefix);
 }
 
 export interface ServerDownloads {
@@ -140,7 +135,7 @@ function allowedServerFile(item: Electron.DownloadItem, url: string, server: Ser
   );
 }
 
-export function localSave(check: Download, images?: ImageDownloads, server?: ServerDownloads) {
+export function localSave(check: Download, data?: DataDownloads, server?: ServerDownloads) {
   return (
     event: Electron.Event,
     item: Electron.DownloadItem,
@@ -153,7 +148,7 @@ export function localSave(check: Download, images?: ImageDownloads, server?: Ser
     }
     const url = item.getURL();
     const blob = url.startsWith("blob:" + frame.origin + "/");
-    if (images && (frame.origin !== images.origin || item.getURLChain().length !== 1)) {
+    if (data && (frame.origin !== data.origin || item.getURLChain().length !== 1)) {
       event.preventDefault();
       return showDownloadRefusal(contents);
     }
@@ -163,13 +158,13 @@ export function localSave(check: Download, images?: ImageDownloads, server?: Ser
       // Keep the original length even if Chromium revises the total when the stream ends.
       expected = item.getTotalBytes();
       if (!Number.isSafeInteger(expected) || expected <= 0) event.preventDefault();
-    } else if (!images || !allowedImage(item, url, images)) {
+    } else if (!data || !allowedData(item, url, data)) {
       event.preventDefault();
       return showDownloadRefusal(contents);
     }
     const finish = (name: string | null, message?: string) => {
       if (message) Electron.dialog.showErrorBox("Could not save the file", message);
-      // Only blob downloads can have a waiting picker. Keep image data out of IPC.
+      // Only blob downloads can have a waiting picker. Keep file data out of IPC.
       if (blob && !frame.isDestroyed()) frame.send("local-save-result", url, name);
     };
     if (event.defaultPrevented) {

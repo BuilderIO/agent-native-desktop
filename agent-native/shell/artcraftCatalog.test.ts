@@ -18,9 +18,9 @@ describe("ArtCraft catalog", () => {
       if (!web) continue;
       expect(web.version).toMatch(/^\d+\.\d+\.\d+$/);
       expect(web.sha256).toMatch(/^[0-9a-f]{64}$/);
-      const name = app.id;
+      const extension = app.id === "mailcraft" ? "tar.gz" : "zip";
       expect(web.url).toBe(
-        `${app.source}/releases/download/v${web.version}/${name}-web-${web.version}.zip`,
+        `${app.source}/releases/download/v${web.version}/${app.id}-web-${web.version}.${extension}`,
       );
     }
   });

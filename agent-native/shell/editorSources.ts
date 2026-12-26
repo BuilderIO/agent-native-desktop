@@ -958,8 +958,8 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     id: "mailcraft",
     name: "MailCraft",
     source: "https://github.com/UCSLabs/mailcraft",
-    version: "0.17.1",
-    revision: "6fb3439400eccf50ff2627dd4f4383fc1e433c46",
+    version: "0.19.0",
+    revision: "04be4d35179ec6f015729dfd952b5d5ad43f08c3",
     reviewedPatchSha256: sourcePackages["mailcraft-split-inbox"].patchId,
     additionalReviewedPatches: [
       {
