@@ -31,21 +31,23 @@ const readCatalog = <E>(
   ).pipe(
     Effect.map(({ models, providers }) => {
       const providerNames = new Map(providers.map((provider) => [provider.id, provider.name]));
-      return models.map((model) => {
-        const providerName = providerNames.get(model.providerID);
-        const baseCost = model.cost.find((cost) => cost.tier === undefined);
-        return {
-          providerID: model.providerID,
-          id: model.id,
-          name: model.name,
-          ...(providerName ? { providerName } : {}),
-          variants: model.variants.map((variant) => ({ id: variant.id })),
-          family: model.family,
-          released: model.time.released,
-          deprecated: model.status === "deprecated",
-          ...(baseCost ? { price: openCodePrice(baseCost) } : {}),
-        };
-      });
+      return models
+        .filter((model) => model.enabled !== false)
+        .map((model) => {
+          const providerName = providerNames.get(model.providerID);
+          const baseCost = model.cost.find((cost) => cost.tier === undefined);
+          return {
+            providerID: model.providerID,
+            id: model.id,
+            name: model.name,
+            ...(providerName ? { providerName } : {}),
+            variants: model.variants.map((variant) => ({ id: variant.id })),
+            family: model.family,
+            released: model.time.released,
+            deprecated: model.status === "deprecated",
+            ...(baseCost ? { price: openCodePrice(baseCost, model.cost) } : {}),
+          };
+        });
     }),
     Effect.mapError(
       (cause) =>
@@ -56,6 +58,9 @@ const readCatalog = <E>(
         }),
     ),
   );
+
+export const loadOpenCode2PromptModels = (client: OpenCodeClient, directory: string) =>
+  readCatalog(client, directory, Effect.succeed([]));
 
 /** Provider names are optional decoration; bound their read so models cannot stall. */
 export const loadOpenCode2Catalog = (client: OpenCodeClient, directory: string | undefined) =>

@@ -21,6 +21,7 @@ import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createDeveloperToolsApps, isDeveloperToolAppId } from "./DeveloperToolsApps.ts";
 import { createAppTab } from "./AppTab.ts";
+import { confirmCloseUnsavedViews, type UnsavedViewTarget } from "../window/UnsavedEditors.ts";
 import { createLocalAppView } from "./LocalTab.ts";
 import { verifyLocalApp } from "./LocalAppVerify.ts";
 import { captureAppView } from "./AppViewCapture.ts";
@@ -65,7 +66,12 @@ import {
   NATIVE_EXTERNAL_APP_MANIFESTS,
 } from "./NativeExternalApp.ts";
 import { createNativeAppReload, type NativeReloadAdapter } from "./NativeAppReload.ts";
-import { createEditorBuildTools, EditorPrerequisiteError } from "./EditorBuildTools.ts";
+import { installAppleTools } from "./AppleTools.ts";
+import {
+  appleToolsNeeded,
+  createEditorBuildTools,
+  EditorPrerequisiteError,
+} from "./EditorBuildTools.ts";
 import { createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
 import { checkListing, createGitHubApps } from "./GitHubApps.ts";
@@ -80,6 +86,7 @@ import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
 import { isReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
+import { installRevision } from "./InstallRevision.ts";
 import {
   createReviewedInstaller,
   reviewedPatchDigest,
@@ -320,6 +327,44 @@ async function confirmEditorSetup(
   return showSetupDialog(options, owner, signal);
 }
 
+/** Settles before any download, so macOS never opens its own install prompt during a build. */
+async function appleToolsReady(
+  appId: string,
+  owner: Electron.WebContents | undefined,
+  signal: AbortSignal,
+) {
+  const spec = editorSourceById(appId);
+  if (
+    HostProcess.Platform.defaultValue() !== "darwin" ||
+    spec?.kind !== "rust-trunk" ||
+    !spec.needsAppleTools
+  )
+    return true;
+  const { m } = await import("../i18n/messages.ts");
+  return installAppleTools(
+    async () =>
+      !!owner &&
+      showSetupDialog(
+        {
+          type: "question",
+          message: m(msg`${{ name: spec.name }} needs Apple’s developer tools`),
+          detail: m(
+            msg(
+              "They’re free, and Apple’s installer downloads them. Setup continues by itself when they’re ready.",
+            ),
+          ),
+          buttons: [m(msg("Open Apple’s installer")), m(msg("Cancel"))],
+          defaultId: 0,
+          cancelId: 1,
+        },
+        owner,
+        signal,
+      ),
+    process.env,
+    signal,
+  );
+}
+
 export function resolveBundledEditorDir(
   kind: "editor-mods" | "editor-defaults",
   id: string,
@@ -387,6 +432,7 @@ export const sourceRequest = Schema.Struct({
     "reviewedInspect",
     "reviewedDiscard",
     "reviewedClaimDiagnosis",
+    "installRevision",
     ...reviewedCommands,
     "personalApps",
     "teamList",
@@ -466,6 +512,7 @@ export const sourceRequest = Schema.Struct({
     "open",
     "reopenT3",
     "close",
+    "checkUnsaved",
     "prepare",
     "status",
     "review",
@@ -594,6 +641,8 @@ export const sourceRequest = Schema.Struct({
   ),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
+  force: Schema.optional(Schema.Boolean),
+  reload: Schema.optional(Schema.Boolean),
   modId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   version: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   deferMacAgents: Schema.optional(Schema.Boolean),
@@ -948,7 +997,17 @@ export function createSourceLauncher(
   });
   const tabs = new Map<
     string,
-    Pick<ReturnType<typeof createAppTab>, "open" | "close" | "remove" | "bounds" | "capture">
+    Pick<ReturnType<typeof createAppTab>, "open" | "remove" | "bounds" | "capture"> & {
+      close(options?: {
+        readonly confirm?: boolean;
+        readonly flush?: boolean;
+        readonly action?: "close" | "reload";
+        readonly expectedSession?: symbol;
+      }): Promise<boolean | void>;
+      sessionToken?(): symbol | undefined;
+      unsavedTarget?(): UnsavedViewTarget | undefined;
+      checkUnsaved?(): Promise<boolean>;
+    }
   >([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
     ["drawdb", createAppTab({ id: "drawdb", profile: NodePath.join(root, "drawdb") })],
@@ -1543,6 +1602,11 @@ export function createSourceLauncher(
     }
     const spec = editorSourceById(appId);
     if (!spec) throw new Error("Unknown editor.");
+    // Apple's installer can take many minutes. Wait here so that other apps' setups don't.
+    const owner = gets.ownerOf(appId) ?? requesters.get(appId) ?? shellWindow;
+    if (!phone && !(await appleToolsReady(appId, owner, signal)))
+      throw new EditorPrerequisiteError(appleToolsNeeded);
+    signal.throwIfAborted();
     // Editor toolchains share a cache. Source downloads are independent.
     const setup = new Promise<void>((resolve, reject) => {
       if (signal.aborted) {
@@ -1968,6 +2032,7 @@ export function createSourceLauncher(
       !owner.isDestroyed() &&
       request.action !== "cancelOpen" &&
       !isBackgroundOpen &&
+      !approvals.has(requestApp) &&
       !gets.has(requestApp)
     ) {
       requesters.set(requestApp, owner);
@@ -2030,6 +2095,7 @@ export function createSourceLauncher(
       case "styleStatus":
       case "styleDraftDigest":
       case "reviewedList":
+      case "installRevision":
       case "localList":
       case "githubStatus":
       case "communityList":
@@ -2160,6 +2226,8 @@ export function createSourceLauncher(
       displayName,
       frequency,
       id,
+      force,
+      reload,
       modId,
       version: release,
       workspace: expectedWorkspace,
@@ -2486,6 +2554,20 @@ export function createSourceLauncher(
       if (!owner || owner.isDestroyed() || ids?.length !== 1 || !attemptId || !diagnosisThread)
         return { claimed: false };
       return { claimed: await installer.claimDiagnosis(ids[0]!, attemptId, diagnosisThread) };
+    }
+    if (action === "installRevision") {
+      if (!id) return {};
+      const [selected] = ids ?? [];
+      // Like the list below: a running build keeps the checkout, so use the last read then.
+      const patchDigest =
+        selected &&
+        (await installer.patchDigest(id, selected, !updating && busy !== "productionBuild"));
+      return {
+        installRevision: installRevision(id, selected, {
+          patchDigest: patchDigest || undefined,
+          t3Base: base,
+        }),
+      };
     }
     if (isReviewedCommand(action)) {
       if (!owner || owner.isDestroyed())
@@ -3348,7 +3430,15 @@ export function createSourceLauncher(
         let cancelled = false;
         const setup = new AbortController();
         const signal = cancel ? AbortSignal.any([cancel, setup.signal]) : setup.signal;
+        // Background checks cannot ask for approval or take over a pending question.
+        const quiet = background && (action === "editorReview" || action === "editorPreview");
+        if (!quiet) {
+          if (approvals.has(id!)) return "cancelled";
+          approvals.set(id!, setup);
+        }
         try {
+          if (!phone && !quiet && !(await appleToolsReady(id!, owner ?? shellWindow, signal)))
+            return "cancelled";
           await editorEditions.ensureTools(
             id!,
             async (plan) => {
@@ -3358,9 +3448,7 @@ export function createSourceLauncher(
                 setupError = `Open ${editorSourceById(plan.appId)?.name ?? plan.appId} on your Mac to finish one-time setup before editing from your phone.`;
                 return false;
               }
-              if (background && (action === "editorReview" || action === "editorPreview"))
-                return false;
-              approvals.set(plan.appId, setup);
+              if (quiet) return false;
               // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
               // pinned, profile-local setup runs without asking, as a reviewed Get does.
               // Background installs and preparation still require confirmation.
@@ -3638,10 +3726,55 @@ export function createSourceLauncher(
       const applied: unknown = await contents.executeJavaScriptInIsolatedWorld(1005, [{ code }]);
       return { applied: applied === true && review.capture(owner) === contents };
     }
+    if (action === "checkUnsaved") {
+      const target = id ? tabs.get(id) : undefined;
+      return { unsaved: target?.checkUnsaved ? await target.checkUnsaved() : false };
+    }
+    if (action === "close" && ids?.length) {
+      const captured = ids
+        .map((tabId) => tabs.get(tabId))
+        .filter((entry): entry is NonNullable<typeof entry> => !!entry)
+        .map((entry) => ({
+          entry,
+          token: entry.sessionToken?.(),
+          target: entry.unsavedTarget?.(),
+        }));
+      if (!force && owner && !owner.isDestroyed()) {
+        const host = Electron.BrowserWindow.fromWebContents(owner);
+        const targets = captured
+          .map((item) => item.target)
+          .filter((item): item is UnsavedViewTarget => !!item);
+        if (host && targets.length > 0) {
+          const confirmed = await confirmCloseUnsavedViews(
+            host,
+            targets,
+            reload ? "reload" : "close",
+          );
+          if (!confirmed) return { closed: false };
+        }
+      }
+      const results = await Promise.all(
+        captured.map(({ entry, token }) =>
+          entry.close({
+            confirm: false,
+            flush: Boolean(force),
+            ...(token && { expectedSession: token }),
+          }),
+        ),
+      );
+      return { closed: results.every((result) => result !== false) };
+    }
     const tab = id && tabs.get(id);
     if (tab) {
-      if (action === "close") await tab.close();
-      else if (action === "open" && owner) {
+      if (action === "close") {
+        const closed =
+          (await tab.close(
+            force
+              ? { confirm: false, flush: true }
+              : { confirm: true, action: reload ? "reload" : "close" },
+          )) !== false;
+        return { closed };
+      } else if (action === "open" && owner) {
         return tab.open(owner);
       } else if (action === "bounds" && owner) {
         if (still) return { still: await pictureOf(tab.capture(owner)) };
@@ -4204,6 +4337,7 @@ export function createSourceLauncher(
       if (current.previewing) {
         throw new Error("Keep or discard your active source preview before updating this editor.");
       }
+      if (context.from.version === context.to.version) return;
       if (current.version !== context.to.version) {
         throw new Error(
           `Source editing is pinned to ${current.version}; wait for matching source metadata before upgrading to ${context.to.version}.`,

@@ -114,6 +114,7 @@ const namesUnitTest = namedTestFiles?.some((file) => !/\.browser\.test\.tsx?$/.t
 // Hash checkout paths to ports 20000-23999; Vitest's fixed port collides under inherited strictPort.
 // Stay below ephemeral ranges: Windows reserves Hyper-V/WSL blocks there and EACCES is not skipped.
 const browserTestApiPort = 20_000 + ((Hash.string(import.meta.dirname) >>> 0) % 4_000);
+const heldCrossSiteRoutes = new Map<string, () => void>();
 
 const browserTestProject = {
   extends: true,
@@ -203,6 +204,37 @@ const browserTestProject = {
         },
         pointerUp: async ({ page }) => {
           await page.mouse.up();
+        },
+        // Serves a cross-site HTML document inside an iframe so browser tests exercise real OOPIF focus.
+        routeCrossSiteHtml: async ({ page }, url: string, html: string) => {
+          await page.route(url, (route) =>
+            route.fulfill({
+              status: 200,
+              contentType: "text/html; charset=utf-8",
+              body: html,
+            }),
+          );
+        },
+        holdCrossSiteHtml: async ({ page }, url: string, html: string) => {
+          const gate = Promise.withResolvers<void>();
+          heldCrossSiteRoutes.set(url, gate.resolve);
+          await page.route(url, async (route) => {
+            await gate.promise;
+            await route.fulfill({
+              status: 200,
+              contentType: "text/html; charset=utf-8",
+              body: html,
+            });
+          });
+        },
+        releaseCrossSiteHtml: async (_ctx, url: string) => {
+          heldCrossSiteRoutes.get(url)?.();
+          heldCrossSiteRoutes.delete(url);
+        },
+        unrouteCrossSiteHtml: async ({ page }, url: string) => {
+          heldCrossSiteRoutes.get(url)?.();
+          heldCrossSiteRoutes.delete(url);
+          await page.unroute(url);
         },
       },
     },

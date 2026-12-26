@@ -1,10 +1,10 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Electron requires a private staged download path synchronously during will-download.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Electron requires a private staged download path synchronously during will-download, and the focus wait runs outside the Effect runtime.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type * as Electron from "electron";
-import { watchPendingSave } from "../window/UnsavedEditors.ts";
+import { isConfirmingUnsavedEditors, watchPendingSave } from "../window/UnsavedEditors.ts";
 import { SELF_MANAGED_SAVE_EDITORS } from "./EditorSaveGuest.ts";
 import {
   cleanOldStagedFiles,
@@ -17,6 +17,7 @@ export type EditorDownloadState = "completed" | "cancelled" | "interrupted";
 interface EditorDownloadEventDetail {
   readonly url: string;
   readonly state: EditorDownloadState;
+  readonly name?: string;
 }
 
 export interface EditorDownloadFrameLike {
@@ -36,6 +37,7 @@ export interface EditorDownloadWebContentsLike {
 export interface EditorDownloadItemLike {
   getURL: () => string;
   getFilename?: () => string;
+  getSavePath?: () => string;
   getMimeType?: () => string;
   getReceivedBytes?: () => number;
   getTotalBytes?: () => number;
@@ -125,12 +127,40 @@ function editorIdFromOriginKey(originKey: string): string | undefined {
   return host.slice(0, -ARTCRAFT_HOST_SUFFIX.length) || undefined;
 }
 
+function hasControlChar(value: string): boolean {
+  for (let i = 0; i < value.length; i += 1) {
+    const code = value.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) return true;
+  }
+  return false;
+}
+
+function bareFileName(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed) return undefined;
+  const lastSlash = Math.max(trimmed.lastIndexOf("/"), trimmed.lastIndexOf("\\"));
+  const base = lastSlash >= 0 ? trimmed.slice(lastSlash + 1) : trimmed;
+  if (
+    !base ||
+    base === "." ||
+    base === ".." ||
+    base.includes("/") ||
+    base.includes("\\") ||
+    hasControlChar(base)
+  ) {
+    return undefined;
+  }
+  return base;
+}
+
 export function formatEditorDownloadDispatchScript(detail: EditorDownloadEventDetail): string {
-  // Never pass filesystem paths or file contents over IPC; only original blob URL + state.
+  const name = detail.state === "completed" ? bareFileName(detail.name) : undefined;
   // Returns true only when the guest recognized this blob URL and called event.preventDefault().
   const serialized = JSON.stringify({
     url: detail.url,
     state: detail.state,
+    ...(name ? { name } : {}),
   });
   return `!window.dispatchEvent(new CustomEvent("agentNative.download", { cancelable: true, detail: ${serialized} }));`;
 }
@@ -151,27 +181,42 @@ async function defaultShowErrorBox(title: string, content: string) {
 }
 
 /**
- * Waits until an unfocused owner window regains focus (e.g. after an Open panel closes),
- * or resolves `"closed"` if the window closes first. Never times out while a panel stays open.
+ * Waits until the window is focused, or `"closed"` once it closes or its work is discarded. macOS
+ * sends no `focus` event when an attached sheet closes, so the state is polled too. Saves stay
+ * queued while the person answers a question about this window's unsaved work.
  */
-function waitForWindowFocus(owner: EditorDownloadWindowLike): Promise<"focused" | "closed"> {
-  if (owner.isDestroyed?.()) return Promise.resolve("closed");
-  if (typeof owner.isFocused !== "function" || owner.isFocused()) return Promise.resolve("focused");
+function waitForWindowFocus(
+  owner: EditorDownloadWindowLike,
+  discarded: AbortSignal,
+): Promise<"focused" | "closed"> {
+  if (discarded.aborted || owner.isDestroyed?.()) return Promise.resolve("closed");
+  if (typeof owner.isFocused !== "function") return Promise.resolve("focused");
+  const confirming = () => isConfirmingUnsavedEditors(owner as unknown as Electron.BrowserWindow);
+  if (owner.isFocused() && !confirming()) return Promise.resolve("focused");
   const emitter = owner as {
-    once?: (event: string, listener: () => void) => unknown;
+    on?: (event: string, listener: () => void) => unknown;
     removeListener?: (event: string, listener: () => void) => unknown;
   };
-  if (typeof emitter.once !== "function") return Promise.resolve("focused");
+  if (typeof emitter.on !== "function") return Promise.resolve("focused");
   return new Promise((resolve) => {
+    const timer = setInterval(() => {
+      if (owner.isDestroyed?.()) done("closed");
+      else if (!confirming() && owner.isFocused?.()) done("focused");
+    }, 200);
     const done = (outcome: "focused" | "closed") => {
+      clearInterval(timer);
       emitter.removeListener?.("focus", onFocus);
       emitter.removeListener?.("closed", onClosed);
+      discarded.removeEventListener("abort", onClosed);
       resolve(outcome);
     };
-    const onFocus = () => done("focused");
+    const onFocus = () => {
+      if (!confirming()) done("focused");
+    };
     const onClosed = () => done("closed");
-    emitter.once!("focus", onFocus);
-    emitter.once!("closed", onClosed);
+    emitter.on!("focus", onFocus);
+    emitter.on!("closed", onClosed);
+    discarded.addEventListener("abort", onClosed);
   });
 }
 
@@ -196,30 +241,6 @@ export function attachEditorDownloadBridge(
       return;
     }
     void defaultShowErrorBox(title, message).catch(() => {});
-  };
-
-  const dispatchDownload = async (
-    webContents: EditorDownloadWebContentsLike,
-    targetOriginKey: string,
-    detail: EditorDownloadEventDetail,
-  ): Promise<"handled" | "delivered" | "missing"> => {
-    if (webContents.isDestroyed?.()) return "missing";
-    const frames = webContents.mainFrame?.framesInSubtree;
-    if (!frames || frames.length === 0) return "missing";
-    const script = formatEditorDownloadDispatchScript(detail);
-    let outcome: "handled" | "delivered" | "missing" = "missing";
-    for (const frame of frames) {
-      if (frame.isDestroyed?.()) continue;
-      if (frameOriginKey(frame.url) !== targetOriginKey) continue;
-      try {
-        const result = await frame.executeJavaScript(script);
-        if (result === true) outcome = "handled";
-        else if (outcome === "missing") outcome = "delivered";
-      } catch {
-        // Frame may navigate or unmount between check and dispatch; ignore safely.
-      }
-    }
-    return outcome;
   };
 
   const enqueueWindowSave = (
@@ -293,9 +314,38 @@ export function attachEditorDownloadBridge(
       return;
     }
 
+    const focused = webContents.focusedFrame;
+    const matches = (frame: EditorDownloadFrameLike) =>
+      !frame.isDestroyed?.() && frameOriginKey(frame.url) === targetOriginKey;
+    const recipients =
+      focused && matches(focused)
+        ? [focused]
+        : (webContents.mainFrame?.framesInSubtree ?? []).filter(matches);
+    const dispatchDownload = async (
+      detail: EditorDownloadEventDetail,
+    ): Promise<"handled" | "delivered" | "missing"> => {
+      if (webContents.isDestroyed?.()) return "missing";
+      // Never send a file name to siblings, even if all but one closed during Save As.
+      const script = formatEditorDownloadDispatchScript(
+        recipients.length === 1 ? detail : { url: detail.url, state: detail.state },
+      );
+      let outcome: "handled" | "delivered" | "missing" = "missing";
+      for (const frame of recipients) {
+        if (!matches(frame)) continue;
+        try {
+          const result = await frame.executeJavaScript(script);
+          if (result === true) outcome = "handled";
+          else if (outcome === "missing") outcome = "delivered";
+        } catch {
+          // Frame may navigate or unmount between check and dispatch; ignore safely.
+        }
+      }
+      return outcome;
+    };
+
     if (concealed) {
       item.once("done", (_doneEvent, state) => {
-        void dispatchDownload(webContents, targetOriginKey, { url, state });
+        void dispatchDownload({ url, state });
       });
       item.cancel();
       return;
@@ -310,7 +360,8 @@ export function attachEditorDownloadBridge(
 
     if (typeof item.setSavePath !== "function" || !stageRoot) {
       item.once("done", (_doneEvent, state) => {
-        void dispatchDownload(webContents, targetOriginKey, { url, state });
+        const name = state === "completed" ? bareFileName(item.getSavePath?.()) : undefined;
+        void dispatchDownload({ url, state, ...(name ? { name } : {}) });
       });
       return;
     }
@@ -326,13 +377,16 @@ export function attachEditorDownloadBridge(
     } catch {
       item.cancel();
       reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
-      void dispatchDownload(webContents, targetOriginKey, { url, state: "interrupted" });
+      void dispatchDownload({ url, state: "interrupted" });
       return;
     }
 
     activeStages.add(stagePath);
+    const discarded = new AbortController();
     const stopWatching = owner
-      ? watchPendingSave(owner as unknown as Electron.BrowserWindow, suggestedName)
+      ? watchPendingSave(owner as unknown as Electron.BrowserWindow, suggestedName, () =>
+          discarded.abort(),
+        )
       : undefined;
 
     const releaseWatch = () => {
@@ -344,6 +398,11 @@ export function attachEditorDownloadBridge(
       item.once("done", (_doneEvent, state) => resolve(state));
     });
 
+    // A discarded save, or one whose window is gone, must not interrupt quitting with an error box.
+    const reportDownloadError = (title: string, message: string) => {
+      if (!discarded.signal.aborted && !owner?.isDestroyed?.()) reportError(title, message);
+    };
+
     // Claim the window queue slot at will-download so an older large save never overtakes a newer small save.
     void enqueueWindowSave(owner, async () => {
       try {
@@ -352,12 +411,12 @@ export function attachEditorDownloadBridge(
           if (state === "cancelled") {
             await NodeFSP.unlink(stagePath).catch(() => {});
           } else {
-            reportError(
+            reportDownloadError(
               "Could not save the file",
               "The download was interrupted. Try saving again.",
             );
           }
-          await dispatchDownload(webContents, targetOriginKey, { url, state });
+          await dispatchDownload({ url, state });
           return;
         }
 
@@ -367,23 +426,27 @@ export function attachEditorDownloadBridge(
           const total = item.getTotalBytes?.() ?? info.size;
           await cleanOldStagedFiles(stageRoot, info.mtimeMs, activeStages).catch(() => {});
           if (info.size <= 0 || (total > 0 && (received !== total || info.size !== received))) {
-            reportError(
+            reportDownloadError(
               "Could not save the file",
               "The app produced an empty or incomplete file. Try saving again.",
             );
-            await dispatchDownload(webContents, targetOriginKey, { url, state: "interrupted" });
+            await dispatchDownload({ url, state: "interrupted" });
             return;
           }
         } catch {
-          reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
-          await dispatchDownload(webContents, targetOriginKey, { url, state: "interrupted" });
+          reportDownloadError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
+          await dispatchDownload({ url, state: "interrupted" });
           return;
         }
 
         if (owner) {
-          const focusState = await waitForWindowFocus(owner);
+          const focusState = await waitForWindowFocus(owner, discarded.signal);
           if (focusState === "closed" || owner.isDestroyed?.()) {
-            // Keep the staged file on disk on quit or window close.
+            // Keep the staged file on disk on quit, window close or discard. A window can still stay
+            // open after a discard, so its editor learns that nothing was saved.
+            if (discarded.signal.aborted && !owner.isDestroyed?.()) {
+              void dispatchDownload({ url, state: "cancelled" });
+            }
             return;
           }
         }
@@ -395,7 +458,7 @@ export function attachEditorDownloadBridge(
         };
         const result = await showSaveDialog(owner, options);
         if (result.canceled || !result.filePath) {
-          const delivery = await dispatchDownload(webContents, targetOriginKey, {
+          const delivery = await dispatchDownload({
             url,
             state: "cancelled",
           });
@@ -404,7 +467,7 @@ export function attachEditorDownloadBridge(
           if (delivery === "handled" || (delivery === "delivered" && selfManaged)) {
             await NodeFSP.unlink(stagePath).catch(() => {});
           } else if (delivery === "missing") {
-            reportError("Could not save the file", `“${suggestedName}” wasn't saved.`);
+            reportDownloadError("Could not save the file", `“${suggestedName}” wasn't saved.`);
           }
           // When delivery === "delivered" for a reloaded non-self-managed editor, keep the stage
           // without popping an error box because the person pressed Cancel.
@@ -418,22 +481,24 @@ export function attachEditorDownloadBridge(
         }
         if (problem) {
           // Keep the staged file on failed move or full disk so the user can save again.
-          reportError("Could not save the file", problem);
-          await dispatchDownload(webContents, targetOriginKey, {
+          // The person already chose where it goes, so they hear about it even if the window closed.
+          if (!discarded.signal.aborted) reportError("Could not save the file", problem);
+          await dispatchDownload({
             url,
             state: "interrupted",
           });
           return;
         }
         await NodeFSP.unlink(stagePath).catch(() => {});
-        await dispatchDownload(webContents, targetOriginKey, {
+        await dispatchDownload({
           url,
           state: "completed",
+          name: result.filePath,
         });
       } catch {
         // Keep the staged file on unexpected dialog or publish failure.
-        reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
-        await dispatchDownload(webContents, targetOriginKey, {
+        reportDownloadError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
+        await dispatchDownload({
           url,
           state: "interrupted",
         });

@@ -158,6 +158,22 @@ const useQuitOwner = (owner: Parameters<typeof setQuitConfirmation>[0]) =>
     (release) => Effect.sync(release),
   );
 
+const watchConcealedWindow = Effect.gen(function* () {
+  const window = Object.assign(new NodeEvents.EventEmitter(), {
+    opacity: 0,
+    setOpacity(value: number) {
+      this.opacity = value;
+    },
+    isDestroyed: () => false,
+    webContents: { executeJavaScript: async () => ({ synced: true, frames: [] }) },
+  });
+  yield* Effect.acquireRelease(
+    Effect.sync(() => watchUnsavedEditors(window as unknown as Electron.BrowserWindow)),
+    (release) => Effect.sync(release),
+  );
+  return window;
+});
+
 // Registering takes SIGINT and SIGTERM over for the lifecycle; give the test runner's own back.
 const signalListeners = new Map<NodeJS.Signals, Array<(...args: Array<unknown>) => void>>();
 beforeEach(() => {
@@ -232,6 +248,7 @@ describe("DesktopLifecycle", () => {
               guest.emit("destroyed");
             }),
           );
+          const window = yield* watchConcealedWindow;
           let confirmations = 0;
           yield* useQuitOwner({
             confirm: () => Promise.resolve(++confirmations === 1),
@@ -243,12 +260,29 @@ describe("DesktopLifecycle", () => {
           quit();
           yield* Effect.promise(() => blocked);
           yield* Effect.yieldNow;
+          assert.equal(window.opacity, 1);
           assert.deepEqual(events, ["prevent", "prevent", "prevent"]);
           assert.isFalse(yield* Ref.get(state.quitting));
           quit();
           assert.equal(confirmations, 2);
         }),
       ).pipe(Effect.provide(layer));
+    }),
+  );
+  it.effect("reveals a window hidden by held quit when the recorder cancels", () =>
+    Effect.gen(function* () {
+      const listeners = new Map<string, (...args: readonly unknown[]) => void>();
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const window = yield* watchConcealedWindow;
+          yield* useQuitOwner({ confirm: async () => false, hold: () => null });
+          yield* (yield* DesktopLifecycle.DesktopLifecycle).register;
+          listeners.get("before-quit")?.({ preventDefault: () => {} });
+          yield* Effect.yieldNow;
+          assert.equal(window.opacity, 1);
+          assert.isFalse(yield* Ref.get((yield* DesktopState.DesktopState).quitting));
+        }),
+      ).pipe(Effect.provide(layerQuit(listeners, { destroyAll: Effect.die("unexpected quit") })));
     }),
   );
   it.effect("asks before quitting and keeps running when the person cancels", () =>

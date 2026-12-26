@@ -4323,6 +4323,7 @@ const buildDesktopArtifactUnlocked = Effect.fn("buildDesktopArtifactUnlocked")(f
         [
           path.join(repoRoot, "agent-native/native/build.ts"),
           path.join(stageResourcesDir, "native"),
+          options.arch,
         ],
         { cwd: repoRoot },
       ),

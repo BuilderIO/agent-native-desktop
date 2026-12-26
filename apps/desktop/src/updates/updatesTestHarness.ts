@@ -38,16 +38,21 @@ export interface UpdatesHarnessOptions {
   readonly setAutoInstallOnAppQuit?: (value: boolean) => Effect.Effect<void>;
   readonly readyForAutomaticInstall?: ElectronUpdater.ElectronUpdater["Service"]["readyForAutomaticInstall"];
   readonly prepareInstall?: Effect.Effect<void, ElectronUpdater.ElectronUpdaterQuitAndInstallError>;
-  readonly quitAndInstall?: Effect.Effect<
-    void,
-    ElectronUpdater.ElectronUpdaterQuitAndInstallError,
-    Scope.Scope
-  >;
+  readonly quitAndInstall?:
+    | Effect.Effect<void, ElectronUpdater.ElectronUpdaterQuitAndInstallError, Scope.Scope>
+    | ((
+        options: Parameters<ElectronUpdater.ElectronUpdater["Service"]["quitAndInstall"]>[0],
+      ) => Effect.Effect<void, ElectronUpdater.ElectronUpdaterQuitAndInstallError, Scope.Scope>);
   readonly stopBackend?: Effect.Effect<void>;
   readonly startBackend?: Effect.Effect<void>;
   readonly idleSeconds?: number;
   readonly pauseBackends?: Effect.Effect<boolean>;
   readonly confirmPause?: Effect.Effect<boolean>;
+  readonly updateSafetyLayer?: Layer.Layer<
+    DesktopUpdateSafety.DesktopUpdateSafety,
+    never,
+    DesktopBackendPool.DesktopBackendPool
+  >;
   /**
    * Persists to this directory on the real disk, so a second harness is a relaunch. Writes are
    * synchronous so TestClock never runs ahead of them.
@@ -148,9 +153,18 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
     quitAndInstall: (installOptions) =>
       Effect.sync(() => {
         quitAndInstallCount += 1;
-        quitAndInstallOptions.push(installOptions);
+        quitAndInstallOptions.push({
+          isSilent: installOptions.isSilent,
+          isForceRunAfter: installOptions.isForceRunAfter,
+        });
         installSteps.push("quitAndInstall");
-      }).pipe(Effect.andThen(options.quitAndInstall ?? Effect.void)),
+      }).pipe(
+        Effect.andThen(
+          typeof options.quitAndInstall === "function"
+            ? options.quitAndInstall(installOptions)
+            : (options.quitAndInstall ?? Effect.void),
+        ),
+      ),
     on: (eventName, listener) =>
       Effect.acquireRelease(
         Effect.sync(() => {
@@ -395,10 +409,12 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
 
   const layer = DesktopUpdates.layer.pipe(
     Layer.provide(
-      Layer.succeed(DesktopUpdateSafety.DesktopUpdateSafety, {
-        pauseBackends: options.pauseBackends ?? Effect.succeed(false),
-        confirmPause: options.confirmPause ?? Effect.succeed(true),
-      }),
+      options.updateSafetyLayer
+        ? options.updateSafetyLayer.pipe(Layer.provide(layerBackend))
+        : Layer.succeed(DesktopUpdateSafety.DesktopUpdateSafety, {
+            pauseBackends: options.pauseBackends ?? Effect.succeed(false),
+            confirmPause: options.confirmPause ?? Effect.succeed(true),
+          }),
     ),
     Layer.provide(Layer.succeed(HostProcess.UserId, 1000)),
     Layer.provide(options.home === undefined ? layerFileSystem : layerDiskFileSystem),

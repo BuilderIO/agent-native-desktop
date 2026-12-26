@@ -91,11 +91,11 @@ function editor(id: string) {
     request,
     connect() {
       const postMessage = vi.fn();
-      const port = {
+      const port = Object.assign(new EventTarget(), {
         postMessage,
         close: vi.fn(),
         onmessage: (_event: { data: unknown }): unknown => undefined,
-      };
+      });
       win.dispatchEvent(
         Object.assign(new Event("message"), {
           source: parent,

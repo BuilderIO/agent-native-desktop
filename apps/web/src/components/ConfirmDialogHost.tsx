@@ -1,3 +1,4 @@
+import { hasPendingGuestFrameFocus } from "@agent-native/shell/workspaceAppFocus";
 import { msg, T, useMessages } from "gt-react";
 import { useSyncExternalStore } from "react";
 
@@ -54,7 +55,8 @@ function resolveConfirmDialogCopy(message: string, resolve: MessageResolver): Co
 
 export function ConfirmDialogHost() {
   const m = useMessages();
-  const queue = confirmDialogsFor(useOwnerWindow());
+  const ownerWindow = useOwnerWindow();
+  const queue = confirmDialogsFor(ownerWindow);
   const state = useSyncExternalStore(queue.subscribe, queue.read, queue.read);
 
   const copy = resolveConfirmDialogCopy(state.status === "idle" ? "" : state.message, m);
@@ -74,7 +76,23 @@ export function ConfirmDialogHost() {
         if (!open) queue.completeClose(state);
       }}
     >
-      <AlertDialogPopup>
+      <AlertDialogPopup
+        data-confirm-dialog-popup=""
+        finalFocus={() => {
+          if (hasPendingGuestFrameFocus()) return false;
+          const doc = ownerWindow.document;
+          const active = doc.activeElement;
+          // Passing a function makes finalFocus explicit in Base UI, turning off its
+          // "leave focus where it moved" check; preserve it here so confirmed actions
+          // that focus a guest frame or text field keep focus after the close animation.
+          return (
+            !active ||
+            active === doc.body ||
+            active === doc.documentElement ||
+            active.closest("[data-confirm-dialog-popup]") !== null
+          );
+        }}
+      >
         <AlertDialogHeader>
           <AlertDialogTitle>{copy.title}</AlertDialogTitle>
           {copy.description ? (

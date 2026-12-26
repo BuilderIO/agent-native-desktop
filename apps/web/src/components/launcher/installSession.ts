@@ -6,7 +6,8 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   CommandId,
-  ORCHESTRATION_V2_MODEL_UNAVAILABLE_FAILURE_CODE,
+  storeInstallSelection,
+  type EnvironmentId,
   type MessageId,
   type ModelSelection,
   type OrchestrationV2ProviderFailureClass,
@@ -14,7 +15,6 @@ import {
   type InstallRecovery,
   type ProviderInstanceId,
   type ScopedThreadRef,
-  type ServerProviderModel,
 } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
@@ -28,7 +28,7 @@ import {
 } from "~/appChatStore";
 import { captureAgentChatOrigin, showChatInRecents } from "~/chatSidebarTabs";
 import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
-import { isStoreTurn, modContext, type ReplacedModel } from "~/lib/appViewContext";
+import { isStoreTurn, modContext } from "~/lib/appViewContext";
 import { exploringWithoutAI, setExploringWithoutAI } from "~/lib/appLauncher";
 import {
   closeConnectAi,
@@ -37,8 +37,6 @@ import {
   subscribeConnectAi,
 } from "~/lib/connectAi";
 import { newMessageId } from "~/lib/utils";
-import { isAutomaticModel, standInModel } from "~/modelPreference";
-import { providerInstanceEntriesFor } from "~/providerInstances";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { environmentServerConfigsAtom, serverEnvironment } from "~/state/server";
@@ -53,6 +51,17 @@ import { localWebModListings } from "./developerToolsCatalog";
 import { nativeExternalDiscoveryMods, nativeExternalListing } from "./nativeExternalClient";
 import { openModChat } from "./modAppChat";
 import { modJobGateway } from "./modJobGateway";
+import {
+  forgetSavedInstall,
+  installRevision,
+  isQuitting,
+  expireInstall,
+  savedInstalls,
+  saveInstall,
+  stillChosen,
+  writeSavedInstall,
+  type HeldInstall,
+} from "./savedInstalls";
 import { preferredAppChoice } from "./sourceAgent";
 
 export type PhoneInstall = {
@@ -75,6 +84,8 @@ type Options = {
   name?: string | undefined;
   cancel?: (() => void) | undefined;
   repository?: { repo: string; revision?: string } | undefined;
+  /** A Get from before a restart. It keeps its chat and its place in `savedInstalls`. */
+  resume?: HeldInstall | undefined;
   provider?: ProviderInstanceId | undefined;
 };
 type Outcome = "review" | "reload" | "installed" | "cancelled" | "unverified";
@@ -90,9 +101,7 @@ type Item = {
   modId: string | undefined;
   cancel: () => void;
   signal: AbortSignal;
-  state: "queued" | "starting" | "installing" | "connecting" | "storage" | "model" | Outcome;
-  /** The person's own model was refused; this is the one Get may use instead. */
-  offer?: { refused: string; model: string } | undefined;
+  state: "queued" | "starting" | "installing" | "connecting" | "storage" | Outcome;
   claimed: boolean;
   messageId?: MessageId;
   proceed?: (() => void) | undefined;
@@ -112,6 +121,9 @@ type Item = {
   hasVerifiedReceipt?: (() => boolean) | undefined;
   /** The user turns this item sent, oldest first. The timeline shows its outcome in the last. */
   messageIds?: string[] | undefined;
+  saved?: HeldInstall | undefined;
+  /** Agent-Native is quitting under this item. The Get stays saved for the next start. */
+  lost?: boolean;
 };
 type Session = {
   modName?: string | undefined;
@@ -141,16 +153,8 @@ type Session = {
   tail: Promise<unknown>;
   setup?: Promise<Outcome>;
   model?: ModelSelection;
-  /** The catalog entry of `model` when it was chosen; a refresh can drop it. */
-  listed?: { model: ServerProviderModel; automatic: boolean } | undefined;
-  /** One replacement per refused model, shared by every item that sent it. */
-  replacements?: Map<string, Promise<boolean>>;
-  /** Set for the next turn only, whose message then shows it. */
-  replaced?: ReplacedModel | undefined;
   account?: ReturnType<typeof account>;
 };
-/** A Get tries at most this many other models before it says so. */
-const MAX_REPLACEMENTS = 2;
 const sessions = new Map<string, Session>();
 const threads = new Map<string, Session>();
 const listeners = new Set<() => void>();
@@ -203,6 +207,7 @@ export function isInstallThread(thread: ScopedThreadRef) {
 // the active Store message can release its reserved selection.
 export async function matchesInstallRun(thread: ScopedThreadRef, runId: string | undefined) {
   if (!runId) return false;
+  await resumedInstall(thread);
   const atom = environmentThreadDetails.quietThreadAtom(thread);
   // A background chat may not be mounted in this window yet.
   if (!appAtomRegistry.get(atom)) {
@@ -227,6 +232,37 @@ export async function matchesInstallRun(thread: ScopedThreadRef, runId: string |
     (candidate) => candidate.id === run.userMessageId && candidate.runId === run.id,
   );
   return message?.role === "user" && !isStoreTurn(message);
+}
+
+/**
+ * A queued Store turn can start before this window has picked its Get up again. Its tool call
+ * waits for that instead of losing the install.
+ */
+async function resumedInstall(thread: ScopedThreadRef) {
+  const row = savedInstalls().find(
+    (entry) =>
+      !entry.ended &&
+      entry.messageId &&
+      entry.environmentId === thread.environmentId &&
+      entry.threadId === thread.threadId,
+  );
+  const ready = () =>
+    !!sessionForThread(thread)?.items.some(
+      (item) => item.saved?.record.id === row?.id && !!item.messageId,
+    ) || !savedInstalls().some((entry) => entry.id === row?.id && !entry.ended);
+  if (!row || ready()) return;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const off = subscribeInstalls(() => ready() && resolve());
+  const timer = setTimeout(resolve, 10_000);
+  await promise;
+  clearTimeout(timer);
+  off();
+}
+
+export function runningInstallNames() {
+  return [...sessions.values()].flatMap((session) =>
+    session.ref ? session.items.filter(pending).map((item) => item.name) : [],
+  );
 }
 
 export function hasQueuedInstall(thread: ScopedThreadRef) {
@@ -362,9 +398,14 @@ export function claimInstallApp(thread: ScopedThreadRef, appId: string) {
     const stopped = Promise.withResolvers<{ status: "declined"; detail: string }>();
     const stop = () => stopped.resolve({ status: "declined", detail: appId });
     item.signal.addEventListener("abort", stop, { once: true });
-    const result = await Promise.race([resume(visible), stopped.promise]).finally(() =>
+    const raw = await Promise.race([resume(visible), stopped.promise]).finally(() =>
       item.signal.removeEventListener("abort", stop),
     );
+    const repairable = raw.status === "failed" && "repairable" in raw && raw.repairable === true;
+    const result =
+      raw.status === "failed" && "repairable" in raw
+        ? { status: raw.status, detail: raw.detail }
+        : raw;
     if (
       result.status === "failed" &&
       result.detail === "There is insufficient storage. Do not delete personal files."
@@ -374,15 +415,14 @@ export function claimInstallApp(thread: ScopedThreadRef, appId: string) {
       item.needsSpace = true;
       return result;
     }
-    // A second claim is possible only after a specific prerequisite was reported.
+    // A second claim is possible only after a specific prerequisite or download failure.
     // Never re-arm a generic failure, an in-flight operation or a completed install.
     if (
       session.active === item &&
       item.state === "installing" &&
       !item.repair &&
       result.status === "failed" &&
-      result.detail &&
-      /^(The managed (app needs|build needs)|The download failed)/.test(result.detail)
+      repairable
     ) {
       item.repair = true;
       item.state = "starting";
@@ -398,32 +438,6 @@ function account(provider?: ProviderInstanceId) {
   const config = env && appAtomRegistry.get(environmentServerConfigsAtom).get(env);
   if (!config) return;
   return preferredAppChoice(config, { instanceId: provider });
-}
-
-/** Undefined when it cannot be read. It only helps to replace a model, so it never ends a Get. */
-function providerEntry(instanceId: ProviderInstanceId) {
-  const env = readPrimaryEnvironmentId();
-  const config = env && appAtomRegistry.get(environmentServerConfigsAtom).get(env);
-  if (!config) return;
-  try {
-    return providerInstanceEntriesFor(config.providers, config.settings, null).find(
-      (entry) => entry.instanceId === instanceId,
-    );
-  } catch {
-    return;
-  }
-}
-function listedModel(selected: ModelSelection) {
-  return providerEntry(selected.instanceId)?.models.find(
-    (model) => model.slug === selected.model && !model.isLegacy,
-  );
-}
-function chooseModel(session: Session, selected: ModelSelection) {
-  const entry = providerEntry(selected.instanceId);
-  const model = listedModel(selected);
-  session.model = selected;
-  session.listed =
-    entry && model ? { model, automatic: isAutomaticModel(entry, selected.model) } : undefined;
 }
 
 function selection(provider?: ProviderInstanceId) {
@@ -635,10 +649,24 @@ async function connect(session: Session) {
   }
 }
 
+function reopen(session: Session, { record }: HeldInstall, environmentId: EnvironmentId) {
+  const selected = selection();
+  const ref = { environmentId: record.environmentId, threadId: record.threadId };
+  const key = scopedThreadKey(ref);
+  if (!selected || environmentId !== record.environmentId || threads.get(key)?.active) return null;
+  session.model = selected;
+  session.account = account(selected.instanceId);
+  session.ref = ref;
+  threads.set(key, session);
+  notify(session);
+  return ref;
+}
+
 async function create(session: Session, options: Options) {
   const origin = options.fromEditor ? captureAgentChatOrigin(session.appId) : null;
   const environmentId = readPrimaryEnvironmentId();
   if (!environmentId) return null;
+  if (options.resume) return reopen(session, options.resume, environmentId);
   // Browse the Store is an onboarding preference. A live, authenticated
   // account can have become available since the user chose it.
   const model = options.phone?.model ?? selection(options.provider);
@@ -653,7 +681,7 @@ async function create(session: Session, options: Options) {
     for (const item of session.items) item.cancel();
     return null;
   }
-  chooseModel(session, selected);
+  session.model = selected;
   session.account = account(selected.instanceId);
   const editor =
     options.fromEditor ||
@@ -779,6 +807,80 @@ function nextSteps(session: Session, item: Item) {
     .join(" ");
 }
 
+const LIVE_RUN: readonly string[] = ["preparing", "queued", "starting", "running", "waiting"];
+
+/**
+ * What became of the turns that already carried this Get. One that still runs with exactly this
+ * selection goes on. Any other must have ended on the server before a new one may be sent. Null
+ * when that cannot be known.
+ */
+async function earlierTurn(
+  thread: ScopedThreadRef,
+  session: Session,
+  item: Item,
+  signal: AbortSignal,
+): Promise<{ attach?: MessageId } | null> {
+  if (item.messageIds?.length) return {};
+  const members = item.members ?? [item];
+  const messageIds = new Set(members.flatMap((member) => member.saved?.record.messageId ?? []));
+  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  const until = (done: () => boolean, stop: AbortSignal, timeoutMs: number) =>
+    waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      signal: stop,
+      timeoutMs,
+      predicate: (detail) => !!detail?.projection && done(),
+    });
+  for (const messageId of messageIds) {
+    const live = () => {
+      const run = appAtomRegistry
+        .get(atom)
+        ?.projection?.runs.find((entry) => entry.userMessageId === messageId);
+      return run && LIVE_RUN.includes(run.status) ? run : undefined;
+    };
+    const held = () => {
+      const run = live();
+      return run?.status === "queued" && run.queueHeld ? run : undefined;
+    };
+    const waiting = held();
+    if (waiting) {
+      // A restart holds the queue until the person releases it. A new turn replaces this one.
+      const refused = new AbortController();
+      void runAtomCommand(
+        appAtomRegistry,
+        threadEnvironment.cancelQueuedRun,
+        {
+          environmentId: thread.environmentId,
+          input: { threadId: thread.threadId, runId: waiting.id },
+        },
+        { reportFailure: false },
+      ).then((result) => {
+        // It may be refused because the run just moved on. That shows in the chat shortly.
+        if (result._tag !== "Success") setTimeout(() => refused.abort(), 2_000);
+      });
+      if (!(await until(() => !held(), AbortSignal.any([signal, refused.signal]), 30_000)))
+        return null;
+    }
+    if (!live()) continue;
+    const sent = storeInstallSelection(
+      appAtomRegistry.get(atom)?.projection?.messages.find((message) => message.id === messageId)
+        ?.context,
+    );
+    if (
+      messageIds.size === 1 &&
+      members.every((member) => member.saved?.record.messageId === messageId) &&
+      sent?.input.app === session.appId &&
+      JSON.stringify(sent.input.mods ?? []) ===
+        JSON.stringify(members.flatMap((member) => member.modId ?? []))
+    )
+      return { attach: messageId };
+    // It carries more or less than this. Its tool calls are refused; let it end first.
+    if (!(await until(() => !live(), signal, 30 * 60_000))) return null;
+  }
+  return {};
+}
+
 async function dispatch(
   session: Session,
   item: Item,
@@ -795,9 +897,19 @@ async function dispatch(
     return false;
   // A source repair may need its own turn in the same chat. Let earlier work drain first.
   const atom = environmentThreadDetails.quietThreadAtom(thread);
+  const earlier = await earlierTurn(thread, session, item, signal);
+  if (!earlier) {
+    // The first request may still act, so a second one could install twice. Say it stopped.
+    for (const member of item.members ?? [item])
+      if (member.saved && !member.signal.aborted) member.saved.ended ??= "stopped";
+    item.cancel();
+    return false;
+  }
+  const surviving = earlier.attach;
   if (
     item.modId &&
     !item.phone &&
+    !surviving &&
     !item.nativeMod &&
     !(await waitForAtomValue({
       registry: appAtomRegistry,
@@ -812,6 +924,15 @@ async function dispatch(
   ) {
     item.cancel();
     return false;
+  }
+  // The wait can outlast the choice. Only a turn that already carries it goes on. A new one, also
+  // after a reply, a new model or a new sign-in, asks for what is still in time.
+  if (!surviving) {
+    for (const member of item.members ?? [item]) if (expireInstall(member.saved)) member.cancel();
+    if (item.members) {
+      item.members = item.members.filter((member) => !member.saved?.ended);
+      item.name = item.members.map((member) => member.name).join(", ");
+    }
   }
   if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return false;
   if (!authorized(session)) {
@@ -875,23 +996,25 @@ async function dispatch(
     session.repository || repairing ? undefined : tool,
     undefined,
     session.repository || repairing ? undefined : mods,
-    session.replaced,
   );
-  const messageId = item.phone?.messageId ?? newMessageId();
+  const messageId = item.phone?.messageId ?? surviving ?? newMessageId();
   item.connection = session.connection;
   for (const member of [item, ...(item.members ?? [])]) {
     if (member.signal.aborted) continue;
     member.messageId = messageId;
     member.messageIds = [...(member.messageIds ?? []), messageId];
     member.state = "starting";
+    if (member.saved && (member !== item || !item.members)) {
+      member.saved.record = { ...member.saved.record, messageId };
+      writeSavedInstall(member.saved.record);
+    }
   }
   const reference = formatComposerContextReference(context);
   const text = item.phone?.undo
     ? m(msg`Undo ${{ name: reference }}`)
-    : repairing || resumed || item.redirected
+    : repairing || resumed || item.redirected || item.saved?.record.resumes
       ? m(msg("Continue setup")) + " " + reference
       : m(msg`Install ${{ name: reference }}`);
-  session.replaced = undefined;
   if (item.nativeMod) (session.nativeTurns ??= new Set()).add(item);
   else session.serial = item;
   notify(session);
@@ -940,16 +1063,17 @@ async function dispatch(
   };
   let sent = false;
   try {
-    await modJobGateway.sendTurn(
-      thread,
-      text,
-      { version: 1, records: [context] },
-      {
-        messageId,
-        modelSelection: sentModel,
-        ...(item.phone && { commandId: CommandId.make(messageId), requireIdle: true }),
-      },
-    );
+    if (!surviving)
+      await modJobGateway.sendTurn(
+        thread,
+        text,
+        { version: 1, records: [context] },
+        {
+          messageId,
+          modelSelection: sentModel,
+          ...(item.phone && { commandId: CommandId.make(messageId), requireIdle: true }),
+        },
+      );
     sent = true;
     let failure = false;
     let stopped = false;
@@ -978,6 +1102,8 @@ async function dispatch(
           return true;
         }
       }
+      if (stopped && !appAtomRegistry.get(shellAtom)?.source?.latestRunStopRequested)
+        quitUnder(item);
       item.cancel();
       return false;
     }
@@ -1005,30 +1131,6 @@ async function dispatch(
         )
       : undefined;
     const error = items?.findLast((entry) => entry.type === "error")?.failure;
-    // A provider can list a model it no longer serves. Only a turn that did nothing else moves
-    // to another one, and a newer request of the person's keeps its place.
-    if (
-      run &&
-      error?.code === ORCHESTRATION_V2_MODEL_UNAVAILABLE_FAILURE_CODE &&
-      items?.every((entry) => entry.type === "error" || entry.type === "checkpoint") &&
-      projection?.runs
-        .slice(projection.runs.indexOf(run) + 1)
-        .every((later) =>
-          session.items.some((entry) => entry.messageIds?.includes(later.userMessageId ?? "")),
-        ) &&
-      !run.queueHeld &&
-      !projection.runtimeRequests?.some((request) => request.nodeId === run.rootNodeId) &&
-      !item.claimed &&
-      !item.repair &&
-      item.state === "starting" &&
-      !signal.aborted
-    ) {
-      if (await replaceModel(session, item, sentModel, signal)) {
-        item.firstRecovery ??= "provider_retry";
-        return await dispatch(session, item, signal, true);
-      }
-      if (signal.aborted) return false;
-    }
     // A saved sign-in can look connected until its first request is refused.
     if (
       failure &&
@@ -1056,7 +1158,7 @@ async function dispatch(
         session.active === item &&
         item.state === "starting" &&
         authorized(session) &&
-        items?.length === 1 &&
+        items?.filter((entry) => entry.type !== "checkpoint").length === 1 &&
         error?.retryable === true &&
         (error.class === "transport_error" || error.class === "provider_error") &&
         !error.resetAt &&
@@ -1105,7 +1207,13 @@ async function dispatch(
         projection.turnItems.every(
           (entry) =>
             entry.runId !== run.id ||
-            ["user_message", "assistant_message", "reasoning", "checkpoint"].includes(entry.type) ||
+            [
+              "user_message",
+              "assistant_message",
+              "reasoning",
+              "checkpoint",
+              "system_notice",
+            ].includes(entry.type) ||
             (entry.type === "dynamic_tool" &&
               /^(?:mcp__t3[-_]code__)?(?:tool_search|agent_native_app_tools|agent_native_apps|app_list_mods|store_find_apps)$/.test(
                 entry.toolName ?? "",
@@ -1119,6 +1227,7 @@ async function dispatch(
     }
     return terminal && item.claimed && !signal.aborted;
   } catch {
+    if (!signal.aborted) quitUnder(item);
     if (item.phone || item.claimed || item.repair || signal.aborted) return false;
     if (authorized(session)) {
       if (!sent) item.failureCategory = "turn_send";
@@ -1132,6 +1241,10 @@ async function dispatch(
     if (session.serial === item) session.serial = undefined;
     notify(session);
   }
+}
+
+function quitUnder(item: Item) {
+  if (isQuitting()) for (const member of [item, ...(item.members ?? [])]) member.lost = true;
 }
 
 /** Runs the installer the agent never finished. False means there was nothing to run. */
@@ -1158,55 +1271,10 @@ async function installWithoutAgent(
   return item.claimed || !!item.repair;
 }
 
-/** Moves the session off a refused model. False leaves the chat to say what the person can do. */
-async function replaceModel(
-  session: Session,
-  item: Item,
-  sent: ModelSelection,
-  signal: AbortSignal,
-) {
-  // A plain Get finishes without AI, so the person's own model can stay as it is. A mod queued
-  // behind it still gets to ask.
-  if (item.catalog && session.listed && !session.listed.automatic) return false;
-  const replacements = (session.replacements ??= new Map());
-  const started = replacements.get(sent.model);
-  if (started) return started;
-  if (replacements.size >= MAX_REPLACEMENTS) return false;
-  const replacing = findReplacement(session, item, sent, signal);
-  replacements.set(sent.model, replacing);
-  return replacing;
-}
-
-async function findReplacement(
-  session: Session,
-  item: Item,
-  sent: ModelSelection,
-  signal: AbortSignal,
-) {
-  const { listed } = session;
-  if (!listed || !authorized(session)) return false;
-  await refreshModels(session, signal, () => !listedModel(sent));
-  const entry = providerEntry(sent.instanceId);
-  const next =
-    entry && standInModel(entry, listed.model, [...(session.replacements?.keys() ?? [])]);
-  if (!next || signal.aborted || !authorized(session)) return false;
-  if (!listed.automatic) {
-    for (const target of [item, ...(item.members ?? [])])
-      target.offer = { refused: listed.model.name, model: next.name };
-    await pause(session, item, "model", signal);
-    if (signal.aborted || !authorized(session)) return false;
-  }
-  session.model = { instanceId: sent.instanceId, model: next.slug };
-  session.listed = { model: next, automatic: true };
-  session.account = account(sent.instanceId);
-  session.replaced = { from: listed.model.name, to: next.name };
-  return true;
-}
-
 async function pause(
   session: Session,
   item: Item,
-  state: "connecting" | "storage" | "model",
+  state: "connecting" | "storage",
   signal: AbortSignal,
 ) {
   if (signal.aborted) return;
@@ -1226,11 +1294,7 @@ async function pause(
   for (const member of item.members ?? []) member.proceed = undefined;
 }
 
-/** Asks the provider again, so a refused sign-in stops showing as connected everywhere. */
-const recheckConnection = (session: Session, signal: AbortSignal) =>
-  refreshModels(session, signal, () => !authorized(session));
-
-async function refreshModels(session: Session, signal: AbortSignal, settled: () => boolean) {
+async function recheckConnection(session: Session, signal: AbortSignal) {
   const environmentId = session.ref?.environmentId;
   const instanceId = session.model?.instanceId;
   if (!environmentId || !instanceId) return;
@@ -1244,7 +1308,7 @@ async function refreshModels(session: Session, signal: AbortSignal, settled: () 
   await waitForAtomValue({
     registry: appAtomRegistry,
     atom: environmentServerConfigsAtom,
-    predicate: settled,
+    predicate: () => !authorized(session),
     signal,
     timeoutMs: 2_000,
   });
@@ -1259,7 +1323,7 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal) {
     for (const request of session.items) request.cancel();
     return false;
   }
-  chooseModel(session, model);
+  session.model = model;
   const next = account(model.instanceId);
   if (!sameAccount(session.account, next)) session.connection++;
   session.account = next;
@@ -1357,6 +1421,11 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     if (done) return;
     done = true;
     item.state = outcome;
+    if (item.saved) {
+      if ((!item.lost && !item.saved.ended) || outcome === "installed" || outcome === "reload")
+        forgetSavedInstall(item.saved.record.id);
+      item.saved.release();
+    }
     item.receipt?.resolve();
     setup?.resolve(outcome);
     if (
@@ -1417,11 +1486,41 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     signal,
     state: "queued",
     claimed: false,
+    saved: options.resume,
   };
   if (duplicate) controller.abort();
   else {
     owner.items.push(item);
     notify(owner);
+    // An import has its own review step, and a repair its own conversation.
+    if (!item.phone && !item.saved && !options.repository && !options.repairRequested)
+      void owner.thread.then(async (ref) => {
+        if (!ref || done) return;
+        const saved = await saveInstall(
+          {
+            appId,
+            modId: options.modId,
+            name: item.name,
+          },
+          ref,
+        );
+        if (!saved) return;
+        if (done && !item.lost) {
+          forgetSavedInstall(saved.record.id);
+          saved.release();
+          return;
+        }
+        // A turn can already be out.
+        if (item.messageId) {
+          saved.record = { ...saved.record, messageId: item.messageId };
+          writeSavedInstall(saved.record);
+        }
+        item.saved = saved;
+        const revision = await installRevision(appId, options.modId);
+        if (done || !revision) return;
+        saved.record = { ...saved.record, revision };
+        writeSavedInstall(saved.record);
+      });
   }
   const router = options.router;
   const origin = router && current() ? router.state?.location?.href : undefined;
@@ -1466,7 +1565,15 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     run(resume?: ContinueInstall, hasVerifiedReceipt?: () => boolean) {
       if (done) return result ?? Promise.resolve(false);
       if (!result) {
-        item.resume = resume;
+        // A continued Get is checked once more as its installer starts, whoever starts it.
+        item.resume =
+          resume && options.resume
+            ? async (visible) => {
+                if (await stillChosen(item.saved)) return resume(visible);
+                cancel();
+                return { status: "declined" as const, detail: appId };
+              }
+            : resume;
         item.hasVerifiedReceipt = hasVerifiedReceipt;
         const previous = owner.batch;
         const boundary = options.batchable ? batchBoundary(owner) : null;
@@ -1540,7 +1647,7 @@ export function hasAppProvider() {
 export function startCatalogInstall(
   appId: string,
   current: () => boolean,
-  options: Pick<Options, "router" | "workspace" | "name">,
+  options: Pick<Options, "router" | "workspace" | "name" | "resume">,
   repair = false,
 ) {
   if (repair || hasAppProvider()) {

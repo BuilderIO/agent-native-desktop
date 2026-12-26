@@ -1,4 +1,7 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { msg } from "gt-i18n";
+
+import { m } from "../i18n/messages.ts";
 
 // Serialized into the offline guest. A newer LightCraft rewrites the library in a format older ones
 // can't read. Its first storage call comes before it reads anything, so that call waits here until
@@ -92,7 +95,126 @@ function installLibraryCopy(version: string) {
   };
 }
 
-/** Copies LightCraft's library before a version it was not opened with yet can rewrite it. */
+const stopNoticeText = () => ({
+  stopped: m(
+    msg(
+      "LightCraft stopped responding. Recent unsaved changes may be lost. Your original photo files and finished exports are not affected. If you were exporting, try large photos one at a time or at a smaller size.",
+    ),
+  ),
+  reopen: m(msg("Reopen LightCraft")),
+  saving: m(
+    msg(
+      "LightCraft may still be saving. If you reopen it now, recent unsaved changes may be lost.",
+    ),
+  ),
+  anyway: m(msg("Reopen anyway")),
+});
+
+// Serialized into the offline guest. When LightCraft crashes, for example while it exports a very
+// large photo, its page freezes without a word. Its own message covers only other failures, and the
+// error doesn't name a cause, so neither does this message.
+function installStopNotice(words: ReturnType<typeof stopNoticeText>) {
+  // A reload drops a file that isn't closed yet, and storage goes on writing after the stop.
+  const writes = new Set<object>();
+  let started = 0;
+  const files = globalThis.FileSystemFileHandle?.prototype;
+  if (files) {
+    const createWritable = files.createWritable;
+    files.createWritable = async function (options) {
+      const write = {};
+      writes.add(write);
+      started++;
+      try {
+        const stream = await createWritable.call(this, options);
+        const { close, abort } = stream;
+        stream.close = () => close.call(stream).finally(() => writes.delete(write));
+        stream.abort = (reason) => abort.call(stream, reason).finally(() => writes.delete(write));
+        return stream;
+      } catch (error) {
+        writes.delete(write);
+        throw error;
+      }
+    };
+  }
+
+  let checking = false;
+  window.addEventListener("error", ({ error }) => {
+    if (checking || !(error instanceof WebAssembly.RuntimeError) || error.message !== "unreachable")
+      return;
+    checking = true;
+    const notice = document.createElement("div");
+    let reopening: ReturnType<typeof setTimeout> | undefined;
+    const show = () => {
+      if (document.getElementById("lightcraft_blocking")) return;
+      notice.id = "lightcraft_blocking";
+      notice.setAttribute("role", "alert");
+      notice.style.cssText =
+        "position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;gap:20px;align-items:center;justify-content:center;padding:32px;background:#1c1c1c;color:#e0e0e0;font:15px/1.5 system-ui,sans-serif;text-align:center";
+      const text = document.createElement("div");
+      text.style.maxWidth = "440px";
+      text.textContent = words.stopped;
+      const reopen = document.createElement("button");
+      reopen.id = "lightcraft_reopen";
+      reopen.textContent = words.reopen;
+      reopen.style.cssText =
+        "font:inherit;padding:8px 16px;border:0;border-radius:8px;background:#e0e0e0;color:#1c1c1c";
+      let warned = false;
+      reopen.addEventListener("click", () => {
+        if (warned) return location.reload();
+        reopen.disabled = true;
+        reopen.style.opacity = "0.6";
+        // LightCraft writes its files one after another, with pauses in which none is open. So if it
+        // saves anything around the click, only the person decides when to reload.
+        const saving = writes.size > 0;
+        const before = started;
+        // oxlint-disable-next-line effecttsgo/global-timers -- Serialized into the guest, which has no Effect clock.
+        reopening = setTimeout(() => {
+          if (!saving && started === before) return location.reload();
+          warned = true;
+          text.textContent = words.saving;
+          reopen.textContent = words.anyway;
+          reopen.disabled = false;
+          reopen.style.opacity = "";
+          // A disabled button loses the keyboard focus.
+          if (document.hasFocus()) reopen.focus();
+        }, 2000);
+      });
+      notice.append(text, reopen);
+      document.body.append(notice);
+      // If the person is typing elsewhere, in the chat for example, a space must not press the button.
+      if (document.hasFocus()) reopen.focus();
+    };
+    // A running LightCraft answers on its next frame. A hidden page has no frames, so only frames
+    // count as waiting time, and a late answer takes back the message and a reload that still waits.
+    requestAnimationFrame((start) => {
+      let waited = 0;
+      let last = start;
+      let frame = 0;
+      const wait = (now: number) => {
+        waited += Math.min(now - last, 100);
+        last = now;
+        if (waited < 3000) frame = requestAnimationFrame(wait);
+        else show();
+      };
+      wait(start);
+      const running = () => {
+        cancelAnimationFrame(frame);
+        clearTimeout(reopening);
+        notice.remove();
+        checking = false;
+      };
+      const { lightcraft } = globalThis as unknown as {
+        lightcraft: { command(id: string, params: string): Promise<unknown> };
+      };
+      lightcraft.command("library.info", "{}").then(running, running);
+    });
+  });
+}
+
+/**
+ * Copies LightCraft's library before a version it was not opened with yet can rewrite it, and says
+ * so when LightCraft crashes.
+ */
 export function editorLibraryScript(
   url: URL,
   app: { version: string; sha256: string },
@@ -107,7 +229,7 @@ export function editorLibraryScript(
     (url.pathname !== "/" && url.pathname !== "/index.html")
   )
     return "";
-  return `<script>(${installLibraryCopy.toString()})(${JSON.stringify(app.version)});</script>`;
+  return `<script>(${installLibraryCopy.toString()})(${JSON.stringify(app.version)});(${installStopNotice.toString()})(${JSON.stringify(stopNoticeText())});</script>`;
 }
 
 /** LightCraft 0.23 rewrites the library in a format that earlier versions can't open. */

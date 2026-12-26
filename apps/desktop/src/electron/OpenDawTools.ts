@@ -114,14 +114,73 @@ export const linkerRelease = {
     ? "f76ad95c3f2ba6c8fd2ae0337bfb0fedd27e1223183597cfa0ddc517db1d5b20"
     : "c65cd34917923f575448cc0603dd7c2326da0af0e5c323043d090662dcdf351c",
 };
-const linkerLauncher = '#!/bin/sh\nexec "${0%/*}/zig" cc -target ' + arch + '-macos-none "$@"\n';
+// Zig has no -exported_symbols_list, which Rust passes when it links a proc macro. Drop it with
+// its path, in the forms that Rust and Clang use, and pass on everything else unchanged.
+const linker = `#!/bin/sh
+next=
+for arg do
+  shift
+  case "$next:$arg" in
+    :-Wl,-exported_symbols_list | linker:-exported_symbols_list) next=path ;;
+    :-Wl,-exported_symbols_list,*) ;;
+    path:-Xlinker) ;;
+    path:*) next= ;;
+    :-Xlinker) next=linker ;;
+    linker:*) set -- "$@" -Xlinker "$arg"; next= ;;
+    *) set -- "$@" "$arg" ;;
+  esac
+done
+exec "\${0%/*}/zig" cc -target ${arch}-macos-none "$@"
+`;
+// Build scripts compile C and C++ with options for Apple's SDK, which Zig brings itself.
+const compiler = (language: string) => `#!/bin/sh
+next=
+for arg do
+  shift
+  case "$next:$arg" in
+    value:*) next= ;;
+    :-isysroot | :-arch) next=value ;;
+    :--target=* | :-mmacosx-version-min=*) ;;
+    *) set -- "$@" "$arg" ;;
+  esac
+done
+exec "\${0%/*}/zig" ${language} -target ${arch}-macos-none "$@"
+`;
+export const launchers = {
+  cc: linker,
+  "compile-c": compiler("cc"),
+  "compile-c++": compiler("c++"),
+  ar: '#!/bin/sh\nexec "${0%/*}/zig" ar "$@"\n',
+};
 
 export async function managedLinker(directory: string, signal?: AbortSignal) {
-  const linker = NodePath.join(directory, "cc");
   await verifyTool(NodePath.join(directory, "zig"), linkerRelease.executable, signal);
-  if ((await NodeFSP.readFile(linker, "utf8")) !== linkerLauncher)
-    throw new Error("Invalid linker.");
-  return { ["CARGO_TARGET_" + arch.toUpperCase() + "_APPLE_DARWIN_LINKER"]: linker };
+  for (const [name, script] of Object.entries(launchers))
+    if ((await NodeFSP.readFile(NodePath.join(directory, name), "utf8")) !== script)
+      throw new Error("Invalid linker.");
+  const target = arch + "_apple_darwin";
+  return {
+    ["CARGO_TARGET_" + target.toUpperCase() + "_LINKER"]: NodePath.join(directory, "cc"),
+    ["CC_" + target]: NodePath.join(directory, "compile-c"),
+    ["CXX_" + target]: NodePath.join(directory, "compile-c++"),
+    ["AR_" + target]: NodePath.join(directory, "ar"),
+    // Without these, Rust and its build scripts run Apple's xcrun shim, which opens the same
+    // install prompt.
+    SDKROOT: NodePath.join(directory, "lib/libc/darwin"),
+    MACOSX_DEPLOYMENT_TARGET: "11.0",
+  };
+}
+
+let placing: Promise<unknown> = Promise.resolve();
+/** Two apps can set up at once. Keep a working copy, because the other build may be using it. */
+export function placeTool(out: string, destination: string, valid: () => Promise<unknown>) {
+  const placed = placing.then(async () => {
+    if (await valid().catch(() => false)) return;
+    await NodeFSP.rm(destination, { recursive: true, force: true });
+    await NodeFSP.rename(out, destination);
+  });
+  placing = placed.catch(() => undefined);
+  return placed;
 }
 
 export async function installRuntime(
@@ -141,7 +200,8 @@ export async function installRuntime(
         signal,
       );
       out = NodePath.join(stage, zig);
-      await NodeFSP.writeFile(NodePath.join(out, "cc"), linkerLauncher, { mode: 0o755 });
+      for (const [name, script] of Object.entries(launchers))
+        await NodeFSP.writeFile(NodePath.join(out, name), script, { mode: 0o755 });
       await managedLinker(out, signal);
     } else {
       out = await unpackNodeWithNpm(stage, signal);
@@ -154,8 +214,14 @@ export async function installRuntime(
       }
     }
     signal.throwIfAborted();
-    await NodeFSP.rm(destination, { recursive: true, force: true });
-    await NodeFSP.rename(out, destination);
+    await placeTool(out, destination, async () => {
+      if (release === linkerRelease) return managedLinker(destination);
+      await verifyTool(NodePath.join(destination, "bin/node"), nodeWithNpm.executable);
+      // Both are links, so this also finds an incomplete npm folder.
+      for (const name of ["npm", "npx"])
+        await NodeFSP.access(NodePath.join(destination, "bin", name));
+      return true;
+    });
   } finally {
     await NodeFSP.rm(stage, { recursive: true, force: true });
   }

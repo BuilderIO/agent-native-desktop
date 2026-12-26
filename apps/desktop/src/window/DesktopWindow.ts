@@ -20,9 +20,19 @@ import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 
 import * as Electron from "electron";
-import { confirmDiscardUnsavedEditors, watchUnsavedEditors } from "./UnsavedEditors.ts";
+import {
+  confirmDiscardUnsavedEditors,
+  isConfirmingUnsavedEditors,
+  noteFocusedGuest,
+  noteWindowInput,
+  watchUnsavedEditors,
+} from "./UnsavedEditors.ts";
 import { protectWorkspaceWindowClose, registerWorkspaceGuest } from "./WorkspaceAppClose.ts";
-import { forwardWorkspaceAppShortcuts, registerPaletteHost } from "./WorkspaceAppShortcuts.ts";
+import {
+  forwardWorkspaceAppShortcuts,
+  registerPaletteHost,
+  registerQuitShortcutHost,
+} from "./WorkspaceAppShortcuts.ts";
 import { trackEditTarget } from "./EditTarget.ts";
 import { msg } from "gt-i18n";
 
@@ -926,7 +936,45 @@ export const make = Effect.gen(function* () {
     installContextMenu(window, window.webContents);
     trackEditTarget(window.webContents, window.webContents);
     if (launcherEnabled && environment.platform === "darwin") registerPaletteHost(window);
+    const quitShortcutHandler = makeQuitShortcutHandler({
+      platform: environment.platform,
+      getMode: () =>
+        runPromise(
+          Effect.map(
+            clientSettings.get,
+            Option.match({
+              onNone: () => DEFAULT_CLIENT_SETTINGS.confirmQuit,
+              onSome: (settings) => settings.confirmQuit,
+            }),
+          ),
+        ),
+      notify: (hint) => {
+        if (!window.isDestroyed()) {
+          window.webContents.send(QUIT_SHORTCUT_CHANNEL, hint);
+        }
+      },
+      // Hold focus until shortcut release so remaining repeats cannot reach the next app.
+      concealWindow: () => concealPendingQuitWindow(window),
+      quit: () => {
+        void runPromise(electronApp.quit);
+      },
+      isBusy: isConfirmingUnsavedEditors,
+    });
+    registerQuitShortcutHost(window, quitShortcutHandler, (input) =>
+      noteWindowInput(window, input, environment.platform),
+    );
     window.webContents.on("did-attach-webview", (_event, contents) => {
+      contents.on("focus", () => {
+        if (!window.isDestroyed()) noteFocusedGuest(window, contents);
+      });
+      contents.on("before-input-event", (event, input) => {
+        // Agent input reaches unfocused pages too; only a guest holding keyboard focus counts.
+        if (window.isDestroyed() || !contents.isFocused() || contents.focusedFrame === null) {
+          return;
+        }
+        noteWindowInput(window, input, environment.platform);
+        quitShortcutHandler(event, input);
+      });
       installContextMenu(window, contents, true);
       trackEditTarget(window.webContents, contents);
       if (isRegisteredAppSession(contents.session)) {
@@ -1282,29 +1330,6 @@ export const make = Effect.gen(function* () {
       }
     });
 
-    const quitShortcutHandler = makeQuitShortcutHandler({
-      platform: environment.platform,
-      getMode: () =>
-        runPromise(
-          Effect.map(
-            clientSettings.get,
-            Option.match({
-              onNone: () => DEFAULT_CLIENT_SETTINGS.confirmQuit,
-              onSome: (settings) => settings.confirmQuit,
-            }),
-          ),
-        ),
-      notify: (hint) => {
-        if (!window.isDestroyed()) {
-          window.webContents.send(QUIT_SHORTCUT_CHANNEL, hint);
-        }
-      },
-      // Hold focus until shortcut release so remaining repeats cannot reach the next app.
-      concealWindow: () => concealPendingQuitWindow(window),
-      quit: () => {
-        void runPromise(electronApp.quit);
-      },
-    });
     // An editor iframe shares the host webContents but its keys never bubble to the tab strip.
     forwardWorkspaceAppShortcuts(
       window.webContents,
@@ -1392,6 +1417,7 @@ export const make = Effect.gen(function* () {
       });
     }
     window.webContents.on("before-input-event", (event, input) => {
+      noteWindowInput(window, input, environment.platform);
       quitShortcutHandler(event, input);
       if (window.isDestroyed()) return;
       altMenuTap?.onKey(input);

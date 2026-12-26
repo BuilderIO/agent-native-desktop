@@ -34,10 +34,10 @@ const decodeServerSettingsPatch = Schema.decodeUnknownSync(ServerSettingsPatch);
 const FOLDED_SERVER_SETTINGS = { ...DEFAULT_SERVER_SETTINGS, projectSettingsFolded: true };
 
 describe("fallbackTextGenerationModelSelection", () => {
-  it("uses Big Pickle when only OpenCode is enabled", () => {
+  it("defers the OpenCode default to its connected catalog", () => {
     expect(
       fallbackTextGenerationModelSelection({}, (instanceId) => instanceId === "opencode"),
-    ).toEqual({ instanceId: "opencode", model: "opencode/big-pickle" });
+    ).toEqual({ instanceId: "opencode", model: "default" });
     const threadDefault = {
       instanceId: ProviderInstanceId.make("opencode"),
       model: "opencode-go/glm-5.3",
@@ -48,7 +48,7 @@ describe("fallbackTextGenerationModelSelection", () => {
         config: { customModels: [threadDefault.model] },
       },
     };
-    // An exhausted Go quota leaves the custom model unusable but Big Pickle still works.
+    // An exhausted Go quota leaves the custom model unusable but the driver can still select a free model.
     expect(
       fallbackTextGenerationModelSelection(
         providerInstances,
@@ -56,7 +56,7 @@ describe("fallbackTextGenerationModelSelection", () => {
           instanceId === "opencode" && !model.startsWith("opencode-go/"),
         { defaultModelSelection: threadDefault },
       ),
-    ).toEqual({ instanceId: "opencode", model: "opencode/big-pickle" });
+    ).toEqual({ instanceId: "opencode", model: "default" });
   });
   it("replaces the sidebar row layout whole, so an empty one restores the stock layout", () => {
     const custom = applyServerSettingsPatch(DEFAULT_SERVER_SETTINGS, {

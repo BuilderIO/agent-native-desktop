@@ -40,6 +40,8 @@ const networkCodes = new Set([
   "EAI_AGAIN",
   "ENOTFOUND",
   "ENETUNREACH",
+  "UND_ERR_CONNECT_TIMEOUT",
+  "UND_ERR_SOCKET",
 ]);
 export function reviewedFailure(error: unknown): ReviewedFailure {
   // Native fetch and process errors can carry their OS code on a nested cause. A specific reason
@@ -48,6 +50,8 @@ export function reviewedFailure(error: unknown): ReviewedFailure {
   for (let depth = 0; depth < 5 && error instanceof Error; depth++) {
     if (error instanceof ReviewedError) return error.failure;
     found ??= evidence.get(error);
+    // Only a download's own time limit ends this way. A stopped build or a cancel does not.
+    if (error.name === "TimeoutError") return { kind: "network", ...found };
     if ("code" in error && typeof error.code === "string") {
       if (error.code === "ENOSPC" || error.code === "EDQUOT")
         return { kind: "disk-space", ...found };

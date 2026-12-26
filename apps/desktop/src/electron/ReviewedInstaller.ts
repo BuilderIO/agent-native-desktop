@@ -85,12 +85,17 @@ function matchesUpdate(
   );
 }
 
+/** Only the user can fix this one, and its own text says how. */
+const needsUser = (error: unknown): error is Error & { name: "EditorPrerequisiteError" } =>
+  error instanceof Error && error.name === "EditorPrerequisiteError";
+
 function canExplain(error: unknown, allowSetup = false) {
   if (!(error instanceof Error)) return false;
   for (let depth = 0; depth < 5 && error instanceof Error; depth++) {
     if (
       ("code" in error && (!allowSetup || error.code !== "ENOENT")) ||
       error.name === "AbortError" ||
+      needsUser(error) ||
       /permission|not allowed|denied|cancel|abort|network|disk|free space|memory|EACCES|EPERM|ENOSPC/i.test(
         error.message,
       ) ||
@@ -642,7 +647,10 @@ export function createReviewedInstaller(driver: {
                   : conflict
                     ? { conflicts: culprit ? [culprit] : batch.ids }
                     : {}),
-                error: !agent && error instanceof Error ? error.message : "Installation failed.",
+                error:
+                  (!agent && error instanceof Error) || needsUser(error)
+                    ? error.message
+                    : "Installation failed.",
               },
         );
       }
@@ -912,6 +920,12 @@ export function createReviewedInstaller(driver: {
       void save();
     },
     active: (id: string) => running.has(id),
+    /** Names the mod's current patch. The id alone can stay the same across patches. */
+    async patchDigest(appId: string, id: string, fresh = true) {
+      if (fresh) await refresh();
+      const row = find(id);
+      return row?.appId === appId ? NodeCrypto.hash("sha256", row.patch) : undefined;
+    },
     // Resolves once no batch is running for the app, including any queued batch that follows it.
     idle(appId: string) {
       if (!running.has(appId) || closed) return Promise.resolve();

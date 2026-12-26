@@ -652,4 +652,46 @@ describe("DesktopApplicationMenu", () => {
       assert.notInclude(shown[1] ?? "", "already in progress");
     }),
   );
+
+  it.effect(
+    "routes Edit Undo, Redo, and Select All through custom handlers without double-firing keys",
+    () =>
+      Effect.gen(function* () {
+        for (const platform of ["darwin", "linux", "win32"] as const) {
+          const template = yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+          yield* configureMenu(yield* Deferred.make<string>(), template, { platform });
+          const editMenu = (yield* Deferred.await(template)).find((item) => item.label === "Edit");
+          const submenu = editMenu?.submenu;
+          if (!Array.isArray(submenu)) {
+            throw new Error("Expected Edit menu submenu to be an array.");
+          }
+          const byLabel = (label: string) => submenu.find((item) => item.label === label);
+          const undo = byLabel("Undo");
+          const redo = byLabel("Redo");
+          const selectAll = byLabel("Select All");
+
+          assert.equal(undo?.role, undefined, platform);
+          assert.equal(redo?.role, undefined, platform);
+          assert.equal(selectAll?.role, undefined, platform);
+          assert.equal(undo?.accelerator, "CmdOrCtrl+Z", platform);
+          assert.equal(
+            redo?.accelerator,
+            platform === "win32" ? "Ctrl+Y" : "Shift+CmdOrCtrl+Z",
+            platform,
+          );
+          assert.equal(selectAll?.accelerator, "CmdOrCtrl+A", platform);
+          assert.isFunction(undo?.click, platform);
+          assert.isFunction(redo?.click, platform);
+          assert.isFunction(selectAll?.click, platform);
+
+          if (platform === "darwin") {
+            assert.equal(undo?.registerAccelerator, undefined, platform);
+            assert.equal(redo?.registerAccelerator, undefined, platform);
+          } else {
+            assert.equal(undo?.registerAccelerator, false, platform);
+            assert.equal(redo?.registerAccelerator, false, platform);
+          }
+        }
+      }),
+  );
 });

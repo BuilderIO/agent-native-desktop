@@ -210,3 +210,41 @@ it("opens an installed workspace without starting Get", async () => {
     }),
   );
 });
+
+it("keeps keyboard focus in the chat when the user starts typing before a slow app opened from the palette finishes", async () => {
+  launcher();
+  const pendingAcquire = Promise.withResolvers<undefined>();
+  vi.mocked(acquire).mockImplementationOnce(() => pendingAcquire.promise);
+  await using screen = await render(
+    <CommandPalette>
+      <textarea data-testid="composer-editor" aria-label="Chat" />
+      <iframe
+        title="Excalidraw"
+        data-launcher-app-frame=""
+        data-editor-id="excalidraw"
+        sandbox=""
+        src="about:blank"
+      />
+    </CommandPalette>,
+    { router: "/" },
+  );
+  const composer = screen.container.querySelector<HTMLTextAreaElement>(
+    '[data-testid="composer-editor"]',
+  )!;
+  openCommandPalette({});
+  const input = page.getByRole("combobox");
+  await expect.element(input).toHaveFocus();
+  await input.fill("excali");
+  await expect
+    .element(page.getByRole("option").filter({ hasText: /Excalidraw.*Open/ }))
+    .toBeVisible();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(acquire).toHaveBeenCalledOnce());
+  // User moves to the chat and starts typing before the slow open completes.
+  await userEvent.click(composer);
+  await userEvent.keyboard("hello");
+  pendingAcquire.resolve(undefined);
+  await userEvent.keyboard(" world");
+  expect(document.activeElement).toBe(composer);
+  expect(composer.value).toBe("hello world");
+});

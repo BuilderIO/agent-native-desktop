@@ -58,6 +58,7 @@ import { claimModTool } from "../launcher/modInstall";
 import { appControl } from "../launcher/liveAppState";
 import { useAdaptationHost } from "../launcher/useAdaptationHost";
 import { reviewedModsForAgent } from "../launcher/useReviewedMods";
+import { resumeInstalls } from "../launcher/resumeInstalls";
 import { manageInstalledApp, permitsBackgroundTool } from "../launcher/backgroundAction";
 import { manageApp } from "../launcher/manageApp";
 import {
@@ -206,6 +207,11 @@ export function WorkspaceAppAutomation({
   const installReviewed = useEffectEvent((ids: readonly string[]) =>
     reviewedModsForAgent.install(ids, { router, host }),
   );
+  const launcher = useEffectEvent(() => ({ router, host }));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Continues the Gets a restart cut short, once their server is known.
+  useEffect(() => {
+    if (window.desktopBridge && environmentId) void resumeInstalls(environmentId, () => launcher());
+  }, [environmentId]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers the desktop's visible guest with the server's existing preview broker
   useEffect(() => {
     if (!window.desktopBridge || environmentId === null) return;

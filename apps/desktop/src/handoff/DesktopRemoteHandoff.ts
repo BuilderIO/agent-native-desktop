@@ -668,7 +668,9 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
         }
         const versionInfo =
           status.version && status.previousVersion
-            ? `v${status.version} -> v${status.previousVersion}`
+            ? status.version === status.previousVersion
+              ? `previous v${status.previousVersion}`
+              : `v${status.version} -> v${status.previousVersion}`
             : undefined;
         consent = buildConsentPrompt({
           action: "rollback",
@@ -677,9 +679,17 @@ export const listen = Effect.fn("DesktopRemoteHandoff.listen")(function* (
           ...(versionInfo ? { versionInfo } : {}),
         });
         execute = async () => {
-          const restored = await runtime.packages.rollback(app.id, expectedVersion);
+          const restored = await runtime.packages.rollback(
+            app.id,
+            expectedVersion,
+            status.previousSha256,
+          );
           const after = await runtime.packages.status(app.id);
-          if (restored.version !== expectedVersion || after.version !== expectedVersion)
+          if (
+            restored.version !== expectedVersion ||
+            after.version !== expectedVersion ||
+            (status.previousSha256 && after.sha256 !== status.previousSha256)
+          )
             throw new Error("The restored package version could not be verified.");
           return {
             stage: "completed",

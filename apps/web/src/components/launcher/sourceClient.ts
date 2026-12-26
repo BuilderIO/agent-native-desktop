@@ -152,6 +152,7 @@ type Request = {
     | "reviewedAdapt"
     | "reviewedResume"
     | "reviewedClaimDiagnosis"
+    | "installRevision"
     | "reviewedInspect"
     | "reviewedDiscard"
     | ReviewedCommand
@@ -233,6 +234,7 @@ type Request = {
     | "open"
     | "reopenT3"
     | "close"
+    | "checkUnsaved"
     | "prepare"
     | "status"
     | "review"
@@ -351,6 +353,8 @@ type Request = {
   progress?: import("@t3tools/contracts").PhoneProgress;
   reviewedUrl?: string;
   id?: string;
+  force?: boolean;
+  reload?: boolean;
   modId?: string;
   version?: string;
   repo?: string;
@@ -474,6 +478,8 @@ type Reply = Partial<SourceStatus> & {
   prompt?: string;
   applied?: boolean;
   claimed?: boolean;
+  /** Exactly what a Get would install now. Missing when the desktop cannot tell. */
+  installRevision?: string;
   repair?: string;
   reviewedStatus?: import("./useReviewedMods").ReviewedStatus;
   version?: string;
@@ -489,6 +495,7 @@ type Reply = Partial<SourceStatus> & {
   id?: string;
   name?: string;
   opened?: boolean;
+  closed?: boolean;
   apps?: Array<{
     isPrivate?: boolean;
     cliMods?: readonly { id: string; name: string }[];
@@ -602,6 +609,12 @@ export function subscribeToT3Window(listener: (separate: boolean) => void) {
 export function source(request: Request, onPreparing?: () => void) {
   if (!bridge?.source) throw new Error("Source editing requires the desktop launcher.");
   return onPreparing ? bridge.source(request, onPreparing) : bridge.source(request);
+}
+
+/** Exactly what a Get of this app, or of a mod in it, would install now. */
+export async function pinnedInstall(id: string, modId: string | undefined) {
+  const reply = await source({ action: "installRevision", id, ...(modId && { ids: [modId] }) });
+  return reply.installRevision;
 }
 
 export function supportsProductionBuild(id: string) {

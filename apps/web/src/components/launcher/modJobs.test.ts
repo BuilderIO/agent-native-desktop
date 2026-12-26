@@ -738,6 +738,9 @@ it("derives failure recovery copy from whether a repair chat owns recovery", () 
   expect(
     modFailureMessage(undefined, "The requested edit did not finish.", { hasChat: true }),
   ).not.toMatch(/retry/i);
+  expect(modFailureMessage("unknown", "This needs Apple’s developer tools.")).toBe(
+    "This needs Apple’s developer tools. Try again to install them.",
+  );
 });
 
 it("keeps the original install conversation when another window polls before reopening", () => {

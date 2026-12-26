@@ -47,6 +47,7 @@ import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import { ownToolSummary } from "@t3tools/shared/appActionApproval";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import {
   makeLatestPromptSampler,
@@ -89,6 +90,7 @@ import {
 } from "./mcpInjection.ts";
 import {
   PI_FILE_CHANGE_TOOLS,
+  PI_OWN_CALL_PREFIX,
   PI_T3_COMPACTION_EXTENSION_SOURCE,
   PI_T3_SUGGESTION_GUARD_EXTENSION_SOURCE,
   T3_PI_CACHE_SESSION_ID_ENV,
@@ -111,6 +113,30 @@ const STREAM_FLUSH_MS = 50;
 const PI_REQUEST_TIMEOUT_MS = 15_000;
 const PI_SUBAGENT_ASYNC_PREFIX = "PI_SUBAGENT_ASYNC_JSON:";
 const decodePiJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
+const decodeOwnCall = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Struct({
+      tool: Schema.String,
+      input: Schema.optional(Schema.Unknown),
+      text: Schema.String,
+      docsRead: Schema.Boolean,
+    }),
+  ),
+);
+
+/** What a confirmation asks. Our extension sends the call itself, so every provider words it alike. */
+function piApprovalPrompt(
+  message: string,
+  question: ProviderHost.ProviderHost["Service"]["describeStoreCall"],
+) {
+  if (!message.startsWith(PI_OWN_CALL_PREFIX)) return message;
+  const call = Option.getOrUndefined(decodeOwnCall(message.slice(PI_OWN_CALL_PREFIX.length)));
+  if (call === undefined) return "A tool call that could not be read";
+  const summary = call.docsRead
+    ? "Read only. This step won't edit Docs."
+    : ownToolSummary(call.tool, call.input ?? {}, question);
+  return `${summary}\n\n${call.text}`;
+}
 const encodePiJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 const PI_SESSION_TIMEOUT_MS = 60_000;
 // A compaction of a large session takes minutes; one still running after this is stuck.
@@ -2165,7 +2191,10 @@ export const makePiAdapter = Effect.fn("makePiAdapter")(function* (options: PiAd
                 type: "approval_request",
                 requestId,
                 requestKind: piApprovalRequestKind(title),
-                prompt: recordString(event, "message") ?? title,
+                prompt: piApprovalPrompt(
+                  recordString(event, "message") ?? title,
+                  host.describeStoreCall,
+                ),
               }
             : {
                 ...itemBase,
