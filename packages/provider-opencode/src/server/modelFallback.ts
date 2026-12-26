@@ -1,4 +1,4 @@
-import { TextGenerationError, type ServerProviderModel } from "@t3tools/contracts";
+import type { ServerProviderModel } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import { loadOpenCode2PromptModels } from "./openCode2Catalog.ts";
@@ -29,30 +29,6 @@ const readCatalog = (catalog: Catalog) =>
     Effect.timeout("5 seconds"),
     Effect.orElseSucceed(() => []),
   );
-
-export const textModel = Effect.fnUntraced(function* (
-  operation: string,
-  selection: string,
-  catalog: Catalog,
-) {
-  const slug =
-    selection === "default"
-      ? (yield* readCatalog(catalog)).find(
-          (model) => isFreeOpenCodeModel(model) && model.supportsTextGeneration !== false,
-        )?.slug
-      : selection;
-  const model = OpenCodeRuntime.parseOpenCodeModelSlug(slug);
-  if (!model) {
-    return yield* new TextGenerationError({
-      operation,
-      detail:
-        slug === undefined
-          ? "No free model is available in OpenCode."
-          : "OpenCode model selection must use the 'provider/model' format.",
-    });
-  }
-  return model;
-});
 
 export type RetryModel = Effect.Effect<"sent" | "exhausted" | undefined>;
 

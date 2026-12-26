@@ -150,6 +150,7 @@ vi.mock(import("~/state/session"), async (importOriginal) => {
   );
   return {
     ...actual,
+    useEnvironmentScope: (_environmentId, scope) => scope === AuthSourceControlWriteScope,
     environmentSession: {
       ...actual.environmentSession,
       sessionStateAtom: (() => session) as never,
@@ -193,6 +194,7 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
   };
 });
 
+import ThreadGitActionsControl from "../GitActionsControl";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -515,4 +517,35 @@ it("lists a linked issue when the project root is not a repository", async () =>
   await expect
     .element(page.getByRole("link", { name: "Issue PROJ-7: Linked from a plain folder" }))
     .toBeInTheDocument();
+});
+
+it("closes an open commit dialog when switching chats in the same checkout", async () => {
+  using _fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    repo: {
+      currentBranch: "feature",
+      refs: [{ name: "feature", current: true, isDefault: false, worktreePath: "/work/repo" }],
+    },
+    workingTree: { insertions: 1, deletions: 0 },
+  });
+  const actions = (id: string) => (
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <ThreadGitActionsControl
+        gitCwd="/work/repo"
+        name="repo"
+        activeThreadRef={{ ...threadRef, threadId: ThreadId.make(id) }}
+      />
+    </RegistryContext.Provider>
+  );
+  await using screen = await render(actions("thread"));
+  await page.getByRole("button", { name: "Git action options" }).click();
+  await page
+    .getByRole("menuitem", { name: /^Commit/ })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Commit changes" });
+  await expect.element(dialog).toBeVisible();
+  await screen.rerender(actions("other"));
+  await expect.element(dialog).not.toBeInTheDocument();
 });

@@ -140,7 +140,8 @@ export type GitBranchPullRequest = NonNullable<VcsStatusResult["pr"]> & {
 };
 
 interface SourceControlTextGenerationSettings {
-  readonly modelSelection: ModelSelection;
+  readonly modelSelection: ModelSelection | null;
+  readonly fromChat: boolean;
   readonly projectId: ProjectId | null;
   readonly style: SourceControlWritingStyleSettings;
 }
@@ -982,23 +983,20 @@ export const make = Effect.gen(function* () {
     readonly projectId?: ProjectId | undefined;
   }) {
     const settings = yield* serverSettingsService.getSettings;
-    if (!hasProjectSettingsOverrides(settings))
-      return { settings, projectId: null as ProjectId | null };
-    const threadProjectId =
+    const thread =
       input.threadId === undefined
         ? null
-        : yield* threads.getThreadShell(input.threadId).pipe(
-            Effect.map((thread) => thread?.projectId ?? null),
-            Effect.orElseSucceed(() => null),
-          );
+        : yield* threads.getThreadShell(input.threadId).pipe(Effect.orElseSucceed(() => null));
+    if (!hasProjectSettingsOverrides(settings))
+      return { settings, projectId: thread?.projectId ?? null, thread };
     const projectId =
-      threadProjectId ??
+      thread?.projectId ??
       input.projectId ??
       (yield* projects.findActiveByWorkspaceRoot(input.cwd).pipe(
         Effect.map((project) => Option.getOrNull(project)?.projectId ?? null),
         Effect.orElseSucceed(() => null),
       ));
-    return { settings: resolveProjectSettings(settings, projectId).settings, projectId };
+    return { settings: resolveProjectSettings(settings, projectId).settings, projectId, thread };
   });
   const readThreadContext = Effect.fnUntraced(
     function* (threadId: ThreadId | undefined) {
@@ -1249,10 +1247,10 @@ export const make = Effect.gen(function* () {
         const subjects = yield* readRecentCommitSubjects(cwd);
         const agentInstructions = yield* readRepositoryInstructions(cwd, "AGENTS.md");
         const isClaudeWriter =
-          settings.modelSelection.instanceId === "claudeAgent" ||
+          settings.modelSelection?.instanceId === "claudeAgent" ||
           (yield* providerRegistry.getProviders).some(
             (provider) =>
-              provider.instanceId === settings.modelSelection.instanceId &&
+              provider.instanceId === settings.modelSelection?.instanceId &&
               provider.driver === "claudeAgent",
           );
         const claudeInstructions = isClaudeWriter
@@ -2933,6 +2931,15 @@ export const make = Effect.gen(function* () {
         };
       }
 
+      if (!input.settings.modelSelection) {
+        return yield* new GitManagerError({
+          operation: "runStackedAction",
+          cwd: input.cwd,
+          detail: input.settings.fromChat
+            ? "Enter a commit message or send a first message in this chat."
+            : "No model is available for this commit. Enter a commit message or turn on “Source control writer model” in Settings.",
+        });
+      }
       const policy = yield* resolveStylePolicy(input.cwd, input.settings);
 
       const generated = yield* textGeneration
@@ -2944,6 +2951,7 @@ export const make = Effect.gen(function* () {
           ...(input.includeBranch ? { includeBranch: true } : {}),
           ...(policy ? { policy } : {}),
           modelSelection: input.settings.modelSelection,
+          fromChat: input.settings.fromChat,
           projectId: input.settings.projectId,
         })
         .pipe(
@@ -3353,6 +3361,22 @@ export const make = Effect.gen(function* () {
           });
           const baseRangeRef = yield* resolveBaseRangeRef(cwd, baseRef);
           const rangeContext = yield* gitCore.readRangeContext(cwd, baseRangeRef);
+          const fromCommits = Effect.gen(function* () {
+            yield* emit({
+              kind: "phase_started",
+              phase: "pr",
+              label: "Using commit subjects. You can edit the title and description after opening.",
+            });
+            const subjects = rangeContext.commitSummary
+              .split("\n")
+              .map((line) => line.replace(/^[0-9a-f]+\s+/u, "").trim())
+              .filter(Boolean);
+            return {
+              title: subjects[0] ?? headBranch,
+              body: limitContext(subjects.map((subject) => "- " + subject).join("\n"), 20_000),
+            };
+          });
+          if (!settings.modelSelection) return yield* fromCommits;
           const policy = yield* resolveStylePolicy(cwd, settings);
           const changeRequestTemplate =
             settings.style.followChangeRequestTemplates && provider.readChangeRequestTemplate
@@ -3362,20 +3386,23 @@ export const make = Effect.gen(function* () {
               : undefined;
           const { history: threadContext, producedBy } = yield* readThreadContext(threadId);
 
-          return yield* textGeneration.generatePrContent({
-            cwd,
-            baseBranch,
-            headBranch,
-            commitSummary: limitContext(rangeContext.commitSummary, 20_000),
-            diffSummary: limitContext(rangeContext.diffSummary, 20_000),
-            diffPatch: limitContext(rangeContext.diffPatch, 60_000),
-            ...(changeRequestTemplate ? { changeRequestTemplate } : {}),
-            ...(threadContext ? { threadContext } : {}),
-            producedBy,
-            ...(policy ? { policy } : {}),
-            modelSelection: settings.modelSelection,
-            projectId: settings.projectId,
-          });
+          return yield* textGeneration
+            .generatePrContent({
+              cwd,
+              baseBranch,
+              headBranch,
+              commitSummary: limitContext(rangeContext.commitSummary, 20_000),
+              diffSummary: limitContext(rangeContext.diffSummary, 20_000),
+              diffPatch: limitContext(rangeContext.diffPatch, 60_000),
+              ...(changeRequestTemplate ? { changeRequestTemplate } : {}),
+              ...(threadContext ? { threadContext } : {}),
+              producedBy,
+              ...(policy ? { policy } : {}),
+              modelSelection: settings.modelSelection,
+              fromChat: settings.fromChat,
+              projectId: settings.projectId,
+            })
+            .pipe(Effect.catch(() => fromCommits));
         }),
       expectedBranch,
     );
@@ -4955,25 +4982,19 @@ export const make = Effect.gen(function* () {
         let preResolvedCommitSuggestion: CommitAndBranchSuggestion | undefined = undefined;
 
         const textGenerationSettings = yield* projectSettingsFor(input).pipe(
-          Effect.flatMap(({ settings, projectId }) =>
-            settings.sourceControlWriterModelSelection === null
-              ? Effect.succeed({
-                  modelSelection: settings.textGenerationModelSelection,
-                  projectId,
-                  style: settings.sourceControlWritingStyle,
-                })
-              : providerRegistry.getProviders.pipe(
-                  Effect.map((providers) => ({
-                    modelSelection: ServerSettings.resolveSourceControlWriterModelSelection(
-                      settings,
-                      providers,
-                      projectId,
-                    ),
-                    projectId,
-                    style: settings.sourceControlWritingStyle,
-                  })),
-                ),
-          ),
+          // Even a hosted instance can route one model locally. Keep chat data on its own model.
+          Effect.map(({ settings, projectId, thread }) => ({
+            modelSelection:
+              input.threadId === undefined
+                ? ServerSettings.chosenTextModel(
+                    settings,
+                    settings.sourceControlWriterModelSelection,
+                  )
+                : (thread?.modelSelection ?? null),
+            fromChat: input.threadId !== undefined,
+            projectId,
+            style: settings.sourceControlWritingStyle,
+          })),
           Effect.mapError(
             (cause) =>
               new GitManagerError({

@@ -758,6 +758,60 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }),
   );
 
+  it.effect("repairs an old placeholder on resume before prompting", () =>
+    Effect.gen(function* () {
+      const harness = yield* openHarness([
+        ...opening,
+        ...reqData(
+          "session.get",
+          { sessionID: SESSION },
+          sessionInfo({ title: "New session - 2026-12-25T23:00:00.000Z" }),
+        ),
+        ...req("session.update", { sessionID: SESSION, title: "Chat" }),
+        ...openRequests(),
+        ...withInstructions([...promptSeq(), execOk()]),
+      ]);
+      const thread = yield* harness.ensureThread({
+        threadId,
+        title: TITLE,
+        modelSelection: bigPickle,
+        runtimePolicy: policy(),
+        existingProviderThread: baseProviderThread(yield* DateTime.now, {}),
+      });
+      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+    }),
+  );
+
+  it.effect.each(["New", "Child"])(
+    "does not rearm native titles on a rename to a %s placeholder",
+    (prefix) =>
+      Effect.gen(function* () {
+        const { harness, thread, session } = yield* openResumed([
+          ...req("session.update", { sessionID: SESSION, title: "Chat" }),
+          ...promptSeq(),
+          execOk(),
+        ]);
+        yield* session.startTurn({
+          appThread: {
+            ...thread.appThread,
+            titleRenamed: true,
+            title: prefix + " session - 2026-12-25T23:00:00.000Z",
+          },
+          threadId,
+          modelSelection: bigPickle,
+          runtimePolicy: policy(),
+          runId: RunId.make("run:rename"),
+          runOrdinal: 1,
+          providerTurnOrdinal: 1,
+          attemptId: RunAttemptId.make("att:rename"),
+          rootNodeId: NodeId.make("node:rename"),
+          providerThread: thread.currentProviderThread(),
+          message: AdapterHarness.turnMessage("hi"),
+        });
+        assert.equal((yield* harness.awaitEventOf("turn.terminal")).status, "completed");
+      }),
+  );
+
   it.effect("switches model and variant when changed", () =>
     Effect.gen(function* () {
       const { thread } = yield* openResumed([
@@ -825,7 +879,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         ...req("agent.list", "<any>", planAgents),
         ...reqData(
           "session.create",
-          { location: { directory: WORK }, model: "<any>", permissions: planRules },
+          { title: TITLE, location: { directory: WORK }, model: "<any>", permissions: planRules },
           sessionInfo({ permissions: planRules }),
         ),
         ...req("session.switchAgent", { sessionID: SESSION, agent: "plan" }),
@@ -1886,6 +1940,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
         ...reqData(
           "session.create",
           {
+            title: "Chat",
             location: { directory: WORK },
             model: { providerID: "opencode", id: "big-pickle" },
             permissions,

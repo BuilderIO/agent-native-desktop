@@ -243,10 +243,16 @@ const preparationSettled = (threadId: ThreadId) =>
 it.live("bounds concurrent first launches to one thread per command and replays idempotently", () =>
   withGitRepo("launch-concurrent-", ({ repo }) =>
     Effect.gen(function* () {
+      const branchModels: string[] = [];
       const setupEntered = yield* Deferred.make<void>();
       const allowSetup = yield* Deferred.make<void>();
       const fixture = makeLaunchFixture({
         workspaceRoot: repo,
+        generateBranchName: (input) =>
+          Effect.sync(() => {
+            branchModels.push(input.modelSelection.model);
+            return { branch: "generated-branch" };
+          }),
         runSetup: () =>
           Deferred.succeed(setupEntered, undefined).pipe(
             Effect.andThen(Deferred.await(allowSetup)),
@@ -295,6 +301,7 @@ it.live("bounds concurrent first launches to one thread per command and replays 
         yield* Deferred.succeed(allowSetup, undefined);
         const settled = yield* preparationSettled(threadId);
         assert.equal(settled.runs[0]?.status, "starting");
+        assert.deepEqual(branchModels, [modelSelection.model]);
       }).pipe(Effect.provide(fixture.layer));
     }),
   ),
