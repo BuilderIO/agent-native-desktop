@@ -19,7 +19,7 @@ import type {
   SpeechBenchmarkTier,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { chooseSetupSpeechModel, encodeSpeechWav } from "@t3tools/shared/speech";
+import { chooseSetupSpeechModel } from "@t3tools/shared/speech";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { translatableMessage } from "@t3tools/client-runtime/errors";
@@ -396,25 +396,25 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     // A detached draft has no live model picker. Never reuse its last model for cleanup.
     const startContext = { ...readContext(), cleanupScope: null };
     const persistent = latestRef.current.input.persistentDraft ?? null;
-    // While this editor shows the owner, the live editor is the draft; otherwise the stored one.
-    const live = () => mountedRef.current && latestRef.current.input.ownerKey === owner;
+    // While this editor is enabled and shows the owner, it is the draft; otherwise the stored one.
+    const live = () =>
+      mountedRef.current &&
+      latestRef.current.input.ownerKey === owner &&
+      !latestRef.current.input.disabled;
     return {
       ownerKey: owner,
       view,
       isLive: live,
       attachRecording: rawAudio
-        ? async (uri, { signal }) => {
-            const response = await fetch(uri, { signal });
-            const samples = new Float32Array(await response.arrayBuffer());
-            signal.throwIfAborted();
-            const current = latestRef.current.input;
-            if (!live() || current.disabled || !current.attachAudio) {
+        ? async (wav) => {
+            const { attachAudio } = latestRef.current.input;
+            if (!live() || !attachAudio) {
               throw new VoiceTranscriptionError({
                 code: "unavailable",
                 ...translatableMessage(msg("This draft is no longer available.")),
               });
             }
-            await current.attachAudio(encodeSpeechWav(samples));
+            await attachAudio(wav);
           }
         : null,
       label: latestRef.current.input.label ?? null,
@@ -429,12 +429,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         return text == null ? null : { text, selection: { start: text.length, end: text.length } };
       },
       commitDraft: (text, selection) => {
-        if (!live()) {
-          persistent?.commitStoredText(text);
-          return;
-        }
-        if (latestRef.current.input.disabled) return;
-        latestRef.current.input.commitDraft(text, selection);
+        if (live()) latestRef.current.input.commitDraft(text, selection);
+        else persistent?.commitStoredText(text);
       },
       readContext: () => (live() ? readContext() : startContext),
     };

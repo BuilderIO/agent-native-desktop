@@ -289,6 +289,17 @@ const chatScope = {
   modelSelection: { instanceId: ProviderInstanceId.make("opencode"), model: "ollama/local" },
 } as const;
 
+/** Tells two open views apart; views without one share the mocks. */
+function voiceEditor(text = "") {
+  return {
+    attachAudio: vi.fn<(wav: Uint8Array<ArrayBuffer>) => Promise<void>>(async () => {}),
+    commitDraft: vi.fn(),
+    waitForSubmission: vi.fn<(signal: AbortSignal) => Promise<void> | undefined>(),
+    readText: () => text,
+  };
+}
+type VoiceEditor = ReturnType<typeof voiceEditor>;
+
 function Probe(props: {
   readonly otherView?: boolean;
   readonly disabled?: boolean;
@@ -302,6 +313,7 @@ function Probe(props: {
   readonly ownerKey?: string;
   readonly persistent?: boolean;
   readonly acceptsAudio?: boolean;
+  readonly editor?: VoiceEditor;
 }) {
   const value = useEnvironmentSpeechInput({
     readCleanupScope: () => {
@@ -324,7 +336,8 @@ function Probe(props: {
     ownerKey: props.ownerKey ?? "draft",
     disabled: props.disabled,
     acceptsAudio: props.acceptsAudio === true,
-    attachAudio: mocks.committed,
+    attachAudio: props.editor?.attachAudio ?? mocks.committed,
+    waitForSubmission: props.editor?.waitForSubmission,
     persistentDraft: props.persistent
       ? {
           readStoredText: () => mocks.storedDraft,
@@ -334,11 +347,11 @@ function Probe(props: {
           open: () => {},
         }
       : undefined,
-    readDraft: () => ({
-      text: mocks.draft,
-      selection: { start: mocks.draft.length, end: mocks.draft.length },
-    }),
-    commitDraft: mocks.committed,
+    readDraft: () => {
+      const text = props.editor?.readText() ?? mocks.draft;
+      return { text, selection: { start: text.length, end: text.length } };
+    },
+    commitDraft: props.editor?.commitDraft ?? mocks.committed,
   });
   useLayoutEffect(() => {
     if (props.otherView) mocks.otherView = value;
@@ -887,6 +900,148 @@ it.each(["dictation", "raw audio"] as const)(
       expect(mocks.committed).toHaveBeenCalledOnce();
       expect(mocks.storedDraft).toBe("");
       expect(mocks.microphoneRequests).toHaveLength(1);
+    } finally {
+      localStorage.removeItem(key);
+    }
+  },
+);
+
+it.each([
+  ["dictation", "opened"],
+  ["dictation", "enabled"],
+  ["raw audio", "opened"],
+  ["raw audio", "enabled"],
+] as const)(
+  "hands %s to an %s view once the recording one returns to the chat disabled",
+  async (kind, arrival) => {
+    setup({ destination: "env-a" });
+    const key = "t3code:voice-raw-audio:v1";
+    const raw = kind === "raw audio";
+    if (raw) localStorage.setItem(key, "true");
+    try {
+      const first = voiceEditor();
+      const second = voiceEditor();
+      const view = (recorder: { ownerKey: string; disabled?: boolean }, joined: boolean) => (
+        <>
+          <Probe {...recorder} persistent acceptsAudio={raw} editor={first} />
+          {(joined || arrival === "enabled") && (
+            <Probe
+              otherView
+              ownerKey="chat-a"
+              disabled={!joined}
+              persistent
+              acceptsAudio={raw}
+              editor={second}
+            />
+          )}
+        </>
+      );
+      await using screen = await render(view({ ownerKey: "chat-a" }, false));
+      await act(() => mocks.voice.start());
+      await screen.rerender(view({ ownerKey: "chat-b" }, false));
+      await screen.rerender(view({ ownerKey: "chat-a", disabled: true }, false));
+      await screen.rerender(view({ ownerKey: "chat-a", disabled: true }, true));
+      expect(mocks.otherView.state.phase).toBe("recording");
+      using _fetch = stubGlobal("fetch", async () => new Response(new Float32Array(160).buffer));
+      await act(() => mocks.otherView.stop());
+      await vi.waitFor(() => expect(mocks.otherView.state.phase).toBe("idle"));
+      expect(raw ? second.attachAudio : second.commitDraft).toHaveBeenCalledOnce();
+      expect(raw ? second.commitDraft : second.attachAudio).not.toHaveBeenCalled();
+      expect(first.attachAudio).not.toHaveBeenCalled();
+      expect(first.commitDraft).not.toHaveBeenCalled();
+      expect(mocks.storedDraft).toBe("");
+      expect(mocks.transcribeCalls).toEqual(raw ? [] : ["env-a"]);
+    } finally {
+      localStorage.removeItem(key);
+    }
+  },
+);
+
+it("stores the text when the only view returned to the chat disabled", async () => {
+  setup({ destination: "env-a" });
+  mocks.storedDraft = "Earlier text";
+  mocks.draft = "Earlier text";
+  await using screen = await render(<Probe ownerKey="chat-a" persistent />);
+  await act(() => mocks.voice.start());
+  await screen.rerender(<Probe ownerKey="chat-b" persistent />);
+  await screen.rerender(<Probe ownerKey="chat-a" persistent disabled />);
+  await act(() => mocks.voice.stop());
+  await vi.waitFor(() => expect(mocks.voice.state.phase).toBe("idle"));
+  expect(mocks.storedDraft).toBe("Earlier text dictated");
+  expect(mocks.committed).not.toHaveBeenCalled();
+});
+
+it.each(["closes", "switches chats"] as const)(
+  "gives raw audio to the open view when the recording one %s while it is read",
+  async (leaves) => {
+    setup({ destination: "env-a" });
+    const key = "t3code:voice-raw-audio:v1";
+    localStorage.setItem(key, "true");
+    try {
+      const first = voiceEditor("first");
+      const second = voiceEditor("second");
+      const submit = vi.fn();
+      const view = (left: boolean) => (
+        <>
+          {!(left && leaves === "closes") && (
+            <Probe ownerKey={left ? "chat-b" : "chat-a"} persistent acceptsAudio editor={first} />
+          )}
+          <Probe otherView ownerKey="chat-a" persistent acceptsAudio editor={second} />
+        </>
+      );
+      const body = Promise.withResolvers<ArrayBuffer>();
+      const read = vi.fn(() => body.promise);
+      const load = vi.fn(async () => ({ arrayBuffer: read }));
+      using _fetch = stubGlobal("fetch", load);
+      await using screen = await render(view(false));
+      await act(() => mocks.voice.start());
+      await act(async () => mocks.voice.submitAfterDictation(submit));
+      await vi.waitFor(() => expect(read).toHaveBeenCalledOnce());
+      await screen.rerender(view(true));
+      await act(async () => body.resolve(new Float32Array(160).buffer));
+      await vi.waitFor(() => expect(mocks.otherView.state.phase).toBe("idle"));
+      expect(load).toHaveBeenCalledOnce();
+      expect(first.attachAudio).not.toHaveBeenCalled();
+      expect(second.attachAudio).toHaveBeenCalledOnce();
+      expect(second.attachAudio.mock.calls[0]![0].byteLength).toBe(44 + 160 * 2);
+      expect(first.waitForSubmission).not.toHaveBeenCalled();
+      expect(second.waitForSubmission).toHaveBeenCalledOnce();
+      expect(submit).toHaveBeenCalledExactlyOnceWith("second");
+    } finally {
+      localStorage.removeItem(key);
+    }
+  },
+);
+
+it.each(["attached", "waited on"] as const)(
+  "sends the open view's draft when the recording one closes while raw audio is %s",
+  async (step) => {
+    setup({ destination: "env-a" });
+    const key = "t3code:voice-raw-audio:v1";
+    localStorage.setItem(key, "true");
+    try {
+      const first = voiceEditor("first");
+      const second = voiceEditor("second");
+      const pending = Promise.withResolvers<void>();
+      const held = step === "attached" ? first.attachAudio : first.waitForSubmission;
+      held.mockReturnValue(pending.promise);
+      const submit = vi.fn();
+      const view = (recorder: boolean) => (
+        <>
+          {recorder && <Probe persistent acceptsAudio editor={first} />}
+          <Probe otherView persistent acceptsAudio editor={second} />
+        </>
+      );
+      using _fetch = stubGlobal("fetch", async () => new Response(new Float32Array(160).buffer));
+      await using screen = await render(view(true));
+      await act(() => mocks.voice.start());
+      await act(async () => mocks.voice.submitAfterDictation(submit));
+      await vi.waitFor(() => expect(held).toHaveBeenCalledOnce());
+      await screen.rerender(view(false));
+      await act(async () => pending.resolve());
+      await vi.waitFor(() => expect(submit).toHaveBeenCalledExactlyOnceWith("second"));
+      expect(first.attachAudio).toHaveBeenCalledOnce();
+      expect(second.attachAudio).not.toHaveBeenCalled();
     } finally {
       localStorage.removeItem(key);
     }

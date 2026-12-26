@@ -5,7 +5,6 @@ import {
   voiceInputBlocksSubmission,
   type VoiceDraftSnapshot,
   type VoiceInputControllerDependencies,
-  type VoiceRecordingHandler,
   type VoiceInputFailure,
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
@@ -22,7 +21,7 @@ import type {
   SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
-import { resolveSpeechVocabulary } from "@t3tools/shared/speech";
+import { encodeSpeechWav, resolveSpeechVocabulary } from "@t3tools/shared/speech";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { resolveCleanupScope, type CleanupOwner, type CleanupTarget } from "./cleanupScope";
@@ -65,8 +64,9 @@ export type VoiceRecordingContext = {
 export type VoiceInputTarget = {
   /** The editor that holds the recording. Only its leaving can end it. */
   readonly view: symbol;
+  /** Whether that editor is open, enabled and still shows this draft. */
   readonly isLive: () => boolean;
-  readonly attachRecording?: VoiceRecordingHandler | null;
+  readonly attachRecording?: ((wav: Uint8Array<ArrayBuffer>) => Promise<void>) | null;
   readonly ownerKey: string;
   /** Names the draft in the indicator shown while its editor is off screen. */
   readonly label: string | null;
@@ -286,16 +286,18 @@ export class VoiceInputSession {
       recorder: platform.recorder,
       canStart: () => !this.target?.attachRecording || readRawAudioChoice() === true,
       getRecordingHandler: () => {
-        const started = this.target;
-        const attach = started?.attachRecording;
-        if (!started || !attach) return null;
-        return async (uri, options) => {
-          // Another view may hold the recording by now; the one that started it may be closed.
-          const target = this.target ?? started;
-          await (target.attachRecording ?? attach)(uri, options);
-          const waiting = this.pendingSubmission && target.waitForSubmission?.(options.signal);
-          if (waiting) await waiting;
-          if (!options.signal.aborted && this.pendingSubmission?.ownerKey === target.ownerKey) {
+        const attach = this.target?.attachRecording;
+        if (!attach) return null;
+        return async (uri, { signal }) => {
+          const response = await fetch(uri, { signal });
+          const samples = new Float32Array(await response.arrayBuffer());
+          signal.throwIfAborted();
+          const wav = encodeSpeechWav(samples);
+          // Another view can take over during each wait, so ask who holds the recording after it.
+          await (this.currentTarget()?.attachRecording ?? attach)(wav);
+          if (this.pendingSubmission) await this.currentTarget()?.waitForSubmission?.(signal);
+          const target = this.currentTarget();
+          if (!signal.aborted && target && this.pendingSubmission?.ownerKey === target.ownerKey) {
             const draft = target.readDraft();
             if (draft) this.pendingSubmission.text = draft.text;
           }
@@ -313,11 +315,11 @@ export class VoiceInputSession {
         const waiting = this.pendingSubmission && target?.waitForSubmission?.(signal);
         if (!waiting) return target?.waitForDraft?.(signal);
         return waiting.then(() =>
-          signal.aborted ? undefined : this.target?.waitForDraft?.(signal),
+          signal.aborted ? undefined : this.currentTarget()?.waitForDraft?.(signal),
         );
       },
       readDraft: (): VoiceDraftSnapshot | null => {
-        const target = this.target;
+        const target = this.currentTarget();
         const draft = target?.readDraft();
         return target && draft ? { ownerKey: target.ownerKey, ...draft } : null;
       },
@@ -411,7 +413,7 @@ export class VoiceInputSession {
   /** A view that opens takes over a recording whose own view is gone, never one still held. */
   join(id: symbol, view: VoiceInputView): void {
     this.views.set(id, view);
-    if (this.target && !this.target.isLive()) this.handOver();
+    this.currentTarget();
   }
 
   /**
@@ -425,6 +427,12 @@ export class VoiceInputSession {
     if (!target || target.view !== id || target.ownerKey !== ownerKey || this.handOver()) return;
     if (!disabled && target.persistent && target.readDraft() !== null) return;
     this.cancel();
+  }
+
+  /** The view that holds the recording, after another one takes over from a view that is not live. */
+  private currentTarget(): VoiceInputTarget | null {
+    if (this.target && !this.target.isLive()) this.handOver();
+    return this.target;
   }
 
   private handOver(): boolean {
