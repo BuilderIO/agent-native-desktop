@@ -35,20 +35,21 @@ export function LaunchAtLoginSettingsRow() {
   }, [api, pending]);
 
   if (!api?.getLaunchAtLogin || enabled === undefined) return null;
-  const change = async (next: boolean) => {
+  const change = (next: boolean) => {
     if (pending) return;
     generation.current++;
     setPending(true);
     setFailed(false);
-    try {
-      const actual = await api.setLaunchAtLogin(next);
-      setEnabled(actual);
-      setFailed(actual !== next);
-    } catch {
-      setFailed(true);
-    } finally {
-      setPending(false);
-    }
+    void api
+      .setLaunchAtLogin(next)
+      .then(
+        (actual) => {
+          setEnabled(actual);
+          setFailed(actual !== next);
+        },
+        () => setFailed(true),
+      )
+      .then(() => setPending(false));
   };
 
   const title = gt`Launch at login`;
@@ -66,7 +67,7 @@ export function LaunchAtLoginSettingsRow() {
             aria-label={title}
             checked={enabled}
             disabled={pending}
-            onCheckedChange={(checked) => void change(Boolean(checked))}
+            onCheckedChange={(checked) => change(Boolean(checked))}
           />
         )
       }
