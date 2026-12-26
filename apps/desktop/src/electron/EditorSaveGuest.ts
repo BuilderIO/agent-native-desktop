@@ -1,9 +1,18 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { catalogFrame } from "./EditorThemeGuest.ts";
 
-type Save = { name: string; blob: Blob; order: number; notice?: HTMLElement };
+type Save = {
+  name: string;
+  blob: Blob;
+  order: number;
+  drawing?: Promise<number | undefined>;
+  uid?: number | undefined;
+  notice?: HTMLElement;
+};
 
 type VectorCraft = {
+  docInspect(args: { ids: number[] }): Promise<{ uid: number; title: string }>;
+  execute(command: "file.save", args: object): Promise<unknown>;
   uiInspect(): Promise<{ documents: { title: string; dirty: boolean }[] }>;
   execute(command: "document.setSaved", args: { index: number; saved: false }): Promise<unknown>;
 };
@@ -12,6 +21,18 @@ type VectorCraft = {
 // then counts its document as saved. Desktop shows the save window after that, so a cancelled or
 // failed save has to be undone here: the file stays available, and the host sees unsaved work.
 function installSaveResult(id: string, canConfirm: boolean) {
+  const vector = () => (window as unknown as { vectorcraft: VectorCraft }).vectorcraft;
+  // A drawing's uid survives Save As but is local to this page. Exports don't rename the tab.
+  const drawing = async (name?: string) => {
+    try {
+      const { uid, title } = await vector().docInspect({ ids: [] });
+      if (Number.isSafeInteger(uid) && (!name || title === name)) return uid;
+    } catch {
+      // Older builds may have no document ID. Keep their original bytes.
+    }
+    return undefined;
+  };
+  const completed = new Map<number, number>();
   const blobs = new Map<string, Blob>();
   const saves = new Map<string, Save>();
   const notices = new Set<Save>();
@@ -40,7 +61,9 @@ function installSaveResult(id: string, canConfirm: boolean) {
     if (blob) {
       // oxlint-disable-next-line effecttsgo/global-date -- Serialized guest code runs in an isolated browser frame without Effect.
       last = Math.max(Date.now(), last + 1);
-      saves.set(this.href, { name: this.download, blob, order: last });
+      const save: Save = { name: this.download, blob, order: last };
+      if (id === "vectorcraft") save.drawing = drawing(save.name);
+      saves.set(this.href, save);
     }
     report();
     click.call(this);
@@ -53,6 +76,7 @@ function installSaveResult(id: string, canConfirm: boolean) {
     );
 
   const retry = (kept: Save) => {
+    if (!notices.has(kept) || saves.size) return;
     const link = document.createElement("a");
     // Under the same name it would replace the newer file. Its time tells older files apart too.
     // oxlint-disable-next-line effecttsgo/global-date -- Serialized guest code runs in an isolated browser frame without Effect.
@@ -83,7 +107,7 @@ function installSaveResult(id: string, canConfirm: boolean) {
   // The same contents under the same name need one notice at most, and none once they are saved.
   const settle = (saved: Save) => {
     for (const kept of notices)
-      if (kept !== saved && kept.name === saved.name)
+      if (kept !== saved && kept.uid === saved.uid && kept.name === saved.name)
         same(kept.blob, saved.blob)
           .then((settled) => settled && dismiss(kept))
           .catch(() => {});
@@ -119,9 +143,32 @@ function installSaveResult(id: string, canConfirm: boolean) {
       "display:flex;align-items:center;gap:8px;max-width:100%;box-sizing:border-box;padding:7px 8px 7px 14px;border-radius:10px;background:#262626;color:#fff;font:13px system-ui;box-shadow:0 4px 16px #0006";
     const text = document.createElement("span");
     text.style.marginRight = "6px";
+    const earlierCopy = "Save earlier copy…";
+    let useCopy = kept.uid === undefined;
+    const save = button(useCopy ? earlierCopy : "Save current drawing…", async () => {
+      if (id === "vectorcraft")
+        document.querySelector<HTMLElement>("canvas")?.focus({ preventScroll: true });
+      if (useCopy) return retry(kept);
+      if (save.disabled || saves.size || !notices.has(kept)) return;
+      save.disabled = true;
+      try {
+        const active = await drawing();
+        if (!notices.has(kept) || saves.size) return;
+        if (active === kept.uid) {
+          await vector().execute("file.save", {});
+          return;
+        }
+      } catch {
+        // If the editor can't save the current drawing, require a separate, explicit choice.
+      } finally {
+        save.disabled = false;
+      }
+      useCopy = true;
+      save.textContent = earlierCopy;
+    });
     notice.append(
       text,
-      button("Save…", () => retry(kept)),
+      save,
       button("Don't save", () => dismiss(kept)),
     );
     kept.notice = notice;
@@ -133,7 +180,7 @@ function installSaveResult(id: string, canConfirm: boolean) {
 
   // Its Save and Save As name the drawing after the file, and its exports don't.
   const markUnsaved = async (name: string) => {
-    const api = (window as unknown as { vectorcraft: VectorCraft }).vectorcraft;
+    const api = vector();
     const { documents } = await api.uiInspect();
     const index = documents.findIndex((drawing) => drawing.title === name);
     // With two of that name there is no telling which was saved. The notice still holds the file.
@@ -157,6 +204,7 @@ function installSaveResult(id: string, canConfirm: boolean) {
       // Let the editor acknowledge this event before deciding whether to keep a retry.
       await Promise.resolve();
     }
+    if (saved.drawing) saved.uid = await saved.drawing;
     saves.delete(url);
     report();
     if (canConfirm && event.defaultPrevented && !saved.notice) return;
@@ -167,11 +215,18 @@ function installSaveResult(id: string, canConfirm: boolean) {
         // oxlint-disable-next-line unicorn/require-post-message-target-origin -- A BroadcastChannel only reaches its own origin.
         windows.postMessage({ name, order: saved.order });
       }
+      if (saved.uid !== undefined && !saved.notice) {
+        completed.set(saved.uid, Math.max(saved.order, completed.get(saved.uid) ?? 0));
+        for (const kept of notices) {
+          if (kept.uid === saved.uid && kept.order < saved.order) dismiss(kept);
+        }
+      }
       if (saved.notice) dismiss(saved);
       return settle(saved);
     }
     // A second Cancel in a notice's own save window.
-    if (saved.notice) return;
+    if (saved.notice || (saved.uid !== undefined && (completed.get(saved.uid) ?? 0) > saved.order))
+      return;
     // Pictures and videos are exports. The document itself is untouched.
     if (/\.(png|jpe?g|gif|webp|tiff?|bmp|mp4|mov|webm)$/i.test(name)) return;
     keep(saved);
