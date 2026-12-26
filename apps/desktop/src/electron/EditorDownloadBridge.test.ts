@@ -255,6 +255,101 @@ describe("attachEditorDownloadBridge", () => {
     expect(await flushWatchedEditors()).toBe(true);
   });
 
+  it("opens queued saves in order after a sheet closes without a focus event", async () => {
+    const dir = await makeTempDir();
+    const session = new FakeSession(dir);
+    const owner = new FakeWindow(false); // An attached question sheet has the keyboard.
+    const order: string[] = [];
+    const showSaveDialog = vi.fn(async (_window: unknown, options: Electron.SaveDialogOptions) => {
+      order.push(options.defaultPath!);
+      return { canceled: false, filePath: NodePath.join(dir, options.defaultPath!) };
+    });
+    stoppers.push(attachEditorDownloadBridge(session, () => owner, { showSaveDialog }));
+    const exec = vi.fn().mockResolvedValue(undefined);
+    const origin = "t3code://effectcraft.artcraft.invalid/";
+    const contents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: { framesInSubtree: [{ url: origin, executeJavaScript: exec }] },
+    };
+    for (const name of ["first.ecproj", "second.ecproj"]) {
+      const item = new FakeDownloadItem(`blob:${origin}${name}`, name, name);
+      session.emit("will-download", {}, item, contents);
+      item.finish("completed");
+    }
+    await vi.waitFor(() => expect(owner.listenerCount("focus")).toBe(1));
+    expect(showSaveDialog).not.toHaveBeenCalled();
+
+    owner.focused = true; // Cancel on the sheet: focused again, but no event.
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(2));
+    expect(order).toEqual(["first.ecproj", "second.ecproj"]);
+    for (const name of order) {
+      expect(await NodeFSP.readFile(NodePath.join(dir, name), "utf8")).toBe(name);
+    }
+    expect(owner.listenerCount("focus")).toBe(0);
+    expect(owner.listenerCount("closed")).toBe(0);
+  });
+
+  it("opens no Save window for a waiting save after its work is discarded", async () => {
+    const dir = await makeTempDir();
+    const session = new FakeSession(dir);
+    const owner = new FakeWindow(false);
+    const browserWindow = owner as unknown as Electron.BrowserWindow;
+    stoppers.push(watchUnsavedEditors(browserWindow));
+    setUnsavedEditorsDeps({
+      showMessageBox: async () => {
+        // The question closes and the window is focused before the answer is handled.
+        owner.focusNow();
+        await vi.advanceTimersByTimeAsync(450);
+        return { response: 1, checkboxChecked: false };
+      },
+    });
+    const showSaveDialog = vi.fn(async () => ({
+      canceled: false,
+      filePath: NodePath.join(dir, "later.ecproj"),
+    }));
+    const showErrorBox = vi.fn();
+    stoppers.push(
+      attachEditorDownloadBridge(session, () => owner, { showSaveDialog, showErrorBox }),
+    );
+    const exec = vi.fn().mockResolvedValue(undefined);
+    const origin = "t3code://effectcraft.artcraft.invalid/";
+    const contents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: { framesInSubtree: [{ url: origin, executeJavaScript: exec }] },
+    };
+    const save = (name: string) => {
+      const item = new FakeDownloadItem(`blob:${origin}${name}`, name, name);
+      session.emit("will-download", {}, item, contents);
+      item.finish("completed");
+      return item;
+    };
+    vi.useFakeTimers();
+    const dropped = save("dropped.ecproj");
+    await vi.waitFor(() => expect(owner.listenerCount("focus")).toBe(1));
+
+    expect(await confirmDiscardUnsavedEditors([browserWindow], "reload")).toBe(true);
+    expect(owner.listenerCount("focus")).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.useRealTimers();
+    expect(showSaveDialog).not.toHaveBeenCalled();
+    expect(showErrorBox).not.toHaveBeenCalled();
+    expect(NodeFS.existsSync(dropped.savePath!)).toBe(true);
+    // The window may stay open after all, so the editor hears that nothing was saved.
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledOnce());
+    expect(exec).toHaveBeenCalledWith(
+      formatEditorDownloadDispatchScript({
+        url: `blob:${origin}dropped.ecproj`,
+        state: "cancelled",
+      }),
+    );
+
+    // The next save in the same window works.
+    save("later.ecproj");
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(2));
+    expect(showSaveDialog).toHaveBeenCalledOnce();
+    expect(await NodeFSP.readFile(NodePath.join(dir, "later.ecproj"), "utf8")).toBe("later.ecproj");
+  });
+
   it("deletes stage on explicit Cancel only when the guest confirms ownership, and keeps stage after reload or gone frame", async () => {
     const dir = await makeTempDir();
     const session = new FakeSession(dir);

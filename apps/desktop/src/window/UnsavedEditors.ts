@@ -46,7 +46,11 @@ export interface UnsavedEditorsDeps {
 
 const watched = new Set<BrowserWindow>();
 const views = new Map<WebContents, { window: BrowserWindow; title: string }>();
-const pendingSaves = new Map<symbol, { window: BrowserWindow; title: string }>();
+const pendingSaves = new Map<
+  symbol,
+  { window: BrowserWindow; title: string; onDiscard: (() => void) | undefined }
+>();
+let pendingConfirms = 0;
 let deps: UnsavedEditorsDeps | undefined;
 
 async function defaultShowMessageBox(window: BrowserWindow, options: MessageBoxOptions) {
@@ -70,13 +74,24 @@ export function watchUnsavedView(window: BrowserWindow, contents: WebContents, t
   contents.once("destroyed", () => views.delete(contents));
 }
 
-/** Registers a staged editor save waiting for confirmation so quit, close, and updates protect it. */
-export function watchPendingSave(window: BrowserWindow, title: string): () => void {
+/**
+ * Registers a staged editor save waiting for confirmation so quit, close, and updates protect it.
+ * `onDiscard` runs when the person chooses to discard the window's unsaved work.
+ */
+export function watchPendingSave(
+  window: BrowserWindow,
+  title: string,
+  onDiscard?: () => void,
+): () => void {
   const token = Symbol("pending-save");
-  pendingSaves.set(token, { window, title });
+  pendingSaves.set(token, { window, title, onDiscard });
   return () => {
     pendingSaves.delete(token);
   };
+}
+
+export function isConfirmingUnsavedEditors(): boolean {
+  return pendingConfirms > 0;
 }
 
 /** Test seam: replaces the native dialog. */
@@ -139,6 +154,18 @@ export async function confirmDiscardUnsavedEditors(
   windows: readonly BrowserWindow[],
   action: "quit" | "close" | "restart" | "reload",
 ): Promise<boolean> {
+  pendingConfirms++;
+  try {
+    return await runConfirmDiscardUnsavedEditors(windows, action);
+  } finally {
+    pendingConfirms--;
+  }
+}
+
+async function runConfirmDiscardUnsavedEditors(
+  windows: readonly BrowserWindow[],
+  action: "quit" | "close" | "restart" | "reload",
+): Promise<boolean> {
   let host: BrowserWindow | undefined;
   const editors: EditorProtection[] = [];
   let chatImages = false;
@@ -184,6 +211,9 @@ export async function confirmDiscardUnsavedEditors(
         : `${verb} with possibly unsaved changes?`,
     detail,
   });
+  if (response === 1) {
+    for (const save of pendingSaves.values()) if (windows.includes(save.window)) save.onDiscard?.();
+  }
   return response === 1;
 }
 

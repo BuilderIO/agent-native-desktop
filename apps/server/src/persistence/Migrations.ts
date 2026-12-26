@@ -471,11 +471,6 @@ const migrationEntries = [
     () => import("./Migrations/168_WorkflowRunsParentWaitIndex.ts"),
   ],
   [169, "LiveRunForkIndex", () => import("./Migrations/169_LiveRunForkIndex.ts")],
-  [
-    170,
-    "ProjectSettledThreadsIndex",
-    () => import("./Migrations/170_ProjectSettledThreadsIndex.ts"),
-  ],
 ] as const;
 
 export const migrationManifest = migrationEntries.map(([id, name]) => [id, name] as const);
