@@ -1,3 +1,4 @@
+import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { catalogFrame } from "./EditorThemeGuest.ts";
 
 type Save = { name: string; blob: Blob; order: number; notice?: HTMLElement };
@@ -10,7 +11,7 @@ type VectorCraft = {
 // Serialized into the offline guest. An editor's web build saves by clicking a download link and
 // then counts its document as saved. Desktop shows the save window after that, so a cancelled or
 // failed save has to be undone here: the file stays available, and the host sees unsaved work.
-function installSaveResult(id: string) {
+function installSaveResult(id: string, canConfirm: boolean) {
   const blobs = new Map<string, Blob>();
   const saves = new Map<string, Save>();
   const notices = new Set<Save>();
@@ -141,14 +142,24 @@ function installSaveResult(id: string) {
     if (!documents[index]!.dirty) await api.execute("document.setSaved", { index, saved: false });
   };
 
-  window.addEventListener("agentNative.download", (event) => {
-    const { url, state } = (event as CustomEvent<{ url: string; state: string }>).detail;
+  const download = "agentNative.download";
+  window.addEventListener(download, async (event) => {
+    const detail = (event as CustomEvent<{ url: string; state: string; name?: string }>).detail;
+    const { url, state } = detail;
     const saved = saves.get(url);
     if (!saved) return;
-    event.preventDefault();
+    const { name } = saved;
+    if (!canConfirm) {
+      event.preventDefault();
+    } else if (!saved.notice) {
+      // Desktop withholds the chosen name from sibling frames. Only the owner knows this blob.
+      if (id === "wordcraft" && state === "completed") detail.name ??= name;
+      // Let the editor acknowledge this event before deciding whether to keep a retry.
+      await Promise.resolve();
+    }
     saves.delete(url);
     report();
-    const { name } = saved;
+    if (canConfirm && event.defaultPrevented && !saved.notice) return;
     if (state === "completed") {
       // An earlier file was offered under another name, so it didn't replace the newest.
       if (!earlier(saved)) {
@@ -169,6 +180,32 @@ function installSaveResult(id: string) {
     // If VectorCraft can't answer, the notice still holds the drawing.
     if (id === "vectorcraft") markUnsaved(name).catch(() => {});
   });
+
+  // WordCraft acknowledges the matching save itself. DeckCraft and GridCraft only listen,
+  // so acknowledge after their callback runs. Native dispatch still handles once and abort.
+  if (id === "deckcraft" || id === "gridcraft") {
+    const wrappers = new WeakMap<EventListenerOrEventListenerObject, EventListener>();
+    const listen = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    window.addEventListener = (...args: Parameters<typeof listen>) => {
+      const [type, listener, options] = args;
+      if (type !== download || !listener) return listen(...args);
+      if (!wrappers.has(listener)) {
+        wrappers.set(listener, (event) => {
+          if (typeof listener === "function") listener.call(window, event);
+          else listener.handleEvent(event);
+          const { url } = (event as CustomEvent<{ url: string }>).detail;
+          if (saves.has(url)) event.preventDefault();
+        });
+      }
+      listen(type, wrappers.get(listener)!, options);
+    };
+    window.removeEventListener = (...args: Parameters<typeof remove>) => {
+      const [type, listener, options] = args;
+      if (type !== download || !listener) return remove(...args);
+      remove(type, wrappers.get(listener) ?? listener, options);
+    };
+  }
 }
 
 /** Packaged editors that manage save results themselves (no EditorSaveGuest injection). */
@@ -178,14 +215,22 @@ export const SELF_MANAGED_SAVE_EDITORS: ReadonlySet<string> = new Set([
   "notecraft",
 ]);
 
+// Their current builds wait for the save window themselves. An installed copy can predate that: a
+// cached release, or a person's own edited build. So each page shows which kind it is.
+const CONFIRMING_EDITORS: ReadonlySet<string> = new Set(["gridcraft", "deckcraft", "wordcraft"]);
+
 export function editorSaveScript(
   url: URL,
   app: { version: string; sha256: string },
   origin: string,
 ): string {
-  const id = catalogFrame(url, app, origin)?.id;
+  // After an update, the first open still serves the older cached release.
+  const release = artcraftCatalog.find(
+    (item) => CONFIRMING_EDITORS.has(item.id) && url.host === `${item.id}.artcraft.invalid`,
+  )?.web;
+  const id = catalogFrame(url, release ?? app, origin)?.id;
   // The team builds of FigCraft and PhotoCraft wait for the save window themselves. NoteCraft keeps
   // its notes in its own storage, so its downloads are only copies.
   if (!id || SELF_MANAGED_SAVE_EDITORS.has(id)) return "";
-  return `<script>(${installSaveResult.toString()})(${JSON.stringify(id)});</script>`;
+  return `<script>(${installSaveResult.toString()})(${JSON.stringify(id)},${CONFIRMING_EDITORS.has(id)});</script>`;
 }

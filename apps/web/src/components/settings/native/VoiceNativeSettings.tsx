@@ -18,7 +18,7 @@ import {
 const decodeVoiceSetupEvent = Schema.decodeUnknownOption(DesktopVoiceSetupEventSchema);
 
 /**
- * Per-app native settings for Voice (dictation, launch at login, guided setup). Self-contained so
+ * Per-app native settings for Voice (dictation and guided setup). Self-contained so
  * the same surface renders both in Desktop Settings and in the Voice app's own settings, per the
  * per-app settings placement decision (orchestrator 11/4 06:50).
  */
@@ -114,21 +114,6 @@ export function VoiceNativeSettings() {
     } catch {
       setMicrophones([]);
     }
-  });
-  const setLaunchAtLogin = useStableCallback(async (enabled: boolean) => {
-    if (!api?.setLaunchAtLogin || voiceMutationPending.current) return;
-    voiceMutationPending.current = true;
-    voiceReadGeneration.current++;
-    setVoiceError(null);
-    try {
-      const result = await api.setLaunchAtLogin(enabled);
-      if (result.status === "ok") setVoice(result);
-      else setVoiceError(gt`Could not change launch at login. Try again.`);
-    } catch {
-      setVoiceError(gt`Could not change launch at login. Try again.`);
-    }
-    voiceReadGeneration.current++;
-    voiceMutationPending.current = false;
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Releases the native setup owner when its settings surface unmounts.
   useEffect(
@@ -269,8 +254,6 @@ export function VoiceNativeSettings() {
             {...(voice.error ? { localError: voice.error } : {})}
             microphones={microphones}
             onRefreshMicrophones={() => void refreshMicrophones()}
-            launchAtLogin={voice.launchAtLogin ?? false}
-            onLaunchAtLoginChange={(enabled) => void setLaunchAtLogin(enabled)}
             onChange={(preferences) => {
               setVoiceUpdating(true);
               setVoiceError(null);

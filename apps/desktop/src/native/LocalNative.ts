@@ -44,15 +44,6 @@ export async function bootLocalNative(options: { stateDir: string; resourcesPath
         { type: "separator" },
         { label: owner ? `Local app: ${owner}` : "No local app", enabled: false },
         {
-          label: "Launch Desktop at login",
-          type: "checkbox",
-          checked: Electron.app.getLoginItemSettings().openAtLogin,
-          click: (item) => {
-            Electron.app.setLoginItemSettings({ openAtLogin: item.checked });
-            draw();
-          },
-        },
-        {
           label: "Revoke local microphone access",
           click: () => {
             void host.revoke().catch(report);

@@ -6,4 +6,4 @@ A granted workspace receives a mode-0600 `.agent-native/native-bridge.json`. Ser
 
 The host validates the gateway identity and live capability declaration on calls and while a policy is active. Gateway rotation revokes the old bridge; use Native settings' Retry local to reconnect. Only one app can own an active lock. The private socket exposes routing operations only, not arbitrary helper commands. The Core Audio helper is bundled by CI and communicates exclusively through inherited pipes. No downloaded native code runs.
 
-The menu bar belongs to Desktop, not the app's webview. A closed window preserves it; a full Desktop quit stops the helper. The menu supports revoking local grants and opting Desktop into launch at login. Local app servers must manage their own lifecycle; their gateway must be available before reconnecting.
+The menu bar belongs to Desktop, not the app's webview. A closed window preserves it; a full Desktop quit stops the helper. The menu supports revoking local grants. Local app servers must manage their own lifecycle; their gateway must be available before reconnecting.
