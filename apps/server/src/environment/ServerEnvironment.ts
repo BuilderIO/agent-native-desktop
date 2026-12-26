@@ -252,6 +252,7 @@ export const make = Effect.gen(function* () {
       inlineMessageContext: true,
       requiredWorktreeBootstrap: true,
       worktreeLaunchWithoutBaseRef: true,
+      worktreeLaunchDefaultBaseRef: true,
       threadSettlement: true,
       threadAutoSettlement: true,
       storageCleanup: true,
