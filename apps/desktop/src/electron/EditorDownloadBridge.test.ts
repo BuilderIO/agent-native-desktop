@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Verifies staged file lifecycle on a temporary directory.
+// oxlint-disable effecttsgo/node-builtin-import -- Verifies staged file lifecycle on a temporary directory.
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -473,8 +473,8 @@ describe("attachEditorDownloadBridge", () => {
     setUnsavedEditorsDeps({
       showMessageBox: async () => {
         // The question closes and the window is focused before the answer is handled.
-        owner.focused = true;
-        await new Promise((resolve) => setTimeout(resolve, 450));
+        owner.focusNow();
+        await vi.advanceTimersByTimeAsync(450);
         return { response: 1, checkboxChecked: false };
       },
     });
@@ -498,11 +498,14 @@ describe("attachEditorDownloadBridge", () => {
       item.finish("completed");
       return item;
     };
+    vi.useFakeTimers();
     const dropped = save("dropped.ecproj");
     await vi.waitFor(() => expect(owner.listenerCount("focus")).toBe(1));
 
     expect(await confirmDiscardUnsavedEditors([browserWindow], "reload")).toBe(true);
-    await vi.waitFor(() => expect(owner.listenerCount("focus")).toBe(0));
+    expect(owner.listenerCount("focus")).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+    vi.useRealTimers();
     expect(showSaveDialog).not.toHaveBeenCalled();
     expect(showErrorBox).not.toHaveBeenCalled();
     expect(NodeFS.existsSync(dropped.savePath!)).toBe(true);
