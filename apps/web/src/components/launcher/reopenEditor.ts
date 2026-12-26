@@ -1,3 +1,4 @@
+import { requestGuestFrameFocus } from "@agent-native/shell/workspaceAppFocus";
 import type { AnyRouter } from "@tanstack/react-router";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { readThreadLayout } from "~/appChatStore";
@@ -34,15 +35,16 @@ export async function confirmEditorReopen(
   id: string,
   name: string,
   current: () => boolean = () => true,
+  onDialogAccepted?: () => void,
 ) {
   if (await (id === "figcraft" ? figcraftSaved() : editorSaved(id))) return current();
-  return (
-    current() &&
-    requestConfirmDialog(
-      m(msg`Reopen ${{ name }}? Save your work first. Unsaved changes may be lost.`),
-      { variant: "destructive" },
-    )
+  if (!current()) return false;
+  const accepted = await requestConfirmDialog(
+    m(msg`Reopen ${{ name }}? Save your work first. Unsaved changes may be lost.`),
+    { variant: "destructive" },
   );
+  if (accepted) onDialogAccepted?.();
+  return accepted;
 }
 
 /**
@@ -64,7 +66,13 @@ export async function reopenEditor(
   const reason = required();
   const mods = tab.pendingMods;
   if (!reason && !mods?.size) return;
-  if (!(await confirmEditorReopen(id, name))) return;
+  if (!fromChat) requestGuestFrameFocus(id);
+  if (
+    !(await confirmEditorReopen(id, name, undefined, () => {
+      if (!fromChat) requestGuestFrameFocus(id);
+    }))
+  )
+    return;
   // While the dialog was open the change may have been undone or changed, or the tab closed or
   // reopened: what was confirmed no longer applies.
   const current = liveTab(id);

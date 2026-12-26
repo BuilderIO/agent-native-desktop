@@ -833,7 +833,9 @@ export function LauncherSurface({
                         pending={pendingMods}
                         url={url}
                         edition={editions[app.id] ?? 0}
-                        visible={show && !listing && !pickerOpen && active === app.id}
+                        visible={
+                          show && !listing && !pickerOpen && !showingMods && active === app.id
+                        }
                       />
                     ) : app.id === "t3" ? (
                       <T3Editor
@@ -849,7 +851,9 @@ export function LauncherSurface({
                       <>
                         <EditorFrame
                           key={editions[app.id] ?? 0}
-                          visible={show && !listing && !pickerOpen && active === app.id}
+                          visible={
+                            show && !listing && !pickerOpen && !showingMods && active === app.id
+                          }
                           editorId={app.id}
                           pending={pendingMods}
                           photo={photo}

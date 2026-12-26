@@ -418,6 +418,29 @@ it("restores a saved local app by ID and keeps a neighboring draft mounted", asy
   expect(source.mock.calls).toEqual([[{ action: "localList" }]]);
 });
 
+it("does not revive a cancelled focus wish after an async local app restore completes", async () => {
+  setup();
+  const apps = [{ id: "saved", name: "Notes", draft: false }];
+  const list = Promise.withResolvers<{ apps: typeof apps }>();
+  const source = vi.fn(async ({ action, id }: { action: string; id?: string }) =>
+    action === "localList" ? list.promise : { url: "about:blank#" + id },
+  );
+  vi.stubGlobal("launcherPackages", { source });
+  const focus = await import("@agent-native/shell/workspaceAppFocus");
+  const requestSpy = vi.spyOn(focus, "requestGuestFrameFocus");
+  const library = await import("./library");
+  const restoring = library.restoreEditorTab("local:saved", false);
+  // Recorded once at start, before async lookup completes.
+  expect(requestSpy).toHaveBeenCalledExactlyOnceWith("local:saved");
+  requestSpy.mockClear();
+  list.resolve({ apps });
+  await restoring;
+  expect(library.activeEditor()).toBe("local:saved");
+  expect(library.visibleChatEditor()).toBeNull();
+  // Completing the async restore must not create a second wish (which would revive a cancelled one).
+  expect(requestSpy).not.toHaveBeenCalled();
+});
+
 it("skips a deleted local app and ignores a lookup after switching tabs", async () => {
   setup();
   const apps = [{ id: "saved", name: "Notes", draft: false }];
