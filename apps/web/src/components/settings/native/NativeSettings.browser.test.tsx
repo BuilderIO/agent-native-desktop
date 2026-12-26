@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   voicePreferences: vi.fn(),
   updateVoicePreferences: vi.fn(),
   setVoiceEnabled: vi.fn(),
+  setLaunchAtLogin: vi.fn(),
   voiceSetup: vi.fn(),
   abortVoiceSetup: vi.fn(),
 }));
@@ -117,6 +118,7 @@ function installBridge() {
         voicePreferences: state.voicePreferences,
         updateVoicePreferences: state.updateVoicePreferences,
         setVoiceEnabled: state.setVoiceEnabled,
+        setLaunchAtLogin: state.setLaunchAtLogin,
         listPermissions: async () => ({ status: "unavailable" }),
         openPermissionHelp: async () => undefined,
         openClips: async () => undefined,
@@ -143,6 +145,7 @@ async function setup(
   state.decide.mockReset().mockResolvedValue({ status: "ok", value: undefined });
   state.voicePreferences.mockReset().mockResolvedValue(voice);
   state.updateVoicePreferences.mockReset();
+  state.setLaunchAtLogin.mockReset();
   state.setVoiceEnabled.mockReset().mockResolvedValue({ status: "unavailable" });
   state.voiceSetup.mockReset().mockImplementation(async (command) =>
     command.type === "checkPermissions"
@@ -223,6 +226,28 @@ it("refreshes the voice session while mounted and clears a signed-out snapshot",
   });
   expect(screen.container.textContent).toContain("Sign in to a Voice workspace");
   expect(screen.container.textContent).not.toContain("Voice model downloading");
+});
+
+it("only changes launch at login when the person chooses it", async () => {
+  const voice = {
+    status: "ok",
+    preferences: voicePreferences,
+    state: "Voice enabled",
+    enabled: true,
+    launchAtLogin: false,
+  };
+  await using _screen = await setup([], voice);
+  const toggle = page.getByRole("checkbox", { name: /Launch at login/ });
+  await expect.element(toggle).not.toBeChecked();
+  expect(state.setLaunchAtLogin).not.toHaveBeenCalled();
+  const enabled = { ...voice, launchAtLogin: true };
+  state.setLaunchAtLogin.mockResolvedValue(enabled);
+  state.voicePreferences.mockResolvedValue(enabled);
+  await toggle.click();
+  expect(state.setLaunchAtLogin).toHaveBeenCalledExactlyOnceWith(true);
+  await expect.element(toggle).toBeChecked();
+  expect(state.setVoiceEnabled).not.toHaveBeenCalled();
+  expect(state.updateVoicePreferences).not.toHaveBeenCalled();
 });
 
 it("enables voice dictation through the backend and reflects the returned state", async () => {

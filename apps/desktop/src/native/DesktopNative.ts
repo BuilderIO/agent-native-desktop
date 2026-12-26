@@ -391,10 +391,8 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
   };
   let calendarEnabled = false;
   let reminders = saved.reminders;
-  // Launch-at-login default. The provenance is captured before any write: boot.ts
-  // samples whether the app base dir already existed, and the durable marker here
-  // records the decision. Only a fresh packaged install may enable startup, and the
-  // decision is persisted before the OS call so a failed save cannot re-register.
+  // Preserve the OS choice, including earlier automatic registrations. The first-launch
+  // marker records the observed setting without adding or removing a login item.
   // oxlint-disable-next-line effecttsgo/process-env-in-effect -- reads the packaged-install marker the launcher sets.
   const baseDirSignal = process.env.AGENT_NATIVE_BASE_DIR_PREEXISTING;
   const baseDirPreexisting: boolean | "unknown" =
@@ -420,7 +418,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     read: () => Electron.app.getLoginItemSettings().openAtLogin,
     persistMarker: (launchAtLogin) =>
       persistStartupLoginMarker(firstLaunchMarkerPath, environment.appVersion, launchAtLogin),
-    enable: () => Electron.app.setLoginItemSettings({ openAtLogin: true }),
   });
   let startAtLogin = startupLogin.enabled;
   let startupLoginMessage =

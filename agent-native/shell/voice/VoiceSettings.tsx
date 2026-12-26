@@ -120,6 +120,19 @@ export function VoiceSettings({
             <option value="option+space">Option + Space</option>
           </select>
         </div>
+        {onLaunchAtLoginChange && (
+          <label className="voice-choice">
+            <input
+              type="checkbox"
+              checked={launchAtLogin}
+              onChange={(event) => onLaunchAtLoginChange(event.target.checked)}
+            />
+            <span>
+              <strong>Launch at login</strong>
+              <small>The dictation shortcut only works while Agent-Native is running.</small>
+            </span>
+          </label>
+        )}
         <div className="voice-field">
           <label htmlFor={`${id}-microphone`}>Microphone</label>
           <select
@@ -152,16 +165,6 @@ export function VoiceSettings({
           <button type="button" onClick={onRefreshMicrophones}>
             Refresh microphones
           </button>
-        )}
-        {onLaunchAtLoginChange && (
-          <label className="voice-choice">
-            <input
-              type="checkbox"
-              checked={launchAtLogin}
-              onChange={(event) => onLaunchAtLoginChange(event.target.checked)}
-            />
-            <span>Launch at login</span>
-          </label>
         )}
       </fieldset>
       <fieldset className="voice-settings__section">
