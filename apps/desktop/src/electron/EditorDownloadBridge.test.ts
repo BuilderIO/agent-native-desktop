@@ -757,6 +757,113 @@ describe("attachEditorDownloadBridge", () => {
     expect(await NodeFSP.readFile(item2.savePath!, "utf8")).toBe("QUIT-BYTES");
   });
 
+  it("shows no error box when the window goes or its work is discarded behind an open Save dialog", async () => {
+    for (const end of ["cancelled", "rejected"] as const) {
+      for (const discard of [true, false]) {
+        const dir = await makeTempDir();
+        const session = new FakeSession(dir);
+        const owner = new FakeWindow(true);
+        const window = owner as unknown as Electron.BrowserWindow;
+        stoppers.push(watchUnsavedEditors(window));
+        setUnsavedEditorsDeps({
+          showMessageBox: async () => ({ response: 1, checkboxChecked: false }),
+        });
+        let closeDialog = () => {};
+        const dialogClosed = new Promise<void>((resolve) => {
+          closeDialog = resolve;
+        });
+        const showSaveDialog = vi.fn(async () => {
+          await dialogClosed;
+          if (end === "rejected") throw new Error("Window destroyed");
+          return { canceled: true, filePath: "" };
+        });
+        const showErrorBox = vi.fn();
+        stoppers.push(
+          attachEditorDownloadBridge(session, () => owner, { showSaveDialog, showErrorBox }),
+        );
+        let gone = false;
+        const isDestroyed = vi.fn(() => gone);
+        const contents: EditorDownloadWebContentsLike = {
+          isDestroyed,
+          mainFrame: { framesInSubtree: [] },
+        };
+        const item = new FakeDownloadItem(
+          "blob:t3code://effectcraft.artcraft.invalid/dialog-open",
+          "dialog-open.ecproj",
+          "KEPT-BYTES",
+        );
+        session.emit("will-download", {}, item, contents);
+        item.finish("completed");
+        await vi.waitFor(() => expect(showSaveDialog).toHaveBeenCalledOnce());
+
+        if (discard) expect(await confirmDiscardUnsavedEditors([window], "reload")).toBe(true);
+        else owner.closeNow();
+        isDestroyed.mockClear();
+        gone = true;
+        closeDialog();
+        await vi.waitFor(() => expect(isDestroyed).toHaveBeenCalled());
+        expect(await NodeFSP.readFile(item.savePath!, "utf8")).toBe("KEPT-BYTES");
+        expect(showErrorBox).not.toHaveBeenCalled();
+      }
+    }
+  });
+
+  it("lets a save in one window go on while another window is being asked about unsaved work", async () => {
+    const dir = await makeTempDir();
+    const session = new FakeSession(dir);
+    const asked = new FakeWindow(true);
+    const other = new FakeWindow(true);
+    let answer: (value: Electron.MessageBoxReturnValue) => void = () => {};
+    const showMessageBox = vi.fn(
+      () =>
+        new Promise<Electron.MessageBoxReturnValue>((resolve) => {
+          answer = resolve;
+        }),
+    );
+    setUnsavedEditorsDeps({ showMessageBox });
+    const showSaveDialog = vi.fn(async (_window: unknown) => ({ canceled: true, filePath: "" }));
+    let current = asked;
+    stoppers.push(attachEditorDownloadBridge(session, () => current, { showSaveDialog }));
+    const contents: EditorDownloadWebContentsLike = {
+      isDestroyed: () => false,
+      mainFrame: {
+        framesInSubtree: [
+          {
+            url: "t3code://effectcraft.artcraft.invalid/",
+            executeJavaScript: vi.fn().mockResolvedValue(true),
+          },
+        ],
+      },
+    };
+    const save = (name: string) => {
+      const item = new FakeDownloadItem(
+        `blob:t3code://effectcraft.artcraft.invalid/${name}`,
+        `${name}.ecproj`,
+      );
+      session.emit("will-download", {}, item, contents);
+      item.finish("completed");
+    };
+
+    asked.focused = false;
+    save("asked");
+    const confirmed = confirmDiscardUnsavedEditors(
+      [asked as unknown as Electron.BrowserWindow],
+      "close",
+    );
+    await vi.waitFor(() => expect(showMessageBox).toHaveBeenCalledOnce());
+    asked.focusNow();
+
+    current = other;
+    save("other");
+    await vi.waitFor(() => expect(showSaveDialog).toHaveBeenCalledOnce());
+    expect(showSaveDialog.mock.calls[0]?.[0]).toBe(other);
+
+    answer({ response: 0, checkboxChecked: false });
+    expect(await confirmed).toBe(false);
+    await vi.waitFor(() => expect(showSaveDialog).toHaveBeenCalledTimes(2));
+    expect(showSaveDialog.mock.calls[1]?.[0]).toBe(asked);
+  });
+
   it("cancels concealed windows without staging and forwards non-staged legacy items", async () => {
     const session = new FakeSession(null);
     const hidden = new FakeWindow(true);

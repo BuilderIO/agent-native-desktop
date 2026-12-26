@@ -111,6 +111,7 @@ const lastInputAt = new WeakMap<BrowserWindow, number>();
 const focusedGuests = new WeakMap<BrowserWindow, WebContents>();
 interface ConfirmKey {
   readonly kind: "views" | "windows";
+  readonly owner?: BrowserWindow;
   readonly action: "quit" | "close" | "restart" | "reload";
   readonly targets: ReadonlySet<object>;
 }
@@ -221,8 +222,11 @@ export function noteFocusedGuest(window: BrowserWindow, contents: WebContents) {
 }
 
 /** True while Desktop is settling saves or confirming unsaved work before quit/close/reload. */
-export function isConfirmingUnsavedEditors(): boolean {
-  return pendingConfirms.length > 0;
+export function isConfirmingUnsavedEditors(window?: BrowserWindow): boolean {
+  if (!window) return pendingConfirms.length > 0;
+  return pendingConfirms.some(({ key }) =>
+    key.kind === "windows" ? key.targets.has(window) : key.owner === window,
+  );
 }
 
 /** Test seam: replaces the native dialog, saving hint sink, or clock. */
@@ -595,7 +599,12 @@ export function confirmCloseUnsavedViews(
   const live = targets.filter(({ contents }) => !contents.isDestroyed?.());
   if (live.length === 0 || window.isDestroyed?.()) return Promise.resolve(true);
   return enqueueConfirm(
-    { kind: "views", action, targets: new Set(live.map(({ contents }) => contents)) },
+    {
+      kind: "views",
+      owner: window,
+      action,
+      targets: new Set(live.map(({ contents }) => contents)),
+    },
     () => {
       const remaining = live.filter(({ contents }) => !contents.isDestroyed?.());
       if (remaining.length === 0 || window.isDestroyed?.()) return Promise.resolve(true);
@@ -629,7 +638,13 @@ export async function checkUnsavedView(contents: WebContents): Promise<boolean> 
 }
 
 function sameConfirmKey(a: ConfirmKey, b: ConfirmKey): boolean {
-  if (a.kind !== b.kind || a.action !== b.action || a.targets.size !== b.targets.size) return false;
+  if (
+    a.kind !== b.kind ||
+    a.owner !== b.owner ||
+    a.action !== b.action ||
+    a.targets.size !== b.targets.size
+  )
+    return false;
   for (const target of a.targets) {
     if (!b.targets.has(target)) return false;
   }

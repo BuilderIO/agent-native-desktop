@@ -181,10 +181,9 @@ async function defaultShowErrorBox(title: string, content: string) {
 }
 
 /**
- * Waits until an unfocused owner window regains focus (e.g. after an Open panel closes),
- * or resolves `"closed"` if the window closes or its work is discarded first. Never times out while
- * a panel stays open. macOS sends no `focus` event when an attached sheet closes, so the state is
- * checked again too, but not while the person is still answering a question about unsaved work.
+ * Waits until the window is focused, or `"closed"` once it closes or its work is discarded. macOS
+ * sends no `focus` event when an attached sheet closes, so the state is polled too. Saves stay
+ * queued while the person answers a question about this window's unsaved work.
  */
 function waitForWindowFocus(
   owner: EditorDownloadWindowLike,
@@ -192,7 +191,8 @@ function waitForWindowFocus(
 ): Promise<"focused" | "closed"> {
   if (discarded.aborted || owner.isDestroyed?.()) return Promise.resolve("closed");
   if (typeof owner.isFocused !== "function") return Promise.resolve("focused");
-  if (owner.isFocused() && !isConfirmingUnsavedEditors()) return Promise.resolve("focused");
+  const confirming = () => isConfirmingUnsavedEditors(owner as unknown as Electron.BrowserWindow);
+  if (owner.isFocused() && !confirming()) return Promise.resolve("focused");
   const emitter = owner as {
     on?: (event: string, listener: () => void) => unknown;
     removeListener?: (event: string, listener: () => void) => unknown;
@@ -201,7 +201,7 @@ function waitForWindowFocus(
   return new Promise((resolve) => {
     const timer = setInterval(() => {
       if (owner.isDestroyed?.()) done("closed");
-      else if (!isConfirmingUnsavedEditors() && owner.isFocused?.()) done("focused");
+      else if (!confirming() && owner.isFocused?.()) done("focused");
     }, 200);
     const done = (outcome: "focused" | "closed") => {
       clearInterval(timer);
@@ -211,7 +211,7 @@ function waitForWindowFocus(
       resolve(outcome);
     };
     const onFocus = () => {
-      if (!isConfirmingUnsavedEditors()) done("focused");
+      if (!confirming()) done("focused");
     };
     const onClosed = () => done("closed");
     emitter.on!("focus", onFocus);
@@ -398,9 +398,9 @@ export function attachEditorDownloadBridge(
       item.once("done", (_doneEvent, state) => resolve(state));
     });
 
-    // A discarded save must not interrupt quitting with an error box.
+    // A discarded save, or one whose window is gone, must not interrupt quitting with an error box.
     const reportDownloadError = (title: string, message: string) => {
-      if (!discarded.signal.aborted) reportError(title, message);
+      if (!discarded.signal.aborted && !owner?.isDestroyed?.()) reportError(title, message);
     };
 
     // Claim the window queue slot at will-download so an older large save never overtakes a newer small save.
@@ -467,7 +467,7 @@ export function attachEditorDownloadBridge(
           if (delivery === "handled" || (delivery === "delivered" && selfManaged)) {
             await NodeFSP.unlink(stagePath).catch(() => {});
           } else if (delivery === "missing") {
-            reportError("Could not save the file", `“${suggestedName}” wasn't saved.`);
+            reportDownloadError("Could not save the file", `“${suggestedName}” wasn't saved.`);
           }
           // When delivery === "delivered" for a reloaded non-self-managed editor, keep the stage
           // without popping an error box because the person pressed Cancel.
@@ -481,7 +481,8 @@ export function attachEditorDownloadBridge(
         }
         if (problem) {
           // Keep the staged file on failed move or full disk so the user can save again.
-          reportError("Could not save the file", problem);
+          // The person already chose where it goes, so they hear about it even if the window closed.
+          if (!discarded.signal.aborted) reportError("Could not save the file", problem);
           await dispatchDownload({
             url,
             state: "interrupted",
@@ -496,7 +497,7 @@ export function attachEditorDownloadBridge(
         });
       } catch {
         // Keep the staged file on unexpected dialog or publish failure.
-        reportError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
+        reportDownloadError("Could not save the file", STAGED_SAVE_WRITE_ERROR);
         await dispatchDownload({
           url,
           state: "interrupted",
