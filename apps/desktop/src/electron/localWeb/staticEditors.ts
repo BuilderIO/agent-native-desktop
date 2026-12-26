@@ -76,3 +76,13 @@ export function connectEditor(editor: StaticEditor, source: string) {
   }
   return source;
 }
+
+// The pinned editor substitutes image/octet-stream for image/png in its canvas download.
+export const mermaidDownloads = {
+  exportExtensions: ["mmd", "svg", "png"],
+  dataPrefixes: {
+    mmd: "data:text/plain;charset=utf-8,",
+    svg: "data:image/svg+xml;base64,",
+    png: "data:image/octet-stream;base64,",
+  },
+} as const;
