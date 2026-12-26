@@ -38,7 +38,7 @@ const usePreparingComposerImageStore = create<{
   readonly byTargetKey: Readonly<Record<string, ReadonlyArray<PreparingComposerImage>>>;
 }>(() => ({ byTargetKey: {} }));
 
-if (typeof window !== "undefined") {
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener(CHECK_CHAT_IMAGES_EVENT, (event) => {
     // Preparation outlives the mounted composer. Its tile disappears before the draft's
     // data URL is saved, so check both sides of the handoff across every target.

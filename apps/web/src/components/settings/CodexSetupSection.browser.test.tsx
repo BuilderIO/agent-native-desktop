@@ -154,7 +154,7 @@ it("discards the return immediately on Cancel even before the server updates", a
   using _bridge = stubGlobal("desktopBridge", bridge);
   await using screen = await render(card());
   await screen.getByRole("button", { name: "Open sign-in page" }).click();
-  await screen.getByRole("button", { name: "Cancel" }).click();
+  await screen.getByRole("button", { name: "Cancel sign-in" }).click();
   await act(() => bridge.callback.resolve("http://127.0.0.1/auth/callback"));
   expect(bridge.cancelProviderAuthCallback).toHaveBeenCalledExactlyOnceWith(authorizationUrl);
   expect(mocks.complete).not.toHaveBeenCalled();

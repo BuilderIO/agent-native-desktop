@@ -1044,14 +1044,8 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const exposureChanged = deferOptionalTools !== hasToolSearch;
     deferOptionalTools = hasToolSearch;
     if (exposureChanged) registerTools();
-    // Completion gateways can silently drop calls to undeclared tools named
-    // in history or guidance. Eagerly load T3 schemas, including after tree
-    // restores, while retaining deferred exposure for Pi's allowlist rules.
-    // Pi still applies --tools/--exclude-tools to this active loadout.
-    // Local Ollama models can lose the workspace call in a large declaration
-    // list. Keep Pi's normal discovery path when its own search is available.
-    // The catalog is tens of thousands of tokens: past a quarter of the model's
-    // window it crowds out the task, so small-context models keep discovery.
+    // Some gateways discard calls to undeclared tools. Load schemas eagerly only when
+    // they fit, so small models keep room for the task and can still discover tools.
     const window = ctx?.model?.contextWindow;
     const fitsContext =
       typeof window !== "number" || window <= 0 || JSON.stringify(catalog).length / 4 <= window / 4;
@@ -1084,11 +1078,8 @@ export default async function t3McpExtension(pi: ExtensionAPI) {
     const missing = required.filter((name) => !current.includes(name));
     if (missing.length > 0 || current.length !== active.length)
       pi.setActiveTools([...current, ...missing]);
-    // An alias is callable only while active, and Pi records every active
-    // declaration in the transcript, hidden or not. Calls to the alias of an
-    // active public tool are renamed at message_end instead. Once tool_search
-    // loads a deferred tool, its alias is already in the transcript: dropping it
-    // re-declares it in the prompt head, so the next request misses the cache.
+    // Pi stores active aliases in the transcript. Dropping a loaded alias re-declares
+    // it in the prompt header and loses the cache on the next request.
     const registered = new Set(pi.getAllTools().map((tool) => tool.name));
     const loaded = pi.getActiveTools();
     const aliases = catalog

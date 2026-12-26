@@ -724,8 +724,13 @@ describe("DesktopUpdates", () => {
       const updateSafetyLayer = DesktopUpdateSafety.layer.pipe(
         Layer.provide(
           Layer.succeed(DesktopLocalEnvironmentAuth.DesktopLocalEnvironmentAuth, {
-            forgetBearerToken: () => Effect.void,
-            getBearerTokenFor: () => Effect.succeed("fixture-token"),
+            forgetBearerToken: () =>
+              Effect.die("Unexpected token invalidation during update check"),
+            getBearerTokenFor: (backend) =>
+              Effect.sync(() => {
+                assert.strictEqual(backend.id, instance.id);
+                return "fixture-token";
+              }),
             getBearerToken: Effect.succeed("fixture-token"),
           }),
         ),

@@ -1,6 +1,6 @@
 import { RegistryContext } from "@effect/atom-react";
 import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
-import { AtomRegistry } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -8,6 +8,10 @@ import "~/index.css";
 import { render, stubGlobal } from "../../../test/render";
 import { AboutSettingsPanel } from "./SettingsPanels";
 
+vi.mock(import("../../lib/telemetryFleet"), async (original) => ({
+  ...(await original()),
+  desktopTelemetryAllowedAtom: (await import("effect/reactivity/Atom")).make(true),
+}));
 vi.mock("../../env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../env")>()),
   isElectron: true,

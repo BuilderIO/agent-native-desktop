@@ -5,7 +5,7 @@ import {
   type BrowserPendingApproval,
 } from "@t3tools/contracts/browserApproval";
 import { type ThreadId } from "@t3tools/contracts/baseSchemas";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {

@@ -17,7 +17,7 @@ import { threadEnvironment } from "../state/threads";
 import { useOrchestrationCommand } from "../state/use-orchestration-command";
 import {
   readEnvironmentServerConfigLoaded,
-  useServerConfigs,
+  useServerConfigEnvironmentIds,
   useProjects,
   useQuietThreadShells,
 } from "../state/entities";
@@ -47,11 +47,7 @@ const project: Project = {
 };
 
 function mockServerConfig() {
-  vi.mocked(useServerConfigs).mockReturnValue(
-    new Map([
-      [project.environmentId, { scratchWorkspaceRoot: null, shellThreadFamilies: false }],
-    ]) as unknown as ReturnType<typeof useServerConfigs>,
-  );
+  vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([project.environmentId]));
 }
 
 function renderSidebar(

@@ -3691,7 +3691,7 @@ export const layerWithOptions = (
         return { persist, cancel };
       };
 
-      const startEventPump = (
+      const startEventPump = Effect.fn("ProviderSessionManager.startEventPump")((
         entry: LiveSessionEntry,
         sessionClosed: Deferred.Deferred<void>,
         initialPersisted: OrchestrationV2ProviderSession,
@@ -3918,7 +3918,7 @@ export const layerWithOptions = (
           ),
           Effect.forkIn(layerScope),
         );
-      };
+      });
 
       // A reconfigured instance stops its processes; a cached session on it would fail every turn.
       const releaseWhenRetired = Effect.fn("ProviderSessionManager.releaseWhenRetired")(function* (

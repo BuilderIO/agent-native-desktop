@@ -1,7 +1,7 @@
 import { DEFAULT_READ_ALOUD_SETTINGS } from "@t3tools/contracts/readAloud";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_HOSTED_APP_URL } from "@t3tools/shared/connectAuth";
-import { splitMarkdown } from "@t3tools/shared/markdownChunks";
+
 import { readAloudText } from "@t3tools/shared/read-aloud";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { type ReactElement } from "react";

@@ -544,6 +544,61 @@ export function useComposerSend(input: ComposerSendInput) {
     composer.resetCursorState({ prompt, ...cursorState });
     return true;
   };
+  const notSentToastId = `chat-send-draft-not-sent:${draftId}`;
+  // Auto balance can move a draft to another machine, and so to another key, while it stays open.
+  const isStillOpen = () => currentRouteThreadKeyRef.current !== null;
+  const reportDraftChangedBeforeSend = () => {
+    const draft = draftId && useComposerDraftStore.getState().getDraftSession(draftId);
+    // A second send can start the thread while the first one still waits.
+    if (draftId && (!draft || draft.promotedTo)) return;
+    if (!draftId && currentRouteThreadKeyRef.current !== routeThreadKey) return;
+    if (!isStillOpen() || !activeThread) {
+      if (!draftId) return;
+      toastManager.add({
+        id: notSentToastId,
+        ...stackedThreadToast({
+          type: "warning",
+          title: m(msg("Message not sent")),
+          description: m(msg("Your new draft was kept.")),
+          timeout: 0,
+          actionProps: {
+            children: m(msg("Open draft")),
+            onClick: () => {
+              void navigate({ to: "/draft/$draftId", params: { draftId } });
+            },
+          },
+        }),
+      });
+      return;
+    }
+    setThreadError(
+      activeThread.id,
+      m(msg("Draft changed while preparing this message. Review it and send again.")),
+    );
+  };
+  const waitBeforeSend = async <T>(pending: Promise<T>) => {
+    const finishWatching = watchComposerSendEdits(composerDraftTarget);
+    const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
+    const fanoutSelections = appAtomRegistry.get(fanoutSelectionsAtom);
+    sendInFlightRef.current = true;
+    const result = await pending
+      .catch((error: unknown) => {
+        finishWatching();
+        return Promise.reject(error);
+      })
+      .finally(() => {
+        sendInFlightRef.current = false;
+      });
+    const watchedStatus = finishWatching();
+    const draftStatus =
+      watchedStatus === "ready" &&
+      !Equal.equals(fanoutSelections, appAtomRegistry.get(fanoutSelectionsAtom))
+        ? "edited"
+        : watchedStatus;
+    const sameRoute = currentRouteThreadKeyRef.current === routeThreadKey;
+    if (draftStatus === "edited") reportDraftChangedBeforeSend();
+    return { result, draftReady: draftStatus === "ready", sameRoute };
+  };
   const onSend = async (
     e?: { preventDefault: () => void },
     dispatchMode: ComposerDispatchMode = "auto",
@@ -2533,59 +2588,6 @@ export function useComposerSend(input: ComposerSendInput) {
   };
 
   const onSendLatest = useStableCallback(onSend);
-  const notSentToastId = `chat-send-draft-not-sent:${draftId}`;
-  // Auto balance can move a draft to another machine, and so to another key, while it stays open.
-  const isStillOpen = () => currentRouteThreadKeyRef.current !== null;
-  const reportDraftChangedBeforeSend = () => {
-    const draft = draftId && useComposerDraftStore.getState().getDraftSession(draftId);
-    // A second send can start the thread while the first one still waits.
-    if (!draft || draft.promotedTo) return;
-    if (!isStillOpen() || !activeThread) {
-      toastManager.add({
-        id: notSentToastId,
-        ...stackedThreadToast({
-          type: "warning",
-          title: m(msg("Message not sent")),
-          description: m(msg("Your new draft was kept.")),
-          timeout: 0,
-          actionProps: {
-            children: m(msg("Open draft")),
-            onClick: () => {
-              void navigate({ to: "/draft/$draftId", params: { draftId } });
-            },
-          },
-        }),
-      });
-      return;
-    }
-    setThreadError(
-      activeThread.id,
-      m(msg("Draft changed while preparing this message. Review it and send again.")),
-    );
-  };
-  const waitBeforeSend = async <T>(pending: Promise<T>) => {
-    const finishWatching = watchComposerSendEdits(composerDraftTarget);
-    const fanoutSelectionsAtom = draftFanoutSelectionsAtom(routeThreadKey);
-    const fanoutSelections = appAtomRegistry.get(fanoutSelectionsAtom);
-    sendInFlightRef.current = true;
-    const result = await pending
-      .catch((error: unknown) => {
-        finishWatching();
-        return Promise.reject(error);
-      })
-      .finally(() => {
-        sendInFlightRef.current = false;
-      });
-    const watchedStatus = finishWatching();
-    const draftStatus =
-      watchedStatus === "ready" &&
-      !Equal.equals(fanoutSelections, appAtomRegistry.get(fanoutSelectionsAtom))
-        ? "edited"
-        : watchedStatus;
-    const sameRoute = currentRouteThreadKeyRef.current === routeThreadKey;
-    if (draftStatus === "edited") reportDraftChangedBeforeSend();
-    return { result, draftReady: draftStatus === "ready", sameRoute };
-  };
   const sendWithEnvironmentRefresh = async (...args: Parameters<typeof onSend>) => {
     const refresh =
       args[3] || sendInFlightRef.current || readPendingEnvironmentChange() !== null

@@ -1,3 +1,5 @@
+import { mSource, msg } from "gt-react";
+import type { MessageResolver as M } from "../../i18n/messages";
 import {
   type FleetBoardConnectInput,
   type FleetBoardConnectionStatus,
@@ -19,6 +21,7 @@ export function resolveFleetBoardJoinPreview(
   rawJoinInput: string,
   actorOverride: string,
   humanOverride: string,
+  m: M = mSource,
 ): FleetBoardJoinPreview {
   const trimmed = rawJoinInput.trim();
   if (trimmed.length === 0) {
@@ -42,7 +45,7 @@ export function resolveFleetBoardJoinPreview(
       actorName: actorOverride.trim() || null,
       humanName: humanOverride.trim() || null,
       provenancePreview: null,
-      error: "Paste `board join <url> <token>` or a Fleet Board join URL from /agents.",
+      error: m(msg("Paste `board join <url> <token>` or a Fleet Board join URL from /agents.")),
     };
   }
 
@@ -85,12 +88,19 @@ export function buildFleetBoardConnectPayload(
   };
 }
 
-export function formatFleetBoardStatusLabel(status: FleetBoardConnectionStatus): string {
+export function formatFleetBoardStatusLabel(
+  status: FleetBoardConnectionStatus,
+  m: M = mSource,
+): string {
   if (status.state === "connected") {
-    return status.provenance ? `Connected as ${status.provenance}` : "Connected";
+    return status.provenance
+      ? m(msg`Connected as ${{ provenance: status.provenance }}`)
+      : m(msg("Connected"));
   }
   if (status.state === "error") {
-    return status.provenance ? `Reconnect needed (${status.provenance})` : "Connection error";
+    return status.provenance
+      ? m(msg`Reconnect needed (${{ provenance: status.provenance }})`)
+      : m(msg("Connection error"));
   }
-  return "Not connected";
+  return m(msg("Not connected"));
 }

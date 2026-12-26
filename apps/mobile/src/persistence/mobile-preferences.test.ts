@@ -1,5 +1,7 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Layer, Option } from "effect";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import { vi } from "vite-plus/test";
 
 import { MobileDatabase, MobileDatabaseError, type StoredPreferencesJson } from "./mobile-database";

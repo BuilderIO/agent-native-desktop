@@ -1,5 +1,3 @@
-import { type TimelineRow } from "./timelineRowContext";
-import { type WorkEntryIconName } from "@t3tools/client-runtime/work-log/entry-icon";
 import { mSource, msg } from "gt-react";
 import type { MarkdownExtensions } from "~/markdown/wordsHast";
 import { splitsSurrogatePair } from "@t3tools/shared/assistantCitations";
@@ -7,80 +5,6 @@ import { markdownProseDirection, type TextDirection } from "~/textDirection";
 import { formatWorkspaceRelativePath } from "../../filePathDisplay";
 import type { MessageResolver } from "../../i18n/messages";
 import { type TimelineWorkEntry } from "./timelineRowContext";
-
-export function toolGroupSummaryIconName(
-  kind: Extract<TimelineRow, { kind: "work-toggle" }>["summaryKind"],
-): WorkEntryIconName {
-  switch (kind) {
-    case "pull-request":
-    case "link-pr":
-    case "unlink-pr":
-    case "list-prs":
-    case "watch-pr":
-    case "unwatch-pr":
-      return "pull-request";
-    case "read":
-      return "eye";
-    case "edit":
-      return "square-pen";
-    case "command":
-      return "terminal";
-    case "thread-create":
-      return "t3-code";
-    case "browser":
-      return "browser";
-    case "device":
-      return "device";
-    case "computer":
-      return "computer";
-    case "search":
-      return "globe";
-    case "file-search":
-    case "code-search":
-      return "search";
-    case "other":
-      return "wrench";
-    case "dynamic-tool":
-      return "hammer";
-    case "reasoning":
-      return "brain";
-    case "agent-tool":
-      return "bot";
-    case "tone-tool":
-      return "zap";
-    case "update":
-    case "mixed":
-      return "hammer";
-  }
-}
-
-export function workToneIcon(tone: TimelineWorkEntry["tone"]): {
-  iconName: WorkEntryIconName;
-  className: string;
-} {
-  if (tone === "error") {
-    return {
-      iconName: "circle-alert",
-      className: "text-foreground/92",
-    };
-  }
-  if (tone === "thinking") {
-    return {
-      iconName: "brain",
-      className: "text-icon-muted",
-    };
-  }
-  if (tone === "info") {
-    return {
-      iconName: "check",
-      className: "text-muted-foreground",
-    };
-  }
-  return {
-    iconName: "zap",
-    className: "text-foreground/92",
-  };
-}
 
 export function workToneIconClassName(tone: TimelineWorkEntry["tone"]): string {
   if (tone === "thinking") return "text-icon-muted";

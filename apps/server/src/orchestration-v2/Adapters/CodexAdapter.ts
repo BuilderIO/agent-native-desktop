@@ -12,7 +12,7 @@ import {
   type CodexSteerState,
   type CodexSteerUpdate,
 } from "./CodexSteerReceipts.ts";
-import { pipe } from "effect/Function";
+
 import { readAttachmentImageDimensions } from "../../assets/MediaFile.ts";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import { brokenRuntimeError } from "../../provider/providerCompatibility.ts";

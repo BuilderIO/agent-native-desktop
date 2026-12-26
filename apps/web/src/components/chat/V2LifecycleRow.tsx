@@ -34,7 +34,6 @@ import {
   resolveHandoffEndpoints,
   type HandoffEndpoints,
   type HandoffTimelineRun,
-  resolveModelSwitchLabel,
 } from "@t3tools/client-runtime/handoff";
 import {
   formatSubagentDisplayTitle,

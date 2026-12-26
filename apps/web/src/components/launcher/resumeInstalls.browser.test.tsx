@@ -4,7 +4,7 @@ import { EnvironmentId, ThreadId, type MessageId } from "@t3tools/contracts/base
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Effect from "effect/Effect";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { APP_VERSION } from "~/branding";

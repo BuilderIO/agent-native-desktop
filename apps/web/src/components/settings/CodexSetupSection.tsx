@@ -48,7 +48,7 @@ import { ChatGptConnectionButton } from "./ChatGptConnectionButton";
 import { ChatGptUsageButton } from "./ChatGptUsageButton";
 import { ChatGptAccountPicker } from "./ChatGptAccountPicker";
 import { Input } from "../ui/input";
-import { RedactedSensitiveText } from "./RedactedSensitiveText";
+
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import {
@@ -979,7 +979,7 @@ export function CodexManagedRuntimeFields({
     <>
       <ManagedPathRow
         title={gt`Command`}
-        description={gt`The copy of Codex that T3 Code installed.`}
+        description={gt`The copy of Codex that Agent-Native installed.`}
         path={installation.data?.executablePath}
         missing={installation.error ? gt`Could not read runtime path` : gt`Not installed`}
       />
@@ -1001,7 +1001,7 @@ export function CodexManagedRuntimeFields({
   );
 }
 
-/** A path T3 Code picks, shown to be read and copied, not edited. */
+/** A path Agent-Native picks, shown to be read and copied, not edited. */
 function ManagedPathRow({
   title,
   description,

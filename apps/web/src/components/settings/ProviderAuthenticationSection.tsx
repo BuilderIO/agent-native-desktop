@@ -44,7 +44,7 @@ import { serverEnvironment } from "../../state/server";
 import { useAtomCommand } from "../../state/use-atom-command";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
-import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
+
 import { readProviderAuthCallbackMode } from "./providerSignInRouting";
 import {
   Menu,
@@ -330,6 +330,7 @@ export function ProviderAuthenticationSection({
                     url={url}
                     disabled={disabled}
                     onCopy={() => {
+                      setError(null);
                       if (interaction?.type === "browser" && interaction.requiresConsent)
                         void send({ type: "browser", action: "accept" });
                     }}
@@ -805,7 +806,7 @@ export function ProviderAccountMenu({
 }
 
 /** Whether the provider may save the sign-in in a file without encryption. */
-export function ProviderAuthPlaintextChoice({
+function ProviderAuthPlaintextChoice({
   size,
   disabled,
   onChoose,

@@ -1,6 +1,6 @@
 import { isPreClearedAppReview } from "@t3tools/contracts/agentNativeApps";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useEffect, useEffectEvent, useRef, useState } from "react";

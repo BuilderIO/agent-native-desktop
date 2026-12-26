@@ -2,7 +2,7 @@ import { isChunkLoadError, isChunkLoadMessage } from "./chunkReloadGuard";
 import { DESKTOP_NATIVE_WORKSPACES, isBuilderOnlyLabsApp } from "@agent-native/shell/appProfile";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import {
   type ClientTelemetryEventName,
   PublishIntentEntry,

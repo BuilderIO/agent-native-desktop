@@ -5,6 +5,23 @@
   "settings": {
     "addProjectBaseDirectory": { "value": "", "locked": true },
     "agentFeedback": { "value": { "mode": "off" }, "locked": true },
+    "aiBrowserAgentControl": { "value": true, "locked": true },
+    "aiBrowserEnabled": { "value": true, "locked": true },
+    "aiBrowserMemoryEnabled": { "value": false, "locked": true },
+    "aiBrowserPageContext": { "value": true, "locked": true },
+    "alwaysOn": {
+      "value": {
+        "quietHours": { "enabled": true, "start": "21:00", "end": "08:00" },
+        "frequency": "balanced",
+        "stayAwake": true,
+        "breakThrough": false,
+        "slackWatch": { "channels": [] }
+      },
+      "locked": true
+    },
+    "alwaysOnAgentEnabled": { "value": false, "locked": true },
+    "alwaysOnAppCardsEnabled": { "value": true, "locked": true },
+    "alwaysOnProactiveEnabled": { "value": true, "locked": true },
     "autoResumeLimitedThreads": { "value": false, "locked": true },
     "autoUpdateProviders": { "value": false, "locked": true },
     "automaticGitFetchInterval": { "value": 30000, "locked": true },
@@ -17,11 +34,13 @@
     "branchNameInstructions": { "value": "", "locked": true },
     "branchNamePrefix": { "value": "corp", "locked": false },
     "branchNamingMode": { "value": "static", "locked": true },
+    "browserSitePolicies": { "value": {}, "locked": true },
     "cloudSpeechCredentials": {
       "value": { "openai": "", "xai": "", "openrouter": "", "elevenlabs": "" },
       "locked": true
     },
     "codexMcpToolApprovals": { "value": [], "locked": true },
+    "computerUseOnboardingCompleted": { "value": false, "locked": true },
     "continueThreadsAfterServerUpdate": { "value": true, "locked": true },
     "defaultAppearance": { "value": "", "locked": true },
     "defaultAppearanceSetAt": { "value": "", "locked": true },
@@ -34,6 +53,7 @@
     "defaultTheme": { "value": "", "locked": true },
     "defaultThemeSetAt": { "value": "", "locked": true },
     "defaultThreadEnvMode": { "value": "worktree", "locked": true },
+    "deleteOldToolCalls": { "value": false, "locked": true },
     "deviceHosts": {
       "value": [{ "kind": "ssh", "id": "mac-1", "label": "Mac 1", "target": "ci@mac-1" }],
       "locked": true
@@ -46,13 +66,15 @@
     "easDeviceHosts": { "value": [], "locked": true },
     "enableAgentBrowserAccess": { "value": false, "locked": true },
     "enableAgentDeviceAccess": { "value": false, "locked": true },
+    "enableAppsAndModsOnboarding": { "value": false, "locked": true },
+    "enableComputerUse": { "value": true, "locked": true },
     "enableDeviceSupport": { "value": false, "locked": true },
     "enablePreviewTunnel": { "value": false, "locked": true },
     "enableProviderUpdateChecks": { "value": true, "locked": true },
+    "enabledStarterMods": { "value": [], "locked": true },
     "environmentIcon": { "value": null, "locked": true },
     "environmentName": { "value": "", "locked": true },
     "fallbackModelSelection": { "value": null, "locked": true },
-    "deleteOldToolCalls": { "value": false, "locked": true },
     "fastWorktreeCheckout": { "value": false, "locked": true },
     "favorites": { "value": null, "locked": true },
     "ghqCloneLayout": { "value": false, "locked": true },
@@ -62,9 +84,12 @@
     "hideTaggedThreads": { "value": false, "locked": true },
     "idleCompaction": { "value": "off", "locked": true },
     "keepAwakeWhileAgentsWork": { "value": true, "locked": true },
+    "localAppEditingEnabled": { "value": false, "locked": true },
     "mcpServers": { "value": {}, "locked": true },
     "newWorktreesStartFromOrigin": { "value": true, "locked": true },
     "offeredSourceControlProviders": { "value": {}, "locked": true },
+    "pausedStarterMods": { "value": [], "locked": true },
+    "preferWorkspaceMailAndCalendar": { "value": true, "locked": true },
     "previousWorktreesDirectories": { "value": [], "locked": true },
     "projectSettingsFolded": { "value": false, "locked": true },
     "promptSuggestionsEnabled": { "value": true, "locked": true },
@@ -80,6 +105,8 @@
     "reviewGuideModelSelection": { "value": null, "locked": true },
     "reviewGuidesEnabled": { "value": false, "locked": true },
     "secretProviders": { "value": {}, "locked": true },
+    "sessionReplayOptIn": { "value": false, "locked": true },
+    "showLabsApps": { "value": false, "locked": true },
     "sidebarAutoSettleAfterDays": { "value": 7, "locked": true },
     "sidebarAutoSettleKeepPullRequests": { "value": false, "locked": true },
     "sidebarAutoSettleOnMerge": { "value": true, "locked": true },
@@ -137,13 +164,11 @@
     "usageHistoryRetentionDays": { "value": 92, "locked": true },
     "usageLimitSources": { "value": {}, "locked": true },
     "usageModelAliases": { "value": {}, "locked": true },
-    "usageModelFilter": {
-      "value": { "include": [{ "model": "gpt-6-luna" }] },
-      "locked": true
-    },
+    "usageModelFilter": { "value": { "include": [{ "model": "gpt-6-luna" }] }, "locked": true },
     "usagePriceOverrides": { "value": {}, "locked": true },
     "workflowSkippedRunsKept": { "value": 500, "locked": true },
     "workflowsEnabled": { "value": false, "locked": true },
+    "workspaceAppsNoApprovals": { "value": false, "locked": true },
     "worktreeCleanup": { "value": { "mode": "off" }, "locked": true },
     "worktreeSubmodules": { "value": "recursive", "locked": true },
     "worktreesDirectory": { "value": "", "locked": true }
@@ -186,10 +211,6 @@
         }
       }
     },
-    "updates": {
-      "mode": "auto",
-      "feedUrl": "https://updates.example/t3",
-      "allowNightly": false
-    }
+    "updates": { "mode": "auto", "feedUrl": "https://updates.example/t3", "allowNightly": false }
   }
 }

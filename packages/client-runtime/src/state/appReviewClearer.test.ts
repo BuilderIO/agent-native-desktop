@@ -4,7 +4,7 @@ import {
 } from "@t3tools/contracts/agentNativeApps";
 import * as Cause from "effect/Cause";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { appReviewClearer, clearPreClearedAppReview } from "./appReviewClearer.ts";
 
 type WorkspaceAppApprovalOutcome = NonNullable<AppActionApprovalDecisionInput["reviewOutcome"]>;

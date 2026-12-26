@@ -704,8 +704,11 @@ it.effect(
         assert.strictEqual(delivery?.flowId, request.flowId);
         assert.include(delivery?.callbackUrl ?? "", "code=reopened-code");
       }).pipe(
-        Effect.provide(layerDesktopClerk(true, [], "darwin", undefined, shell, listeners)),
-        Effect.provide(DesktopState.layer),
+        Effect.provide(
+          layerDesktopClerk(true, [], "darwin", undefined, shell, listeners).pipe(
+            Layer.provideMerge(DesktopState.layer),
+          ),
+        ),
         Effect.provideService(HostProcess.Arguments, ["t3"]),
         Effect.provideService(ElectronApp.ElectronApp, electronApp),
         Effect.provideService(ElectronDialog.ElectronDialog, ignoreDialog),

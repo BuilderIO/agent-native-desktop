@@ -205,7 +205,7 @@ function isT3RuntimeBlock(text: string): boolean {
   const infoEnd = text.indexOf("</runtime_info>");
   if (infoEnd === -1 || /[\r\n]/.test(text.slice(0, infoEnd))) return false;
   if (
-    !/^<runtime_info>In case you're asked: you are running in (?:T3 Code|Agent-Native) through the /.test(
+    !/^<runtime_info>In case you're asked: you are running in (?:Agent-Native|Agent-Native) through the /.test(
       text,
     )
   )

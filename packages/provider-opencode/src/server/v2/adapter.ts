@@ -3640,7 +3640,6 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           if (tool !== undefined) {
             tool.input = event.data.input;
             tool.called = true;
-            tool.canBackground = tool.name === "shell" && tool.input["background"] !== true;
             yield* nameCall(event.data.id);
           }
           return yield* emitTool(state, turn, event.data.id, "running");
@@ -5914,9 +5913,10 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               // Longer than OpenCode tries, so that it is not cut short.
               Effect.timeout("1 minute"),
               Effect.catchCause((cause) =>
-                Effect.logWarning("Could not add T3 Code's MCP server to OpenCode.", cause).pipe(
-                  Effect.as(false),
-                ),
+                Effect.logWarning(
+                  "Could not add Agent-Native's MCP server to OpenCode.",
+                  cause,
+                ).pipe(Effect.as(false)),
               ),
               Effect.forkIn(sessionScope, { startImmediately: true }),
             ),
@@ -5927,7 +5927,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           Effect.timeoutOrElse({
             duration: INVENTORY_TIMEOUT,
             orElse: () =>
-              Effect.logWarning("T3 Code's MCP server in OpenCode is still starting.").pipe(
+              Effect.logWarning("Agent-Native's MCP server in OpenCode is still starting.").pipe(
                 Effect.as(false),
               ),
           }),

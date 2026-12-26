@@ -172,7 +172,6 @@ function useFetchedTurnItem(
   source: TurnItemSource | undefined,
   skip = false,
 ) {
-  const gt = useGT();
   const { item, wireItem, fetches, detail } = useResolvedTurnItem(
     projectedItem,
     environmentId,

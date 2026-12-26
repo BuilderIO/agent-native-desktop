@@ -231,6 +231,7 @@ it.each(["claudeAgent", "antigravity"])(
       },
     });
     setup.openExternal.mockRejectedValueOnce(new Error("blocked"));
+    using _fallback = vi.spyOn(document, "execCommand").mockReturnValue(false);
     using write = vi
       .spyOn(navigator.clipboard, "writeText")
       .mockRejectedValueOnce(new DOMException("Denied", "NotAllowedError"))
@@ -240,7 +241,7 @@ it.each(["claudeAgent", "antigravity"])(
     });
     const draft = "http://127.0.0.1/callback";
     await userEvent.fill(screen.callbackInput(), draft);
-    await screen.click("Open browser");
+    await screen.click("Open sign-in page");
     await expect.element(screen.getByRole("alert")).toBeVisible();
     await screen.click("Copy sign-in link");
     await expect.element(screen.getByText("Could not copy the sign-in link.")).toBeVisible();
@@ -248,7 +249,7 @@ it.each(["claudeAgent", "antigravity"])(
     expect(write.mock.calls).toEqual([[url], [url]]);
     expect(screen.callbackInput().value).toBe(draft);
     expect(screen.getByRole("alert").query()).toBeNull();
-    await screen.click("Open browser");
+    await screen.click("Open sign-in page");
     expect(setup.openExternal.mock.calls).toEqual([[url], [url]]);
     expect(screen.callbackInput().value).toBe(draft);
     expect(setup.completeAuth).not.toHaveBeenCalled();
@@ -330,7 +331,7 @@ describe("Claude sign-in", () => {
     });
     await publish();
     expect(screen.callbackInput()).toBeNull();
-    await screen.click("Open browser");
+    await screen.click("Open sign-in page");
     expect(setup.openExternal).toHaveBeenCalledExactlyOnceWith(url);
   });
 
@@ -358,7 +359,7 @@ describe("Claude sign-in", () => {
     resetSetup();
     setup.auth = { ...waiting("expired"), phase: "failed", interaction: null };
     await using screen = await renderClaude();
-    for (const name of ["Open browser", "Copy sign-in link", "Continue"]) {
+    for (const name of ["Open sign-in page", "Copy sign-in link", "Continue"]) {
       expect(screen.getByRole("button", { name }).query()).toBeNull();
     }
     await screen.getByRole("button", { name: "Retry sign-in" }).click();

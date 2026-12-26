@@ -1,7 +1,8 @@
 import { appAtomRegistry, AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { render, stubGlobal } from "../../../test/render";
 import { WorkspaceAppAutomation } from "./WorkspaceAppAutomation";

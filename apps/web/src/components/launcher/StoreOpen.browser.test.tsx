@@ -1,6 +1,6 @@
 import { readConnectAi } from "~/lib/connectAi";
 import { newThreadId } from "~/lib/utils";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import { restoreThreadTab } from "./ThreadTabs";

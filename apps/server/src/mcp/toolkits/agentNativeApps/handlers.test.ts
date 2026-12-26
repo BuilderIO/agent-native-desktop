@@ -23,7 +23,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import { taskOutcome } from "../../../telemetry/TaskOutcome.ts";
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";

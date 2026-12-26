@@ -1334,16 +1334,6 @@ export const make = Effect.gen(function* () {
       ),
   );
 
-  // A checkout outside T3 Code, such as `git switch` in the terminal, calls no refresh RPC.
-  // Rereading remote too, without a fetch, sends the new branch with its own PR and counts.
-  const publishCheckedOutRef = Effect.fn("VcsStatusBroadcaster.publishCheckedOutRef")(function* (
-    cwd: string,
-  ) {
-    if (!detailedSubscribers.has(cwd)) return yield* refreshBranchStatusCore(cwd);
-    const { observation, refName, isRepo } = yield* readHeadBranch(cwd);
-    yield* publishBranch(cwd, { refName, isRepo }, observation);
-  });
-
   const publishCheckedOutStatus = Effect.fn("VcsStatusBroadcaster.publishCheckedOutStatus")(
     function* (cwd: string, remoteReads: CheckedOutRemoteReads) {
       if (!detailedSubscribers.has(cwd)) return;

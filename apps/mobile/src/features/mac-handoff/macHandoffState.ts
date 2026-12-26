@@ -16,7 +16,7 @@ import {
   type DesktopHandoffTargetKind,
 } from "@t3tools/contracts/desktopHandoff";
 import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-react-native";
 import { useState } from "react";
 import { Platform } from "react-native";

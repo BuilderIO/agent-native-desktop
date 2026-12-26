@@ -10,7 +10,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { configureDesktopAnalytics, setDesktopEventTransportForTest } from "~/lib/analytics";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type TelemetryTrackInput } from "@t3tools/contracts/telemetry";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
 import { environmentServerConfigsAtom, serverEnvironment } from "~/state/server";

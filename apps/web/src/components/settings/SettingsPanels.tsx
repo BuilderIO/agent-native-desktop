@@ -1,3 +1,4 @@
+import { useTelemetryLockedOffMessage } from "./TelemetrySettings";
 import { IS_AGENT_NATIVE } from "../../branding";
 import { scopedIdleCompaction } from "@t3tools/client-runtime/provider-advanced";
 
@@ -2546,10 +2547,10 @@ const AGENT_FEEDBACK_MODE_LABELS: Record<AgentFeedbackMode, string> = {
 const AGENT_FEEDBACK_MODE_DESCRIPTIONS: Record<AgentFeedbackMode, string> = {
   off: msg("Agents send no feedback to the T3 team."),
   "on-request": msg(
-    "When you ask, agents show you a short report about T3 Code and send it to the T3 team if you approve.",
+    "When you ask, agents show you a short report about Agent-Native and send it to the T3 team if you approve.",
   ),
   auto: msg(
-    "Agents also report T3 Code problems they hit on their own, such as a T3 tool that failed.",
+    "Agents also report Agent-Native problems they hit on their own, such as a T3 tool that failed.",
   ),
 };
 
@@ -2788,7 +2789,8 @@ export function AboutSettingsPanel() {
   const primaryPolicy = usePrimaryManagedPolicy();
   // The Welcome page sets up this computer, so it needs one.
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages);
+  const lockedOff = useTelemetryLockedOffMessage();
+  const telemetryOff = managedTelemetryOffMessage(primaryPolicy, messages) ?? lockedOff;
   return (
     <SettingsPageContainer>
       <SettingsSection id="about" title={gt`App`}>

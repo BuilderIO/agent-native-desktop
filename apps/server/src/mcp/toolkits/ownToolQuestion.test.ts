@@ -22,7 +22,7 @@ import * as ToolSearch from "./toolSearch/tools.ts";
 import * as Workflow from "./workflow/tools.ts";
 import * as Worktree from "./worktree/tools.ts";
 import { ownToolQuestion } from "@t3tools/shared/appActionApproval";
-import type { Toolkit } from "effect/ai";
+import type * as Toolkit from "effect/ai/Toolkit";
 import { expect, it } from "vite-plus/test";
 
 const served = [

@@ -151,55 +151,6 @@ export const SidebarHostPressureWarning = memo(function SidebarHostPressureWarni
   );
 });
 
-/** Overload covers both CPU and storage stalls, which share one title. */
-const titleGroup = (kind: HostPressureKind) => (kind === "io" ? "cpu" : kind);
-const startsTitleGroup = (kinds: ReadonlyArray<HostPressureKind>, index: number) =>
-  index === 0 || titleGroup(kinds[index]!) !== titleGroup(kinds[index - 1]!);
-
-function machinesTitle(gt: GT, strained: ReadonlyArray<Strained>): string {
-  const count = strained.length;
-  const groups = new Set(strained.map((entry) => titleGroup(entry.kinds[0]!)));
-  if (groups.size > 1) return gt`${{ count }} machines need attention`;
-  switch ([...groups][0]!) {
-    case "memory":
-      return gt`${{ count }} machines are low on memory`;
-    case "disk":
-      return gt`${{ count }} machines are almost out of disk space`;
-    default:
-      return gt`${{ count }} machines are overloaded`;
-  }
-}
-
-function kindTitle(gt: GT, kind: HostPressureKind, name: string | null): string {
-  switch (kind) {
-    case "memory":
-      return name === null ? gt`Low on memory` : gt`${{ name }} is low on memory`;
-    case "disk":
-      return name === null
-        ? gt`Almost out of disk space`
-        : gt`${{ name }} is almost out of disk space`;
-    case "cpu":
-    case "io":
-      return name === null ? gt`Machine overloaded` : gt`${{ name }} is overloaded`;
-  }
-}
-
-/** Without a single machine's reading, the disk explanation leaves out the free space. */
-function kindExplanation(gt: GT, kind: HostPressureKind, pressure: HostPressure | null): string {
-  switch (kind) {
-    case "memory":
-      return gt`Agents keep waiting while the system frees up memory, so they may stop responding. Stopping the largest agent helps the rest.`;
-    case "disk":
-      return pressure === null || pressure.diskFreeBytes === null
-        ? gt`Agents fail once the disk is full. Remove worktrees you no longer need.`
-        : gt`${{ free: formatBytes(pressure.diskFreeBytes) }} left where Agent-Native keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need.`;
-    case "cpu":
-      return gt`Work waits for a free CPU most of the time, so agents and builds run slowly.`;
-    case "io":
-      return gt`Work waits on disk reads and writes most of the time, so agents run slowly.`;
-  }
-}
-
 function KindExplanations(props: {
   readonly kinds: ReadonlyArray<HostPressureKind>;
   readonly pressure: HostPressure | null;

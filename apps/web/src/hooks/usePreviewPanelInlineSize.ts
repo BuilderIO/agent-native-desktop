@@ -52,7 +52,7 @@ export function usePreviewPanelInlineSize(
     edge: "left",
   });
   const observeRow = (host: HTMLElement) => {
-    const row = enabled ? container : null;
+    const row = enabled ? (container === undefined ? host.parentElement : container) : null;
     // The panel's own window: a thread pop-out has its own width.
     const view = host.ownerDocument.defaultView ?? window;
     // Only the derived cap is stored: the row resizes every frame of a sidebar

@@ -11,8 +11,8 @@ import * as Layer from "effect/Layer";
 import * as Stdio from "effect/Stdio";
 import * as Stream from "effect/Stream";
 import * as TestConsole from "effect/testing/TestConsole";
-import { Command } from "effect/cli";
-import { FetchHttpClient } from "effect/http";
+import * as Command from "effect/cli/Command";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import { boardCommand } from "./board.ts";
 

@@ -133,7 +133,7 @@ function headline(
     case "relay_error":
       return resolve(msg("T3 Connect returned an error"));
     case "server_error":
-      return resolve(msg`T3 Code on ${{ host }} returned an error`);
+      return resolve(msg`Agent-Native on ${{ host }} returned an error`);
     case "tunnel_pending":
       return resolve(msg`${{ host }}'s tunnel is still being set up`);
     case "tunnel_not_enabled":
@@ -203,7 +203,7 @@ function steps(
       ];
     case "sign_in_missing":
       return [
-        resolve(msg("Reload or restart T3 Code on this device.")),
+        resolve(msg("Reload or restart Agent-Native on this device.")),
         resolve(msg("If it still does not load, sign in to T3 Connect again in Settings.")),
       ];
     case "approval_pending": {
@@ -282,9 +282,9 @@ function steps(
       ];
     case "server_error":
       return [
-        resolve(msg`Retry. If it keeps failing, restart T3 Code on ${{ host }}.`),
+        resolve(msg`Retry. If it keeps failing, restart Agent-Native on ${{ host }}.`),
         resolve(
-          msg`If that doesn't help, copy the diagnostics and check T3 Code's log on ${{ host }} for the trace ID.`,
+          msg`If that doesn't help, copy the diagnostics and check Agent-Native's log on ${{ host }} for the trace ID.`,
         ),
       ];
     case "tunnel_not_enabled":

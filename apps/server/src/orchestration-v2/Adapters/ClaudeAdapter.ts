@@ -16825,11 +16825,6 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             workspaceDisallowedTools,
             turnInput.runtimePolicy.workspace,
           );
-          const queryPolicyKeyWithoutWorkspace = claudeEffectiveQueryPolicyKey(
-            queryPolicy,
-            { ...mcpOverrides, environmentKey },
-            workspaceDisallowedTools,
-          );
           const backgroundWorkPolicyKey = claudeEffectiveQueryPolicyKey(queryPolicy, {
             ...mcpOverrides,
             environmentKey: ProviderAdapter.runtimePolicyEnvironmentAccountKey(
@@ -17132,7 +17127,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               ? {}
               : { workspace: turnInput.runtimePolicy.workspace }),
             attachmentsDir,
-            settings: adapterOptions.settings,
+            settings: effectiveSettings,
             promptSuggestions,
             ...(sdkSettings === undefined ? {} : { sdkSettings }),
             environment: claudeQueryEnvironment(

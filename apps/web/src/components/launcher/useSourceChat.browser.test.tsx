@@ -58,9 +58,16 @@ vi.mock(import("../../state/shell"), async (original) => ({
   ...(await original()),
   useEnvironmentShellHasSnapshot: () => true,
 }));
+vi.mock(import("../../state/primaryEnvironment"), async (original) => ({
+  ...(await original()),
+  localEnvironmentIdAtom: (await import("effect/reactivity/Atom")).make(
+    EnvironmentId.make("local"),
+  ),
+}));
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
-  useEnvironment: () =>
+  useEnvironmentConnectedWithConfig: () => fixtures.connected,
+  readEnvironment: () =>
     ({
       environmentId: EnvironmentId.make("local"),
       connection: { phase: fixtures.connected ? "connected" : "backoff" },

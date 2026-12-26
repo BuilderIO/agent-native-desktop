@@ -11,7 +11,7 @@ import { isElectron } from "~/env";
 import { useEnvironments } from "~/state/environments";
 import { environmentIdsKey } from "~/state/environmentAtomList";
 import { npmReleaseAtom } from "~/state/npmRelease";
-import { readRunningThreadCount } from "./updateEverythingRunningThreads";
+
 import { environmentUpdateStatesAtom, serverEnvironment } from "~/state/server";
 import { environmentSessionStatesAtom } from "~/state/session";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -33,7 +33,6 @@ import {
   machineProviderFailure,
   resolveFleetTargetVersion,
   runUpdateEverything,
-  waitUntilNoTurnsRunning,
   type UpdateRunMachine,
 } from "./updateEverything.logic";
 import {
@@ -47,8 +46,6 @@ import {
 } from "./updateEverythingRun";
 
 const UPDATE_RESTART_DELAY_MS = 5_000;
-/** How long the run waits for running turns before it gives up and says so. */
-const UPDATE_IDLE_DEADLINE_MS = 15 * 60_000;
 
 /** Servers this desktop app runs; they update with it. */
 export function isHostedByThisApp(

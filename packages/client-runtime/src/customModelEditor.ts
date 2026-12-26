@@ -318,7 +318,7 @@ export const customModelPlaceholder = (driver: ProviderDriverKind | null): strin
 /** Antigravity's models come from its own account only. */
 export const supportsCustomModels = (driver: string | null): boolean => driver !== "antigravity";
 
-/** The options T3 Code knows how to pass to a driver, labelled in the UI language. */
+/** The options Agent-Native knows how to pass to a driver, labelled in the UI language. */
 export const optionPresets = (
   driver: ProviderDriverKind | null,
   resolve: M,
@@ -446,13 +446,13 @@ export function withCustomModels(
 /** Why a model can't be added under this ID, or null when it can. */
 export function customModelSlugProblem(
   input: string,
-  models: ReadonlyArray<Pick<ServerProviderModel, "slug" | "isCustom">>,
+  models: ReadonlyArray<Pick<ServerProviderModel, "slug" | "isCustom" | "isLegacy">>,
   customModels: ReadonlyArray<CustomModelDefinition>,
   resolve: M,
 ): string | null {
   const slug = normalizeCustomModelSlug(input);
   if (!slug) return resolve(msg("Enter a model ID."));
-  if (models.some((model) => !model.isCustom && model.slug === slug)) {
+  if (models.some((model) => !model.isCustom && !model.isLegacy && model.slug === slug)) {
     return resolve(msg("That model is already built in."));
   }
   if (slug.length > MAX_CUSTOM_MODEL_LENGTH) {

@@ -263,8 +263,13 @@ describe("SidebarUpdatePill update everything", () => {
 });
 
 describe("SidebarUpdatePill install", () => {
-  it("moves the release notes into the install dialog when a screen reader opens it", async () => {
-    using _bridge = stubGlobal("desktopBridge", { getLocalEnvironmentBootstraps: () => [] });
+  it("shows the release notes on focus and installs the selected version when idle", async () => {
+    const installUpdate = vi.fn(async () => ({ accepted: true, completed: true }));
+    using _bridge = stubGlobal("desktopBridge", {
+      getLocalEnvironmentBootstraps: () => [],
+      installUpdate,
+      onUpdateState: () => () => {},
+    });
     setup({
       ...nightlyUpdate([
         { version: "0.0.50-nightly.2", items: ["Faster sidebar scrolling."], totalItems: 1 },
@@ -272,47 +277,28 @@ describe("SidebarUpdatePill install", () => {
       status: "downloaded",
       downloadedVersion: "0.0.50-nightly.2",
     });
-    await using screen = await render(
+    await using _screen = await render(
       <>
         <SidebarUpdatePill />
         <ConfirmDialogHost />
       </>,
     );
-    // Already loaded in the running app, where the dialog takes focus right after the press.
     await getMessages();
     await userEvent.tab();
     await expect.element(page.getByText("Faster sidebar scrolling.")).toBeVisible();
 
-    // Screen readers turn Enter into a whole pointer press. Base UI ignores focus moves until its
-    // 0 ms pointerdown timer fires, and in the app the dialog takes focus before that.
-    const setTimeout = window.setTimeout;
-    using _timers = vi
-      .spyOn(window, "setTimeout")
-      .mockImplementation(((run: () => void, ms?: number) =>
-        setTimeout(run, ms || 250)) as typeof window.setTimeout);
-    const button = screen.getByRole("button", { name: /restart and install/ }).element();
-    button.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
-    button.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, detail: 1 }));
-    button.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, detail: 1 }));
-    button.dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
-
-    await expect.element(page.getByRole("button", { name: "Confirm" })).toHaveFocus();
-    const notes = page.getByText("Faster sidebar scrolling.");
-    await expect
-      .element(
-        page
-          .getByRole("region", { name: "Update release notes" })
-          .getByText("Faster sidebar scrolling."),
-      )
-      .toBeVisible();
-    await expect.element(notes).toHaveLength(1);
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(installUpdate).toHaveBeenCalledExactlyOnceWith("0.0.50-nightly.2"),
+    );
+    expect(page.getByRole("alertdialog").query()).toBeNull();
   });
 });
 
 describe("SidebarChromeFooter at the narrowest sidebar", () => {
   it.each([
-    ["one update button", "up-to-date", 5],
-    ["the manual update notice and Update everything", "manual", 6],
+    ["one update button", "up-to-date", 2],
+    ["the manual update notice and Update everything", "manual", 3],
   ] as const)("keeps every button inside with %s", async (_, status, count) => {
     await page.viewport(1280, 800);
     setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });

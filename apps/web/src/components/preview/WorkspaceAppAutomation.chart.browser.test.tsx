@@ -5,7 +5,8 @@ import {
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { assistantDiscussionThreadPrefix } from "@t3tools/shared/alwaysOnPolicy";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { expect, it, vi } from "vite-plus/test";
 import { render, stubGlobal } from "../../../test/render";
 import { attachEditorBridge, grantSelectedChartRead } from "../launcher/editorBridge";

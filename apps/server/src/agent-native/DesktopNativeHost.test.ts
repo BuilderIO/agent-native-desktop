@@ -9,7 +9,7 @@ import { createRpcEndpoint } from "@agent-native/runtime/duplex";
 import * as McpSessionRegistry from "../mcp/McpSessionRegistry.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
-import { HttpServer } from "effect/http";
+import * as HttpServer from "effect/http/HttpServer";
 import * as NetAddress from "effect/net/NetAddress";
 import { makeDesktopNativeBridge } from "./DesktopNativeHost.ts";
 

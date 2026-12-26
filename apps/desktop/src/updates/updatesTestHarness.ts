@@ -343,17 +343,17 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
               pathOrDescriptor: path,
             }),
           ),
-    readFileString: (path) => {
+    readFileString: Effect.fn("UpdatesFixture.readFileString")(function* (path: string) {
       const marker = updateMarkerContents.get(path);
-      if (marker !== undefined) return Effect.succeed(marker);
+      if (marker !== undefined) return marker;
       const installRecord = isInstallRecord(path)
         ? (installRecords.get(path) ?? previousInstallRecord)
         : undefined;
-      if (installRecord !== undefined) return Effect.succeed(installRecord);
+      if (installRecord !== undefined) return installRecord;
       if (path.endsWith("/app-update.yml") && options.appUpdateYml !== undefined) {
-        return Effect.succeed(options.appUpdateYml);
+        return options.appUpdateYml;
       }
-      return path === "/missing/resources/package-type" && options.packageType !== undefined
+      return yield* path === "/missing/resources/package-type" && options.packageType !== undefined
         ? Effect.succeed(options.packageType)
         : Effect.fail(
             PlatformError.systemError({
@@ -363,7 +363,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
               pathOrDescriptor: path,
             }),
           );
-    },
+    }),
     exists: (path) => Effect.succeed(!deletedFiles.has(path)),
     makeDirectory: () => Effect.void,
     writeFileString: (path, data) =>

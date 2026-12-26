@@ -186,10 +186,6 @@ export const requestSessionStateEffect = Effect.gen(function* () {
   return yield* request;
 });
 
-async function requestSessionState(): Promise<AuthSessionState> {
-  return runPrimaryHttp(requestSessionStateEffect);
-}
-
 export async function fetchSessionState(): Promise<AuthSessionState> {
   // Only this read-only request gets a deadline: retrying a credential exchange could replay a
   // one-time token that the server already accepted.

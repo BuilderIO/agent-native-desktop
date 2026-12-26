@@ -1,7 +1,7 @@
 import { appActionApprovalSummary } from "@t3tools/client-runtime/app-action-approval";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { forgetDeliveredPaneStates } from "../../lib/appViewContext";
-import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

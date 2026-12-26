@@ -1,6 +1,7 @@
 import { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import { RegistryContext } from "@effect/atom-react";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { ContextType } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { environmentThreadDetails } from "~/state/threads";

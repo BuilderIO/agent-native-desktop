@@ -1,5 +1,5 @@
 import { resolveModAdaptationModel } from "@agent-native/shell/modAdaptationModel";
-import { pipe } from "effect/Function";
+
 import * as Function from "effect/Function";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { DEFAULT_MODEL_BY_PROVIDER } from "@t3tools/contracts/model";

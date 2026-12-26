@@ -100,7 +100,7 @@ import { runChatTabAction } from "../chat/chatTabControl";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { serverEnvironment } from "~/state/server";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useRouter } from "@tanstack/react-router";
 import { useContext, useEffect, useEffectEvent, useState } from "react";
 import { previewEnvironment } from "~/state/preview";

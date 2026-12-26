@@ -48,7 +48,7 @@ import * as KeepAwake from "./background/KeepAwake.ts";
 import * as HostTimeZone from "./scheduling/HostTimeZone.ts";
 import * as ServerConfig from "./config.ts";
 import * as DarwinWatchBackend from "./darwinWatchBackend.ts";
-import packageJson from "../package.json" with { type: "json" };
+
 import { withRootRequestSpans, withUntracedRequests } from "./http.ts";
 import * as ServerHttp from "./http.ts";
 import {

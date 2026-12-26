@@ -6,7 +6,7 @@ import {
   plainTextReply,
   watchEditorAnswer,
 } from "./editorReply";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import type {
   OrchestrationV2Run,

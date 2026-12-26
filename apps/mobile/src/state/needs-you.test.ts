@@ -7,7 +7,8 @@ import {
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
-import { AtomRegistry, type Atom } from "effect/reactivity";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import type * as Atom from "effect/reactivity/Atom";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 type Phase = "connected" | "reconnecting" | "offline";

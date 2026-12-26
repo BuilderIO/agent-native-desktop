@@ -155,12 +155,13 @@ export const make = Effect.gen(function* () {
         : getBearerTokenFor(primary);
     }),
   );
-  const forgetBearerToken = (token: string) =>
-    Effect.gen(function* () {
-      for (const instance of yield* pool.list) {
-        if (tokens.get(instance)?.token === token) tokens.delete(instance);
-      }
-    });
+  const forgetBearerToken = Effect.fn("DesktopLocalEnvironmentAuth.forgetBearerToken")(function* (
+    token: string,
+  ) {
+    for (const instance of yield* pool.list) {
+      if (tokens.get(instance)?.token === token) tokens.delete(instance);
+    }
+  });
 
   return DesktopLocalEnvironmentAuth.of({ getBearerToken, getBearerTokenFor, forgetBearerToken });
 });

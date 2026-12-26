@@ -1,5 +1,3 @@
-import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
-import { useServerConfigs } from "../state/entities";
 import { createLayoutStorage } from "@agent-native/shell/layoutPreferences";
 import appCss from "../index.css?inline";
 import {
@@ -24,9 +22,6 @@ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 
-import { IssueTrackerKind } from "@t3tools/contracts/issue";
-
-import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -690,13 +685,8 @@ describe("sidebar render isolation", () => {
     // The unreachable fake endpoint keeps updating its connection state; rows must not follow it.
     vi.mocked(useEnvironment).mockReturnValue(null);
     stack.defer(() => vi.mocked(useEnvironment).mockRestore());
-    vi.mocked(useServerConfigs).mockReturnValue(
-      new Map([
-        [
-          activeProject.environmentId,
-          { environment: { capabilities: {} } } as unknown as EnvironmentServerConfig,
-        ],
-      ]),
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(
+      new Set([activeProject.environmentId]),
     );
     vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
     vi.mocked(useOrchestrationCommand).mockReturnValue(settle);

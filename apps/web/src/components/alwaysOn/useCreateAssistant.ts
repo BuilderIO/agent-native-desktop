@@ -1,7 +1,7 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import type { AlwaysOnBot } from "@t3tools/contracts/alwaysOn";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { useAlwaysOn } from "../../state/alwaysOn";
 import { serverEnvironment } from "../../state/server";

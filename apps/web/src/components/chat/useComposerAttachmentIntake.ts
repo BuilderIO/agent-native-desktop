@@ -369,8 +369,23 @@ export function useComposerAttachmentIntake(input: {
       }
       return storedFiles;
     };
-    if (acceptedFiles.length > 0) {
-      const storedFiles = addFilesToDraft(acceptedFiles, options?.selection, { addition });
+    // A matching name and length only identify candidates for a byte comparison.
+    // Let the store fill restored slots whose original bytes are no longer available.
+    const heldKeys = new Set(
+      (getComposerDraft(attachmentDraftTarget)?.files ?? [])
+        .filter((file) => file.file !== null)
+        .map(composerFileDedupKey),
+    );
+    const immediateFiles: ComposerFileAttachment[] = [];
+    const repeatedFiles: ComposerFileAttachment[] = [];
+    for (const file of acceptedFiles) {
+      const key = composerFileDedupKey(file);
+      if (!questionAttachmentTarget && heldKeys.has(key)) repeatedFiles.push(file);
+      else immediateFiles.push(file);
+      heldKeys.add(key);
+    }
+    if (immediateFiles.length > 0) {
+      const storedFiles = addFilesToDraft(immediateFiles, options?.selection, { addition });
       if (options?.source?._tag === "pasted-text" && storedFiles.length > 0) {
         const attached = storedFiles[0]!;
         toastManager.add({
@@ -383,15 +398,6 @@ export function useComposerAttachmentIntake(input: {
         });
       }
     }
-    // The draft drops a file whose name, type and size match one it holds. Only those files are
-    // read, so an edited copy is kept and a byte-for-byte repeat is still dropped. A question
-    // answer keeps the drop: an option picked during the read sets its attachments aside.
-    const heldFiles = getComposerDraft(attachmentDraftTarget)?.files ?? [];
-    const heldFileIds = new Set(heldFiles.map((f) => f.id));
-    const heldDedupKeys = new Set(heldFiles.map(composerFileDedupKey));
-    const repeatedFiles = acceptedFiles.filter(
-      (file) => !heldFileIds.has(file.id) && heldDedupKeys.has(composerFileDedupKey(file)),
-    );
     // Claimed while the fallbacks still run, so a waiting send cannot slip in between them.
     const keepDistinctFiles = async (fallbacks: Promise<void>) => {
       if (repeatedFiles.length === 0 || questionAttachmentTarget) return fallbacks;

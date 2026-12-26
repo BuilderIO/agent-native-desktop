@@ -12,7 +12,7 @@ import {
   type CustomAppTransferModResult,
 } from "@t3tools/contracts/customApps";
 import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg, T, useGT, Var } from "gt-react";
 import { ChevronDownIcon, CopyIcon, TriangleAlertIcon } from "lucide-react";
 import { useContext, useEffect, useState } from "react";

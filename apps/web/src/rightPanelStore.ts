@@ -1,4 +1,3 @@
-import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import {
   parseScopedThreadKey,
   scopedThreadKey,

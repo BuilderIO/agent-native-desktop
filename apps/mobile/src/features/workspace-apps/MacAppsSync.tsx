@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import { useEnvironmentPreviewTunnelOff } from "../../state/entities";
 import { useEnvironmentScope, useEnvironmentSessionId } from "../../state/session";

@@ -28,7 +28,7 @@ import * as threadActions from "../lib/chatThreadActions";
 import { NEW_CHAT_BESIDE_APP_ACTION } from "../lib/chatThreadActions";
 import * as entities from "../state/entities";
 import * as projectsState from "../state/projects";
-import { useUiStateStore } from "../uiStateStore";
+
 import * as Atom from "effect/reactivity/Atom";
 import type { Project } from "../types";
 import { installChatRouteCommands } from "./chatRouteCommands";

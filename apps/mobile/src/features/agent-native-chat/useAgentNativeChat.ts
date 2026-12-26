@@ -2,7 +2,7 @@ import type { AgentThreadState } from "@agent-native/agentkit";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { isApprovalAccepted, threadPendingApprovals } from "./approvals";

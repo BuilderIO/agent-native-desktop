@@ -4,8 +4,6 @@ import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { type ServerProvider } from "@t3tools/contracts/server";
 import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 
-import { isManagedDriverAllowed } from "@t3tools/contracts/managedPolicy";
-
 import { useAtomValue } from "@effect/atom-react";
 import { useNavigate } from "@tanstack/react-router";
 import { mSource, msg, T, useGT, useMessages } from "gt-react";

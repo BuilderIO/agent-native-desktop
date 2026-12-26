@@ -1,6 +1,6 @@
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { useEnvironmentQuery } from "../../../state/query";

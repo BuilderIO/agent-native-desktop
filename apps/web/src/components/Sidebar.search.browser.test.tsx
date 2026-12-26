@@ -14,6 +14,10 @@ import {
 } from "../../test/fakeEnvironment";
 import { openApp } from "../../test/openApp";
 
+vi.mock(import("../branding"), async (original) => ({
+  ...(await original()),
+  IS_AGENT_NATIVE: false,
+}));
 vi.mock("~/environments/primary/auth", { spy: true });
 vi.mock("~/components/ThreadRouteView", () => ({ ThreadRouteView: () => null }));
 
@@ -123,7 +127,7 @@ it("shares recent searches across tabs and keeps them for the session when stora
   await userEvent.keyboard("{Escape}");
   await expect.element(recent.getByRole("option", { name: "other tab" })).toBeVisible();
   localStorage.removeItem(storageKey);
-  window.dispatchEvent(new StorageEvent("storage", { key: storageKey, storageArea: localStorage }));
+  window.dispatchEvent(new StorageEvent("storage", { key: storageKey }));
   await expect.element(recent).not.toBeInTheDocument();
 
   const setItem = Storage.prototype.setItem;

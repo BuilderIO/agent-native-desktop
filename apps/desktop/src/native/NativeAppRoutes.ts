@@ -1,6 +1,7 @@
 import { appAuthOrigin } from "@agent-native/shell/authPolicy";
 import type { Event, Input, Session } from "electron";
-import { Effect, Option } from "effect";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import type { ShellAppEntry } from "@agent-native/shell/appProfile";
 import type { NativeCookieFetch } from "./NativeCookieFetch.ts";
 

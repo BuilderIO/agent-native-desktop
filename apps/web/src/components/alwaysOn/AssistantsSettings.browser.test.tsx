@@ -1,6 +1,6 @@
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { type AlwaysOnBot, type AlwaysOnUpsertBotInput } from "@t3tools/contracts/alwaysOn";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";
