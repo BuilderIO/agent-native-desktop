@@ -82,6 +82,7 @@ export interface LauncherPackageHooks {
     readonly root: string;
     readonly readEntryText: (path: string, maxBytes?: number) => Promise<string>;
   }) => void | Promise<void>;
+  readonly isOpen?: (id: string) => boolean;
   readonly onBeforeRemove?: (id: string) => Promise<void>;
   readonly onBeforeUpgrade?: (context: LauncherPackageUpgrade) => void | Promise<void>;
   readonly onBeforeRollback?: (context: {
@@ -962,7 +963,7 @@ export function createLauncherPackages(
             (frequency !== "now" &&
               (frequency === "manual" ||
                 (frequency === "open" && !allowSameVersion) ||
-                stagingJob ||
+                (stagingJob && !closedVersion) ||
                 current.skippedSha256 === release.sha256 ||
                 current.skippedVersion === release.version ||
                 (checkedAt >= existing.checkedAt &&
@@ -999,7 +1000,7 @@ export function createLauncherPackages(
                 verifyArchive: hooks?.verifyArchive,
               }));
         // An open document can still load files, so never swap a background rebuild underneath it.
-        if (existing && sameVersion && frequency !== "now" && staged && inUse) {
+        if (existing && sameVersion && frequency !== "now" && staged && inUse && !closedVersion) {
           staged.zip.close();
           return existing;
         }
@@ -1046,6 +1047,12 @@ export function createLauncherPackages(
             if (!release.teamOnly || transfer?.signal.aborted) throw cause;
             throw new Error("The Agent Native download failed. Try again.", { cause });
           }));
+        // A closed tab only speaks for its window. Check every frame after the download,
+        // inside the queue that holds back subsequent opens until the swap finishes.
+        if (closedVersion && current && next !== current && hooks?.isOpen?.(id)) {
+          next.zip.close();
+          throw new Error("The package is still in use.");
+        }
         if (current && request) {
           try {
             await request.beforeApply?.();

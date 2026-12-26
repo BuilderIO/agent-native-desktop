@@ -249,6 +249,45 @@ it("opens the cached edition while a new pin downloads and keeps its assets unti
   }
 });
 
+it("promotes a scheduled same-version download only after the last window closes", async () => {
+  await using cache = await tempCache();
+  const original = zip({ "index.html": "original" });
+  const rebuilt = zip({ "index.html": "rebuilt" });
+  const app = { id: "editor", web: pin(original, "2") };
+  let now = day;
+  let open = true;
+  const onBeforeUpgrade = vi.fn();
+  const packages = createLauncherPackages(cache.path, origin, [app], () => now, {
+    isOpen: () => open,
+    onBeforeUpgrade,
+  });
+  const staged = Promise.withResolvers<Response>();
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(original))
+    .mockReturnValueOnce(staged.promise);
+  try {
+    await packages.ensure(app.id, "manual");
+    now += 2 * day;
+    app.web = pin(rebuilt, "2");
+    const { url } = await packages.ensure(app.id, "open");
+    expect(await (await packages.serve(new Request(url))).text()).toContain("original");
+    const close = () => packages.ensure(app.id, "daily", undefined, "2");
+    const first = close();
+    staged.resolve(new Response(rebuilt));
+    await expect(first).rejects.toThrow("still in use");
+    expect(onBeforeUpgrade).not.toHaveBeenCalled();
+    expect(await (await packages.serve(new Request(url))).text()).toContain("original");
+    open = false;
+    await close();
+    expect(await (await packages.serve(new Request(url))).text()).toContain("rebuilt");
+    expect(download).toHaveBeenCalledTimes(2);
+    expect(onBeforeUpgrade).toHaveBeenCalledOnce();
+  } finally {
+    packages.close();
+  }
+});
+
 it("moves an installed app to a new build of the same version at the next start, never while it is open", async () => {
   await using cache = await tempCache();
   const earlier = zip({ "index.html": "earlier" });

@@ -19,6 +19,7 @@ import type { StoreRequest } from "./storeLinks";
 import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
 import { macAppIcon } from "./macAppIcon";
 import { T3_APP_ID, T3_APP_NAME } from "@agent-native/shell/appNames";
+import { forgetPendingInstalls } from "./savedInstalls";
 import { setGetStage } from "./getProgress";
 import type { DraftId } from "~/composerDraftStore";
 import { dispatchMenuAction } from "~/shortcuts/dispatcher";
@@ -3653,6 +3654,7 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
       { requireSave: true },
     );
     if (isAppInstalled(app.id)) return false;
+    forgetPendingInstalls(app.id);
     writeScheduledAttempt(app.id);
     const link = personalLinkKey(app.id);
     if (localStorage.getItem(link)) localStorage.removeItem(link);

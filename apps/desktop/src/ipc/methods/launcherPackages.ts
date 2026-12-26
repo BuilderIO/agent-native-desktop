@@ -113,6 +113,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
   let resolveEditorEdition: LauncherPackageHooks["resolveEdition"];
+  let isOpen: LauncherPackageHooks["isOpen"];
   let beforeEditorRemove: LauncherPackageHooks["onBeforeRemove"];
   let beforeEditorUpgrade: LauncherPackageHooks["onBeforeUpgrade"];
   let beforeEditorRollback:
@@ -193,6 +194,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     posthogHost,
     resolveEdition: (id, packageVersion) =>
       resolveEditorEdition?.(id, packageVersion) ?? Promise.resolve(undefined),
+    isOpen: (id) => isOpen?.(id) ?? false,
     onBeforeRemove: async (id) => {
       if (!beforeEditorRemove) throw new Error("Editor cleanup is unavailable.");
       await beforeEditorRemove(id);
@@ -290,6 +292,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   );
   if (process.versions.electron) {
     const Electron = yield* Effect.promise(() => import("electron"));
+    isOpen = (id) => editionScope(Electron.webContents.getAllWebContents(), id).views > 0;
     const { attachEditorDownloadBridge } = yield* Effect.promise(
       () => import("../../electron/EditorDownloadBridge.ts"),
     );

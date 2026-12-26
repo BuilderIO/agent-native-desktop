@@ -121,6 +121,10 @@ export function forgetSavedInstall(id: string) {
   changed();
 }
 
+export function forgetPendingInstalls(appId: string) {
+  for (const row of read()) if (row.appId === appId && !row.ended) forgetSavedInstall(row.id);
+}
+
 const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
 
 /** Null while another window owns it. The browser frees it when that window goes away. */
@@ -188,7 +192,8 @@ export async function stillChosen(held: HeldInstall | undefined) {
   if (!held?.record.resumes) return true;
   const { appId, modId, revision } = held.record;
   const same = !!revision && (await installRevision(appId, modId)) === revision;
-  if (expireInstall(held)) return false;
+  const latest = readSavedInstall(held.record.id);
+  if (!latest || latest.ended || expireInstall(held)) return false;
   if (!same) held.ended = "changed";
   return same;
 }
