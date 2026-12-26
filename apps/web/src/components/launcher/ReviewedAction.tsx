@@ -23,7 +23,7 @@ import { openModChat } from "./modAppChat";
 import { useModInstallProgress } from "./useModInstallProgress";
 import { MOD_JOB_FAILURE_TEXT, modFailureMessage, modJobStore } from "./modJobs";
 import { getQueueSnapshot } from "./reviewedGetQueue";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useMessages, useGT } from "gt-react";
 import { ModChatLink } from "./ModChatLink";
 import { Undo2Icon } from "lucide-react";

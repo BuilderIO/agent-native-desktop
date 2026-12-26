@@ -21,7 +21,8 @@ import {
 } from "./library";
 
 import { manageInstalledApp } from "./backgroundAction";
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { rememberThreadLayout } from "~/appChatStore";
 import { useLauncherThreads } from "~/launcherThreadTabs";

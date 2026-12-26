@@ -1,4 +1,4 @@
-import type { ImageEditRequest, ImageEditResponse } from "@t3tools/contracts";
+import type { ImageEditRequest, ImageEditResponse } from "@t3tools/contracts/environmentHttp";
 import * as Effect from "effect/Effect";
 import { msg } from "gt-react";
 import { requestConfirmDialog } from "~/confirmDialog";

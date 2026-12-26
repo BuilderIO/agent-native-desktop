@@ -1,10 +1,10 @@
 import { msg } from "gt-react";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts/browserProfile";
 import {
-  INCOGNITO_BROWSER_PROFILE_ID,
   type ComposerContextId,
-  type ScopedThreadRef,
   type UnknownContextRecord,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/composerContext";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   formatComposerContextReference,
   toKindScopedComposerContextId,

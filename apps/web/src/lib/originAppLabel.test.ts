@@ -4,7 +4,7 @@ import { SidebarThreadLeadingIcon } from "../components/sidebar/SidebarThreadLea
 import type { SidebarProviderEntry } from "../components/sidebar/SidebarThreadRow";
 import type { SidebarThreadSummary } from "../types";
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
 import {
   resolveOriginAppLabel,

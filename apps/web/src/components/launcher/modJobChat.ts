@@ -1,4 +1,6 @@
-import type { MessageId, ModelSelection, OrchestrationMessageContext } from "@t3tools/contracts";
+import type { MessageId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type { captureAgentChatOrigin } from "~/chatSidebarTabs";
 import { modContext } from "~/lib/appViewContext";

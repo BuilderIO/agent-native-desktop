@@ -30,15 +30,12 @@ import {
   type AlwaysOnWake,
   type AlwaysOnWakeNowInput,
   type AlwaysOnWakeNowResult,
-  CommandId,
-  MessageId,
-  type ModelSelection,
-  ProviderDriverKind,
   type ProactiveCard,
-  type ProjectId,
-  type ScheduledTaskUpsertInput,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
+import { CommandId, MessageId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { type ScheduledTaskUpsertInput } from "@t3tools/contracts/scheduledTask";
 import {
   assistantDiscussionThreadPrefix,
   canvasRepliesEnabled,

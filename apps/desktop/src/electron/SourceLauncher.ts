@@ -156,7 +156,8 @@ import {
   setT3ShortcutPreference,
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
-import { AppSetting, reviewedCommands } from "@t3tools/contracts";
+import { AppSetting } from "@t3tools/contracts/agentNativeApps";
+import { reviewedCommands } from "@t3tools/contracts/reviewedMods";
 import { plannotatorTextSizeScript } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 import { msg } from "gt-i18n";
 import { CheckpointConflictError } from "./Checkpoints.ts";

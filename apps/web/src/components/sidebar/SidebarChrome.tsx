@@ -4,6 +4,7 @@ import { memo } from "react";
 import { useNavigate } from "@tanstack/react-router";
 
 import { useEnvironmentIdentificationMode } from "../../hooks/useSettings";
+
 import { cn } from "../../lib/utils";
 import {
   resolveEnvironmentIdentificationPillLabel,
@@ -84,8 +85,8 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     <SidebarMenu className="flex-row items-center @max-[14.5rem]:has-[[data-host-pressure]]:[&_[data-size=icon]]:max-w-6">
       <LauncherAccount settings={handleSettingsClick} usage={handleUsageClick} />
       <SidebarThreadUndoNotice />
-      <SidebarUpdatePill />
       <SidebarHostPressureWarning />
+      <SidebarUpdatePill />
     </SidebarMenu>
   );
 });

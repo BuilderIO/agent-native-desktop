@@ -12,11 +12,9 @@ import {
 } from "@agent-native/shell";
 import { createStoreSearch } from "@t3tools/shared/storeSearch";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
-import type {
-  AppAcquireRequest,
-  ScopedThreadRef,
-  OrchestrationMessageContext,
-} from "@t3tools/contracts";
+import type { AppAcquireRequest } from "@t3tools/contracts/agentNativeApps";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { requestConfirmDialog } from "../../confirmDialog";

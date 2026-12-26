@@ -1,4 +1,4 @@
-import type { AppActionApprovalSummary } from "@t3tools/contracts";
+import type { AppActionApprovalSummary } from "@t3tools/contracts/agentNativeApps";
 import { describeAppActionApproval as describeApproval } from "@t3tools/shared/appActionApproval";
 import { mSource, msg, part, plural } from "gt-i18n";
 import type { M } from "gt-i18n";

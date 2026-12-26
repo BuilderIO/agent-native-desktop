@@ -1,9 +1,10 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { DateTime } from "effect";
-import { Atom, AsyncResult } from "effect/reactivity";
+import * as DateTime from "effect/DateTime";
+import * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";

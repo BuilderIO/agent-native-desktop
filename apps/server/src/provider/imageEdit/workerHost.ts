@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Node IPC keeps binary images off disk and the command line.
-import type { ImageEditError } from "@t3tools/contracts";
+import type { ImageEditError } from "@t3tools/contracts/environmentHttp";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as NodeChildProcess from "node:child_process";

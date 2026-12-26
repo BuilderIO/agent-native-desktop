@@ -1,4 +1,5 @@
-import { TrimmedNonEmptyString, type ProactiveCard } from "@t3tools/contracts";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { type ProactiveCard } from "@t3tools/contracts/alwaysOn";
 import {
   WEEKLY_WORKFLOW_CARD_PREFIX,
   WORKFLOW_CARD_PREFIX,

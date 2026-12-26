@@ -8,7 +8,8 @@ import {
 } from "@agent-native/shell";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { showThreadTab, useLauncherThreads } from "../launcherThreadTabs";
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { AnyRouter } from "@tanstack/react-router";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -27,7 +28,8 @@ import * as threadActions from "../lib/chatThreadActions";
 import { NEW_CHAT_BESIDE_APP_ACTION } from "../lib/chatThreadActions";
 import * as entities from "../state/entities";
 import * as projectsState from "../state/projects";
-import { Atom } from "effect/reactivity";
+
+import * as Atom from "effect/reactivity/Atom";
 import type { Project } from "../types";
 import { installChatRouteCommands } from "./chatRouteCommands";
 import * as dispatcher from "./dispatcher";

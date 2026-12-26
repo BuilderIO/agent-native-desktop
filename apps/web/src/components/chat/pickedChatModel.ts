@@ -1,4 +1,5 @@
-import type { ModelSelection, ScopedThreadRef } from "@t3tools/contracts";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   composerTargetKey,
   type ComposerThreadTarget,

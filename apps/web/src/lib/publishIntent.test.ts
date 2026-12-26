@@ -1,4 +1,5 @@
-import { EnvironmentId, type TelemetryTrackInput } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type TelemetryTrackInput } from "@t3tools/contracts/telemetry";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {

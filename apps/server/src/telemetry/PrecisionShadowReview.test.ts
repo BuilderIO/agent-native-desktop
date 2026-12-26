@@ -1,7 +1,7 @@
+import { makeTestAnalytics } from "../../testkit/AnalyticsFixtures.ts";
 import {
   MessageId,
   NodeId,
-  ProviderInstanceId,
   ProviderThreadId,
   ProviderTurnId,
   RunAttemptId,
@@ -9,12 +9,15 @@ import {
   RuntimeRequestId,
   ThreadId,
   TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
   type OrchestrationV2TurnItem,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import { describe, expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -840,6 +843,7 @@ describe("ProviderTurnAnalytics shadow integration", () => {
       >([]);
       const shadowEmitted = yield* Deferred.make<void>();
       const analyticsService = AnalyticsService.AnalyticsService.of({
+        ...makeTestAnalytics(),
         isEnabled: Ref.get(options.consentRef),
         record: (event, properties, recordOptions) =>
           Ref.update(recorded, (current) => [
@@ -853,9 +857,6 @@ describe("ProviderTurnAnalytics shadow integration", () => {
             ),
             Effect.as(true),
           ),
-        flush: Effect.void,
-        recordOwners: () => Effect.void,
-        recordingConfig: Effect.succeed(null),
       });
       const turnAnalytics = yield* makeProviderTurnAnalytics({
         buildOrigin: options.buildOrigin,
@@ -1197,11 +1198,9 @@ describe("ProviderTurnAnalytics shadow integration", () => {
               buildOrigin: scenario.buildOrigin,
               model: countingModel,
               analytics: AnalyticsService.AnalyticsService.of({
+                ...makeTestAnalytics(),
                 isEnabled: Ref.get(consentRef),
                 record: () => Effect.succeed(true),
-                flush: Effect.void,
-                recordOwners: () => Effect.void,
-                recordingConfig: Effect.succeed(null),
               }),
               candidate: {
                 threadId,
@@ -1231,15 +1230,13 @@ describe("ProviderTurnAnalytics shadow integration", () => {
       const recorded: Array<unknown> = [];
       const consentRef = yield* Ref.make(true);
       const analytics = AnalyticsService.AnalyticsService.of({
+        ...makeTestAnalytics(),
         isEnabled: Ref.get(consentRef),
         record: (event, properties, options) =>
           Effect.sync(() => {
             recorded.push({ event, properties, options });
             return true;
           }),
-        flush: Effect.void,
-        recordOwners: () => Effect.void,
-        recordingConfig: Effect.succeed(null),
       });
 
       const priorMsg = makeMessage(

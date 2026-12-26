@@ -1,13 +1,12 @@
-import {
-  AuthSettingsWriteScope,
-  type EnvironmentId,
-  SourceControlProviderKind,
-} from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import * as Equal from "effect/Equal";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import * as Schema from "effect/Schema";
 import { type M, getMessages, msg } from "gt-react";
 import { StarIcon } from "lucide-react";

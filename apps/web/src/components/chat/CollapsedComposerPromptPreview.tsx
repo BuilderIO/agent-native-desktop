@@ -1,7 +1,8 @@
 import { composerApps } from "./composerApps";
 import { AppTag, appEntryForTag, workspaceAppEntries } from "@agent-native/shell";
+import "../../composer-markdown-math";
 import { isProviderSkillUserInvocable } from "@t3tools/client-runtime/providerSkills";
-import type { ServerProviderSkill } from "@t3tools/contracts";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import { assistantCitationLabel } from "@t3tools/shared/assistantCitations";
 import { formatProviderSkillDisplayName } from "@t3tools/shared/inlineSkills";
 import { voiceMessageDuration } from "@t3tools/shared/speech";
@@ -20,7 +21,7 @@ import {
 } from "lucide-react";
 import type { ReactElement, ReactNode } from "react";
 
-import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
+import { splitPromptIntoComposerSegments } from "@t3tools/client-runtime/composer-editor/mentions";
 import { composerFileNeedsReattach } from "~/composerDraftStore";
 import type {
   ComposerDraftContextRecord,
@@ -29,6 +30,7 @@ import type {
 import { ContextChip, ContextChipLabel } from "../ContextChip";
 import { ContextChipShell } from "../contextChipParts";
 import { PierreEntryIcon } from "./PierreEntryIcon";
+import { SavedSecretChip } from "./SavedSecretChip";
 import { SkillChipIcon } from "./SkillInlineText";
 
 type Theme = "light" | "dark";
@@ -95,6 +97,8 @@ function renderSegments(
             name={segment.name}
           />
         );
+      case "secret":
+        return <SavedSecretChip key={key} name={segment.name} />;
       case "citation":
         return (
           <ContextChip key={key} kind="citation">

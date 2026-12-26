@@ -1,3 +1,4 @@
+import { readNewThreadProjectRef } from "../lib/newThreadProject";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { setEditor } from "../components/launcher/library";
 import { launchTab } from "../components/launcher/appThread";
@@ -5,7 +6,10 @@ import { editableAppProject, startFreshEditableChat } from "../lib/editableAppPr
 import { newSideChatOptions } from "../newSideChatOptions";
 import { threadAppKeyForRoute } from "../appChatStore";
 import { IS_AGENT_NATIVE } from "../branding";
-import { AuthPreviewOperateScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthPreviewOperateScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import type { AnyRouter } from "@tanstack/react-router";
 import { reloadWorkspaceApp, selectedWorkspaceAppKey } from "@agent-native/shell";
 import { msg, mSource, type M } from "gt-react";
@@ -41,6 +45,7 @@ import { getClientSettings } from "../hooks/useSettings";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
 import { readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
+import { readPagePanelRef } from "../state/pagePanel";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
 import { readEnvironmentScope } from "../state/session";
@@ -110,7 +115,8 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
         appAtomRegistry.get(defaultProjectFallbackReadyAtom(lastUsedProjectKey)),
         selectProjectGroupingSettings(getClientSettings()),
       ),
-      handleNewThread,
+      handleNewThread: (ref: ScopedProjectRef, options?: Parameters<typeof handleNewThread>[1]) =>
+        handleNewThread(readNewThreadProjectRef(ref), options),
     };
   };
   const canOperatePreview = (environmentId: EnvironmentId) =>
@@ -298,7 +304,9 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
                 threadRef,
               ).terminalOpen
             : false,
-          rightPanelOpen: isRightPanelOpen(threadRef),
+          rightPanelOpen: isRightPanelOpen(
+            threadRef ?? readPagePanelRef(router.state.location.pathname),
+          ),
           previewOpen: readPreviewOpen(),
           draftThreadRoute: readRouteTarget()?.kind === "draft",
         };

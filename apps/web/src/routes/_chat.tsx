@@ -29,11 +29,9 @@ import {
   type WorkspaceAppHeaderMenu,
 } from "@agent-native/shell";
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  resolveWorkspaceAppPath,
-  type EnvironmentId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { resolveWorkspaceAppPath } from "@t3tools/contracts/workspaceAppPath";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { Outlet, createFileRoute, redirect, useNavigate, useRouter } from "@tanstack/react-router";
 import * as Effect from "effect/Effect";
 import { msg } from "gt-react";

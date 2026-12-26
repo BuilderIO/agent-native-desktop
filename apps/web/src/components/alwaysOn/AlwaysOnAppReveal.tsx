@@ -6,7 +6,8 @@ import {
   workspaceAppEntries,
 } from "@agent-native/shell";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { resolveWorkspaceAppPath, type ScopedThreadRef } from "@t3tools/contracts";
+import { resolveWorkspaceAppPath } from "@t3tools/contracts/workspaceAppPath";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isSafeAlwaysOnAppPath } from "@t3tools/shared/alwaysOnPolicy";
 import { useEffect, useEffectEvent, useRef } from "react";
 

@@ -1,4 +1,4 @@
-import { NodeId, ProviderSessionId, RuntimeRequestId } from "@t3tools/contracts";
+import { NodeId, ProviderSessionId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import { renderLocalApp } from "./localAppLauncher.testkit";
 import type * as Context from "effect/Context";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";

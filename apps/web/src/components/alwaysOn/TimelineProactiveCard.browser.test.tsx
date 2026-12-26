@@ -1,4 +1,5 @@
-import type { AppCardSpec, ProactiveCard } from "@t3tools/contracts";
+import type { AppCardSpec } from "@t3tools/contracts/appCard";
+import type { ProactiveCard } from "@t3tools/contracts/alwaysOn";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";

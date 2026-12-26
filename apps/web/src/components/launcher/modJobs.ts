@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import type { ReviewedAttempt, ReviewedFailure } from "@t3tools/contracts";
+import type { ReviewedAttempt, ReviewedFailure } from "@t3tools/contracts/reviewedMods";
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { reviewedEditorIdea } from "./reviewedEditorIdea";
 import { msg } from "gt-react";

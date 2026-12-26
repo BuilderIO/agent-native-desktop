@@ -1,4 +1,7 @@
-import type { BrowserApprovalDecision, BrowserApprovalKind } from "@t3tools/contracts";
+import type {
+  BrowserApprovalDecision,
+  BrowserApprovalKind,
+} from "@t3tools/contracts/browserApproval";
 import { msg } from "gt-react";
 
 export interface BrowserApprovalChoice {

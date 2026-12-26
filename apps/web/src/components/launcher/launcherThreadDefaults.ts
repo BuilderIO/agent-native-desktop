@@ -1,5 +1,9 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import { DEFAULT_MODEL, defaultInstanceIdForDriver, ProviderDriverKind } from "@t3tools/contracts";
+import { DEFAULT_MODEL } from "@t3tools/contracts/model";
+import {
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
+} from "@t3tools/contracts/providerInstance";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
 import { appAtomRegistry } from "~/rpc/atomRegistry";

@@ -1,11 +1,11 @@
 import {
   BROWSER_ORIGIN_APP,
-  OrchestratorMcpFailure,
   type PreviewAutomationApprovalRequiredError,
   type PreviewAutomationOperation,
   type PreviewAutomationStatus,
-  type PreviewTabId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/previewAutomation";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { type PreviewTabId } from "@t3tools/contracts/preview";
 import * as Effect from "effect/Effect";
 
 import * as BrowserApprovals from "../../../preview/BrowserApprovals.ts";

@@ -1,4 +1,4 @@
-import type { AlwaysOnBotIcon } from "@t3tools/contracts";
+import type { AlwaysOnBotIcon } from "@t3tools/contracts/alwaysOn";
 import {
   IconBolt,
   IconBook,

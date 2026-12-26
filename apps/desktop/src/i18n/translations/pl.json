@@ -1,21 +1,11 @@
 {
   "eb7a98801da6a8d7": "Ten katalog domowy T3 jest niedostępny",
   "a296e790f9a214aa": ["Przełączyć na ", ["requestedApp"], "?"],
-  "0ce4afa127b42905": [
-    "Przełączenie zamknie ",
-    ["runningApp"],
-    ". Polecenia w lokalnych terminalach zostaną zatrzymane, a uruchomieni agenci mogą zostać przerwani."
-  ],
+  "0ce4afa127b42905": ["Przełączenie zamknie ", ["runningApp"], ". Polecenia w lokalnych terminalach zostaną zatrzymane, a uruchomieni agenci mogą zostać przerwani."],
   "ca6445ddae9080f7": ["Przełącz na ", ["requestedApp"]],
   "a1f25b9eb19f653d": ["Nie można przełączyć na ", ["requestedApp"]],
   "e596d72661bcd5cc": "Sprawdź, czy aplikacja jest nadal zainstalowana i czy masz uprawnienia do jej otwarcia.",
-  "bc6141a0927f0417": [
-    "Po tym komunikacie nastąpi zamknięcie ",
-    ["runningApp"],
-    ". Aby kontynuować, otwórz ",
-    ["requestedApp"],
-    " samodzielnie."
-  ],
+  "bc6141a0927f0417": ["Po tym komunikacie nastąpi zamknięcie ", ["runningApp"], ". Aby kontynuować, otwórz ", ["requestedApp"], " samodzielnie."],
   "be9c862bf6362cf6": "Podaj pełną ścieżkę do folderu kompilacji z plikiem index.html.",
   "2fcf62b16083c240": "Nie udało się zapisać wyboru interfejsu",
   "e65bbe9fcd576a10": "OK",
@@ -27,19 +17,17 @@
   "2a1bb6d6e945a5e9": "Skopiuj szczegóły",
   "36376190a4b2e0fa": "Zakończ",
   "8ac85f6f6b935f15": "Serwer nie zwrócił żadnych komunikatów.",
+  "7ac6c5e098aabe51": "Upłynął limit czasu oczekiwania programu wslpath na odpowiedź WSL.",
   "4b99117c06a10209": ["Wersja ", ["version"], ". Dzienniki: ", ["logDir"]],
   "4f12f349194f1c68": "Backend WSL nadal jest niedostępny",
   "1d2cdba7f33a334f": "Nie udało się uruchomić backendu WSL",
+  "98f22d2462790e6b": "Wyłączyć środowisko lokalne?",
+  "7f0ef6259df5c8b3": "Usługa w tle już działa, więc Agent-Native nie może uruchomić własnego serwera. Usługa będzie nadal działać i możesz się z nią połączyć w sekcji Ustawienia → Środowiska.",
+  "ef38662af2745542": "Wyłącz i otwórz",
   "8d0e24a49eef1cd1": "Sprawdź serwer deweloperski i spróbuj ponownie.",
   "84da4a267b180590": "Zbuduj aplikację webową do tego folderu. Okno przeładuje się, gdy pojawi się index.html.",
   "248cca9d2ff58753": "Własny frontend jest niedostępny",
   "54aa046892677e0e": "Try again",
-  "137319ec905a8959": [
-    "Agent-Native ",
-    ["version"],
-    " jest dostępna, ale ta kopia nie może jej zainstalować automatycznie."
-  ],
-  "4ce854c0a6f7805e": "Nie można było uruchomić aktualizacji.",
   "986a47a9a75b3176": "Użyj wbudowanego frontendu",
   "90ccaf218f2b1927": "Skonfiguruj nagrywanie ekranu",
   "bec9cd92b8557fb9": "Skonfiguruj dostępność",
@@ -87,17 +75,7 @@
   "2a756fa33474e953": "Uruchom ponownie",
   "ff98238d55935e08": "Nie udało się sprawdzić aktualizacji",
   "fd5639b545281ae6": "Nie można sprawdzić aktualizacji.",
-  "e370358afa225f8f": [
-    "Ta kompilacja ",
-    ["build"],
-    " nie może samodzielnie zaktualizować się z kanału ",
-    ["saved"],
-    ". Przełącz kanał aktualizacji z powrotem na ",
-    ["build"],
-    " albo użyj opcji Przejrzyj obok ustawienia Kanał aktualizacji, aby ponowić przełączenie na ",
-    ["saved"],
-    "."
-  ],
+  "e370358afa225f8f": ["Ta kompilacja ", ["build"], " nie może samodzielnie zaktualizować się z kanału ", ["saved"], ". Przełącz kanał aktualizacji z powrotem na ", ["build"], " albo użyj opcji Przejrzyj obok ustawienia Kanał aktualizacji, aby ponowić przełączenie na ", ["saved"], "."],
   "1f5f812f6dfbddce": "Wystąpił nieznany błąd. Spróbuj ponownie później.",
   "21f3082feec7a4a3": "Aktualizacje niedostępne",
   "f50c240922fc42a6": "Automatyczne aktualizacje są obecnie niedostępne.",
@@ -109,6 +87,7 @@
   "ed6261c81e85b1be": "Ukryj pozostałe",
   "683ee862a8f20cb3": "Pokaż wszystkie",
   "3b81d07d6c446645": ["Zakończ ", ["appName"]],
+  "e7526290d42a763c": ["Otwórz ", ["appName"]],
   "0d91c5bf1f88e860": "Plik",
   "3d4f5cfdfbc1ee83": "Zamknij narzędzia deweloperskie",
   "2fc9e196cf9b50a6": "Zamknij okno",
@@ -165,37 +144,20 @@
   "c38ec1ad5100c82e": "Wymagana ręczna aktualizacja",
   "50423d47fe8e463f": "Ta kopia nie może instalować aktualizacji. Uruchom plik AppImage bezpośrednio lub zainstaluj pakiet .deb w Ubuntu lub Debianie.",
   "9836bb67559ddebc": "Otwórz stronę pobierania",
+  "137319ec905a8959": ["Agent-Native ", ["version"], " jest dostępna, ale ta kopia nie może jej zainstalować automatycznie."],
+  "4ce854c0a6f7805e": "Nie można było uruchomić aktualizacji.",
   "6e7798289862fb9f": "Agent-Native failed to start",
   "ba9ba992a9dd6fe7": "Podaj główny adres URL działającego serwera deweloperskiego Agent-Native na tym urządzeniu, w sieci LAN lub w sieci Tailscale.",
   "ee5d8706df777bf6": "Older version of Agent-Native found",
-  "8f9fde562fce7c4f": [
-    "An older Agent-Native app is still installed at ",
-    ["path"],
-    " and can conflict with sign-in and links. Move it to Trash?"
-  ],
+  "8f9fde562fce7c4f": ["An older Agent-Native app is still installed at ", ["path"], " and can conflict with sign-in and links. Move it to Trash?"],
   "f57ea5fc5cc3c944": "Move to Trash",
   "210e4b7691189b73": "Keep Both",
   "c80cf86e2ab77a3e": "Couldn't move the older Agent-Native to Trash",
   "125fc63e3b431eac": ["Drag ", ["path"], " to the Trash in Finder instead."],
-  "3f80f4696c582ea7": [
-    "Downloading ",
-    ["version"],
-    ". Agent-Native restarts when the download is done."
-  ],
-  "4da083522ab777d6": [
-    "Downloading ",
-    ["version"],
-    " (",
-    ["percent"],
-    "%). Agent-Native restarts when the download is done."
-  ],
+  "3f80f4696c582ea7": ["Downloading ", ["version"], ". Agent-Native restarts when the download is done."],
+  "4da083522ab777d6": ["Downloading ", ["version"], " (", ["percent"], "%). Agent-Native restarts when the download is done."],
   "43eb2be2f6cb00e2": "Your organization's managed policy stopped Agent-Native from starting. Send the details below to your IT administrator.",
-  "fd6c3037c1484342": [
-    "Version ",
-    ["version"],
-    ". Agent-Native tries again in the background. Logs: ",
-    ["logDir"]
-  ],
+  "fd6c3037c1484342": ["Version ", ["version"], ". Agent-Native tries again in the background. Logs: ", ["logDir"]],
   "fa395b40c1f9ac76": "Agent-Native could not start",
   "c4fc0f01a6e1b9b7": "This version of Agent-Native does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
   "84ebfe7e8d93b403": "Agent-Native will use the Windows backend for this launch and retry WSL the next time the app starts.",
@@ -206,26 +168,8 @@
     ["flag"],
     "` to each command. Then reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "ff8eaf7fd6f4c92d": [
-    "The Agent-Native background service is using this T3 home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Stop it with `",
-    ["command"],
-    "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "94157bf8edb7cd8b": [
-    "The Agent-Native background service is using this T3 home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Stop it with `",
-    ["command"],
-    "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
+  "ff8eaf7fd6f4c92d": ["The Agent-Native background service is using this T3 home (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stop it with `", ["command"], "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."],
+  "94157bf8edb7cd8b": ["The Agent-Native background service is using this T3 home (PID ", ["pid"], ", port ", ["port"], "). Stop it with `", ["command"], "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."],
   "26badf26189f30c4": [
     "Another Agent-Native server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID ",
     ["pid"],
@@ -256,11 +200,7 @@
   "0f6ee725a316b65e": "Your current version stays available if setup fails.",
   "c3d8d2c3bec5635f": "Set up",
   "b74b141e71fad6b6": ["Set up ", ["name"], " for source editing?"],
-  "9f657372840b193e": [
-    "The source checkout and build cache need about ",
-    ["size"],
-    " GB of free space during setup."
-  ],
+  "9f657372840b193e": ["The source checkout and build cache need about ", ["size"], " GB of free space during setup."],
   "2b075daccabfe6c3": "Your installed editor stays available if setup fails.",
   "78248206321c9ee8": [["name"], " wymaga narzędzi deweloperskich Apple"],
   "7595ac6dbad659d2": "Są bezpłatne i pobiera je instalator Apple. Gdy będą gotowe, konfiguracja będzie kontynuowana automatycznie.",
@@ -283,12 +223,7 @@
   "02a70e6c2b888c93": "Check your default browser, then try signing in with Google again.",
   "ba3dbebe6cf012b3": "Allow Agent-Native in System Settings › Privacy & Security, then restart Agent-Native.",
   "a452b38deec4c4c6": "Check your internet connection or try again later.",
-  "92254e5f903f9fb6": [
-    ["appName"],
-    " ",
-    ["version"],
-    " is currently the newest version available."
-  ],
+  "92254e5f903f9fb6": [["appName"], " ", ["version"], " is currently the newest version available."],
   "5ab8b4240439e421": "An update is already in progress.",
   "5e171e1dcaddfd6a": ["Dostępny jest Agent-Native ", ["version"], "."],
   "230f9f5c34363742": ["A new version of ", ["appName"], " is available."],
@@ -299,10 +234,7 @@
   "93a39494d5d371fc": [["appName"], " ", ["version"], " is already downloading."],
   "74f47fb1cc69e54b": ["A new version of ", ["appName"], " is ready to install."],
   "81ebc27c4e7ed076": [["appName"], " ", ["version"], " is ready to install."],
-  "bf9b1af0f57128a6": [
-    ["appName"],
-    " will restart to install it. Any running tasks will be interrupted."
-  ],
+  "bf9b1af0f57128a6": [["appName"], " will restart to install it. Any running tasks will be interrupted."],
   "c5ca44b6561f8bc3": "Export Diagnostics...",
   "46e53bb2fcd1ac70": "Agent-Native wczyta ten interfejs przy uruchomieniu. W każdej chwili możesz wrócić do wbudowanego interfejsu w menu Widok.",
   "429c98ac058dbfbd": "Some chat images are not saved yet. Cancel to keep them, or discard them.",

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 import { LABS_WORKSPACE_ID } from "@agent-native/shell";
-import type { CustomAppRecord } from "@t3tools/contracts";
+import type { CustomAppRecord } from "@t3tools/contracts/customApps";
 import {
   customAppMenuState,
   customAppRecordId,

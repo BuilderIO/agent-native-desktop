@@ -855,16 +855,18 @@ describe("guided voice setup IPC", () => {
   effectIt.effect(
     "keeps commands/events on the trusted main frame and aborts only its pending operation",
     () => {
-      let emit: ((event: import("@t3tools/contracts").DesktopVoiceSetupEvent) => void) | undefined;
+      let emit:
+        | ((event: import("@t3tools/contracts/ipc").DesktopVoiceSetupEvent) => void)
+        | undefined;
       let started!: () => void;
       const running = new Promise<void>((resolve) => {
         started = resolve;
       });
       const setup = vi.fn(
         async (
-          command: import("@t3tools/contracts").DesktopVoiceSetupCommand,
+          command: import("@t3tools/contracts/ipc").DesktopVoiceSetupCommand,
           signal: AbortSignal,
-        ): Promise<import("@t3tools/contracts").DesktopVoiceSetupResult> => {
+        ): Promise<import("@t3tools/contracts/ipc").DesktopVoiceSetupResult> => {
           if (command.type === "preparePractice") {
             started();
             return new Promise((resolve) =>

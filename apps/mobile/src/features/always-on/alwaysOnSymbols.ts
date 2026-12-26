@@ -1,4 +1,4 @@
-import type { AlwaysOnBotIcon, ProactiveCardKind } from "@t3tools/contracts";
+import type { AlwaysOnBotIcon, ProactiveCardKind } from "@t3tools/contracts/alwaysOn";
 
 import type { AppSymbolName } from "../../components/ui/AppSymbol";
 

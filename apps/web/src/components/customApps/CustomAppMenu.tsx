@@ -7,12 +7,14 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   customAppUsesLabs,
-  DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
-  DesktopAppActivationPlatform,
   type CustomAppGithubAuth,
   type CustomAppGithubSignIn,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customApps";
+import {
+  DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
+  DesktopAppActivationPlatform,
+} from "@t3tools/contracts/desktopAppActivation";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { msg, T, useGT, Var } from "gt-react";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";

@@ -9,9 +9,8 @@ import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2TurnItem,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";

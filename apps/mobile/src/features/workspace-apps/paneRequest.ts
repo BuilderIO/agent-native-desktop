@@ -1,8 +1,8 @@
+import { resolveWorkspaceAppPath } from "@t3tools/contracts/workspaceAppPath";
 import {
-  resolveWorkspaceAppPath,
   type WorkspaceAppPaneInput,
   type WorkspaceAppPaneResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
 
 import { WORKSPACE_APP_SCREEN_LIMIT } from "./guestScript";
 

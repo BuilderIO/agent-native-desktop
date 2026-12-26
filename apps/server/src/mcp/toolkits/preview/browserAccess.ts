@@ -1,8 +1,8 @@
 import {
   BROWSER_ORIGIN_APP,
-  OrchestratorMcpFailure,
   type PreviewAutomationOperation,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/previewAutomation";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import * as Effect from "effect/Effect";
 
 import * as ServerSettings from "../../../serverSettings.ts";

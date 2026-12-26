@@ -1,4 +1,4 @@
-import { AlwaysOnFeedItemId, ProactiveCard } from "@t3tools/contracts";
+import { AlwaysOnFeedItemId, ProactiveCard } from "@t3tools/contracts/alwaysOn";
 import * as Schema from "effect/Schema";
 
 export const WORKFLOW_DISCOVERY_REQUEST = "Find workflows to automate";

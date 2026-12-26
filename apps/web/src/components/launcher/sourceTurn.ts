@@ -1,5 +1,5 @@
 import { currentAppCaptureTarget, type AppCaptureTarget } from "@agent-native/shell";
-import { DateTime } from "effect";
+import * as DateTime from "effect/DateTime";
 import { activeSourceChat, subscribeActiveEditor, visibleChatEditor } from "./library";
 import { source } from "./sourceClient";
 import { isExternalNativeApp } from "./nativeExternalClient";

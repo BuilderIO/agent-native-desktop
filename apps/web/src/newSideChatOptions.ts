@@ -1,5 +1,5 @@
 import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { appLaunchTab, readAppLaunch, rememberAppLaunch } from "./appChatStore";
 import { addChatSidebarTab } from "./chatSidebarTabs";
 import { copyTabsForNewChat, useLauncherThreads } from "./launcherThreadTabs";

@@ -158,6 +158,10 @@ const externalProtocolPromptUrl = (rawUrl: string | undefined): string | null =>
   }
 };
 
+// A Chrome User-Agent from a browser without Chrome's brands gets Google's full sign-in flow, which
+// rejects this browser as embedded after the email step. The Electron User-Agent gets the lite flow.
+const isGoogleSignInUrl = (url: string): boolean => url.startsWith("https://accounts.google.com/");
+
 const GREASE_CHARS = [" ", "(", ":", "-", ".", "/", ")", ";", "=", "?", "_"];
 const GREASE_VERSIONS = ["8", "99", "24"];
 
@@ -457,14 +461,6 @@ export const BrowserSessionGetSessionError = Schema.Union([
   BrowserSessionCreationError,
 ]);
 export type BrowserSessionGetSessionError = typeof BrowserSessionGetSessionError.Type;
-
-export const BrowserSessionError = Schema.Union([
-  BrowserSessionPartitionDerivationError,
-  BrowserSessionCreationError,
-  BrowserSessionStorageClearError,
-  BrowserSessionCacheClearError,
-]);
-export type BrowserSessionError = typeof BrowserSessionError.Type;
 
 export class BrowserSession extends Context.Service<
   BrowserSession,
@@ -1464,6 +1460,7 @@ ${{ url: truncateForPrompt(url) }}`),
             );
           }
           const clientHints = lowEntropyClientHints(process.versions.chrome, platform);
+          const electronUserAgent = session.defaultSession.getUserAgent();
           // Electron adds client hints to subresources only; sites that compare them across a session reject navigations without them.
           browserSession.webRequest.onBeforeSendHeaders(
             { urls: ["http://*/*", "https://*/*"] },
@@ -1497,6 +1494,10 @@ ${{ url: truncateForPrompt(url) }}`),
                   () => callback({ cancel: true }),
                 );
                 return;
+              }
+              if (isGoogleSignInUrl(url)) {
+                const name = Object.keys(next).find((key) => key.toLowerCase() === "user-agent");
+                if (name !== undefined) next = { ...next, [name]: electronUserAgent };
               }
               callback(next === requestHeaders ? {} : { requestHeaders: next });
             },

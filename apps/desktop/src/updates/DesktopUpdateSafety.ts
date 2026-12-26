@@ -1,11 +1,16 @@
-import { DESKTOP_UPDATE_IDLE_PATH, DesktopUpdateIdleResult } from "@t3tools/contracts";
+import {
+  DESKTOP_UPDATE_IDLE_PATH,
+  DesktopUpdateIdleResult,
+} from "@t3tools/contracts/desktopBootstrap";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Scope from "effect/Scope";
-import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 
 import * as DesktopBackendPool from "../backend/DesktopBackendPool.ts";
 import * as DesktopLocalEnvironmentAuth from "../backend/DesktopLocalEnvironmentAuth.ts";

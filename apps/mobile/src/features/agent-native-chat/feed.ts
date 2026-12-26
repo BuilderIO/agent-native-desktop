@@ -1,5 +1,5 @@
 import type { AgentThreadState } from "@agent-native/agentkit";
-import type { MessageId, ThreadId } from "@t3tools/contracts";
+import type { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import { hostedMessageText } from "./hostedAppPane";
 

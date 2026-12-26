@@ -1,4 +1,6 @@
-import type { AppActionApprovalSummary, ProjectId, ScopedThreadRef } from "@t3tools/contracts";
+import type { AppActionApprovalSummary } from "@t3tools/contracts/agentNativeApps";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { visibleAppActionApprovals } from "../appActionApproval.ts";
 import { threadKey } from "./entities.ts";

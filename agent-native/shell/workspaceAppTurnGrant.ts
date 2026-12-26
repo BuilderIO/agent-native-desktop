@@ -1,4 +1,4 @@
-import type { WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
+import type { WorkspaceAppTurnGrantResult } from "@t3tools/contracts/agentNativeApps";
 
 // Provisional hosted contract: keep every endpoint-specific choice here.
 export const TURN_GRANT_MINT = {

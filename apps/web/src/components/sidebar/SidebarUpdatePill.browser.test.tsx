@@ -1,10 +1,15 @@
-import type { DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
+import { getMessages } from "gt-react";
+import type { CSSProperties } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
 import { ToastProvider } from "../ui/toast";
 import { render, stubGlobal } from "../../../test/render";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
+import { Sidebar, SidebarProvider } from "../ui/sidebar";
+import { SidebarChromeFooter } from "./SidebarChrome";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
@@ -41,6 +46,11 @@ vi.mock("../../env", async (importOriginal) => ({
   get isElectron() {
     return mocks.isElectron;
   },
+}));
+vi.mock("../../state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/environments")>()),
+  usePullRequestsSupported: () => true,
+  useIssuesSupported: () => true,
 }));
 vi.mock("./useUpdateEverything", async () => {
   const { useSyncExternalStore } = await import("react");
@@ -249,5 +259,62 @@ describe("SidebarUpdatePill update everything", () => {
 
     await vi.waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(1));
     expect(checkForUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe("SidebarUpdatePill install", () => {
+  it("shows the release notes on focus and installs the selected version when idle", async () => {
+    const installUpdate = vi.fn(async () => ({ accepted: true, completed: true }));
+    using _bridge = stubGlobal("desktopBridge", {
+      getLocalEnvironmentBootstraps: () => [],
+      installUpdate,
+      onUpdateState: () => () => {},
+    });
+    setup({
+      ...nightlyUpdate([
+        { version: "0.0.50-nightly.2", items: ["Faster sidebar scrolling."], totalItems: 1 },
+      ]),
+      status: "downloaded",
+      downloadedVersion: "0.0.50-nightly.2",
+    });
+    await using _screen = await render(
+      <>
+        <SidebarUpdatePill />
+        <ConfirmDialogHost />
+      </>,
+    );
+    await getMessages();
+    await userEvent.tab();
+    await expect.element(page.getByText("Faster sidebar scrolling.")).toBeVisible();
+
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(installUpdate).toHaveBeenCalledExactlyOnceWith("0.0.50-nightly.2"),
+    );
+    expect(page.getByRole("alertdialog").query()).toBeNull();
+  });
+});
+
+describe("SidebarChromeFooter at the narrowest sidebar", () => {
+  it.each([
+    ["one update button", "up-to-date", 2],
+    ["the manual update notice and Update everything", "manual", 3],
+  ] as const)("keeps every button inside with %s", async (_, status, count) => {
+    await page.viewport(1280, 800);
+    setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
+    await using screen = await render(
+      <SidebarProvider style={{ "--sidebar-width": "13rem" } as CSSProperties}>
+        <Sidebar>
+          <SidebarChromeFooter isElectron />
+        </Sidebar>
+      </SidebarProvider>,
+    );
+    const last = screen.getByRole("button", { name: "Update everything" });
+    await expect.element(last).toBeVisible();
+    const footer = last.element().closest('[data-sidebar="footer"]')!;
+    expect(footer.querySelectorAll("button")).toHaveLength(count);
+    expect(last.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+      footer.getBoundingClientRect().right,
+    );
   });
 });

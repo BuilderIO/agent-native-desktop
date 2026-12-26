@@ -4,17 +4,16 @@ import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { storeInstallSelection } from "@t3tools/contracts/composerContext";
+import { type EnvironmentId, type MessageId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
-  storeInstallSelection,
-  type EnvironmentId,
-  type MessageId,
-  type ModelSelection,
   type OrchestrationV2ProviderFailureClass,
   type OrchestrationV2TurnItem,
-  type InstallRecovery,
-  type ProviderInstanceId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type InstallRecovery } from "@t3tools/contracts/telemetry";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";

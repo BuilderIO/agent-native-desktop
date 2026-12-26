@@ -6,7 +6,7 @@ import { surfaceStyles } from "@agent-native/native/meeting-surface-styles";
 import { transitionHtml } from "./SnapShotTransition.ts";
 
 const source = { x: 100, y: 120, width: 320, height: 200 };
-const overlay = { x: 0, y: 0, width: 1440, height: 900 };
+const overlay = { x: -50, y: 40, width: 1440, height: 900 };
 
 describe("SnapShotTransition page", () => {
   it("embeds the shared surface stylesheet", () => {
@@ -31,6 +31,8 @@ describe("SnapShotTransition page", () => {
       expect(html.match(new RegExp(`id="${id}"`, "g"))?.length ?? 0).toBe(1);
     }
     // The card is positioned from the source rectangle relative to the overlay, which is the animation's whole geometry.
-    expect(html).toContain(`left:${source.x - overlay.x}px`);
+    const relativeSource = { ...source, x: source.x - overlay.x, y: source.y - overlay.y };
+    expect(html).toContain(`const source = ${JSON.stringify(relativeSource)}`);
+    expect(html).toContain("window.rebaseCaptureSource(source)");
   });
 });

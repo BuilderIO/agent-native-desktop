@@ -1,4 +1,5 @@
-import { EnvironmentId, type DesktopHandoffSnapshot } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type DesktopHandoffSnapshot } from "@t3tools/contracts/desktopHandoff";
 import { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";

@@ -13,7 +13,7 @@ import type {
   DesktopVoiceSetupCommand,
   DesktopVoiceSetupEvent,
   DesktopVoiceSetupResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 type VoiceSetupHost = Awaited<ReturnType<ReturnType<typeof createVoiceSetupOwner>["open"]>>["host"];
 import {
   createNativeAppRoutes,

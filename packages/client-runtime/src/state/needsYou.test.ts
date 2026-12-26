@@ -1,5 +1,10 @@
-import { EnvironmentId, ProjectId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ProjectId,
+  RuntimeRequestId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { describe, expect, it } from "vite-plus/test";
 
 import { threadKey } from "./entities.ts";

@@ -1,5 +1,5 @@
 import * as Schema from "effect/Schema";
-import { ReviewedFailure } from "@t3tools/contracts";
+import { ReviewedFailure } from "@t3tools/contracts/reviewedMods";
 import { expect, it } from "vite-plus/test";
 import {
   reviewedBlock,

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { AnyRouter } from "@tanstack/react-router";
 import {
   hasBackgroundAction,

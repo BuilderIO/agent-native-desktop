@@ -1,6 +1,6 @@
 import * as NodeEvents from "node:events";
 import type { BrowserWindow, WebContents, WebContentsView } from "electron";
-import type { PreviewForwardedShortcut } from "@t3tools/contracts";
+import type { PreviewForwardedShortcut } from "@t3tools/contracts/keybindings";
 import { expect, it, vi } from "vite-plus/test";
 import { PRINT_EDITORS } from "../electron/EditorPrintGuest.ts";
 import { MENU_ACTION_CHANNEL } from "../ipc/channels.ts";
@@ -469,87 +469,95 @@ it("returns the keyboard to the app view that had it when the window is active a
   expect(guest.focus).toHaveBeenCalledOnce();
 });
 
-it("applies the hold-or-double-press Cmd+Q rule inside an attached app view, focuses host while detached, and restores focus on re-attach", async () => {
-  const children: unknown[] = [];
-  const host = Object.assign(new NodeEvents.EventEmitter(), { focus: vi.fn() });
-  const window = Object.assign(new NodeEvents.EventEmitter(), {
-    isDestroyed: () => false,
-    webContents: host,
-    contentView: {
-      children,
-      addChildView: (view: unknown) => {
-        if (!children.includes(view)) children.push(view);
+it.each(["hold", "double-click"] as const)(
+  "applies %s Cmd+Q inside an attached app view, focuses host while detached, and restores focus on re-attach",
+  async (mode) => {
+    const children: unknown[] = [];
+    const host = Object.assign(new NodeEvents.EventEmitter(), { focus: vi.fn() });
+    const window = Object.assign(new NodeEvents.EventEmitter(), {
+      isDestroyed: () => false,
+      webContents: host,
+      contentView: {
+        children,
+        addChildView: (view: unknown) => {
+          if (!children.includes(view)) children.push(view);
+        },
       },
-    },
-  });
-  const guest = Object.assign(new NodeEvents.EventEmitter(), {
-    isDestroyed: () => false,
-    focus: vi.fn(),
-  });
-  const view = { webContents: guest } as unknown as WebContentsView;
+    });
+    const guest = Object.assign(new NodeEvents.EventEmitter(), {
+      isDestroyed: () => false,
+      focus: vi.fn(),
+    });
+    const view = { webContents: guest } as unknown as WebContentsView;
 
-  const quit = vi.fn();
-  const notifications: unknown[] = [];
-  const inputs: string[] = [];
-  const quitHandler = makeQuitShortcutHandler({
-    platform: "darwin",
-    getMode: () => Promise.resolve("hold"),
-    notify: (hint) => notifications.push(hint),
-    concealWindow: vi.fn(),
-    quit,
-  });
-  host.on("before-input-event", quitHandler);
-  registerQuitShortcutHost(window as unknown as BrowserWindow, quitHandler, (input) =>
-    inputs.push(input.key),
-  );
-  attachAppView(window as unknown as BrowserWindow, view);
-  guest.emit("focus");
+    const quit = vi.fn();
+    const notifications: unknown[] = [];
+    const inputs: string[] = [];
+    const quitHandler = makeQuitShortcutHandler({
+      platform: "darwin",
+      getMode: () => Promise.resolve(mode),
+      notify: (hint) => notifications.push(hint),
+      concealWindow: vi.fn(),
+      quit,
+    });
+    host.on("before-input-event", quitHandler);
+    registerQuitShortcutHost(window as unknown as BrowserWindow, quitHandler, (input) =>
+      inputs.push(input.key),
+    );
+    attachAppView(window as unknown as BrowserWindow, view);
+    guest.emit("focus");
 
-  const cmdQ = {
-    type: "keyDown",
-    key: "q",
-    code: "KeyQ",
-    meta: true,
-    control: false,
-    alt: false,
-    shift: false,
-    isAutoRepeat: false,
-  };
-  const firstEvent = { defaultPrevented: false, preventDefault: vi.fn() };
-  guest.emit("before-input-event", firstEvent, cmdQ);
-  await Promise.resolve();
-  await Promise.resolve();
+    const cmdQ = {
+      type: "keyDown",
+      key: "q",
+      code: "KeyQ",
+      meta: true,
+      control: false,
+      alt: false,
+      shift: false,
+      isAutoRepeat: false,
+    };
+    const firstEvent = { defaultPrevented: false, preventDefault: vi.fn() };
+    guest.emit("before-input-event", firstEvent, cmdQ);
+    await Promise.resolve();
+    await Promise.resolve();
 
-  expect(firstEvent.preventDefault).toHaveBeenCalledOnce();
-  expect(host.focus).toHaveBeenCalledOnce();
-  expect(quit).not.toHaveBeenCalled();
-  expect(notifications).toEqual([{ state: "down", mode: "hold" }]);
-  expect(inputs).toEqual(["q"]);
+    expect(firstEvent.preventDefault).toHaveBeenCalledOnce();
+    expect(host.focus).toHaveBeenCalledOnce();
+    expect(quit).not.toHaveBeenCalled();
+    expect(notifications).toEqual([{ state: "down", mode }]);
+    expect(inputs).toEqual(["q"]);
 
-  // The quit overlay now detaches the view; repeats and a second Cmd+Q go to the focused host
-  // while the view is detached, so holding stays enforced and double-press still quits.
-  children.length = 0;
-  expect(focusedAppView(window as unknown as BrowserWindow)).toBe(view);
+    // The quit overlay now detaches the view; repeats and a second Cmd+Q go to the focused host
+    // while the view is detached. Only double-click mode quits on the second press.
+    children.length = 0;
+    expect(focusedAppView(window as unknown as BrowserWindow)).toBe(view);
 
-  const repeatEvent = { defaultPrevented: false, preventDefault: vi.fn() };
-  host.emit("before-input-event", repeatEvent, { ...cmdQ, isAutoRepeat: true });
-  await Promise.resolve();
-  expect(repeatEvent.preventDefault).toHaveBeenCalledOnce();
-  expect(quit).not.toHaveBeenCalled();
+    const repeatEvent = { defaultPrevented: false, preventDefault: vi.fn() };
+    host.emit("before-input-event", repeatEvent, { ...cmdQ, isAutoRepeat: true });
+    await Promise.resolve();
+    expect(repeatEvent.preventDefault).toHaveBeenCalledOnce();
+    expect(quit).not.toHaveBeenCalled();
 
-  host.emit(
-    "before-input-event",
-    { defaultPrevented: false, preventDefault: vi.fn() },
-    { ...cmdQ, type: "keyUp" },
-  );
-  const secondEvent = { defaultPrevented: false, preventDefault: vi.fn() };
-  host.emit("before-input-event", secondEvent, cmdQ);
-  await Promise.resolve();
-  await Promise.resolve();
-  expect(secondEvent.preventDefault).toHaveBeenCalledOnce();
-  expect(quit).toHaveBeenCalledOnce();
+    host.emit(
+      "before-input-event",
+      { defaultPrevented: false, preventDefault: vi.fn() },
+      { ...cmdQ, type: "keyUp" },
+    );
+    const secondEvent = { defaultPrevented: false, preventDefault: vi.fn() };
+    host.emit("before-input-event", secondEvent, cmdQ);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(secondEvent.preventDefault).toHaveBeenCalledOnce();
+    expect(quit).toHaveBeenCalledTimes(mode === "double-click" ? 1 : 0);
+    host.emit(
+      "before-input-event",
+      { defaultPrevented: false, preventDefault: vi.fn() },
+      { ...cmdQ, type: "keyUp" },
+    );
 
-  // Re-attaching the view after the overlay closes gives keyboard focus back.
-  attachAppView(window as unknown as BrowserWindow, view);
-  expect(guest.focus).toHaveBeenCalledOnce();
-});
+    // Re-attaching the view after the overlay closes gives keyboard focus back.
+    attachAppView(window as unknown as BrowserWindow, view);
+    expect(guest.focus).toHaveBeenCalledOnce();
+  },
+);

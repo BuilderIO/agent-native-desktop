@@ -9,7 +9,10 @@ import * as NodeStream from "node:stream";
 import * as Mime from "effect/http/Mime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import type { PhoneApp, DesktopTelemetryQueryHandoffStatus } from "@t3tools/contracts";
+import type {
+  PhoneApp,
+  DesktopTelemetryQueryHandoffStatus,
+} from "@t3tools/contracts/desktopHandoff";
 
 type Open = NonNullable<DesktopTelemetryQueryHandoffStatus["open"]>;
 type Guest = { port: number; bearer: string; ended: Promise<unknown>; release: () => void };

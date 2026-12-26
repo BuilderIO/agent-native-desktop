@@ -1,5 +1,6 @@
 import { T3_APP_NAME } from "@agent-native/shell/appNames";
-import type { AppManageResult, ScopedThreadRef } from "@t3tools/contracts";
+import type { AppManageResult } from "@t3tools/contracts/agentNativeApps";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { m } from "~/i18n/messages";

@@ -1,6 +1,7 @@
 import { CHECK_CHAT_IMAGES_EVENT } from "@agent-native/shell/unsavedEditors";
+import type { AttachmentAddition } from "@t3tools/client-runtime/state/attachments";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Equal from "effect/Equal";
 import { useEffect, useRef } from "react";
 import { create } from "zustand";
@@ -22,6 +23,8 @@ export interface PreparingComposerImage {
   readonly file: File;
   /** Looks like an image the draft already has: it holds its slot but shows no tile. */
   readonly hidden: boolean;
+  /** Places its tile where the finished image will join the draft. */
+  readonly addition?: AttachmentAddition;
 }
 
 const NO_PREPARING_IMAGES: ReadonlyArray<PreparingComposerImage> = [];
@@ -35,7 +38,7 @@ const usePreparingComposerImageStore = create<{
   readonly byTargetKey: Readonly<Record<string, ReadonlyArray<PreparingComposerImage>>>;
 }>(() => ({ byTargetKey: {} }));
 
-if (typeof window !== "undefined") {
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener(CHECK_CHAT_IMAGES_EVENT, (event) => {
     // Preparation outlives the mounted composer. Its tile disappears before the draft's
     // data URL is saved, so check both sides of the handoff across every target.
@@ -53,7 +56,7 @@ if (typeof window !== "undefined") {
   });
 }
 
-const movedImageThreads = new WeakMap<PreparingComposerImage, ScopedThreadRef>();
+const movedImageThreads = new WeakMap<PreparingComposerImage, ComposerThreadTarget>();
 
 export function movedPreparingImageThread(image: PreparingComposerImage) {
   return movedImageThreads.get(image);
@@ -62,11 +65,11 @@ export function movedPreparingImageThread(image: PreparingComposerImage) {
 /** Carries the live tiles to the thread, where they can still be removed or awaited. */
 export function movePreparingComposerImagesToThread(
   sourceKey: string,
-  thread: ScopedThreadRef,
+  thread: ComposerThreadTarget,
 ): void {
   const images = getPreparingComposerImages(sourceKey);
   if (images.length === 0) return;
-  const threadKey = scopedThreadKey(thread);
+  const threadKey = composerTargetKey(thread);
   for (const image of images) movedImageThreads.set(image, thread);
   invalidatePendingSubmit(sourceKey);
   heldSends.get(threadKey)?.({ status: "cancelled" });

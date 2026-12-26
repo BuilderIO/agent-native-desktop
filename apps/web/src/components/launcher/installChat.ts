@@ -1,5 +1,5 @@
 import { hideWorkspaceApp } from "@agent-native/shell";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { flushSync } from "react-dom";
 import {
   acquireById,

@@ -1,8 +1,6 @@
-import {
-  INCOGNITO_BROWSER_PROFILE_ID,
-  type PreviewSessionSnapshot,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts/browserProfile";
+import { type PreviewSessionSnapshot } from "@t3tools/contracts/preview";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ReactNode } from "react";
 
 import { PreviewFaviconIcon } from "~/components/preview/PreviewFaviconIcon";

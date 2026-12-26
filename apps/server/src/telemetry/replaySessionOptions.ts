@@ -1,4 +1,4 @@
-import type { TelemetryTrackInput } from "@t3tools/contracts";
+import type { TelemetryTrackInput } from "@t3tools/contracts/telemetry";
 
 /**
  * Only the Desktop renderer runs the recorder, so no other client surface attributes events to a

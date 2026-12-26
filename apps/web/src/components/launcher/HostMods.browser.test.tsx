@@ -1,6 +1,6 @@
 import "../../../test/storeAgent";
 import "~/index.css";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { saveInstall, readSavedInstall, forgetSavedInstall } from "./savedInstalls";
 import { GTProvider } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";

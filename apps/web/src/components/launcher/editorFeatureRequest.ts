@@ -1,7 +1,8 @@
 import { editorSourceById, editorSourceSpecs } from "@agent-native/shell/editorSources";
-import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useComposerDraftStore } from "~/composerDraftStore";
-import { stripInlineContextReferences } from "~/lib/composerContextReferences";
+import { stripInlineContextReferences } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { readProject, readThreadShell } from "~/state/entities";
 import { t3App } from "./library";
 import { hasT3, source } from "./sourceClient";

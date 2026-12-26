@@ -2,7 +2,7 @@
 // and private recovery files, and the menu-bar deadman mirrors the source tray loop (src-tauri/src/tray.rs 451-462):
 // a wall-clock 1s check that clears a stale recording state.
 import * as Electron from "electron";
-import { DateTime } from "effect";
+import * as DateTime from "effect/DateTime";
 import { createBubbleHost } from "./BubbleHost.ts";
 import { createRecordingLifetime } from "./RecordingLifetime.ts";
 import * as NodeFSP from "node:fs/promises";

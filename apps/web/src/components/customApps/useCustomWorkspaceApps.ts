@@ -5,7 +5,7 @@ import {
   setWorkspaceAppUrlOverrides,
   setWorkspaceAppEnvironment,
 } from "@agent-native/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useLayoutEffect } from "react";
 import { useEnvironmentQuery } from "~/state/query";
 import { useEnvironmentHttpBaseUrl, usePrimaryEnvironmentId } from "~/state/environments";

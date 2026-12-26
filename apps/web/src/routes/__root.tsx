@@ -1,4 +1,6 @@
-import { type ServerLifecycleWelcomePayload } from "@t3tools/contracts";
+import { useBroadcastMode } from "~/hooks/useBroadcastMode";
+import { reportClientError } from "~/lib/clientErrorReporting";
+import type { ServerLifecycleWelcomePayload } from "@t3tools/contracts/server";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   Outlet,
@@ -43,6 +45,7 @@ import { RunningThreadKeepAlive } from "../components/desktop/RunningThreadKeepA
 import { ReopenClosedViewShortcut } from "../components/ReopenClosedViewShortcut";
 import { isShellLessPage } from "../components/sidebar/mainAppLocation";
 import { ProjectCloneToastCoordinator } from "../components/ProjectCloneToastCoordinator";
+import { DesktopHostRequestNotice } from "../components/cloud/HostRequests";
 import { ConnectDeviceApprovalCoordinator } from "../components/ConnectDeviceApprovalCoordinator";
 import { ChatGptWelcomeCoordinator } from "../components/settings/ChatGptWelcomeCoordinator";
 import { ThemeEditorHost } from "../components/settings/ThemeEditorHost";
@@ -76,7 +79,6 @@ import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "../state/environments";
 import {
   primaryServerConfigAtom,
-  primaryServerSettingsAtom,
   primaryServerWelcomeAtom,
   serverEnvironment,
 } from "../state/server";
@@ -85,11 +87,13 @@ import { readProject } from "../state/entities";
 import { getDesktopSnapShotBridge } from "../lib/desktopSnapShot";
 import {
   configureDesktopAnalytics,
+  stopDesktopAnalytics,
   trackDesktopError,
   trackDesktopProcessExit,
   trackScreenView,
   trackWindowError,
 } from "../lib/analytics";
+import { desktopTelemetryAllowedAtom, recordingEnvironmentAtom } from "../lib/telemetryFleet";
 import { startSessionRecordingSync } from "../lib/sessionRecording";
 import { isChunkLoadError } from "../lib/chunkReloadGuard";
 import { shouldResumeSnapShotSetupOnStartup } from "../lib/snapShotSetupResume";
@@ -151,6 +155,7 @@ export const Route = createRootRoute({
   },
   component: RootRouteView,
   errorComponent: RootRouteErrorView,
+  onCatch: (error) => reportClientError("router.error", error),
   notFoundComponent: RootRouteNotFoundView,
   head: () => ({
     meta: [{ name: "title", content: APP_DISPLAY_NAME }],
@@ -179,6 +184,7 @@ function RootRouteNotFoundView() {
 }
 
 function RootRouteView() {
+  useBroadcastMode(window);
   // Above every branch: app services raise toasts for the whole page, so the surface they write to
   // must not unmount when the root switches branches (for example /welcome to the app shell).
   return (
@@ -214,17 +220,29 @@ function RootRouteBranch() {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers analytics transport and subscribes to global window error events
   useEffect(() => {
-    configureDesktopAnalytics({
-      getPrimaryEnvironmentId: readPrimaryEnvironmentId,
-      send: (environmentId, input) => {
-        void runAtomCommand(
-          appAtomRegistry,
-          serverEnvironment.trackTelemetry,
-          { environmentId, input },
-          { reportFailure: false },
-        ).catch(() => undefined);
+    const watchAnalytics = appAtomRegistry.subscribe(
+      desktopTelemetryAllowedAtom,
+      (allowed) => {
+        if (!allowed) return stopDesktopAnalytics();
+        configureDesktopAnalytics({
+          getPrimaryEnvironmentId: readPrimaryEnvironmentId,
+          send: (environmentId, input) => {
+            if (
+              environmentId !== readPrimaryEnvironmentId() ||
+              !appAtomRegistry.get(desktopTelemetryAllowedAtom)
+            )
+              return;
+            void runAtomCommand(
+              appAtomRegistry,
+              serverEnvironment.trackTelemetry,
+              { environmentId, input },
+              { reportFailure: false },
+            ).catch(() => undefined);
+          },
+        });
       },
-    });
+      { immediate: true },
+    );
     const onError = (event: ErrorEvent) => {
       trackWindowError(event);
     };
@@ -241,8 +259,8 @@ function RootRouteBranch() {
     // Session recording is desktop only and opt-in; the server also checks every opt-out.
     const sessionRecordingSync = isElectron
       ? startSessionRecordingSync({
-          getEnvironmentId: readPrimaryEnvironmentId,
-          isOptedIn: () => appAtomRegistry.get(primaryServerSettingsAtom).sessionReplayOptIn,
+          getEnvironmentId: () => appAtomRegistry.get(recordingEnvironmentAtom),
+          isOptedIn: () => appAtomRegistry.get(recordingEnvironmentAtom) !== null,
           fetchConfig: async (environmentId) => {
             const result = await runAtomCommand(
               appAtomRegistry,
@@ -254,16 +272,12 @@ function RootRouteBranch() {
           },
         })
       : null;
-    // Start or stop recording as soon as the opt-in changes.
-    let optedIn = appAtomRegistry.get(primaryServerSettingsAtom).sessionReplayOptIn;
-    const stopOptInWatch = isElectron
-      ? appAtomRegistry.subscribe(primaryServerSettingsAtom, (settings) => {
-          if (settings.sessionReplayOptIn === optedIn) return;
-          optedIn = settings.sessionReplayOptIn;
-          sessionRecordingSync?.refresh();
-        })
-      : undefined;
+    const stopOptInWatch =
+      sessionRecordingSync &&
+      appAtomRegistry.subscribe(recordingEnvironmentAtom, sessionRecordingSync.refresh);
     return () => {
+      watchAnalytics();
+      stopDesktopAnalytics();
       stopProcessExits?.();
       stopOptInWatch?.();
       sessionRecordingSync?.stop();
@@ -311,6 +325,7 @@ function RootRouteBranch() {
       <ThreadWorkspaceDialogHost />
       <ProjectCloneToastCoordinator />
       <ConnectDeviceApprovalCoordinator />
+      {isElectron ? <DesktopHostRequestNotice /> : null}
       <AddProjectToMachineDialogHost />
       <UseInAnotherAppDialogHost />
       {import.meta.env.DEV && primaryEnvironmentAuthenticated ? <DevReplayHost /> : null}
@@ -408,6 +423,7 @@ function SlowStartView() {
 }
 
 function RootRouteErrorView({ error }: ErrorComponentProps) {
+  useBroadcastMode(window);
   const router = useRouter();
   const gt = useGT();
   const message = errorMessage(error, useMessages()) ?? gt`An unexpected router error occurred.`;

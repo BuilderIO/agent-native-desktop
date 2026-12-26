@@ -9,7 +9,7 @@ import {
   type AlwaysOnExternalProvider,
   type AlwaysOnUpsertBotInput,
   type AlwaysOnWake,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
 import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { RefreshCwIcon } from "lucide-react";

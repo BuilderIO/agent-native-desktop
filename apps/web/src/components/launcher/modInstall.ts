@@ -1,4 +1,5 @@
-import type { AppControlRequest, AppControlResult, ScopedThreadRef } from "@t3tools/contracts";
+import type { AppControlRequest, AppControlResult } from "@t3tools/contracts/agentNativeApps";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { AnyRouter } from "@tanstack/react-router";
 import { trackModInstall } from "./modInstallProgress";
 import {

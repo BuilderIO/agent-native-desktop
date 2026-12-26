@@ -1,4 +1,5 @@
-import type { DesktopPreviewBridge, EnvironmentId } from "@t3tools/contracts";
+import type { DesktopPreviewBridge } from "@t3tools/contracts/ipc";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";

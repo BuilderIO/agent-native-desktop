@@ -1,4 +1,4 @@
-import type { AppIntentRouteResult } from "@t3tools/contracts";
+import type { AppIntentRouteResult } from "@t3tools/contracts/agentNativeApps";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { WORKSPACE_APP_STALE_WRITE_NOTE } from "./workspaceAppScreen";
 import {
@@ -709,7 +709,7 @@ describe("workspace selection upgrade compatibility", () => {
 
 it("only reports a visible connected Notes guest on the local environment", async () => {
   const app = await setup();
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const { connectWorkspace } = await import("./connectedWorkspaces");
   const { reportWorkspaceAccount } = await import("./workspaceAccount");
   const { workspaceAppLinkEntries } = await import("./useWorkspaceAppEntries");
@@ -1228,7 +1228,7 @@ it("uses only the requested app page in the destination environment, even when h
       },
     ],
   });
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   expect(
     await decideWorkspaceAppApproval(url, "approve", EnvironmentId.make("env"), tasks.appId),
   ).toBe("approved");
@@ -1592,7 +1592,7 @@ describe("links clicked in chat", () => {
 
 it("routes only available apps in the pane's environment and preserves full-window layouts", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const environmentId = EnvironmentId.make("intent-environment");
   const otherEnvironment = EnvironmentId.make("other-environment");
   app.setWorkspaceAppEnvironment(environmentId);
@@ -1623,7 +1623,7 @@ it("routes only available apps in the pane's environment and preserves full-wind
 
 it("starts routing without waiting and only opens the pane for a current, explicit choice", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const environmentId = EnvironmentId.make("route-environment");
   app.setWorkspaceAppEnvironment(environmentId);
   vi.stubGlobal("document", { querySelectorAll: () => [] });
@@ -1673,7 +1673,7 @@ it("cancels a committed route that is still waiting to switch panes", async () =
         finishClose = resolve;
       }),
   });
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const environmentId = EnvironmentId.make("delayed-commit");
   app.setWorkspaceAppEnvironment(environmentId);
   vi.stubGlobal("document", { querySelectorAll: () => [] });
@@ -1692,7 +1692,7 @@ it("cancels a committed route that is still waiting to switch panes", async () =
 
 it("retires the keyword pre-open when its flag is off", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const environmentId = EnvironmentId.make("flag-environment");
   app.setWorkspaceAppEnvironment(environmentId);
   vi.stubGlobal("document", { querySelectorAll: () => [] });
@@ -1705,7 +1705,7 @@ it("retires the keyword pre-open when its flag is off", async () => {
 
 it("opens Dispatch /apps on cold start, over an open pane, and when keyword pre-open is off", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const environmentId = EnvironmentId.make("dispatch-apps-env");
   app.setWorkspaceAppEnvironment(environmentId);
   vi.stubGlobal("document", { querySelectorAll: () => [] });
@@ -1800,7 +1800,7 @@ it("delivers a view requested while the retained guest is still attaching", asyn
 
 it("ignores a retained pane from another desktop connection", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => false });
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const entry = app.entries.find((item) => item.appId === "tasks")!;
   const first = EnvironmentId.make("first");
   app.setWorkspaceAppEnvironment(first);
@@ -1825,7 +1825,7 @@ it("ignores a retained pane from another desktop connection", async () => {
 
 it("uses only the requested desktop connection for automatic app setup", async () => {
   const app = await setup(undefined, undefined, { closeWorkspaceApp: async () => true });
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const entry = app.entries.find((item) => item.appId === "tasks")!;
   const sibling = app.entries.find((item) => item.appId === "calendar")!;
   const environment = EnvironmentId.make("current");
@@ -2654,7 +2654,7 @@ it.each([
   "releases the Installed mods check on Dispatch %s when the session is %s",
   async (event, account, expected) => {
     const { readWorkspaceStarterSetups } = await setup();
-    const { EnvironmentId } = await import("@t3tools/contracts");
+    const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
     const environment = EnvironmentId.make("local");
     let finish!: (reply: unknown) => void;
     const late = new Promise<unknown>((resolve) => {

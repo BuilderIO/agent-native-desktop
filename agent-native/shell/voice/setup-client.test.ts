@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
-import type { DesktopBridge } from "@t3tools/contracts";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
 import { createVoiceSetupClient } from "./setup-client";
 
 it("propagates native failures and cancels the exact request without accepting a late response", async () => {

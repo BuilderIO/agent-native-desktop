@@ -1,3 +1,4 @@
+import { useHasMcpGatewayEnvironment } from "./useAvailableSettingsSearchItems";
 import {
   lazy,
   Suspense,
@@ -72,7 +73,6 @@ import {
 } from "./settingsSearch";
 import {
   useAvailableSettingsSearchItems,
-  useHasMcpGatewayEnvironment,
   useHasSecretProvidersEnvironment,
 } from "./useAvailableSettingsSearchItems";
 import { handleSettingsSectionKeyDown } from "./settingsSectionNavigation";

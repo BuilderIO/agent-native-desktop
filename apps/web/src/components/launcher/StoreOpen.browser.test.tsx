@@ -1,6 +1,6 @@
 import { readConnectAi } from "~/lib/connectAi";
 import { newThreadId } from "~/lib/utils";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentThreadDetails } from "~/state/threads";
 import { restoreThreadTab } from "./ThreadTabs";
@@ -20,7 +20,7 @@ import { claimModTool } from "./modInstall";
 import { resolveAppInstallThread, sessionForThread } from "./installSession";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";

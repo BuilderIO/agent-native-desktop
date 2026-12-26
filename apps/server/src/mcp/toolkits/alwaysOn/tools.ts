@@ -1,15 +1,14 @@
-import {
-  AlwaysOnMemoryDocument,
-  OrchestratorMcpFailure,
-  ProactiveCard,
-  ThreadId,
-} from "@t3tools/contracts";
+import { AlwaysOnMemoryDocument, ProactiveCard } from "@t3tools/contracts/alwaysOn";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   SHARE_WORKFLOW_SUGGESTIONS_TOOL_NAME,
   WorkflowCards,
 } from "@t3tools/shared/workflowDiscovery";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as AlwaysOn from "../../../alwaysOn/AlwaysOnService.ts";
 import * as AlwaysOnSlackWatch from "../../../alwaysOn/slackWatch.ts";

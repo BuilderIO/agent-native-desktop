@@ -1,12 +1,10 @@
-import { Cause } from "effect";
+import * as Cause from "effect/Cause";
 import { LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell";
-import {
-  EnvironmentId,
-  ProjectId,
-  type CustomAppRecord,
-  type ScopedProjectRef,
-} from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { type CustomAppRecord } from "@t3tools/contracts/customApps";
+import { type ScopedProjectRef } from "@t3tools/contracts/environment";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";

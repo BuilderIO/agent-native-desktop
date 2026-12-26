@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import type { TelemetryTrackInput } from "@t3tools/contracts";
+import type { TelemetryTrackInput } from "@t3tools/contracts/telemetry";
 
 const tracked: Array<[string, Record<string, unknown> | undefined]> = [];
 vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));

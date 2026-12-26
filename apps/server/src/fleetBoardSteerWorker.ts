@@ -1,16 +1,15 @@
+import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   FleetBoardError,
-  MessageId,
-  ProjectId,
-  ThreadId,
   type FleetBoardMentionEvent,
   type FleetBoardQueuedSteer,
+} from "@t3tools/contracts/fleetBoard";
+import {
   type OrchestrationV2ProviderSession,
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2Run,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

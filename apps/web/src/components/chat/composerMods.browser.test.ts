@@ -1,4 +1,4 @@
-import { RunId } from "@t3tools/contracts";
+import { RunId } from "@t3tools/contracts/baseSchemas";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { expect, it, vi } from "vite-plus/test";
 import { confirmDialogsFor, resetConfirmDialogForTests } from "../../confirmDialog";

@@ -1,4 +1,5 @@
-import { RunId, ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { describeAppTool } from "@t3tools/shared/appActionApproval";
 import { compactDynamicToolOutput, mcpToolResultOutput } from "@t3tools/shared/toolOutput";
 import { expect, it } from "vite-plus/test";

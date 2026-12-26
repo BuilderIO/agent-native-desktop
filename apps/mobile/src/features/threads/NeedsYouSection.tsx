@@ -1,6 +1,7 @@
 import type { NeedsYouRow } from "@t3tools/client-runtime/state/needs-you";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT, plural, part } from "gt-react-native";
 import { memo } from "react";
 import { View, useWindowDimensions } from "react-native";

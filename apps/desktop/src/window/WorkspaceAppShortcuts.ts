@@ -2,7 +2,7 @@ import {
   isAppTabShortcut,
   WORKSPACE_APP_SHELL_COMMANDS,
   type PreviewForwardedShortcut,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
 import { isLauncherPaletteShortcut, matchesKeybindingShortcut } from "@t3tools/shared/keybindings";
 import type {
   BrowserWindow,

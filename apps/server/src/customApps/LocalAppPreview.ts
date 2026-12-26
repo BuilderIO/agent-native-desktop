@@ -9,7 +9,7 @@ import {
   CustomAppError,
   type CustomAppLocalPreview,
   type CustomAppPreviewMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customApps";
 
 export class LocalAppPreview extends Context.Service<
   LocalAppPreview,

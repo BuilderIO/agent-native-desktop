@@ -1,8 +1,8 @@
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { useGT, useMessages } from "gt-react";
 import { EyeIcon, HistoryIcon, PlusIcon, Undo2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { customAppRecordId } from "~/components/customApps/customApp.logic";
@@ -20,7 +20,7 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { Button } from "../ui/button";
 import { MenuItem } from "../ui/menu";
 import { Popover, PopoverPopup } from "../ui/popover";
@@ -129,6 +129,7 @@ export function CheckpointHistoryHost({
   readonly children: (slot: HistorySlot) => ReactNode;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [trigger, anchor] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<CheckpointList | null>(null);
@@ -291,7 +292,7 @@ export function CheckpointHistoryHost({
                         ? gt`Unsaved changes`
                         : gt`Current`
                       : entry.at
-                        ? formatRelativeTimeLabel(new Date(entry.at * 1000).toISOString())
+                        ? formatRelativeTimeLabel(new Date(entry.at * 1000).toISOString(), m)
                         : gt`Where you started`}
                   </span>
                 </span>

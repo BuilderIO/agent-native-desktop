@@ -1,4 +1,4 @@
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { launcherEnabled } from "../../workspace-apps/launcherEnabled";
 import {
   NAVIGATION_TAB_ORDER,

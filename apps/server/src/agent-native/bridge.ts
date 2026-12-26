@@ -30,7 +30,7 @@ export function createProviderSource(
       );
     },
     async activeRun(threadId) {
-      const { ThreadId } = await import("@t3tools/contracts");
+      const { ThreadId } = await import("@t3tools/contracts/baseSchemas");
       const shell = await Effect.runPromise(projections.getThreadShell(ThreadId.make(threadId)));
       return shell?.activeRunId ?? null;
     },

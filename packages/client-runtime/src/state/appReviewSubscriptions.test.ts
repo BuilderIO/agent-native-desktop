@@ -1,9 +1,11 @@
 import {
   AppActionApprovalId,
-  EnvironmentId,
   type PendingAppActionApproval,
-} from "@t3tools/contracts";
-import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
+} from "@t3tools/contracts/agentNativeApps";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Option from "effect/Option";
 import { expect, it, vi } from "vite-plus/test";
 import { createAppReviewCoordinator } from "./appReviewCoordinator.ts";

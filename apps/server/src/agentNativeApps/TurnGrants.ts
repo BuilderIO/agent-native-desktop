@@ -1,9 +1,5 @@
-import {
-  WorkspaceAppTurnGrantResult,
-  isTurnGrantTool,
-  type RunId,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { WorkspaceAppTurnGrantResult, isTurnGrantTool } from "@t3tools/contracts/agentNativeApps";
+import { type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { PI_TOOL_CALL_ID_META_KEY } from "@t3tools/provider-pi/server";
 import { McpProviderSessions } from "@t3tools/provider-core/server/McpProviderSessions";
 import * as Clock from "effect/Clock";

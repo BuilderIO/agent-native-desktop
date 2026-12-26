@@ -1,5 +1,5 @@
 import { observeCatalog } from "@agent-native/shell/workspaceCatalog";
-import type { DesktopWorkspaceMetadata } from "@t3tools/contracts";
+import type { DesktopWorkspaceMetadata } from "@t3tools/contracts/ipc";
 import { useGT } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import { useState, useSyncExternalStore } from "react";

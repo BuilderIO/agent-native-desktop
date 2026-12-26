@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { msg } from "gt-react";
-import type { AppManageResult } from "@t3tools/contracts";
+import type { AppManageResult } from "@t3tools/contracts/agentNativeApps";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import {
   LABS_ORIGIN,

@@ -1,4 +1,6 @@
-import { EnvironmentId, ProviderInstanceId, type TelemetryTrackInput } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type TelemetryTrackInput } from "@t3tools/contracts/telemetry";
 import { expect, it, vi } from "vite-plus/test";
 import { configureDesktopAnalytics, setDesktopEventTransportForTest } from "~/lib/analytics";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";

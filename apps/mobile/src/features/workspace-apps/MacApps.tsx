@@ -1,5 +1,6 @@
-import type { EditPhoneApp, EnvironmentId, PhoneApp } from "@t3tools/contracts";
-import { AuthEnvironmentMaintainScope, AuthTerminalOperateScope } from "@t3tools/contracts";
+import type { EditPhoneApp, PhoneApp } from "@t3tools/contracts/desktopHandoff";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { AuthEnvironmentMaintainScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
 import { useGT } from "gt-react-native";
 import { useEffect, useEffectEvent, useState, type ReactNode } from "react";
 import { ActivityIndicator, View } from "react-native";

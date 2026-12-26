@@ -1,10 +1,10 @@
 import type { AgentApprovalRequest, AgentThreadState } from "@agent-native/agentkit";
 import { describeAppActionApproval } from "@t3tools/client-runtime/app-action-approval";
+import { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import {
-  RuntimeRequestId,
   type ProviderApprovalDecision,
   type ProviderApprovalOption,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPolicy";
 import { msg } from "gt-react-native";
 
 import { m } from "../../i18n/messages";

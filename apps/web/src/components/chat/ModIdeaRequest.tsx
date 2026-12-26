@@ -1,6 +1,10 @@
 import { useGT } from "gt-react";
 import { feedbackPreviewFields } from "@t3tools/client-runtime/feedback-request";
-import { modIdeaBudget, modIdeaPreview, type AgentFeedbackModIdeaOffer } from "@t3tools/contracts";
+import {
+  modIdeaBudget,
+  modIdeaPreview,
+  type AgentFeedbackModIdeaOffer,
+} from "@t3tools/contracts/agentFeedback";
 import { useId, useRef, useState } from "react";
 import { randomUUID } from "~/lib/utils";
 import { Button } from "../ui/button";

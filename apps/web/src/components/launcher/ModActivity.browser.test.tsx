@@ -2,7 +2,7 @@ import "../../../test/storeAgent";
 import "~/index.css";
 import { runAdvancedAction } from "./customModAdvanced";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { rememberThreadLayout } from "~/appChatStore";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";

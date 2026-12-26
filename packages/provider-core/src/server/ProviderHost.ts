@@ -1,11 +1,8 @@
 import type { ImageDimensions } from "@t3tools/shared/imageDimensions";
-import type {
-  BackgroundScope,
-  ChatAttachment,
-  ServerSettings,
-  ServerSettingsError,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { BackgroundScope } from "@t3tools/contracts/background";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { ServerSettings, ServerSettingsError } from "@t3tools/contracts/settings";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
@@ -51,6 +48,8 @@ export class ProviderHost extends Context.Service<
     readonly shouldRunBackgroundWork: (scope: BackgroundScope) => Effect.Effect<boolean>;
     /** Completes once server startup finishes; first provider checks wait for it. */
     readonly awaitServerReady?: Effect.Effect<void>;
+    /** Whether another server is running on this base directory, sharing its tools and caches. */
+    readonly isBaseDirShared?: Effect.Effect<boolean>;
     /** Absolute attachment path, or null if the ID does not resolve inside attachmentsDir. */
     readonly resolveAttachmentPath: (attachment: ChatAttachment) => string | null;
     /** Stores an MCP app's `ui://` document as a thread attachment; undefined when it is not a valid app. */

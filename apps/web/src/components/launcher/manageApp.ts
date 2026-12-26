@@ -3,8 +3,8 @@ import {
   isPersonalAppRequest,
   type AppManageRequest,
   type AppManageResult,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { readThreadShells } from "~/state/entities";

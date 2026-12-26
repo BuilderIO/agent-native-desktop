@@ -2,7 +2,7 @@
 // oxlint-disable effecttsgo/global-date -- Bounded polling for a leftover server runs outside any Effect fiber.
 // oxlint-disable effecttsgo/global-timers -- Startup waits and leftover polling run at a child process boundary outside any Effect fiber.
 import * as NodeSqlite from "node:sqlite";
-import { isObject } from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { directory as checkDirectory, readJson } from "./SourceModStore.ts";
 import { guestPort } from "./T3GuestPort.ts";
 import { macProviders } from "./T3MacAgents.ts";
@@ -404,16 +404,16 @@ async function isolatedProviderHomes(profile: string) {
       if (error.code !== "ENOENT") throw error;
       return undefined;
     });
-  if (isObject(settings) && isObject(settings.providerInstances)) {
+  if (Predicate.isObject(settings) && Predicate.isObject(settings.providerInstances)) {
     for (const instance of Object.values(settings.providerInstances)) {
-      if (!isObject(instance) || instance.enabled === false) continue;
+      if (!Predicate.isObject(instance) || instance.enabled === false) continue;
       const { config, environment } = instance;
       if (
-        (isObject(config) && (config.homePath || config.shadowHomePath)) ||
+        (Predicate.isObject(config) && (config.homePath || config.shadowHomePath)) ||
         (Array.isArray(environment) &&
           environment.some(
             (entry: unknown) =>
-              isObject(entry) &&
+              Predicate.isObject(entry) &&
               (entry.name === "HOME" ||
                 entry.name === "CODEX_HOME" ||
                 entry.name === "CLAUDE_CONFIG_DIR"),

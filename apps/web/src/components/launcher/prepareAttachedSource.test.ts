@@ -1,6 +1,12 @@
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId, RunId, MessageId, ProjectId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  ThreadId,
+  RunId,
+  MessageId,
+  ProjectId,
+} from "@t3tools/contracts/baseSchemas";
 import { showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import { appViewContextForSend } from "~/lib/appViewContext";
 import { projectUserMessageForProvider } from "@t3tools/shared/composerContextReferences";

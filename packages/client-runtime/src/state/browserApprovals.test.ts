@@ -1,9 +1,9 @@
 import {
   BrowserApprovalId,
-  ThreadId,
   type BrowserApprovalState,
   type BrowserPendingApproval,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/browserApproval";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,4 +1,4 @@
-import { BROWSER_ORIGIN_APP } from "@t3tools/contracts";
+import { BROWSER_ORIGIN_APP } from "@t3tools/contracts/previewAutomation";
 
 export { BROWSER_ORIGIN_APP };
 

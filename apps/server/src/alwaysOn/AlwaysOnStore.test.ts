@@ -4,9 +4,8 @@ import {
   AlwaysOnFeedItemId,
   type AlwaysOnBot,
   type ProactiveCard,
-  ProjectId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { gateAlwaysOnAlert } from "@t3tools/shared/alwaysOnPolicy";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

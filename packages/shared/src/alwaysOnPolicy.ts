@@ -3,13 +3,13 @@ import {
   type AlwaysOnFrequency,
   type AlwaysOnExternalProvider,
   type AlwaysOnSettings,
-  type ModelSelection,
-  type ServerProvider,
   deriveAlwaysOnBotHandle,
-  ProviderInstanceId,
   type ProactiveCard,
   type ProactiveUrgency,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ServerProvider } from "@t3tools/contracts/server";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 export const ALWAYS_ON_DEDUPE_WINDOW_MS = 12 * 60 * 60 * 1000;
 

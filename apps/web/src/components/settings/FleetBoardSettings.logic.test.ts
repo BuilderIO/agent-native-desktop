@@ -1,7 +1,7 @@
 import {
   DEFAULT_FLEET_BOARD_PREFERENCES,
   type FleetBoardConnectionStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/fleetBoard";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

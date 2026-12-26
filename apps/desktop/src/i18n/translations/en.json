@@ -1,20 +1,11 @@
 {
   "eb7a98801da6a8d7": "This T3 home is unavailable",
   "a296e790f9a214aa": ["Switch to ", ["requestedApp"], "?"],
-  "0ce4afa127b42905": [
-    "Switching will close ",
-    ["runningApp"],
-    ". Commands in local terminals will stop, and running agents may be interrupted."
-  ],
+  "0ce4afa127b42905": ["Switching will close ", ["runningApp"], ". Commands in local terminals will stop, and running agents may be interrupted."],
   "ca6445ddae9080f7": ["Switch to ", ["requestedApp"]],
   "a1f25b9eb19f653d": ["Can't switch to ", ["requestedApp"]],
   "e596d72661bcd5cc": "Check that the app is still installed and you have permission to open it.",
-  "bc6141a0927f0417": [
-    ["runningApp"],
-    " will close after this message. Open ",
-    ["requestedApp"],
-    " yourself to continue."
-  ],
+  "bc6141a0927f0417": [["runningApp"], " will close after this message. Open ", ["requestedApp"], " yourself to continue."],
   "be9c862bf6362cf6": "Enter the full path to a build folder containing index.html.",
   "2fcf62b16083c240": "Could not save the frontend preference",
   "e65bbe9fcd576a10": "OK",
@@ -26,19 +17,17 @@
   "2a1bb6d6e945a5e9": "Copy details",
   "36376190a4b2e0fa": "Quit",
   "8ac85f6f6b935f15": "The server wrote no output.",
+  "7ac6c5e098aabe51": "wslpath timed out waiting for WSL to respond.",
   "4b99117c06a10209": ["Version ", ["version"], ". Logs: ", ["logDir"]],
   "4f12f349194f1c68": "WSL backend is still unavailable",
   "1d2cdba7f33a334f": "WSL backend couldn't start",
+  "98f22d2462790e6b": "Turn off local environment?",
+  "7f0ef6259df5c8b3": "The background service is already running, so Agent-Native can't start its own server. The service keeps running, and you can connect to it in Settings → Environments.",
+  "ef38662af2745542": "Turn off and open",
   "8d0e24a49eef1cd1": "Check the dev server, then try again.",
   "84da4a267b180590": "Build the web app into this folder. The window reloads when index.html appears.",
   "248cca9d2ff58753": "Custom frontend unavailable",
   "54aa046892677e0e": "Try again",
-  "137319ec905a8959": [
-    "Agent-Native ",
-    ["version"],
-    " is available, but this copy can't install it automatically."
-  ],
-  "4ce854c0a6f7805e": "The update could not be started.",
   "986a47a9a75b3176": "Use bundled frontend",
   "90ccaf218f2b1927": "Set up Screen Recording",
   "bec9cd92b8557fb9": "Set up Accessibility",
@@ -86,17 +75,7 @@
   "2a756fa33474e953": "Restart",
   "ff98238d55935e08": "Update check failed",
   "fd5639b545281ae6": "Could not check for updates.",
-  "e370358afa225f8f": [
-    "This ",
-    ["build"],
-    " build can't update from the ",
-    ["saved"],
-    " track on its own. Switch the update track back to ",
-    ["build"],
-    ", or use Review beside Update track to retry the switch to ",
-    ["saved"],
-    "."
-  ],
+  "e370358afa225f8f": ["This ", ["build"], " build can't update from the ", ["saved"], " track on its own. Switch the update track back to ", ["build"], ", or use Review beside Update track to retry the switch to ", ["saved"], "."],
   "1f5f812f6dfbddce": "An unknown error occurred. Please try again later.",
   "21f3082feec7a4a3": "Updates unavailable",
   "f50c240922fc42a6": "Automatic updates are not available right now.",
@@ -108,6 +87,7 @@
   "ed6261c81e85b1be": "Hide Others",
   "683ee862a8f20cb3": "Show All",
   "3b81d07d6c446645": ["Quit ", ["appName"]],
+  "e7526290d42a763c": ["Open ", ["appName"]],
   "0d91c5bf1f88e860": "File",
   "3d4f5cfdfbc1ee83": "Close Developer Tools",
   "2fc9e196cf9b50a6": "Close Window",
@@ -164,37 +144,20 @@
   "c38ec1ad5100c82e": "Manual update required",
   "50423d47fe8e463f": "This copy can’t install updates. Run the AppImage directly or install the .deb on Ubuntu or Debian.",
   "9836bb67559ddebc": "Open downloads",
+  "137319ec905a8959": ["Agent-Native ", ["version"], " is available, but this copy can't install it automatically."],
+  "4ce854c0a6f7805e": "The update could not be started.",
   "6e7798289862fb9f": "Agent-Native failed to start",
   "ba9ba992a9dd6fe7": "Enter the root URL of a running Agent-Native development server on this device, your LAN or your tailnet.",
   "ee5d8706df777bf6": "Older version of Agent-Native found",
-  "8f9fde562fce7c4f": [
-    "An older Agent-Native app is still installed at ",
-    ["path"],
-    " and can conflict with sign-in and links. Move it to Trash?"
-  ],
+  "8f9fde562fce7c4f": ["An older Agent-Native app is still installed at ", ["path"], " and can conflict with sign-in and links. Move it to Trash?"],
   "f57ea5fc5cc3c944": "Move to Trash",
   "210e4b7691189b73": "Keep Both",
   "c80cf86e2ab77a3e": "Couldn't move the older Agent-Native to Trash",
   "125fc63e3b431eac": ["Drag ", ["path"], " to the Trash in Finder instead."],
-  "3f80f4696c582ea7": [
-    "Downloading ",
-    ["version"],
-    ". Agent-Native restarts when the download is done."
-  ],
-  "4da083522ab777d6": [
-    "Downloading ",
-    ["version"],
-    " (",
-    ["percent"],
-    "%). Agent-Native restarts when the download is done."
-  ],
+  "3f80f4696c582ea7": ["Downloading ", ["version"], ". Agent-Native restarts when the download is done."],
+  "4da083522ab777d6": ["Downloading ", ["version"], " (", ["percent"], "%). Agent-Native restarts when the download is done."],
   "43eb2be2f6cb00e2": "Your organization's managed policy stopped Agent-Native from starting. Send the details below to your IT administrator.",
-  "fd6c3037c1484342": [
-    "Version ",
-    ["version"],
-    ". Agent-Native tries again in the background. Logs: ",
-    ["logDir"]
-  ],
+  "fd6c3037c1484342": ["Version ", ["version"], ". Agent-Native tries again in the background. Logs: ", ["logDir"]],
   "fa395b40c1f9ac76": "Agent-Native could not start",
   "c4fc0f01a6e1b9b7": "This version of Agent-Native does not support the database’s migration history. Use the build that last wrote to the database or install a compatible update.",
   "84ebfe7e8d93b403": "Agent-Native will use the Windows backend for this launch and retry WSL the next time the app starts.",
@@ -205,26 +168,8 @@
     ["flag"],
     "` to each command. Then reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
   ],
-  "ff8eaf7fd6f4c92d": [
-    "The Agent-Native background service is using this T3 home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    ", version ",
-    ["version"],
-    "). Stop it with `",
-    ["command"],
-    "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
-  "94157bf8edb7cd8b": [
-    "The Agent-Native background service is using this T3 home (PID ",
-    ["pid"],
-    ", port ",
-    ["port"],
-    "). Stop it with `",
-    ["command"],
-    "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."
-  ],
+  "ff8eaf7fd6f4c92d": ["The Agent-Native background service is using this T3 home (PID ", ["pid"], ", port ", ["port"], ", version ", ["version"], "). Stop it with `", ["command"], "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."],
+  "94157bf8edb7cd8b": ["The Agent-Native background service is using this T3 home (PID ", ["pid"], ", port ", ["port"], "). Stop it with `", ["command"], "` and reopen Agent-Native. You can also set a separate T3CODE_HOME and pair with the running server."],
   "26badf26189f30c4": [
     "Another Agent-Native server (for example `t3 serve`, or one started over SSH) is using this T3 home (PID ",
     ["pid"],
@@ -255,11 +200,7 @@
   "0f6ee725a316b65e": "Your current version stays available if setup fails.",
   "c3d8d2c3bec5635f": "Set up",
   "b74b141e71fad6b6": ["Set up ", ["name"], " for source editing?"],
-  "9f657372840b193e": [
-    "The source checkout and build cache need about ",
-    ["size"],
-    " GB of free space during setup."
-  ],
+  "9f657372840b193e": ["The source checkout and build cache need about ", ["size"], " GB of free space during setup."],
   "2b075daccabfe6c3": "Your installed editor stays available if setup fails.",
   "78248206321c9ee8": [["name"], " needs Apple’s developer tools"],
   "7595ac6dbad659d2": "They’re free, and Apple’s installer downloads them. Setup continues by itself when they’re ready.",
@@ -282,12 +223,7 @@
   "02a70e6c2b888c93": "Check your default browser, then try signing in with Google again.",
   "ba3dbebe6cf012b3": "Allow Agent-Native in System Settings › Privacy & Security, then restart Agent-Native.",
   "a452b38deec4c4c6": "Check your internet connection or try again later.",
-  "92254e5f903f9fb6": [
-    ["appName"],
-    " ",
-    ["version"],
-    " is currently the newest version available."
-  ],
+  "92254e5f903f9fb6": [["appName"], " ", ["version"], " is currently the newest version available."],
   "5ab8b4240439e421": "An update is already in progress.",
   "5e171e1dcaddfd6a": ["Agent-Native ", ["version"], " is available."],
   "230f9f5c34363742": ["A new version of ", ["appName"], " is available."],
@@ -298,10 +234,7 @@
   "93a39494d5d371fc": [["appName"], " ", ["version"], " is already downloading."],
   "74f47fb1cc69e54b": ["A new version of ", ["appName"], " is ready to install."],
   "81ebc27c4e7ed076": [["appName"], " ", ["version"], " is ready to install."],
-  "bf9b1af0f57128a6": [
-    ["appName"],
-    " will restart to install it. Any running tasks will be interrupted."
-  ],
+  "bf9b1af0f57128a6": [["appName"], " will restart to install it. Any running tasks will be interrupted."],
   "c5ca44b6561f8bc3": "Export Diagnostics...",
   "46e53bb2fcd1ac70": "Agent-Native will load this frontend at startup. Switch back anytime from View.",
   "429c98ac058dbfbd": "Some chat images are not saved yet. Cancel to keep them, or discard them.",

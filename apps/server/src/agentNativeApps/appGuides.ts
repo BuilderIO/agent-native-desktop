@@ -4,10 +4,9 @@ import {
   isManagedSettingPath,
   managedRuntimeModeDenial,
   type ManagedPolicySummary,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-  type WorkspaceAppPaneContext,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/managedPolicy";
+import { type ProviderInteractionMode, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { type WorkspaceAppPaneContext } from "@t3tools/contracts/agentNativeApps";
 
 import { PANE_TAB_TOOLS } from "./appNavigate.ts";
 

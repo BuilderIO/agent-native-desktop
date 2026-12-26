@@ -1,4 +1,5 @@
-import type { AlwaysOnBot, AlwaysOnBotId, AlwaysOnState, EnvironmentId } from "@t3tools/contracts";
+import type { AlwaysOnBot, AlwaysOnBotId, AlwaysOnState } from "@t3tools/contracts/alwaysOn";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import { useEnvironments } from "./environments";
 import { useEnvironmentQuery } from "./query";

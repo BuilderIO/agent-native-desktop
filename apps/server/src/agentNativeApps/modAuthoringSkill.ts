@@ -1,4 +1,4 @@
-import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 import { readModAuthoringSkill } from "@t3tools/shared/modAuthoringSkill";
 
 function requestsMod(text: string) {

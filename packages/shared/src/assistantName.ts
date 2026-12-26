@@ -1,4 +1,4 @@
-import type { AlwaysOnBot } from "@t3tools/contracts";
+import type { AlwaysOnBot } from "@t3tools/contracts/alwaysOn";
 
 export const ASSISTANT_NAME_POOL = [
   "Nova",

@@ -1,4 +1,9 @@
 import {
+  beginAttachmentAddition,
+  endAttachmentAddition,
+  type AttachmentAddition,
+} from "@t3tools/client-runtime/state/attachments";
+import {
   postProcessEnvironmentTranscript,
   VoiceInputController,
   resolveVoiceInputState,
@@ -9,18 +14,17 @@ import {
   type VoiceInputState,
 } from "@t3tools/client-runtime/voice-input";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import type {
   CloudSpeechModelId,
   CloudSpeechProvider,
-  ClientSettings,
-  EnvironmentId,
   EnvironmentSpeechStatus,
   SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,
   SpeechTranscriptionOptions,
-} from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
+} from "@t3tools/contracts/speech";
 import { encodeSpeechWav, resolveSpeechVocabulary } from "@t3tools/shared/speech";
 import { useEffect, useSyncExternalStore } from "react";
 
@@ -66,7 +70,9 @@ export type VoiceInputTarget = {
   readonly view: symbol;
   /** Whether that editor is open, enabled and still shows this draft. */
   readonly isLive: () => boolean;
-  readonly attachRecording?: ((wav: Uint8Array<ArrayBuffer>) => Promise<void>) | null;
+  readonly attachRecording?:
+    | ((wav: Uint8Array<ArrayBuffer>, addition: AttachmentAddition) => Promise<void>)
+    | null;
   readonly ownerKey: string;
   /** Names the draft in the indicator shown while its editor is off screen. */
   readonly label: string | null;
@@ -289,12 +295,17 @@ export class VoiceInputSession {
         const attach = this.target?.attachRecording;
         if (!attach) return null;
         return async (uri, { signal }) => {
-          const response = await fetch(uri, { signal });
-          const samples = new Float32Array(await response.arrayBuffer());
-          signal.throwIfAborted();
-          const wav = encodeSpeechWav(samples);
-          // Another view can take over during each wait, so ask who holds the recording after it.
-          await (this.currentTarget()?.attachRecording ?? attach)(wav);
+          const addition = beginAttachmentAddition();
+          try {
+            const response = await fetch(uri, { signal });
+            const samples = new Float32Array(await response.arrayBuffer());
+            signal.throwIfAborted();
+            const wav = encodeSpeechWav(samples);
+            // Another view can take over during each wait, so ask who holds the recording after it.
+            await (this.currentTarget()?.attachRecording ?? attach)(wav, addition);
+          } finally {
+            endAttachmentAddition(addition);
+          }
           if (this.pendingSubmission) await this.currentTarget()?.waitForSubmission?.(signal);
           const target = this.currentTarget();
           if (!signal.aborted && target && this.pendingSubmission?.ownerKey === target.ownerKey) {

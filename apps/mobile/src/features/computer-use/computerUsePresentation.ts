@@ -1,4 +1,4 @@
-import type { ComputerUseSession, ComputerUseStatus } from "@t3tools/contracts";
+import type { ComputerUseSession, ComputerUseStatus } from "@t3tools/contracts/computerUse";
 
 /** A frame refetch is a JPEG over HTTP, so the thumbnail never advances faster than this. */
 export const COMPUTER_USE_FRAME_INTERVAL_MS = 1_000;

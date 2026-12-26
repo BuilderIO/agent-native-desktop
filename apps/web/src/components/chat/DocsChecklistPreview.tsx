@@ -1,7 +1,8 @@
 import type { WorkspaceAppReviewView } from "@agent-native/shell";
 import { visibleText } from "@t3tools/client-runtime/app-action-approval";
-import type { PendingAppActionApproval } from "@t3tools/contracts";
-import { Option, Schema } from "effect";
+import type { PendingAppActionApproval } from "@t3tools/contracts/agentNativeApps";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 import { useGT } from "gt-react";
 import { SquareCheckIcon, SquareIcon } from "lucide-react";
 

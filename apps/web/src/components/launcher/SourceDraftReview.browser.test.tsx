@@ -4,8 +4,8 @@ import {
   ProviderTurnId,
   RunAttemptId,
   RuntimeRequestId,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { type OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import * as Hex from "effect/encoding/Hex";
 import {
   ENVIRONMENT_ID,
