@@ -878,6 +878,9 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
     "queued",
     "exhausted",
     "no assistant",
+    "stop with failed abort",
+    "global error during retry",
+    "abort during retry",
     "stop during cleanup",
     "slow cleanup",
     "stalled cleanup",
@@ -892,6 +895,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       Effect.gen(function* () {
         const reading = gate<void>();
         const resume = gate<void>();
+        const abortStarted = gate<void>();
         const sent: string[] = [];
         const ids: string[] = [];
         const selected = scenario === "paid" ? "paid" : "chosen";
@@ -932,6 +936,12 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           },
           session: {
             status: async () => ok({ root: { type: "busy" } }),
+            abort: async () => {
+              if (scenario !== "stop with failed abort") return ok(true);
+              abortStarted.resolve();
+              await resume.promise;
+              throw new Error("Abort failed");
+            },
             promptAsync: async (input: { messageID: string; model: typeof MODEL }) => {
               sent.push(input.model.modelID);
               ids.push(input.messageID);
@@ -971,6 +981,8 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
               yield* push(ev.asst("refused-0", "root", ids[0]!, 2), ev.idle());
             }
             yield* push(ev.asst(`refused-${index}`, "root", parent, 2));
+            if (scenario === "slow cleanup")
+              yield* push(ev.asst(`refused-${index}`, "root", parent));
             if (scenario === "stalled cleanup") yield* TestClock.adjust("30 seconds");
             const sentBeforeIdle = sent.length;
             yield* push(ev.status("idle"), ev.idle());
@@ -994,12 +1006,38 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           resume.resolve();
           yield* Fiber.join(pending);
           yield* Fiber.join(queued);
+        } else if (scenario === "stop with failed abort") {
+          yield* push(refused, ev.status("idle"), ev.idle());
+          const stop = yield* turn.interrupt().pipe(Effect.exit, Effect.forkScoped);
+          yield* wait(abortStarted);
+          yield* TestClock.adjust("5 seconds");
+          resume.resolve();
+          yield* Fiber.join(stop);
+          assert.lengthOf(harness.eventsOf("turn.terminal"), 1);
+        } else if (scenario === "global error during retry" || scenario === "abort during retry") {
+          yield* push(
+            refused,
+            scenario === "abort during retry"
+              ? ev.error("MessageAbortedError", { message: "Aborted" })
+              : {
+                  type: "session.error",
+                  properties: {
+                    error: { name: "UnknownError", data: { message: "Disconnected" } },
+                  },
+                },
+          );
+          yield* TestClock.adjust("5 seconds");
         } else if (scenario === "no assistant") {
           yield* push(
             ev.error("UnknownError", { message: "Model not found: opencode/chosen." }),
             ev.status("idle"),
             ev.idle(),
+            ev.error("UnknownError", {
+              message:
+                "ProviderModelNotFoundError: Model not found: opencode/chosen.\n    at getModel (prompt.ts:604)",
+            }),
           );
+          assert.isEmpty(harness.eventsOf("turn.terminal"));
           assert.deepEqual(sent, ["chosen"]);
           yield* TestClock.adjust("4999 millis");
           assert.deepEqual(sent, ["chosen"]);
@@ -1057,7 +1095,11 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         const terminal = yield* turn.awaitTerminal();
         assert.equal(
           terminal.status,
-          succeeds ? "completed" : scenario.startsWith("stop") ? "interrupted" : "failed",
+          succeeds
+            ? "completed"
+            : scenario.startsWith("stop") || scenario === "abort during retry"
+              ? "interrupted"
+              : "failed",
         );
         assert.lengthOf(harness.eventsOf("turn.terminal"), 1);
         if (succeeds) assert.deepEqual(asstTexts(harness, terminal.providerTurnId), ["hello"]);

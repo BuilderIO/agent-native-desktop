@@ -3162,7 +3162,8 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             const turn = state.activeTurn;
             if (!turn) return;
             if (
-              turn.retryModel &&
+              (turn.retryModel || turn.pendingModelRetry) &&
+              turn.retryAssistant !== "completed" &&
               message.parentID === (turn.pendingModelRetry?.parentId ?? turn.admissionMessageId)
             ) {
               turn.retryAssistant = message.time.completed === undefined ? "running" : "completed";
@@ -3582,8 +3583,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           timeout = false,
         ) {
           const pending = turn.pendingModelRetry;
-          if (!pending || closing || !turnIsLive(state, turn)) return;
-          if (turn.stopRequested) return yield* finalizeTurn(state, turn, "interrupted");
+          if (!pending || closing || state.activeTurn !== turn || turn.finalized) return;
+          if (turn.stopRequested || turn.interrupted)
+            return yield* finalizeTurn(state, turn, "interrupted");
           if (!timeout && turn.retryAssistant !== "completed") return;
           if (
             !turn.retryModel ||
@@ -3797,14 +3799,16 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               return;
             }
             case "session.error": {
-              const overflowTurn =
-                event.properties.error?.name === "ContextOverflowError" &&
-                event.properties.sessionID !== undefined
-                  ? threads.get(event.properties.sessionID)?.activeTurn
-                  : undefined;
-              if (overflowTurn !== undefined && overflowTurn !== null) {
+              const state =
+                event.properties.sessionID === undefined
+                  ? undefined
+                  : threads.get(event.properties.sessionID);
+              const turn = state?.activeTurn;
+              // A failed model lookup is reported again by promptAsync after idle, with a stack trace.
+              if (turn?.pendingModelRetry && !isMessageAbortedError(event)) return;
+              if (turn && event.properties.error?.name === "ContextOverflowError") {
                 // OpenCode stays busy and auto-compacts; the turn fails only if it idles uncompacted.
-                overflowTurn.contextOverflow = makeProviderFailure({
+                turn.contextOverflow = makeProviderFailure({
                   message: openCodeErrorMessage(event),
                   code: "ContextOverflowError",
                   class: "provider_error",
@@ -3812,22 +3816,18 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 return;
               }
               let modelUnavailable = unavailableModelMessage(event);
-              if (modelUnavailable && event.properties.sessionID !== undefined) {
-                const state = threads.get(event.properties.sessionID);
-                const turn = state?.activeTurn;
-                if (turn?.pendingModelRetry) return;
-                if (
-                  state &&
-                  turn?.retryModel &&
-                  !turn.stopRequested &&
-                  turn.usage.complete &&
-                  !turn.usage.hasSubagents
-                ) {
-                  const retry = yield* turn.retryModel;
-                  if (retry === "sent" || turn.finalized) return;
-                  if (turn.stopRequested) return yield* finalizeTurn(state, turn, "interrupted");
-                  if (retry === "exhausted") modelUnavailable = exhaustedMessage;
-                }
+              if (
+                modelUnavailable &&
+                state &&
+                turn?.retryModel &&
+                !turn.stopRequested &&
+                turn.usage.complete &&
+                !turn.usage.hasSubagents
+              ) {
+                const retry = yield* turn.retryModel;
+                if (retry === "sent" || turn.finalized) return;
+                if (turn.stopRequested) return yield* finalizeTurn(state, turn, "interrupted");
+                if (retry === "exhausted") modelUnavailable = exhaustedMessage;
               }
               if (event.properties.sessionID !== undefined) {
                 sessionErrorOutcomes.set(
@@ -3838,9 +3838,9 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
               const states =
                 event.properties.sessionID === undefined
                   ? Array.from(threads.values()).filter((state) => state.activeTurn !== null)
-                  : [threads.get(event.properties.sessionID)].filter(
-                      (state): state is OpenCodeThreadState => state !== undefined,
-                    );
+                  : state
+                    ? [state]
+                    : [];
               const error = event.properties.error;
               const usageLimit = error?.name === "APIError" && error.data.statusCode === 429;
               const failure = makeProviderFailure({
