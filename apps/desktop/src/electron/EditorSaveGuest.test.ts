@@ -1,6 +1,6 @@
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { editorSaveScript } from "./EditorSaveGuest.ts";
 
 class FakeElement extends EventTarget {
@@ -27,18 +27,6 @@ class FakeElement extends EventTarget {
   }
 }
 
-// Node reads a blob outside the promise queue, so a test couldn't tell when it is done.
-class Work extends Blob {
-  contents: string;
-  constructor(contents: string) {
-    super([contents]);
-    this.contents = contents;
-  }
-  override async arrayBuffer() {
-    return new TextEncoder().encode(this.contents).buffer;
-  }
-}
-
 // The windows of one app: each channel hears what the others say, not itself.
 function windows() {
   const open = new Set<EventTarget>();
@@ -60,6 +48,7 @@ const older = /^Notes \(earlier \d\d\.\d\d\.\d\d\.\d{3}\)\.docx$/;
 function editor(app: string, BroadcastChannel = windows()) {
   class Anchor extends FakeElement {}
   const body = new FakeElement();
+  const canvas = { focus: vi.fn() };
   const marks = new Set<string>();
   const made: Anchor[] = [];
   const drawings = [
@@ -69,14 +58,18 @@ function editor(app: string, BroadcastChannel = windows()) {
   const win = Object.assign(new EventTarget(), {
     setTimeout: () => 0,
     vectorcraft: {
+      docInspect: async () => ({ uid: 1, title: drawings[0]!.title }),
       uiInspect: async () => ({ documents: drawings }),
       execute: async (_: string, { index, saved }: { index: number; saved: boolean }) => {
         drawings[index]!.dirty = !saved;
       },
     },
   });
-  let count = 0;
-  const links = { createObjectURL: () => `blob:${count++}`, revokeObjectURL: () => {} };
+  const files: Blob[] = [];
+  const links = {
+    createObjectURL: (blob: Blob) => `blob:${files.push(blob) - 1}`,
+    revokeObjectURL: () => {},
+  };
   const script = editorSaveScript(
     new URL(`t3code://${app}.artcraft.invalid/`),
     artcraftCatalog.find((item) => item.id === app)!.web!,
@@ -90,6 +83,7 @@ function editor(app: string, BroadcastChannel = windows()) {
     HTMLElement: FakeElement,
     HTMLAnchorElement: Anchor,
     document: {
+      querySelector: () => canvas,
       body,
       documentElement: {
         toggleAttribute: (name: string, on: boolean) =>
@@ -105,10 +99,10 @@ function editor(app: string, BroadcastChannel = windows()) {
   const save = (name: string, contents = "work") => {
     const link = new Anchor();
     link.download = name;
-    link.href = (links.createObjectURL as (blob: Blob) => string)(new Work(contents));
+    link.href = links.createObjectURL(new Blob([contents]));
     link.click();
   };
-  const finish = async (state: string, at = count - 1, name?: string) => {
+  const finish = async (state: string, at = files.length - 1, name?: string) => {
     const handled = !win.dispatchEvent(
       new CustomEvent("agentNative.download", {
         cancelable: true,
@@ -121,20 +115,31 @@ function editor(app: string, BroadcastChannel = windows()) {
   const unsaved = () => marks.has("data-agent-native-not-saved");
   const suggested = () => made.at(-1)?.download;
   const notices = () => body.children[0]?.children ?? [];
-  return { win, save, finish, drawings, unsaved, suggested, notices };
+  const press = async () => {
+    win.dispatchEvent(new Event("pointerdown"));
+    for (let index = 0; index < 10; index++) await Promise.resolve();
+  };
+  return { win, save, finish, drawings, unsaved, suggested, notices, canvas, press, files };
 }
 
 it.each(["cancelled", "interrupted"])(
   "marks a drawing unsaved after a %s save and keeps its file until a save completes",
   async (state) => {
-    const { save, finish, drawings, notices } = editor("vectorcraft");
+    const { win, save, finish, drawings, notices, press } = editor("vectorcraft");
+    await press();
     save("sound.svg");
     await finish(state);
     expect(drawings.map((drawing) => drawing.dirty)).toEqual([true, false]);
     expect(notices()).toHaveLength(1);
 
+    const started = Promise.withResolvers<string>();
+    win.vectorcraft.execute = async (command) => {
+      save("sound.svg", "round, moved");
+      started.resolve(command);
+    };
     notices()[0]!.children[1]!.click();
-    await finish("completed");
+    expect(await started.promise).toBe("file.save");
+    await finish("completed", 1);
     expect(notices()).toEqual([]);
   },
 );
@@ -161,12 +166,12 @@ it("keeps every cancelled file when two documents have the same name", async () 
   await finish("cancelled");
   save("Notes.docx", "second");
   await finish("cancelled");
-  save("Notes.docx", "second");
-  await finish("cancelled");
   expect(notices()).toHaveLength(2);
 
   save("Notes.docx", "second");
   await finish("completed");
+  expect(notices()).toHaveLength(2);
+  notices()[1]!.children[2]!.click();
   expect(notices()).toHaveLength(1);
   expect(notices()[0]!.children[0]!.textContent).toBe("An earlier “Notes.docx” wasn't saved.");
   expect(unsaved()).toBe(true);
@@ -185,7 +190,7 @@ it("suggests another name for an older file once a newer one is saved from its n
   save("Notes.docx", "second");
   await finish("cancelled");
   notices()[1]!.children[1]!.click();
-  expect(suggested()).toBe("Notes.docx");
+  expect(suggested()).toMatch(older);
   await finish("completed");
   notices()[0]!.children[1]!.click();
   expect(suggested()).toMatch(older);
@@ -232,8 +237,9 @@ it("suggests another name when a save fails after a newer one completed", async 
 });
 
 it("keeps the file but marks no drawing when two have the same title", async () => {
-  const { save, finish, drawings, unsaved, notices } = editor("vectorcraft");
+  const { save, finish, drawings, unsaved, notices, press } = editor("vectorcraft");
   drawings[1]!.title = "sound.svg";
+  await press();
   save("sound.svg");
   await finish("cancelled");
   expect(drawings.map((drawing) => drawing.dirty)).toEqual([false, false]);
@@ -283,12 +289,12 @@ it("keeps the stage and a retry when the editor stops listening during Save", as
   expect(unsaved()).toBe(true);
   expect(notices()[0]!.children.map((child) => child.textContent)).toEqual([
     "“Book.xlsx” wasn't saved.",
-    "Save…",
+    "Save earlier copy…",
     "Don't save",
   ]);
   win.addEventListener("agentNative.download", listener);
   notices()[0]!.children[1]!.click();
-  expect(suggested()).toBe("Book.xlsx");
+  expect(suggested()).toMatch(/^Book .*earlier.*\.xlsx$/);
   expect(await finish("cancelled")).toBe(false);
   expect(notices()).toHaveLength(1);
   notices()[0]!.children[1]!.click();
@@ -353,4 +359,125 @@ it("keeps showing a cancelled save in an editor that only listens while it opens
   save("Film.fcp");
   await finish("cancelled");
   expect(notices()).toHaveLength(1);
+});
+
+it("retires only the saved drawing's older copy across edits and Save As", async () => {
+  const { win, save, finish, notices, drawings, suggested, unsaved, press } = editor("vectorcraft");
+  await press();
+  save("sound.svg", "original");
+  await finish("cancelled");
+  const first = notices()[0]!;
+  expect(first.children[1]!.textContent).toContain("current");
+  win.vectorcraft.docInspect = async () => ({ uid: 2, title: "sound.svg" });
+  await press();
+  save("sound.svg", "original");
+  await finish("cancelled");
+  expect(notices()).toHaveLength(2);
+  drawings[0]!.title = "Iris.svg";
+  win.vectorcraft.docInspect = async () => ({ uid: 1, title: "Iris.svg" });
+  await press();
+  save("Iris.svg", "with circle");
+  await finish("completed", 2, "Iris.svg");
+  expect(notices()).toHaveLength(1);
+  expect(notices()).not.toContain(first);
+  first.children[1]!.click();
+  expect(suggested()).toBeUndefined();
+  expect(unsaved()).toBe(true);
+});
+
+it("keeps a cancelled drawing through an export and a failed save", async () => {
+  const { win, save, finish, notices, unsaved, press } = editor("vectorcraft");
+  await press();
+  save("sound.svg", "original");
+  await finish("cancelled");
+  await press();
+  save("picture.svg", "export");
+  await finish("completed");
+  await press();
+  save("sound.svg", "with circle");
+  await finish("interrupted");
+  expect(notices()).toHaveLength(2);
+  win.dispatchEvent(Object.assign(new Event("keydown"), { key: "s", metaKey: true }));
+  save("sound.svg", "with circle");
+  await finish("completed");
+  expect(notices()).toHaveLength(0);
+  expect(unsaved()).toBe(false);
+});
+
+it("requires a separate choice to save an earlier copy after switching drawings", async () => {
+  const { win, save, finish, notices, suggested, press } = editor("vectorcraft");
+  await press();
+  save("sound.svg");
+  await finish("cancelled");
+  win.vectorcraft.docInspect = async () => ({ uid: 2, title: "sound.svg" });
+  const button = notices()[0]!.children[1]!;
+  button.click();
+  await vi.waitFor(() => expect(button.textContent).toBe("Save earlier copy…"));
+  expect(suggested()).toBeUndefined();
+  button.click();
+  expect(suggested()).toMatch(/^sound .*earlier.*\.svg$/);
+  await finish("cancelled");
+  expect(notices()).toHaveLength(1);
+});
+
+it("keeps a closed logo when the next drawing has the same name and saves successfully", async () => {
+  const { win, press, save, finish, notices, unsaved, suggested, files } = editor("vectorcraft");
+  let active = 2;
+  win.vectorcraft.docInspect = async () => ({ uid: active, title: "logo.svg" });
+  await press();
+  save("logo.svg", "B");
+  await finish("completed");
+  active = 1;
+  await press();
+  active = 2;
+  save("logo.svg", "A");
+  await finish("cancelled");
+  await press();
+  save("logo.svg", "B edited");
+  await finish("completed");
+  expect(notices()).toHaveLength(1);
+  expect(unsaved()).toBe(true);
+  const button = notices()[0]!.children[1]!;
+  expect(button.textContent).toBe("Save earlier copy…");
+  button.click();
+  expect(suggested()).toMatch(/^logo .*earlier.*\.svg$/);
+  expect(await files.at(-1)!.text()).toBe("A");
+});
+
+it("shows a cancelled drawing immediately even if the editor never answers", async () => {
+  const { win, save, finish, notices } = editor("vectorcraft");
+  win.vectorcraft.docInspect = () => new Promise(() => {});
+  win.dispatchEvent(Object.assign(new Event("keydown"), { key: "s", ctrlKey: true }));
+  save("logo.svg");
+  await finish("cancelled");
+  expect(notices()[0]?.children[1]?.textContent).toBe("Save earlier copy…");
+});
+
+it("keeps an earlier poster separate and returns focus on retry and dismissal", async () => {
+  const { save, finish, notices, suggested, unsaved, canvas } = editor("designcraft");
+  save("poster.design", "first");
+  await finish("cancelled");
+  save("poster.design", "second");
+  await finish("completed");
+  expect(notices()).toHaveLength(1);
+  expect(unsaved()).toBe(true);
+  const bar = notices()[0]!;
+  expect(bar.children[1]!.textContent).toBe("Save earlier copy…");
+  bar.children[1]!.click();
+  expect(suggested()).toMatch(/^poster .*earlier.*\.design$/);
+  await finish("cancelled");
+  expect(canvas.focus).toHaveBeenCalledOnce();
+  bar.children[2]!.click();
+  expect(canvas.focus).toHaveBeenCalledTimes(2);
+  expect(notices()).toHaveLength(0);
+  expect(unsaved()).toBe(false);
+});
+
+it("allows recovery while an unrelated download is still waiting for a result", async () => {
+  const { save, finish, notices, suggested } = editor("designcraft");
+  save("poster.design");
+  await finish("cancelled");
+  save("other.design");
+  notices()[0]!.children[1]!.click();
+  expect(suggested()).toMatch(/^poster .*earlier.*\.design$/);
 });
