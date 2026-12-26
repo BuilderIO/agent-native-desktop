@@ -2,6 +2,7 @@ import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { type TelemetryTrackInput } from "@t3tools/contracts/telemetry";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { StartupSlowError } from "../environments/primary/auth";
 import * as sessionRecording from "./sessionRecording";
 import {
   classifyErrorCategory,
@@ -151,6 +152,7 @@ describe("desktop client analytics", () => {
     ] as const)
       expect(classifyErrorCategory(new Error(message))).toBe(category);
     expect(safeErrorName(new TypeError("bad value"))).toBe("TypeError");
+    expect(safeErrorName(new StartupSlowError())).toBe("StartupSlowError");
 
     trackDesktopError("window_error", new TypeError("boom"), { appId: "excalidraw" }, ENV_ID);
     trackDesktopError("window_error", new TypeError("boom again"), { appId: "excalidraw" }, ENV_ID);

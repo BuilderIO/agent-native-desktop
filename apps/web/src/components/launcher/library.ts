@@ -30,7 +30,7 @@ import type { LauncherControl, LauncherResult } from "@agent-native/shell/launch
 import { randomUUID } from "~/lib/utils";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { classifyErrorCategory, trackDesktopEvent } from "../../lib/analytics";
-import { canCheckBeforeUnload } from "@agent-native/shell/unsavedEditors";
+import { watchesAppEdits } from "@agent-native/shell/unsavedEditors";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { artcraftCatalog, type ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import {
@@ -460,7 +460,7 @@ function isGitHubEditor(id: string) {
 }
 
 const hasWindowsRuntime = hasSource && runtime?.windowsSupported === true;
-const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
+export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 
 // Desktop only downloads build tools for Macs. Static sources have no build step.
 function canUseSource(id: string) {
@@ -490,7 +490,7 @@ export function isAppTab(id: string) {
   );
 }
 export function watchesBeforeUnload(id: string) {
-  return isAppTab(id) && !isDeveloperToolApp(id) && canCheckBeforeUnload(id);
+  return isAppTab(id) && !isDeveloperToolApp(id) && watchesAppEdits(id);
 }
 export function canOpenSourceEdition(app: ArtcraftApp) {
   return !app.web && !isAppTab(app.id) && canUseSource(app.id);

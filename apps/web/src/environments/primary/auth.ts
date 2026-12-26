@@ -132,8 +132,18 @@ type ServerAuthGateState =
       errorMessage?: string;
     };
 
-let bootstrapPromise: Promise<ServerAuthGateState> | null = null;
-let resolvedAuthenticatedGateState: ServerAuthGateState | null = null;
+interface StartupAttempt {
+  readonly urlCredential: string | null;
+  readonly controller: AbortController;
+  readonly answer: Promise<ServerAuthGateState>;
+  readonly overdue: Promise<void>;
+  answered: boolean;
+}
+
+// Lives outside React and the router: only a retry or a new credential replaces it, and its answer
+// is kept so that the redirect to the sign-in page still sees the explanation.
+let startupAttempt: StartupAttempt | null = null;
+let lastExchange: { readonly credential: string; readonly result: Promise<unknown> } | null = null;
 let explicitPairingRequested = false;
 const AUTH_SESSION_ESTABLISH_TIMEOUT_MS = 2_000;
 const AUTH_SESSION_ESTABLISH_STEP_MS = 100;
@@ -186,24 +196,25 @@ export const requestSessionStateEffect = Effect.gen(function* () {
   return yield* request;
 });
 
-export async function fetchSessionState(): Promise<AuthSessionState> {
-  // Only this read-only request gets a deadline: retrying a credential exchange could replay a
-  // one-time token that the server already accepted.
-  return retryTransientBootstrap(() =>
-    withAttemptTimeout(async () => {
-      try {
-        return await runPrimaryHttp(
-          PrimaryEnvironmentHttpClient.pipe(
-            Effect.flatMap((client) => client.auth.session({ headers: {} })),
-          ),
-        );
-      } catch (error) {
-        throw PrimaryEnvironmentRequestError.fromCause({
-          operation: "fetch-session-state",
-          cause: error,
-        });
-      }
-    }),
+export async function fetchSessionState(signal?: AbortSignal): Promise<AuthSessionState> {
+  return retryTransientBootstrap(
+    () =>
+      firstAnswer(async () => {
+        try {
+          return await runPrimaryHttp(
+            PrimaryEnvironmentHttpClient.pipe(
+              Effect.flatMap((client) => client.auth.session({ headers: {} })),
+            ),
+            signal && { signal },
+          );
+        } catch (error) {
+          throw PrimaryEnvironmentRequestError.fromCause({
+            operation: "fetch-session-state",
+            cause: error,
+          });
+        }
+      }, signal),
+    signal,
   );
 }
 
@@ -233,38 +244,53 @@ function readEnvironmentHttpErrorStatus(error: EnvironmentHttpCommonErrorType): 
   }
 }
 
+// Sent once: after a lost answer the server may already have spent a one-time credential.
 async function exchangeBootstrapCredential(credential: string): Promise<AuthBrowserSessionResult> {
-  return retryTransientBootstrap(async () => {
-    try {
-      return await runPrimaryHttp(
-        PrimaryEnvironmentHttpClient.pipe(
-          Effect.flatMap((client) => client.auth.browserSession({ payload: { credential } })),
-        ),
-      );
-    } catch (error) {
-      if (
-        isEnvironmentHttpCommonError(error) &&
-        error._tag === "EnvironmentAuthInvalidError" &&
-        error.reason === "invalid_credential"
-      ) {
-        throw new PrimaryEnvironmentPairingCredentialRejectedError({
-          providedLength: credential.length,
-          cause: error,
-        });
-      }
-      throw PrimaryEnvironmentRequestError.fromCause({
-        operation: "exchange-bootstrap-credential",
+  try {
+    return await runPrimaryHttp(
+      PrimaryEnvironmentHttpClient.pipe(
+        Effect.flatMap((client) => client.auth.browserSession({ payload: { credential } })),
+      ),
+    );
+  } catch (error) {
+    if (
+      isEnvironmentHttpCommonError(error) &&
+      error._tag === "EnvironmentAuthInvalidError" &&
+      error.reason === "invalid_credential"
+    ) {
+      throw new PrimaryEnvironmentPairingCredentialRejectedError({
+        providedLength: credential.length,
         cause: error,
       });
     }
-  });
+    throw PrimaryEnvironmentRequestError.fromCause({
+      operation: "exchange-bootstrap-credential",
+      cause: error,
+    });
+  }
 }
 
-async function waitForAuthenticatedSessionAfterBootstrap(): Promise<AuthSessionState> {
+// A retried startup joins the exchange an earlier attempt already sent, and a different credential
+// waits for it so that the later one's cookie wins.
+function exchangeStartupCredential(credential: string, reusable: boolean): Promise<unknown> {
+  if (lastExchange?.credential !== credential) {
+    const send = () => exchangeBootstrapCredential(credential);
+    const previous = lastExchange?.result.catch(() => undefined) ?? Promise.resolve();
+    lastExchange = {
+      credential,
+      result: previous.then(() => (reusable ? retryTransientBootstrap(send) : send())),
+    };
+  }
+  return lastExchange.result;
+}
+
+async function waitForAuthenticatedSessionAfterBootstrap(
+  signal?: AbortSignal,
+): Promise<AuthSessionState> {
   const startedAt = Date.now();
 
   while (true) {
-    const session = await fetchSessionState();
+    const session = await fetchSessionState(signal);
     if (session.authenticated) {
       return session;
     }
@@ -282,25 +308,32 @@ async function waitForAuthenticatedSessionAfterBootstrap(): Promise<AuthSessionS
 }
 
 const TRANSIENT_BOOTSTRAP_STATUS_CODES = new Set([502, 503, 504]);
-const BOOTSTRAP_RETRY_TIMEOUT_MS = 15_000;
 const BOOTSTRAP_RETRY_STEP_MS = 500;
+const BOOTSTRAP_RETRY_SLOW_STEP_MS = 5_000;
+const STARTUP_OVERDUE_MS = 15_000;
+const UNANSWERED_REQUEST_MS = 30_000;
 
-const BOOTSTRAP_ATTEMPT_TIMEOUT_MS = 10_000;
-
-// A backend that accepts the connection and never answers yields neither a status nor a transport
-// error, which would keep the boot shell up for good. Treat it as a transient failure instead.
-function withAttemptTimeout<T>(operation: () => Promise<T>): Promise<T> {
+// Covers a request the backend accepted and lost. The earlier ones stay open, so a backend that is
+// only slow is never cut off, and the wait doubles to stay below the browser's connection limit.
+function firstAnswer<T>(ask: () => Promise<T>, signal?: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(new DOMException("The backend did not answer in time.", "AbortError"));
-    }, BOOTSTRAP_ATTEMPT_TIMEOUT_MS);
-    operation()
-      .then(resolve, reject)
-      .finally(() => clearTimeout(timer));
+    let timer: ReturnType<typeof setTimeout>;
+    const askWithin = (waitMs: number) => {
+      timer = setTimeout(() => {
+        if (!signal?.aborted) askWithin(waitMs * 2);
+      }, waitMs);
+      void ask()
+        .then(resolve, reject)
+        .finally(() => clearTimeout(timer));
+    };
+    askWithin(UNANSWERED_REQUEST_MS);
   });
 }
 
-async function retryTransientBootstrap<T>(operation: () => Promise<T>): Promise<T> {
+async function retryTransientBootstrap<T>(
+  operation: () => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
   const startedAt = Date.now();
   while (true) {
     try {
@@ -309,12 +342,12 @@ async function retryTransientBootstrap<T>(operation: () => Promise<T>): Promise<
       if (!isTransientBootstrapError(error)) {
         throw error;
       }
-
-      if (Date.now() - startedAt >= BOOTSTRAP_RETRY_TIMEOUT_MS) {
-        throw error;
-      }
-
-      await waitForBootstrapRetry(BOOTSTRAP_RETRY_STEP_MS);
+      await waitForBootstrapRetry(
+        Date.now() - startedAt < STARTUP_OVERDUE_MS
+          ? BOOTSTRAP_RETRY_STEP_MS
+          : BOOTSTRAP_RETRY_SLOW_STEP_MS,
+      );
+      signal?.throwIfAborted();
     }
   }
 }
@@ -330,19 +363,22 @@ function isTransientBootstrapError(error: unknown): boolean {
     return TRANSIENT_BOOTSTRAP_STATUS_CODES.has(error.status) || isTransportError(error.cause);
   }
 
-  if (error instanceof TypeError) {
-    return true;
-  }
-
-  return error instanceof DOMException && error.name === "AbortError";
+  return error instanceof TypeError;
 }
 
 function isTransportError(error: unknown): boolean {
   return HttpClientError.isHttpClientError(error) && error.reason._tag === "TransportError";
 }
 
-async function bootstrapServerAuth(urlCredential: string | null): Promise<ServerAuthGateState> {
-  const currentSession = await fetchSessionState();
+async function bootstrapServerAuth(
+  urlCredential: string | null,
+  signal: AbortSignal,
+): Promise<ServerAuthGateState> {
+  const currentSession = await fetchSessionState(signal);
+  signal.throwIfAborted();
+  if (explicitPairingRequested) {
+    return { status: "requires-auth", auth: currentSession.auth };
+  }
   if (currentSession.authenticated && !urlCredential) {
     return { status: "authenticated" };
   }
@@ -356,8 +392,8 @@ async function bootstrapServerAuth(urlCredential: string | null): Promise<Server
   }
 
   try {
-    await exchangeBootstrapCredential(bootstrapCredential);
-    await waitForAuthenticatedSessionAfterBootstrap();
+    await exchangeStartupCredential(bootstrapCredential, urlCredential === null);
+    await waitForAuthenticatedSessionAfterBootstrap(signal);
     return { status: "authenticated" };
   } catch (error) {
     const m = await getMessages();
@@ -377,66 +413,90 @@ export async function submitServerAuthCredential(credential: string): Promise<vo
     });
   }
 
-  resolvedAuthenticatedGateState = null;
   await exchangeBootstrapCredential(trimmedCredential);
   await waitForAuthenticatedSessionAfterBootstrap();
-  resolvedAuthenticatedGateState = { status: "authenticated" };
-  bootstrapPromise = null;
   explicitPairingRequested = false;
+  startStartupAttempt(null, async () => ({ status: "authenticated" }));
   stripPairingTokenFromUrl();
 }
 
-export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGateState> {
+export class StartupSlowError extends Schema.TaggedError<StartupSlowError>()(
+  "StartupSlowError",
+  {},
+) {}
+
+export const isStartupSlowError = Schema.is(StartupSlowError);
+
+function startStartupAttempt(
+  urlCredential: string | null,
+  run: (signal: AbortSignal) => Promise<ServerAuthGateState> = (signal) =>
+    bootstrapServerAuth(urlCredential, signal),
+): StartupAttempt {
+  startupAttempt?.controller.abort();
+  const controller = new AbortController();
+  const attempt: StartupAttempt = {
+    urlCredential,
+    controller,
+    answer: run(controller.signal),
+    overdue: waitForBootstrapRetry(STARTUP_OVERDUE_MS),
+    answered: false,
+  };
+  attempt.answer.then(
+    () => {
+      attempt.answered = true;
+    },
+    () => undefined,
+  );
+  startupAttempt = attempt;
+  return attempt;
+}
+
+function currentStartupAttempt(): StartupAttempt {
   // Preserve explicit grant replacement across the auth-gate reload triggered by token removal.
+  const wasExplicit = explicitPairingRequested;
   if (window.location.pathname.replace(/\/+$/, "") !== "/pair") {
     explicitPairingRequested = false;
   } else if (peekPairingTokenFromUrl()) {
     explicitPairingRequested = true;
   }
-  if (explicitPairingRequested) {
-    const currentSession = await fetchSessionState();
-    return { status: "requires-auth", auth: currentSession.auth };
+
+  // The sign-in page submits an explicit pairing token itself, so it stays in the URL.
+  const urlCredential = explicitPairingRequested ? null : takePairingTokenFromUrl();
+  // Taking the token can reload the auth gate at once, so look at the attempt only afterwards.
+  if (!startupAttempt || urlCredential || wasExplicit !== explicitPairingRequested) {
+    return startStartupAttempt(urlCredential);
   }
+  return startupAttempt;
+}
 
-  const urlCredential = takePairingTokenFromUrl();
-  const previousPromise = bootstrapPromise;
-  if (urlCredential) {
-    resolvedAuthenticatedGateState = null;
-  } else {
-    if (previousPromise) {
-      return previousPromise;
-    }
-
-    if (resolvedAuthenticatedGateState?.status === "authenticated") {
-      return resolvedAuthenticatedGateState;
-    }
+/** Rejects with StartupSlowError once the attempt is overdue; the attempt itself carries on. */
+export async function resolveInitialServerAuthGateState(): Promise<ServerAuthGateState> {
+  const attempt = currentStartupAttempt();
+  const overdue = attempt.overdue.then((): never => {
+    throw new StartupSlowError();
+  });
+  try {
+    return await Promise.race([attempt.answer, overdue]);
+  } catch (error) {
+    // A route load that was waiting on a replaced attempt follows the new one.
+    if (startupAttempt && startupAttempt !== attempt) return resolveInitialServerAuthGateState();
+    throw error;
   }
+}
 
-  const nextPromise = previousPromise
-    ? previousPromise
-        .catch(() => undefined)
-        .then(() => {
-          resolvedAuthenticatedGateState = null;
-          return bootstrapServerAuth(urlCredential);
-        })
-    : bootstrapServerAuth(urlCredential);
-  bootstrapPromise = nextPromise;
-  return nextPromise
-    .then((result) => {
-      if (bootstrapPromise === nextPromise && result.status === "authenticated") {
-        resolvedAuthenticatedGateState = result;
-      }
-      return result;
-    })
-    .finally(() => {
-      if (bootstrapPromise === nextPromise) {
-        bootstrapPromise = null;
-      }
-    });
+export function startupAnswer(): Promise<ServerAuthGateState> {
+  return currentStartupAttempt().answer;
+}
+
+/** Replaces an attempt that is still pending or failed, keeping its pairing token. */
+export function retryStartup(): Promise<ServerAuthGateState> {
+  const attempt = currentStartupAttempt();
+  return attempt.answered ? attempt.answer : startStartupAttempt(attempt.urlCredential).answer;
 }
 
 export function __resetServerAuthBootstrapForTests() {
-  bootstrapPromise = null;
-  resolvedAuthenticatedGateState = null;
+  startupAttempt?.controller.abort();
+  startupAttempt = null;
+  lastExchange = null;
   explicitPairingRequested = false;
 }

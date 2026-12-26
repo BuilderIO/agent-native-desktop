@@ -143,6 +143,7 @@ const standardErrorNames = new Set([
   "AbortError",
   "TimeoutError",
   "NetworkError",
+  "StartupSlowError",
 ]);
 
 export function safeErrorName(error: unknown): string {

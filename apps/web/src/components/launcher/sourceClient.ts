@@ -392,6 +392,7 @@ type Request = {
   rect?: { x: number; y: number; width: number; height: number } | null;
   /** bounds: answer a picture of the placed app view instead of moving it. */
   still?: true;
+  separate?: true;
 };
 export type AppListing = {
   name: string;
@@ -577,7 +578,7 @@ const bridge = (
           phase: "running" | "succeeded" | "failed" | "automatic" | "confirmed" | "mac",
         ) => void,
       ) => () => void;
-      onT3WindowChange?: (listener: (separate: boolean) => void) => () => void;
+      onT3WindowChange?: (listener: (separate: boolean) => void, appId?: string) => () => void;
     };
   }
 ).launcherPackages;
@@ -597,8 +598,8 @@ export function subscribeToT3Update(
 ) {
   return bridge?.onT3Update?.(listener);
 }
-export function subscribeToT3Window(listener: (separate: boolean) => void) {
-  return bridge?.onT3WindowChange?.(listener);
+export function subscribeToT3Window(listener: (separate: boolean) => void, appId = "t3") {
+  return bridge?.onT3WindowChange?.(listener, appId);
 }
 export function source(request: Request, onPreparing?: () => void) {
   if (!bridge?.source) throw new Error("Source editing requires the desktop launcher.");
