@@ -32,6 +32,7 @@ import * as DesktopBackendPool from "../../backend/DesktopBackendPool.ts";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
 import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironmentAuth.ts";
 import * as DesktopWebLinks from "../../app/DesktopWebLinks.ts";
+import { createPhotoCutout, photoCutoutExecutable } from "../../electron/PhotoCutout.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
@@ -280,6 +281,21 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     }),
   );
   if (process.versions.electron) {
+    const release = yield* HostProcess.KernelRelease;
+    const cutout = createPhotoCutout(
+      Option.isSome(environment) ? photoCutoutExecutable(environment.value, release) : undefined,
+    );
+    yield* Effect.addFinalizer(() => Effect.sync(cutout.close));
+    yield* ipc.handle(
+      DesktopIpc.makeIpcMethod({
+        channel: Channels.LAUNCHER_CUTOUT_CHANNEL,
+        // Validate binary lengths in the handler before allocating, without reflecting pixels in errors.
+        payload: Schema.Unknown,
+        result: Schema.Unknown,
+        handler: (payload, event) =>
+          invoke(event, () => cutout.handle(payload, event?.sender as Electron.WebContents)),
+      }),
+    );
     const Electron = yield* Effect.promise(() => import("electron"));
     const { attachEditorDownloadBridge } = yield* Effect.promise(
       () => import("../../electron/EditorDownloadBridge.ts"),

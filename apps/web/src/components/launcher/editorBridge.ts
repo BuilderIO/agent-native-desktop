@@ -1,4 +1,5 @@
 import { attachPhotoFill } from "./imageEdit";
+import { attachPhotoCutout } from "./photoCutout";
 import type { EditorContext } from "~/lib/appViewContext";
 import { useLauncherThreads } from "~/launcherThreadTabs";
 import { markStoreStep } from "~/lib/storeMilestones";
@@ -677,7 +678,8 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   const channel = new MessageChannel();
   const port = channel.port1;
   const environment = readPrimaryEnvironmentId();
-  if (app === "photocraft")
+  if (app === "photocraft") {
+    attachPhotoCutout(port, url, lifetime.signal, () => activeEditor() === id);
     attachPhotoFill(
       port,
       url,
@@ -685,6 +687,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       () => activeEditor() === id,
       (listener) => subscribeEditorMod(app, runtimeMods.photoFill.id, listener),
     );
+  }
   // Use the same gate for the visible picker and late posts from a mounted guest.
   let mentionsEnabled =
     !drawing && isEditorMentionApp(app) && app !== "figcraft" && app !== "photocraft";

@@ -75,6 +75,7 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
   }
   let prepareSequence = 0;
   contextBridge.exposeInMainWorld("launcherPackages", {
+    cutout: (request: unknown) => invokeLauncher(IpcChannels.LAUNCHER_CUTOUT_CHANNEL, request),
     enabledByDefault,
     t3ShortcutSupported,
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Electron exposes client architecture only in the sandboxed preload.

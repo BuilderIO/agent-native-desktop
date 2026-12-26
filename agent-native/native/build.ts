@@ -8,6 +8,16 @@ const root = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta
 const output = process.argv[2];
 if (!output) throw new Error("A macOS output directory is required");
 await NodeFSP.mkdir(output, { recursive: true, mode: 0o700 });
+NodeChildProcess.execFileSync(
+  "/usr/bin/swiftc",
+  [
+    NodePath.join(root, "agent-native/native/PhotoCutout.swift"),
+    "-O",
+    "-o",
+    NodePath.join(output, "agent-native-cutout"),
+  ],
+  { stdio: "inherit" },
+);
 await buildLocalVoiceResources({
   source: process.env.AGENT_NATIVE_VOICE_RUNTIME_SOURCE,
   output,

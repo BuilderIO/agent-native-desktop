@@ -40,6 +40,7 @@
     "./sourcePackages": "./sourcePackages.ts",
     "./runtimeMods": "./runtimeMods.ts",
     "./editorSources": "./editorSources.ts",
+    "./photoCutout": "./photoCutout.ts",
     "./unsavedEditors": "./unsavedEditors.ts"
   },
   "scripts": {
