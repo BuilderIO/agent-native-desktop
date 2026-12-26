@@ -357,9 +357,20 @@ export const make = Effect.gen(function* () {
     const zoomClick = (direction: DesktopWindow.MainWindowZoomDirection) => () => {
       runMenuEffect(`zoom-${direction}`, zoomMainWindow(direction));
     };
-    const editClick = (command: EditCommand) => () => {
-      runMenuEffect(command, runEditCommand(command, environment.platform));
-    };
+    const editClick =
+      (command: EditCommand) =>
+      (
+        _item: Electron.MenuItem,
+        _window: Electron.BaseWindow | undefined,
+        event: Electron.KeyboardEvent,
+      ) => {
+        runMenuEffect(
+          command,
+          runEditCommand(command, environment.platform, {
+            triggeredByAccelerator: event.triggeredByAccelerator === true,
+          }),
+        );
+      };
     const mainContentsClick = (command: DesktopWindow.MainWindowContentsCommand) => () => {
       runMenuEffect(command, runMainContentsCommand(command));
     };
@@ -440,8 +451,20 @@ export const make = Effect.gen(function* () {
       {
         label: m(msg({ context: "menu bar title" })`Edit`),
         submenu: [
-          { role: "undo", label: m(msg({ context: "Edit menu item" })`Undo`) },
-          { role: "redo", label: m(msg({ context: "Edit menu item" })`Redo`) },
+          // Native undo/redo/selectAll roles bypass keydown, so canvas apps ignore Edit menu clicks.
+          // Off macOS, keep registerAccelerator disabled on Undo/Redo so real keys go straight to Chromium.
+          {
+            label: m(msg({ context: "Edit menu item" })`Undo`),
+            accelerator: "CmdOrCtrl+Z",
+            ...(environment.platform === "darwin" ? {} : { registerAccelerator: false }),
+            click: editClick("undo"),
+          },
+          {
+            label: m(msg({ context: "Edit menu item" })`Redo`),
+            accelerator: environment.platform === "win32" ? "Ctrl+Y" : "Shift+CmdOrCtrl+Z",
+            ...(environment.platform === "darwin" ? {} : { registerAccelerator: false }),
+            click: editClick("redo"),
+          },
           { type: "separator" },
           // Roles act where Chromium has focus, which can be an app page the person clicked away from.
           {
