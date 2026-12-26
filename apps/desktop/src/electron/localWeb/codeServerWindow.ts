@@ -1,8 +1,11 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Resolve the sandboxed preload beside the main bundle.
+import * as NodePath from "node:path";
 import type * as Electron from "electron";
 
 // Keep the workbench's own theme and title bar. Reserve the leading edge for the
 // three macOS window buttons only while those buttons are on top of the editor.
 export const codeServerWindow = {
+  preload: NodePath.join(__dirname, "code-server-preload.cjs"),
   // VS Code starts shutdown even on a synthetic beforeunload. Check inactive tabs too.
   checkDirty: String.raw`(() => {
     const workbench = document.querySelector(".monaco-workbench");
