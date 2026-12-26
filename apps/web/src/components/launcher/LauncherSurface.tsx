@@ -386,7 +386,7 @@ export function LauncherSurface({
       tabGeneration(id) === generation &&
       (!agent || (agent() && !!original && target() === original && !hasPendingGets(id)));
     if (!currentTab || !current()) return "blocked";
-    if (id === "mailcraft" && !currentTab.url && isNativeApp(currentTab.app)) {
+    if (id === "mailcraft" && isNativeApp(currentTab.app)) {
       if (automatic || agent) return "blocked";
       window.dispatchEvent(new Event("mailcraft-open"));
       return "unverified";

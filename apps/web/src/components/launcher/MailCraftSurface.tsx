@@ -189,6 +189,11 @@ function NativeEdition({
   if (besideBrowser) {
     return (
       <>
+        <p className="w-full text-center text-sm text-muted-foreground">
+          <T>
+            In File → Open &amp; Export, choose Save Mailbox As. Then choose the saved copy here.
+          </T>
+        </p>
         <Button disabled={busy} onClick={() => void open("native")}>
           <T>Open MailCraft for Mac</T>
         </Button>

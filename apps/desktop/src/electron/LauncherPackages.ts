@@ -1328,7 +1328,7 @@ export function createLauncherPackages(
         return new Response(
           `<script>
           let present = null;
-          try { present = localStorage.getItem("mailcraft.mailbox.v1") !== null; } catch {}
+          try { present = localStorage.getItem("mailcraft.mailbox.v1") !== null || localStorage.getItem("mailcraft.ui.v1") !== null; } catch {}
           parent.postMessage({type:"mailcraft-storage",present},${JSON.stringify(origin)});
         </script>`,
           {

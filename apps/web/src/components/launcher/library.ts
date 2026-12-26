@@ -870,11 +870,17 @@ export function activeEditor() {
 export function liveTab(id: string) {
   return session.tabs.find((tab) => tab.app.id === id);
 }
+// The browser mailbox runs its own edition, separate from Mac builds and their mods.
+function browserMailTab(tab: Tab) {
+  return !!tab.url && nativeMailCraft(tab.app.id);
+}
+
 /** The open tabs, hidden ones included, whose frames reload when `appId` switches edition. */
 export function editionTabs(appId: string) {
   return session.tabs.filter(
     (tab) =>
-      tab.app.id === appId || (appId === "photocraft" && tab.app.id.startsWith("photo-copy-")),
+      (tab.app.id === appId && !browserMailTab(tab)) ||
+      (appId === "photocraft" && tab.app.id.startsWith("photo-copy-")),
   );
 }
 export function useLibrary() {
@@ -3179,6 +3185,7 @@ export function noteModChanges(
 ) {
   if (!changes.length) return;
   const tabs = session.tabs.map((tab) => {
+    if (browserMailTab(tab)) return tab;
     const relevant = changes.filter(
       ({ appId }) => appId === (tab.photo ? "photocraft" : tab.app.id),
     );
