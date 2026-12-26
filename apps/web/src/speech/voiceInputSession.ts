@@ -63,6 +63,7 @@ export type VoiceRecordingContext = {
 };
 
 export type VoiceInputTarget = {
+  readonly viewId: symbol;
   readonly isLive: () => boolean;
   readonly attachRecording?: VoiceRecordingHandler | null;
   readonly ownerKey: string;
@@ -424,6 +425,10 @@ export class VoiceInputSession {
     return this.controller.stop();
   }
 
+  cancelFrom(ownerKey: string, viewId: symbol): void {
+    if (this.target?.ownerKey === ownerKey && this.target.viewId === viewId) this.cancel();
+  }
+
   cancel(): void {
     this.pendingSubmission = null;
     this.controller.cancel();
@@ -435,7 +440,7 @@ export class VoiceInputSession {
 
   /** The editor for `ownerKey` now shows another draft; only a persistent target whose stored draft still exists keeps going. */
   ownerChanged(ownerKey: string): void {
-    if (this.target?.ownerKey !== ownerKey) return;
+    if (this.target?.ownerKey !== ownerKey || this.target.isLive()) return;
     if (this.target.persistent && this.target.readDraft() !== null) return;
     this.pendingSubmission = null;
     this.controller.ownerChanged();

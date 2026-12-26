@@ -37,6 +37,7 @@ import { writeBrowserClientSettings } from "../clientPersistenceStorage";
 
 const mocks = vi.hoisted(() => ({
   voice: undefined as unknown as ReturnType<typeof useEnvironmentSpeechInput>,
+  otherView: undefined as unknown as ReturnType<typeof useEnvironmentSpeechInput>,
   settings: {} as Record<string, unknown>,
   connected: new Set<string>(),
   voiceCapable: new Set<string>(),
@@ -289,6 +290,8 @@ const chatScope = {
 } as const;
 
 function Probe(props: {
+  readonly disabled?: boolean;
+  readonly otherView?: boolean;
   readonly projectId?: string;
   readonly projectName?: string;
   readonly cleanup?: boolean;
@@ -319,6 +322,7 @@ function Probe(props: {
     projectName: props.projectName,
     cleanup: props.cleanup,
     ownerKey: props.ownerKey ?? "draft",
+    disabled: props.disabled,
     acceptsAudio: props.acceptsAudio === true,
     attachAudio: mocks.committed,
     persistentDraft: props.persistent
@@ -337,7 +341,8 @@ function Probe(props: {
     commitDraft: mocks.committed,
   });
   useLayoutEffect(() => {
-    mocks.voice = value;
+    if (props.otherView) mocks.otherView = value;
+    else mocks.voice = value;
     mocks.renders++;
   });
   return props.showWizard ? (
@@ -779,6 +784,51 @@ it("keeps raw text when the picker is still unresolved at dispatch", async () =>
   await act(() => mocks.voice.stop());
   expect(mocks.cleanupCalls).toEqual([]);
   expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
+});
+
+it.each(["disable", "cancel", "bound cancel", "close", "switch"] as const)(
+  "keeps recording when a second editor with the same owner changes: %s",
+  async (action) => {
+    setup({ destination: "env-a" });
+    const persistent = action !== "close" && action !== "switch";
+    const view = (changed: boolean | null) => (
+      <>
+        <Probe ownerKey="same" persistent={persistent} />
+        {changed !== null && (!changed || action !== "close") && (
+          <Probe
+            otherView
+            ownerKey={changed && action === "switch" ? "other" : "same"}
+            disabled={changed && action === "disable"}
+            persistent={persistent}
+          />
+        )}
+      </>
+    );
+    await using screen = await render(view(null));
+    await act(() => mocks.voice.start());
+    const owner = mocks.voice;
+    expect(owner.state.phase).toBe("recording");
+    await screen.rerender(view(false));
+    if (action === "cancel") {
+      await act(() => mocks.otherView.cancel());
+    } else if (action === "bound cancel") {
+      await act(() => mocks.otherView.bindRecording().cancel());
+    } else {
+      await screen.rerender(view(true));
+    }
+    await act(() => owner.stop());
+    expect(mocks.microphoneRequests).toHaveLength(1);
+    expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
+  },
+);
+
+it("cancels when the recording editor itself becomes disabled", async () => {
+  setup({ destination: "env-a" });
+  await using screen = await render(<Probe persistent />);
+  await act(() => mocks.voice.start());
+  await screen.rerender(<Probe persistent disabled />);
+  expect(mocks.voice.state.phase).toBe("idle");
+  expect(mocks.committed).not.toHaveBeenCalled();
 });
 
 it("keeps the recording with its own picker when a second view opens", async () => {
