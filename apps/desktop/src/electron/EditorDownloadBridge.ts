@@ -1,4 +1,4 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Electron requires a private staged download path synchronously during will-download.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Electron requires a private staged download path synchronously during will-download, and the focus wait runs outside the Effect runtime.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -183,6 +183,7 @@ async function defaultShowErrorBox(title: string, content: string) {
 /**
  * Waits until an unfocused owner window regains focus (e.g. after an Open panel closes),
  * or resolves `"closed"` if the window closes first. Never times out while a panel stays open.
+ * macOS sends no `focus` event when an attached sheet closes, so the state is checked again too.
  */
 function waitForWindowFocus(owner: EditorDownloadWindowLike): Promise<"focused" | "closed"> {
   if (owner.isDestroyed?.()) return Promise.resolve("closed");
@@ -193,7 +194,12 @@ function waitForWindowFocus(owner: EditorDownloadWindowLike): Promise<"focused" 
   };
   if (typeof emitter.once !== "function") return Promise.resolve("focused");
   return new Promise((resolve) => {
+    const timer = setInterval(() => {
+      if (owner.isDestroyed?.()) done("closed");
+      else if (owner.isFocused?.()) done("focused");
+    }, 200);
     const done = (outcome: "focused" | "closed") => {
+      clearInterval(timer);
       emitter.removeListener?.("focus", onFocus);
       emitter.removeListener?.("closed", onClosed);
       resolve(outcome);
