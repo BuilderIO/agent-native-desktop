@@ -25,8 +25,8 @@ const state = vi.hoisted(() => ({
   voicePreferences: vi.fn(),
   updateVoicePreferences: vi.fn(),
   setVoiceEnabled: vi.fn(),
-  getLaunchAtLogin: vi.fn(),
-  setLaunchAtLogin: vi.fn(),
+  getLoginItem: vi.fn(),
+  setLoginItem: vi.fn(),
   voiceSetup: vi.fn(),
   abortVoiceSetup: vi.fn(),
   scope: { kind: "all" } as { kind: string; environmentId?: string },
@@ -132,8 +132,8 @@ function installBridge() {
         voicePreferences: state.voicePreferences,
         updateVoicePreferences: state.updateVoicePreferences,
         setVoiceEnabled: state.setVoiceEnabled,
-        getLaunchAtLogin: state.getLaunchAtLogin,
-        setLaunchAtLogin: state.setLaunchAtLogin,
+        getLoginItem: state.getLoginItem,
+        setLoginItem: state.setLoginItem,
         listPermissions: async () => ({ status: "unavailable" }),
         openPermissionHelp: async () => undefined,
         openClips: async () => undefined,
@@ -244,8 +244,8 @@ it("refreshes the voice session while mounted and clears a signed-out snapshot",
 
 function setupLogin(enabled: boolean | null, scope: typeof state.scope = { kind: "all" }) {
   state.scope = scope;
-  state.getLaunchAtLogin.mockReset().mockResolvedValue(enabled);
-  state.setLaunchAtLogin.mockReset();
+  state.getLoginItem.mockReset().mockResolvedValue(enabled);
+  state.setLoginItem.mockReset();
   state.voicePreferences.mockClear();
   state.listWorkspaces.mockReset().mockResolvedValue([]);
   installBridge();
@@ -256,20 +256,20 @@ it("changes the machine login item without opening a Voice workspace", async () 
   await using _screen = await setupLogin(false);
   const toggle = page.getByRole("switch", { name: "Launch at login" });
   await expect.element(toggle).not.toBeChecked();
-  expect(state.setLaunchAtLogin).not.toHaveBeenCalled();
-  state.setLaunchAtLogin.mockResolvedValue(true);
-  state.getLaunchAtLogin.mockResolvedValue(true);
+  expect(state.setLoginItem).not.toHaveBeenCalled();
+  state.setLoginItem.mockResolvedValue(true);
+  state.getLoginItem.mockResolvedValue(true);
   await toggle.click();
   await expect.element(toggle).toBeChecked();
-  expect(state.setLaunchAtLogin).toHaveBeenCalledExactlyOnceWith(true);
+  expect(state.setLoginItem).toHaveBeenCalledExactlyOnceWith(true);
   expect(state.voicePreferences).not.toHaveBeenCalled();
   expect(state.listWorkspaces).not.toHaveBeenCalled();
 });
 
 it.each(["refused", "threw"])("reports when changing the login item %s", async (failure) => {
   await using _screen = await setupLogin(false);
-  if (failure === "refused") state.setLaunchAtLogin.mockResolvedValue(false);
-  else state.setLaunchAtLogin.mockRejectedValue(new Error("Denied"));
+  if (failure === "refused") state.setLoginItem.mockResolvedValue(false);
+  else state.setLoginItem.mockRejectedValue(new Error("Denied"));
   const toggle = page.getByRole("switch", { name: "Launch at login" });
   await toggle.click();
   await expect
@@ -277,7 +277,7 @@ it.each(["refused", "threw"])("reports when changing the login item %s", async (
     .toBeVisible();
   await expect.element(toggle).not.toBeChecked();
   await expect.element(toggle).toBeEnabled();
-  expect(state.setLaunchAtLogin).toHaveBeenCalledExactlyOnceWith(true);
+  expect(state.setLoginItem).toHaveBeenCalledExactlyOnceWith(true);
 });
 
 it("refreshes login on focus without treating an unreadable setting as off", async () => {
@@ -287,22 +287,22 @@ it("refreshes login on focus without treating an unreadable setting as off", asy
   const toggle = screen.getByRole("switch", { name: "Launch at login" });
   expect(toggle.element()).toBeChecked();
 
-  state.getLaunchAtLogin.mockResolvedValue(false);
+  state.getLoginItem.mockResolvedValue(false);
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
   });
   expect(toggle.element()).not.toBeChecked();
 
-  state.getLaunchAtLogin.mockResolvedValue(null);
+  state.getLoginItem.mockResolvedValue(null);
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
   });
   expect(screen.container.querySelector('[role="switch"]')).toBeNull();
   expect(screen.container.textContent).toContain("Unavailable");
-  expect(state.setLaunchAtLogin).not.toHaveBeenCalled();
+  expect(state.setLoginItem).not.toHaveBeenCalled();
 });
 
-it.each(["linux", "web", "no methods", "no setter"])(
+it.each(["linux", "web", "older shell", "no setter"])(
   "hides launch at login without support: %s",
   async (shell) => {
     using _timers = fakeTimers();
@@ -315,13 +315,16 @@ it.each(["linux", "web", "no methods", "no setter"])(
     };
     if (shell === "linux") bridge.getClientPlatform = () => "linux";
     if (shell === "web") Reflect.deleteProperty(window, "desktopBridge");
-    if (shell === "no methods") bridge.native = {};
-    if (shell === "no setter") bridge.native = { getLaunchAtLogin: state.getLaunchAtLogin };
+    // Older shells have only the Voice method, which returns a Voice result.
+    const setLaunchAtLogin = vi.fn();
+    if (shell === "older shell") bridge.native = { setLaunchAtLogin };
+    if (shell === "no setter") bridge.native = { getLoginItem: state.getLoginItem };
     await screen.rerender(<LaunchAtLoginSettingsRow key="unsupported" />);
     await act(async () => {
       await vi.advanceTimersByTimeAsync(5000);
     });
     expect(screen.container.textContent).toBe("");
+    expect(setLaunchAtLogin).not.toHaveBeenCalled();
   },
 );
 
@@ -330,14 +333,14 @@ it("shows launch at login for this Mac but not for a remote machine", async () =
   await using screen = await setupLogin(true, { kind: "environment", environmentId: "local" });
   await act(async () => {});
   await expect.element(screen.getByRole("switch", { name: "Launch at login" })).toBeChecked();
-  state.getLaunchAtLogin.mockClear();
+  state.getLoginItem.mockClear();
   state.scope = { kind: "environment", environmentId: "remote" };
   await screen.rerender(<LaunchAtLoginSettingsRow key="remote" />);
   await act(async () => {
     await vi.advanceTimersByTimeAsync(5000);
   });
   expect(screen.container.textContent).toBe("");
-  expect(state.getLaunchAtLogin).not.toHaveBeenCalled();
+  expect(state.getLoginItem).not.toHaveBeenCalled();
 });
 
 it("sends one change for two quick clicks and ignores an older read", async () => {
@@ -346,20 +349,20 @@ it("sends one change for two quick clicks and ignores an older read", async () =
   await act(async () => {});
   const toggle = screen.getByRole("switch", { name: "Launch at login" });
   const read = Promise.withResolvers<boolean>();
-  state.getLaunchAtLogin.mockReturnValue(read.promise);
+  state.getLoginItem.mockReturnValue(read.promise);
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
   });
   const write = Promise.withResolvers<boolean>();
-  state.setLaunchAtLogin.mockReturnValue(write.promise);
+  state.setLoginItem.mockReturnValue(write.promise);
   await act(async () => {
     const element = toggle.element() as HTMLElement;
     element.click();
     element.click();
     window.dispatchEvent(new Event("focus"));
   });
-  expect(state.setLaunchAtLogin).toHaveBeenCalledExactlyOnceWith(true);
-  state.getLaunchAtLogin.mockResolvedValue(true);
+  expect(state.setLoginItem).toHaveBeenCalledExactlyOnceWith(true);
+  state.getLoginItem.mockResolvedValue(true);
   await act(async () => write.resolve(true));
   expect(toggle.element()).toBeChecked();
   await act(async () => read.resolve(false));
@@ -370,11 +373,11 @@ it("clears a refused change once the setting is fixed outside the app", async ()
   using _timers = fakeTimers();
   await using screen = await setupLogin(false);
   await act(async () => {});
-  state.setLaunchAtLogin.mockResolvedValue(false);
+  state.setLoginItem.mockResolvedValue(false);
   const toggle = screen.getByRole("switch", { name: "Launch at login" });
   await act(async () => (toggle.element() as HTMLElement).click());
   expect(screen.container.querySelector('[role="alert"]')).not.toBeNull();
-  state.getLaunchAtLogin.mockResolvedValue(true);
+  state.getLoginItem.mockResolvedValue(true);
   await act(async () => {
     window.dispatchEvent(new Event("focus"));
   });

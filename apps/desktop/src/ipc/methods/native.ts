@@ -85,6 +85,7 @@ const VoiceResult = Schema.Union([
     state: Schema.String,
     enabled: Schema.Boolean,
     setupRequired: Schema.optional(Schema.Boolean),
+    launchAtLogin: Schema.optional(Schema.Boolean),
     error: Schema.optional(Schema.String),
   }),
 ]);
@@ -191,8 +192,8 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
     onVoiceSetupEvent?(listener: (event: DesktopVoiceSetupEvent) => void): () => void;
     voicePreferences?(): Promise<unknown>;
     setVoiceEnabled?(enabled: boolean, signal: AbortSignal): Promise<void>;
-    getLaunchAtLogin?(): boolean | undefined;
-    setLaunchAtLogin?(enabled: boolean): void;
+    /** The macOS login item. `read` is undefined when macOS does not answer. */
+    loginItem?: { read(): boolean | undefined; set(enabled: boolean): boolean };
     voiceMicrophones?(): Promise<unknown>;
     updateVoicePreferences?(input: unknown): Promise<unknown>;
     voiceStatus?(): {
@@ -435,7 +436,12 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
         ? await native.updateVoicePreferences(input)
         : await native.voicePreferences();
       const validated = decodeVoicePreferences(preferences);
-      return { status: "ok" as const, preferences: validated, ...native.voiceStatus() };
+      return {
+        status: "ok" as const,
+        preferences: validated,
+        ...native.voiceStatus(),
+        launchAtLogin: native.loginItem?.read(),
+      };
     } catch (error) {
       return {
         status: "unavailable" as const,
@@ -493,25 +499,31 @@ export const installNativeIpc = Effect.fn("desktop.ipc.installNative")(function*
   );
   yield* ipc.handle(
     DesktopIpc.makeIpcMethod({
+      // Desktop can load an older frontend. Its Voice settings still change the login item here
+      // and expect a Voice result, so keep this channel and `launchAtLogin` in that result.
       channel: Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL,
+      payload: Schema.Boolean,
+      result: VoiceResult,
+      handler: Effect.fn("desktop.ipc.native.voiceLaunchAtLogin")(function* (enabled, event) {
+        yield* trustedSender(event);
+        if (!native?.loginItem) return { status: "unavailable" as const };
+        native.loginItem.set(enabled);
+        const result = yield* Effect.promise(() => voiceResult());
+        yield* trustedSender(event);
+        return result;
+      }),
+    }),
+  );
+  yield* ipc.handle(
+    DesktopIpc.makeIpcMethod({
+      channel: Channels.NATIVE_LOGIN_ITEM_CHANNEL,
       // A null request reads the machine setting without starting a Voice session.
       payload: Schema.NullOr(Schema.Boolean),
       result: Schema.NullOr(Schema.Boolean),
-      handler: Effect.fn("desktop.ipc.native.launchAtLogin")(function* (enabled, event) {
+      handler: Effect.fn("desktop.ipc.native.loginItem")(function* (enabled, event) {
         yield* trustedSender(event);
-        const result = yield* Effect.try({
-          try: () => {
-            if (!native?.getLaunchAtLogin) return null;
-            if (enabled !== null) {
-              if (!native.setLaunchAtLogin) return null;
-              native.setLaunchAtLogin(enabled);
-            }
-            return native.getLaunchAtLogin() ?? null;
-          },
-          catch: (cause) => new NativeIpcOperationError({ operation: "launch-at-login", cause }),
-        });
-        yield* trustedSender(event);
-        return result;
+        if (enabled !== null) native?.loginItem?.set(enabled);
+        return native?.loginItem?.read() ?? null;
       }),
     }),
   );

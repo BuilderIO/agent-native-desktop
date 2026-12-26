@@ -2553,10 +2553,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
     voicePreferences: async () => (await voiceOwner.get()).preferences(),
     setVoiceEnabled: (value: boolean, signal: AbortSignal) =>
       voiceControls.setEnabled(value, signal),
-    getLaunchAtLogin: loginItem.read,
-    setLaunchAtLogin: (enabled: boolean) => {
-      if (!loginItem.set(enabled)) throw new Error("Could not change launch at login.");
-    },
+    loginItem,
     voiceMicrophones: async () => (await voiceOwner.get()).microphones(),
     updateVoicePreferences: async (input: unknown) => {
       const runtime = await voiceOwner.get();

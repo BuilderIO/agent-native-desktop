@@ -18,7 +18,7 @@ export function LaunchAtLoginSettingsRow() {
   const native = bridge?.getClientPlatform?.() === "darwin" ? bridge.native : undefined;
   // Older desktop shells lack one or both methods.
   const api =
-    !isRemote && native && "getLaunchAtLogin" in native && "setLaunchAtLogin" in native
+    !isRemote && native && "getLoginItem" in native && "setLoginItem" in native
       ? native
       : undefined;
   const [enabled, setEnabled] = useState<boolean | null>();
@@ -35,7 +35,7 @@ export function LaunchAtLoginSettingsRow() {
       if (changing.current) return;
       const request = ++generation.current;
       void api
-        .getLaunchAtLogin()
+        .getLoginItem()
         .catch(() => null)
         .then((value) => {
           if (request !== generation.current) return;
@@ -62,7 +62,7 @@ export function LaunchAtLoginSettingsRow() {
     setPending(true);
     setRefused(null);
     void api
-      .setLaunchAtLogin(next)
+      .setLoginItem(next)
       .then(
         (actual) => {
           setEnabled(actual);
