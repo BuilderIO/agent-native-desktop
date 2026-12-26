@@ -1555,12 +1555,17 @@ export function useComposerSend(input: ComposerSendInput) {
       shouldQueueBehindActiveRun,
     } = planComposerTurn(turnPlanInput);
     let sendActiveThreadBranch = activeThreadBranch;
-    if (missingWorktreeBaseBranch) {
-      // A hidden branch selector (Agent-Native drafts hide it) never defaulted the base, so
-      // resolve the same default here: the repository's default branch, else the current one.
+    // Git status may still be pending (baseBranchForWorktree is then undefined and the launch
+    // would carry no base), so look the base up whenever the plan has none to start from. A
+    // hidden branch selector (Agent-Native drafts hide it) never defaulted the base either.
+    if (missingWorktreeBaseBranch || baseBranchForWorktree === undefined) {
+      // Resolve the same default the visible selector picks: the repository's default branch,
+      // else the branch checked out now.
       const draftBeforeRefs = useComposerDraftStore
         .getState()
         .getComposerDraft(composerDraftTarget);
+      const modelSelectionBeforeLookup = ctxSelectedModelSelection;
+      const runtimeModeBeforeLookup = runtimeMode;
       sendInFlightRef.current = true;
       const refsResult = await readRefs(
         {
@@ -1571,11 +1576,15 @@ export function useComposerSend(input: ComposerSendInput) {
       ).finally(() => {
         sendInFlightRef.current = false;
       });
+      const liveModelSelection = composerRef.current?.getSendContext()?.selectedModelSelection;
       if (
         composerDraftContentChanged(
           draftBeforeRefs,
           useComposerDraftStore.getState().getComposerDraft(composerDraftTarget),
-        )
+        ) ||
+        currentChat().runtimeMode !== runtimeModeBeforeLookup ||
+        liveModelSelection?.instanceId !== modelSelectionBeforeLookup.instanceId ||
+        liveModelSelection?.model !== modelSelectionBeforeLookup.model
       ) {
         setThreadError(
           threadIdForSend,
@@ -1583,25 +1592,47 @@ export function useComposerSend(input: ComposerSendInput) {
         );
         return;
       }
-      const defaultBaseBranch =
-        refsResult._tag === "Success"
-          ? resolveDefaultWorktreeBaseBranch(refsResult.value.refs)
-          : null;
-      if (defaultBaseBranch) {
-        sendActiveThreadBranch = defaultBaseBranch;
-        if (isLocalDraftThread) {
-          useComposerDraftStore.getState().setDraftThreadContext(composerDraftTarget, {
-            branch: defaultBaseBranch,
-            projectRef: scopeProjectRef(environmentId, activeProject.id),
-          });
-        }
+      if (refsResult._tag === "Success" && !refsResult.value.isRepo) {
+        // Status was still pending: a plain folder starts its repositories from HEAD.
+        projectIsGitRepo = false;
         ({
           missingWorktreeBaseBranch,
           baseBranchForWorktree,
           compactBeforeSend,
           turnDispatchMode,
           shouldQueueBehindActiveRun,
-        } = planComposerTurn({ ...turnPlanInput, activeThreadBranch: defaultBaseBranch }));
+        } = planComposerTurn({ ...turnPlanInput, projectIsGitRepo: false }));
+      } else if (refsResult._tag === "Success") {
+        const defaultBaseBranch = resolveDefaultWorktreeBaseBranch(refsResult.value.refs);
+        if (defaultBaseBranch) {
+          sendActiveThreadBranch = defaultBaseBranch;
+          if (isLocalDraftThread) {
+            useComposerDraftStore.getState().setDraftThreadContext(composerDraftTarget, {
+              branch: defaultBaseBranch,
+              projectRef: scopeProjectRef(environmentId, activeProject.id),
+            });
+          }
+          ({
+            missingWorktreeBaseBranch,
+            baseBranchForWorktree,
+            compactBeforeSend,
+            turnDispatchMode,
+            shouldQueueBehindActiveRun,
+          } = planComposerTurn({
+            ...turnPlanInput,
+            activeThreadBranch: defaultBaseBranch,
+            projectIsGitRepo: true,
+          }));
+        } else if (projectIsGitRepo === undefined) {
+          // A repository with no default or current branch has no base to default to.
+          ({
+            missingWorktreeBaseBranch,
+            baseBranchForWorktree,
+            compactBeforeSend,
+            turnDispatchMode,
+            shouldQueueBehindActiveRun,
+          } = planComposerTurn({ ...turnPlanInput, projectIsGitRepo: true }));
+        }
       }
     }
     if (
