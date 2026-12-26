@@ -5,6 +5,7 @@ import {
   type DesktopNativeApproval,
   type DesktopVoiceResult,
 } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import { type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -24,13 +25,25 @@ const state = vi.hoisted(() => ({
   voicePreferences: vi.fn(),
   updateVoicePreferences: vi.fn(),
   setVoiceEnabled: vi.fn(),
+  getLoginItem: vi.fn(),
+  setLoginItem: vi.fn(),
   voiceSetup: vi.fn(),
   abortVoiceSetup: vi.fn(),
+  scope: { kind: "all" } as { kind: string; environmentId?: string },
+}));
+
+vi.mock(import("../SettingsScopeContext"), async (original) => ({
+  ...(await original()),
+  useSettingsScope: (() => ({ scope: state.scope })) as never,
+}));
+vi.mock(import("../../../state/primaryEnvironment"), async (original) => ({
+  ...(await original()),
+  localEnvironmentIdAtom: Atom.make("local") as never,
 }));
 
 vi.mock(import("../settingsLayout"), () => ({
   SettingsPageContainer: (({ children }: { children: ReactNode }) => children) as never,
-  SettingsRow: ({ title, description, control, children, ...props }) => (
+  SettingsRow: ({ title, description, control, children, devicePreference: _device, ...props }) => (
     <div {...props}>
       <h3>{title}</h3>
       <p>{description}</p>
@@ -54,6 +67,7 @@ vi.mock(import("../settingsLayout"), () => ({
   )) as never,
 }));
 
+import { LaunchAtLoginSettingsRow } from "./LaunchAtLoginSettingsRow";
 import { NativeSettings } from "./NativeSettings";
 import { VoiceNativeSettings } from "./VoiceNativeSettings";
 
@@ -98,6 +112,7 @@ function installBridge() {
   Object.defineProperty(window, "desktopBridge", {
     configurable: true,
     value: {
+      getClientPlatform: () => "darwin",
       workspaces: {
         list: state.listWorkspaces,
         snapshot: state.snapshot,
@@ -117,6 +132,8 @@ function installBridge() {
         voicePreferences: state.voicePreferences,
         updateVoicePreferences: state.updateVoicePreferences,
         setVoiceEnabled: state.setVoiceEnabled,
+        getLoginItem: state.getLoginItem,
+        setLoginItem: state.setLoginItem,
         listPermissions: async () => ({ status: "unavailable" }),
         openPermissionHelp: async () => undefined,
         openClips: async () => undefined,
@@ -223,6 +240,149 @@ it("refreshes the voice session while mounted and clears a signed-out snapshot",
   });
   expect(screen.container.textContent).toContain("Sign in to a Voice workspace");
   expect(screen.container.textContent).not.toContain("Voice model downloading");
+});
+
+function setupLogin(enabled: boolean | null, scope: typeof state.scope = { kind: "all" }) {
+  state.scope = scope;
+  state.getLoginItem.mockReset().mockResolvedValue(enabled);
+  state.setLoginItem.mockReset();
+  state.voicePreferences.mockClear();
+  state.listWorkspaces.mockReset().mockResolvedValue([]);
+  installBridge();
+  return render(<LaunchAtLoginSettingsRow />);
+}
+
+it("changes the machine login item without opening a Voice workspace", async () => {
+  await using _screen = await setupLogin(false);
+  const toggle = page.getByRole("switch", { name: "Launch at login" });
+  await expect.element(toggle).not.toBeChecked();
+  expect(state.setLoginItem).not.toHaveBeenCalled();
+  state.setLoginItem.mockResolvedValue(true);
+  state.getLoginItem.mockResolvedValue(true);
+  await toggle.click();
+  await expect.element(toggle).toBeChecked();
+  expect(state.setLoginItem).toHaveBeenCalledExactlyOnceWith(true);
+  expect(state.voicePreferences).not.toHaveBeenCalled();
+  expect(state.listWorkspaces).not.toHaveBeenCalled();
+});
+
+it.each(["refused", "threw"])("reports when changing the login item %s", async (failure) => {
+  await using _screen = await setupLogin(false);
+  if (failure === "refused") state.setLoginItem.mockResolvedValue(false);
+  else state.setLoginItem.mockRejectedValue(new Error("Denied"));
+  const toggle = page.getByRole("switch", { name: "Launch at login" });
+  await toggle.click();
+  await expect
+    .element(page.getByRole("alert").filter({ hasText: "Could not change launch at login" }))
+    .toBeVisible();
+  await expect.element(toggle).not.toBeChecked();
+  await expect.element(toggle).toBeEnabled();
+  expect(state.setLoginItem).toHaveBeenCalledExactlyOnceWith(true);
+});
+
+it("refreshes login on focus without treating an unreadable setting as off", async () => {
+  using _timers = fakeTimers();
+  await using screen = await setupLogin(true);
+  await act(async () => {});
+  const toggle = screen.getByRole("switch", { name: "Launch at login" });
+  expect(toggle.element()).toBeChecked();
+
+  state.getLoginItem.mockResolvedValue(false);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(toggle.element()).not.toBeChecked();
+
+  state.getLoginItem.mockResolvedValue(null);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(screen.container.querySelector('[role="switch"]')).toBeNull();
+  expect(screen.container.textContent).toContain("Unavailable");
+  expect(state.setLoginItem).not.toHaveBeenCalled();
+});
+
+it.each(["linux", "web", "older shell", "no setter"])(
+  "hides launch at login without support: %s",
+  async (shell) => {
+    using _timers = fakeTimers();
+    await using screen = await setupLogin(true);
+    await act(async () => {});
+    expect(screen.container.querySelector('[role="switch"]')).not.toBeNull();
+    const bridge = window.desktopBridge as unknown as {
+      getClientPlatform: () => string;
+      native: Record<string, unknown>;
+    };
+    if (shell === "linux") bridge.getClientPlatform = () => "linux";
+    if (shell === "web") Reflect.deleteProperty(window, "desktopBridge");
+    // Older shells have only the Voice method, which returns a Voice result.
+    const setLaunchAtLogin = vi.fn();
+    if (shell === "older shell") bridge.native = { setLaunchAtLogin };
+    if (shell === "no setter") bridge.native = { getLoginItem: state.getLoginItem };
+    await screen.rerender(<LaunchAtLoginSettingsRow key="unsupported" />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+    });
+    expect(screen.container.textContent).toBe("");
+    expect(setLaunchAtLogin).not.toHaveBeenCalled();
+  },
+);
+
+it("shows launch at login for this Mac but not for a remote machine", async () => {
+  using _timers = fakeTimers();
+  await using screen = await setupLogin(true, { kind: "environment", environmentId: "local" });
+  await act(async () => {});
+  await expect.element(screen.getByRole("switch", { name: "Launch at login" })).toBeChecked();
+  state.getLoginItem.mockClear();
+  state.scope = { kind: "environment", environmentId: "remote" };
+  await screen.rerender(<LaunchAtLoginSettingsRow key="remote" />);
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(5000);
+  });
+  expect(screen.container.textContent).toBe("");
+  expect(state.getLoginItem).not.toHaveBeenCalled();
+});
+
+it("sends one change for two quick clicks and ignores an older read", async () => {
+  using _timers = fakeTimers();
+  await using screen = await setupLogin(false);
+  await act(async () => {});
+  const toggle = screen.getByRole("switch", { name: "Launch at login" });
+  const read = Promise.withResolvers<boolean>();
+  state.getLoginItem.mockReturnValue(read.promise);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  const write = Promise.withResolvers<boolean>();
+  state.setLoginItem.mockReturnValue(write.promise);
+  await act(async () => {
+    const element = toggle.element() as HTMLElement;
+    element.click();
+    element.click();
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(state.setLoginItem).toHaveBeenCalledExactlyOnceWith(true);
+  state.getLoginItem.mockResolvedValue(true);
+  await act(async () => write.resolve(true));
+  expect(toggle.element()).toBeChecked();
+  await act(async () => read.resolve(false));
+  expect(toggle.element()).toBeChecked();
+});
+
+it("clears a refused change once the setting is fixed outside the app", async () => {
+  using _timers = fakeTimers();
+  await using screen = await setupLogin(false);
+  await act(async () => {});
+  state.setLoginItem.mockResolvedValue(false);
+  const toggle = screen.getByRole("switch", { name: "Launch at login" });
+  await act(async () => (toggle.element() as HTMLElement).click());
+  expect(screen.container.querySelector('[role="alert"]')).not.toBeNull();
+  state.getLoginItem.mockResolvedValue(true);
+  await act(async () => {
+    window.dispatchEvent(new Event("focus"));
+  });
+  expect(toggle.element()).toBeChecked();
+  expect(screen.container.querySelector('[role="alert"]')).toBeNull();
 });
 
 it("enables voice dictation through the backend and reflects the returned state", async () => {
