@@ -1,6 +1,6 @@
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { editorSaveScript } from "./EditorSaveGuest.ts";
 
 class FakeElement extends EventTarget {
@@ -69,6 +69,7 @@ function editor(app: string, BroadcastChannel = windows()) {
   const win = Object.assign(new EventTarget(), {
     setTimeout: () => 0,
     vectorcraft: {
+      docInspect: async () => ({ uid: 1, title: drawings[0]!.title }),
       uiInspect: async () => ({ documents: drawings }),
       execute: async (_: string, { index, saved }: { index: number; saved: boolean }) => {
         drawings[index]!.dirty = !saved;
@@ -90,6 +91,7 @@ function editor(app: string, BroadcastChannel = windows()) {
     HTMLElement: FakeElement,
     HTMLAnchorElement: Anchor,
     document: {
+      querySelector: () => null,
       body,
       documentElement: {
         toggleAttribute: (name: string, on: boolean) =>
@@ -127,14 +129,20 @@ function editor(app: string, BroadcastChannel = windows()) {
 it.each(["cancelled", "interrupted"])(
   "marks a drawing unsaved after a %s save and keeps its file until a save completes",
   async (state) => {
-    const { save, finish, drawings, notices } = editor("vectorcraft");
+    const { win, save, finish, drawings, notices } = editor("vectorcraft");
     save("sound.svg");
     await finish(state);
     expect(drawings.map((drawing) => drawing.dirty)).toEqual([true, false]);
     expect(notices()).toHaveLength(1);
 
+    const started = Promise.withResolvers<string>();
+    win.vectorcraft.execute = async (command) => {
+      save("sound.svg", "round, moved");
+      started.resolve(command);
+    };
     notices()[0]!.children[1]!.click();
-    await finish("completed");
+    expect(await started.promise).toBe("file.save");
+    await finish("completed", 1);
     expect(notices()).toEqual([]);
   },
 );
@@ -283,7 +291,7 @@ it("keeps the stage and a retry when the editor stops listening during Save", as
   expect(unsaved()).toBe(true);
   expect(notices()[0]!.children.map((child) => child.textContent)).toEqual([
     "“Book.xlsx” wasn't saved.",
-    "Save…",
+    "Save earlier copy…",
     "Don't save",
   ]);
   win.addEventListener("agentNative.download", listener);
@@ -351,6 +359,57 @@ it("keeps showing a cancelled save in an editor that only listens while it opens
   const { win, save, finish, notices } = editor("filmcraft");
   win.addEventListener("agentNative.download", () => {});
   save("Film.fcp");
+  await finish("cancelled");
+  expect(notices()).toHaveLength(1);
+});
+
+it("retires only the saved drawing's older copy across edits and Save As", async () => {
+  const { win, save, finish, notices, drawings, suggested, unsaved } = editor("vectorcraft");
+  save("sound.svg", "original");
+  await finish("cancelled");
+  const first = notices()[0]!;
+  expect(first.children[1]!.textContent).toContain("current");
+  win.vectorcraft.docInspect = async () => ({ uid: 2, title: "sound.svg" });
+  save("sound.svg", "original");
+  await finish("cancelled");
+  expect(notices()).toHaveLength(2);
+  drawings[0]!.title = "Iris.svg";
+  win.vectorcraft.docInspect = async () => ({ uid: 1, title: "Iris.svg" });
+  save("Iris.svg", "with circle");
+  await finish("completed", 2, "Iris.svg");
+  expect(notices()).toHaveLength(1);
+  expect(notices()).not.toContain(first);
+  first.children[1]!.click();
+  expect(suggested()).toBeUndefined();
+  expect(unsaved()).toBe(true);
+});
+
+it("keeps a cancelled drawing through an export and a failed save", async () => {
+  const { save, finish, notices, unsaved } = editor("vectorcraft");
+  save("sound.svg", "original");
+  await finish("cancelled");
+  save("picture.svg", "export");
+  await finish("completed");
+  save("sound.svg", "with circle");
+  await finish("interrupted");
+  expect(notices()).toHaveLength(2);
+  save("sound.svg", "with circle");
+  await finish("completed");
+  expect(notices()).toHaveLength(0);
+  expect(unsaved()).toBe(false);
+});
+
+it("requires a separate choice to save an earlier copy after switching drawings", async () => {
+  const { win, save, finish, notices, suggested } = editor("vectorcraft");
+  save("sound.svg");
+  await finish("cancelled");
+  win.vectorcraft.docInspect = async () => ({ uid: 2, title: "sound.svg" });
+  const button = notices()[0]!.children[1]!;
+  button.click();
+  await vi.waitFor(() => expect(button.textContent).toBe("Save earlier copy…"));
+  expect(suggested()).toBeUndefined();
+  button.click();
+  expect(suggested()).toBe("sound.svg");
   await finish("cancelled");
   expect(notices()).toHaveLength(1);
 });
