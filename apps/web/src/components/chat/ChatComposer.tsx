@@ -3574,6 +3574,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     // Question answers carry attachments beside the answer, never as chips. Falling back to
     // the thread prompt here would hide the file behind a reference the question never shows.
     if (questionAttachmentTarget) return false;
+    // A closed view's text is stale, and another view may have changed the draft since.
+    // The draft already holds the attachment, so it stays beside the text.
+    if (!composerMountedRef.current) return false;
     return insertAttachmentReferencesForDraft({
       target: composerDraftTarget,
       liveAttachmentTargetKey: attachmentTargetKeyRef.current,

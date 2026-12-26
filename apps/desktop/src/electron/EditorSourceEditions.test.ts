@@ -7415,6 +7415,7 @@ it.each(["stdout", "stderr"])(
       "packages/app/studio/index.html": "openDAW Studio",
       "packages/app/studio/src/boot.ts": "export {}",
       "packages/lib/dom/src/css-utils.ts": "export {}",
+      "packages/lib/dom/src/files.ts": "export {}",
     });
     const spec = { ...editorSourceById("opendaw")!, source, revision };
     const editions = createEditorSourceEditions(NodePath.join(tmp.path, "profile"), {

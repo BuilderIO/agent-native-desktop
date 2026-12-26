@@ -1939,95 +1939,112 @@ it.each([
 });
 
 it.each([
-  { leaves: "the only view", edits: false },
-  { leaves: "one of two views", edits: false },
-  { leaves: "one of two views", edits: true },
-])("a dictated send waits for its image after $leaves leaves (edited: $edits)", async (sent) => {
-  await page.viewport(1600, 900);
-  const alone = sent.leaves === "the only view";
-  const id = `dictation-image-${alone}-${sent.edits}`;
-  const thread = threadWithHistory(id, 1);
-  const elsewhere = threadWithHistory(`elsewhere-${id}`, 1);
-  using _environment = installFakeEnvironment([thread, elsewhere], {
-    acceptCommands: true,
-    voiceTranscription: true,
-  });
-  using dictation = fakeDictation();
-  using _uploads = acceptAttachmentUploads();
-  const compressed = Promise.withResolvers<void>();
-  compression.gate = compressed.promise;
-  using _compression = { [Symbol.dispose]: () => (compression.gate = null) };
-  __setClientSettingsForTests({
-    ...DEFAULT_CLIENT_SETTINGS,
-    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
-  });
-  const router = getRouter(
-    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
-  );
-  await router.load();
-  await using _app = await render(<AppRoot router={router} />, { router: false });
-  const main = page.getByRole("main").first();
-  await expect.element(main.getByTestId("composer-editor")).toBeVisible();
-  using second = alone ? null : openSecondView(thread.id);
-  const sender = second ? page.getByTestId("second-view") : main;
-  const editor = sender.getByTestId("composer-editor");
-  await userEvent.click(editor);
-  const clipboardData = new DataTransfer();
-  clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
-  editor
-    .element()
-    .dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
-  await userEvent.click(sender.getByRole("button", { name: "Start voice input" }));
-  await expect.element(sender.getByRole("button", { name: "Stop voice input" })).toBeVisible();
-  await userEvent.click(sender.getByRole("button", { name: "Submit message" }));
-  await expect.element(sender.getByRole("button", { name: "Transcribing…" }).first()).toBeVisible();
-  if (second) second.close();
-  else await router.navigate({ to: `/${ENVIRONMENT_ID}/${elsewhere.id}` });
+  { leaves: "the only view", typed: "", edits: false },
+  { leaves: "the only view", typed: "typed", edits: false },
+  { leaves: "one of two views", typed: "", edits: false },
+  { leaves: "one of two views", typed: "typed", edits: false },
+  { leaves: "one of two views", typed: "", edits: true },
+  { leaves: "one of two views", typed: "typed", edits: true },
+])(
+  "a dictated send after '$typed' waits for its image once $leaves leaves (edited: $edits)",
+  async (sent) => {
+    await page.viewport(1600, 900);
+    const alone = sent.leaves === "the only view";
+    const text = [sent.typed, "dictated"].filter(Boolean).join(" ");
+    const id = `dictation-image-${alone}-${sent.typed}-${sent.edits}`;
+    const thread = threadWithHistory(id, 1);
+    const elsewhere = threadWithHistory(`elsewhere-${id}`, 1);
+    using _environment = installFakeEnvironment([thread, elsewhere], {
+      acceptCommands: true,
+      voiceTranscription: true,
+    });
+    using dictation = fakeDictation();
+    using _uploads = acceptAttachmentUploads();
+    const compressed = Promise.withResolvers<void>();
+    compression.gate = compressed.promise;
+    using _compression = { [Symbol.dispose]: () => (compression.gate = null) };
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    const main = page.getByRole("main").first();
+    await expect.element(main.getByTestId("composer-editor")).toBeVisible();
+    using second = alone ? null : openSecondView(thread.id);
+    const sender = second ? page.getByTestId("second-view") : main;
+    const editor = sender.getByTestId("composer-editor");
+    await userEvent.click(editor);
+    if (sent.typed) await insertText(sent.typed);
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+    editor
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    await userEvent.click(sender.getByRole("button", { name: "Start voice input" }));
+    await expect.element(sender.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+    await userEvent.click(sender.getByRole("button", { name: "Submit message" }));
+    await expect
+      .element(sender.getByRole("button", { name: "Transcribing…" }).first())
+      .toBeVisible();
+    if (second) second.close();
+    else await router.navigate({ to: `/${ENVIRONMENT_ID}/${elsewhere.id}` });
 
-  const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
-  const messages = () =>
-    dispatchedCommands().filter((command) => command.type === "message.dispatch");
-  dictation.transcript.resolve("dictated");
-  await vi.waitFor(() => expect(readComposerDraftPrompt(threadRef)).toBe("dictated"));
-  expect(messages()).toEqual([]);
-  if (sent.edits) {
-    // The remaining view shows the waiting send, and editing the draft cancels it there.
-    await expect.element(page.getByText("Sending once image is ready")).toBeVisible();
-    await userEvent.click(main.getByTestId("composer-editor"));
-    await insertText("not yet ");
-    await expect.element(page.getByText("Sending once image is ready")).not.toBeInTheDocument();
-  }
-  compressed.resolve();
-
-  const draftImages = () =>
-    useComposerDraftStore.getState().getComposerDraft(threadRef)?.images.length ?? 0;
-  if (sent.edits) {
-    await vi.waitFor(() => expect(draftImages()).toBe(1));
-    expect(readComposerDraftPrompt(threadRef)).toContain("not yet ");
+    const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+    const messages = () =>
+      dispatchedCommands().filter((command) => command.type === "message.dispatch");
+    dictation.transcript.resolve("dictated");
+    await vi.waitFor(() => expect(readComposerDraftPrompt(threadRef)).toBe(text));
     expect(messages()).toEqual([]);
-    return;
-  }
-  await vi.waitFor(() =>
-    expect(messages()).toEqual([
-      expect.objectContaining({
-        threadId: thread.id,
-        text: "dictated",
-        attachments: [expect.objectContaining({ type: "image", id: "upload-1" })],
-      }),
-    ]),
-  );
-  expect(readComposerDraftPrompt(threadRef) ?? "").toBe("");
-  expect(draftImages()).toBe(0);
-  if (!second) return;
-  // The view that stayed open must not send the same message again.
-  await userEvent.click(main.getByTestId("composer-editor"));
-  await userEvent.keyboard("{Enter}");
-  await insertText("next");
-  await userEvent.keyboard("{Enter}");
-  await vi.waitFor(() =>
-    expect(messages()).toEqual([
-      expect.objectContaining({ text: "dictated" }),
-      expect.objectContaining({ text: "next" }),
-    ]),
-  );
-});
+    if (sent.edits) {
+      // The remaining view shows the waiting send, and editing the draft cancels it there.
+      await expect.element(page.getByText("Sending once image is ready")).toBeVisible();
+      await userEvent.click(main.getByTestId("composer-editor"));
+      await insertText("not yet ");
+      await expect.element(page.getByText("Sending once image is ready")).not.toBeInTheDocument();
+    }
+    const edited = readComposerDraftPrompt(threadRef);
+    compressed.resolve();
+
+    const draftImages = () =>
+      useComposerDraftStore.getState().getComposerDraft(threadRef)?.images.length ?? 0;
+    if (sent.edits) {
+      await vi.waitFor(() => expect(draftImages()).toBe(1));
+      // The view that closed adds only its image; the text stays as the open view left it.
+      expect(edited).toContain("not yet ");
+      expect(edited).toContain(text);
+      expect(readComposerDraftPrompt(threadRef)).toBe(edited);
+      await expect.element(main.getByTestId("composer-editor")).toHaveTextContent(edited!.trim());
+      expect(messages()).toEqual([]);
+      return;
+    }
+    await vi.waitFor(() =>
+      expect(messages()).toEqual([
+        expect.objectContaining({
+          threadId: thread.id,
+          text,
+          attachments: [expect.objectContaining({ type: "image", id: "upload-1" })],
+        }),
+      ]),
+    );
+    expect(readComposerDraftPrompt(threadRef) ?? "").toBe("");
+    expect(draftImages()).toBe(0);
+    if (!second) return;
+    // The view that stayed open must not send the same message again.
+    await userEvent.click(main.getByTestId("composer-editor"));
+    await userEvent.keyboard("{Enter}");
+    await insertText("next");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(messages()).toEqual([
+        expect.objectContaining({ text }),
+        expect.objectContaining({ text: "next" }),
+      ]),
+    );
+  },
+);

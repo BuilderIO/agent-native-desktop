@@ -144,6 +144,8 @@ test("each Desktop version pins the standalone editor archives without following
     "filmcraft",
     "effectcraft",
     "gridcraft",
+    "deckcraft",
+    "wordcraft",
     "notecraft",
     "mailcraft",
     "lightcraft",
