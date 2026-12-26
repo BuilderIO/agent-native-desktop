@@ -688,6 +688,7 @@ export const sourceRequest = Schema.Struct({
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
   // bounds: answer a picture of the placed app view instead of moving it.
   still: Schema.optional(Schema.Literal(true)),
+  separate: Schema.optional(Schema.Literal(true)),
   rect: Schema.optional(
     Schema.NullOr(
       Schema.Struct({
@@ -2117,6 +2118,7 @@ export function createSourceLauncher(
       ids,
       rect,
       still,
+      separate,
       theme,
       nativeWindowMode: requestedNativeMode,
       nativeProcess,
@@ -3633,6 +3635,12 @@ export function createSourceLauncher(
       );
       return { closed: results.every((result) => result !== false) };
     }
+    if (id && (action === "pop" || action === "dock")) {
+      const editor = id === "code-server" && macToolsSupported && localWeb.tabs.get(id);
+      if (!owner || !editor) throw new Error("Invalid app window request.");
+      editor.setSeparate(owner, action === "pop");
+      return {};
+    }
     const tab = id && tabs.get(id);
     if (tab) {
       if (action === "close") {
@@ -3647,7 +3655,8 @@ export function createSourceLauncher(
         return tab.open(owner);
       } else if (action === "bounds" && owner) {
         if (still) return { still: await pictureOf(tab.capture(owner)) };
-        tab.bounds(owner, rect ?? null);
+        if (separate && id === "code-server") tab.bounds(owner, rect ?? null, true);
+        else tab.bounds(owner, rect ?? null);
       } else throw new Error("Invalid app tab request.");
       return {};
     }
