@@ -14,7 +14,11 @@ type Save = {
 type VectorCraft = {
   docInspect(args: { ids: number[] }): Promise<{ uid: number; title: string }>;
   execute(command: "file.save", args: object): Promise<unknown>;
-  uiInspect(): Promise<{ activeDocument?: number; documents: { title: string; dirty: boolean }[] }>;
+  uiInspect(): Promise<{
+    dialogs: unknown[];
+    activeDocument?: number;
+    documents: { title: string; dirty: boolean }[];
+  }>;
   execute(command: "document.setSaved", args: { index: number; saved: false }): Promise<unknown>;
 };
 
@@ -48,9 +52,31 @@ function installSaveResult(id: string, canConfirm: boolean) {
     );
     window.addEventListener(
       "keydown",
-      (event) => {
-        const shortcut = (event.metaKey || event.ctrlKey) && event.code === "KeyS";
-        source = shortcut || event.key === "Enter" ? drawing() : undefined;
+      async (event) => {
+        // Latin layouts can move S. Fall back to the physical key for other scripts.
+        const saveKey =
+          event.key.toLowerCase() === "s" || (event.code === "KeyS" && !/^[a-z]$/i.test(event.key));
+        const shortcut = (event.metaKey || event.ctrlKey) && saveKey;
+        source = shortcut || event.key === "Enter" || event.key === " " ? drawing() : undefined;
+        // The canvas consumes Tab. Let dialogs and normal browser tabbing take priority.
+        if (
+          event.key === "Tab" &&
+          !event.shiftKey &&
+          notices.size &&
+          event.target instanceof HTMLCanvasElement
+        ) {
+          try {
+            const { dialogs } = await vector().uiInspect();
+            if (
+              event.defaultPrevented &&
+              document.activeElement === event.target &&
+              !dialogs.length
+            )
+              stack.querySelector("button")?.focus({ preventScroll: true });
+          } catch {
+            // Leave focus alone if the editor can't report its open dialogs.
+          }
+        }
       },
       true,
     );
@@ -142,12 +168,14 @@ function installSaveResult(id: string, canConfirm: boolean) {
     element.textContent = label;
     element.style.cssText =
       "border:0;border-radius:6px;padding:5px 10px;background:#ffffff26;color:inherit;font:inherit";
+    // Keep mouse presses on the canvas without taking the buttons out of the tab order.
+    element.addEventListener("mousedown", (event) => event.preventDefault());
     element.addEventListener("click", (event) => {
-      if (event.detail > 1) return;
       (
         document.querySelector<HTMLElement>("canvas[tabindex]") ??
         document.querySelector<HTMLElement>("canvas")
       )?.focus({ preventScroll: true });
+      if (event.detail > 1) return;
       press();
     });
     return element;
@@ -164,24 +192,32 @@ function installSaveResult(id: string, canConfirm: boolean) {
     text.style.marginRight = "6px";
     const earlierCopy = "Save earlier copy…";
     let useCopy = true;
+    let checking = false;
     const current = "Save current drawing…";
     const save = button(earlierCopy, async () => {
       if (useCopy) return retry(kept);
-      if (save.disabled || !notices.has(kept)) return;
-      save.disabled = true;
+      if (checking || !notices.has(kept)) return;
+      checking = true;
+      save.setAttribute("aria-disabled", "true");
       save.textContent = "Checking drawing…";
+      let timer: number | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = window.setTimeout(() => reject(new Error("Drawing did not respond")), 5000);
+      });
       try {
-        const active = await drawing();
+        const active = await Promise.race([drawing(), timeout]);
         if (!notices.has(kept)) return;
         if (active === kept.uid) {
           source = Promise.resolve(active);
-          await vector().execute("file.save", {});
+          await Promise.race([vector().execute("file.save", {}), timeout]);
           return;
         }
       } catch {
         // If the editor can't save the current drawing, require a separate, explicit choice.
       } finally {
-        save.disabled = false;
+        window.clearTimeout(timer);
+        checking = false;
+        save.setAttribute("aria-disabled", "false");
         save.textContent = current;
       }
       useCopy = true;

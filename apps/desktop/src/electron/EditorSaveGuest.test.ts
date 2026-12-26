@@ -56,7 +56,8 @@ function editor(app: string, BroadcastChannel = windows()) {
     { title: "other.svg", dirty: false },
   ];
   const win = Object.assign(new EventTarget(), {
-    setTimeout: () => 0,
+    setTimeout: (_callback: () => void) => 0,
+    clearTimeout: () => {},
     requestAnimationFrame: (callback: () => void) => callback(),
     vectorcraft: {
       docInspect: async () => ({ uid: 1, title: drawings[0]!.title }),
@@ -562,4 +563,63 @@ it("restores the verified active drawing when another has the same name", async 
   save("sound.svg");
   await finish("cancelled");
   expect(drawings.map((doc) => doc.dirty)).toEqual([false, true]);
+});
+
+it.each([
+  ["s", "Semicolon", true],
+  ["S", "KeyD", true],
+  [" ", "Space", false],
+])("identifies a drawing saved with %s on %s", async (key, code, ctrlKey) => {
+  const { win, save, finish, notices } = editor("vectorcraft");
+  win.dispatchEvent(Object.assign(new Event("keydown"), { key, code, ctrlKey }));
+  save("sound.svg");
+  await finish("cancelled");
+  expect(notices()[0]?.children[1]?.textContent).toBe("Save current drawing…");
+});
+
+it("does not associate a later download with Dvorak Ctrl+O", async () => {
+  const { win, save, finish, notices } = editor("vectorcraft");
+  win.dispatchEvent(Object.assign(new Event("keydown"), { key: "o", code: "KeyS", ctrlKey: true }));
+  save("sound.svg");
+  await finish("cancelled");
+  expect(notices()[0]?.children[1]?.textContent).toBe("Save earlier copy…");
+});
+
+it("keeps focus on the canvas throughout a double click", async () => {
+  const { save, finish, notices, canvas, press } = editor("vectorcraft");
+  await press();
+  save("sound.svg");
+  await finish("cancelled");
+  const button = notices()[0]!.children[1]!;
+  for (const detail of [1, 2]) {
+    expect(button.dispatchEvent(new Event("mousedown", { cancelable: true }))).toBe(false);
+    button.dispatchEvent(Object.assign(new Event("click"), { detail }));
+    expect(button).not.toHaveProperty("disabled", true);
+  }
+  expect(canvas.focus).toHaveBeenCalledTimes(2);
+});
+
+it("offers the kept file if checking the drawing times out and ignores a late answer", async () => {
+  const { win, press, save, finish, notices, suggested } = editor("vectorcraft");
+  await press();
+  save("sound.svg");
+  await finish("cancelled");
+  const answer = Promise.withResolvers<{ uid: number; title: string }>();
+  win.vectorcraft.docInspect = () => answer.promise;
+  const execute = vi.spyOn(win.vectorcraft, "execute");
+  let expire: (() => void) | undefined;
+  win.setTimeout = (callback) => {
+    expire = callback;
+    return 0;
+  };
+  const button = notices()[0]!.children[1]!;
+  button.click();
+  expect(button.textContent).toBe("Checking drawing…");
+  expire?.();
+  await vi.waitFor(() => expect(button.textContent).toBe("Save earlier copy…"));
+  answer.resolve({ uid: 1, title: "sound.svg" });
+  button.click();
+  expect(suggested()).toMatch(/^sound .*earlier.*\.svg$/);
+  await finish("completed");
+  expect(execute).not.toHaveBeenCalled();
 });
