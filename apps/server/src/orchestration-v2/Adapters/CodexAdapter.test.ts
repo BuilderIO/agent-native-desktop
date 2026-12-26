@@ -154,6 +154,44 @@ describe("CodexAdapter PostHog sign-in", () => {
   });
 });
 
+describe("CodexAdapter canvas isolation", () => {
+  it("leaves native commands and unrelated connections out of canvas turns only", () => {
+    const config = (id: string) =>
+      CodexAdapter.codexThreadRuntimeParams({
+        threadId: ThreadId.make(id),
+        mcpSession: undefined,
+        backgroundCompaction: false,
+        lateBackgroundCompaction: false,
+        mcpServerNames: { stdio: ["other"], all: ["other"], defaultCompactLimit: false },
+        posthogMcpUrl: "http://127.0.0.1:4321/mcp",
+      }).config;
+    const canvas = config("assistant-discussion-canvas-example");
+    assert.equal(canvas["mcp_servers.other.enabled"], false);
+    assert.isUndefined(canvas["mcp_servers.posthog"]);
+    assert.equal(canvas.web_search, "disabled");
+    assert.equal(canvas["agents.enabled"], false);
+    assert.deepEqual(canvas.notify, []);
+    assert.isUndefined(config("ordinary").notify);
+    assert.isUndefined(config("ordinary")["agents.enabled"]);
+    for (const key of [
+      "shell_tool",
+      "view_image",
+      "image_generation",
+      "unified_exec",
+      "apps",
+      "multi_agent",
+      "multi_agent_v2",
+      "hooks",
+      "plugins",
+      "code_mode",
+      "code_mode_host",
+    ]) {
+      assert.equal(canvas["features." + key], false);
+      assert.isUndefined(config("ordinary")["features." + key]);
+    }
+  });
+});
+
 describe("CodexAdapter desktop smoke isolation", () => {
   it("disables account connectors and external stdio MCP servers while retaining T3 MCP", () => {
     const params = CodexAdapter.codexThreadRuntimeParams({
