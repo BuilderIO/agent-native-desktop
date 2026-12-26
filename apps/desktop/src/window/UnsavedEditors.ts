@@ -1,17 +1,27 @@
+// oxlint-disable effecttsgo/global-date, effecttsgo/global-timers -- Quit save-settle and bounded renderer queries coordinate native timers outside the Effect runtime.
 import {
   CHECK_CHAT_IMAGES_EVENT,
   FLUSH_EDITORS_EVENT,
   protectedEditors,
   type EditorProtection,
 } from "@agent-native/shell/unsavedEditors";
+import type { QuitShortcutHintEvent } from "@t3tools/contracts";
 import type {
   BrowserWindow,
   MessageBoxOptions,
   MessageBoxReturnValue,
   WebContents,
+  WebContentsView,
 } from "electron";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
+import { QUIT_SHORTCUT_CHANNEL } from "../ipc/channels.ts";
+import { isQuitShortcutInput, type QuitHoldKeyInput } from "./QuitHold.ts";
+import {
+  clearRecentQuitView,
+  focusedAppView,
+  restoreAppViewOnAttach,
+} from "./WorkspaceAppShortcuts.ts";
 
 type UnsavedWork = EditorProtection | "chatImages";
 
@@ -26,7 +36,7 @@ const EDITOR_FRAMES_SCRIPT = `(async () => {
   const synced = (await Promise.all(pending)).every(Boolean);
   await new Promise((resolve) => setTimeout(resolve, 0));
   const unsavedChatImages = !window.dispatchEvent(new Event(${JSON.stringify(CHECK_CHAT_IMAGES_EVENT)}, { cancelable: true }));
-  return { synced, unsavedChatImages, frames: Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null })) };
+  return { synced, unsavedChatImages, frames: Array.from(document.querySelectorAll("iframe[data-launcher-app-frame]"), (frame) => ({ id: frame.dataset.editorId || "", title: frame.title || "", unsaved: frame.dataset.unsavedChanges ?? null, synced: frame.dataset.unsavedSync === "ok" ? true : frame.dataset.unsavedSync === "stale" ? false : undefined })) };
 })()`;
 // Some pages only set the event's returnValue, which works on the browser's own event type alone.
 const LEAVE_SCRIPT = `(() => {
@@ -35,19 +45,85 @@ const LEAVE_SCRIPT = `(() => {
   window.dispatchEvent(event);
   return event.defaultPrevented || event.returnValue !== "";
 })()`;
-const QUERY_TIMEOUT_MS = 1_000;
+// Move focus out of any active field (including an embedded editor iframe) so blur-triggered
+// saves start immediately, and remember the element in case the person cancels the quit.
+const BLUR_ACTIVE_SCRIPT = `(() => {
+  const active = document.activeElement;
+  if (!active || active === document.body || active === document.documentElement) {
+    delete window.__anQuitFocus;
+    return false;
+  }
+  const tag = active.tagName;
+  const editable =
+    tag === "INPUT" ||
+    tag === "TEXTAREA" ||
+    tag === "SELECT" ||
+    tag === "IFRAME" ||
+    active.isContentEditable === true;
+  window.__anQuitFocus = active;
+  if (typeof active.blur === "function") active.blur();
+  return tag === "IFRAME" ? "app" : editable ? "field" : false;
+})()`;
+const RESTORE_FOCUS_SCRIPT = `(() => {
+  const target = window.__anQuitFocus;
+  delete window.__anQuitFocus;
+  if (target && target.isConnected && typeof target.focus === "function") {
+    target.focus();
+    return true;
+  }
+  return false;
+})()`;
+
+export const QUIT_SETTLE_AFTER_INPUT_MS = 2_500;
+export const QUIT_BLUR_INPUT_WINDOW_MS = 60_000;
+export const QUIT_SAVING_HINT_DELAY_MS = 500;
+const QUIT_QUERY_TIMEOUT_MS = 1_000;
+export const QUIT_TOTAL_WAIT_CAP_MS = 4_000;
 
 export interface UnsavedEditorsDeps {
-  readonly showMessageBox: (
+  readonly showMessageBox?: (
     window: BrowserWindow,
     options: MessageBoxOptions,
   ) => Promise<MessageBoxReturnValue>;
+  readonly notifySaving?: (window: BrowserWindow, hint: QuitShortcutHintEvent) => void;
+  readonly now?: () => number;
+}
+
+interface SavedFocus {
+  readonly window: BrowserWindow;
+  readonly view?: WebContentsView | undefined;
+  readonly guest?: WebContents | undefined;
+  readonly blurredHost: boolean;
 }
 
 const watched = new Set<BrowserWindow>();
 const views = new Map<WebContents, { window: BrowserWindow; title: string }>();
+const lastInputAt = new WeakMap<BrowserWindow, number>();
+const focusedGuests = new WeakMap<BrowserWindow, WebContents>();
 const pendingSaves = new Map<symbol, { window: BrowserWindow; title: string }>();
 let deps: UnsavedEditorsDeps | undefined;
+let confirmingCount = 0;
+let pendingQuitConfirm: Promise<boolean> | null = null;
+
+function currentTime() {
+  return deps?.now?.() ?? Date.now();
+}
+
+function revealConcealedWindow(window: BrowserWindow) {
+  if (window.isDestroyed()) return;
+  (window as { setOpacity?: (opacity: number) => void }).setOpacity?.(1);
+}
+
+function sendSavingHint(window: BrowserWindow, hint: QuitShortcutHintEvent) {
+  if (window.isDestroyed()) return;
+  if (hint.state === "saving") revealConcealedWindow(window);
+  if (deps?.notifySaving) {
+    deps.notifySaving(window, hint);
+    return;
+  }
+  const contents = window.webContents as { send?: (channel: string, value: unknown) => void };
+  contents.send?.(QUIT_SHORTCUT_CHANNEL, hint);
+}
 
 async function defaultShowMessageBox(window: BrowserWindow, options: MessageBoxOptions) {
   const { dialog } = await import("electron");
@@ -57,8 +133,18 @@ async function defaultShowMessageBox(window: BrowserWindow, options: MessageBoxO
 /** Registers a host window whose editors are asked about before the app or the window goes. */
 export function watchUnsavedEditors(window: BrowserWindow): () => void {
   watched.add(window);
+  const clearGuest = () => {
+    focusedGuests.delete(window);
+  };
+  const contents = window.webContents as {
+    on?: (event: string, listener: () => void) => void;
+    removeListener?: (event: string, listener: () => void) => void;
+  };
+  contents.on?.("focus", clearGuest);
   const stop = () => {
     watched.delete(window);
+    focusedGuests.delete(window);
+    contents.removeListener?.("focus", clearGuest);
   };
   window.once("closed", stop);
   return stop;
@@ -79,20 +165,45 @@ export function watchPendingSave(window: BrowserWindow, title: string): () => vo
   };
 }
 
-/** Test seam: replaces the native dialog. */
+/** Records real keyboard input in a window or its views; ignores quit shortcut keys. */
+export function noteWindowInput(
+  window: BrowserWindow,
+  input: QuitHoldKeyInput,
+  platform: NodeJS.Platform,
+) {
+  if (input.type !== "keyDown") return;
+  if (isQuitShortcutInput(input, platform)) return;
+  clearRecentQuitView(window);
+  lastInputAt.set(window, currentTime());
+}
+
+/** Tracks an embedded webview guest receiving keyboard focus so quit can blur and restore it. */
+export function noteFocusedGuest(window: BrowserWindow, contents: WebContents) {
+  focusedGuests.set(window, contents);
+  contents.once("destroyed", () => {
+    if (focusedGuests.get(window) === contents) focusedGuests.delete(window);
+  });
+}
+
+/** True while Desktop is settling saves or confirming unsaved work before quit/close/reload. */
+export function isConfirmingUnsavedEditors(): boolean {
+  return confirmingCount > 0;
+}
+
+/** Test seam: replaces the native dialog, saving hint sink, or clock. */
 export function setUnsavedEditorsDeps(next: UnsavedEditorsDeps | undefined) {
   deps = next;
 }
 
 /** The page's answer, or null when it fails or takes too long. */
-async function ask(contents: WebContents, script: string) {
+async function ask(contents: WebContents, script: string, timeoutMs = QUIT_QUERY_TIMEOUT_MS) {
+  if (timeoutMs <= 0) return null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     return await Promise.race([
       contents.executeJavaScript(script),
       new Promise<null>((resolve) => {
-        // oxlint-disable-next-line effecttsgo/global-timers -- Bound a renderer query outside the Effect runtime.
-        timer = setTimeout(() => resolve(null), QUERY_TIMEOUT_MS);
+        timer = setTimeout(() => resolve(null), timeoutMs);
       }),
     ]);
   } catch {
@@ -102,16 +213,108 @@ async function ask(contents: WebContents, script: string) {
   }
 }
 
-async function readEditors(window: BrowserWindow): Promise<UnsavedWork[] | null> {
-  const reply = await ask(window.webContents, EDITOR_FRAMES_SCRIPT);
+function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
+}
+
+function activeGuest(window: BrowserWindow): WebContents | undefined {
+  const guest = focusedGuests.get(window);
+  if (!guest || guest.isDestroyed?.()) {
+    focusedGuests.delete(window);
+    return undefined;
+  }
+  return guest;
+}
+
+function remainingFor(deadline: number): number {
+  return Math.max(0, Math.min(QUIT_QUERY_TIMEOUT_MS, deadline - currentTime()));
+}
+
+/**
+ * Moves focus out of any focused app view, guest webview, or active input field so blur-triggered
+ * saves begin, and returns what to restore if the person cancels.
+ */
+async function blurWindowBeforeLeave(
+  window: BrowserWindow,
+  deadline: number,
+): Promise<{ saved: SavedFocus; triggeredBlurSave: boolean; blurredApp: boolean }> {
+  const view = focusedAppView(window);
+  const guest = view ? undefined : activeGuest(window);
+  const hostContents = window.webContents as WebContents & {
+    focus?: () => void;
+    isFocused?: () => boolean;
+  };
+  let triggeredBlurSave = false;
+  let blurredApp = false;
+  let blurredHost = false;
+
+  const didBlur = (value: unknown) => value === true || value === "field" || value === "app";
+  const lastInput = lastInputAt.get(window) ?? 0;
+  if (view && !view.webContents.isDestroyed?.()) {
+    const blurred = await ask(view.webContents, BLUR_ACTIVE_SCRIPT, remainingFor(deadline));
+    hostContents.focus?.();
+    triggeredBlurSave = didBlur(blurred);
+    blurredApp = triggeredBlurSave;
+  } else if (guest) {
+    const blurred = await ask(guest, BLUR_ACTIVE_SCRIPT, remainingFor(deadline));
+    hostContents.focus?.();
+    triggeredBlurSave = didBlur(blurred);
+    blurredApp = triggeredBlurSave;
+  } else if (hostContents.isFocused?.() || lastInput > 0) {
+    const blurred = await ask(window.webContents, BLUR_ACTIVE_SCRIPT, remainingFor(deadline));
+    blurredHost = true;
+    triggeredBlurSave = didBlur(blurred);
+    blurredApp = blurred === "app";
+  }
+
+  return {
+    saved: { window, view, guest, blurredHost },
+    triggeredBlurSave,
+    blurredApp,
+  };
+}
+
+async function restoreFocusAfterCancel(savedList: readonly SavedFocus[]) {
+  for (const saved of savedList) {
+    if (saved.window.isDestroyed()) continue;
+    revealConcealedWindow(saved.window);
+    if (saved.view && !saved.view.webContents.isDestroyed?.()) {
+      if (saved.window.contentView?.children?.includes(saved.view)) {
+        saved.view.webContents.focus?.();
+        await ask(saved.view.webContents, RESTORE_FOCUS_SCRIPT, QUIT_QUERY_TIMEOUT_MS);
+      } else {
+        const targetView = saved.view;
+        restoreAppViewOnAttach(saved.window, targetView, () => {
+          void ask(targetView.webContents, RESTORE_FOCUS_SCRIPT, QUIT_QUERY_TIMEOUT_MS);
+        });
+      }
+    } else if (saved.guest && !saved.guest.isDestroyed?.()) {
+      saved.guest.focus?.();
+      await ask(saved.guest, RESTORE_FOCUS_SCRIPT, QUIT_QUERY_TIMEOUT_MS);
+    } else if (saved.blurredHost) {
+      const hostContents = saved.window.webContents as WebContents & { focus?: () => void };
+      hostContents.focus?.();
+      await ask(saved.window.webContents, RESTORE_FOCUS_SCRIPT, QUIT_QUERY_TIMEOUT_MS);
+    }
+  }
+}
+
+async function readEditors(window: BrowserWindow, deadline: number): Promise<UnsavedWork[] | null> {
+  const reply = await ask(window.webContents, EDITOR_FRAMES_SCRIPT, remainingFor(deadline));
   const editors = protectedEditors(reply);
   return editors && reply.unsavedChatImages === true ? [...editors, "chatImages"] : editors;
 }
 
 /** Apps in their own view that would lose work, or that did not say they wouldn't. */
-async function readViews(window: BrowserWindow): Promise<EditorProtection[]> {
+async function readViews(window: BrowserWindow, deadline: number): Promise<EditorProtection[]> {
   const open = [...views].filter(([, view]) => view.window === window);
-  const leaving = await Promise.all(open.map(([contents]) => ask(contents, LEAVE_SCRIPT)));
+  if (open.length === 0) return [];
+  const leaving = await Promise.all(
+    open.map(([contents]) => ask(contents, LEAVE_SCRIPT, remainingFor(deadline))),
+  );
   return open
     .filter((_, index) => leaving[index] !== false)
     .map(([, { title }]) => ({ title, known: false }));
@@ -121,37 +324,86 @@ async function readViews(window: BrowserWindow): Promise<EditorProtection[]> {
  * The open editors that warrant a question. A live window that cannot be read, even after one
  * retry (a busy renderer under load), counts as possibly unsaved rather than as clean.
  */
-async function editorsToConfirm(window: BrowserWindow): Promise<UnsavedWork[]> {
+async function editorsToConfirm(window: BrowserWindow, deadline: number): Promise<UnsavedWork[]> {
   if (window.isDestroyed()) return [];
-  const apps = await readViews(window);
+  const apps = await readViews(window, deadline);
+  let answer = await readEditors(window, deadline);
+  if (!answer && remainingFor(deadline) > 0) {
+    answer = await readEditors(window, deadline);
+  }
   const saves: EditorProtection[] = [...pendingSaves.values()]
     .filter((entry) => entry.window === window)
     .map(({ title }) => ({ title, known: true }));
-  const answer = (await readEditors(window)) ?? (await readEditors(window));
   if (answer) return [...answer, ...apps, ...saves];
-  return window.isDestroyed()
+  return window.isDestroyed?.()
     ? []
     : [{ title: "Your open editors", known: false }, ...apps, ...saves];
 }
 
-/** Resolves true when it is fine to go on: nothing to protect, or the person chose to discard it. */
-export async function confirmDiscardUnsavedEditors(
+async function runConfirmDiscardUnsavedEditors(
   windows: readonly BrowserWindow[],
   action: "quit" | "close" | "restart" | "reload",
 ): Promise<boolean> {
+  const live = windows.filter((window) => !window.isDestroyed());
+  if (live.length === 0) return true;
+
+  const start = currentTime();
+  const totalDeadline = start + QUIT_TOTAL_WAIT_CAP_MS;
+  let savingShown = false;
+  const savingTimer = setTimeout(() => {
+    savingShown = true;
+    for (const window of live) sendSavingHint(window, { state: "saving" });
+  }, QUIT_SAVING_HINT_DELAY_MS);
+
+  const savedFocus: SavedFocus[] = [];
   let host: BrowserWindow | undefined;
   const editors: EditorProtection[] = [];
   let chatImages = false;
-  for (const window of windows) {
-    const found = await editorsToConfirm(window);
-    if (found.length === 0) continue;
-    host ??= window;
-    for (const item of found) {
-      if (item === "chatImages") chatImages = true;
-      else editors.push(item);
+
+  try {
+    let settleUntil = 0;
+    for (const window of live) {
+      if (window.isDestroyed()) continue;
+      const { saved, triggeredBlurSave, blurredApp } = await blurWindowBeforeLeave(
+        window,
+        totalDeadline,
+      );
+      savedFocus.push(saved);
+      const now = currentTime();
+      const lastInput = lastInputAt.get(window) ?? 0;
+      const inputTarget = lastInput > 0 ? lastInput + QUIT_SETTLE_AFTER_INPUT_MS : 0;
+      const blurWithinWindow = blurredApp || now - lastInput < QUIT_BLUR_INPUT_WINDOW_MS;
+      const blurTarget =
+        lastInput > 0 && triggeredBlurSave && blurWithinWindow
+          ? now + QUIT_SETTLE_AFTER_INPUT_MS
+          : 0;
+      settleUntil = Math.max(settleUntil, inputTarget, blurTarget);
+    }
+
+    const waitMs = Math.min(settleUntil, totalDeadline) - currentTime();
+    if (waitMs > 0) await sleep(waitMs);
+
+    for (const window of live) {
+      const found = await editorsToConfirm(window, totalDeadline);
+      if (found.length === 0) continue;
+      host ??= window;
+      for (const item of found) {
+        if (item === "chatImages") chatImages = true;
+        else editors.push(item);
+      }
+    }
+  } finally {
+    clearTimeout(savingTimer);
+    if (savingShown) {
+      for (const window of live) sendSavingHint(window, { state: "up" });
     }
   }
-  if (!host) return true;
+
+  if (!host) {
+    for (const window of live) clearRecentQuitView(window);
+    return true;
+  }
+  revealConcealedWindow(host);
   const label = (editor: EditorProtection) => editor.title || "Untitled";
   const known = [...new Set(editors.filter((editor) => editor.known).map(label))];
   const unknown = [...new Set(editors.filter((editor) => !editor.known).map(label))].filter(
@@ -162,9 +414,7 @@ export async function confirmDiscardUnsavedEditors(
     known.length
       ? `${known.join(", ")} ${known.length === 1 ? "has" : "have"} changes that are not saved.`
       : "",
-    unknown.length
-      ? `${unknown.join(", ")} may ${known.length ? "also " : ""}have changes that are not saved.`
-      : "",
+    unknown.length ? `Desktop couldn't check ${unknown.join(", ")} for unsaved changes.` : "",
     editors.length ? "Save or export your work first, or discard it." : "",
     chatImages
       ? m(msg("Some chat images are not saved yet. Cancel to keep them, or discard them."))
@@ -184,7 +434,27 @@ export async function confirmDiscardUnsavedEditors(
         : `${verb} with possibly unsaved changes?`,
     detail,
   });
-  return response === 1;
+  if (response !== 1) {
+    await restoreFocusAfterCancel(savedFocus);
+    return false;
+  }
+  for (const window of live) clearRecentQuitView(window);
+  return true;
+}
+
+/** Resolves true when it is fine to go on: nothing to protect, or the person chose to discard it. */
+export async function confirmDiscardUnsavedEditors(
+  windows: readonly BrowserWindow[],
+  action: "quit" | "close" | "restart" | "reload",
+): Promise<boolean> {
+  if (action === "quit" && pendingQuitConfirm) return pendingQuitConfirm;
+  confirmingCount += 1;
+  const task = runConfirmDiscardUnsavedEditors(windows, action).finally(() => {
+    confirmingCount = Math.max(0, confirmingCount - 1);
+    if (pendingQuitConfirm === task) pendingQuitConfirm = null;
+  });
+  if (action === "quit") pendingQuitConfirm = task;
+  return task;
 }
 
 export function hasWatchedEditorWindows(): boolean {
@@ -195,18 +465,24 @@ export function hasWatchedEditorWindows(): boolean {
 export function confirmUnsavedEditorsQuit(
   action: "quit" | "restart" = "quit",
 ): Promise<boolean> | null {
+  if (action === "quit" && pendingQuitConfirm) return pendingQuitConfirm;
   const windows = [...watched].filter((window) => !window.isDestroyed());
   return windows.length ? confirmDiscardUnsavedEditors(windows, action) : null;
 }
 
 /**
  * Flushes every watched editor window (including FigCraft's IndexedDB session snapshot) and
- * resolves `true` when no open editor reports unsaved or unknown changes.
+ * resolves `true` when no open editor reports unsaved or unknown changes and no window had recent
+ * typing that may still be debouncing a save.
  */
 export async function flushWatchedEditors(): Promise<boolean> {
+  const now = currentTime();
   const windows = [...watched].filter((window) => !window.isDestroyed());
+  const deadline = now + QUIT_TOTAL_WAIT_CAP_MS;
   for (const window of windows) {
-    if ((await editorsToConfirm(window)).length > 0) return false;
+    const lastInput = lastInputAt.get(window) ?? 0;
+    if (lastInput > 0 && now - lastInput < QUIT_SETTLE_AFTER_INPUT_MS) return false;
+    if ((await editorsToConfirm(window, deadline)).length > 0) return false;
   }
   return true;
 }
