@@ -161,12 +161,7 @@ function endedIn(row: SavedInstall, thread: ScopedThreadRef) {
 }
 
 function waiting(item: SnapshotItem) {
-  return (
-    item.state === "queued" ||
-    item.state === "connecting" ||
-    item.state === "storage" ||
-    item.state === "model"
-  );
+  return item.state === "queued" || item.state === "connecting" || item.state === "storage";
 }
 
 export function PendingInstalls({ thread }: { thread: ScopedThreadRef }) {
@@ -189,17 +184,11 @@ export function PendingInstalls({ thread }: { thread: ScopedThreadRef }) {
               ? gt`Connect AI to finish installing ${{ name: item.name }}`
               : item.state === "storage"
                 ? gt`Local storage is unavailable or full.` + " · " + item.name
-                : item.state === "model" && item.offer
-                  ? gt`${{ model: item.offer.refused }} isn’t available.` + " · " + item.name
-                  : gt`Queued` + " · " + item.name}
+                : gt`Queued` + " · " + item.name}
           </span>
           {item.proceed && (
             <Button size="xs" variant="outline" onClick={item.proceed}>
-              {item.state === "storage"
-                ? gt`Continue`
-                : item.state === "model" && item.offer
-                  ? gt`Use ${{ model: item.offer.model }}`
-                  : gt`Connect AI`}
+              {item.state === "storage" ? gt`Continue` : gt`Connect AI`}
             </Button>
           )}
           <Button

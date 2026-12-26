@@ -730,6 +730,34 @@ const setMcpSession = (
   });
 
 it.layer(testLayer)("OpenCode2 adapter", (it) => {
+  it.effect("uses a free replacement for a rejected route in the same turn", () =>
+    Effect.gen(function* () {
+      const alternate = {
+        ...modelCatalog.data[0]!,
+        id: "alternate",
+        modelID: "alternate",
+        name: "Alternate",
+      };
+      const { harness, thread } = yield* openResumed([
+        ...promptSeq(),
+        execFail({ type: "provider.no-route", message: "This model isn't available." }),
+        ...req("model.list", "<any>", dirResp([...modelCatalog.data, alternate])),
+        ...req("session.switchModel", {
+          sessionID: SESSION,
+          model: { providerID: "opencode", id: "alternate" },
+        }),
+        ...promptSeq(),
+        execStart(),
+        textEnded(ASSISTANT, "hello"),
+        execOk(),
+      ]);
+      const { terminal } = yield* thread.turn("hi");
+      assert.equal(terminal.status, "completed");
+      assert.lengthOf(harness.eventsOf("turn.terminal"), 1);
+      assert.lengthOf(errorItems(harness), 0);
+    }),
+  );
+
   it.effect("switches model and variant when changed", () =>
     Effect.gen(function* () {
       const { thread } = yield* openResumed([

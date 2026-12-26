@@ -606,6 +606,7 @@ describe("DesktopShellEnvironment", () => {
           return envOutput({
             PATH: "/opt/homebrew/bin:/usr/bin:/opt/bin ",
             SSH_AUTH_SOCK: "/tmp/secretive.sock",
+            OPENCODE_CONFIG: "/home/test/models.json",
             HOMEBREW_PREFIX: "/opt/homebrew",
             DO_NOT_TRACK: "1",
           });
@@ -616,6 +617,7 @@ describe("DesktopShellEnvironment", () => {
       assert.equal(commands[0]?._tag === "StandardCommand" ? commands[0].command : "", "/bin/zsh");
       assert.equal(env.PATH, "/opt/homebrew/bin:/usr/bin:/opt/bin : /Users/test/.local/bin");
       assert.equal(env.SSH_AUTH_SOCK, "/tmp/secretive.sock");
+      assert.equal(env.OPENCODE_CONFIG, "/home/test/models.json");
       assert.equal(env.HOMEBREW_PREFIX, "/opt/homebrew");
       assert.equal(env.DO_NOT_TRACK, "1");
       assert.isTrue(prepared);
