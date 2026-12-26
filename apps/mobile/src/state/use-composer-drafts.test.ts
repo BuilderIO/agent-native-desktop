@@ -211,7 +211,6 @@ import {
   migrateLegacyNewTaskDraft,
   modelOptionMemoryAtom,
   clearComposerDraftContent,
-  releaseComposerDraftModelSelection,
   releaseUnusedComposerAttachmentFiles,
   removeComposerDraftsForEnvironment,
   replaceComposerDraftAttachments,
@@ -459,7 +458,7 @@ function optimisticModelHarness(environmentId: EnvironmentId, threadId: ThreadId
       flush();
       return entry;
     },
-    settle(entry: ThreadCommandQueue.PendingThreadUpdate, landed = true) {
+    settle(entry: ThreadCommandQueue.PendingThreadUpdate, _landed = true) {
       registry.set(
         pendingAtom,
         registry.get(pendingAtom).filter((candidate) => candidate !== entry),
@@ -467,7 +466,6 @@ function optimisticModelHarness(environmentId: EnvironmentId, threadId: ThreadId
       const modelSelection = modelsByEntry.get(entry);
       if (modelSelection) {
         settleThreadModelSave(key, modelSelection);
-        if (!landed) releaseComposerDraftModelSelection(key, modelSelection);
       }
       flush();
     },
@@ -915,7 +913,7 @@ describe("mobile composer drafts", () => {
     expect(h.draft().text).toBe("keep this text");
   });
 
-  it("a refused savable pick clears it, and a later live model does not resurrect it", () => {
+  it("a refused savable pick stays in the draft until the live chat shows it", () => {
     const h = optimisticModelHarness(
       EnvironmentId.make("environment-o10"),
       ThreadId.make("thread-o10"),
@@ -927,14 +925,14 @@ describe("mobile composer drafts", () => {
     setComposerDraftText(h.key, "keep this text");
     const bSave = h.pick(modelB, true)!;
     h.settle(bSave, false);
-    expect(h.draft().modelSelection).toBeUndefined();
+    expect(h.draft().modelSelection).toEqual(modelB);
     h.advance({ modelSelection: modelB });
     expect(h.draft().modelSelection).toBeUndefined();
     expect(h.displayed()).toEqual(modelB);
     expect(h.draft().text).toBe("keep this text");
   });
 
-  it("a cross-provider pick survives live changes until it is used by a send", () => {
+  it("a cross-provider pick stays after sending until the live chat shows it in effect", () => {
     const h = optimisticModelHarness(
       EnvironmentId.make("environment-o11"),
       ThreadId.make("thread-o11"),
@@ -947,16 +945,15 @@ describe("mobile composer drafts", () => {
       instanceId: ProviderInstanceId.make("codex"),
       model: "gpt-5.6",
     };
-    const modelE: ModelSelection = { instanceId: ProviderInstanceId.make("claude"), model: "opus" };
     setComposerDraftText(h.key, "keep this text");
     h.pick(modelC, false);
     h.advance({ modelSelection: modelD });
     expect(h.draft().modelSelection).toEqual(modelC);
-    clearComposerDraftContent(h.key, { clearModelSelection: true });
+    clearComposerDraftContent(h.key);
+    expect(h.draft().modelSelection).toEqual(modelC);
+    h.advance({ modelSelection: modelC });
     expect(h.draft().modelSelection).toBeUndefined();
-    h.advance({ modelSelection: modelE });
-    expect(h.draft().modelSelection).toBeUndefined();
-    expect(h.displayed()).toEqual(modelE);
+    expect(h.displayed()).toEqual(modelC);
   });
 
   it("with no pick, the draft follows the live model", () => {

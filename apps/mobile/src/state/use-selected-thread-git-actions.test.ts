@@ -273,7 +273,7 @@ describe("thread Git mutation permissions", () => {
   );
 
   it.each(["acknowledged", "failed"] as const)(
-    "holds a local pick while a question is open and the save is pending; %s decides whether it stays",
+    "holds a local pick while a question is open and the save is pending (%s)",
     async (outcome) => {
       state.scopes.add(AuthOrchestrationOperateScope);
       const actions = useSelectedThreadGitActions();
@@ -296,16 +296,13 @@ describe("thread Git mutation permissions", () => {
         );
         await reply.promise;
         const settled = getComposerDraftSnapshot("environment:thread");
-        if (outcome === "acknowledged") {
-          expect(settled.modelSelection).toEqual(local);
-        } else {
-          expect(settled.modelSelection).toBeUndefined();
-        }
+        expect(settled.modelSelection).toEqual(local);
         expect(vi.mocked(Dialog.alert)).toHaveBeenCalledTimes(outcome === "acknowledged" ? 0 : 1);
         await actions.onRunSelectedThreadGitAction({ action: "create_pr" });
-        expect(state.runAction.mock.calls.map(([input]) => input.pickedModelSelection)).toEqual(
-          outcome === "acknowledged" ? [local, local] : [local, undefined],
-        );
+        expect(state.runAction.mock.calls.map(([input]) => input.pickedModelSelection)).toEqual([
+          local,
+          local,
+        ]);
       } finally {
         vi.useRealTimers();
         appAtomRegistry.set(composerDraftsAtom, {});
@@ -313,7 +310,7 @@ describe("thread Git mutation permissions", () => {
     },
   );
 
-  it("ends a local pick without an error when its save is interrupted by a lost connection", async () => {
+  it("keeps a local pick without an error when its save is interrupted by a lost connection", async () => {
     state.scopes.add(AuthOrchestrationOperateScope);
     const actions = useSelectedThreadGitActions();
     const reply = Promise.withResolvers<AsyncResult.AsyncResult<void, Error>>();
@@ -331,13 +328,55 @@ describe("thread Git mutation permissions", () => {
       reply.resolve(AsyncResult.failure(Cause.interrupt()));
       await reply.promise;
       const settled = getComposerDraftSnapshot("environment:thread");
-      expect(settled.modelSelection).toBeUndefined();
+      expect(settled.modelSelection).toEqual(local);
       expect(Dialog.alert).not.toHaveBeenCalled();
       await actions.onRunSelectedThreadGitAction({ action: "push" });
       expect(state.runAction.mock.calls.map(([input]) => input.pickedModelSelection)).toEqual([
         local,
-        undefined,
+        local,
       ]);
+    } finally {
+      vi.useRealTimers();
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
+  it("keeps the newest pick when an earlier save for the same shared pick object fails", async () => {
+    state.scopes.add(AuthOrchestrationOperateScope);
+    const actions = useSelectedThreadGitActions();
+    const firstReply = Promise.withResolvers<AsyncResult.AsyncResult<void, Error>>();
+    const secondReply = Promise.withResolvers<AsyncResult.AsyncResult<void, Error>>();
+    const thirdReply = Promise.withResolvers<AsyncResult.AsyncResult<void, Error>>();
+    state.savePick
+      .mockReturnValueOnce(firstReply.promise)
+      .mockReturnValueOnce(secondReply.promise)
+      .mockReturnValueOnce(thirdReply.promise);
+    const sharedB = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/b" };
+    const modelA = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/a" };
+    const ref = {
+      environmentId: EnvironmentId.make("environment"),
+      threadId: ThreadId.make("thread"),
+    };
+    vi.useFakeTimers();
+    try {
+      selectThreadModel(ref, sharedB, mSource);
+      selectThreadModel(ref, modelA, mSource);
+      selectThreadModel(ref, sharedB, mSource);
+      expect(getComposerDraftSnapshot("environment:thread").modelSelection).toEqual(sharedB);
+      await actions.onRunSelectedThreadGitAction({ action: "commit" });
+      firstReply.resolve(AsyncResult.failure(Cause.fail(new Error("offline"))));
+      await firstReply.promise;
+      expect(getComposerDraftSnapshot("environment:thread").modelSelection).toEqual(sharedB);
+      expect(vi.mocked(Dialog.alert)).toHaveBeenCalledTimes(1);
+      await actions.onRunSelectedThreadGitAction({ action: "push" });
+      expect(state.runAction.mock.calls.map(([input]) => input.pickedModelSelection)).toEqual([
+        sharedB,
+        sharedB,
+      ]);
+      secondReply.resolve(AsyncResult.success(undefined));
+      thirdReply.resolve(AsyncResult.success(undefined));
+      await Promise.all([secondReply.promise, thirdReply.promise]);
+      expect(getComposerDraftSnapshot("environment:thread").modelSelection).toEqual(sharedB);
     } finally {
       vi.useRealTimers();
       appAtomRegistry.set(composerDraftsAtom, {});

@@ -1768,19 +1768,6 @@ export function settleThreadModelSave(threadKey: string, modelSelection: ModelSe
   }
 }
 
-/** Ends a draft pick, only while that exact pick is still the draft's. */
-export function releaseComposerDraftModelSelection(
-  draftKey: string,
-  modelSelection: ModelSelection,
-): void {
-  updateComposerDrafts((current) => {
-    const existing = current[draftKey];
-    if (existing?.modelSelection !== modelSelection) return current;
-    const { modelSelection: _modelSelection, ...draft } = existing;
-    return withComposerDraft(current, draftKey, draft);
-  });
-}
-
 export function setFreshSessionPending(draftKey: string, pending: boolean): void {
   if ((getComposerDraftSnapshot(draftKey).freshContext === true) === pending) return;
   updateComposerDraftSettings(draftKey, { freshContext: pending ? true : undefined });

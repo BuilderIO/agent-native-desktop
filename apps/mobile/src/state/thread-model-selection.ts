@@ -20,7 +20,6 @@ import { readEnvironmentScope } from "./session";
 import { environmentThreadShells, threadEnvironment } from "./threads";
 import {
   beginThreadModelSave,
-  releaseComposerDraftModelSelection,
   settleThreadModelSave,
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
@@ -42,27 +41,29 @@ export function selectThreadModel(
     getQueuedRunEdit(threadKey),
   );
   if (draftKey !== threadKey && isQueuedRunEditSaving(threadKey)) return;
+  // Its own object, so an older reply for an equal pick cannot settle this one.
+  const ownModelSelection = { ...modelSelection };
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
-  updateComposerDraftSettings(draftKey, { modelSelection });
+  updateComposerDraftSettings(draftKey, { modelSelection: ownModelSelection });
   // Another instance replaces the live session, which may hold an open question; that pick
   // still waits for a sent message.
   const canSave =
     draftKey === threadKey &&
-    thread?.modelSelection.instanceId === modelSelection.instanceId &&
+    thread?.modelSelection.instanceId === ownModelSelection.instanceId &&
     Boolean(readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope));
-  if (canSave) beginThreadModelSave(threadKey, modelSelection);
+  if (canSave) beginThreadModelSave(threadKey, ownModelSelection);
   if (!canSave) return;
   void runAtomCommand(
     appAtomRegistry,
     threadEnvironment.setModelSelection,
-    { environmentId: ref.environmentId, input: { threadId: ref.threadId, modelSelection } },
+    {
+      environmentId: ref.environmentId,
+      input: { threadId: ref.threadId, modelSelection: ownModelSelection },
+    },
     { label: "change model", reportFailure: true, reportDefect: true },
   ).then((result) => {
-    // A refused save ends the pick; a landed one is released when the live chat shows it.
-    settleThreadModelSave(threadKey, modelSelection);
-    if (result._tag === "Failure") {
-      releaseComposerDraftModelSelection(threadKey, modelSelection);
-    }
+    // A failed save never removes the pick; it is released when the live chat shows it.
+    settleThreadModelSave(threadKey, ownModelSelection);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
