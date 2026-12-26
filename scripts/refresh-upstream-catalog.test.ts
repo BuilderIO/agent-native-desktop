@@ -37,7 +37,7 @@ it("parses real artcraftCatalog.ts and t3Guest.ts and validates cross-file consi
   expect([...consistency.entries()]).toEqual([]);
 });
 
-it.each(["figcraft", "photocraft", "filmcraft", "effectcraft", "notecraft", "mailcraft"])(
+it.each(["figcraft", "photocraft", "filmcraft", "effectcraft", "notecraft", "mailcraft", "lightcraft"])(
   "keeps %s refreshable before release overrides",
   async (id) => {
     const source = await NodeFSP.readFile(

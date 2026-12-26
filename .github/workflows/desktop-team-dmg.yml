@@ -50,7 +50,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [figcraft, photocraft, filmcraft, effectcraft, gridcraft, notecraft, mailcraft]
+        app: [figcraft, photocraft, filmcraft, effectcraft, gridcraft, notecraft, mailcraft, lightcraft]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
@@ -112,6 +112,13 @@ jobs:
             done
             find font-notices -maxdepth 1 -type f -name 'LICENSE-*' -size +0c | grep -q .
             find font-notices/fonts -type f -name '*.txt' -size +0c | grep -q .
+          elif [[ "${{ matrix.app }}" == lightcraft ]]; then
+            test "$(cat VERSION)" = 0.23.0
+            grep -Fq 'id="lightcraft_canvas"' index.html
+            grep -Fq 'lightcraft_web.js' index.html
+            for file in lightcraft_web.js lightcraft_web_bg.wasm worker.js NOTICE LICENSE-MIT LICENSE-APACHE LICENSE-brand.txt ATTRIBUTION.md font-notices/ATTRIBUTION.md font-notices/LICENSE-*; do
+              test -s "$file"
+            done
           else
             test -s agent-native.js
             grep -q 'agent-native.js' index.html
@@ -451,6 +458,9 @@ jobs:
           diff -rq agent-native/upstream/mods/notecraft "$resources/editor-mods/notecraft"
           test -s "$resources/editor-mods/mailcraft/001-save-mailbox-web.patch"
           diff -rq agent-native/upstream/mods/mailcraft "$resources/editor-mods/mailcraft"
+          test -s "$resources/editor-mods/lightcraft/001-export-memory.patch"
+          test -s "$resources/editor-mods/lightcraft/002-toast-contrast.patch"
+          diff -rq agent-native/upstream/mods/lightcraft "$resources/editor-mods/lightcraft"
           test -s "$resources/editor-mods/mailspring/001-standalone.patch"
           test -s "$resources/editor-mods/mailspring/keyboard-triage/mod.json"
           test -s "$resources/editor-mods/mailspring/keyboard-triage/changes.patch"
@@ -605,7 +615,7 @@ jobs:
           version="0.2.$GITHUB_RUN_NUMBER"
           current_build=$GITHUB_RUN_NUMBER
           tag="v$version"
-          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,effectcraft,gridcraft,notecraft,mailcraft}.zip)
+          editors=("$RUNNER_TEMP"/editors/{figcraft,photocraft,filmcraft,effectcraft,gridcraft,notecraft,mailcraft,lightcraft}.zip)
           assets=(release/* "${editors[@]}")
 
           repo=BuilderIO/agent-native-desktop-releases
