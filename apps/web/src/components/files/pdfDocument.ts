@@ -34,10 +34,9 @@ export class BinaryDataFactory {
 // Without a shared worker, pdf.js starts a worker and recompiles its 1.3 MB script for every document.
 let worker: PDFWorker | undefined;
 
-export function openPdf(bytes: ArrayBuffer) {
-  worker ??= new PDFWorker();
+function createPdfDocument(bytes: ArrayBuffer, pdfWorker: PDFWorker) {
   return getDocument({
-    worker,
+    worker: pdfWorker,
     data: new Uint8Array(bytes),
     useSystemFonts: true,
     useWorkerFetch: false,
@@ -47,4 +46,29 @@ export function openPdf(bytes: ArrayBuffer) {
     canvasMaxAreaInBytes: 32 * 1024 * 1024,
     useWasm: true,
   });
+}
+
+export function openPdf(bytes: ArrayBuffer) {
+  worker ??= new PDFWorker();
+  return createPdfDocument(bytes, worker);
+}
+
+/** Opens a PDF on a dedicated worker so a hung print job cannot stall the PDF viewer. */
+export function openIsolatedPdf(bytes: ArrayBuffer) {
+  const isolatedWorker = new PDFWorker();
+  const task = createPdfDocument(bytes, isolatedWorker);
+  let destroyed = false;
+  return {
+    task,
+    destroy: () => {
+      if (destroyed) return;
+      destroyed = true;
+      try {
+        void task.destroy().catch(() => undefined);
+      } catch {
+        // Worker termination below cleans up hung or already-aborted tasks.
+      }
+      isolatedWorker.destroy();
+    },
+  };
 }

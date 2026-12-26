@@ -2791,6 +2791,14 @@ it("registers managed GridCraft 0.20.0 rust-trunk source spec and enforces edita
   expect(spec.minRustMinor).toBe(95);
   expect(spec.fontsRevision).toBe("b076417b5880bd4154bd22f00695b1d28c6bea83");
   expect(spec.canvasId).toBe("gridcraft_canvas");
+  const bundled = await NodeFSP.readFile(
+    new URL(
+      "../../../../agent-native/upstream/mods/gridcraft/001-total-row-refuse-occupied.patch",
+      import.meta.url,
+    ),
+    "utf8",
+  );
+  expect(validEditorPatch(spec, bundled, "base")).toBe(true);
 
   const allowedPatch = [
     "diff --git a/crates/engine/src/cmd/data/unpivot.rs b/crates/engine/src/cmd/data/unpivot.rs",
