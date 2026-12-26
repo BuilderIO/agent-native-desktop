@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
+import { packTar } from "modern-tar";
 import { expect, it, vi } from "vite-plus/test";
 import { presentonRequestGate, PRESENTON_FRAME_HEADER } from "./PosthogRequestGate.ts";
 import { editorKeysScript } from "./EditorKeysGuest.ts";
@@ -57,6 +58,41 @@ function pin(data: Buffer, version: string) {
 const origin = "t3code-dev://app";
 const day = 86_400_000;
 const tempCache = () => NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "launcher-test-"));
+
+it("verifies and reopens a publisher tar.gz under the same origin as the previous ZIP", async () => {
+  await using cache = await tempCache();
+  const old = zip({ "index.html": "previous" });
+  const data = NodeZlib.gzipSync(
+    await packTar([
+      { header: { name: "web/index.html", size: 5 }, body: "hello" },
+      { header: { name: "web/app.js", size: 4 }, body: "next" },
+    ]),
+  );
+  const app = { id: "mailcraft", web: pin(old, "0.17.1") };
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(old))
+    .mockResolvedValueOnce(new Response(old))
+    .mockResolvedValueOnce(new Response(data));
+  const packages = createLauncherPackages(cache.path, origin, [app]);
+  let url: string;
+  try {
+    url = (await packages.ensure(app.id, "now")).url;
+    app.web = { ...pin(data, "0.19.0"), url: "https://example.org/web.tar.gz" };
+    await expect(packages.ensure(app.id, "now")).rejects.toThrow(/SHA-256/);
+    expect((await packages.ensure(app.id, "now")).url).toBe(url);
+  } finally {
+    packages.close();
+  }
+  const reopened = createLauncherPackages(cache.path, origin, [app]);
+  try {
+    expect((await reopened.ensure(app.id, "manual")).url).toBe(url);
+    expect(await (await reopened.serve(new Request(url + "app.js"))).text()).toBe("next");
+    expect(download).toHaveBeenCalledTimes(3);
+  } finally {
+    reopened.close();
+  }
+});
 
 it("reclaims interrupted downloads before retry while leaving live transfers and other files alone", async () => {
   await using cache = await tempCache();
