@@ -12,6 +12,43 @@ const release = {
   entrySha256: "60abee661622050039e5dba8283abd1e9eb7e3921d2c4fd89aa7ae13f29019ef",
 } as const;
 
+// SVG-Edit 7.5.0 never clears its unsaved mark after a save, and it compares Cmd+S with a bare "S".
+const svgeditSaveScript = String.raw`(() => {
+  const isSave = (target) =>
+    target instanceof Element && target.closest("#tool_save, #tool_save_as") !== null;
+  let savedAt;
+  const top = () => {
+    const history = window.svgEditor.svgCanvas.undoMgr;
+    return history.undoStack[history.undoStackPointer - 1];
+  };
+  // The file holds the drawing as it was at the click, not when the save window closed.
+  document.addEventListener("click", (event) => {
+    if (isSave(event.target) && window.svgEditor?.svgCanvas) savedAt = top();
+  }, true);
+  document.addEventListener("keydown", (event) => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.key.toLowerCase() !== "s") return;
+    const button = document.getElementById(event.shiftKey ? "tool_save_as" : "tool_save");
+    if (!button) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat) return;
+    document.activeElement?.blur?.();
+    button.click();
+  }, true);
+  const connect = () => {
+    const editor = window.svgEditor;
+    const canvas = editor?.svgCanvas;
+    if (!canvas?.runExtensions || !canvas.undoMgr) return void setTimeout(connect, 100);
+    const run = canvas.runExtensions;
+    canvas.runExtensions = (action, ...rest) => {
+      if (action === "onOpenedDocument" || (action === "onSavedDocument" && top() === savedAt))
+        editor.showSaveWarning = false;
+      return run(action, ...rest);
+    };
+  };
+  connect();
+})();`;
+
 export const svgedit: LocalWebManifest = {
   id: "svgedit",
   name: "SVG-Edit",
@@ -35,6 +72,7 @@ export const svgedit: LocalWebManifest = {
     saveExtensions: ["svg", "pdf"],
     defaultSaveExtension: "svg",
   },
+  pageFix: svgeditSaveScript,
   mods: svgeditMods,
   promptHint:
     "SVG-Edit is a client-side SVG vector editor. Shapes live inside #svgcontent, editor state is on window.svgEditor.svgCanvas, the canvas context menu is #se-cmenu_canvas, and the palette is <se-palette>.",
