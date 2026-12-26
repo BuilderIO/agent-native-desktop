@@ -1,6 +1,7 @@
 import {
   ALWAYS_ON_DEFAULT_BOT_ID,
   type AlwaysOnFrequency,
+  type AlwaysOnExternalProvider,
   type AlwaysOnSettings,
   type ModelSelection,
   type ServerProvider,
@@ -44,10 +45,18 @@ export const ALWAYS_ON_UNATTENDED_TOOLS: ReadonlyArray<string> = [
  * a page cannot claim it, and the chart tool is listed to that chat alone.
  */
 const ASSISTANT_DISCUSSION_THREAD_PREFIX = "assistant-discussion-";
+const canvasDiscussionPrefix = `${ASSISTANT_DISCUSSION_THREAD_PREFIX}canvas-`;
+export const isCanvasDiscussion = (id: string) => id.startsWith(canvasDiscussionPrefix);
+// The installed Excalidraw comment mod only has permission to share text and labels.
+export const isCanvasEditor = (app: string) => app === "figcraft" || app === "photocraft";
+/** Off until a canvas turn can run with nothing but its own tools; comments start a normal chat. */
+export const canvasRepliesEnabled = (): boolean => false;
 export const assistantDiscussionThreadPrefix = (app: string) =>
-  app === "posthog"
-    ? `${ASSISTANT_DISCUSSION_THREAD_PREFIX}posthog-`
-    : ASSISTANT_DISCUSSION_THREAD_PREFIX;
+  canvasRepliesEnabled() && isCanvasEditor(app)
+    ? canvasDiscussionPrefix
+    : app === "posthog"
+      ? `${ASSISTANT_DISCUSSION_THREAD_PREFIX}posthog-`
+      : ASSISTANT_DISCUSSION_THREAD_PREFIX;
 /** Editors whose pages may start a chat with a local agent through the desktop bridge. */
 export const isEditorMentionApp = (app: string) =>
   app === "excalidraw" ||
@@ -458,6 +467,50 @@ export function alwaysOnRepeatableAction(card: ProactiveCard, label: string): nu
   return index >= 0 && card.actions?.findLastIndex((action) => action.label === label) === index
     ? index
     : undefined;
+}
+
+const EXTERNAL_PROVIDER_DRIVERS: Partial<Record<AlwaysOnExternalProvider, string>> = {
+  "claude-code": "claudeAgent",
+  codex: "codex",
+  "grok-bot": "grok",
+  muse: "muse",
+};
+
+export const selectExternalAssistantModel = <
+  P extends {
+    readonly instanceId: string;
+    readonly driver?: string | undefined;
+    readonly enabled: boolean;
+    readonly status: string;
+    readonly models: ReadonlyArray<{
+      readonly slug: string;
+      readonly isDefault?: boolean | undefined;
+    }>;
+  },
+>(
+  externalProvider: AlwaysOnExternalProvider | undefined,
+  providers: ReadonlyArray<P>,
+): ModelSelection | undefined => {
+  if (externalProvider === undefined) return undefined;
+  const driver = EXTERNAL_PROVIDER_DRIVERS[externalProvider];
+  if (driver === undefined) return undefined;
+  for (const provider of providers) {
+    if (!provider.enabled || provider.status !== "ready") continue;
+    if (provider.driver !== driver && provider.instanceId !== driver) continue;
+    const model = provider.models.find((entry) => entry.isDefault) ?? provider.models[0];
+    if (model !== undefined) {
+      return { instanceId: ProviderInstanceId.make(provider.instanceId), model: model.slug };
+    }
+  }
+  return undefined;
+};
+
+export function supportsCanvas(provider: ServerProvider | undefined) {
+  return (
+    !!provider &&
+    ["codex", "claudeAgent"].includes(provider.driver) &&
+    editorRecipients([provider], []).length === 1
+  );
 }
 
 export const selectNativeAssistantModel = <

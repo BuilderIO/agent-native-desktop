@@ -117,6 +117,7 @@ const run = <A, E>(
     readonly openFailure?: PreviewAutomationError | OrchestratorMcpFailure;
     /** Refuses opens that name a profile, like a browser pane that lists only its own profiles. */
     readonly rejectsProfiles?: boolean;
+    readonly canvasRun?: TurnGrants.TurnGrants["Service"]["canvasRun"];
     readonly planMode?: boolean;
     readonly runtimeMode?: "approval-required" | "auto-accept-edits" | "auto" | "full-access";
     readonly editorTurn?: {
@@ -432,7 +433,12 @@ const run = <A, E>(
             scratchRoot: Effect.succeedSome("/scratch"),
           }),
         ),
-        Layer.provide(Layer.succeed(TurnGrants.TurnGrants, { prepare: () => Effect.undefined })),
+        Layer.provide(
+          Layer.succeed(TurnGrants.TurnGrants, {
+            prepare: () => Effect.undefined,
+            canvasRun: appsOverrides.canvasRun ?? (() => Effect.undefined),
+          }),
+        ),
         Layer.provide(
           Layer.mock(ActionReceipts.ActionReceipts)({
             record: (entry, { label }, created) =>
@@ -1075,6 +1081,56 @@ describe("agent_native_app_open", () => {
       }),
     ),
   );
+
+  it.effect("only forwards verified reads and edits from a canvas comment", () => {
+    const scope = invocation(["preview"]);
+    const canvasThread = ThreadId.make("assistant-discussion-canvas-example");
+    const runId = RunId.make("post-run");
+    let active = true;
+    return run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const read = yield* call("agent_native_read_elements", {});
+          expect(read.structuredContent).toMatchObject({
+            available: true,
+            elements: [{ id: "swatch" }],
+          });
+          const edit = yield* call("agent_native_edit_selection", {
+            target: "12345678-abcd-4000-8012-123456789012",
+            name: "Lilac",
+          });
+          expect(edit.structuredContent).toMatchObject({ applied: true });
+          expect(invocations.map((request) => request.canvasRunId)).toEqual([runId, runId]);
+          expect(invocations[1]?.input).toMatchObject({
+            operation: "editSelection",
+            confirm: true,
+          });
+          active = false;
+          const late = yield* call("agent_native_read_elements", {});
+          expect(late.isError).toBe(true);
+          expect(invocations).toHaveLength(2);
+        }),
+      [],
+      { ...scope, thread: { ...scope.thread, threadId: canvasThread } },
+      {
+        runtimeMode: "approval-required",
+        canvasRun: (_caller, call, tool) => {
+          expect(tool).toBe(
+            "name" in (call.arguments as object)
+              ? "agent_native_edit_selection"
+              : "agent_native_read_elements",
+          );
+          expect(call.decodeArguments(call.arguments)._tag).toBe("Some");
+          return Effect.succeed(active ? runId : undefined);
+        },
+        paneResponse: (request) =>
+          (request.input as { operation: string }).operation === "readElements"
+            ? { available: true, elements: [{ id: "swatch" }] }
+            : { applied: true },
+      },
+    );
+  });
 
   it.effect(
     "routes the built-in selection tool to the caller's desktop without an app connection",

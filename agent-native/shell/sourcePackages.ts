@@ -5,12 +5,13 @@ export * from "../upstream/packages/mods/desktop/sourcePackages.ts";
 
 const nativeAppIds = new Set(nativeApps.map((app) => app.id));
 
+// Bundled but not offered: an unverified keyboard flow, and lines that end short of the pointer.
+const withheld = new Set<string>(["figcraft-explode-layers", "photocraft-smooth-brush"]);
+
 // The CLI can build standalone repositories that have no Desktop installer.
 // Source mods for native apps are built on the person's own computer with `npx an-mod`;
 // Desktop can't install them. Preset and other mods for those apps still ship.
-// Keep Explode layers bundled but out of the Store until its keyboard flow is verified.
 export const desktopSourcePackages = Object.values(sourcePackages).filter(
   ({ manifest }) =>
-    !(manifest.kind === "source" && nativeAppIds.has(manifest.app)) &&
-    manifest.id !== "figcraft-explode-layers",
+    !(manifest.kind === "source" && nativeAppIds.has(manifest.app)) && !withheld.has(manifest.id),
 );

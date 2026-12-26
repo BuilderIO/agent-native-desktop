@@ -1,4 +1,5 @@
 import { describeStoreCall } from "../../agentNativeApps/storeSearch.ts";
+import { isCanvasDiscussion } from "@t3tools/shared/alwaysOnPolicy";
 import { makeWorkspaceConnectorPreference } from "../../agentNativeApps/workspaceConnectorPreference.ts";
 import { appUrlOverrideGuardActive } from "@agent-native/shell/appUrlOverrides";
 import { readAttachmentImageDimensions } from "../../assets/MediaFile.ts";
@@ -2740,6 +2741,8 @@ export function makeClaudeQueryOptions(input: {
   readonly promptSuggestions?: boolean;
   readonly sdkSettings?: string | ClaudeSdkSettings;
   readonly environment?: NodeJS.ProcessEnv;
+  readonly canvas?: boolean;
+  readonly strictMcpConfig?: ClaudeQueryOptions["strictMcpConfig"];
   readonly mcpServers?: ClaudeQueryOptions["mcpServers"];
   readonly agentFeedback?: AgentFeedbackMode;
   /** The thread's T3 MCP session holds the `preview` capability. */
@@ -2768,6 +2771,8 @@ export function makeClaudeQueryOptions(input: {
    */
   readonly claudeInChrome?: boolean;
 }): ClaudeAgentSdkQueryOptions {
+  // A canvas reply cannot load the user's plugins or append flags after the SDK options.
+  const launchArgs = input.canvas ? undefined : input.settings?.launchArgs;
   const compiledSelection = compileClaudeModelSelection(input.modelSelection, input.modelCatalog);
   const {
     // The SDK emits extraArgs last; merge launch denies so they cannot replace workspace denies.
@@ -2784,9 +2789,7 @@ export function makeClaudeQueryOptions(input: {
     // The SDK replaces this flag with options.settings, so it arrives read as sdkSettings.
     settings: _launchArgSettings,
     ...extraArgs
-  } = input.settings === undefined
-    ? {}
-    : parseCliArgs(input.settings.launchArgs, claudeLaunchArgParseOptions).flags;
+  } = launchArgs === undefined ? {} : parseCliArgs(launchArgs, claudeLaunchArgParseOptions).flags;
   // Claude Code overwrites its CLI append text with the SDK's initialize
   // appendSystemPrompt, so launch-argument text has to travel in that value.
   // The CLI puts file text before inline text and trims one trailing newline.
@@ -2795,13 +2798,14 @@ export function makeClaudeQueryOptions(input: {
     launchArgAppendSystemPrompt,
   ].filter((text): text is string => typeof text === "string" && text.length > 0);
   const pluginDirectories =
-    input.settings === undefined ? [] : claudeLaunchArgPluginDirectories(input.settings.launchArgs);
+    launchArgs === undefined ? [] : claudeLaunchArgPluginDirectories(launchArgs);
   // A bare --plugin-dir still reaches Claude, which reports the missing path.
   if (launchArgPluginDir === null) extraArgs["plugin-dir"] = null;
+  if (input.canvas) extraArgs["no-chrome"] = null;
   const threadIdentity: ClaudeAgentSdkThreadIdentity = input.resume
     ? { resume: input.nativeThreadId }
     : { sessionId: input.nativeThreadId };
-  const selectedTools = input.tools ?? CLAUDE_CODE_PRESET_TOOLS;
+  const selectedTools = input.canvas ? [] : (input.tools ?? CLAUDE_CODE_PRESET_TOOLS);
   const selectionSettings =
     Object.keys(compiledSelection.settings).length === 0
       ? undefined
@@ -2863,8 +2867,9 @@ export function makeClaudeQueryOptions(input: {
   const deviceInstructions = input.mcpServers !== undefined && input.deviceToolsAvailable === true;
   const computerUseInstructions =
     input.mcpServers !== undefined && input.computerUseToolsAvailable === true;
-  const environment =
-    input.claudeInChrome === true && browserInstructions && input.environment !== undefined
+  const environment = input.canvas
+    ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "0", CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1" }
+    : input.claudeInChrome === true && browserInstructions && input.environment !== undefined
       ? { ...input.environment, CLAUDE_CODE_ENABLE_CFC: "1" }
       : input.environment;
   const agentFeedback = input.mcpServers === undefined ? "off" : (input.agentFeedback ?? "off");
@@ -2904,6 +2909,8 @@ export function makeClaudeQueryOptions(input: {
       : {}),
     ...(environment === undefined ? {} : { env: environment }),
     ...(input.mcpServers === undefined ? {} : { mcpServers: input.mcpServers }),
+    ...(input.strictMcpConfig === undefined ? {} : { strictMcpConfig: input.strictMcpConfig }),
+    ...(input.canvas ? { settingSources: [] } : {}),
     systemPrompt: {
       type: "preset" as const,
       preset: "claude_code" as const,
@@ -2970,7 +2977,7 @@ export function makeClaudeQueryOptions(input: {
     ...(input.cwd === null ? [] : [input.cwd]),
     ...(input.workspace?.extraRoots ?? []),
     ...(input.attachmentsDir === undefined ? [] : [input.attachmentsDir]),
-    ...claudeLaunchArgDirectories(input.settings?.launchArgs),
+    ...claudeLaunchArgDirectories(launchArgs),
   ];
   const withDirectories =
     additionalDirectories.length === 0 ? options : { ...options, additionalDirectories };
@@ -3066,6 +3073,7 @@ export const claudeWorkspaceDisallowedTools = (
 // limited to annotated read-only tools in read-only sandboxes.
 
 export function claudeMcpQueryOverrides(input: {
+  readonly canvas?: boolean;
   readonly mcpSession: McpProviderSession.McpProviderSessionConfig | undefined;
   readonly readOnlySandbox: boolean;
   readonly allowedTools?: ReadonlyArray<string>;
@@ -3079,14 +3087,15 @@ export function claudeMcpQueryOverrides(input: {
   readonly sdkSettings?: ClaudeSdkSettings;
 } {
   const session = input.mcpSession;
+  const isolated = input.canvas || input.desktopSmoke;
   const posthog =
-    input.posthogMcpUrl === undefined || input.desktopSmoke
+    input.posthogMcpUrl === undefined || isolated
       ? {}
       : { [POSTHOG_MCP_SERVER]: { type: "http" as const, url: input.posthogMcpUrl } };
   if (session === undefined) {
     return {
       ...(input.allowedTools === undefined ? {} : { allowedTools: input.allowedTools }),
-      ...(input.desktopSmoke ? { strictMcpConfig: true, mcpServers: {} } : {}),
+      ...(isolated ? { strictMcpConfig: true, mcpServers: {} } : {}),
       ...(Object.keys(posthog).length === 0 ? {} : { mcpServers: posthog }),
     };
   }
@@ -3100,7 +3109,7 @@ export function claudeMcpQueryOverrides(input: {
     allowedTools: Array.from(new Set([...(input.allowedTools ?? []), ...mcpAllowedTools])),
     mcpServers: {
       ...posthog,
-      ...claudeUserMcpServers(tools.servers),
+      ...(input.canvas ? {} : claudeUserMcpServers(tools.servers)),
       [CLAUDE_T3_MCP_SERVER]: {
         type: "http",
         url: session.endpoint,
@@ -3110,7 +3119,7 @@ export function claudeMcpQueryOverrides(input: {
         timeout: CLAUDE_T3_MCP_TOOL_TIMEOUT_MS,
       },
     },
-    ...(input.desktopSmoke ? { strictMcpConfig: true } : {}),
+    ...(isolated ? { strictMcpConfig: true } : {}),
     ...claudeToolSwitchSettings(tools),
   };
 }
@@ -15482,7 +15491,9 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
               : readPosthogMcpEndpoint(adapterOptions.stateDir),
           );
           desktopPosthogMcp = posthogMcpUrl !== undefined;
+          const canvas = isCanvasDiscussion(turnInput.threadId);
           const mcpOverrides = claudeMcpQueryOverrides({
+            canvas,
             mcpSession,
             ...(posthogMcpUrl === undefined ? {} : { posthogMcpUrl }),
             desktopSmoke: desktopSmokeOverridesActive(),
@@ -15494,7 +15505,7 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
           });
           const workspaceDisallowedTools = claudeWorkspaceDisallowedTools(
             yield* connectorPreference,
-            desktopSmokeOverridesActive(),
+            canvas || desktopSmokeOverridesActive(),
           );
           const openedQueryPolicyKey = claudeEffectiveQueryPolicyKey(
             queryPolicy,
@@ -15579,8 +15590,11 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             existing.nativeThreadId === nativeThreadId &&
             existing.queryPolicyKey === queryPolicyKey &&
             !existing.stopping;
+          const launchSettings = canvas
+            ? { ...adapterOptions.settings, launchArgs: "" }
+            : adapterOptions.settings;
           const readLaunchSettings = readClaudeLaunchArgSettings({
-            settings: adapterOptions.settings,
+            settings: launchSettings,
             cwd: turnInput.runtimePolicy.cwd,
             fileSystem,
             path,
@@ -15680,14 +15694,14 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
             yield* Effect.all(
               [
                 readClaudeAppendSystemPromptFile({
-                  settings: adapterOptions.settings,
+                  settings: launchSettings,
                   cwd: turnInput.runtimePolicy.cwd,
                   fileSystem,
                   path,
                 }),
                 resolveToolSearchOverride(turnInput.runtimePolicy.cwd, launchArgSettings),
                 resolveClaudeInChrome(
-                  mcpSession?.capabilities?.has("preview") === true,
+                  !canvas && mcpSession?.capabilities?.has("preview") === true,
                   turnInput.runtimePolicy.cwd,
                 ),
               ],
@@ -15770,7 +15784,8 @@ export const makeClaudeAdapter = Effect.fn("makeClaudeAdapter")(function* (
                 : undefined,
               shouldResume,
             ),
-            tools: queryPolicy.tools ?? CLAUDE_CODE_PRESET_TOOLS,
+            canvas,
+            ...(queryPolicy.tools === undefined ? {} : { tools: queryPolicy.tools }),
             ...(mcpOverrides.allowedTools === undefined
               ? {}
               : { allowedTools: mcpOverrides.allowedTools }),

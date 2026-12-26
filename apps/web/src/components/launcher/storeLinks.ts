@@ -83,6 +83,7 @@ const nestedMods = new Map([
   ["jsoncrack:find-outliers", "jsoncrack"],
   ["figcraft:original-tabs", "figcraft"],
   ["figcraft:photo-copy", "figcraft"],
+  ["photocraft:photo-fill", "photocraft"],
   ["figcraft:color-variants", "figcraft"],
   ["dbeaver:compare-results", "dbeaver"],
   ["dbeaver:copy-mermaid", "dbeaver"],

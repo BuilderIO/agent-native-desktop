@@ -23,7 +23,7 @@ export function editorAnswer(
       row.item.messageId === messageId,
   );
   const run = request?.item.runId;
-  if (!run) return null;
+  if (!run || replaced(runs, ref, run, messageId)) return null;
   const addressed = (row: OrchestrationV2ProjectedTurnItem) =>
     row.sourceThreadId === ref.threadId &&
     row.item.threadId === ref.threadId &&
@@ -66,6 +66,17 @@ export function editorAnswer(
   return last.text.trim().slice(0, 8000);
 }
 
+// A steered run keeps its id but answers another message, which must not reach the document.
+function replaced(
+  runs: readonly OrchestrationV2Run[],
+  ref: ScopedThreadRef,
+  run: string,
+  messageId: string,
+) {
+  const current = runs.find((r) => r.id === run && r.threadId === ref.threadId);
+  return current !== undefined && current.userMessageId !== messageId;
+}
+
 const TRAILING_NOISE = new Set(["checkpoint", "system_notice", "notification"]);
 
 const NO_FINAL_REPLY = "No final reply received. Check the assistant conversation.";
@@ -82,6 +93,14 @@ export function editorFailure(
   runs: readonly OrchestrationV2Run[] = [],
 ) {
   const messageId = "assistant-discussion-mention:" + ref.threadId + ":" + deliveryId;
+  const run = rows.find(
+    (row) =>
+      row.sourceThreadId === ref.threadId &&
+      row.item.threadId === ref.threadId &&
+      row.item.type === "user_message" &&
+      row.item.messageId === messageId,
+  )?.item.runId;
+  if (run && replaced(runs, ref, run, messageId)) return true;
   return runs.some(
     (r) =>
       r.threadId === ref.threadId &&
@@ -95,6 +114,10 @@ export function watchEditorAnswer(
   deliveryId: string,
   signal: AbortSignal,
   send: (text: string) => void,
+  cancellation?: {
+    signal: AbortSignal;
+    interrupt: (runId: OrchestrationV2Run["id"], queued: boolean) => Promise<boolean>;
+  },
 ) {
   if (signal.aborted) return;
   // Run completion can arrive without any new visible messages.
@@ -110,20 +133,55 @@ export function watchEditorAnswer(
   function stop() {
     clearTimeout(timeout);
     unsubscribe();
+    unwatchStop?.();
     signal.removeEventListener("abort", stop);
+    cancellation?.signal.removeEventListener("abort", requestStop);
   }
   const timeout = setTimeout(() => {
     stop();
-    send(NO_FINAL_REPLY);
+    if (!cancellation?.signal.aborted) send(NO_FINAL_REPLY);
   }, 10 * 60_000);
+  // Never fall back to a thread-wide stop. The projection may lag behind the post.
+  let attempts = 0;
+  let interrupting = false;
+  const messageId = "assistant-discussion-mention:" + ref.threadId + ":" + deliveryId;
+  const addressedRun = () =>
+    appAtomRegistry
+      .get(thread)
+      ?.projection.runs.find(
+        (entry) => entry.threadId === ref.threadId && entry.userMessageId === messageId,
+      );
+  function requestStop() {
+    if (!cancellation || interrupting) return;
+    const run = addressedRun();
+    if (!run) return;
+    if (run.status === "completed" || ENDED_WITHOUT_ANSWER.has(run.status)) return stop();
+    interrupting = true;
+    attempts++;
+    const settle = (ok: boolean) => {
+      interrupting = false;
+      if (ok || attempts >= 2) return stop();
+      // The run may have moved on while the first request was pending.
+      if (addressedRun()?.status !== run.status) requestStop();
+    };
+    // One retry when the run changes, always for this exact delivery.
+    void cancellation.interrupt(run.id, run.status === "queued").then(settle, () => settle(false));
+  }
   function update(answer: string | null) {
-    if (answer) {
+    if (answer && !cancellation?.signal.aborted) {
       stop();
       send(answer);
     }
   }
   const unsubscribe = appAtomRegistry.subscribe(atom, update);
+  const unwatchStop = cancellation
+    ? appAtomRegistry.subscribe(thread, () => {
+        if (cancellation.signal.aborted) requestStop();
+      })
+    : undefined;
   signal.addEventListener("abort", stop, { once: true });
+  cancellation?.signal.addEventListener("abort", requestStop, { once: true });
+  if (cancellation?.signal.aborted) return requestStop();
   update(appAtomRegistry.get(atom));
 }
 

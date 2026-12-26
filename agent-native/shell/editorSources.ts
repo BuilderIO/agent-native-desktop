@@ -7,7 +7,7 @@ export const dbeaverComparePatchSha256 =
 export const dbeaverMermaidPatchSha256 =
   "daa1a2b489f76565591b611173532d0bc7dfb4d6afa5c781057f36d60b6dbda1";
 export const photoCraftCommentsSha256 =
-  "64e01cd51f9f613d721dfb510579ecc3c4d603fc51298f657cb5f4aad07cdafa";
+  "38c44553eaa5502b8e7e52e16f7123cf845e9fee61e89e67ed8087a73e93c87f";
 export const splitInboxPatchSha256 =
   "3bfd6cf6e3517aeef7b46b70eb4a12705fbaa97726d8d3c6fa05d96a210198d8";
 export const checkRecipientsPatchSha256 =
@@ -594,6 +594,11 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["photocraft-check-fringes"].manifest.description,
         sha256: sourcePackages["photocraft-check-fringes"].patchId,
       },
+      {
+        name: sourcePackages["photocraft-keep-the-warp"].manifest.title,
+        description: sourcePackages["photocraft-keep-the-warp"].manifest.description,
+        sha256: sourcePackages["photocraft-keep-the-warp"].patchId,
+      },
     ],
     canvasId: "photocraft_canvas",
     editableRoots: ["apps/photocraft-web/", "crates/"],
@@ -670,6 +675,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "37827adc41fd165f9a9234ac40f94dbad353aa69",
     canvasId: "deckcraft_canvas",
+    baseOnlyPaths: ["apps/deckcraft-web/Cargo.toml"],
     editableRoots: ["apps/deckcraft-web/", "crates/"],
   },
   {
@@ -889,6 +895,10 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "gridcraft_canvas",
+    baseOnlyPaths: [
+      "crates/ui-egui/tests/it/file_menu.rs",
+      "crates/ui-egui/tests/it/macro_editor.rs",
+    ],
     editableRoots: ["apps/gridcraft-web/", "crates/"],
   },
   {
