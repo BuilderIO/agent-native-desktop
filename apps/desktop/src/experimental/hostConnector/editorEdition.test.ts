@@ -55,6 +55,16 @@ async function keepSyntheticEdition(launcherRoot: string, base: string) {
   await NodeFSP.mkdir(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"), {
     recursive: true,
   });
+  // Direct sysroot binaries delegate to the PATH fakes below, mirroring a real toolchain
+  // sysroot whose bin/rustc and bin/cargo are the binaries builds actually run.
+  await NodeFSP.mkdir(NodePath.join(sysroot, "bin"), { recursive: true });
+  for (const name of ["rustc", "cargo"]) {
+    await NodeFSP.writeFile(
+      NodePath.join(sysroot, "bin", name),
+      `#!/bin/sh\nexec "${NodePath.join(bin, name)}" "$@"\n`,
+      { mode: 0o755 },
+    );
+  }
   const exe = (name: string, body: string) =>
     NodeFSP.writeFile(NodePath.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   const realGit = (await execFile("which", ["git"])).stdout.trim();

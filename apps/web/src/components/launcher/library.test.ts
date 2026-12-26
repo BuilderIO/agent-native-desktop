@@ -36,6 +36,24 @@ function setup() {
   return { ensure, remove, appOpened, saved: () => JSON.parse(store.get(key) ?? "{}") };
 }
 
+it("observes the saved AI Fill switch even when PhotoCraft has no open tab", async () => {
+  setup();
+  const photocraft = {
+    version: "0.24.6",
+    checkedAt: 123,
+    schedule: "weekly",
+    mods: ["photo-fill"],
+  };
+  localStorage.setItem(key, JSON.stringify({ installed: { photocraft } }));
+  const { photoFillAccess } = await import("./photoFillAccess");
+  const setEnabled = vi.spyOn(photoFillAccess, "setEnabled").mockImplementation(() => {});
+  const library = await import("./library");
+  expect(setEnabled).toHaveBeenCalledWith(true);
+  library.toggleMod("photocraft", "photo-fill", false);
+  expect(setEnabled).toHaveBeenLastCalledWith(false);
+  expect(library.appModFlags("photocraft")).not.toContain("photo-fill");
+});
+
 const gridCraftDir = process.env.GRIDCRAFT_PROOF_DIR;
 if (gridCraftDir) {
   it("compares GridCraft Get and upgrade with the published workbook", async () => {

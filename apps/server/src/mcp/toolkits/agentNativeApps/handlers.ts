@@ -79,7 +79,7 @@ import { recordModIdeaGap } from "../../../feedback/modIdea.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as PreviewAutomationBroker from "../../PreviewAutomationBroker.ts";
 import { type Caller, loadCaller } from "../../threadAccess.ts";
-import { isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
+import { isCanvasDiscussion, isPosthogDiscussionThreadId } from "@t3tools/shared/alwaysOnPolicy";
 import { readImageDimensions } from "@t3tools/shared/imageDimensions";
 import {
   AgentNativeAppsToolkit,
@@ -1011,10 +1011,42 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
       code: "invalid_request",
       message: "Provide a name, opacity or FigCraft fill.",
     });
+  let canvasRunId;
+  if (isCanvasDiscussion(scope.thread.threadId)) {
+    const { operation, ...args } = input;
+    const tool =
+      operation === "readElements"
+        ? "agent_native_read_elements"
+        : operation === "editSelection"
+          ? "agent_native_edit_selection"
+          : operation === "updateElements"
+            ? "agent_native_update_elements"
+            : undefined;
+    if (tool) {
+      const grants = yield* TurnGrants.TurnGrants;
+      canvasRunId = yield* grants.canvasRun(
+        scope,
+        {
+          metadata: yield* McpInvocationContext.toolRequestMetadata,
+          arguments: args,
+          decodeArguments: Schema.decodeUnknownOption(
+            Schema.toCodecJson(AgentNativeAppsToolkit.tools[tool].parametersSchema),
+          ),
+        },
+        tool,
+      );
+    }
+    if (!canvasRunId)
+      return yield* new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message: "This tool call does not belong to a live canvas comment.",
+      });
+  }
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = yield* broker
     .invoke<unknown>({
       scope,
+      ...(canvasRunId && { canvasRunId }),
       operation: "workspaceApp",
       input: {
         ...input,
@@ -1051,6 +1083,13 @@ function canvasEditResult(
 ) {
   if (result?.applied === true) return { applied: true, message: success };
   const reason = createReason(result);
+  if (reason === "post-timeout")
+    return {
+      applied: false,
+      reason,
+      message:
+        "The editor did not confirm the edit. The result is unknown. Do not retry or claim the document is unchanged.",
+    };
   if (reason === "grant-expired" || reason === "grant-revoked") {
     const cause =
       reason === "grant-expired"

@@ -4,6 +4,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   EnvironmentHttpApi,
+  ImageEditBodyLimit,
   type EnvironmentInternalError,
   type EnvironmentRequestInvalidError,
   type EnvironmentResourceNotFoundError,
@@ -17,6 +18,10 @@ import {
   failEnvironmentNotFound,
   requireEnvironmentScope,
 } from "../auth/http.ts";
+import * as ByteSize from "effect/ByteSize";
+import * as Layer from "effect/Layer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import { makePhotoFill } from "./imageEdit.ts";
 import * as AlwaysOn from "./AlwaysOnService.ts";
 
 const mapError = <A>(effect: Effect.Effect<A, AlwaysOnError>) =>
@@ -35,11 +40,17 @@ const mapError = <A>(effect: Effect.Effect<A, AlwaysOnError>) =>
     ),
   );
 
+// Only this authenticated endpoint accepts two 16 MiB PNGs in base64.
+const imageLimit = Layer.succeed(ImageEditBodyLimit, (effect) =>
+  Effect.provideService(effect, HttpServerRequest.MaxBodySize, ByteSize.bytes(43 * 1024 * 1024)),
+);
+
 export const layer = HttpApiBuilder.group(
   EnvironmentHttpApi,
   "assistants",
   Effect.fnUntraced(function* (handlers) {
     const assistants = yield* AlwaysOn.AlwaysOnService;
+    const photoFill = yield* makePhotoFill;
     return handlers
       .handle(
         "list",
@@ -72,6 +83,14 @@ export const layer = HttpApiBuilder.group(
         }),
       )
       .handle(
+        "photoFill",
+        Effect.fn("environment.assistants.photoFill")(function* ({ payload }) {
+          yield* requireEnvironmentScope(AuthAccessWriteScope);
+          const principal = yield* requireEnvironmentScope(AuthOrchestrationOperateScope);
+          return yield* photoFill(principal.sessionId, principal.subject, payload);
+        }),
+      )
+      .handle(
         "privateReply",
         Effect.fn("environment.assistants.privateReply")(function* ({ payload }) {
           yield* requireEnvironmentScope(AuthAccessWriteScope);
@@ -80,4 +99,4 @@ export const layer = HttpApiBuilder.group(
         }),
       );
   }),
-);
+).pipe(Layer.provide(imageLimit));
