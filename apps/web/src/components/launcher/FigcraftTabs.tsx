@@ -261,7 +261,17 @@ function snapshot() {
 if (typeof window !== "undefined") {
   window.addEventListener(FLUSH_EDITORS_EVENT, (event) => {
     const pending = (event as CustomEvent<{ pending?: Promise<boolean>[] }>).detail?.pending;
-    if (session && Array.isArray(pending)) pending.push(session.sync());
+    if (session && Array.isArray(pending)) {
+      pending.push(
+        session.sync().then((ok) => {
+          const frame = document.querySelector<HTMLIFrameElement>(
+            'iframe[data-launcher-app-frame][data-editor-id="figcraft"]',
+          );
+          if (frame) frame.dataset.unsavedSync = ok ? "ok" : "stale";
+          return ok;
+        }),
+      );
+    }
   });
   // A version switch nobody confirmed asks this right before it reloads FigCraft.
   window.addEventListener("agent-native:figcraft-saved", (event) => {

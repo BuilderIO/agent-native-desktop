@@ -232,6 +232,7 @@ type Request = {
     | "open"
     | "reopenT3"
     | "close"
+    | "checkUnsaved"
     | "prepare"
     | "status"
     | "review"
@@ -348,6 +349,8 @@ type Request = {
   chatSave?: ChatSave;
   reviewedUrl?: string;
   id?: string;
+  force?: boolean;
+  reload?: boolean;
   modId?: string;
   version?: string;
   repo?: string;
@@ -486,6 +489,7 @@ type Reply = Partial<SourceStatus> & {
   id?: string;
   name?: string;
   opened?: boolean;
+  closed?: boolean;
   apps?: Array<{
     isPrivate?: boolean;
     cliMods?: readonly { id: string; name: string }[];

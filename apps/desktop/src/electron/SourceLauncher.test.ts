@@ -1171,7 +1171,7 @@ it("keeps portable Windows tabs and mod choices available across restart", async
       "chrome-devtools",
       "storybook",
     ])
-      await expect(first.handle({ action: "close", id: app })).resolves.toEqual({});
+      await expect(first.handle({ action: "close", id: app })).resolves.toEqual({ closed: true });
     await expect(first.handle({ action: "close", id: "openclaw" })).rejects.toThrow();
     await first.handle({ action: "localWebSetMod", id, modId, enabled: true });
   } finally {
@@ -1200,7 +1200,7 @@ it("allows Intel tab teardown without opening the unsupported T3 guest", async (
   const launcher = createSourceLauncher(root.path, "t3code://app", () => undefined, false);
   try {
     for (const id of ["hyperframes", "plannotator", "opencode"])
-      await expect(launcher.handle({ action: "close", id })).resolves.toEqual({});
+      await expect(launcher.handle({ action: "close", id })).resolves.toEqual({ closed: true });
     for (const action of ["studioRemove", "reviewRemove", "opencodeRemove"] as const)
       await expect(launcher.handle({ action })).resolves.toEqual({});
     await expect(launcher.handle({ action: "open" })).rejects.toThrow("Apple silicon");

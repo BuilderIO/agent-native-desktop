@@ -119,6 +119,8 @@ export interface LocalWebManifest {
   };
   // A fix for the app's own page that is always added. It is not a mod: the person cannot turn it off.
   readonly pageFix?: string;
+  // When true, emit pageFix as a blocking <script> in <head> so it runs before body scripts.
+  readonly pageFixEarly?: boolean;
   // Actions the host offers in the tab's context menu on a text selection. Choosing one tells the
   // shell, which shows the person what would be sent and only sends after they confirm.
   readonly assistant?: { readonly actions: readonly LocalWebAssistantAction[] };
