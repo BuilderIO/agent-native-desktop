@@ -35,7 +35,7 @@ import {
 import { captureVisibleApp } from "./captureVisibleApp";
 import { applyVisibleSource } from "./applyVisibleSource";
 import { isCanvasDiscussion } from "@t3tools/shared/alwaysOnPolicy";
-import { runUserMessageIds } from "../launcher/sourceTurn";
+import { isBackgroundSourceTurn, runUserMessageIds } from "../launcher/sourceTurn";
 import { createShownChats, holdForShownChat } from "./shownChats";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
 import { GithubSearchConsent } from "../launcher/GithubSearchConsent";
@@ -266,8 +266,12 @@ export function WorkspaceAppAutomation({
               !disposed &&
               isVisible(request.threadId) &&
               (scene === undefined || scene === editorScene());
+            const backgroundSource =
+              (input.operation === "prepareSource" || input.operation === "applySource") &&
+              isBackgroundSourceTurn(installThread, input.appId, input.messageId);
             if (
               allowed &&
+              !backgroundSource &&
               ((input.operation === "acquireApp" && !isInstallThread(installThread)) ||
                 // Setup starts only with its chat and editor on screen; leaving within the first
                 // seconds must defer it to the return, not fail it.
@@ -340,7 +344,8 @@ export function WorkspaceAppAutomation({
               );
             } else if (input.operation === "applySource") {
               response = await applyVisibleSource(installThread, input, (owner) => {
-                if (!onScreen()) return false;
+                if (!backgroundSource && !onScreen()) return false;
+                if (disposed) return false;
                 const projection = registry.get(
                   environmentThreadDetails.quietThreadAtom(installThread),
                 )?.projection;

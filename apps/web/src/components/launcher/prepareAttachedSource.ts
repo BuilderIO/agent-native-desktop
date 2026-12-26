@@ -14,7 +14,12 @@ import { readEnvironmentScope } from "~/state/session";
 import { prepareEditorSource, sourceEditor } from "./editorFeatureRequest";
 import { activeEditorChat } from "./library";
 import { hasSource, source } from "./sourceClient";
-import { preparedSourceCheckout, preparedSourceWorkspace, rememberSourceDraft } from "./sourceTurn";
+import {
+  isBackgroundSourceTurn,
+  preparedSourceCheckout,
+  preparedSourceWorkspace,
+  rememberSourceDraft,
+} from "./sourceTurn";
 
 // An app has one managed checkout. Changing the foreground tab doesn't stop
 // the previous provider from editing it.
@@ -57,36 +62,48 @@ const decisions = new Map<
   }
 >();
 
+function validSourceTurn(
+  ref: ScopedThreadRef,
+  runId: AppSettingRequest["runId"],
+  operation: "setAppSetting" | "prepareSource",
+) {
+  const chat = readThreadShell(ref);
+  if (
+    !hasSource ||
+    appAtomRegistry.get(localEnvironmentIdAtom) !== ref.environmentId ||
+    !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope) ||
+    chat?.runtime?.activeRunId !== runId ||
+    chat.linkOrigin ||
+    chat.delegatedFrom ||
+    chat.interactionMode !== "default" ||
+    (chat.runtimeMode !== "auto" && chat.runtimeMode !== "full-access")
+  )
+    return null;
+  if (chat.worktreePath) {
+    if (operation !== "setAppSetting") return null;
+    const project = readProject({ environmentId: ref.environmentId, projectId: chat.projectId });
+    const child = workspaceRelativeFilePath(chat.worktreePath, project?.workspaceRoot);
+    if (!project?.isScratch || !child || child === "." || child.includes("/")) return null;
+  }
+  return chat;
+}
+
 function attachedAppTurn(
   ref: ScopedThreadRef,
   appId: string,
   runId: AppSettingRequest["runId"],
   operation: "setAppSetting" | "prepareSource",
+  background = false,
 ) {
   const key = scopedThreadKey(ref);
-  const tab = useLauncherThreads.getState().get(key);
+  const tab = background ? undefined : useLauncherThreads.getState().get(key);
   return () => {
-    const chat = readThreadShell(ref);
     if (
-      !hasSource ||
-      tab?.active !== "editor:" + appId ||
-      useLauncherThreads.getState().get(key) !== tab ||
-      appAtomRegistry.get(localEnvironmentIdAtom) !== ref.environmentId ||
-      !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope) ||
-      chat?.runtime?.activeRunId !== runId ||
-      chat.linkOrigin ||
-      chat.delegatedFrom ||
-      chat.interactionMode !== "default" ||
-      (chat.runtimeMode !== "auto" && chat.runtimeMode !== "full-access")
+      !background &&
+      (tab?.active !== "editor:" + appId || useLauncherThreads.getState().get(key) !== tab)
     )
       return null;
-    if (chat.worktreePath) {
-      if (operation !== "setAppSetting") return null;
-      const project = readProject({ environmentId: ref.environmentId, projectId: chat.projectId });
-      const child = workspaceRelativeFilePath(chat.worktreePath, project?.workspaceRoot);
-      if (!project?.isScratch || !child || child === "." || child.includes("/")) return null;
-    }
-    return chat;
+    return validSourceTurn(ref, runId, operation);
   };
 }
 
@@ -109,18 +126,22 @@ export async function prepareAttachedSource(
   visible: () => boolean,
 ) {
   const { appId, projectId, runId, messageId } = input;
-  const attached = attachedAppTurn(ref, appId, runId, input.operation);
+  const background = isBackgroundSourceTurn(ref, appId, messageId);
+  const attached = attachedAppTurn(ref, appId, runId, input.operation, background);
   const key = scopedThreadKey(ref);
+
   const project = { environmentId: ref.environmentId, projectId };
   const root = readProject(project)?.workspaceRoot;
   // Setup can take minutes. Looking at another window or chat meanwhile is not a reason to drop
-  // it: only the start needs this chat on screen, and later checks keep the turn's ownership.
+  // it: only a foreground start needs this chat on screen, and later checks keep turn ownership.
+  // Background phone edits own their app and checkout without touching the visible Mac tab.
   const current = () =>
     !!sourceEditor(appId) &&
     !!root &&
     readProject(project)?.workspaceRoot === root &&
     attached()?.projectId === projectId;
-  if (!visible() || activeEditorChat() !== appId || !current()) return { reason: "stale" };
+  if (!background && (!visible() || activeEditorChat() !== appId)) return { reason: "stale" };
+  if (!current()) return { reason: "stale" };
   if (editorSourceBusy(appId, ref)) return { reason: "busy" };
   const previous = decisions.get(appId);
   const checkout = preparedSourceCheckout(appId, ref.threadId);
@@ -143,6 +164,8 @@ export async function prepareAttachedSource(
       undefined,
       true,
       key,
+      background,
+      background ? messageId : undefined,
     ).catch(() => "failed" as const);
     if (typeof prepared === "string") {
       const result = { reason: prepared };
@@ -157,6 +180,9 @@ export async function prepareAttachedSource(
       appId,
       prepared.baseline,
       ref.threadId,
+      false,
+      undefined,
+      { background },
     );
     if (!current()) return { reason: "stale" };
     const result = {

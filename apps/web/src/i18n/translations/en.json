@@ -26667,5 +26667,6 @@
   "cf8cde4493404d55": "Voice setup",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Fill in the localhost address for Vite, Next.js, Astro or Storybook in one click. It doesn’t scan your ports.",
-  "35c494ce59241844": "Fit a JPEG under a size limit, such as 50 KB, without guessing at the quality slider."
+  "35c494ce59241844": "Fit a JPEG under a size limit, such as 50 KB, without guessing at the quality slider.",
+  "5025ff216b427b37": ["Undo ", ["name"]]
 }

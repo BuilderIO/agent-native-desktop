@@ -32,6 +32,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.desktopHandoffSubscribe]: "desktopHandoff",
   [WS_METHODS.desktopHandoffOpenApp]: "desktopHandoff",
   [WS_METHODS.desktopHandoffCloseApp]: "desktopHandoff",
+  [WS_METHODS.desktopHandoffPhoneRequest]: "desktopHandoff",
   [WS_METHODS.desktopHandoffEditApp]: "desktopHandoff",
   [WS_METHODS.desktopHandoffGetReview]: "desktopHandoff",
   [WS_METHODS.desktopHandoffRequest]: "desktopHandoff",

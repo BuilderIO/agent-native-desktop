@@ -25404,5 +25404,6 @@
   "cf8cde4493404d55": "Voice setup",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "一键填入 Vite、Next.js、Astro 或 Storybook 的 localhost 地址。不会扫描你的端口。",
-  "35c494ce59241844": "将 JPEG 压缩到例如 50 KB 的大小限制内，无需猜测质量滑块。"
+  "35c494ce59241844": "将 JPEG 压缩到例如 50 KB 的大小限制内，无需猜测质量滑块。",
+  "5025ff216b427b37": ["撤销", ["name"]]
 }

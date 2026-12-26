@@ -129,7 +129,7 @@ export function useMacHandoff(destination: PairedMacDestination | null): MacHand
     canSubscribe
       ? desktopHandoffEnvironment.state({
           environmentId: destination.environmentId,
-          input: {},
+          input: { requests: true },
         })
       : null,
   );
@@ -267,6 +267,6 @@ export const useClosePhoneApp = () => useAtomCommand(closePhoneApp, { reportFail
 
 const editPhoneApp = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:desktop-handoff:edit-app",
-  tag: WS_METHODS.desktopHandoffEditApp,
+  tag: WS_METHODS.desktopHandoffPhoneRequest,
 });
 export const useEditPhoneApp = () => useAtomCommand(editPhoneApp, { reportFailure: false });

@@ -9,6 +9,7 @@ import { prepareAttachedSource, setVisibleAppSetting } from "./prepareAttachedSo
 import { latestSourceTurn, preparedSourceWorkspace, sourceBaseline } from "./sourceTurn";
 
 const state = vi.hoisted(() => ({ app: "", source: vi.fn(), shell: vi.fn(), local: vi.fn() }));
+vi.mock("./sourceSettlement", () => ({ observeLocalSourceTurn: vi.fn() }));
 vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: true, source: state.source }));
 vi.mock("./library", () => ({
   t3App: { id: "t3", name: "T3" },

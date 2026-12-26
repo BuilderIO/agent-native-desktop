@@ -23,6 +23,8 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
+import * as NodeFS from "node:fs";
+import type { PhoneCommit } from "./PhoneRequests.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -61,6 +63,7 @@ const source = "apps/web/src";
 const maxPatch = 2 * 1024 * 1024;
 
 interface Edition {
+  readonly messageId?: string;
   personal?: boolean;
   id: string;
   digest: string;
@@ -238,6 +241,48 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     });
   }
 
+  // execFile cannot start a process group. A cancelled build must also stop
+  // any compiler subprocesses before releasing the checkout.
+  async function runBuild(cwd: string, program: string, args: string[], signal: AbortSignal) {
+    const command = await tools.command(program);
+    signal.throwIfAborted();
+    return new Promise<void>((resolve, reject) => {
+      const child = NodeChildProcess.spawn(command.program, args, {
+        cwd,
+        env: command.env,
+        detached: true,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const stop = () => {
+        try {
+          if (child.pid) return void process.kill(-child.pid, "SIGKILL");
+        } catch {}
+        child.kill("SIGKILL");
+      };
+      const deadline = AbortSignal.timeout(300_000);
+      const cancelled = AbortSignal.any([signal, deadline]);
+      cancelled.addEventListener("abort", stop, { once: true });
+      let output = "";
+      const collect = (data: Buffer) => {
+        output = (output + data.toString()).slice(-8192);
+      };
+      child.stdout.on("data", collect);
+      child.stderr.on("data", collect);
+      child.on("error", reject);
+      child.on("close", (code) => {
+        cancelled.removeEventListener("abort", stop);
+        if (cancelled.aborted) return reject(cancelled.reason);
+        if (code === 0) return resolve();
+        const message = "Build failed. " + output.trim().slice(-1400);
+        reject(
+          missingVitePlusRuntime(output)
+            ? new MissingVitePlusRuntime({ message })
+            : new Error(message),
+        );
+      });
+    });
+  }
+
   async function verify(edition: Edition | undefined) {
     if (edition && (await fingerprint(dir(edition))) !== edition.digest)
       throw new Error("The saved edition has changed.");
@@ -273,14 +318,20 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
   // Names the version the next published save creates. Mutations are serialized.
   let checkpointTitle: string | undefined;
   let restoredFrom: string | undefined;
-  async function publish(old: State, next: State) {
+  async function publish(old: State, next: State, phone?: PhoneCommit) {
     if (old.saved?.personal && next.saved && next.saved.id !== old.previous?.id)
       next.saved = { ...next.saved, personal: true };
+    if (phone && next.saved) next.saved = { ...next.saved, messageId: phone.messageId };
     const stage = NodePath.join(root, NodeCrypto.randomUUID());
     await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
     try {
       await unchanged(old);
-      await NodeFSP.rename(stage, stateFile);
+      if (phone && next.saved) {
+        await phone.authorize(old?.saved?.id);
+        // No event may interleave Stop with the atomic pointer change and its receipt.
+        NodeFS.renameSync(stage, stateFile);
+        phone.saved(next.saved.id);
+      } else await NodeFSP.rename(stage, stateFile);
     } catch (error) {
       await NodeFSP.rm(stage, { force: true });
       throw error;
@@ -563,7 +614,12 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await replace(revision, result);
       return result;
     }
-    async function build(before: string, latest: string | undefined, mods: readonly AdaptedMod[]) {
+    async function build(
+      before: string,
+      latest: string | undefined,
+      mods: readonly AdaptedMod[],
+      signal?: AbortSignal,
+    ) {
       const text = await patch(revision, before);
       const stage = await NodeFSP.mkdtemp(NodePath.join(root, "edition-"));
       const candidate = {
@@ -572,7 +628,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         sourceDigest: NodeCrypto.hash("sha256", text),
       };
       try {
-        await run(web, vp, ["build", "--outDir", dist(candidate)]);
+        const args = ["build", "--outDir", dist(candidate)];
+        if (signal) await runBuild(web, vp, args, signal);
+        else await run(web, vp, args);
         await NodeFSP.rm(repair, { force: true });
         if (!(await exists(NodePath.join(dist(candidate), "index.html")))?.isFile())
           throw new Error("T3 build did not produce index.html.");
@@ -631,17 +689,23 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     return clean;
   }
 
-  async function ensureTools(confirm: (plan: T3SetupPlan) => Promise<boolean>) {
+  async function ensureTools(
+    confirm: (plan: T3SetupPlan) => Promise<boolean>,
+    phone?: PhoneCommit,
+  ) {
     setupAllowed = false;
     await initialize();
     const state = await read();
+    phone?.check(state.saved?.id);
     await tools.ensure(!(await checkout(state.active).prepared()), confirm);
+    phone?.check(state.saved?.id);
     setupAllowed = true;
   }
 
-  async function prepare() {
+  async function prepare(phone?: PhoneCommit) {
     await initialize();
     let state = await read();
+    phone?.check(state.saved?.id);
     let active = checkout(state.active);
     if (!setupAllowed && !(await active.prepared()))
       throw new Error("Confirm T3 setup before preparing the editor.");
@@ -736,8 +800,13 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     await publish(state, { ...state, preview: undefined });
     return expected;
   }
-  async function preview(reviewedPatch?: string, applyWorkspace?: string, personal?: State) {
-    if (!personal) await prepare();
+  async function preview(
+    reviewedPatch?: string,
+    applyWorkspace?: string,
+    personal?: State,
+    phone?: PhoneCommit,
+  ) {
+    if (!personal) await prepare(phone);
     const state = personal ?? (await recover(await read()));
     const active = checkout(state.active);
     if (
@@ -754,7 +823,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       ? await carryAdapted(await readAdapted(dir(state.saved)), active, before)
       : [];
     const candidate: Edition = {
-      ...(await active.build(before, personal ? undefined : latest, adapted)),
+      ...(await active.build(before, personal ? undefined : latest, adapted, phone?.signal)),
       ...(state.saved?.order && { order: state.saved.order }),
     };
     try {
@@ -765,7 +834,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         if (personal) await verify(state.saved);
         if (personal && (await active.hasStagedChanges()))
           throw new Error("Staged files changed during the build.");
-        await keep(state, personal ? { ...candidate, personal: true } : candidate);
+        await keep(state, personal ? { ...candidate, personal: true } : candidate, phone);
       } else {
         await publish(state, { ...state, preview: candidate });
       }
@@ -789,20 +858,28 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     await keep(state, shown);
     return dist(shown);
   }
-  async function keep(state: State, shown: Edition) {
+  async function keep(state: State, shown: Edition, phone?: PhoneCommit) {
     const active = checkout(state.active);
-    // Recorded before the version is committed: a kept change is never missing from history.
-    const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
-    await remember(shown, state.active.revision, kind);
+    // A cancelled phone save must not leave an entry or consume the staged marker.
+    const record = async () => {
+      const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
+      await remember(shown, state.active.revision, kind);
+    };
+    if (!phone) await record();
     checkpointTitle ??= checkpointTitleForPatch(
       await NodeFSP.readFile(delta(shown), "utf8").catch(() => ""),
     );
-    await publish(state, {
-      active: state.active,
-      saved: shown,
-      previous: state.saved,
-      skipAutomatic: state.skipAutomatic,
-    });
+    await publish(
+      state,
+      {
+        active: state.active,
+        saved: shown,
+        previous: state.saved,
+        skipAutomatic: state.skipAutomatic,
+      },
+      phone,
+    );
+    if (phone) await record();
     await history.unstage().catch(() => undefined);
     await refresh(active.workspace);
   }
@@ -1090,8 +1167,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     const queued = serial(fn);
     return (...args: A) => withLocalModWork(() => queued(...args));
   }
-  async function applyReviewed(change: ReviewedChange, addition?: AdaptedMod) {
+  async function applyReviewed(change: ReviewedChange, addition?: AdaptedMod, phone?: PhoneCommit) {
     const state = await read();
+    phone?.check(state.saved?.id);
     const stored = await readAdapted(state.saved && dir(state.saved));
     const adaptedMatch =
       !!addition ||
@@ -1140,9 +1218,11 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     checkpointTitle = reviewedTitle(change);
     await commitReviewed<Edition, State>(state, repo, resolved.change, {
       verify,
-      publish,
+      stockless: !!phone,
+      publish: (old, next) =>
+        publish(old, next, next.saved?.id !== old.saved?.id ? phone : undefined),
       build: async (tree, delta) => ({
-        ...(await repo.build(tree, delta, resolved.mods)),
+        ...(await repo.build(tree, delta, resolved.mods, phone ? change.signal : undefined)),
         order: [...new Set(order)],
       }),
       retire: (edition) => NodeFSP.rm(dir(edition), { recursive: true, force: true }),
@@ -1192,7 +1272,23 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       return { applied: true, clientDir };
     }),
     reviewedUndo: async () => (await read()).reviewedUndo,
-    applyReviewed: mutation((change: ReviewedChange) => applyReviewed(change)),
+    applyReviewed: mutation((change: ReviewedChange, phone?: PhoneCommit) =>
+      applyReviewed(change, undefined, phone),
+    ),
+    phoneSaved: async () => (await read()).saved,
+    phonePlan: serial(async () => {
+      const state = await read();
+      const repo = checkout(state.active);
+      const prepared = await repo.prepared();
+      const plan = await tools.ensure(!prepared);
+      if (prepared)
+        await repo.assertClean(state.saved).catch(() => {
+          throw new Error(
+            "Check this app on your Mac. Save or discard unfinished changes there, then try again.",
+          );
+        });
+      return plan;
+    }),
     ensureTools: mutation(ensureTools),
     reviewNeedsTools: serial(async () => {
       const { active } = await read();
@@ -1218,7 +1314,9 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       return dist(candidate);
     }),
     preview: mutation((patch?: string) => preview(patch)),
-    applyDraft: mutation((workspace: string, patch: string) => preview(patch, workspace)),
+    applyDraft: mutation((workspace: string, patch: string, phone?: PhoneCommit) =>
+      preview(patch, workspace, undefined, phone),
+    ),
     save: mutation(save),
     rollback: mutation(rollback),
     discard: mutation(discard),

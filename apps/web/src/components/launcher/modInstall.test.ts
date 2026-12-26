@@ -62,6 +62,27 @@ it("waits for a real scoped tool call after reconnect and consumes only the sele
   expect(write).toHaveBeenCalledOnce();
 });
 
+it("keeps a claimed build alive when the tool times out and chat finishes first", async () => {
+  const item = session();
+  const started = Promise.withResolvers<void>();
+  const built = Promise.withResolvers<"reload">();
+  const work = runModInstall("t3", "slow", "Slow", router, async () => {
+    started.resolve();
+    return built.promise;
+  });
+  await item.thread;
+  chat.claimInstallMod.mockReturnValue(true);
+  const tool = claimModTool(thread, request("slow"));
+  await started.promise;
+  item.turn.resolve(true);
+  await item.turn.promise;
+  expect(item.signal.aborted).toBe(false);
+  expect(item.finish).not.toHaveBeenCalled();
+  built.resolve("reload");
+  expect(await work).toBe(true);
+  expect(await tool).toMatchObject({ status: "ok" });
+  expect(item.finish).toHaveBeenCalledWith("reload");
+});
 it("does not treat a successful turn as an installation receipt", async () => {
   const item = session();
   const apply = vi.fn(async () => true);

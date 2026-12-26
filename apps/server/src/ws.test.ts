@@ -9,8 +9,10 @@ import {
 } from "@t3tools/provider-core/server/driver";
 import { makeManualOnlyProviderMaintenanceCapabilities } from "@t3tools/provider-core/server/maintenanceResolver";
 import { fromRunner } from "@t3tools/provider-core/server/textGenerationOperations";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import { assert, it } from "@effect/vitest";
+import { vi } from "vite-plus/test";
 import {
   AuthAccessReadScope,
   AuthEnvironmentScope,
@@ -18,6 +20,10 @@ import {
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
   AuthSessionId,
+  AuthStandardClientScopes,
+  type DesktopHandoffSnapshot,
+  type DesktopHandoffStatusReport,
+  ServerSettingsError,
   CALM_HOST_PRESSURE,
   CheckpointId,
   CheckpointRef,
@@ -90,6 +96,10 @@ import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import { Headers, HttpRouter, HttpServer } from "effect/http";
 import * as Context from "effect/Context";
+import * as ServerConfig from "./config.ts";
+import * as DesktopHandoffService from "./desktopHandoff/DesktopHandoffService.ts";
+import { phoneChannel } from "./desktopHandoff/phoneChannel.ts";
+import * as DesktopTelemetryReceiver from "./resourceTelemetry/DesktopTelemetryReceiver.ts";
 import * as Ws from "./ws.ts";
 import { type Rpc, RpcGroup, RpcMessage, RpcSerialization, RpcServer } from "effect/rpc";
 import * as RpcTest from "effect/rpc/RpcTest";
@@ -669,6 +679,346 @@ it.live("shell resume skips unknown types, synchronizes, and receives the live t
 
 it.live("shell resume with app approvals replays the approvals snapshot before synchronizing", () =>
   resumeSkipsUnknownTypes("shell-apps"),
+);
+
+const phoneDenials = [
+  "scope lost",
+  "session removed",
+  "other session only",
+  "session lookup failed",
+  "settings lookup failed",
+  "setting off",
+  "policy off",
+] as const;
+
+const makePhoneClient = Effect.fn("test.makePhoneClient")(function* (
+  scopes: ReadonlyArray<AuthEnvironmentScope> = AuthStandardClientScopes,
+  options: { policyOff?: boolean; duringFirstCheck?: Effect.Effect<void> } = {},
+) {
+  const sessions = yield* SessionStore.SessionStore;
+  const { sessionId } = yield* sessions.issue({ subject: "paired-phone" });
+  const session = (yield* sessions.listActive()).find((s) => s.sessionId === sessionId)!;
+  const other = AuthSessionId.make("another-phone");
+  const policy = {
+    organization: "Example Corp",
+    lockedSettings: [],
+    limits: { previewTunnel: !options.policyOff },
+  };
+  const settings = yield* ServerSettings.ServerSettingsService.pipe(
+    Effect.provide(ServerSettings.layerTest({ enablePreviewTunnel: true }, policy)),
+  );
+  let denial: (typeof phoneDenials)[number] | undefined;
+  const auth = overrideService(EnvironmentAuth.EnvironmentAuth, {
+    listSessions: () => {
+      switch (denial) {
+        case "scope lost":
+          return Effect.succeed([{ ...session, scopes: [AuthOrchestrationReadScope] as const }]);
+        case "session removed":
+          return Effect.succeed([]);
+        case "other session only":
+          return Effect.succeed([{ ...session, sessionId: other }]);
+        case "session lookup failed":
+          return Effect.fail(new EnvironmentAuth.ServerAuthSessionsListError({ cause: "offline" }));
+        default:
+          return Effect.succeed([session]);
+      }
+    },
+  });
+  const app = { id: "t3", version: "base", name: "Editor" };
+  const report: DesktopHandoffStatusReport = {
+    version: 1,
+    type: "desktopHandoffStatus",
+    opened: true,
+    phoneResult: {
+      ...app,
+      requestId: "change",
+      messageId: "m",
+      threadId: "chat",
+      state: "working",
+    },
+    requests: [sessionId, other].map((id) => ({
+      session: phoneChannel(id, "requests"),
+      request: { ...app, requestId: id, messageId: id, state: "working" as const },
+    })),
+    snapshot: {
+      available: true,
+      packages: [],
+      editors: [],
+      t3: {
+        supported: true,
+        prepared: false,
+        saved: false,
+        previewing: false,
+        updating: false,
+        canRollback: false,
+        mods: [],
+      },
+      updatedAt: 1,
+      phoneApps: [app],
+      phoneMods: [],
+      phoneRequestError: "unavailable",
+      customizableApps: [app],
+      unreadablePhoneAppIds: ["notes"],
+    },
+  };
+  const bus = yield* PubSub.unbounded<DesktopHandoffStatusReport>();
+  let revoke = false;
+  let streaming = false;
+  let checking = false;
+  let duringFirstCheck = options.duringFirstCheck;
+  const publish = (queryId?: string) =>
+    PubSub.publish(bus, { ...report, ...(queryId && { queryId }) }).pipe(Effect.asVoid);
+  const config = yield* ServerConfig.ServerConfig;
+  const service = yield* DesktopHandoffService.make().pipe(
+    Effect.provide(
+      Layer.mergeAll(
+        Layer.succeed(HostProcess.Platform, "darwin"),
+        Layer.succeed(ServerConfig.ServerConfig, {
+          ...config,
+          mode: "desktop",
+          desktopHandoff: true,
+          desktopTelemetryControlFd: 5,
+        }),
+        DesktopTelemetryReceiver.layerTest({
+          desktopHandoffStatus: PubSub.subscribe(bus).pipe(
+            Effect.map((sub) => ({
+              latest: Option.some(report),
+              changes: Stream.fromSubscription(sub),
+            })),
+          ),
+          queryDesktopHandoffStatus: (queryId) => {
+            checking = true;
+            if (streaming) return Effect.void;
+            if (revoke) {
+              revoke = false;
+              denial = "session removed";
+            }
+            return publish(queryId);
+          },
+        }),
+      ),
+    ),
+  );
+  const client = yield* RpcTest.makeClient(Ws.DesktopHandoffWsRpcGroup).pipe(
+    Effect.provide(
+      Ws.layerDesktopHandoffWsRpc({ ...session, scopes }).pipe(
+        Layer.provide(
+          Layer.mergeAll(
+            auth,
+            Layer.succeed(ServerSettings.ServerSettingsService, {
+              ...settings,
+              getSettings: Effect.suspend(() => {
+                if (denial === "settings lookup failed") {
+                  return Effect.fail(
+                    new ServerSettingsError({ settingsPath: "<memory>", operation: "read-file" }),
+                  );
+                }
+                if (!checking || !duringFirstCheck) return settings.getSettings;
+                const pause = duringFirstCheck;
+                duringFirstCheck = undefined;
+                return settings.getSettings.pipe(Effect.tap(() => pause));
+              }),
+            }),
+            Layer.succeed(DesktopHandoffService.DesktopHandoffService, service),
+          ),
+        ),
+        Layer.merge(RpcAuthorization.layer(scopes)),
+        Layer.merge(
+          RpcInstrumentation.makeRpcInstrumentationLayer({
+            userAgent: undefined,
+            surface: undefined,
+          }),
+        ),
+      ),
+    ),
+  );
+  return {
+    client,
+    service,
+    sessionId,
+    publish,
+    revokeOnReply: () => {
+      revoke = true;
+    },
+    subscribe: () =>
+      Effect.gen(function* () {
+        // Start from the cache. Only an explicit publish should produce another Mac report.
+        streaming = true;
+        const queue = yield* Queue.unbounded<DesktopHandoffSnapshot>();
+        yield* client[WS_METHODS.desktopHandoffSubscribe]({ requests: true }).pipe(
+          Stream.runForEach((snapshot) => Queue.offer(queue, snapshot)),
+          Effect.forkScoped,
+        );
+        return Queue.take(queue);
+      }),
+    setDenial: (reason?: (typeof phoneDenials)[number]) => {
+      const previous = denial;
+      denial = reason;
+      policy.limits.previewTunnel = reason !== "policy off";
+      if (previous !== "setting off" && reason !== "setting off") return Effect.void;
+      return settings.updateSettings({ enablePreviewTunnel: reason !== "setting off" });
+    },
+  };
+});
+
+it.effect("phone actions recheck live access before calling the desktop", () =>
+  Effect.gen(function* () {
+    const { client, service, setDenial } = yield* makePhoneClient();
+    using request = vi.spyOn(service, "phoneRequest");
+    using edit = vi.spyOn(service, "editApp");
+    using open = vi.spyOn(service, "openApp");
+    using close = vi.spyOn(service, "closeApp");
+    const app = { id: "t3", version: "base" };
+    const change = { ...app, prompt: "Change the sidebar" };
+    const actions = () => [
+      client[WS_METHODS.desktopHandoffPhoneRequest]({
+        ...change,
+        action: "edit",
+        requestId: "change",
+      }).pipe(Effect.asVoid),
+      client[WS_METHODS.desktopHandoffEditApp](change).pipe(Effect.asVoid),
+      client[WS_METHODS.desktopHandoffOpenApp](app).pipe(Effect.asVoid),
+      client[WS_METHODS.desktopHandoffCloseApp]({ launchId: "launch" }).pipe(Effect.asVoid),
+    ];
+    for (const action of actions()) yield* action;
+    for (const reason of phoneDenials) {
+      yield* setDenial(reason);
+      for (const action of actions()) {
+        const error = yield* Effect.flip(action);
+        assert.strictEqual(
+          error._tag === "DesktopHandoffError" && error.reason,
+          "unavailable",
+          reason,
+        );
+      }
+      for (const spy of [request, edit, open, close]) {
+        assert.strictEqual(spy.mock.calls.length, 1, reason);
+      }
+    }
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+const assertRestrictedHandoff = (snapshot: DesktopHandoffSnapshot) => {
+  assert.isTrue(snapshot.available);
+  assert.isUndefined(snapshot.phoneApps);
+  assert.isUndefined(snapshot.phoneMods);
+  assert.isUndefined(snapshot.phoneRequests);
+  assert.isUndefined(snapshot.phoneRequestError);
+  assert.isUndefined(snapshot.customizableApps);
+  assert.isUndefined(snapshot.unreadablePhoneAppIds);
+};
+
+it.effect("handoff status and the first snapshot respect the connection's scopes", () =>
+  Effect.gen(function* () {
+    const { client, sessionId } = yield* makePhoneClient();
+    const first = yield* Stream.runHead(
+      client[WS_METHODS.desktopHandoffSubscribe]({ requests: true }),
+    );
+    assert.deepStrictEqual(
+      Option.getOrThrow(first).phoneRequests?.map((request) => request.requestId),
+      [sessionId],
+    );
+    const limited = yield* makePhoneClient([AuthOrchestrationReadScope]);
+    assertRestrictedHandoff(yield* limited.client[WS_METHODS.desktopHandoffGetStatus]({}));
+    const restricted = Option.getOrThrow(
+      yield* Stream.runHead(limited.client[WS_METHODS.desktopHandoffSubscribe]({ requests: true })),
+    );
+    assertRestrictedHandoff(restricted);
+    assert.isTrue(restricted.macOnly);
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+const assertPrivateHandoff = (snapshot: DesktopHandoffSnapshot, sessionId: AuthSessionId) => {
+  assert.isUndefined(snapshot.macOnly);
+  assert.strictEqual(snapshot.phoneApps?.[0]?.id, "t3");
+  assert.deepStrictEqual(snapshot.phoneMods, []);
+  assert.strictEqual(snapshot.phoneRequestError, "unavailable");
+  assert.strictEqual(snapshot.customizableApps?.[0]?.id, "t3");
+  assert.deepStrictEqual(snapshot.unreadablePhoneAppIds, ["notes"]);
+  assert.deepStrictEqual(
+    snapshot.phoneRequests?.map((r) => r.requestId),
+    [sessionId],
+  );
+};
+
+it.effect("status checks access after the desktop replies and fails closed", () =>
+  Effect.gen(function* () {
+    const { client, setDenial, revokeOnReply } = yield* makePhoneClient();
+    const status = () => client[WS_METHODS.desktopHandoffGetStatus]({});
+    const allowed = yield* status();
+    assert.strictEqual(allowed.phoneApps?.[0]?.id, "t3");
+    assert.isUndefined(allowed.phoneRequests);
+    revokeOnReply();
+    assertRestrictedHandoff(yield* status());
+    for (const reason of phoneDenials) {
+      if (reason === "policy off") continue;
+      yield* setDenial(reason);
+      assertRestrictedHandoff(yield* status());
+    }
+    yield* setDenial();
+    assert.strictEqual((yield* status()).phoneApps?.[0]?.id, "t3");
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.effect("a managed policy blocks phone data on status and on the first cached report", () =>
+  Effect.gen(function* () {
+    const { client } = yield* makePhoneClient(AuthStandardClientScopes, { policyOff: true });
+    assertRestrictedHandoff(yield* client[WS_METHODS.desktopHandoffGetStatus]({}));
+    const first = Option.getOrThrow(
+      yield* Stream.runHead(client[WS_METHODS.desktopHandoffSubscribe]({ requests: true })),
+    );
+    assertRestrictedHandoff(first);
+    assert.isTrue(first.macOnly);
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.effect("an open handoff stream rechecks each report and refreshes on setting changes", () =>
+  Effect.gen(function* () {
+    const { subscribe, sessionId, publish, setDenial } = yield* makePhoneClient();
+    const next = yield* subscribe();
+    assertPrivateHandoff(yield* next, sessionId);
+    const restricted = Effect.gen(function* () {
+      const snapshot = yield* next;
+      assertRestrictedHandoff(snapshot);
+      assert.isTrue(snapshot.macOnly);
+    });
+    for (const reason of phoneDenials) {
+      if (reason === "policy off" || reason === "setting off") continue;
+      yield* setDenial(reason);
+      yield* publish();
+      yield* restricted;
+      yield* setDenial();
+      yield* publish();
+      assertPrivateHandoff(yield* next, sessionId);
+    }
+    // No desktop report. The same setting twice must not produce two restricted snapshots.
+    yield* setDenial("setting off");
+    yield* restricted;
+    yield* setDenial("setting off");
+    yield* setDenial();
+    assertPrivateHandoff(yield* next, sessionId);
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
+);
+
+it.effect("a setting change during the first handoff check reaches the open stream", () =>
+  Effect.gen(function* () {
+    const checked = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
+    const { subscribe, setDenial } = yield* makePhoneClient(AuthStandardClientScopes, {
+      duringFirstCheck: Deferred.succeed(checked, undefined).pipe(
+        Effect.andThen(Deferred.await(release)),
+      ),
+    });
+    const next = yield* subscribe();
+    yield* Deferred.await(checked);
+    yield* setDenial("setting off");
+    yield* Deferred.succeed(release, undefined);
+    // The first check already read the previous value. No second Mac report is coming.
+    const first = yield* next;
+    const last = first.macOnly ? first : yield* next;
+    assertRestrictedHandoff(last);
+    assert.isTrue(last.macOnly);
+  }).pipe(Effect.provide(Layer.fresh(layerConfigSources)), Effect.scoped),
 );
 
 const makeModIdeaClient = Effect.fn("test.makeModIdeaClient")(function* (

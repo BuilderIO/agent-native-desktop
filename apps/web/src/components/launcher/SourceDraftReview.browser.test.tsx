@@ -20,6 +20,7 @@ import { act, render } from "../../../test/render";
 import { acquire, closeEditor, editors, noteModChanges, setEditor, setTabEdition } from "./library";
 import { applySourceDraft } from "./applySourceDraft";
 import { SourceDraftReview } from "./SourceDraftReview";
+import { settleSourceTurn } from "./sourceSettlement";
 import { rememberSourceDraft } from "./sourceTurn";
 import { SourceTurnStatus } from "./SourceTurnStatus";
 import "~/index.css";
@@ -32,7 +33,7 @@ vi.mock("~/state/queries", () => ({
   useTurnItemDetail: (target: unknown) => (target ? detail(target) : { isSuccess: false }),
 }));
 vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: true, source }));
-it("offers only a completed clean-start turn, checks the patch again, and keeps applying after leaving chat", async () => {
+it("reviews an unowned draft after restart only on completion, rechecks the patch and applies after leaving chat", async () => {
   const workspace = "/managed/figcraft";
   const id = "figcraft";
   const patch =
@@ -48,15 +49,14 @@ it("offers only a completed clean-start turn, checks the patch again, and keeps 
   setEditor(id, true, { source: workspace });
   try {
     source
-      .mockResolvedValueOnce({ draftDigest: "" })
       .mockResolvedValueOnce({ draftDigest: digest })
       .mockRejectedValueOnce(
         new Error(`Only regular source files in web/ can be edited (${file} is not allowed).`),
       )
       .mockResolvedValueOnce({ patch: "stale" })
       .mockResolvedValueOnce({ patch })
-      .mockReturnValueOnce(building.promise);
-    await rememberSourceDraft(workspace, "turn");
+      .mockReturnValueOnce(building.promise)
+      .mockResolvedValue({ draftDigest: "" });
     const view = (completed: boolean, pending = false) => (
       <GTProvider translations={{ en: {} }} locale="en">
         <SourceTurnStatus
@@ -77,7 +77,7 @@ it("offers only a completed clean-start turn, checks the patch again, and keeps 
     expect(review.query()).toBeNull();
     await screen.rerender(view(true));
     await expect.element(review).toBeEnabled();
-    expect(source).toHaveBeenCalledTimes(2);
+    expect(source).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Changes to FigCraft are ready.").query()).toBeNull();
     await review.click();
     await expect.element(screen.getByRole("alert")).toBeVisible();
@@ -187,6 +187,22 @@ it("offers Apply only for this Auto turn’s exact edit and rechecks the target 
       ...projection,
       thread: { ...projection.thread, runtimeMode: "auto" as const },
       attempts: [attempt],
+      messages: [
+        {
+          id: run.userMessageId,
+          threadId: run.threadId,
+          runId: run.id,
+          nodeId: null,
+          role: "user" as const,
+          text: "Switch to dark mode",
+          attachments: [],
+          streaming: false,
+          createdAt: run.requestedAt,
+          updatedAt: run.requestedAt,
+          createdBy: "user" as const,
+          creationSource: "web" as const,
+        },
+      ],
     },
   };
   detail.mockReset().mockReturnValue({ isSuccess: false });
@@ -217,22 +233,33 @@ it("offers Apply only for this Auto turn’s exact edit and rechecks the target 
         />
       </GTProvider>
     );
-    await using screen = await render(
-      view({
-        attempts: [
-          {
-            ...attempt,
-            startedModes: { runtimeMode: "approval-required", interactionMode: "default" },
+    const strict = {
+      attempts: [
+        {
+          ...attempt,
+          startedModes: {
+            runtimeMode: "approval-required" as const,
+            interactionMode: "default" as const,
           },
-        ],
-      }),
+        },
+      ],
+    };
+    await settleSourceTurn(
+      { ...turn, projection: { ...turn.projection, ...strict } },
+      run.userMessageId,
     );
+    await using screen = await render(view(strict));
     const button = screen.getByRole("status").getByRole("button", { name: "Apply", exact: true });
     await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeEnabled();
     expect(button.query()).toBeNull();
     expect(detail).not.toHaveBeenCalled();
     // The Auto turn builds on its own. A stale review falls back to the exact-edit Apply.
     review.mockResolvedValueOnce({ patch: `${patch}\n` });
+    await screen.rerender(<div />);
+    read.mockResolvedValueOnce({ draftDigest: "" });
+    await rememberSourceDraft(workspace, run.userMessageId, id);
+    await settleSourceTurn(turn, run.userMessageId);
+    expect(review).toHaveBeenCalledOnce();
     await screen.rerender(view());
     await vi.waitFor(() => expect(detail).toHaveBeenCalled());
     expect(apply).not.toHaveBeenCalled();
@@ -300,6 +327,7 @@ it("offers Apply only for this Auto turn’s exact edit and rechecks the target 
 });
 
 it("keeps a successful OpenCode review receipt when the same conversation reopens", async () => {
+  using _environment = installFakeEnvironment([]);
   const id = "opencode";
   const workspace = "/managed/opencode";
   const app = editors.find((entry) => entry.id === id)!;
@@ -338,9 +366,13 @@ it("keeps a successful OpenCode review receipt when the same conversation reopen
   try {
     await acquire(app, "open");
     setEditor(id, true);
-    await rememberSourceDraft(workspace, "tips", id);
+    const thread = threadWithHistory("tips", 1);
+    const run = thread.runs[0]!;
+    const { projection } = launchFakeThread(thread);
+    await rememberSourceDraft(workspace, run.userMessageId, id);
     draftDigest = digest;
-    await using screen = await render(view("tips"));
+    await settleSourceTurn({ environmentId: ENVIRONMENT_ID, run, projection }, run.userMessageId);
+    await using screen = await render(view(run.userMessageId));
     await screen.getByRole("button", { name: "Review changes" }).click();
     await page.getByRole("button", { name: "Apply", exact: true }).click();
     await expect.element(screen.getByRole("button", { name: "Open OpenCode" })).toBeVisible();
@@ -348,7 +380,7 @@ it("keeps a successful OpenCode review receipt when the same conversation reopen
     closeEditor(id);
     await acquire(app, "open");
     setEditor(id, true);
-    await screen.rerender(view("tips"));
+    await screen.rerender(view(run.userMessageId));
     await expect.element(screen.getByRole("button", { name: "Open OpenCode" })).toBeVisible();
     expect(screen.container.textContent).not.toContain("No changes found");
     await rememberSourceDraft(workspace, "next", id);

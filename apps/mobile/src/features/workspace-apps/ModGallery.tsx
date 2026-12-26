@@ -121,8 +121,7 @@ export function ModGallery({ searchField, query }: { searchField: ReactNode; que
   const { snapshot } = useMacHandoff(selectedDestination);
   const hasMac =
     selectedDestination?.availability === "ready" &&
-    snapshot?.t3.supported &&
-    snapshot.t3.mods.length > 0;
+    (snapshot?.phoneMods?.length || (snapshot?.t3.supported && snapshot.t3.mods.length > 0));
   const visible = features.filter(
     (f) =>
       (filter === "all" || filter === f.app) &&
@@ -130,7 +129,8 @@ export function ModGallery({ searchField, query }: { searchField: ReactNode; que
       [f.title, f.name, f.summary].join(" ").toLowerCase().includes(query),
   );
   const detail = features.find((f) => f.key === opened);
-  const showMac = filter === "all" || filter === "t3";
+  const showMac =
+    filter === "all" || filter === "t3" || snapshot?.phoneMods?.some((mod) => mod.appId === filter);
   return (
     <>
       <View className="flex-row items-center gap-2">
@@ -164,7 +164,7 @@ export function ModGallery({ searchField, query }: { searchField: ReactNode; que
         </View>
       </View>
       {showMac && selectedDestination ? (
-        <MacHandoffModsSection query={query} t3Only={filter === "t3"} />
+        <MacHandoffModsSection query={query} filter={filter} />
       ) : null}
       <View>
         {visible.map((f) => {

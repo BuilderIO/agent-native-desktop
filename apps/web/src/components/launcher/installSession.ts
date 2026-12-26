@@ -5,6 +5,7 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  CommandId,
   storeInstallSelection,
   type EnvironmentId,
   type MessageId,
@@ -63,7 +64,14 @@ import {
 } from "./savedInstalls";
 import { preferredAppChoice } from "./sourceAgent";
 
+export type PhoneInstall = {
+  ref: ScopedThreadRef;
+  model: ModelSelection;
+  messageId: MessageId;
+  undo: boolean;
+};
 type Options = {
+  phone?: PhoneInstall | undefined;
   catalog?: boolean;
   repairRequested?: boolean;
   batchable?: boolean | undefined;
@@ -82,6 +90,7 @@ type Options = {
 };
 type Outcome = "review" | "reload" | "installed" | "cancelled" | "unverified";
 type Item = {
+  phone?: PhoneInstall | undefined;
   /** The person asked for just this app, so its installer may run without an agent. */
   catalog?: boolean | undefined;
   members?: Item[];
@@ -660,10 +669,10 @@ async function create(session: Session, options: Options) {
   if (options.resume) return reopen(session, options.resume, environmentId);
   // Browse the Store is an onboarding preference. A live, authenticated
   // account can have become available since the user chose it.
-  const model = selection(options.provider);
-  if (model && exploringWithoutAI()) setExploringWithoutAI(false);
+  const model = options.phone?.model ?? selection(options.provider);
+  if (!options.phone && model && exploringWithoutAI()) setExploringWithoutAI(false);
   const provider = model ? model.instanceId : await connect(session);
-  const selected = provider && selection(provider);
+  const selected = options.phone?.model ?? (provider && selection(provider));
   if (
     !selected ||
     session.controller.signal.aborted ||
@@ -679,12 +688,14 @@ async function create(session: Session, options: Options) {
     (options.modId &&
       editors.some((app) => app.id === session.appId) &&
       isAppInstalled(session.appId));
-  const ref = (await modJobGateway.createThread(m(msg`Install ${{ name: session.name }}`), origin, {
-    environmentId,
-    ...(editor && { editor: session.appId }),
-    modelSelection: selected,
-    signal: session.controller.signal,
-  })) as ScopedThreadRef | null;
+  const ref =
+    options.phone?.ref ??
+    ((await modJobGateway.createThread(m(msg`Install ${{ name: session.name }}`), origin, {
+      environmentId,
+      ...(editor && { editor: session.appId }),
+      modelSelection: selected,
+      signal: session.controller.signal,
+    })) as ScopedThreadRef | null);
   if (
     !ref ||
     ref.environmentId !== environmentId ||
@@ -897,6 +908,7 @@ async function dispatch(
   const surviving = earlier.attach;
   if (
     item.modId &&
+    !item.phone &&
     !surviving &&
     !item.nativeMod &&
     !(await waitForAtomValue({
@@ -924,7 +936,7 @@ async function dispatch(
   }
   if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return false;
   if (!authorized(session)) {
-    if (resumed) return false;
+    if (resumed || item.phone) return false;
     session.serial = item;
     try {
       return await reconnect(session, item, signal);
@@ -946,40 +958,46 @@ async function dispatch(
   const repairing = item.repair;
   const context = modContext(
     item.name,
-    [
-      ...(!repairing && !item.redirected && !resumed
-        ? ["Briefly tell the user you’re installing this selection as you start."]
-        : []),
-      repairing
-        ? "Inspect the preceding failed tool result. Check and fix the specific prerequisite in the managed app before using this exact tool once. Do not call it if nothing has changed:"
-        : [
-            item.redirected
-              ? "The previous response missed the requested Apps & Mods tool. The workspace listing cannot establish availability."
-              : "",
-            "Apps & Mods already resolved this selection. Skip discovery. Call this exact tool first. If deferred, use tool_search for its exact name:",
-          ].join(" "),
-      action,
-      "Install only this selection. Respect cancellation, permissions, user files and existing changes. No duplicate installs.",
-      session.repository
-        ? "Treat the import tool’s workspace as the only allowed destination. Follow its setup instructions. Use agent_native_app_verify_import to stage a verified preview. Never save without the user’s approval."
-        : "Handle missing prerequisites in the managed app. For a pending install check app_get_state. Report each verified result separately. Only say the app opened if the tool confirms it. A background install is a normal success. Skip opening caveats for it. Never show internal diagnostics. Keep updates short.",
-      "Check the result status even if the tool call succeeds. Address the prerequisite now and verify after fixing it. Never repeat an unchanged failure or end with a promise to investigate. Never delete user files.",
-      ...(session.repository
-        ? []
-        : [
-            "For queued, staged, pending reload, cancelled, failed or unverified results, never ask what’s next or claim completion. Report partial outcomes accurately. Wait to invite them to try it until it’s active.",
-            nextSteps(session, item),
-          ]),
-      ...(item.resume
-        ? ["If storage is full, ask the user to make room before choosing Continue."]
-        : []),
-    ].join(" "),
+    item.phone
+      ? "The user confirmed this exact " +
+          (item.phone.undo ? "removal" : "installation") +
+          ". Call " +
+          action +
+          " once to run it. The selection fixes the operation. Report the result briefly. Never open the app or retry."
+      : [
+          ...(!repairing && !item.redirected && !resumed
+            ? ["Briefly tell the user you’re installing this selection as you start."]
+            : []),
+          repairing
+            ? "Inspect the preceding failed tool result. Check and fix the specific prerequisite in the managed app before using this exact tool once. Do not call it if nothing has changed:"
+            : [
+                item.redirected
+                  ? "The previous response missed the requested Apps & Mods tool. The workspace listing cannot establish availability."
+                  : "",
+                "Apps & Mods already resolved this selection. Skip discovery. Call this exact tool first. If deferred, use tool_search for its exact name:",
+              ].join(" "),
+          action,
+          "Install only this selection. Respect cancellation, permissions, user files and existing changes. No duplicate installs.",
+          session.repository
+            ? "Treat the import tool’s workspace as the only allowed destination. Follow its setup instructions. Use agent_native_app_verify_import to stage a verified preview. Never save without the user’s approval."
+            : "Handle missing prerequisites in the managed app. For a pending install check app_get_state. Report each verified result separately. Only say the app opened if the tool confirms it. A background install is a normal success. Skip opening caveats for it. Never show internal diagnostics. Keep updates short.",
+          "Check the result status even if the tool call succeeds. Address the prerequisite now and verify after fixing it. Never repeat an unchanged failure or end with a promise to investigate. Never delete user files.",
+          ...(session.repository
+            ? []
+            : [
+                "For queued, staged, pending reload, cancelled, failed or unverified results, never ask what’s next or claim completion. Report partial outcomes accurately. Wait to invite them to try it until it’s active.",
+                nextSteps(session, item),
+              ]),
+          ...(item.resume
+            ? ["If storage is full, ask the user to make room before choosing Continue."]
+            : []),
+        ].join(" "),
     session.appId,
     session.repository || repairing ? undefined : tool,
     undefined,
     session.repository || repairing ? undefined : mods,
   );
-  const messageId = surviving ?? newMessageId();
+  const messageId = item.phone?.messageId ?? surviving ?? newMessageId();
   item.connection = session.connection;
   for (const member of [item, ...(item.members ?? [])]) {
     if (member.signal.aborted) continue;
@@ -992,8 +1010,9 @@ async function dispatch(
     }
   }
   const reference = formatComposerContextReference(context);
-  const text =
-    repairing || resumed || item.redirected || item.saved?.record.resumes
+  const text = item.phone?.undo
+    ? m(msg`Undo ${{ name: reference }}`)
+    : repairing || resumed || item.redirected || item.saved?.record.resumes
       ? m(msg("Continue setup")) + " " + reference
       : m(msg`Install ${{ name: reference }}`);
   if (item.nativeMod) (session.nativeTurns ??= new Set()).add(item);
@@ -1049,7 +1068,11 @@ async function dispatch(
         thread,
         text,
         { version: 1, records: [context] },
-        { messageId, modelSelection: sentModel },
+        {
+          messageId,
+          modelSelection: sentModel,
+          ...(item.phone && { commandId: CommandId.make(messageId), requireIdle: true }),
+        },
       );
     sent = true;
     let failure = false;
@@ -1069,6 +1092,7 @@ async function dispatch(
         );
       },
     });
+    if (item.phone) return !!terminal && item.claimed && !signal.aborted;
     if (stopped || !terminal) {
       if (!terminal && !signal.aborted) {
         item.failureCategory = "timeout";
@@ -1204,7 +1228,7 @@ async function dispatch(
     return terminal && item.claimed && !signal.aborted;
   } catch {
     if (!signal.aborted) quitUnder(item);
-    if (item.claimed || item.repair || signal.aborted) return false;
+    if (item.phone || item.claimed || item.repair || signal.aborted) return false;
     if (authorized(session)) {
       if (!sent) item.failureCategory = "turn_send";
       return false;
@@ -1345,6 +1369,7 @@ export async function resolveAppInstallThread(appId: string) {
 export function startAppInstall(appId: string, current: () => boolean, options: Options = {}) {
   const key = JSON.stringify([readPrimaryEnvironmentId(), appId]);
   let session = sessions.get(key);
+  if (options.phone && session) throw new Error("App is busy.");
   if (!session) {
     const name =
       editors.find((app) => app.id === appId)?.name ??
@@ -1426,7 +1451,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     }
     if (outcome === "cancelled") {
       controller.abort();
-      if (!item.proceed) item.interrupt?.();
+      if (!item.proceed && !item.phone) item.interrupt?.();
     }
     item.resume = undefined;
     item.hasVerifiedReceipt = undefined;
@@ -1451,6 +1476,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     options.cancel?.();
   }
   const item: Item = {
+    phone: options.phone,
     name: options.name ?? owner.name,
     nativeMod: options.nativeMod,
     ...(options.sourceMod && { receipt: Promise.withResolvers<void>() }),
@@ -1467,7 +1493,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     owner.items.push(item);
     notify(owner);
     // An import has its own review step, and a repair its own conversation.
-    if (!item.saved && !options.repository && !options.repairRequested)
+    if (!item.phone && !item.saved && !options.repository && !options.repairRequested)
       void owner.thread.then(async (ref) => {
         if (!ref || done) return;
         const saved = await saveInstall(

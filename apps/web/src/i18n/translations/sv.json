@@ -26815,5 +26815,6 @@
   "cf8cde4493404d55": "Voice setup",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Fyll i localhost-adressen för Vite, Next.js, Astro eller Storybook med ett klick. Den skannar inte dina portar.",
-  "35c494ce59241844": "Anpassa en JPEG till en storleksgräns, till exempel 50 KB, utan att gissa med kvalitetsreglaget."
+  "35c494ce59241844": "Anpassa en JPEG till en storleksgräns, till exempel 50 KB, utan att gissa med kvalitetsreglaget.",
+  "5025ff216b427b37": ["Ångra ", ["name"]]
 }

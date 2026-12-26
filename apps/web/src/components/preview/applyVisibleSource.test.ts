@@ -39,6 +39,8 @@ vi.mock("../launcher/library", () => ({
   noteModChanges: host.note,
 }));
 vi.mock("../launcher/sourceTurn", () => ({
+  isBackgroundSourceTurn: () => false,
+  recordTurnSaveReceipt: vi.fn(),
   sourceBaseline: host.baseline,
   latestSourceTurn: () => ({ messageId: host.message, digest: host.digest }),
   settledSourceTurns: host.settle,
@@ -47,7 +49,6 @@ vi.mock("../launcher/sourceTurn", () => ({
       new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("patch"))),
     ),
   }),
-  noteSourceOutcome: vi.fn(),
 }));
 vi.mock("../launcher/sourceClient", () => ({ source: host.source }));
 vi.mock("../launcher/appCapture", () => ({ captureAppTarget: host.capture }));

@@ -78,6 +78,8 @@ import { checkListing, createGitHubApps } from "./GitHubApps.ts";
 import { createLiveSourceMods, sourceModRows } from "./LiveSourceMods.ts";
 import { createCommunityApps, slugify, type CommunityTransport } from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
+import type { PhoneMod } from "@t3tools/contracts";
+import { createPhoneRequests, type PhoneCommit } from "./PhoneRequests.ts";
 import { createPhoneApps } from "./PhoneApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
 import { createEditorStyles } from "./EditorStyles.ts";
@@ -85,7 +87,11 @@ import type { AdaptationRequest } from "./ModAdaptation.ts";
 import { isReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
 import { installRevision } from "./InstallRevision.ts";
-import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
+import {
+  createReviewedInstaller,
+  reviewedPatchDigest,
+  type ReviewedItem,
+} from "./ReviewedInstaller.ts";
 import {
   appFlowyMentionsSha256,
   appFlowyMarkdownSha256,
@@ -156,7 +162,7 @@ import {
   setT3ShortcutPreference,
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
-import { AppSetting, reviewedCommands } from "@t3tools/contracts";
+import { AppSetting, reviewedCommands, PhoneProgress } from "@t3tools/contracts";
 import { plannotatorTextSizeScript } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 import { msg } from "gt-i18n";
 import { CheckpointConflictError } from "./Checkpoints.ts";
@@ -400,6 +406,8 @@ export const sourceRequest = Schema.Struct({
   background: Schema.optional(Schema.Boolean),
   /** The user already authorized this source setup: a Get, or a chat edit in Auto mode. */
   authorized: Schema.optional(Schema.Boolean),
+  ownerMessageId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
+  progress: Schema.optionalKey(PhoneProgress),
   requestId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   attemptId: Schema.optional(Schema.NonEmptyString.check(Schema.isMaxLength(128))),
   diagnosisThread: Schema.optional(ReviewedDiagnosisThread),
@@ -414,6 +422,7 @@ export const sourceRequest = Schema.Struct({
     Schema.Array(Schema.String.check(Schema.isMaxLength(120))).check(Schema.isMaxLength(512)),
   ),
   action: Schema.Literals([
+    "phoneProgress",
     "productionBuild",
     "cancelOpen",
     "cancelApproval",
@@ -1052,7 +1061,9 @@ export function createSourceLauncher(
   ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   const editions = createSourceEditions(NodePath.join(root, "t3-source"));
-  const phoneEditors = ["excalidraw", "jspaint", ...(posthogPhone ? ["posthog"] : [])];
+  const phoneEditors = editorSourceSpecs
+    .map(({ id }) => id)
+    .filter((id) => id !== "posthog" || posthogPhone);
   // The Store's installed apps live in the window, which reports them here.
   let installedOnMac: ReadonlyArray<string> = [];
   const installedPhoneApps = () =>
@@ -1065,7 +1076,7 @@ export function createSourceLauncher(
   const phoneApps = createPhoneApps(
     async (onReadError) => {
       const local = await apps.list(true, onReadError);
-      const result = local.flatMap((entry) =>
+      const result: import("@t3tools/contracts").PhoneApp[] = local.flatMap((entry) =>
         "version" in entry && entry.version
           ? [{ id: entry.id, name: entry.name, version: entry.version, needsMac: false }]
           : [],
@@ -1077,12 +1088,19 @@ export function createSourceLauncher(
         const spec = editorSourceById(id);
         // PostHog's queries run through the Mac's signed-in session.
         if (spec && version)
-          result.unshift({ id, name: spec.name, version, needsMac: id === "posthog" });
+          result.unshift({
+            id,
+            name: spec.name,
+            version,
+            canEdit: true,
+            needsMac: id === "posthog",
+          });
       }
       const version =
         t3Supported && (await editions.phoneVersion().catch((error) => onReadError("t3", error)));
       // T3's page talks to a server on the Mac.
-      if (version) result.unshift({ id: "t3", name: T3_APP_NAME, version, needsMac: true });
+      if (version)
+        result.unshift({ id: "t3", name: T3_APP_NAME, version, canEdit: true, needsMac: true });
       return result;
     },
     async ({ id, version }) => {
@@ -1092,11 +1110,24 @@ export function createSourceLauncher(
       }
       if (id === "posthog" && posthogPhone)
         return { files: await editorEditions.phoneAssets(id, version), posthog: posthogPhone };
-      if (phoneEditors.includes(id))
-        return { files: await editorEditions.phoneAssets(id, version) };
+      if (editorSourceById(id)) return { files: await editorEditions.phoneAssets(id, version) };
       return apps.phoneAssets(id, version);
     },
   );
+  const phoneRequests = createPhoneRequests(root, {
+    committed: (id) => (id === "t3" ? editions.phoneSaved() : editorEditions.phoneSaved(id)),
+    mods: phoneMods,
+    async inspect(id, version, mod) {
+      if (!mod) {
+        const current = (await phoneApps.list()).phoneApps.find((app) => app.id === id);
+        if (!current?.canEdit) throw new Error("Edit this app on your Mac.");
+        if (current.version !== version)
+          throw new Error("Reopen the app to use the latest changes.");
+      }
+      if (installer.active(id)) throw new Error("Another change is in progress.");
+      return id === "t3" ? editions.phonePlan() : editorEditions.phonePlan(id);
+    },
+  });
   const standaloneRoot = standaloneDataRoot();
   const signalPath = standaloneRoot && NodePath.join(standaloneRoot, "launched");
   let standaloneRetry: NodeJS.Timeout | undefined;
@@ -1462,7 +1493,16 @@ export function createSourceLauncher(
         if (windows || (appId !== undefined && appId !== spec.id)) return;
         if (!macToolsSupported && (spec.id === "hyperframes" || spec.id === "opencode")) return;
         const pinned = spec.reviewedPatchSha256
-          ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
+          ? (() => {
+              const pkg = packageForPatch(spec.id, spec.reviewedPatchSha256);
+              const name = pkg?.manifest.title?.trim() || spec.name;
+              const description =
+                pkg?.manifest.summary?.trim() ||
+                pkg?.manifest.description?.trim() ||
+                editorPatchIntents[spec.id as keyof typeof editorPatchIntents]?.trim() ||
+                "";
+              return [{ name, description, sha256: spec.reviewedPatchSha256 }];
+            })()
           : [];
         const builtIn = [...pinned, ...(spec.additionalReviewedPatches ?? [])];
         const live = (await liveMods.list(spec).catch(() => [])).filter(
@@ -1504,28 +1544,67 @@ export function createSourceLauncher(
     );
     return result.sort((a, b) => a.id.localeCompare(b.id));
   }
+  async function phoneMods(appId?: string): Promise<PhoneMod[]> {
+    const rows = await trustedMods(appId);
+    const versions = new Map<string, string>();
+    const result: PhoneMod[] = [];
+    for (const row of rows) {
+      const id = row.appId;
+      if (
+        row.disabledReason ||
+        (row.undoCard && !row.installed) ||
+        row.drift ||
+        !row.description.trim() ||
+        (id !== "t3" && !phoneEditors.some((editor) => editor === id))
+      )
+        continue;
+      if (!versions.has(id)) {
+        const version =
+          id === "t3" ? await editions.phoneVersion() : await editorEditions.phoneVersion(id);
+        versions.set(id, version ?? "stock");
+      }
+      const access =
+        id === "t3"
+          ? reviewedT3Mods.get(reviewedRevision(row.patch)?.id ?? row.id.slice(3))?.capability
+          : undefined;
+      result.push({
+        id: row.id,
+        appId: id,
+        appName: id === "t3" ? T3_APP_NAME : editorSourceById(id)!.name,
+        name: row.name,
+        description: row.description.trim().slice(0, 1000),
+        version: versions.get(id)!,
+        patchDigest: reviewedPatchDigest(row),
+        installed: row.installed,
+        ...(access && { access }),
+      });
+    }
+    return result;
+  }
   let editorSetup = Promise.resolve();
   async function prepareReviewed(
     appId: string,
     signal: AbortSignal,
     operation: ReviewedChange["operation"],
+    phone?: PhoneCommit,
   ) {
     // Add authorizes only the built-in, checksum-pinned, profile-local dependency plan.
-    const localOnly = async () => !disposed && !signal.aborted;
+    const localOnly = async (plan: T3SetupPlan | EditorSetupPlan) =>
+      !disposed && !signal.aborted && (!phone || phoneRequests.approved(phone.messageId, plan));
     if (appId === "t3") {
       // Opening reads the published edition. A first Get may prepare the next one in parallel.
       if ((busy && busy !== "open") || updating || previewing)
         throw new Error("Finish the current T3 change first.");
-      await editions.ensureTools(localOnly);
+      await editions.ensureTools(localOnly, phone);
       signal.throwIfAborted();
-      await editions.prepare();
+      await editions.prepare(phone);
       return;
     }
     const spec = editorSourceById(appId);
     if (!spec) throw new Error("Unknown editor.");
     // Apple's installer can take many minutes. Wait here so that other apps' setups don't.
     const owner = gets.ownerOf(appId) ?? requesters.get(appId) ?? shellWindow;
-    if (!(await appleToolsReady(appId, owner, signal)))
+    if (!phone && !(await appleToolsReady(appId, owner, signal)))
       throw new EditorPrerequisiteError(appleToolsNeeded);
     signal.throwIfAborted();
     // Editor toolchains share a cache. Source downloads are independent.
@@ -1538,7 +1617,7 @@ export function createSourceLauncher(
       signal.addEventListener("abort", onAbort, { once: true });
       const chained = editorSetup.then(async () => {
         signal.throwIfAborted();
-        await editorEditions.ensureReviewed(appId, localOnly, signal);
+        await editorEditions.ensureReviewed(appId, localOnly, signal, phone);
       });
       editorSetup = chained.catch(() => undefined);
       chained.then(
@@ -1559,10 +1638,10 @@ export function createSourceLauncher(
         throw new Error("Update this editor before installing mods.");
     };
     const results = await Promise.allSettled([
-      packageCheck(),
+      phone ? setup.then(packageCheck) : packageCheck(),
       setup.then(() => {
         signal.throwIfAborted();
-        return editorEditions.prepare(appId, signal);
+        return editorEditions.prepare(appId, signal, phone);
       }),
     ]);
     for (const result of results) if (result.status === "rejected") throw result.reason;
@@ -1595,7 +1674,11 @@ export function createSourceLauncher(
     }, 2000);
     activationTimer.unref();
   }
-  async function publishT3Client(clientDir: string | undefined, runningBefore?: Set<string>) {
+  async function publishT3Client(
+    clientDir: string | undefined,
+    runningBefore?: Set<string>,
+    backgroundSave = false,
+  ) {
     clearTimeout(activationTimer);
     activationTimer = undefined;
     publishedClient = { clientDir };
@@ -1605,8 +1688,10 @@ export function createSourceLauncher(
       // installed ID with another while both rows have installed=true.
       pendingClient = { clientDir, running: pendingClient?.running ?? runningBefore };
     }
-    if (busy !== "applyDraft") await activatePending();
-    await refreshStandalone(true);
+    // A save from the phone never quits, reloads, or steals focus on the Mac. The new version
+    // loads the next time the person at the Mac opens or reopens the app.
+    if (!backgroundSave && busy !== "applyDraft") await activatePending();
+    await refreshStandalone(!backgroundSave);
     installing = undefined;
   }
   async function freeBytes() {
@@ -1624,9 +1709,9 @@ export function createSourceLauncher(
       if (!spec) throw new Error("Unknown editor.");
       return liveMods.get(spec, item.id.slice(spec.id.length + 1), signal);
     },
-    async apply(appId, change) {
+    async apply(appId, change, phone) {
       if (appId === "t3") {
-        const clientDir = await editions.applyReviewed(change);
+        const clientDir = await editions.applyReviewed(change, ...(phone ? [phone] : []));
         await publishT3Client(
           clientDir,
           new Set(
@@ -1634,8 +1719,9 @@ export function createSourceLauncher(
               installed ? ["t3:" + NodeCrypto.hash("sha256", base + patch)] : [],
             ),
           ),
+          !!phone,
         );
-      } else await editorEditions.applyReviewed(appId, change);
+      } else await editorEditions.applyReviewed(appId, change, ...(phone ? [phone] : []));
     },
   });
   function requireMod(mod: unknown) {
@@ -1863,6 +1949,14 @@ export function createSourceLauncher(
     owner?: Electron.WebContents,
     commit?: (flip: () => void) => void | Promise<void>,
   ) {
+    if (request.action === "phoneProgress")
+      return Promise.resolve({
+        applied: !!(
+          request.ownerMessageId &&
+          request.progress &&
+          phoneRequests.progress(request.ownerMessageId, request.progress)
+        ),
+      });
     if (request.action === "personalApps") {
       const input = request.personal;
       if (disposed || !input) return Promise.reject(new Error("Missing personal app request."));
@@ -2107,6 +2201,8 @@ export function createSourceLauncher(
       change,
       authorized,
       background,
+      ownerMessageId,
+
       requestId,
       attemptId,
       waitForCommit,
@@ -2167,6 +2263,11 @@ export function createSourceLauncher(
     commit?: (flip: () => void) => void | Promise<void>,
   ) {
     if (disposed) throw new Error("Launcher closed.");
+    const phone =
+      background && ownerMessageId
+        ? phoneRequests.operation(id ?? "t3", ownerMessageId)
+        : undefined;
+    if (phone?.mod && !isReviewedCommand(action)) throw new Error("This request belongs to a mod.");
     // Only the initiating window and request should show progress, and only after consent.
     let notified = false;
     function reportPreparing() {
@@ -2471,6 +2572,19 @@ export function createSourceLauncher(
     if (isReviewedCommand(action)) {
       if (!owner || owner.isDestroyed())
         throw new Error("Open Apps & Mods to change reviewed mods.");
+      if (phone) {
+        const mod = phone.mod;
+        if (
+          !mod ||
+          ids?.length !== 1 ||
+          ids[0] !== mod.id ||
+          action !== (mod.installed ? "reviewedRemove" : "reviewedInstall")
+        )
+          throw new Error("This mod changed. Choose it again.");
+        await installer.handle(action, ids, undefined, true, phone);
+        await installer.idle(mod.appId);
+        return { applied: phoneRequests.saved(phone.messageId) };
+      }
       if (
         action === "reviewedInstall" ||
         action === "reviewedUpdate" ||
@@ -3323,11 +3437,17 @@ export function createSourceLauncher(
           approvals.set(id!, setup);
         }
         try {
-          if (!quiet && !(await appleToolsReady(id!, owner ?? shellWindow, signal)))
+          if (!phone && !quiet && !(await appleToolsReady(id!, owner ?? shellWindow, signal)))
             return "cancelled";
           await editorEditions.ensureTools(
             id!,
             async (plan) => {
+              if (phone) {
+                if (phoneRequests.approved(phone.messageId, plan)) return true;
+                cancelled = true;
+                setupError = `Open ${editorSourceById(plan.appId)?.name ?? plan.appId} on your Mac to finish one-time setup before editing from your phone.`;
+                return false;
+              }
               if (quiet) return false;
               // A Get, or a chat edit in Auto mode, already authorized it, so a built-in editor's
               // pinned, profile-local setup runs without asking, as a reviewed Get does.
@@ -3358,7 +3478,8 @@ export function createSourceLauncher(
               if (!cancelled) reportPreparing();
               return !cancelled;
             },
-            signal,
+            phone ? AbortSignal.any([signal, phone.signal]) : signal,
+            phone,
           );
           return disposed ? "cancelled" : undefined;
         } catch (error) {
@@ -3373,7 +3494,7 @@ export function createSourceLauncher(
         if (setupIssue) return setupReply(setupIssue);
         reportPreparing();
         try {
-          const workspace = await editorEditions.prepare(id!);
+          const workspace = await editorEditions.prepare(id!, phone?.signal, phone);
           return disposed ? { setupIssue: "cancelled" as const } : { workspace };
         } catch (error) {
           actionable(error);
@@ -3435,7 +3556,13 @@ export function createSourceLauncher(
             throw new Error("Review the changes before building.");
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
-          await editorEditions.applyDraft(id, expectedWorkspace, reviewedPatch, chatSave);
+          await editorEditions.applyDraft(
+            id,
+            expectedWorkspace,
+            reviewedPatch,
+            chatSave,
+            ...(phone ? [phone] : []),
+          );
           return { applied: true };
         }
         case "editorPreview": {
@@ -3448,12 +3575,16 @@ export function createSourceLauncher(
             editionId: built.editionId,
           });
         }
-        case "editorSave":
-          return withEditionUrl(await editorEditions.save(id));
+        case "editorSave": {
+          const saved = await withEditionUrl(await editorEditions.save(id));
+          return saved;
+        }
         case "editorDiscard":
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
-        case "editorRollback":
-          return withEditionUrl(await editorEditions.rollback(id));
+        case "editorRollback": {
+          const rolled = await withEditionUrl(await editorEditions.rollback(id));
+          return rolled;
+        }
         case "editorEnsureOriginal":
           await editorEditions.ensureOriginal(id);
           return {};
@@ -3732,23 +3863,44 @@ export function createSourceLauncher(
       let cancelled = false;
       try {
         await editions.ensureTools(async (plan) => {
+          if (phone) {
+            if (phoneRequests.approved(phone.messageId, plan)) return true;
+            cancelled = true;
+            return false;
+          }
           const approved =
             !closeRequested && !disposed && (await confirmSetup(plan, owner, warnings.signal));
           cancelled = !approved || closeRequested || disposed;
           if (!cancelled) reportPreparing();
           return !cancelled;
-        });
+        }, phone);
         return closeRequested || disposed ? "cancelled" : undefined;
       } catch {
         return cancelled ? "cancelled" : "failed";
       }
     }
-    async function prepareEditor() {
+    async function prepareEditor(): Promise<
+      | {
+          readonly setupIssue: "cancelled" | "failed";
+          readonly setupError?: string;
+          readonly workspace?: undefined;
+        }
+      | { readonly setupIssue?: undefined; readonly workspace: string }
+    > {
       const setupIssue = await setup();
-      if (setupIssue) return { setupIssue };
+      if (setupIssue) {
+        return {
+          setupIssue,
+          ...(phone && setupIssue === "cancelled"
+            ? {
+                setupError: `Open ${T3_APP_NAME} on your Mac to finish one-time setup before editing from your phone.`,
+              }
+            : {}),
+        };
+      }
       reportPreparing();
       try {
-        const workspace = await editions.prepare();
+        const workspace = await editions.prepare(phone);
         return closeRequested || disposed ? { setupIssue: "cancelled" as const } : { workspace };
       } catch {
         // A connection or space failure can happen during checkout or installation, too.
@@ -3914,9 +4066,13 @@ export function createSourceLauncher(
             throw new Error("Review the changes before building.");
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
-          const clientDir = await editions.applyDraft(expectedWorkspace, reviewedPatch);
-          await publishT3Client(clientDir);
-          appliedDraft = true;
+          const clientDir = await editions.applyDraft(
+            expectedWorkspace,
+            reviewedPatch,
+            ...(phone ? [phone] : []),
+          );
+          await publishT3Client(clientDir, undefined, background === true);
+          appliedDraft = background !== true;
           return { applied: true };
         }
         case "preview": {
@@ -4159,6 +4315,7 @@ export function createSourceLauncher(
     handle,
     phoneApps,
     installedPhoneApps,
+    phoneRequests,
     serve: (request: Request) => apps.serve(request),
     async beforeEditorRemove(id: string) {
       if (!editorEditions.supported(id)) {

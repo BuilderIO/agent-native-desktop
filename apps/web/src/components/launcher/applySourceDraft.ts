@@ -7,7 +7,7 @@ import { recordStarPromptFriction } from "~/lib/starPromptFriction";
 import { noteModChanges } from "./library";
 import { type ChatSave, source } from "./sourceClient";
 import { noteSourceSuccess } from "./sourceRecovery";
-import { noteSourceOutcome, readSourceDigest } from "./sourceTurn";
+import { readSourceDigest, recordTurnSaveReceipt } from "./sourceTurn";
 
 // The desktop refuses a save whose checkout changed while it built, and keeps the newer change.
 const rejectedSave = (detail: string) => detail.includes("The draft changed during the build.");
@@ -44,6 +44,7 @@ async function saveSourceDraft(
   chatSave?: ChatSave,
   request = source,
   onFailure?: (error: unknown) => void,
+  background = false,
 ): Promise<{ changeId: string } | { rejected: boolean; detail: string }> {
   try {
     const reply = await request({
@@ -52,13 +53,15 @@ async function saveSourceDraft(
       workspace,
       reviewedPatch,
       ...(chatSave && { chatSave }),
+      ...(background && { background: true }),
+      ...(owner && { ownerMessageId: owner }),
     });
     if (!reply.applied) throw new Error("The change was not applied.");
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     const rejected = rejectedSave(detail);
     // A lost race kept the newer change: it is no build failure to recover from.
-    if (rejected) noteSourceOutcome(owner, "rejected");
+    if (rejected) recordTurnSaveReceipt(owner, { status: "rejected", digest });
     else onFailure?.(error);
     recordStarPromptFriction();
     if (rejected || !owner)
@@ -70,9 +73,11 @@ async function saveSourceDraft(
       });
     return { rejected, detail };
   }
-  noteSourceOutcome(owner, "saved", digest);
+
   // Preserve live documents and conversations. The existing reopen notice names affected tabs.
   const changeId = randomUUID();
+  recordTurnSaveReceipt(owner, { status: "saved", changeId, owner, digest });
+  if (background) return { changeId };
   noteSourceSuccess(id, workspace, changeId);
   noteModChanges([{ appId: id, id: changeId }]);
   window.dispatchEvent(new Event("launcher-source-updated"));
@@ -80,11 +85,18 @@ async function saveSourceDraft(
 }
 
 // The patch must still hash to the digest that was checked.
-export async function readReview(id: string, workspace: string, digest: string) {
+export async function readReview(
+  id: string,
+  workspace: string,
+  digest: string,
+  background = false,
+  owner?: string,
+) {
   const { patch } = await source({
     action: id === "t3" ? "review" : "editorReview",
     id,
     workspace,
+    ...(background && owner && { background: true, ownerMessageId: owner }),
   });
   if (!patch) return;
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(patch));
@@ -101,20 +113,16 @@ export type SourceBuild =
 type Running = { digest: Promise<string | null | undefined>; run: Promise<SourceBuild> };
 const building = new Map<string, Running>();
 
-// The digest a running build of this checkout saves, or null when none runs.
-export function runningSourceBuild(id: string, workspace: string) {
-  return building.get(JSON.stringify([id, workspace]))?.digest ?? null;
-}
-
 // Builds and saves the checkout's current edits, one build per checkout at a time. A caller joins
 // a running build only when it saves the same digest; otherwise it waits and builds again.
 export async function buildSourceEdits(
   id: string,
   workspace: string,
-  expected?: string,
-  owner?: string,
-  chatSave?: ChatSave,
-  stillCurrent: () => boolean = () => true,
+  expected: string | undefined,
+  owner: string | undefined,
+  chatSave: ChatSave | undefined,
+  stillCurrent: () => boolean,
+  background = false,
 ): Promise<SourceBuild> {
   const key = JSON.stringify([id, workspace]);
   for (let running = building.get(key); running; running = building.get(key)) {
@@ -130,15 +138,42 @@ export async function buildSourceEdits(
     if (!current) return { applied: false, reason: "failed" };
     if (expected !== undefined && current !== expected)
       return { applied: false, reason: "changed" };
-    const patch = await readReview(id, workspace, current).catch(() => undefined);
+    const patch = await readReview(id, workspace, current, background, owner).catch(
+      () => undefined,
+    );
     if (!stillCurrent()) return { applied: false, reason: "stale" };
     if (!patch) return { applied: false, reason: "changed" };
-    const saved = await saveSourceDraft(id, workspace, patch, current, owner, chatSave);
-    if ("changeId" in saved) return { applied: true, changeId: saved.changeId, owner };
-    return saved.rejected
-      ? { applied: false, reason: "rejected" }
-      : { applied: false, reason: "failed", detail: saved.detail };
+    const saved = await saveSourceDraft(
+      id,
+      workspace,
+      patch,
+      current,
+      owner,
+      chatSave,
+      source,
+      undefined,
+      background,
+    );
+    if ("changeId" in saved) {
+      const result: SourceBuild = { applied: true, changeId: saved.changeId, owner };
+      return result;
+    }
+    if (saved.rejected) {
+      return { applied: false, reason: "rejected" };
+    }
+    recordTurnSaveReceipt(owner, {
+      status: "refused",
+      reason: "failed",
+      detail: saved.detail,
+      digest: current,
+    });
+    return { applied: false, reason: "failed", detail: saved.detail };
   })().finally(() => building.delete(key));
   building.set(key, { digest, run });
+  recordTurnSaveReceipt(owner, { status: "building", promise: run });
+  void run.then((result) => {
+    if (!result.applied && result.reason !== "failed" && result.reason !== "rejected")
+      recordTurnSaveReceipt(owner, { status: "refused", reason: result.reason });
+  });
   return run;
 }

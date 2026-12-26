@@ -10,6 +10,7 @@ import {
 } from "@agent-native/shell/authPolicy";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -98,7 +99,7 @@ import { openDesignRequestGate } from "../electron/OpenDesignRuntime.ts";
 import { posthogRequestGate, presentonRequestGate } from "../electron/PosthogRequestGate.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
-import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
+import { holdBackgroundThrottlingOff, syncBackgroundThrottling } from "./backgroundThrottling.ts";
 
 const WINDOWS_TITLEBAR_HEIGHT = 40;
 // Set by boot.ts for proof launches before any window opens.
@@ -175,7 +176,6 @@ const THREAD_POPOUT_SIZE = { width: 1080, height: 800 } as const;
 const DEVELOPMENT_LOAD_RETRY_DELAYS_MS = [100, 250, 500, 1_000, 2_000] as const;
 const RENDERER_RECOVERY_RELOAD_DELAY_MS = 500;
 const RENDERER_RECOVERY_MAX_ATTEMPTS = 3;
-const RENDERER_RECOVERY_WINDOW_MS = 60_000;
 const DEVELOPMENT_RETRYABLE_LOAD_ERROR_CODES = new Set([-2, -7, -9, -102, -105, -106, -118]);
 
 type WindowTitleBarOptions = Pick<
@@ -209,6 +209,10 @@ export class DesktopWindow extends Context.Service<
   {
     readonly createMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
     readonly ensureMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
+    readonly ensureBackgroundMain: Effect.Effect<
+      Option.Option<Electron.BrowserWindow>,
+      DesktopWindowError
+    >;
     readonly revealOrCreateMain: Effect.Effect<Electron.BrowserWindow, DesktopWindowError>;
     readonly activate: Effect.Effect<void, DesktopWindowError>;
     readonly createMainIfBackendReady: Effect.Effect<void, DesktopWindowError>;
@@ -493,6 +497,7 @@ export const make = Effect.gen(function* () {
     environment.platform === "darwin" ? electronApp.wasOpenedAtLogin : Effect.succeed(false),
   );
   const backendReadyRef = yield* Ref.make(false);
+  const firstBackendWindow = yield* Deferred.make<void>();
   let backendHasStarted = false;
   let mainClosedDuringStartup = false;
   let hasCreatedMainWindow = false;
@@ -550,10 +555,9 @@ export const make = Effect.gen(function* () {
     yield* previewManager.reapplyZoom();
   });
 
-  const createWindow = Effect.fn("desktop.window.createWindow")(function* (): Effect.fn.Return<
-    Option.Option<Electron.BrowserWindow>,
-    DesktopWindowError
-  > {
+  const createWindow = Effect.fn("desktop.window.createWindow")(function* (options?: {
+    readonly hidden?: boolean;
+  }): Effect.fn.Return<Option.Option<Electron.BrowserWindow>, DesktopWindowError> {
     if (yield* Ref.get(desktopState.quitting)) return Option.none();
     const openedAtLogin = yield* wasOpenedAtLogin;
     yield* previewManager.getBrowserSession();
@@ -629,7 +633,7 @@ export const make = Effect.gen(function* () {
     }
 
     if (shortcut) registerT3ShortcutWindow(window.webContents);
-    const startHidden = openedAtLogin && !hasCreatedMainWindow;
+    const startHidden = options?.hidden === true || (openedAtLogin && !hasCreatedMainWindow);
     hasCreatedMainWindow = true;
     let revealOnReady = !startHidden;
     const requestReveal = Effect.sync(() => {
@@ -1575,7 +1579,7 @@ export const make = Effect.gen(function* () {
         Effect.gen(function* () {
           const now = yield* Clock.currentTimeMillis;
           rendererRecoveryTimestamps = rendererRecoveryTimestamps.filter(
-            (timestamp) => now - timestamp < RENDERER_RECOVERY_WINDOW_MS,
+            (timestamp) => now - timestamp < ElectronWindow.RENDERER_RECOVERY_WINDOW_MS,
           );
           const shouldRecover = recoverable && !window.isDestroyed();
           // Past the budget, wait for the oldest attempt to leave the window instead of
@@ -1591,7 +1595,7 @@ export const make = Effect.gen(function* () {
               ? RENDERER_RECOVERY_RELOAD_DELAY_MS
               : Math.max(
                   RENDERER_RECOVERY_RELOAD_DELAY_MS,
-                  oldestAttempt + RENDERER_RECOVERY_WINDOW_MS - now,
+                  oldestAttempt + ElectronWindow.RENDERER_RECOVERY_WINDOW_MS - now,
                 );
           yield* logWindowWarning("main window render process gone", {
             reason: details.reason,
@@ -1628,7 +1632,7 @@ export const make = Effect.gen(function* () {
       firstRevealComplete = true;
       pendingMainReveals.delete(window);
       if (ElectronWindow.isBackgroundProof()) return;
-      window.webContents.setBackgroundThrottling(true);
+      syncBackgroundThrottling(window.webContents);
       if (persistedSettings.mainWindowMaximized && !isProofMode()) {
         window.maximize();
       }
@@ -1696,6 +1700,21 @@ export const make = Effect.gen(function* () {
     }
     return yield* createMain;
   }).pipe(mainWindowMutex.withPermits(1), Effect.withSpan("desktop.window.ensureMain"));
+
+  const ensureBackgroundMain = Effect.gen(function* () {
+    if (yield* Ref.get(desktopState.quitting)) return Option.none<Electron.BrowserWindow>();
+    const existingWindow = yield* electronWindow.main;
+    if (Option.isSome(existingWindow)) {
+      return existingWindow;
+    }
+    if (yield* waitingForBackend) return Option.none<Electron.BrowserWindow>();
+    const created = yield* createWindow({ hidden: true });
+    if (Option.isSome(created)) {
+      mainClosedDuringStartup = false;
+      yield* logWindowInfo("background main window created");
+    }
+    return created;
+  }).pipe(mainWindowMutex.withPermits(1), Effect.withSpan("desktop.window.ensureBackgroundMain"));
 
   const requireWindow = (window: Option.Option<Electron.BrowserWindow>) =>
     Option.match(window, {
@@ -1834,6 +1853,16 @@ export const make = Effect.gen(function* () {
   return DesktopWindow.of({
     createMain: createMain.pipe(Effect.flatMap(requireWindow)),
     ensureMain: ensureMain.pipe(Effect.flatMap(requireWindow)),
+    ensureBackgroundMain: Effect.gen(function* () {
+      // Recovery starts before the backend. Let normal startup create its window first.
+      if (!backendHasStarted && (yield* waitingForBackend)) {
+        const ready = yield* Deferred.await(firstBackendWindow).pipe(
+          Effect.timeoutOption("1 minute"),
+        );
+        if (Option.isNone(ready)) return Option.none<Electron.BrowserWindow>();
+      }
+      return yield* ensureBackgroundMain;
+    }),
     revealOrCreateMain,
     prepareCaptureReveal: Effect.gen(function* () {
       const existingWindow = yield* currentMainWindow;
@@ -1869,6 +1898,7 @@ export const make = Effect.gen(function* () {
       yield* Ref.set(backendReadyRef, true);
       yield* logWindowInfo("backend ready", { source: "http", url: httpBaseUrl.href });
       if (!mainClosedDuringStartup) yield* createMainIfBackendReady;
+      yield* Deferred.succeed(firstBackendWindow, undefined);
     }),
     handleBackendNotReady: Ref.set(backendReadyRef, false).pipe(
       Effect.withSpan("desktop.window.handleBackendNotReady"),

@@ -21,6 +21,8 @@ import {
 } from "./WindowsForeground.ts";
 import { startWindowsForegroundFocusThread } from "./WindowsForegroundFocusThread.ts";
 
+export const RENDERER_RECOVERY_WINDOW_MS = 60_000;
+
 function windowsForegroundFocusTarget(window: Electron.BrowserWindow) {
   return {
     windowId: window.id,

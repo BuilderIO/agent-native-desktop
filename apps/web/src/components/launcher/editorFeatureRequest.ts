@@ -242,14 +242,26 @@ export async function prepareEditorSource(
   onPreparing?: () => void,
   authorized?: boolean,
   thread?: string,
+  background?: boolean,
+  ownerMessageId?: string,
 ) {
   if (!current()) return "stale";
   let workspace = activeWorkspace;
-  if (!workspace) {
+  if (!workspace || (background && ownerMessageId)) {
     const operation =
       id === t3App.id
-        ? { action: "prepare" as const }
-        : { action: "editorPrepare" as const, id, ...(authorized ? { authorized } : {}) };
+        ? {
+            action: "prepare" as const,
+            ...(background ? { background } : {}),
+            ...(background && ownerMessageId ? { ownerMessageId } : {}),
+          }
+        : {
+            action: "editorPrepare" as const,
+            id,
+            ...(authorized ? { authorized } : {}),
+            ...(background ? { background } : {}),
+            ...(background && ownerMessageId ? { ownerMessageId } : {}),
+          };
     const prepared = await (onPreparing ? source(operation, onPreparing) : source(operation));
     if (!current()) return "stale";
     if (prepared.setupIssue === "cancelled") return "cancelled";

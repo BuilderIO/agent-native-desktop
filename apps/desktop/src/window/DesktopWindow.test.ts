@@ -3,6 +3,7 @@ import { assert, describe, it } from "@effect/vitest";
 import { DesktopSnapShotId } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -1755,6 +1756,58 @@ describe("DesktopWindow", () => {
         if (typeof overlay === "object") {
           assert.equal(overlay.height, expectedHeight);
         }
+      }),
+  );
+
+  it.effect(
+    "ensureBackgroundMain creates a hidden main window without revealing when closed, and reuses an existing window without revealing",
+    () =>
+      Effect.gen(function* () {
+        const fakeWindow = makeFakeBrowserWindow();
+        const createdWindowOptions: Array<Electron.BrowserWindowConstructorOptions> = [];
+        let revealCount = 0;
+        const createCount = yield* Ref.make(0);
+        const mainWindow = yield* Ref.make<Option.Option<Electron.BrowserWindow>>(Option.none());
+        const layer = layerTest({
+          window: fakeWindow.window,
+          createCount,
+          mainWindow,
+          createdWindowOptions,
+          onReveal: () => {
+            revealCount += 1;
+          },
+        });
+
+        yield* Effect.gen(function* () {
+          const desktopWindow = yield* DesktopWindow.DesktopWindow;
+          const recovery = yield* desktopWindow.ensureBackgroundMain.pipe(Effect.forkChild);
+          yield* Effect.yieldNow;
+          assert.equal(yield* Ref.get(createCount), 0);
+          yield* desktopWindow.handleBackendReady(new URL("http://127.0.0.1:3773"));
+          assert.isTrue(Option.isSome(yield* Fiber.join(recovery)));
+          assert.equal(yield* Ref.get(createCount), 1);
+          fakeWindow.windowListeners.get("ready-to-show")?.();
+          // Simulate user closing the window while the macOS app keeps running.
+          fakeWindow.windowListeners.get("closed")?.();
+          yield* Ref.set(mainWindow, Option.none());
+          revealCount = 0;
+          createdWindowOptions.length = 0;
+
+          const bg = yield* desktopWindow.ensureBackgroundMain;
+          assert.isTrue(Option.isSome(bg));
+          assert.equal(createdWindowOptions.length, 1);
+          assert.equal(createdWindowOptions[0]?.show, false);
+          assert.equal(createdWindowOptions[0]?.webPreferences?.backgroundThrottling, false);
+          // Even when ready-to-show fires, a hidden background window must NOT pop open.
+          fakeWindow.windowListeners.get("ready-to-show")?.();
+          assert.equal(revealCount, 0);
+
+          // Calling ensureBackgroundMain again reuses the existing window without revealing.
+          const again = yield* desktopWindow.ensureBackgroundMain;
+          assert.isTrue(Option.isSome(again));
+          assert.equal(createdWindowOptions.length, 1);
+          assert.equal(revealCount, 0);
+        }).pipe(Effect.provide(layer));
       }),
   );
 });

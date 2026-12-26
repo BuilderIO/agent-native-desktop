@@ -1,5 +1,9 @@
 import { registerAppCaptureTarget } from "@agent-native/shell";
-import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
+import {
+  environmentThreadDetails,
+  environmentThreadShells,
+  threadEnvironment,
+} from "~/state/threads";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { DateTime } from "effect";
@@ -12,6 +16,9 @@ import { startEditorFeature } from "./editorFeatureRequest";
 import { acquire, closeEditor, posthogApp, setEditor, useLibrary } from "./library";
 import type { SourceTurn } from "./requestedSourceEdit";
 import { rememberSourceDraft, settledSourceTurns, sourceBaseline } from "./sourceTurn";
+import { buildSourceEdits, type SourceBuild } from "./applySourceDraft";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import { observeSourceTurn, settleSourceTurn, stopPhoneTurn } from "./sourceSettlement";
 import { SourceTurnStatus } from "./SourceTurnStatus";
 import "~/index.css";
 
@@ -84,6 +91,7 @@ function finished(messageId: string, threadId: string) {
       thread: { id: threadId, runtimeMode: "auto", interactionMode: "default" },
       attempts: [{ runId: messageId, startedModes: { runtimeMode: "auto" } }],
       runs: [run],
+      messages: [{ id: messageId, role: "user", runId: messageId }],
       nodes: [],
       runtimeRequests: [],
       turnItems: [],
@@ -205,14 +213,17 @@ async function applySource(
     <WorkspaceAppAutomation environmentId={environmentId} visibleThreadId={visibleThreadId} />,
   );
   // Keep the automation mounted until it answers: a save can wait for the open app to reload.
-  return await vi.waitFor(() => {
-    const calls = commands.mock.calls as unknown as unknown[][];
-    const response = calls
-      .map((call) => (call[2] as { input?: { requestId: string; result: unknown } })?.input)
-      .find((input) => input?.requestId === requestId)?.result;
-    if (!response) throw new Error("No response yet");
-    return response as { applied: boolean };
-  });
+  return await vi.waitFor(
+    () => {
+      const calls = commands.mock.calls as unknown as unknown[][];
+      const response = calls
+        .map((call) => (call[2] as { input?: { requestId: string; result: unknown } })?.input)
+        .find((input) => input?.requestId === requestId)?.result;
+      if (!response) throw new Error("No response yet");
+      return response as { applied: boolean };
+    },
+    { timeout: 5_000 },
+  );
 }
 
 it("saves an interrupted patch once through the original chat without rebuilding it on completion", async () => {
@@ -265,6 +276,7 @@ it.each(["tool", "steer", "completion"])(
           reason: "baseline",
         });
       } else {
+        await settleSourceTurn(finished(flow, "chat"), flow);
         await using screen = await render(status(flow, "chat"));
         await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeVisible();
       }
@@ -306,24 +318,36 @@ it("builds a distinct follow-up edit after the running build instead of joining 
   const host = await preparedChat();
   const saved = Promise.withResolvers<void>();
   try {
+    const chatSave = {
+      thread: scopedThreadKey({ environmentId, threadId: ThreadId.make("chat") }),
+    };
     host.hold = saved.promise;
     host.dirty = earlier;
-    await using screen = await render(status("prepare", "chat"));
+    const firstSave = buildSourceEdits(app, checkout, undefined, "prepare", chatSave, () => true);
     await vi.waitFor(() => expect(host.patches).toEqual([earlier]));
     expect(source).toHaveBeenCalledWith(
       expect.objectContaining({
         action: "editorApplyDraft",
-        chatSave: { thread: scopedThreadKey({ environmentId, threadId: ThreadId.make("chat") }) },
+        chatSave,
       }),
     );
     await rememberSourceDraft("/chat", "follow");
     expect(sourceBaseline("follow", app, checkout)?.digest).toBe("");
     host.dirty = added;
-    await screen.rerender(status("follow", "chat"));
-    await expect.element(screen.getByText("Applying to Excalidraw…")).toBeVisible();
+    const secondSave: Promise<SourceBuild> = buildSourceEdits(
+      app,
+      checkout,
+      undefined,
+      "follow",
+      chatSave,
+      () => true,
+    );
     host.hold = undefined;
     saved.resolve();
-    await expect.element(screen.getByText("Installed")).toBeVisible();
+    expect(await firstSave).toMatchObject({ applied: true, owner: "prepare" });
+    expect(await secondSave).toMatchObject({ applied: true, owner: "follow" });
+    await using screen = await render(status("follow", "chat"));
+    await expect.element(screen.getByText("Saved")).toBeVisible();
     expect(host.patches).toEqual([earlier, added]);
   } finally {
     saved.resolve();
@@ -333,43 +357,39 @@ it("builds a distinct follow-up edit after the running build instead of joining 
 
 // On desktop, sourceDraft waits behind a running build of the same app, so a follow-up sent
 // during that build cannot read its baseline within 1.5 s.
-it.each(["tool", "completion"])(
-  "builds a follow-up sent while the checkout is locked by a running build (%s)",
-  async (flow) => {
-    const host = await preparedChat();
-    const saved = Promise.withResolvers<void>();
-    try {
-      host.recheck = true;
-      host.hold = saved.promise;
-      host.dirty = earlier;
-      await using screen = await render(status("prepare", "chat"));
-      await vi.waitFor(() =>
-        expect(source).toHaveBeenCalledWith(
-          expect.objectContaining({ action: "editorApplyDraft" }),
-        ),
-      );
-      host.lock = saved.promise;
-      await rememberSourceDraft("/chat", flow);
-      expect(sourceBaseline(flow, app, checkout)?.digest).toBeNull();
-      host.lock = undefined;
-      host.hold = undefined;
-      saved.resolve();
-      await vi.waitFor(() => expect(host.patches).toEqual([earlier]));
-      host.dirty = added;
-      if (flow === "tool") {
-        expect(await applySource("chat", "chat", flow)).toMatchObject({ applied: true });
-      } else {
-        await screen.rerender(status(flow, "chat"));
-        await expect.element(screen.getByText("Installed")).toBeVisible();
-      }
-      expect(host.patches).toEqual([earlier, added]);
-      expect(host.dirty).toBe("");
-    } finally {
-      saved.resolve();
-      setEditor(null);
-    }
-  },
-);
+it("builds a follow-up sent while the checkout is locked by a running build", async () => {
+  const host = await preparedChat();
+  const saved = Promise.withResolvers<void>();
+  try {
+    const chatSave = {
+      thread: scopedThreadKey({ environmentId, threadId: ThreadId.make("chat") }),
+    };
+    host.recheck = true;
+    host.hold = saved.promise;
+    host.dirty = earlier;
+    const firstSave = buildSourceEdits(app, checkout, undefined, "prepare", chatSave, () => true);
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith(expect.objectContaining({ action: "editorApplyDraft" })),
+    );
+    host.lock = saved.promise;
+    await rememberSourceDraft("/chat", "locked-follow");
+    expect(sourceBaseline("locked-follow", app, checkout)?.digest).toBeNull();
+    host.lock = undefined;
+    host.hold = undefined;
+    saved.resolve();
+    expect(await firstSave).toMatchObject({ applied: true });
+    expect(host.patches).toEqual([earlier]);
+    host.dirty = added;
+    expect(await applySource("chat", "chat", "locked-follow")).toMatchObject({ applied: true });
+    await using screen = await render(status("locked-follow", "chat"));
+    await expect.element(screen.getByText("Saved")).toBeVisible();
+    expect(host.patches).toEqual([earlier, added]);
+    expect(host.dirty).toBe("");
+  } finally {
+    saved.resolve();
+    setEditor(null);
+  }
+});
 
 // Edits made while the earlier build runs change its snapshot, so that build is not saved and
 // the follow-up keeps Review for both edits.
@@ -380,7 +400,7 @@ it("keeps Review when the follow-up edits while the earlier build still runs", a
     host.recheck = true;
     host.hold = saved.promise;
     host.dirty = earlier;
-    await using screen = await render(status("prepare", "chat"));
+    const firstSave = applySource("chat", "chat", "prepare");
     await vi.waitFor(() =>
       expect(source).toHaveBeenCalledWith(expect.objectContaining({ action: "editorApplyDraft" })),
     );
@@ -390,7 +410,9 @@ it("keeps Review when the follow-up edits while the earlier build still runs", a
     host.lock = undefined;
     host.hold = undefined;
     saved.resolve();
-    await screen.rerender(status("during", "chat"));
+    expect(await firstSave).toEqual({ applied: false, reason: "rejected" });
+    await settleSourceTurn(finished("during", "chat"), "during");
+    await using screen = await render(status("during", "chat"));
     await expect.element(screen.getByRole("button", { name: "Review changes" })).toBeVisible();
     expect(host.patches).toEqual([]);
     expect(host.dirty).toBe(earlier + added);
@@ -468,7 +490,7 @@ it("gives a no-op turn no receipt for a slow save, then queues its same-line edi
   try {
     host.hold = saved.promise;
     host.dirty = earlier;
-    await using screen = await render(chat("prepare"));
+    const firstSave = applySource("chat", "chat", "prepare");
     await vi.waitFor(() => expect(host.patches).toEqual([earlier]));
     // The checkout stays busy past the 1.5 s baseline read, so the no-op turn's baseline is unknown.
     host.lock = unlocked.promise;
@@ -476,22 +498,24 @@ it("gives a no-op turn no receipt for a slow save, then queues its same-line edi
     expect(sourceBaseline("noop", app, checkout)?.digest).toBeNull();
     host.lock = undefined;
     unlocked.resolve();
-    await screen.rerender(chat("prepare", "noop"));
     host.hold = undefined;
     saved.resolve();
-    await expect.element(screen.getByTestId("prepare").getByText("Installed")).toBeVisible();
+    expect(await firstSave).toMatchObject({ applied: true });
+    await using screen = await render(chat("prepare", "noop"));
+    await expect.element(screen.getByTestId("prepare").getByText("Saved")).toBeVisible();
     await expect.element(screen.getByTestId("noop").getByText("No changes found.")).toBeVisible();
     expect(screen.getByTestId("noop").element().textContent).not.toMatch(/Installed|Saved/);
 
     await rememberSourceDraft("/chat", "edit");
     expect(sourceBaseline("edit", app, checkout)?.digest).toBe("");
     host.dirty = sameLine;
+    expect(await applySource("chat", "chat", "edit")).toMatchObject({ applied: true });
     await screen.rerender(chat("prepare", "noop", "edit"));
-    await expect.element(screen.getByTestId("edit").getByText("Installed")).toBeVisible();
+    await expect.element(screen.getByTestId("edit").getByText("Saved")).toBeVisible();
     expect(host.patches).toEqual([earlier, sameLine]);
     expect(host.dirty).toBe("");
     expect(screen.getByTestId("noop").element().textContent).not.toMatch(/Installed|Saved/);
-    await expect.element(screen.getByTestId("prepare").getByText("Installed")).toBeVisible();
+    await expect.element(screen.getByTestId("prepare").getByText("Saved")).toBeVisible();
   } finally {
     unlocked.resolve();
     saved.resolve();
@@ -527,22 +551,32 @@ it.each(["no-op", "same-line"])(
       }
       host.hold = saved.promise;
       host.dirty = earlier;
-      await using screen = await render(chats([first, "chat-a"]));
-      await vi.waitFor(() => expect(host.dirty).toBe(earlier));
+      const firstSave = applySource("chat-a", "chat-a", first);
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith(
+          expect.objectContaining({ action: "editorApplyDraft" }),
+        ),
+      );
       // The second chat rewrites the line the first chat's held save is building.
       if (mode === "same-line") host.dirty = sameLine;
-      await screen.rerender(chats([first, "chat-a"], [second, "chat-b"]));
+      const secondSave = applySource("chat-b", "chat-b", second);
       host.hold = undefined;
       saved.resolve();
+      const [r1, r2] = await Promise.all([firstSave, secondSave]);
+      await using screen = await render(chats([first, "chat-a"], [second, "chat-b"]));
       if (mode === "no-op") {
-        await expect.element(screen.getByTestId(first).getByText("Installed")).toBeVisible();
+        expect(r1).toMatchObject({ applied: true });
+        expect(r2).toEqual({ applied: false, reason: "clean" });
+        await expect.element(screen.getByTestId(first).getByText("Saved")).toBeVisible();
         await expect
           .element(screen.getByTestId(second).getByText("No changes found."))
           .toBeVisible();
         expect(screen.getByTestId(second).element().textContent).not.toMatch(/Installed|Saved/);
         expect(host.patches).toEqual([earlier]);
       } else {
-        await expect.element(screen.getByTestId(second).getByText("Installed")).toBeVisible();
+        expect(r1).toEqual({ applied: false, reason: "rejected" });
+        expect(r2).toMatchObject({ applied: true });
+        await expect.element(screen.getByTestId(second).getByText("Saved")).toBeVisible();
         expect(host.patches).toEqual([sameLine]);
         // The first chat's save lost to the newer line: it says so instead of claiming a no-op.
         await expect.element(screen.getByTestId(first).getByText(rejected)).toBeVisible();
@@ -714,7 +748,7 @@ it("gives no stale Saved credit when a steer prepares a fresh baseline and makes
   }
 });
 
-it("auto-builds once under the steer message when a steered refinement edits without calling applySource", async () => {
+it("never starts a build on mount when a steered refinement edits without calling applySource", async () => {
   const host = await preparedChat();
   try {
     await rememberSourceDraft(
@@ -728,13 +762,9 @@ it("auto-builds once under the steer message when a steered refinement edits wit
     await using screen = await render(
       steeredStatus("orig-unprepared", "steer-auto", "steer-auto-chat"),
     );
-    await expect.element(screen.getByText("Installed")).toBeVisible();
-    expect(host.patches).toEqual([added]);
-    // Remounting after settlement keeps the single Saved receipt without triggering a second build.
-    await screen.rerender(<div />);
-    await screen.rerender(steeredStatus("orig-unprepared", "steer-auto", "steer-auto-chat"));
-    await expect.element(screen.getByText("Saved")).toBeVisible();
-    expect(host.patches).toEqual([added]);
+    await expect.element(screen.getByText("Changes to Excalidraw are ready.")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Review changes" }).query()).toBeNull();
+    expect(host.patches).toEqual([]);
   } finally {
     setEditor(null);
   }
@@ -764,4 +794,117 @@ it("applies a steer once when setup finished under the original message in the s
   } finally {
     setEditor(null);
   }
+});
+
+it.each(["completed", "failed", "interrupted"])(
+  "leaves an installation to settle after the chat %s",
+  async (status) => {
+    const ref = { environmentId, threadId: ThreadId.make("install") };
+    const atom = Atom.make({
+      projection: {
+        messages: [],
+        runtimeRequests: [],
+        runs: [{ id: "install", status, userMessageId: "mod" }],
+      },
+    });
+    using _detail = vi
+      .spyOn(environmentThreadDetails, "quietThreadAtom")
+      .mockReturnValue(atom as never);
+    source.mockReset().mockResolvedValue({ applied: true });
+    const close = observeSourceTurn(ref, "mod", "install");
+    await Promise.resolve();
+    close();
+    expect(source).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["queued", "running", "question", "waiting"])(
+  "stops only the phone's %s run, leaving other work alone",
+  async (status) => {
+    const ref = { environmentId, threadId: ThreadId.make("mobile") };
+    const atom = Atom.make({
+      projection: {
+        messages: [],
+        providerTurns: [{ runAttemptId: "mine", status: "running" }],
+        runtimeRequests:
+          status === "waiting" || status === "question"
+            ? [{ kind: "user_input", status: "pending", nodeId: "root" }]
+            : [],
+        runs: [
+          { id: "mac", status: "running", userMessageId: "other" },
+          {
+            id: "mine",
+            status: status === "question" ? "running" : status,
+            userMessageId: "phone",
+            rootNodeId: "root",
+            activeAttemptId: "mine",
+          },
+        ],
+      },
+    });
+    using _detail = vi
+      .spyOn(environmentThreadDetails, "quietThreadAtom")
+      .mockReturnValue(atom as never);
+    commands.mockClear();
+    source.mockReset().mockResolvedValue({ applied: false });
+    const close = observeSourceTurn(ref, "phone", "phone");
+    try {
+      await vi.waitFor(() =>
+        expect(commands).toHaveBeenCalledExactlyOnceWith(
+          expect.anything(),
+          status === "queued" ? threadEnvironment.cancelQueuedRun : threadEnvironment.interruptTurn,
+          {
+            environmentId,
+            input: {
+              threadId: ref.threadId,
+              runId: "mine",
+              ...(status !== "queued" && { holdQueue: false }),
+            },
+          },
+          { reportFailure: false },
+        ),
+      );
+      await vi.waitFor(() =>
+        expect(source).toHaveBeenCalledWith(
+          expect.objectContaining({
+            ownerMessageId: "phone",
+            progress: expect.objectContaining({
+              runId: "mine",
+              state:
+                status === "queued"
+                  ? "busy"
+                  : status === "waiting" || status === "question"
+                    ? "question"
+                    : "working",
+            }),
+          }),
+        ),
+      );
+    } finally {
+      close();
+      source.mockReset();
+    }
+  },
+);
+
+it("waits for the phone turn when Stop arrives before the reloaded chat", async () => {
+  const ref = { environmentId, threadId: ThreadId.make("reloading") };
+  const mac = { id: "mac", status: "running", userMessageId: "other" };
+  const atom = Atom.make({ projection: { runs: [mac] } });
+  using _detail = vi
+    .spyOn(environmentThreadDetails, "quietThreadAtom")
+    .mockReturnValue(atom as never);
+  commands.mockClear();
+  const stopped = stopPhoneTurn(ref, "phone", 1000);
+  expect(commands).not.toHaveBeenCalled();
+  appAtomRegistry.set(atom, {
+    projection: { runs: [mac, { id: "mine", status: "running", userMessageId: "phone" }] },
+  });
+  expect(await stopped).toBe(true);
+  expect(commands).toHaveBeenCalledExactlyOnceWith(
+    expect.anything(),
+    threadEnvironment.interruptTurn,
+    { environmentId, input: { threadId: ref.threadId, runId: "mine", holdQueue: false } },
+    { reportFailure: false },
+  );
 });

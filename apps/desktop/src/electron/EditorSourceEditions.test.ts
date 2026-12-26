@@ -359,6 +359,25 @@ it("validates allowed editor paths and rejects build scripts or Cargo manifests"
   }
 });
 
+it("plans a first phone mod on the profile volume without creating or cleaning editor files", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "phone-plan-"));
+  const root = NodePath.join(tmp.path, "editor-source");
+  const env = { PATH: NodePath.dirname(await gitBinary) };
+  const plan = () => createEditorSourceEditions(root, { env }).phonePlan("jspaint");
+  using disk = vi.spyOn(NodeFSP, "statfs").mockResolvedValue({ bavail: 1e9, bsize: 1e3 } as never);
+  await expect(plan()).resolves.toMatchObject({ tools: [], checkout: true });
+  expect(disk).toHaveBeenCalledWith(tmp.path);
+  expect(await NodeFSP.readdir(tmp.path)).toEqual([]);
+
+  const appDir = NodePath.join(root, "jspaint");
+  await NodeFSP.mkdir(appDir, { recursive: true });
+  const pending = ".editions-" + "a".repeat(32) + ".tmp";
+  await NodeFSP.writeFile(NodePath.join(appDir, pending), "");
+  await plan();
+  expect(disk).toHaveBeenLastCalledWith(appDir);
+  expect(await NodeFSP.readdir(appDir)).toEqual([pending]);
+});
+
 it("reports the first download to the Store and clears it when setup ends", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
   const harness = await createTestHarness(tmp.path);
@@ -3821,6 +3840,34 @@ it("keeps the running edition usable until the exact agent draft builds, then pe
   expect(await cold.activeDist(id)).toEqual(previous);
 });
 
+it("stops a phone editor build while keeping the unsaved patch", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "phone-edit-"));
+  const fixture = await createTestHarness(tmp.path);
+  const id = "figcraft";
+  const control = new AbortController();
+  const phone = {
+    messageId: "phone",
+    signal: control.signal,
+    check: () => {},
+    authorize: async () => {},
+    saved: vi.fn(),
+  };
+  const mgr = fixture.makeManager(async (input) => {
+    control.abort(new Error("Stopped"));
+    input.signal?.throwIfAborted();
+    throw new Error("Build did not stop");
+  });
+  await mgr.ensureTools(id, async () => true);
+  const workspace = await mgr.prepare(id);
+  await NodeFSP.appendFile(
+    NodePath.join(workspace, "crates/ui-egui/src/menus.rs"),
+    "// phone edit\n",
+  );
+  const patch = await mgr.diff(id);
+  await expect(mgr.applyDraft(id, workspace, patch, undefined, phone)).rejects.toThrow("Stopped");
+  expect(phone.saved).not.toHaveBeenCalled();
+  expect(await mgr.diff(id)).toBe(patch);
+});
 async function addBundledPatch(root: string, file: string) {
   const bundled = NodePath.join(root, "patches", "004-bundled.patch");
   await NodeFSP.writeFile(

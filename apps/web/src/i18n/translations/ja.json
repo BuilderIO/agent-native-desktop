@@ -25942,5 +25942,6 @@
   "cf8cde4493404d55": "Voice setup",
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Vite、Next.js、Astro、Storybook の localhost アドレスをワンクリックで入力できます。ポートはスキャンされません。",
-  "35c494ce59241844": "50 KB などのサイズ制限に合わせて JPEG を調整し、品質スライダーを当てっこにしません。"
+  "35c494ce59241844": "50 KB などのサイズ制限に合わせて JPEG を調整し、品質スライダーを当てっこにしません。",
+  "5025ff216b427b37": [["name"], "を取り消す"]
 }
