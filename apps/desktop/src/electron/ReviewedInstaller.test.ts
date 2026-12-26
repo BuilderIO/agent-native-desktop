@@ -7,6 +7,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import { ReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 import { ReviewedError, withFailureEvidence } from "./ReviewedFailure.ts";
+import { EditorPrerequisiteError } from "./EditorBuildTools.ts";
 
 function fixture(jobs?: ReturnType<typeof createReviewedJobStore>) {
   const items: ReviewedItem[] = ["t3:a", "t3:b", "editor:c"].map((id) => ({
@@ -38,6 +39,19 @@ function fixture(jobs?: ReturnType<typeof createReviewedJobStore>) {
   });
   return { ...installer, items, prepare, apply, freeBytes };
 }
+
+it("tells the user what to install instead of asking an agent to repair it", async () => {
+  const job = fixture();
+  job.prepare.mockRejectedValueOnce(new EditorPrerequisiteError("Install this first."));
+  await job.handle("reviewedList");
+  await job.handle("reviewedInstall", ["editor:c"], undefined, true);
+  await job.idle("editor");
+  const { items } = (await job.handle("reviewedList")).reviewedStatus;
+  const row = items.find((item) => item.id === "editor:c")!;
+  expect(row).toMatchObject({ phase: "failed", error: "Install this first.", canAdapt: false });
+  expect(row).not.toHaveProperty("needsSetup");
+  await job.close();
+});
 
 it("clears an installed editor mod when its app is removed", async () => {
   const job = fixture();

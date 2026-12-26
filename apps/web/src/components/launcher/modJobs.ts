@@ -206,6 +206,8 @@ export function modFailureMessage(
   switch (detail) {
     case "The install stopped before any changes were applied.":
       return msg("The install stopped before any changes were applied.");
+    case "This needs Apple’s developer tools.":
+      return msg("This needs Apple’s developer tools. Try again to install them.");
     case "Build failed":
       return msg("Build failed");
     case "Free space and retry.":
