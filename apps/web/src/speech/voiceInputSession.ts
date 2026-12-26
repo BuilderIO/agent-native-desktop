@@ -16,14 +16,14 @@ import type {
   ClientSettings,
   EnvironmentId,
   EnvironmentSpeechStatus,
+  SpeechCleanupScope,
   SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,
   SpeechTranscriptionOptions,
 } from "@t3tools/contracts";
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentInternalError } from "@t3tools/contracts";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import { resolveSpeechVocabulary } from "@t3tools/shared/speech";
-import * as Schema from "effect/Schema";
 import { useEffect, useSyncExternalStore } from "react";
 
 import { toastManager } from "../components/ui/toast";
@@ -42,8 +42,6 @@ import {
 import { getMessages, msg, useMessages } from "gt-react";
 import { translatableError } from "@t3tools/client-runtime/errors";
 
-const isEnvironmentInternalError = Schema.is(EnvironmentInternalError);
-
 export const IDLE_VOICE_STATE: VoiceInputState = { phase: "idle", error: null, errorAction: null };
 
 type DraftInput = {
@@ -58,6 +56,7 @@ export type VoiceRecordingContext = {
   readonly projectWords: SpeechCustomWords;
   readonly clientSettings: ClientSettings;
   readonly cleanup: boolean;
+  readonly cleanupScope: SpeechCleanupScope | null;
   readonly cleanupPrepared: PreparedConnection | null;
   /** False when the editor shows no live transcript, so the stream skips partial text. */
   readonly partialText: boolean;
@@ -156,6 +155,7 @@ export class VoiceInputSession {
       | {
           readonly cleanup: SpeechPostProcessingOptions | null;
           readonly cleanupGrant: string | null;
+          readonly cleanupScope: SpeechCleanupScope | null;
           readonly cleanupPrepared: PreparedConnection | null;
         }
       | undefined;
@@ -180,6 +180,7 @@ export class VoiceInputSession {
         });
         recordingPreferences = {
           cleanupGrant,
+          cleanupScope: context.cleanupScope,
           cleanupPrepared: context.cleanupPrepared,
           cleanup: cleanupEnabled
             ? {
@@ -221,6 +222,13 @@ export class VoiceInputSession {
           },
         })
       : createAppleSpeechVoiceInputPlatform(platformInput);
+    const cleanupUnavailable = async () => {
+      const m = await getMessages();
+      toastManager.add({
+        type: "info",
+        title: m(msg("Cleanup model unavailable. Kept the original transcript.")),
+      });
+    };
     const postProcess: NonNullable<VoiceInputControllerDependencies["postProcess"]> = (
       transcript,
       options,
@@ -233,7 +241,7 @@ export class VoiceInputSession {
         this.target?.ownerKey !== options.draft.ownerKey
       )
         return null;
-      if (!preferences.cleanupPrepared)
+      if (!preferences.cleanupPrepared || !preferences.cleanupScope)
         return Promise.reject(
           translatableError(msg("The draft's environment is unavailable for transcript cleanup.")),
         );
@@ -243,10 +251,14 @@ export class VoiceInputSession {
           transcript,
           cleanupContext(options.draft),
           preferences.cleanup,
+          preferences.cleanupScope,
           () => hasAudioConsent() && preferences.cleanupGrant === readCleanupGrant(),
         ),
         options,
-      ).then((result) => result.text);
+      ).then((result) => {
+        if (result.skipped && !options.signal.aborted) void cleanupUnavailable();
+        return result.text;
+      });
     };
     this.controller = new VoiceInputController({
       retryFailedRecording: true,
@@ -272,16 +284,7 @@ export class VoiceInputSession {
       releaseRecording: async () => platform.cancelRecording(),
       deleteRecording: platform.deleteRecording,
       postProcess,
-      onPostProcessingError: async (error) => {
-        const m = await getMessages();
-        const added = m(msg("The original transcript was added."));
-        const detail = isEnvironmentInternalError(error) ? error.detail : undefined;
-        toastManager.add({
-          type: "warning",
-          title: m(msg("Transcript cleanup failed")),
-          description: detail ? `${detail} ${added}` : added,
-        });
-      },
+      onPostProcessingError: cleanupUnavailable,
       waitForDraft: (signal) => {
         const target = this.target;
         const waiting = this.pendingSubmission && target?.waitForSubmission?.(signal);

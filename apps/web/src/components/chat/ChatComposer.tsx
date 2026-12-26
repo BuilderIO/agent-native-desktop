@@ -190,6 +190,7 @@ import {
   useAttachmentUploadStore,
 } from "../../lib/attachmentUploadQueue";
 import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
+import { useSpeechCleanupScope } from "../../speech/cleanupScope";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import {
@@ -2295,6 +2296,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       (model) => model.slug === selectedModel && model.supportsAudioInput === true,
     );
   const speechInput = useEnvironmentSpeechInput({
+    readCleanupScope: useSpeechCleanupScope(),
     acceptsAudio,
     attachAudio: async (wav) => {
       const { staged } = await stageComposerAttachments([recordingFile(wav)]);

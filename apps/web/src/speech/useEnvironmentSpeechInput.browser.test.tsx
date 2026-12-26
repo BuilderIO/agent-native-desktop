@@ -10,9 +10,11 @@ import {
   EnvironmentId,
   type EnvironmentSpeechModel,
   type ProjectId,
+  type SpeechCleanupScope,
   type SpeechCustomWords,
   type SpeechPostProcessingOptions,
   type SpeechTranscriptionOptions,
+  ThreadId,
 } from "@t3tools/contracts";
 
 import { act, render, stubGlobal } from "../../test/render";
@@ -52,6 +54,7 @@ const mocks = vi.hoisted(() => ({
   transcribeCalls: [] as string[],
   cleanupCalls: [] as string[],
   cleanupDraft: vi.fn(),
+  cleanupScope: vi.fn(),
   cleanupOptions: [] as SpeechPostProcessingOptions[],
   recordingOptions: [] as SpeechTranscriptionOptions[],
   projectWords: {} as Record<string, SpeechCustomWords>,
@@ -168,10 +171,12 @@ vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
     transcript: string,
     draft: unknown,
     options: SpeechPostProcessingOptions,
+    scope: SpeechCleanupScope,
   ) =>
     Effect.sync(() => {
       mocks.cleanupCalls.push(prepared.environmentId);
       mocks.cleanupDraft(draft);
+      mocks.cleanupScope(scope);
       mocks.cleanupOptions.push(options);
       return { text: `Cleaned ${transcript}` };
     }),
@@ -253,6 +258,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   mocks.transcribeCalls = [];
   mocks.cleanupCalls = [];
   mocks.cleanupDraft.mockClear();
+  mocks.cleanupScope.mockClear();
   mocks.cleanupOptions = [];
   mocks.recordingOptions = [];
   mocks.projectWords = {};
@@ -274,11 +280,16 @@ function Probe(props: {
   readonly projectName?: string;
   readonly cleanup?: boolean;
   readonly showWizard?: boolean;
+  readonly cleanupThread?: string;
   readonly ownerKey?: string;
   readonly persistent?: boolean;
   readonly acceptsAudio?: boolean;
 }) {
   const value = useEnvironmentSpeechInput({
+    readCleanupScope: () => ({
+      kind: "thread",
+      threadId: ThreadId.make(props.cleanupThread ?? "speech-thread"),
+    }),
     environmentId: THREAD_ENV as EnvironmentId,
     projectId: props.projectId as ProjectId | undefined,
     projectName: props.projectName,
@@ -664,9 +675,14 @@ it("cleans text on a cloud-only draft environment only while cleanup is separate
   mocks.draft = "unrelated private paragraph " + nearby;
   await using screen = await render(<Probe />);
   await act(() => mocks.voice.start());
+  await screen.rerender(<Probe cleanupThread="another-thread" />);
   await act(() => mocks.voice.stop());
   expect(mocks.transcribeCalls).toEqual(["env-a"]);
   expect(mocks.cleanupCalls).toEqual([THREAD_ENV]);
+  expect(mocks.cleanupScope).toHaveBeenCalledExactlyOnceWith({
+    kind: "thread",
+    threadId: "speech-thread",
+  });
   expect(mocks.cleanupDraft).toHaveBeenCalledExactlyOnceWith({
     text: nearby,
     selection: { start: nearby.length, end: nearby.length },

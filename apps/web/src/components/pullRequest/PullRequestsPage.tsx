@@ -108,6 +108,7 @@ import { isRightPanelShortcutBlockedByContextMenu } from "~/shortcuts/rightPanel
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { PanelLayoutControls, RightPanelMaximizeControl } from "../chat/PanelLayoutControls";
 import { Button } from "../ui/button";
+import { outsideChat, SpeechCleanupContext } from "../../speech/cleanupScope";
 import { SidebarInset, useMobileSidebarSheetMounted } from "../ui/sidebar";
 import { useLiveRefresh } from "~/hooks/useLiveRefresh";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -1686,7 +1687,7 @@ export function PullRequestsPage() {
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [keybindings]);
 
-  return (
+  const page = (
     <SidebarInset className="h-dvh min-h-0 overflow-hidden overscroll-y-none">
       <div className="relative flex min-h-0 flex-1">
         {pullRequestsSupported && rightPanelPresent ? openPanelControls : null}
@@ -1824,6 +1825,7 @@ export function PullRequestsPage() {
       </div>
     </SidebarInset>
   );
+  return <SpeechCleanupContext.Provider value={outsideChat}>{page}</SpeechCleanupContext.Provider>;
 }
 
 function PullRequestFiltersMenuInSidebarOrder(

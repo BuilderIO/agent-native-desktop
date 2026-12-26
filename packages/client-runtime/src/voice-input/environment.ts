@@ -23,6 +23,7 @@ import type {
   SpeechAcceleration,
   SpeechModelUnloadTimeout,
   SpeechTranscriptionOptions,
+  SpeechCleanupScope,
   SpeechPostProcessingOptions,
 } from "@t3tools/contracts";
 
@@ -353,6 +354,7 @@ export const postProcessEnvironmentTranscript = (
     readonly selection: { readonly start: number; readonly end: number };
   },
   options: SpeechPostProcessingOptions,
+  scope: SpeechCleanupScope,
   canSend: () => boolean,
 ) =>
   request({
@@ -361,9 +363,9 @@ export const postProcessEnvironmentTranscript = (
     method: "POST",
     path: (urls) => urls.postProcess(),
     canSend,
-    timeoutMs: INFERENCE_OR_DOWNLOAD_TIMEOUT_MS,
+    timeoutMs: 20_000,
     run: ({ client, headers }) =>
-      client.postProcess({ headers, payload: { transcript, draft, options } }),
+      client.postProcess({ headers, payload: { transcript, target: { scope, draft }, options } }),
   });
 
 export const updateEnvironmentSpeechAcceleration = (

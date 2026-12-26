@@ -270,6 +270,7 @@ import { useTheme } from "../hooks/useTheme";
 import { copyActiveReference } from "../lib/copyThreadReference";
 import { subscribeSnapShotComposerFocus } from "../lib/desktopSnapShot";
 import { useMediaQuery } from "../hooks/useMediaQuery";
+import { SpeechCleanupContext } from "../speech/cleanupScope";
 import { FileMetadataThreadProvider } from "../hooks/FileMetadataThreadProvider";
 import { BROWSER_APP_SPLIT_MIN_WIDTH_MEDIA_QUERY } from "../rightPanelLayout";
 import { useRightPanelSheetLayout } from "../hooks/useRightPanelSheetLayout";
@@ -5664,7 +5665,23 @@ export default function ChatView(props: ChatViewProps) {
       checkpoints={serverProjection?.checkpoints}
       checkpointScopes={serverProjection?.checkpointScopes}
     >
-      {content}
+      <SpeechCleanupContext.Provider
+        value={(targetEnvironment) => {
+          if (targetEnvironment !== environmentId) return null;
+          if (routeKind === "server") return { kind: "thread", threadId };
+          const composer = composerRef.current;
+          if (composer?.getAttachmentTargetKey() !== composerDraftTargetKey) return null;
+          const draft = composer.getSendContext();
+          if (!draft.providerAvailable || draft.multipleModelSelections !== null) return null;
+          return {
+            kind: "draft",
+            projectId: activeProject?.id ?? null,
+            modelSelection: draft.selectedModelSelection,
+          };
+        }}
+      >
+        {content}
+      </SpeechCleanupContext.Provider>
     </FileMetadataThreadProvider>
   );
 }

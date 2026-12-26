@@ -4,6 +4,7 @@ import { it } from "@effect/vitest";
 import {
   DEFAULT_SERVER_SETTINGS,
   ProjectId,
+  ThreadId,
   ProviderDriverKind,
   ProviderInstanceId,
   type ModelSelection,
@@ -31,6 +32,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
+import * as SpeechPostProcessing from "../speech/postProcessing.ts";
 import * as SpeechPostProcessing from "../speech/postProcessing.ts";
 import * as TextGeneration from "./TextGeneration.ts";
 import * as TextGenerators from "./TextGenerators.ts";
@@ -215,6 +217,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         },
       },
       defaultModelSelection: threadDefault,
+      speechPostProcessingModelSelection: threadDefault,
       ...(primaryState === "disabled, fallback disabled for project"
         ? {
             projectSettingsOverrides: {
@@ -277,6 +280,58 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       expect(calls).toEqual([selection]);
     }
     if (local) {
+      // A hosted cleanup model is selected and available. Only the chat model may see this text.
+      const threadId = ThreadId.make("local-thread");
+      const speech = yield* SpeechPostProcessing.make((id) =>
+        Effect.succeed(
+          id === threadId
+            ? { projectId, modelSelection: selection, providerInstanceId: primary, deletedAt: null }
+            : null,
+        ),
+      ).pipe(
+        Effect.provideService(TextGeneration.TextGeneration, service),
+        Effect.provide(settingsLayer),
+        Effect.provide(NodeServices.layer),
+      );
+      const request = {
+        transcript: "private transcript",
+        options: {
+          speechCustomWords: [],
+          speechPostProcessingPrompt: { mode: "default" as const, customInstructions: "" },
+        },
+      };
+      const draft = { text: "private draft", selection: { start: 1, end: 1 } };
+      const skipped = { text: request.transcript, skipped: true };
+      expect(yield* speech.process(request)).toEqual(skipped);
+      expect(
+        yield* speech.process({
+          ...request,
+          target: { draft, scope: { kind: "thread", threadId: ThreadId.make("missing") } },
+        }),
+      ).toEqual(skipped);
+      expect(calls).toEqual([]);
+      for (const scope of [
+        { kind: "thread", threadId },
+        { kind: "draft", projectId, modelSelection: selection },
+      ] as const) {
+        const result = yield* speech.process({ ...request, target: { scope, draft } });
+        expect(result).toEqual(ready ? { text: "Private note" } : skipped);
+        expect(calls.splice(0)).toEqual(ready ? [selection] : []);
+      }
+      const outside = {
+        ...request,
+        target: { draft, scope: { kind: "outsideChat" as const } },
+      };
+      yield* speech.process(outside);
+      expect(calls.splice(0)).toEqual([threadDefault]);
+      const unconfigured = yield* SpeechPostProcessing.make(() => Effect.succeed(null)).pipe(
+        Effect.provideService(TextGeneration.TextGeneration, service),
+        Effect.provide(ServerSettings.layerTest()),
+        Effect.provide(NodeServices.layer),
+      );
+      expect(yield* unconfigured.process(outside)).toEqual(skipped);
+      expect(calls).toEqual([]);
+
       const common = { cwd: "/tmp", modelSelection: selection, projectId };
       const attempts: Effect.Effect<unknown, TextGenerationError>[] = [
         service.generateBranchName({ ...common, message: "private note" }),
