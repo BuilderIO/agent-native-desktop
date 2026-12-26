@@ -387,6 +387,7 @@ async function openWorktreeDraft(slug: string) {
   });
   const draftId = DraftId.make(`draft-${slug}`);
   const threadId = ThreadId.make(`thread-${slug}`);
+  disposables.defer(() => useComposerDraftStore.getState().clearDraftThread(draftId));
   useComposerDraftStore
     .getState()
     .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
@@ -397,6 +398,15 @@ async function openWorktreeDraft(slug: string) {
   const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
   await router.load();
   disposables.use(await render(<AppRoot router={router} />, { router: false }));
+  // A launch cut off by the end of the test waits for a reconnect and fails much later. Its draft
+  // then returns to the sidebar in another test, where the rows it moves ignore clicks for a moment.
+  disposables.defer(async () => {
+    lookups.resolve();
+    launch.release();
+    await vi.waitFor(() =>
+      expect(useComposerDraftStore.getState().getDraftSession(draftId)?.promotedTo).toBeFalsy(),
+    );
+  });
   const editor = page.getByTestId("composer-editor");
   await expect.element(editor).toBeVisible();
   await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
@@ -590,10 +600,13 @@ it("a dictated New worktree message starts its own thread after the person leave
   using _dictation = {
     [Symbol.dispose]: () => Object.assign(dictation, { active: false, finish: null }),
   };
+  const otherDraftId = DraftId.make("draft-opened-meanwhile");
+  using _otherDraft = {
+    [Symbol.dispose]: () => useComposerDraftStore.getState().clearDraftThread(otherDraftId),
+  };
   await using draft = await openWorktreeDraft("worktree-dictated");
   await userEvent.keyboard("{Enter}");
   await vi.waitFor(() => expect(dictation.finish).not.toBeNull());
-  const otherDraftId = DraftId.make("draft-opened-meanwhile");
   const store = useComposerDraftStore.getState();
   store.setLogicalProjectDraftThreadId(
     "opened-meanwhile",
