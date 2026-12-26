@@ -80,7 +80,7 @@ function changed() {
 }
 
 if (typeof window !== "undefined")
-  window.addEventListener("storage", (event) => {
+  window.addEventListener?.("storage", (event) => {
     if (event.key === null || event.key.startsWith(PREFIX)) changed();
   });
 
