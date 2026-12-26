@@ -19,7 +19,7 @@ import type {
   SpeechBenchmarkTier,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { chooseSetupSpeechModel, encodeSpeechWav } from "@t3tools/shared/speech";
+import { chooseSetupSpeechModel } from "@t3tools/shared/speech";
 import { useNavigate } from "@tanstack/react-router";
 import * as Option from "effect/Option";
 import { translatableMessage } from "@t3tools/client-runtime/errors";
@@ -38,6 +38,7 @@ import { useIsClientHostEnvironment } from "../state/clientHostEnvironment";
 import { useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
 import { useEnvironmentScope, usePreparedConnection } from "../state/session";
 import { useAppleSpeechLocales } from "./appleSpeech";
+import type { ReadCleanupScope } from "./cleanupScope";
 import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import {
@@ -99,6 +100,7 @@ export type VoiceInputPersistentDraft = {
 };
 
 type HookInput = {
+  readonly readCleanupScope: ReadCleanupScope;
   /** Model support gates starting a recording. The same draft can still finish it after a switch. */
   readonly acceptsAudio?: boolean;
   readonly attachAudio?: ((wav: Uint8Array<ArrayBuffer>) => Promise<void>) | undefined;
@@ -250,6 +252,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     cloudModel,
   });
   const snapshot = useVoiceInputSessionSnapshot(session);
+  const [view] = useState(() => Symbol("voice view"));
+  const disabled = input.disabled === true;
   const owns = snapshot.target?.ownerKey === input.ownerKey;
   const preview = useVoiceInputSessionActivity(
     input.readsActivity === false ? null : session,
@@ -311,12 +315,10 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       startRequestRef.current += 1;
     };
   }, [destinationSession]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release a recording that cannot outlive its editor, even when it belongs to a previous destination
-  useEffect(() => () => session?.ownerChanged(latestRef.current.input.ownerKey), [session]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the global indicator this draft is on screen
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the global indicator this draft is on screen in an editor that can stop it
   useEffect(
-    () => (input.presented === false ? undefined : presentVoiceOwner(input.ownerKey)),
-    [input.ownerKey, input.presented],
+    () => (input.presented === false || disabled ? undefined : presentVoiceOwner(input.ownerKey)),
+    [input.ownerKey, input.presented, disabled],
   );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- probes the chosen environment's speech status once its connection is available
@@ -366,17 +368,6 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     };
   }, [prepared, setup.downloading, setup.inline, setup.open, setupModelId]);
 
-  const previousOwnerRef = useRef(input.ownerKey);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- abandons a recording that cannot outlive its editor when the draft's owner changes
-  useEffect(() => {
-    const previous = previousOwnerRef.current;
-    if (previous === input.ownerKey && !input.disabled) return;
-    previousOwnerRef.current = input.ownerKey;
-    startRequestRef.current += 1;
-    if (previous !== input.ownerKey) session?.ownerChanged(previous);
-    else if (session?.ownerKey === input.ownerKey) session.cancel();
-  }, [input.ownerKey, input.disabled, session]);
-
   const submitAfterDictation = useStableCallback((submit: (text: string) => void) => {
     if (latestRef.current.input.disabled || state.phase === "preparing") return;
     if (!session || !voiceInputBlocksSubmission(state)) {
@@ -396,30 +387,34 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         projectWords: current.projectWords,
         clientSettings: current.clientSettings,
         cleanup: current.input.cleanup !== false,
+        cleanupScope: current.input.readCleanupScope(current.input.environmentId),
         cleanupPrepared: current.cleanupPrepared,
         partialText: current.input.readsActivity !== false,
       };
     };
     // Once this editor shows another draft, its environment and cleanup must not see this one.
-    const startContext = readContext();
+    // A detached draft has no live model picker. Never reuse its last model for cleanup.
+    const startContext = { ...readContext(), cleanupScope: null };
     const persistent = latestRef.current.input.persistentDraft ?? null;
-    // While this editor shows the owner, the live editor is the draft; otherwise the stored one.
-    const live = () => mountedRef.current && latestRef.current.input.ownerKey === owner;
+    // While this editor is enabled and shows the owner, it is the draft; otherwise the stored one.
+    const live = () =>
+      mountedRef.current &&
+      latestRef.current.input.ownerKey === owner &&
+      !latestRef.current.input.disabled;
     return {
       ownerKey: owner,
+      view,
+      isLive: live,
       attachRecording: rawAudio
-        ? async (uri, { signal }) => {
-            const response = await fetch(uri, { signal });
-            const samples = new Float32Array(await response.arrayBuffer());
-            signal.throwIfAborted();
-            const current = latestRef.current.input;
-            if (!live() || current.disabled || !current.attachAudio) {
+        ? async (wav) => {
+            const { attachAudio } = latestRef.current.input;
+            if (!live() || !attachAudio) {
               throw new VoiceTranscriptionError({
                 code: "unavailable",
                 ...translatableMessage(msg("This draft is no longer available.")),
               });
             }
-            await current.attachAudio(encodeSpeechWav(samples));
+            await attachAudio(wav);
           }
         : null,
       label: latestRef.current.input.label ?? null,
@@ -434,22 +429,28 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         return text == null ? null : { text, selection: { start: text.length, end: text.length } };
       },
       commitDraft: (text, selection) => {
-        if (!live()) {
-          persistent?.commitStoredText(text);
-          return;
-        }
-        if (latestRef.current.input.disabled) return;
-        latestRef.current.input.commitDraft(text, selection);
+        if (live()) latestRef.current.input.commitDraft(text, selection);
+        else persistent?.commitStoredText(text);
       },
       readContext: () => (live() ? readContext() : startContext),
     };
   });
 
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a remounted editor takes over its draft's running recording so a queued Send still sees the transcript
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers this editor with the shared recording while it is enabled and shows this draft
   useEffect(() => {
-    if (session?.ownerKey === input.ownerKey && voiceInputBlocksSubmission(session.state))
-      session.adopt(createTarget());
-  }, [session, input.ownerKey, createTarget]);
+    if (disabled) return;
+    const ownerKey = input.ownerKey;
+    const shows = () => latestRef.current.input.ownerKey === ownerKey;
+    const isDisabled = () => latestRef.current.input.disabled === true;
+    session?.join(view, {
+      ownerKey,
+      createTarget: () => (shows() && !isDisabled() ? createTarget() : null),
+    });
+    return () => {
+      if (!shows() || isDisabled()) startRequestRef.current += 1;
+      session?.leave(view, shows() && isDisabled());
+    };
+  }, [session, input.ownerKey, disabled, view, createTarget]);
   // `modelId` is passed when setup has only just chosen the model and state has not caught up.
   const downloadSetupModel = useStableCallback(async (chosenModelId?: string) => {
     const modelId = chosenModelId ?? setupModelId;

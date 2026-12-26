@@ -95,6 +95,7 @@ import {
 } from "~/components/ui/empty";
 import { Menu, MenuPopup, MenuRadioGroup, MenuRadioItem, MenuTrigger } from "~/components/ui/menu";
 import { SidebarInset } from "~/components/ui/sidebar";
+import { outsideChat, SpeechCleanupContext } from "~/speech/cleanupScope";
 import { isCommandPaletteOpen } from "~/commandPaletteBus";
 import { isElectron } from "~/env";
 import { useActiveCopyReferenceReader } from "~/hooks/useActiveCopyReferenceTarget";
@@ -733,7 +734,7 @@ export function IssuesPage() {
     </div>
   );
 
-  return (
+  const view = (
     <SidebarInset
       {...workspaceAreaProps("issues", 1)}
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
@@ -974,6 +975,7 @@ export function IssuesPage() {
       </div>
     </SidebarInset>
   );
+  return <SpeechCleanupContext.Provider value={outsideChat}>{view}</SpeechCleanupContext.Provider>;
 }
 
 function FilterMenu<Value extends string>({
