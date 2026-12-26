@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { observeResize } from "~/lib/observeResize";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { isAppRestarting, onAppRestarted } from "./appRestarts";
+import { prefersSeparateWindow } from "./guestWindow";
 import { source } from "./sourceClient";
 
 const placements = new Map<string, Promise<boolean>>();
@@ -33,7 +34,13 @@ export function useLocalTab(
     const place = (rect: { x: number; y: number; width: number; height: number } | null) => {
       shown = rect !== null;
       const restarting = id !== undefined && isAppRestarting(id);
-      const placed = source({ action: "bounds", ...target, rect, theme: appearance }).then(
+      const placed = source({
+        action: "bounds",
+        ...target,
+        rect,
+        theme: appearance,
+        ...(rect && prefersSeparateWindow(id) ? { separate: true } : {}),
+      }).then(
         () => true,
         () => {
           // A restart answers "App is closed." Report only a real stop, and place the view again

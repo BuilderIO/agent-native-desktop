@@ -1042,6 +1042,29 @@ describe("isolated view unload across quit, tab close, reload, and automatic upd
     expect(await closeB).toBe(false);
   });
 
+  it("cancels a restart when the window hosting its sheet disappears", async () => {
+    const window = host([figcraft("true")]);
+    const owner = window as unknown as BrowserWindow;
+    const discard = vi.fn();
+    cleanup.push(watchPendingSave(owner, "Notes", discard));
+    const shown = Promise.withResolvers<void>();
+    const answer = Promise.withResolvers<{ response: number; checkboxChecked: boolean }>();
+    setUnsavedEditorsDeps({
+      showMessageBox: () => {
+        shown.resolve();
+        return answer.promise;
+      },
+    });
+    const restart = confirmDiscardUnsavedEditors([owner], "restart");
+    await shown.promise;
+    window.emit("closed");
+    answer.resolve({ response: 1, checkboxChecked: false });
+    expect(await restart).toBe(false);
+    expect(discard).not.toHaveBeenCalled();
+    expect(isConfirmingUnsavedEditors()).toBe(false);
+    expect(window.listenerCount("closed")).toBe(0);
+  });
+
   it("joins duplicate Cmd+Q requests into a single dialog", async () => {
     const window = host([{ id: "vectorcraft", title: "VectorCraft", unsaved: "true" }]);
     cleanup.push(watchPendingSave(window as unknown as BrowserWindow, "Budget.xlsx"));
