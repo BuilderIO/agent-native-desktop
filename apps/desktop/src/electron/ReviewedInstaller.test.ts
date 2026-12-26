@@ -1420,3 +1420,15 @@ it.each([
     }
   },
 );
+
+it("names a mod by its patch, which can change under the same id", async () => {
+  const job = fixture();
+  const first = await job.patchDigest("editor", "editor:c");
+  expect(first).toMatch(/^[a-f0-9]{64}$/);
+  job.items.find((row) => row.id === "editor:c")!.patch = "a newer patch";
+  expect(await job.patchDigest("editor", "editor:c", false)).toBe(first);
+  expect(await job.patchDigest("editor", "editor:c")).not.toBe(first);
+  expect(await job.patchDigest("t3", "editor:c")).toBeUndefined();
+  expect(await job.patchDigest("editor", "editor:missing")).toBeUndefined();
+  await job.close();
+});

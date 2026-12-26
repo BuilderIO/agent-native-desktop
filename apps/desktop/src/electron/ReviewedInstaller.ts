@@ -1,3 +1,5 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Digest of a reviewed patch, outside the Effect runtime.
+import * as NodeCrypto from "node:crypto";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
 import { trackLocalModWork } from "./LocalModActivity.ts";
@@ -867,6 +869,12 @@ export function createReviewedInstaller(driver: {
       void save();
     },
     active: (id: string) => running.has(id),
+    /** Names the mod's current patch. The id alone can stay the same across patches. */
+    async patchDigest(appId: string, id: string, fresh = true) {
+      if (fresh) await refresh();
+      const row = find(id);
+      return row?.appId === appId ? NodeCrypto.hash("sha256", row.patch) : undefined;
+    },
     // Resolves once no batch is running for the app, including any queued batch that follows it.
     idle(appId: string) {
       if (!running.has(appId) || closed) return Promise.resolve();

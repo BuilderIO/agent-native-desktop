@@ -307,6 +307,7 @@
   "c5ca44b6561f8bc3": "Export Diagnostics...",
   "46e53bb2fcd1ac70": "Agent-Native läser in gränssnittet vid start. Du kan byta tillbaka när som helst via Visa.",
   "429c98ac058dbfbd": "Some chat images are not saved yet. Cancel to keep them, or discard them.",
+  "afd0a9723db3c6f0": ["Still installing: ", ["names"], "."],
   "7fd2577078712413": ["Download ", ["name"], " on this Mac?"],
   "998238be833eeba2": ["Update to ", ["name"], " on this Mac?"],
   "f5b487c38be0b830": ["Open ", ["name"], " in the launcher?"],

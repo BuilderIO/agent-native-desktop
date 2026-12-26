@@ -78,6 +78,7 @@ import { createEditorStyles } from "./EditorStyles.ts";
 import type { AdaptationRequest } from "./ModAdaptation.ts";
 import { isReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 import { createReviewedJobStore, ReviewedDiagnosisThread } from "./ReviewedJobStore.ts";
+import { installRevision } from "./InstallRevision.ts";
 import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
 import {
   appFlowyMentionsSha256,
@@ -378,6 +379,7 @@ export const sourceRequest = Schema.Struct({
     "reviewedInspect",
     "reviewedDiscard",
     "reviewedClaimDiagnosis",
+    "installRevision",
     ...reviewedCommands,
     "personalApps",
     "teamList",
@@ -1936,6 +1938,7 @@ export function createSourceLauncher(
       case "styleStatus":
       case "styleDraftDigest":
       case "reviewedList":
+      case "installRevision":
       case "localList":
       case "githubStatus":
       case "communityList":
@@ -2385,6 +2388,20 @@ export function createSourceLauncher(
       if (!owner || owner.isDestroyed() || ids?.length !== 1 || !attemptId || !diagnosisThread)
         return { claimed: false };
       return { claimed: await installer.claimDiagnosis(ids[0]!, attemptId, diagnosisThread) };
+    }
+    if (action === "installRevision") {
+      if (!id) return {};
+      const [selected] = ids ?? [];
+      // Like the list below: a running build keeps the checkout, so use the last read then.
+      const patchDigest =
+        selected &&
+        (await installer.patchDigest(id, selected, !updating && busy !== "productionBuild"));
+      return {
+        installRevision: installRevision(id, selected, {
+          patchDigest: patchDigest || undefined,
+          t3Base: base,
+        }),
+      };
     }
     if (isReviewedCommand(action)) {
       if (!owner || owner.isDestroyed())

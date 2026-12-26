@@ -8,6 +8,12 @@ export const FLUSH_EDITORS_EVENT = "agent-native:flush-editors";
 // The host checks the whole window after editor flushes. A cancelled event means chat images are still local to this renderer.
 export const CHECK_CHAT_IMAGES_EVENT = "agent-native:check-chat-images";
 
+// The host asks which installs a quit would interrupt. Listeners push their names to `detail.names`.
+export const CHECK_INSTALLS_EVENT = "agent-native:check-installs";
+
+// The person accepted a quit or restart, or it did not go through after all: `detail.quitting`.
+export const QUITTING_EVENT = "agent-native:quitting";
+
 // Tell the mounted editor which changes this navigation can acknowledge after paint.
 export const RELOAD_EDITOR_EVENT = "agent-native:reload-editor";
 
