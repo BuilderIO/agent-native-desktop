@@ -252,8 +252,6 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     cloudModel,
   });
   const snapshot = useVoiceInputSessionSnapshot(session);
-  // Views of a draft share its recording state, but only its editor may discard the audio.
-  const [viewId] = useState(() => Symbol("voice editor"));
   const owns = snapshot.target?.ownerKey === input.ownerKey;
   const preview = useVoiceInputSessionActivity(
     input.readsActivity === false ? null : session,
@@ -317,11 +315,11 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   }, [destinationSession]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- release a recording that cannot outlive its editor, even when it belongs to a previous destination
   useEffect(() => () => session?.ownerChanged(latestRef.current.input.ownerKey), [session]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- only a visible, enabled editor can replace the global Stop button
-  useEffect(() => {
-    if (input.presented === false || input.disabled) return;
-    return presentVoiceOwner(input.ownerKey);
-  }, [input.ownerKey, input.presented, input.disabled]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- tells the global indicator this draft is on screen
+  useEffect(
+    () => (input.presented === false ? undefined : presentVoiceOwner(input.ownerKey)),
+    [input.ownerKey, input.presented],
+  );
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- probes the chosen environment's speech status once its connection is available
   useEffect(() => {
@@ -378,8 +376,8 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     previousOwnerRef.current = input.ownerKey;
     startRequestRef.current += 1;
     if (previous !== input.ownerKey) session?.ownerChanged(previous);
-    else session?.cancelFrom(input.ownerKey, viewId);
-  }, [input.ownerKey, input.disabled, session, viewId]);
+    else if (session?.ownerKey === input.ownerKey) session.cancel();
+  }, [input.ownerKey, input.disabled, session]);
 
   const submitAfterDictation = useStableCallback((submit: (text: string) => void) => {
     if (latestRef.current.input.disabled || state.phase === "preparing") return;
@@ -413,7 +411,6 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     const live = () => mountedRef.current && latestRef.current.input.ownerKey === owner;
     return {
       ownerKey: owner,
-      viewId,
       isLive: live,
       attachRecording: rawAudio
         ? async (uri, { signal }) => {
@@ -455,13 +452,9 @@ export function useEnvironmentSpeechInput(input: HookInput) {
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a remounted editor takes over its draft's running recording so a queued Send still sees the transcript
   useEffect(() => {
-    if (
-      !input.disabled &&
-      session?.ownerKey === input.ownerKey &&
-      voiceInputBlocksSubmission(session.state)
-    )
+    if (session?.ownerKey === input.ownerKey && voiceInputBlocksSubmission(session.state))
       session.adopt(createTarget());
-  }, [session, input.ownerKey, input.disabled, createTarget]);
+  }, [session, input.ownerKey, createTarget]);
   // `modelId` is passed when setup has only just chosen the model and state has not caught up.
   const downloadSetupModel = useStableCallback(async (chosenModelId?: string) => {
     const modelId = chosenModelId ?? setupModelId;
@@ -592,9 +585,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
   const start = useStableCallback(async () => {
     if (latestRef.current.input.disabled || (session && voiceInputBlocksSubmission(session.state)))
       return;
-    if (session !== destinationSession && session?.state.phase === "error") {
-      session.cancelFrom(input.ownerKey, viewId);
-    }
+    if (session !== destinationSession && session?.state.phase === "error") session.cancel();
     if (rawAudio) {
       if (destinationSession) await destinationSession.start(createTarget());
       return;
@@ -655,14 +646,14 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       if (!stillCurrent()) return;
       setStatus({ prepared, value: latestStatus });
       if (!latestStatus.supported) {
-        destinationSession.cancelFrom(owner, viewId);
+        destinationSession.cancel();
         toastManager.add({
           type: "error",
           title: m(msg("Voice input is not available")),
           description: latestStatus.reason,
         });
       } else if (latestStatus.state === "missing-model") {
-        destinationSession.cancelFrom(owner, viewId);
+        destinationSession.cancel();
         await loadSetupCatalog(prepared, latestStatus.modelId, latestStatus.benchmarkTier, request);
       }
     };
@@ -803,7 +794,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
       };
       return {
         stop: () => bound()?.stop() ?? Promise.resolve(),
-        cancel: () => bound()?.cancelFrom(owner, viewId),
+        cancel: () => bound()?.cancel(),
       };
     }),
     cancel: useStableCallback(() => {
@@ -812,7 +803,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         startRequestRef.current += 1;
         setSetup(INITIAL_SETUP);
       }
-      session?.cancelFrom(input.ownerKey, viewId);
+      if (owns) session?.cancel();
     }),
     skipPostProcessing: useStableCallback(() => {
       if (owns) session?.skipPostProcessing();
