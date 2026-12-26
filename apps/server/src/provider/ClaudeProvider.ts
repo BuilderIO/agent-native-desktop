@@ -1024,6 +1024,9 @@ export const checkClaudeProviderStatus = Effect.fn("checkClaudeProviderStatus")(
         status: "ready",
         auth: {
           status: "authenticated",
+          ...(capabilities.apiProvider === "firstParty" && !customApiEndpoint
+            ? { firstPartyRoute: true }
+            : {}),
           ...(capabilities.email ? { email: capabilities.email } : {}),
           ...(capabilities.workspaceId ? { workspaceId: capabilities.workspaceId } : {}),
           ...(authMetadata ? authMetadata : {}),

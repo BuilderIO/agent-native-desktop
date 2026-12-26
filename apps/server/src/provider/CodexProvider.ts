@@ -109,8 +109,7 @@ function codexRouteBaseUrl(config: unknown): string | null | undefined {
   const routing = decoded.value;
   const providerId = routing.model_provider ?? "openai";
   if (providerId === "openai") return routing.openai_base_url || null;
-  const provider = routing.model_providers?.[providerId];
-  return provider ? (provider.base_url ?? null) : undefined;
+  return routing.model_providers?.[providerId]?.base_url ?? undefined;
 }
 
 function routesToNativeOpenai(config: unknown): boolean {
@@ -162,6 +161,7 @@ const CODEX_PRESENTATION = {
 export interface CodexAppServerProviderSnapshot {
   readonly account: CodexSchema.V2GetAccountResponse;
   readonly endpoint?: string | undefined;
+  readonly firstPartyRoute?: boolean;
   readonly nativeUsage?: boolean;
   readonly rateLimits?: CodexRateLimitsProbe;
   readonly version: string | undefined;
@@ -871,6 +871,7 @@ const probeCodexAppServerProvider = Effect.fn("probeCodexAppServerProvider")(fun
   return {
     account: accountResponse,
     endpoint: config ? codexCustomEndpoint(config) : undefined,
+    firstPartyRoute: routesToNativeOpenai(config),
     nativeUsage,
     ...(rateLimits ? { rateLimits } : {}),
     version,
@@ -1404,9 +1405,11 @@ export const checkCodexProviderStatus = Effect.fn("checkCodexProviderStatus")(fu
       installed: true,
       version: snapshot.version ?? null,
       status: snapshot.models === undefined ? "warning" : accountStatus.status,
-      auth: snapshot.endpoint
-        ? { ...accountStatus.auth, endpoint: snapshot.endpoint }
-        : accountStatus.auth,
+      auth: {
+        ...accountStatus.auth,
+        ...(snapshot.endpoint ? { endpoint: snapshot.endpoint } : {}),
+        ...(snapshot.firstPartyRoute ? { firstPartyRoute: true } : {}),
+      },
       ...(accountStatus.message
         ? { message: accountStatus.message }
         : snapshot.models === undefined

@@ -239,6 +239,54 @@ const makeHarness = Effect.fn("TestThreadCommands.makeHarness")(function* (optio
   };
 });
 
+it.effect.each(["codex", "claudeAgent", "opencode", null])(
+  "sends the %s title pick without changing the thread",
+  (id) =>
+    Effect.gen(function* () {
+      const h = yield* makeHarness();
+      const pick =
+        id === null
+          ? null
+          : {
+              instanceId: ProviderInstanceId.make(id),
+              model:
+                id === "opencode" ? "lab/local" : id === "codex" ? "gpt-5.4" : "claude-sonnet-4-6",
+            };
+      const result = yield* Effect.forkChild(
+        h.commands.regenerateTitle.run(h.registry, {
+          environmentId: ENVIRONMENT_ID,
+          input: { threadId: THREAD_ID, pickedModelSelection: pick },
+        }),
+        { startImmediately: true },
+      );
+      const { command, reply } = yield* Queue.take(h.requests);
+      expect(command).toMatchObject({
+        type: "thread.metadata.update",
+        threadId: THREAD_ID,
+        regenerateTitle: true,
+        pickedModelSelection: pick,
+      });
+      const outcome = pick ? ("renamed" as const) : ("failed" as const);
+      h.registry.set(h.snapshotAtom(ENVIRONMENT_ID), {
+        ...SNAPSHOT,
+        snapshotSequence: 2,
+        threads: [
+          {
+            ...SNAPSHOT.threads[0]!,
+            lastTitleRegeneration: {
+              requestId: command.commandId,
+              status: outcome,
+              completedAt: NOW,
+            },
+          },
+        ],
+      });
+      yield* Deferred.succeed(reply, { sequence: 2 });
+      expect(yield* Fiber.join(result)).toMatchObject({ status: outcome });
+      expect(yield* Queue.size(h.requests)).toBe(0);
+    }),
+);
+
 describe("history loading", () => {
   it.effect("sends a message on the thread while earlier history is loading", () =>
     Effect.gen(function* () {

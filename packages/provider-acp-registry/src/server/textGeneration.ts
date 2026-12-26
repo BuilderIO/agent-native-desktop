@@ -1,5 +1,4 @@
 import { TextGenerationError } from "@t3tools/contracts";
-import { readCustomModelEntries } from "@t3tools/shared/model";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as FileSystem from "effect/FileSystem";
 import * as Effect from "effect/Effect";
@@ -65,23 +64,19 @@ export const makeAcpRegistryTextGeneration = Effect.fn("AcpRegistryTextGeneratio
       const modelOption = findModelConfigOption(yield* runtime.getConfigOptions);
       if (model.length > 0 && model !== "default" && modelOption?.currentValue !== model) {
         const modelState = started.sessionSetupResult.models;
-        const isCustomModel = readCustomModelEntries(input.settings.customModels).some(
-          (entry) => entry.slug === model,
-        );
+        const unavailable = new TextGenerationError({
+          operation: request.operation,
+          detail: "The selected model is not available from this ACP agent.",
+        });
         if (modelOption !== undefined) {
-          if (
-            isCustomModel ||
-            flattenSelectChoices(modelOption.options).some((choice) => choice.value === model)
-          ) {
-            yield* runtime.setConfigOption(modelOption.id, model, {
-              allowUnlistedValue: isCustomModel,
-            });
+          if (!flattenSelectChoices(modelOption.options).some((choice) => choice.value === model)) {
+            return yield* unavailable;
           }
-        } else if (
-          modelState != null &&
-          modelState.currentModelId !== model &&
-          (isCustomModel || modelState.availableModels.some((choice) => choice.modelId === model))
-        ) {
+          yield* runtime.setConfigOption(modelOption.id, model);
+        } else if (modelState?.currentModelId !== model) {
+          if (!modelState?.availableModels.some((choice) => choice.modelId === model)) {
+            return yield* unavailable;
+          }
           yield* runtime.setSessionModel(model);
         }
       }
