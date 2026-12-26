@@ -21,6 +21,7 @@ const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 
 const APPROVED_LICENSES = new Set(["MIT", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC"]);
 const EXPECTED_CANVAS_IDS: Readonly<Record<string, string>> = {
+  mailcraft: "mailcraft_canvas",
   figcraft: "figcraft_canvas",
   photocraft: "photocraft_canvas",
 };
@@ -324,17 +325,19 @@ async function downloadFile(url: string, targetPath: string): Promise<string> {
   return sha256File(targetPath);
 }
 
-async function verifyWebZipArchive(
+async function verifyWebArchive(
   id: string,
-  zipPath: string,
+  archivePath: string,
   expectedSha256: string,
 ): Promise<{ actualSha256: string; issues: string[] }> {
   const issues: string[] = [];
-  const actualSha256 = await sha256File(zipPath);
+  const actualSha256 = await sha256File(archivePath);
   if (expectedSha256 && actualSha256 !== expectedSha256) {
-    issues.push(`ZIP SHA-256 mismatch: expected ${expectedSha256}, got ${actualSha256}.`);
+    issues.push(`archive SHA-256 mismatch: expected ${expectedSha256}, got ${actualSha256}.`);
   }
-  const { stdout } = await execFile("/usr/bin/unzip", ["-Z1", zipPath], {
+  const tar = archivePath.endsWith(".tar.gz");
+  const program = tar ? "/usr/bin/tar" : "/usr/bin/unzip";
+  const { stdout } = await execFile(program, [tar ? "-tzf" : "-Z1", archivePath], {
     maxBuffer: 8 * 1024 * 1024,
   });
   const entries = stdout
@@ -356,9 +359,13 @@ async function verifyWebZipArchive(
   if (roots.length !== 1) {
     issues.push(`Expected 1 root index.html entry, found ${roots.length}.`);
   } else {
-    const { stdout: html } = await execFile("/usr/bin/unzip", ["-p", zipPath, roots[0]!], {
-      maxBuffer: 4 * 1024 * 1024,
-    });
+    const { stdout: html } = await execFile(
+      program,
+      tar ? ["-xOzf", archivePath, "--", roots[0]!] : ["-p", archivePath, roots[0]!],
+      {
+        maxBuffer: 4 * 1024 * 1024,
+      },
+    );
     const expectedCanvas = EXPECTED_CANVAS_IDS[id];
     if (expectedCanvas) {
       if (!html.includes(expectedCanvas)) {
@@ -606,10 +613,10 @@ export async function runRefresh(options: {
       ]);
       const license = repoMeta.license?.spdx_id ?? "NONE";
       const licenseOk = verifyLicenseSpdx(license);
-      const latest = selectLatestStableRelease(releases, /-web-.*\.zip$/);
+      const latest = selectLatestStableRelease(releases, /-web-.*\.(?:zip|tar\.gz)$/);
       const issues = [...(consistency.get(id) ?? [])];
       if (!latest) {
-        issues.push("No stable web ZIP release found upstream.");
+        issues.push("No stable web release found upstream.");
         entries.push({
           id,
           repo: pin.repo,
@@ -634,16 +641,16 @@ export async function runRefresh(options: {
         (options.verifyArchives ||
           (options.write && (pin.version !== latest.version || pin.sha256 !== latestSha)))
       ) {
-        const zipPath = NodePath.join(tempRoot, latest.asset.name);
-        await downloadFile(latest.asset.browser_download_url, zipPath);
-        const verified = await verifyWebZipArchive(id, zipPath, latestSha);
+        const archivePath = NodePath.join(tempRoot, latest.asset.name);
+        await downloadFile(latest.asset.browser_download_url, archivePath);
+        const verified = await verifyWebArchive(id, archivePath, latestSha);
         issues.push(...verified.issues);
         resolvedSha = verified.actualSha256;
         archiveVerified = verified.issues.length === 0;
-        await NodeFSP.rm(zipPath, { force: true });
+        await NodeFSP.rm(archivePath, { force: true });
       }
       if (!SHA256_RE.test(resolvedSha)) {
-        issues.push("Could not verify upstream ZIP SHA-256 digest.");
+        issues.push("Could not verify upstream archive SHA-256 digest.");
       }
       let updated = false;
       if (

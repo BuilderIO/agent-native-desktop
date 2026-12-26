@@ -291,7 +291,7 @@ test("MailCraft archive step checks notices, licences, and font notices before z
   const dist = join(dir, "dist");
   mkdirSync(join(dist, "font-notices/fonts/inter"), { recursive: true });
   writeFileSync(join(dist, "index.html"), '<canvas id="mailcraft_canvas"></canvas>\n');
-  writeFileSync(join(dist, "VERSION"), "0.17.1\n");
+  writeFileSync(join(dist, "VERSION"), "0.19.0\n");
   for (const file of [
     "mailcraft-web.js",
     "mailcraft-web_bg.wasm",

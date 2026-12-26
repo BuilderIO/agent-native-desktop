@@ -9,6 +9,7 @@ import {
 import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationDispatchCommandError,
+  ProviderInstanceId,
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
@@ -33,6 +34,9 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
+import { rememberCheckoutIsRepo } from "~/components/ChatView.logic";
+import { draftFanoutSelectionsAtom } from "~/components/chat/chatViewSend";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
 import { chooseAudioDestination } from "~/speech/voiceConsent";
 import { openThreadPopout, threadPopoutWindow, useThreadPopoutStore } from "~/threadPopoutStore";
@@ -44,6 +48,7 @@ import {
   emitThreadEvent,
   installFakeEnvironment,
   rejectPendingCommand,
+  setFakeCapabilities,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -94,6 +99,29 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
     prepareImageForAttachment: async (...args) => {
       await compression.gate;
       return actual.prepareImageForAttachment(...args);
+    },
+  };
+});
+
+// While active, the composer is dictating and `finish` delivers the transcript to a queued send.
+const dictation = vi.hoisted(() => ({
+  active: false,
+  finish: null as ((text: string) => void) | null,
+}));
+vi.mock(import("~/speech/useEnvironmentSpeechInput"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useEnvironmentSpeechInput: (input) => {
+      const speech = actual.useEnvironmentSpeechInput(input);
+      if (!dictation.active) return speech;
+      return {
+        ...speech,
+        blocksSubmission: true,
+        submitAfterDictation: (submit) => {
+          dictation.finish = submit;
+        },
+      };
     },
   };
 });
@@ -313,6 +341,320 @@ it("a first New worktree send reaches launch while Git status is pending", async
   await expect.element(projectCheck).not.toBeInTheDocument();
   await expect.element(editor).toHaveTextContent("Start without waiting for status");
 });
+
+/** Opens a New worktree draft that has no base branch yet, with its launch and lookups held. */
+async function openWorktreeDraft(slug: string) {
+  await page.viewport(1280, 800);
+  const disposables = new AsyncDisposableStack();
+  disposables.use(installFakeEnvironment([]));
+  const lookups = Promise.withResolvers<void>();
+  // Resolves at the first lookup a send makes, while it still waits to start.
+  const sending = Promise.withResolvers<void>();
+  const checkingLayout = Promise.withResolvers<void>();
+  disposables.defer(() => lookups.resolve());
+  disposables.use(
+    answerRpc(WS_METHODS.workspaceLayoutCommands, () => {
+      sending.resolve();
+      checkingLayout.resolve();
+      return Effect.promise(() => lookups.promise).pipe(Effect.as({ commands: [] }));
+    }),
+  );
+  disposables.use(
+    answerRpc(WS_METHODS.vcsListRefs, () => {
+      sending.resolve();
+      return Effect.promise(() => lookups.promise).pipe(
+        Effect.as({
+          refs: [
+            { name: "feature-x", current: true, isDefault: false, worktreePath: null },
+            { name: "main", current: false, isDefault: true, worktreePath: null },
+          ],
+          isRepo: true,
+          hasPrimaryRemote: true,
+          nextCursor: null,
+          totalCount: 2,
+        }),
+      );
+    }),
+  );
+  const launch = disposables.use(
+    holdRpc<OrchestrationV2ThreadLaunchInput>(
+      ORCHESTRATION_V2_WS_METHODS.launchThread,
+      Effect.fail(new LaunchRefused()),
+    ),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make(`draft-${slug}`);
+  const threadId = ThreadId.make(`thread-${slug}`);
+  disposables.defer(() => useComposerDraftStore.getState().clearDraftThread(draftId));
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId,
+      envMode: "worktree",
+      workspaceExplicit: true,
+    });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  disposables.use(await render(<AppRoot router={router} />, { router: false }));
+  // A launch cut off by the end of the test waits for a reconnect and fails much later. Its draft
+  // then returns to the sidebar in another test, where the rows it moves ignore clicks for a moment.
+  disposables.defer(async () => {
+    lookups.resolve();
+    launch.release();
+    await vi.waitFor(() => {
+      expect(useComposerDraftStore.getState().getDraftSession(draftId)?.promotedTo).toBeFalsy();
+      // The message returns only once every launch of its send has failed.
+      if (launch.calls.length > 0) expect(readComposerDraftPrompt(draftId)).not.toBe("");
+    });
+  });
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+  await userEvent.click(editor);
+  return {
+    draftId,
+    threadId,
+    router,
+    editor,
+    launch,
+    sending: sending.promise,
+    checkingLayout: checkingLayout.promise,
+    finishLookups: () => lookups.resolve(),
+    [Symbol.asyncDispose]: () => disposables.disposeAsync(),
+  };
+}
+
+it("a New worktree send leaves the default branch to the server and shows the branch controls if it is refused", async () => {
+  // The repository is known here, as after its status has loaded.
+  rememberCheckoutIsRepo(ENVIRONMENT_ID, "/workspace/render", true);
+  await using draft = await openWorktreeDraft("worktree-default-base");
+  await insertText("Start from the default branch");
+  draft.finishLookups();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+  expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
+  draft.launch.release();
+  await expect.element(draft.editor).toHaveTextContent("Start from the default branch");
+  await expect.element(page.getByRole("combobox", { name: /^Branch:/ })).toBeVisible();
+});
+
+it("a branch picked after a New worktree send starts still wins over the default", async () => {
+  await using draft = await openWorktreeDraft("worktree-late-pick");
+  await insertText("Start from my branch");
+  await userEvent.keyboard("{Enter}");
+  await draft.sending;
+  useComposerDraftStore.getState().setDraftThreadContext(draft.draftId, { branch: "release" });
+  draft.finishLookups();
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+  expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({
+    type: "worktree",
+    baseRef: "release",
+  });
+});
+
+it("Start from origin turned on after a New worktree send starts still counts", async () => {
+  await using draft = await openWorktreeDraft("worktree-late-origin");
+  const store = useComposerDraftStore.getState();
+  await act(() => store.setDraftThreadContext(draft.draftId, { branch: "release" }));
+  await insertText("Start from the remote branch");
+  await userEvent.keyboard("{Enter}");
+  await draft.sending;
+  store.setDraftThreadContext(draft.draftId, { startFromOrigin: true });
+  draft.finishLookups();
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+  expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({
+    type: "worktree",
+    baseRef: "release",
+    startFromOrigin: true,
+  });
+});
+
+it.each(["branch picked", "current checkout chosen"] as const)(
+  "a New worktree send follows its draft while a picture is prepared (%s)",
+  async (change) => {
+    await using draft = await openWorktreeDraft(`worktree-picture-${change.replaceAll(" ", "-")}`);
+    draft.finishLookups();
+    using _uploads = acceptAttachmentUploads();
+    await insertText("Look at this picture");
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+    draft.editor
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+    // The server confirms the upload only after the message already shows as sent.
+    const confirming = Promise.withResolvers<void>();
+    const confirmed = Promise.withResolvers<void>();
+    using _confirm = answerRpc(WS_METHODS.assetsCreateUrl, () => {
+      confirming.resolve();
+      return Effect.promise(() => confirmed.promise).pipe(
+        Effect.as({ relativeUrl: "/upload-1", expiresAt: 0 }),
+      );
+    });
+    await userEvent.keyboard("{Enter}");
+    await confirming.promise;
+    await vi.waitFor(() => expect(readComposerDraftPrompt(draft.draftId)).toBe(""));
+    useComposerDraftStore
+      .getState()
+      .setDraftThreadContext(
+        draft.draftId,
+        change === "branch picked" ? { branch: "release" } : { envMode: "local" },
+      );
+    confirmed.resolve();
+    if (change === "branch picked") {
+      await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+      expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({
+        type: "worktree",
+        baseRef: "release",
+      });
+      return;
+    }
+    await expect
+      .element(
+        page.getByText("Draft changed while preparing this message. Review it and send again."),
+      )
+      .toBeVisible();
+    expect(readComposerDraftPrompt(draft.draftId)).toContain("Look at this picture");
+    expect(draft.launch.calls).toHaveLength(0);
+  },
+);
+
+it.each(["current", "older"] as const)(
+  "a branch cleared after a New worktree send starts is not used (%s server)",
+  async (server) => {
+    await using draft = await openWorktreeDraft(`worktree-late-clear-${server}`);
+    if (server === "older")
+      await act(() => setFakeCapabilities({ worktreeLaunchDefaultBaseRef: false }));
+    const store = useComposerDraftStore.getState();
+    await act(() => store.setDraftThreadContext(draft.draftId, { branch: "release" }));
+    await insertText("Not from that branch");
+    await userEvent.keyboard("{Enter}");
+    await draft.sending;
+    store.setDraftThreadContext(draft.draftId, { branch: null });
+    draft.finishLookups();
+    if (server === "current") {
+      await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+      expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
+      return;
+    }
+    await expect
+      .element(
+        page.getByText("Draft changed while preparing this message. Review it and send again."),
+      )
+      .toBeVisible();
+    expect(draft.launch.calls).toHaveLength(0);
+    expect(readComposerDraftPrompt(draft.draftId)).toBe("Not from that branch");
+  },
+);
+
+it("multiple models start without a picked branch and follow a late Start from origin", async () => {
+  rememberCheckoutIsRepo(ENVIRONMENT_ID, "/workspace/render", true);
+  await using draft = await openWorktreeDraft("worktree-multiple-models");
+  await act(() => {
+    setFakeCapabilities({ requiredWorktreeBootstrap: true });
+    appAtomRegistry.set(
+      draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, draft.threadId))),
+      ["gpt-6.3-astra", "gpt-6.2-sol"].map((model) => ({
+        instanceId: ProviderInstanceId.make("codex"),
+        model,
+      })),
+    );
+  });
+  await insertText("Compare these models");
+  await userEvent.keyboard("{Enter}");
+  await draft.checkingLayout;
+  useComposerDraftStore.getState().setDraftThreadContext(draft.draftId, { startFromOrigin: true });
+  draft.finishLookups();
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(2));
+  for (const call of draft.launch.calls)
+    expect(call.workspaceStrategy).toEqual({ type: "worktree", startFromOrigin: true });
+});
+
+it.each(["message cleared", "current checkout chosen"] as const)(
+  "a New worktree send stops when its draft changes before it starts (%s)",
+  async (change) => {
+    await using draft = await openWorktreeDraft(`worktree-${change.replaceAll(" ", "-")}`);
+    await insertText("Do not start this");
+    await userEvent.keyboard("{Enter}");
+    await draft.sending;
+    const store = useComposerDraftStore.getState();
+    if (change === "message cleared") store.clearComposerContent(draft.draftId);
+    else store.setDraftThreadContext(draft.draftId, { envMode: "local" });
+    draft.finishLookups();
+    await expect
+      .element(
+        page.getByText("Draft changed while preparing this message. Review it and send again."),
+      )
+      .toBeVisible();
+    expect(draft.launch.calls).toHaveLength(0);
+    expect(readComposerDraftPrompt(draft.draftId)).toBe(
+      change === "message cleared" ? "" : "Do not start this",
+    );
+  },
+);
+
+it("a dictated New worktree message starts its own thread after the person leaves the chat", async () => {
+  dictation.active = true;
+  using _dictation = {
+    [Symbol.dispose]: () => Object.assign(dictation, { active: false, finish: null }),
+  };
+  const otherDraftId = DraftId.make("draft-opened-meanwhile");
+  using _otherDraft = {
+    [Symbol.dispose]: () => useComposerDraftStore.getState().clearDraftThread(otherDraftId),
+  };
+  await using draft = await openWorktreeDraft("worktree-dictated");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(dictation.finish).not.toBeNull());
+  const store = useComposerDraftStore.getState();
+  store.setLogicalProjectDraftThreadId(
+    "opened-meanwhile",
+    scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID),
+    otherDraftId,
+    { threadId: ThreadId.make("thread-opened-meanwhile") },
+  );
+  // The composer on screen then has another model, which says nothing about the message left behind.
+  store.setModelSelection(otherDraftId, {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-6.3-astra",
+  });
+  await act(() =>
+    draft.router.navigate({ to: "/draft/$draftId", params: { draftId: otherDraftId } }),
+  );
+  await expect
+    .element(page.getByRole("button", { name: "GPT-6.3 Astra", exact: true }))
+    .toBeVisible();
+  store.setPrompt(draft.draftId, "Dictated words");
+  dictation.finish!("Dictated words");
+  draft.finishLookups();
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+  expect(draft.launch.calls[0]).toMatchObject({
+    threadId: draft.threadId,
+    workspaceStrategy: { type: "worktree" },
+    initialMessage: { text: "Dictated words" },
+  });
+  expect(readComposerDraftPrompt(otherDraftId)).toBe("");
+  await expect.element(page.getByText(/Draft changed while preparing/)).not.toBeInTheDocument();
+});
+
+it("an older server that needs a base branch keeps a New worktree message and shows the branch controls", async () => {
+  rememberCheckoutIsRepo(ENVIRONMENT_ID, "/workspace/render", true);
+  await using draft = await openWorktreeDraft("worktree-older-server");
+  await act(() => setFakeCapabilities({ worktreeLaunchDefaultBaseRef: false }));
+  await insertText("Start on an older server");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByText("Select a base branch before sending in New worktree mode."))
+    .toBeVisible();
+  expect(draft.launch.calls).toHaveLength(0);
+  await expect.element(page.getByRole("combobox", { name: /^Branch:/ })).toBeVisible();
+  await expect.element(draft.editor).toHaveTextContent("Start on an older server");
+});
+
 it.each(["image only", "text with an image"] as const)(
   "a failed first send (%s) keeps the new draft and lets the user copy any failed message text",
   async (kind) => {
