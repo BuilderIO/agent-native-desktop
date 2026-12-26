@@ -12,6 +12,7 @@ import { isElectron } from "~/env";
 import { isTerminalFocused } from "../../lib/terminalFocus";
 import { cn } from "../../lib/utils";
 import { ISSUES_PANEL_REF, useRightPanelStore } from "../../rightPanelStore";
+import { outsideChat, SpeechCleanupContext } from "../../speech/cleanupScope";
 import { IssueDetailPanel } from "../issue/IssueDetailPanel";
 import { readIssueListPreferences } from "../issue/issueListPreferences";
 import { PullRequestDetailPanel } from "../pullRequest/PullRequestDetailPanel";
@@ -150,14 +151,21 @@ export function useOpenReferencePage(
   };
 }
 
-/** A reference opened beside its run: the Issues or Pull requests page's own view of it. */
-export function WorkflowReferencePanel({
-  environmentId,
-  reference,
-}: {
+type WorkflowReferencePanelProps = {
   readonly environmentId: EnvironmentId;
   readonly reference: WorkflowRunReference;
-}) {
+};
+
+/** A reference opened beside its run: the Issues or Pull requests page's own view of it. */
+export function WorkflowReferencePanel(props: WorkflowReferencePanelProps) {
+  return (
+    <SpeechCleanupContext.Provider value={outsideChat}>
+      <WorkflowReferencePanelBody {...props} />
+    </SpeechCleanupContext.Provider>
+  );
+}
+
+function WorkflowReferencePanelBody({ environmentId, reference }: WorkflowReferencePanelProps) {
   const issue = workflowReferenceIssue(reference);
   if (issue !== null) {
     return <IssueDetailPanel environmentId={environmentId} reference={issue} />;

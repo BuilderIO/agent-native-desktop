@@ -2,7 +2,8 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";
-import { NonBlankString, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { NonBlankString, ProjectId, ThreadId, TrimmedNonEmptyString } from "./baseSchemas.ts";
+import { ModelSelection } from "./modelSelection.ts";
 
 export const CloudSpeechApiKey = TrimmedNonEmptyString.check(
   Schema.isMaxLength(4096),
@@ -386,17 +387,43 @@ export const SpeechPostProcessingOptions = Schema.Struct({
 });
 export type SpeechPostProcessingOptions = typeof SpeechPostProcessingOptions.Type;
 
+export const SpeechCleanupScope = Schema.Union([
+  // A different tag keeps a server that only understands thread IDs from ignoring the picker.
+  Schema.Struct({
+    kind: Schema.Literal("chat"),
+    threadId: ThreadId,
+    modelSelection: ModelSelection,
+  }),
+  Schema.Struct({
+    kind: Schema.Literal("draft"),
+    projectId: Schema.NullOr(ProjectId),
+    modelSelection: ModelSelection,
+  }),
+  Schema.Struct({ kind: Schema.Literal("outsideChat") }),
+]);
+export type SpeechCleanupScope = typeof SpeechCleanupScope.Type;
+
 export const EnvironmentSpeechPostProcessingRequest = Schema.Struct({
   options: SpeechPostProcessingOptions,
   transcript: Schema.String.check(Schema.isMaxLength(100_000)),
-  draft: Schema.Struct({
-    text: Schema.String.check(Schema.isMaxLength(100_000)),
-    selection: Schema.Struct({ start: Schema.Number, end: Schema.Number }),
-  }),
+  // Older clients omit the target. Nest the draft so older servers requiring a top-level
+  // draft reject this request instead of sending it to the model in settings.
+  target: Schema.optionalKey(
+    Schema.Struct({
+      scope: SpeechCleanupScope,
+      draft: Schema.Struct({
+        text: Schema.String.check(Schema.isMaxLength(100_000)),
+        selection: Schema.Struct({ start: Schema.Number, end: Schema.Number }),
+      }),
+    }),
+  ),
 });
 export type EnvironmentSpeechPostProcessingRequest =
   typeof EnvironmentSpeechPostProcessingRequest.Type;
-export const EnvironmentSpeechPostProcessingResult = Schema.Struct({ text: Schema.String });
+export const EnvironmentSpeechPostProcessingResult = Schema.Struct({
+  text: Schema.String,
+  skipped: Schema.optionalKey(Schema.Literal(true)),
+});
 
 export const DEFAULT_SPEECH_POST_PROCESSING_PROMPT = `Clean this speech-to-text transcript. Fix punctuation, capitalization, and obvious spelling errors. Convert spoken numbers and punctuation where appropriate. Remove hesitation sounds and filler words, except when they contribute to the speaker's meaning. For example, keep words such as "like" when they serve a purpose in the sentence, and keep repetition used for emphasis.
 
