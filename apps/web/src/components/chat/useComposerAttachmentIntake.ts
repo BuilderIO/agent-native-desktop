@@ -184,6 +184,8 @@ export function useComposerAttachmentIntake(input: {
       readonly source?: ChatFileAttachment["source"];
       readonly selection?: { start: number; end: number };
       readonly skipImageInlineChip?: boolean;
+      // Each explicit Attach to chat action counts, even for the same saved capture.
+      readonly keepRepeatedFiles?: boolean;
       readonly focus?: boolean;
       /** Opened by a caller whose own preparation (a recording, a file read) came first. */
       readonly addition?: AttachmentAddition;
@@ -380,7 +382,8 @@ export function useComposerAttachmentIntake(input: {
     const repeatedFiles: ComposerFileAttachment[] = [];
     for (const file of acceptedFiles) {
       const key = composerFileDedupKey(file);
-      if (!questionAttachmentTarget && heldKeys.has(key)) repeatedFiles.push(file);
+      if (!options?.keepRepeatedFiles && !questionAttachmentTarget && heldKeys.has(key))
+        repeatedFiles.push(file);
       else immediateFiles.push(file);
       heldKeys.add(key);
     }

@@ -1334,6 +1334,14 @@ export const make = Effect.gen(function* () {
       ),
   );
 
+  const publishCheckedOutRef = Effect.fn("VcsStatusBroadcaster.publishCheckedOutRef")(function* (
+    cwd: string,
+  ) {
+    if (!detailedSubscribers.has(cwd)) return yield* refreshBranchStatusCore(cwd);
+    const { observation, refName, isRepo } = yield* readHeadBranch(cwd);
+    yield* publishBranch(cwd, { refName, isRepo }, observation);
+  });
+
   const publishCheckedOutStatus = Effect.fn("VcsStatusBroadcaster.publishCheckedOutStatus")(
     function* (cwd: string, remoteReads: CheckedOutRemoteReads) {
       if (!detailedSubscribers.has(cwd)) return;
@@ -1602,6 +1610,8 @@ export const make = Effect.gen(function* () {
             Stream.fromQueue,
           ),
         ),
+      Stream.mapEffect(() => retryCheckedOutRef(cwd, publishCheckedOutRef(cwd))),
+      Stream.buffer({ capacity: 1, strategy: "sliding" }),
       Stream.mapEffect(() => retryCheckedOutRef(cwd, publishCheckedOutStatus(cwd, remoteReads))),
       // Detailed status waits behind its own reads; the branch keeps up on the stage above.
       Stream.buffer({ capacity: 1, strategy: "sliding" }),

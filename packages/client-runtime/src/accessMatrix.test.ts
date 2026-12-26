@@ -130,32 +130,37 @@ describe("access clients", () => {
     ]);
   });
 
-  it("shows a linked machine as one only for a session from that sign-in, and never joins them", () => {
-    const client = { label: "T3 Code · cups", deviceType: "bot" as const };
-    const environments = [
-      environment("mac", [
-        session("mine", OWN, { current: true }),
-        session("link-1", undefined, { subject: "mcp-client", client }),
-        session("phone-with-that-name", undefined, { client }),
-      ]),
-      environment("vps", [session("link-2", undefined, { subject: "mcp-client", client })]),
-      environment("cups", [], { machine: "laptop" }),
-    ];
-    const rows = rowsOf(environments).filter(({ kind }) => kind === "sessions");
-    expect(
-      rows.map(({ name, machine, places }) => [
-        name,
-        machine,
-        places.map((p) => p.sessions.length),
-      ]),
-    ).toEqual([
-      ["cups", "laptop", [1, 1]],
-      ["T3 Code · cups", null, [1]],
-    ]);
-    expect(otherClientsRevocationCopy(environments, mSource).message).toContain(
-      "Links from other machines stop working: cups.",
-    );
-  });
+  it.each(["T3 Code · cups", "Agent-Native · cups"])(
+    "recognizes %s only for linked sessions and keeps namesakes separate",
+    (label) => {
+      const client = { label, deviceType: "bot" as const };
+      const environments = [
+        environment("mac", [
+          session("mine", OWN, { current: true }),
+          session("link-1", undefined, { subject: "mcp-client", client }),
+          session("phone-with-that-name", undefined, { client }),
+        ]),
+        environment("vps", [session("link-2", undefined, { subject: "mcp-client", client })]),
+        environment("cups", [], { machine: "laptop" }),
+      ];
+      const rows = rowsOf(environments)
+        .filter(({ kind }) => kind === "sessions")
+        .sort((a, b) => Number(!!b.machine) - Number(!!a.machine));
+      expect(
+        rows.map(({ name, machine, places }) => [
+          name,
+          machine,
+          places.map((p) => p.sessions.length),
+        ]),
+      ).toEqual([
+        ["cups", "laptop", [1, 1]],
+        [label, null, [1]],
+      ]);
+      expect(otherClientsRevocationCopy(environments, mSource).message).toContain(
+        "Links from other machines stop working: cups.",
+      );
+    },
+  );
 
   it("revokes a device only where it is listed and may be revoked, and never this device", async () => {
     const environments = [

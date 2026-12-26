@@ -81,7 +81,7 @@ describe("presentConnectionDiagnosis", () => {
       "direct",
     );
     const diagnosis = diagnose(backoff(failure), "direct");
-    expect(diagnosis?.headline).toBe("T3 Code on Mac mini returned an error");
+    expect(diagnosis?.headline).toBe("Agent-Native on Mac mini returned an error");
     expect(diagnosis?.facts).toContainEqual(["HTTP status", "500"]);
   });
 
@@ -263,7 +263,7 @@ describe("presentConnectionDiagnosis", () => {
       "direct",
     );
     expect(forbidden?.headline).toBe("This device does not have permission to access Mac mini");
-    expect(forbidden?.steps.join(" ")).not.toContain("Make sure T3 Code is running");
+    expect(forbidden?.steps.join(" ")).not.toContain("Make sure Agent-Native is running");
     expect(forbidden?.steps.join(" ")).toContain("permissions");
 
     const legacy = diagnose(

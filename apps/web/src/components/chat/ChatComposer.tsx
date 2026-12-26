@@ -4702,13 +4702,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const draftKey = attachmentTargetKeyRef.current;
         // A preview read already claimed this draft before dictation locked new edits.
         if (speechInput.freezesEditor && options?.reservedDraftKey !== draftKey) return null;
-        return stageComposerAttachments(files, options).then(({ inserted, staged }) => {
-          // Intake can finish after a switch to another chat; leave that chat's caret alone.
-          const sameDraft =
-            composerMountedRef.current && attachmentTargetKeyRef.current === draftKey;
-          if (!inserted && sameDraft && options?.focus !== false) focusComposer();
-          return staged > 0;
-        });
+        return stageComposerAttachments(files, { ...options, keepRepeatedFiles: true }).then(
+          ({ inserted, staged }) => {
+            // Intake can finish after a switch to another chat; leave that chat's caret alone.
+            const sameDraft =
+              composerMountedRef.current && attachmentTargetKeyRef.current === draftKey;
+            if (!inserted && sameDraft && options?.focus !== false) focusComposer();
+            return staged > 0;
+          },
+        );
       },
       getAttachmentTargetKey: () => attachmentTargetKeyRef.current,
       attachmentLimitFor: (threadRef, file) => {
