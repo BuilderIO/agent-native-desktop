@@ -872,7 +872,17 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
     }),
   );
 
-  it.effect.each(["success", "exhausted", "stop", "text", "tool", "paid"] as const)(
+  const refusalScenarios = [
+    "success",
+    "twice",
+    "queued",
+    "exhausted",
+    "stop",
+    "text",
+    "tool",
+    "paid",
+  ] as const;
+  it.effect.each(refusalScenarios)(
     "keeps a refused free model inside the original turn (%s)",
     (scenario) =>
       Effect.gen(function* () {
@@ -881,7 +891,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         const sent: string[] = [];
         const ids: string[] = [];
         const selected = scenario === "paid" ? "paid" : "chosen";
-        const { thread, push, harness, modelSelection } = yield* openHarness({
+        const { thread, push, harness, modelSelection, offers } = yield* openHarness({
           suffix: "free-model",
           model: `opencode/${selected}`,
           sdk: {
@@ -917,9 +927,11 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
             },
           },
           session: {
+            status: async () => ok({ root: { type: "busy" } }),
             promptAsync: async (input: { messageID: string; model: typeof MODEL }) => {
               sent.push(input.model.modelID);
               ids.push(input.messageID);
+              if (scenario === "queued" && ids.length === 2) await resume.promise;
               return ok(true);
             },
           },
@@ -935,11 +947,27 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           yield* turn.interrupt();
           resume.resolve();
           yield* Fiber.join(pending);
+        } else if (scenario === "queued") {
+          const pending = yield* push(refused).pipe(Effect.forkScoped);
+          yield* harness.awaitEventOf(
+            "turn_item.updated",
+            ({ turnItem }) => turnItem.type === "system_notice",
+          );
+          const queued = yield* turn
+            .steer("also cover README")
+            .pipe(Effect.forkScoped({ startImmediately: true }));
+          resume.resolve();
+          yield* Fiber.join(pending);
+          yield* Fiber.join(queued);
         } else {
           yield* push(refused);
         }
-        if (scenario === "success" || scenario === "exhausted") {
-          assert.deepEqual(sent, ["chosen", "alternate"]);
+        const succeeds = scenario === "success" || scenario === "twice" || scenario === "queued";
+        if (succeeds || scenario === "exhausted") {
+          assert.deepEqual(
+            sent,
+            scenario === "queued" ? ["chosen", "alternate", "alternate"] : ["chosen", "alternate"],
+          );
           assert.equal(modelSelection.model, "opencode/chosen");
           assert.equal(harness.eventsOf("turn.terminal").length, 0);
           assert.isFalse(
@@ -954,22 +982,49 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
               turnItem.message.includes("chosen") &&
               turnItem.message.includes("alternate"),
           );
-          yield* push(ev.idle(), ev.user(ids[1]!), ev.status("busy"));
-          if (scenario === "exhausted") {
-            yield* push(refused, ev.user(ids[2]!), refused);
+          // 1.x goes idle in halt, completes the refused assistant in cleanup, then goes idle again.
+          const finishRefusal = (index: number) =>
+            push(
+              ev.status("idle"),
+              ev.idle(),
+              ev.asst(`refused-${index}`, "root", ids[index]!, 2),
+              ev.status("idle"),
+              ev.idle(),
+            );
+          yield* finishRefusal(0);
+          assert.isEmpty(harness.eventsOf("turn.terminal"));
+          yield* push(ev.user(ids[1]!), ev.status("busy"));
+          if (scenario === "twice" || scenario === "exhausted") {
+            yield* push(refused);
+            yield* finishRefusal(1);
             assert.deepEqual(sent, ["chosen", "alternate", "last"]);
-          } else {
-            yield* push(ev.text("answer", "assistant", "hello"), ev.idle());
+            assert.isEmpty(harness.eventsOf("turn.terminal"));
+            yield* push(ev.user(ids[2]!), ev.status("busy"));
+          } else if (scenario === "queued") {
+            yield* push(ev.user(ids[2]!));
           }
+          if (scenario === "exhausted") {
+            yield* push(refused);
+            yield* finishRefusal(2);
+          } else {
+            yield* push(
+              ev.asst("assistant", "root", ids.at(-1)),
+              ev.text("answer", "assistant", "hello"),
+              ev.asst("assistant", "root", ids.at(-1), 3),
+              ev.idle(),
+            );
+          }
+          assert.isEmpty(offers);
         } else {
           assert.deepEqual(sent, [selected]);
         }
         const terminal = yield* turn.awaitTerminal();
         assert.equal(
           terminal.status,
-          scenario === "success" ? "completed" : scenario === "stop" ? "interrupted" : "failed",
+          succeeds ? "completed" : scenario === "stop" ? "interrupted" : "failed",
         );
         assert.lengthOf(harness.eventsOf("turn.terminal"), 1);
+        if (succeeds) assert.deepEqual(asstTexts(harness, terminal.providerTurnId), ["hello"]);
         if (scenario === "exhausted")
           assert.include(terminal.failure?.message, "free OpenCode model");
       }),
