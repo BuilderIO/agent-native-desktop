@@ -10505,7 +10505,10 @@
   "7ecfc36e54bf413d": "Meddelandet har redan startat. Din redigering finns kvar i inmatningsfältet.",
   "0bb45e49433354bd": "Meddelandet har redan startat, så redigeringen kastades.",
   "463fcb12d9b63828": "Kunde inte tillämpa modellvalet",
-  "7e29ccd5cb6fa639": ["Det här modellvalet sparades inte. ", ["detail"]],
+  "f6c3d08c5e325650": [
+    "Chatten har ännu inte bytt till den här modellen. Ditt nästa meddelande kommer fortfarande att använda den. ",
+    ["detail"]
+  ],
   "9d0c24b338fe5036": [
     [
       "term",
@@ -10834,6 +10837,7 @@
   "c10c63f28bc019af": "Kunde inte återställa köade meddelanden.",
   "25ea9413fd563724": "Kunde inte parkoppla med miljön.",
   "ba2b444c4aebc6ec": "Den här anslutningen kan inte uppdatera trådens gren.",
+  "9ca0517b3d405c5b": "Miljöns server stöder inte den valda modellen för den här chatten än. Uppdatera servern för att använda modellen du valde för den här chatten.",
   "9ca21d8f7622f31a": "Bilagorna är inte klara",
   "e8e508394f9ae7ab": "Vänta tills uppladdningarna är klara, eller försök igen med misslyckade uppladdningar.",
   "7f900c33fec31cf9": [

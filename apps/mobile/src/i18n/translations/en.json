@@ -10398,7 +10398,10 @@
   "7ecfc36e54bf413d": "That message already started. Your edit is back in the composer.",
   "0bb45e49433354bd": "That message already started, so the edit was discarded.",
   "463fcb12d9b63828": "Could not apply model selection",
-  "7e29ccd5cb6fa639": ["This model pick was not saved. ", ["detail"]],
+  "f6c3d08c5e325650": [
+    "The chat hasn't switched to this model yet. Your next message will still use it. ",
+    ["detail"]
+  ],
   "9d0c24b338fe5036": [
     [
       "term",
@@ -10727,6 +10730,7 @@
   "c10c63f28bc019af": "Could not restore queued messages.",
   "25ea9413fd563724": "Failed to pair with the environment.",
   "ba2b444c4aebc6ec": "This connection cannot update the thread's branch.",
+  "9ca0517b3d405c5b": "This environment's server does not support this chat's picked model yet. Update the server to use the model you picked for this chat.",
   "9ca21d8f7622f31a": "Attachments are not ready",
   "e8e508394f9ae7ab": "Wait for uploads to finish, or retry failed uploads.",
   "7f900c33fec31cf9": [

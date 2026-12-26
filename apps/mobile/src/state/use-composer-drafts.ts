@@ -35,6 +35,7 @@ import type {
 } from "@t3tools/client-runtime/state/shell";
 import { draftModelPickMatchesThread } from "@t3tools/shared/model";
 
+import { scopedThreadKey } from "../lib/scopedEntities";
 import { writeFileAtomically } from "../lib/atomic-file";
 import { createComposerContextHistory, referencedComposerContext } from "../lib/composerContext";
 import { isQueuedEditDraftKey } from "./queued-edit-draft-key";
@@ -765,6 +766,32 @@ export function getComposerDraftSnapshot(draftKey: string): ComposerDraft {
   return normalizeDraft(appAtomRegistry.get(composerDraftsAtom)[draftKey]);
 }
 
+export function readThreadWriterInput(
+  thread: Pick<EnvironmentThreadShell, "environmentId" | "id">,
+  supportsPickedModel: boolean,
+  liveConfirmedModelSelection: ModelSelection | undefined,
+) {
+  const threadKey = scopedThreadKey(thread.environmentId, thread.id);
+  const pick = getComposerDraftSnapshot(threadKey).modelSelection;
+  const usable = pick ? (pick.model.trim() ? pick : null) : undefined;
+  const pendingOwn = pendingThreadModelSavesByThread.get(threadKey);
+  if (supportsPickedModel) {
+    if (usable !== undefined) return { threadId: thread.id, pickedModelSelection: usable };
+    if (pendingOwn) return { threadId: thread.id, pickedModelSelection: pendingOwn };
+    return { threadId: thread.id };
+  }
+  // An older server acts only with no unfinished save and a live confirmation of the pick.
+  if (pendingOwn) return null;
+  if (usable !== undefined) {
+    return usable &&
+      liveConfirmedModelSelection &&
+      draftModelPickMatchesThread(usable, liveConfirmedModelSelection)
+      ? { threadId: thread.id }
+      : null;
+  }
+  return { threadId: thread.id };
+}
+
 export function isComposerDraftEmpty(draft: ComposerDraft): boolean {
   return isEmptyDraft(draft);
 }
@@ -844,7 +871,10 @@ export function decodePersistedComposerState(value: unknown): {
               draft.runtimeMode === undefined &&
               draft.interactionMode === undefined &&
               draft.workspaceSelection === undefined
-              ? { ...draft, modelSelection: undefined }
+              ? {
+                  ...draft,
+                  modelSelection: undefined,
+                }
               : draft,
             now,
           ),
@@ -1724,18 +1754,18 @@ export function updateComposerDraftSettings(
   });
 }
 
-/** Lets the thread's model show again once the server accepted this exact pick. */
-export function releaseComposerDraftModelSelection(
-  draftKey: string,
-  modelSelection: ModelSelection,
-): void {
-  updateComposerDrafts((current) => {
-    const existing = current[draftKey];
-    // A newer pick, even of the same model, is still waiting for its own reply.
-    if (existing?.modelSelection !== modelSelection) return current;
-    const { modelSelection: _modelSelection, ...draft } = existing;
-    return withComposerDraft(current, draftKey, draft);
-  });
+const pendingThreadModelSavesByThread = new Map<string, ModelSelection>();
+
+/** Records a save this device started; it is memory-only, so a restart forgets it. */
+export function beginThreadModelSave(threadKey: string, modelSelection: ModelSelection): void {
+  pendingThreadModelSavesByThread.set(threadKey, modelSelection);
+}
+
+/** Settles a recorded save, so only a still-current newer save stays pending. */
+export function settleThreadModelSave(threadKey: string, modelSelection: ModelSelection): void {
+  if (pendingThreadModelSavesByThread.get(threadKey) === modelSelection) {
+    pendingThreadModelSavesByThread.delete(threadKey);
+  }
 }
 
 export function setFreshSessionPending(draftKey: string, pending: boolean): void {
@@ -2116,6 +2146,9 @@ export function removeComposerDraftsForEnvironment(
   environmentId: EnvironmentId,
 ): Record<string, ComposerDraft> {
   const environmentPrefix = `${environmentId}:`;
+  for (const threadKey of pendingThreadModelSavesByThread.keys()) {
+    if (threadKey.startsWith(environmentPrefix)) pendingThreadModelSavesByThread.delete(threadKey);
+  }
   return Object.fromEntries(
     Object.entries(drafts).filter(
       ([draftKey, draft]) =>

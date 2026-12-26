@@ -10614,7 +10614,10 @@
   "7ecfc36e54bf413d": "Diese Nachricht wurde bereits gestartet. Deine Bearbeitung ist wieder im Eingabefeld.",
   "0bb45e49433354bd": "Diese Nachricht wurde bereits gestartet, daher wurde die Bearbeitung verworfen.",
   "463fcb12d9b63828": "Modellauswahl konnte nicht angewendet werden",
-  "7e29ccd5cb6fa639": ["Diese Modellauswahl wurde nicht gespeichert. ", ["detail"]],
+  "f6c3d08c5e325650": [
+    "Der Chat ist noch nicht zu diesem Modell gewechselt. Deine nächste Nachricht wird es trotzdem verwenden. ",
+    ["detail"]
+  ],
   "9d0c24b338fe5036": [
     [
       "term",
@@ -10943,6 +10946,7 @@
   "c10c63f28bc019af": "Eingereihte Nachrichten konnten nicht wiederhergestellt werden.",
   "25ea9413fd563724": "Kopplung mit der Umgebung fehlgeschlagen.",
   "ba2b444c4aebc6ec": "Diese Verbindung kann den Branch des Threads nicht aktualisieren.",
+  "9ca0517b3d405c5b": "Der Server dieser Umgebung unterstützt das gewählte Modell dieses Chats noch nicht. Aktualisiere den Server, um das für diesen Chat gewählte Modell zu verwenden.",
   "9ca21d8f7622f31a": "Anhänge sind nicht bereit",
   "e8e508394f9ae7ab": "Warte, bis die Uploads abgeschlossen sind, oder wiederhole fehlgeschlagene Uploads.",
   "7f900c33fec31cf9": [
