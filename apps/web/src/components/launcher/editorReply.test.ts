@@ -194,7 +194,12 @@ it("stops only this pin delivery even when its run arrives late", () => {
   const requestStop = new AbortController();
   const interrupt = vi.fn(async () => true);
   const send = vi.fn();
-  const other = { ...run, userMessageId: "different", status: "running" } as OrchestrationV2Run;
+  const other = {
+    ...run,
+    id: "b",
+    userMessageId: "different",
+    status: "running",
+  } as OrchestrationV2Run;
   appAtomRegistry.set(thread, { projection: { runs: [other] } });
   appAtomRegistry.set(visible, [request]);
   try {
