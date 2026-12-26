@@ -1,3 +1,4 @@
+import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { catalogFrame } from "./EditorThemeGuest.ts";
 
 type Save = { name: string; blob: Blob; order: number; notice?: HTMLElement };
@@ -10,7 +11,7 @@ type VectorCraft = {
 // Serialized into the offline guest. An editor's web build saves by clicking a download link and
 // then counts its document as saved. Desktop shows the save window after that, so a cancelled or
 // failed save has to be undone here: the file stays available, and the host sees unsaved work.
-function installSaveResult(id: string) {
+function installSaveResult(id: string, canConfirm: boolean) {
   const blobs = new Map<string, Blob>();
   const saves = new Map<string, Save>();
   const notices = new Set<Save>();
@@ -20,6 +21,8 @@ function installSaveResult(id: string) {
   // Equal times come from two windows, so their order is unknown.
   const earlier = (kept: Save) => (newest.get(kept.name) ?? 0) >= kept.order;
   let last = 0;
+  // This build waits for Desktop's answer and shows a cancelled or failed save itself.
+  let confirms = false;
   const create = URL.createObjectURL.bind(URL);
   const revoke = URL.revokeObjectURL.bind(URL);
   URL.createObjectURL = (object) => {
@@ -148,6 +151,7 @@ function installSaveResult(id: string) {
     event.preventDefault();
     saves.delete(url);
     report();
+    if (confirms) return;
     const { name } = saved;
     if (state === "completed") {
       // An earlier file was offered under another name, so it didn't replace the newest.
@@ -169,6 +173,15 @@ function installSaveResult(id: string) {
     // If VectorCraft can't answer, the notice still holds the drawing.
     if (id === "vectorcraft") markUnsaved(name).catch(() => {});
   });
+
+  // Only a build that waits for the answer listens for it. It starts after this script.
+  if (canConfirm) {
+    const listen = window.addEventListener.bind(window);
+    window.addEventListener = (...args: Parameters<typeof listen>) => {
+      if (args[0] === "agentNative.download") confirms = true;
+      listen(...args);
+    };
+  }
 }
 
 /** Packaged editors that manage save results themselves (no EditorSaveGuest injection). */
@@ -176,18 +189,24 @@ export const SELF_MANAGED_SAVE_EDITORS: ReadonlySet<string> = new Set([
   "figcraft",
   "photocraft",
   "notecraft",
-  "gridcraft",
-  "deckcraft",
 ]);
+
+// Their current builds wait for the save window themselves. An installed copy can predate that: a
+// cached release, or a person's own edited build. So each page shows which kind it is.
+const CONFIRMING_EDITORS: ReadonlySet<string> = new Set(["gridcraft", "deckcraft", "wordcraft"]);
 
 export function editorSaveScript(
   url: URL,
   app: { version: string; sha256: string },
   origin: string,
 ): string {
-  const id = catalogFrame(url, app, origin)?.id;
+  // After an update, the first open still serves the older cached release.
+  const release = artcraftCatalog.find(
+    (item) => CONFIRMING_EDITORS.has(item.id) && url.host === `${item.id}.artcraft.invalid`,
+  )?.web;
+  const id = catalogFrame(url, release ?? app, origin)?.id;
   // The team builds of FigCraft and PhotoCraft wait for the save window themselves. NoteCraft keeps
   // its notes in its own storage, so its downloads are only copies.
   if (!id || SELF_MANAGED_SAVE_EDITORS.has(id)) return "";
-  return `<script>(${installSaveResult.toString()})(${JSON.stringify(id)});</script>`;
+  return `<script>(${installSaveResult.toString()})(${JSON.stringify(id)},${CONFIRMING_EDITORS.has(id)});</script>`;
 }

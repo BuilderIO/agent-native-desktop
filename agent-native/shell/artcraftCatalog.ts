@@ -31,6 +31,7 @@ export const editorDownloads: Partial<
     | "effectcraft"
     | "gridcraft"
     | "deckcraft"
+    | "wordcraft"
     | "notecraft"
     | "mailcraft"
     | "lightcraft",
@@ -175,6 +176,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.21.0",
       url: "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-web-0.21.0.zip",
       sha256: "56bb1f196094694004d5439115df44375d40f852d810f1506e2b443fa4451b3f",
+      ...editorDownloads.wordcraft,
       matchTheme: true,
     },
   },

@@ -1,7 +1,7 @@
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { expect, it } from "vite-plus/test";
-import { editorSaveScript, SELF_MANAGED_SAVE_EDITORS } from "./EditorSaveGuest.ts";
+import { editorSaveScript } from "./EditorSaveGuest.ts";
 
 class FakeElement extends EventTarget {
   children: FakeElement[] = [];
@@ -121,7 +121,7 @@ function editor(app: string, BroadcastChannel = windows()) {
   const unsaved = () => marks.has("data-agent-native-not-saved");
   const suggested = () => made.at(-1)?.download;
   const notices = () => body.children[0]?.children ?? [];
-  return { save, finish, drawings, unsaved, suggested, notices };
+  return { win, save, finish, drawings, unsaved, suggested, notices };
 }
 
 it.each(["cancelled", "interrupted"])(
@@ -249,8 +249,45 @@ it("signals handled via preventDefault only when the guest owns that blob URL", 
   expect(await finish("cancelled")).toBe(false);
 });
 
-it("leaves cancelled saves to editors that wait for Desktop's answer, and to no others", () => {
-  expect(["gridcraft", "deckcraft"].every((id) => SELF_MANAGED_SAVE_EDITORS.has(id))).toBe(true);
-  // WordCraft counts a document as saved before the save window opens.
-  expect(SELF_MANAGED_SAVE_EDITORS.has("wordcraft")).toBe(false);
+it.each(["gridcraft", "deckcraft", "wordcraft"])(
+  "keeps a cancelled %s save unless that installed copy waits for Desktop's answer",
+  async (id) => {
+    const older = editor(id);
+    older.save("Work.file");
+    expect(await older.finish("cancelled")).toBe(true);
+    expect(older.notices()).toHaveLength(1);
+    expect(older.unsaved()).toBe(true);
+
+    const current = editor(id);
+    const answers: string[] = [];
+    current.win.addEventListener("keydown", () => {});
+    current.win.addEventListener("agentNative.download", (event) =>
+      answers.push((event as CustomEvent<{ state: string }>).detail.state),
+    );
+    current.save("Work.file");
+    expect(await current.finish("cancelled")).toBe(true);
+    expect(answers).toEqual(["cancelled"]);
+    expect(current.notices()).toEqual([]);
+    expect(current.unsaved()).toBe(false);
+  },
+);
+
+it("reaches an older cached release of an editor that now waits for Desktop's answer", () => {
+  const older = { version: "0.0.1", sha256: "0".repeat(64) };
+  const script = (id: string) =>
+    editorSaveScript(
+      new URL(`t3code://${id}.artcraft.invalid/`),
+      older,
+      "t3code://desktop.invalid",
+    );
+  for (const id of ["gridcraft", "deckcraft", "wordcraft"]) expect(script(id)).not.toBe("");
+  expect(script("vectorcraft")).toBe("");
+});
+
+it("keeps showing a cancelled save in an editor that only listens while it opens a file", async () => {
+  const { win, save, finish, notices } = editor("filmcraft");
+  win.addEventListener("agentNative.download", () => {});
+  save("Film.fcp");
+  await finish("cancelled");
+  expect(notices()).toHaveLength(1);
 });
