@@ -6,7 +6,7 @@ import { localAppOrigin } from "../preview/customAppOrigin.ts";
 import {
   localSave,
   showDownloadRefusal,
-  type ImageDownloads,
+  type DataDownloads,
   type ServerDownloads,
 } from "./LocalSave.ts";
 import type { ServerDownload } from "./LocalWebManifest.ts";
@@ -28,7 +28,8 @@ export interface LocalGuest {
   readonly storage: string;
   readonly headers: Readonly<Record<string, string>>;
   readonly serverDownload?: ServerDownload;
-  readonly imageDataExtensions?: readonly string[];
+  readonly imageDataExtensions?: readonly ("png" | "jpeg" | "svg")[];
+  readonly dataPrefixes?: DataDownloads["prefixes"];
   readonly downloadFilenames?: readonly string[];
   readonly allowBlobExport?: (name: string, mimeType: string) => boolean;
   readonly savePicker?: { extension?: string | undefined };
@@ -39,6 +40,16 @@ export interface LocalGuest {
 
 export function createLocalTab(origin: string, preload?: string, guest?: LocalGuest) {
   if (localAppOrigin(origin) !== origin) throw new Error("Expected a loopback origin.");
+  const imagePrefixes = {
+    svg: "data:image/svg+xml;charset=utf-8,",
+    jpeg: "data:image/jpeg;base64,",
+    png: "data:image/png;base64,",
+  };
+  const prefixes =
+    guest?.dataPrefixes ??
+    (guest?.imageDataExtensions?.length
+      ? Object.fromEntries(guest.imageDataExtensions.map((ext) => [ext, imagePrefixes[ext]]))
+      : undefined);
   const socketOrigin = origin.replace("http:", "ws:");
   const readOrigins = new Set(
     (guest?.allowedReadOrigins ?? []).flatMap((entry) => {
@@ -75,9 +86,7 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
         : {}),
       ...(guest.savePicker ? { savePicker: guest.savePicker } : {}),
       ...(guest.allowBlobExport ? { stageDownloads: true } : {}),
-      ...(guest.imageDataExtensions?.length
-        ? { images: { origin, extensions: guest.imageDataExtensions } }
-        : {}),
+      ...(prefixes ? { data: { origin, prefixes } } : {}),
       download(event, item) {
         const url = URL.parse(item.getURL());
         if (url?.protocol !== "blob:" || url.origin !== origin) return blockDownload(event);
@@ -330,7 +339,7 @@ export function isolatedView(
     download: typeof saveDrawDBExport;
     savePicker?: LocalGuest["savePicker"];
     stageDownloads?: boolean;
-    images?: ImageDownloads;
+    data?: DataDownloads;
     server?: ServerDownloads;
     stamp?: { origins: ReadonlySet<string>; headers: Readonly<Record<string, string>> };
     protocol?: { scheme: string; serve: (request: Request) => Promise<Response> };
@@ -355,8 +364,8 @@ export function isolatedView(
   }
   const check = website?.download ?? blockDownload;
   const download =
-    website?.savePicker || website?.stageDownloads || website?.images || website?.server
-      ? localSave(check, website.images, website.server)
+    website?.savePicker || website?.stageDownloads || website?.data || website?.server
+      ? localSave(check, website.data, website.server)
       : (event: Electron.Event, item: Electron.DownloadItem, contents: Electron.WebContents) => {
           check(event, item);
           if (event.defaultPrevented) showDownloadRefusal(contents);

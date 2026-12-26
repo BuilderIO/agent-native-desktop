@@ -14,7 +14,11 @@ import { workspaceRelativeFilePath } from "@t3tools/shared/path";
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { MessageResolver } from "../i18n/messages";
 import { deriveCanInterruptRunningThread } from "../session-logic";
-export { deriveLocalBranchNameFromRemoteRef, sanitizeNewRefName } from "@t3tools/shared/git";
+export {
+  deriveLocalBranchNameFromRemoteRef,
+  resolveDefaultWorktreeBaseBranch,
+  sanitizeNewRefName,
+} from "@t3tools/shared/git";
 
 export function toBranchActionErrorMessage(error: unknown, m: M): string {
   return (
@@ -276,16 +280,6 @@ export function isBranchHoldCurrent(
       (checkout) => checkout.cwd === current.cwd && checkout.replaces === current.canonicalBranch,
     )
   );
-}
-
-/**
- * The base a New worktree thread gets without the user picking one. Only a listed ref qualifies:
- * during a clone the status names an unborn HEAD that no ref backs.
- */
-export function resolveDefaultWorktreeBaseBranch(
-  refs: ReadonlyArray<Pick<VcsRef, "name" | "isDefault" | "current">>,
-): string | null {
-  return (refs.find((ref) => ref.isDefault) ?? refs.find((ref) => ref.current))?.name ?? null;
 }
 
 export function resolveBranchTriggerLabel(
