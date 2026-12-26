@@ -126,7 +126,7 @@ describe("resolveProjectSettings", () => {
     },
   );
 
-  it("moves text generation off an instance the project turned off", () => {
+  it("does not substitute another model when a project disables the writer", () => {
     const codex = ProviderInstanceId.make("codex");
     const settings = {
       ...DEFAULT_SERVER_SETTINGS,
@@ -137,7 +137,7 @@ describe("resolveProjectSettings", () => {
     };
     expect(
       resolveProjectSettings(settings, projectId).settings.textGenerationModelSelection.instanceId,
-    ).toBe(ProviderInstanceId.make("claudeAgent"));
+    ).toBe(codex);
     expect(
       resolveProjectSettings(settings, otherProjectId).settings.textGenerationModelSelection,
     ).toEqual(settings.textGenerationModelSelection);

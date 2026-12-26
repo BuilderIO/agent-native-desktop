@@ -6,8 +6,10 @@ import {
   ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
+  TextGenerationError,
   ThreadId,
 } from "@t3tools/contracts";
+import { isTemporaryWorktreeBranch } from "@t3tools/shared/git";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -240,13 +242,56 @@ const preparationSettled = (threadId: ThreadId) =>
     return yield* threads.getThreadProjection(threadId);
   });
 
+it.live("keeps a neutral worktree name if the first message's model cannot name it", () =>
+  withGitRepo("branch-model-", ({ repo }) =>
+    Effect.gen(function* () {
+      const calls: Array<{ instanceId: ProviderInstanceId; model: string }> = [];
+      const fixture = makeLaunchFixture({
+        workspaceRoot: repo,
+        serverSettings: {
+          sourceControlWriterModelSelection: {
+            instanceId: ProviderInstanceId.make("other"),
+            model: "other",
+          },
+        },
+        generateBranchName: (input) => {
+          calls.push(input.modelSelection);
+          return Effect.fail(
+            new TextGenerationError({ operation: "generateBranchName", detail: "Unavailable" }),
+          );
+        },
+      });
+      yield* Effect.gen(function* () {
+        const launches = yield* ThreadLaunch.ThreadLaunchService;
+        const { threadId } = yield* launches.launch(
+          launchInput({
+            command: "command:branch-model",
+            message: "Private first message",
+            workspace: { type: "worktree", baseRef: "main" },
+          }),
+        );
+        const settled = yield* preparationSettled(threadId);
+        assert.equal(settled.runs[0]?.status, "starting");
+        assert.isTrue(isTemporaryWorktreeBranch(settled.thread.branch ?? ""));
+        assert.deepEqual(calls, [modelSelection]);
+      }).pipe(Effect.provide(fixture.layer));
+    }),
+  ),
+);
+
 it.live("bounds concurrent first launches to one thread per command and replays idempotently", () =>
   withGitRepo("launch-concurrent-", ({ repo }) =>
     Effect.gen(function* () {
+      const branchModels: string[] = [];
       const setupEntered = yield* Deferred.make<void>();
       const allowSetup = yield* Deferred.make<void>();
       const fixture = makeLaunchFixture({
         workspaceRoot: repo,
+        generateBranchName: (input) =>
+          Effect.sync(() => {
+            branchModels.push(input.modelSelection.model);
+            return { branch: "generated-branch" };
+          }),
         runSetup: () =>
           Deferred.succeed(setupEntered, undefined).pipe(
             Effect.andThen(Deferred.await(allowSetup)),
@@ -295,6 +340,7 @@ it.live("bounds concurrent first launches to one thread per command and replays 
         yield* Deferred.succeed(allowSetup, undefined);
         const settled = yield* preparationSettled(threadId);
         assert.equal(settled.runs[0]?.status, "starting");
+        assert.deepEqual(branchModels, [modelSelection.model]);
       }).pipe(Effect.provide(fixture.layer));
     }),
   ),

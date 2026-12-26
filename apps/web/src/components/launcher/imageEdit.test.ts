@@ -1,5 +1,7 @@
 import { EnvironmentId, type ImageEditRequest, type ImageEditResponse } from "@t3tools/contracts";
+import { Atom } from "effect/reactivity";
 import { afterEach, expect, it, vi } from "vite-plus/test";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import * as environments from "~/state/environments";
 import * as primaryEnvironment from "~/state/primaryEnvironment";
 import { addPhotoFill, attachPhotoFill } from "./imageEdit";
@@ -20,6 +22,58 @@ it("finishes an interrupted revoke without losing the first Add", async () => {
   const install = vi.fn(async () => true);
   expect(await addPhotoFill(new AbortController().signal, install)).toBe(true);
   expect(install).toHaveBeenCalledOnce();
+});
+
+it("attaches an open editor when the first connection makes the host ID available", async () => {
+  const local = EnvironmentId.make("local");
+  const first = Promise.resolve(null);
+  const connected = Promise.resolve(local);
+  const getHostEnvironmentId = vi.fn().mockReturnValueOnce(first).mockReturnValue(connected);
+  vi.stubGlobal(
+    "window",
+    Object.assign(new EventTarget(), {
+      desktopBridge: { getHostEnvironmentId },
+      location: { protocol: "t3code:" },
+    }),
+  );
+  vi.spyOn(environments, "readPrimaryEnvironmentId").mockReturnValue(local);
+  const activate = vi.spyOn(photoFillAccess, "activate").mockResolvedValue({
+    ready: true,
+    connected: true,
+  });
+  const session = Atom.make(0);
+  const lifetime = new AbortController();
+  const { port1, port2 } = new MessageChannel();
+  const previous = primaryEnvironment.readHostEnvironmentId();
+  appAtomRegistry.set(primaryEnvironment.hostEnvironmentIdAtom, null);
+  try {
+    primaryEnvironment.startHostEnvironmentLookup(session);
+    await first;
+    const status = new Promise<unknown>((resolve) => {
+      port2.onmessage = (event) => resolve(event.data);
+    });
+    attachPhotoFill(
+      port1,
+      "t3code://photocraft.artcraft.invalid/",
+      lifetime.signal,
+      () => true,
+      (listen) => {
+        listen(true);
+        return () => {};
+      },
+    );
+    expect(activate).not.toHaveBeenCalled();
+    appAtomRegistry.set(session, 1);
+    await connected;
+    expect(primaryEnvironment.readHostEnvironmentId()).toBe(local);
+    expect(activate).toHaveBeenCalledOnce();
+    expect(await status).toMatchObject({ type: "imageEditStatus", enabled: true, ready: true });
+  } finally {
+    lifetime.abort();
+    port1.close();
+    port2.close();
+    appAtomRegistry.set(primaryEnvironment.hostEnvironmentIdAtom, previous);
+  }
 });
 
 it("rejects guest permission messages and recovers the saved switch after a server restart", async () => {

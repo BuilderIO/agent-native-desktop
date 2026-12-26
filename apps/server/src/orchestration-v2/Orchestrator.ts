@@ -99,7 +99,7 @@ import {
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { modelSelectionsEqual, resolveChatTextModel } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
@@ -865,8 +865,9 @@ function pendingThreadTitleGenerationEffect(
         readonly type: "initial";
         readonly messageId: MessageId;
         readonly appModelSelection?: ModelSelection | undefined;
+        readonly modelSelection?: ModelSelection | undefined;
       }
-    | { readonly type: "regenerate" },
+    | { readonly type: "regenerate"; readonly modelSelection?: ModelSelection | undefined },
 ): PendingOrchestrationEffectV2 {
   return {
     id: `effect:${commandId}:thread-title.generate`,
@@ -3969,7 +3970,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   ) {
     if (run.status !== "completed" || run.ordinal !== 1) return;
     const commandId = CommandId.make(`command:voice-thread-title:${run.id}`);
-    const effect = pendingThreadTitleGenerationEffect(commandId, threadId, { type: "regenerate" });
+    const effect = pendingThreadTitleGenerationEffect(commandId, threadId, {
+      type: "regenerate",
+      modelSelection: run.modelSelection,
+    });
     if (Option.isSome(yield* effectOutbox.get(effect.id))) return;
     const { thread, messages } = yield* projectionStore.getThreadRecords(threadId, ["messages"], {
       messageIds: [run.userMessageId],
@@ -5796,6 +5800,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
     }
+    let titleModel: ModelSelection | null = null;
+    if (command.type === "thread.metadata.update" && command.regenerateTitle === true) {
+      const saved = thread.modelSelection;
+      const picked = command.pickedModelSelection;
+      const catalog =
+        picked?.instanceId === saved.instanceId &&
+        picked.model !== saved.model &&
+        providerAdapters.getModelCatalog
+          ? yield* providerAdapters.getModelCatalog(saved.instanceId)
+          : undefined;
+      titleModel = resolveChatTextModel(saved, picked, catalog);
+    }
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
@@ -6036,7 +6052,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ],
                 }),
             ...(command.regenerateTitle === true
-              ? { titleRegeneration: { requestId: command.commandId, startedAt: now } }
+              ? titleModel === null
+                ? {
+                    titleRegeneration: null,
+                    lastTitleRegeneration: {
+                      requestId: command.commandId,
+                      completedAt: now,
+                      status: "failed" as const,
+                      message:
+                        "Send a message with the selected model before regenerating the title.",
+                    },
+                  }
+                : { titleRegeneration: { requestId: command.commandId, startedAt: now } }
               : command.regenerateTitle === false || command.title !== undefined
                 ? { titleRegeneration: null }
                 : {}),
@@ -6584,11 +6611,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
     }
 
-    if (command.type === "thread.metadata.update" && command.regenerateTitle === true) {
+    if (titleModel !== null) {
       yield* Ref.update(effects, (existing) => [
         ...existing,
         pendingThreadTitleGenerationEffect(command.commandId, command.threadId, {
           type: "regenerate",
+          modelSelection: titleModel,
         }),
       ]);
     }
@@ -8669,7 +8697,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           // The user can switch providers before the title worker runs.
           ...(command.context?.appChat
             ? { appModelSelection: command.modelSelection ?? projection.thread.modelSelection }
-            : {}),
+            : { modelSelection: command.modelSelection ?? projection.thread.modelSelection }),
         }),
       ]);
       projection = applyToProjection(projection, event);
