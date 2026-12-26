@@ -172,7 +172,7 @@ const baseDependencies = Layer.mergeAll(
     Layer.provide(nodeLayer),
   ),
   TextGeneration.layer.pipe(
-    Layer.provide(ProviderInstanceRegistry.layerEmpty),
+    Layer.provideMerge(ProviderInstanceRegistry.layerEmpty),
     Layer.provide(sourceControlRegistryLayer),
     Layer.provide(ProviderInstallationGate.layer),
     Layer.provide(FetchHttpClient.layer),

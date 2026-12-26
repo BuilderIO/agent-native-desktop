@@ -17,7 +17,6 @@ import type {
   EnvironmentSpeechStatus,
   ProjectId,
   SpeechBenchmarkTier,
-  SpeechCleanupScope,
 } from "@t3tools/contracts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import { chooseSetupSpeechModel, encodeSpeechWav } from "@t3tools/shared/speech";
@@ -39,6 +38,7 @@ import { useIsClientHostEnvironment } from "../state/clientHostEnvironment";
 import { useEnvironment, usePrimaryEnvironmentId } from "../state/environments";
 import { useEnvironmentScope, usePreparedConnection } from "../state/session";
 import { useAppleSpeechLocales } from "./appleSpeech";
+import type { ReadCleanupScope } from "./cleanupScope";
 import { preferredSpeechLanguages } from "./preferredSpeechLanguages";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
 import {
@@ -100,7 +100,7 @@ export type VoiceInputPersistentDraft = {
 };
 
 type HookInput = {
-  readonly readCleanupScope: (environmentId: EnvironmentId) => SpeechCleanupScope | null;
+  readonly readCleanupScope: ReadCleanupScope;
   /** Model support gates starting a recording. The same draft can still finish it after a switch. */
   readonly acceptsAudio?: boolean;
   readonly attachAudio?: ((wav: Uint8Array<ArrayBuffer>) => Promise<void>) | undefined;
@@ -411,6 +411,7 @@ export function useEnvironmentSpeechInput(input: HookInput) {
     const live = () => mountedRef.current && latestRef.current.input.ownerKey === owner;
     return {
       ownerKey: owner,
+      isLive: live,
       attachRecording: rawAudio
         ? async (uri, { signal }) => {
             const response = await fetch(uri, { signal });

@@ -99,7 +99,7 @@ import {
 } from "@t3tools/contracts";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { threadToolOverridesEqual } from "@t3tools/shared/agentTools";
-import { modelSelectionsEqual } from "@t3tools/shared/model";
+import { modelSelectionsEqual, resolveChatTextModel } from "@t3tools/shared/model";
 import { countProjectMonogramGraphemes } from "@t3tools/shared/projectMonogram";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { modelSwitchSince } from "./modelSwitch.ts";
@@ -5800,6 +5800,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
       markUnreadVisitedAt = DateTime.subtract(latestRunCompletedAt, { milliseconds: 1 });
     }
+    let titleModel: ModelSelection | null = null;
+    if (command.type === "thread.metadata.update" && command.regenerateTitle === true) {
+      const saved = thread.modelSelection;
+      const picked = command.pickedModelSelection;
+      const catalog =
+        picked?.instanceId === saved.instanceId &&
+        picked.model !== saved.model &&
+        providerAdapters.getModelCatalog
+          ? yield* providerAdapters.getModelCatalog(saved.instanceId)
+          : undefined;
+      titleModel = resolveChatTextModel(saved, picked, catalog);
+    }
     const updatedThread: OrchestrationV2AppThread = (() => {
       switch (command.type) {
         case "thread.archive":
@@ -6040,14 +6052,15 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   ],
                 }),
             ...(command.regenerateTitle === true
-              ? command.pickedModelSelection === null
+              ? titleModel === null
                 ? {
                     titleRegeneration: null,
                     lastTitleRegeneration: {
                       requestId: command.commandId,
                       completedAt: now,
                       status: "failed" as const,
-                      message: "Choose one available model to regenerate this title.",
+                      message:
+                        "Send a message with the selected model before regenerating the title.",
                     },
                   }
                 : { titleRegeneration: { requestId: command.commandId, startedAt: now } }
@@ -6598,16 +6611,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ]);
     }
 
-    if (
-      command.type === "thread.metadata.update" &&
-      command.regenerateTitle === true &&
-      command.pickedModelSelection !== null
-    ) {
+    if (titleModel !== null) {
       yield* Ref.update(effects, (existing) => [
         ...existing,
         pendingThreadTitleGenerationEffect(command.commandId, command.threadId, {
           type: "regenerate",
-          modelSelection: command.pickedModelSelection ?? updatedThread.modelSelection,
+          modelSelection: titleModel,
         }),
       ]);
     }

@@ -146,7 +146,18 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
         auth: { status: "authenticated" },
         version: null,
         checkedAt: "1970-01-01T00:00:00Z",
-        models: [],
+        models:
+          local && instanceId === primary
+            ? [
+                {
+                  slug: selection.model,
+                  aliases: ["old-local"],
+                  name: "Local",
+                  isCustom: true,
+                  capabilities: null,
+                },
+              ]
+            : [],
         slashCommands: [],
         skills: [],
         ...(primaryState === "pending" && instanceId === primary
@@ -282,6 +293,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
     if (local) {
       // A hosted cleanup model is selected and available. Only the chat model may see this text.
       const threadId = ThreadId.make("local-thread");
+      const aliased = ThreadId.make("old-name");
       const blocked = ThreadId.make("blocked");
       const deleted = ThreadId.make("deleted");
       const changed = ThreadId.make("changed-provider");
@@ -294,6 +306,13 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       const thread = { projectId, modelSelection: selection, providerInstanceId: primary };
       const now = yield* DateTime.now;
       const makeSpeech = SpeechPostProcessing.make((id) => {
+        if (id === aliased) {
+          return Effect.succeed({
+            ...thread,
+            modelSelection: { ...selection, model: "old-local" },
+            deletedAt: null,
+          });
+        }
         if (id === deleted) return Effect.succeed({ ...thread, deletedAt: now });
         if (id === changed) {
           return Effect.succeed({ ...thread, providerInstanceId: fallback, deletedAt: null });
@@ -311,7 +330,15 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
           return Effect.succeed({ ...thread, projectId: blockedProjectId, deletedAt: null });
         }
         return Effect.succeed(id === threadId ? { ...thread, deletedAt: null } : null);
-      }).pipe(Effect.provide(Layer.mergeAll(settingsLayer, NodeServices.layer)));
+      }).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            settingsLayer,
+            NodeServices.layer,
+            layerProviderInstanceRegistry(instances),
+          ),
+        ),
+      );
       const speech = yield* makeSpeech.pipe(
         Effect.provideService(TextGeneration.TextGeneration, service),
       );
@@ -337,6 +364,7 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       }
       for (const scope of [
         chatScope,
+        { ...chatScope, threadId: aliased },
         { kind: "draft", projectId, modelSelection: selection },
       ] as const) {
         const result = yield* speech.process({ ...request, target: { scope, draft } });
@@ -351,7 +379,13 @@ it.effect.each(PREFLIGHT_PRIMARY_STATES)("text generation preflight: %s", (prima
       expect(calls.splice(0)).toEqual([threadDefault]);
       const unconfigured = yield* SpeechPostProcessing.make(() => Effect.succeed(null)).pipe(
         Effect.provideService(TextGeneration.TextGeneration, service),
-        Effect.provide(Layer.mergeAll(ServerSettings.layerTest(), NodeServices.layer)),
+        Effect.provide(
+          Layer.mergeAll(
+            ServerSettings.layerTest(),
+            NodeServices.layer,
+            ProviderInstanceRegistry.layerEmpty,
+          ),
+        ),
       );
       expect(yield* unconfigured.process(outside)).toEqual(skipped);
       expect(calls).toEqual([]);
@@ -569,6 +603,7 @@ it.effect(
           SpeechPostProcessing.SpeechPostProcessing,
           SpeechPostProcessing.make(() => Effect.die("Unexpected chat lookup")),
         ).pipe(
+          Layer.provide(ProviderInstanceRegistry.layerEmpty),
           Layer.provideMerge(ServerSettings.layerTest()),
           Layer.provide(
             Layer.succeed(

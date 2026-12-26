@@ -1287,7 +1287,7 @@ function TranscriptionTest(props: {
     draftRef.current = draft;
   }, [draft]);
   const speech = useEnvironmentSpeechInput({
-    readCleanupScope: () => ({ kind: "outsideChat" }),
+    readCleanupScope: () => ({ owner: { kind: "outsideChat" } }),
     environmentId: props.environmentId,
     projectId: props.projectId,
     projectName: props.projectName,

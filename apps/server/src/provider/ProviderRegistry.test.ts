@@ -628,6 +628,7 @@ it.layer(
         const status = yield* checkCodexProviderStatus(defaultCodexSettings, () =>
           Effect.succeed(
             makeCodexProbeSnapshot({
+              firstPartyRoute: true,
               skills: [
                 {
                   name: "github:gh-fix-ci",
@@ -646,6 +647,7 @@ it.layer(
         assert.strictEqual(status.auth.status, "authenticated");
         assert.strictEqual(status.auth.type, "chatgpt");
         assert.strictEqual(status.auth.label, "ChatGPT Pro 200 Subscription");
+        assert.isTrue(status.auth.firstPartyRoute);
         assert.strictEqual(status.auth.email, "test@example.com");
         assert.deepStrictEqual(status.setup, { canAuthenticate: false, canInstall: false });
         assert.deepStrictEqual(status.models, [
@@ -3767,6 +3769,7 @@ it.layer(
         assert.strictEqual(status.status, "ready");
         assert.strictEqual(status.auth.status, "authenticated");
         assert.strictEqual(status.auth.label, "Claude API Key");
+        assert.isTrue(status.auth.firstPartyRoute);
       }).pipe(
         Effect.provide(
           layerMockSpawner((args) => {

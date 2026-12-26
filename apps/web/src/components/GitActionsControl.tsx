@@ -1042,7 +1042,12 @@ function CheckoutGitActionsControl({
   const canCreateFeatureBranch = canWriteSourceControl && (branchFollower?.canFollow() ?? true);
   const [isCommitDialogOpen, setIsCommitDialogOpen] = useState(false);
   const [dialogCommitMessage, setDialogCommitMessage] = useState("");
-  const [commitHint, setCommitHint] = useState<string | null>(null);
+  const [commitRetry, setCommitRetry] = useState<{
+    detail: string;
+    action: GitStackedAction;
+    featureBranch: boolean;
+    expectedBranch: string | null;
+  } | null>(null);
   const [excludedFiles, setExcludedFiles] = useState<ReadonlySet<string>>(new Set());
   const [featureCommitSelection, setFeatureCommitSelection] = useState<{
     readonly createdBranch: string | null;
@@ -1347,7 +1352,12 @@ function CheckoutGitActionsControl({
 
       const error = squashAtomCommandFailure(result);
       if (isTextGenerationError(error) && error.operation === "generateCommitMessage") {
-        setCommitHint(error.detail);
+        setCommitRetry({
+          detail: error.detail,
+          action,
+          featureBranch,
+          expectedBranch: expectedBranch ?? actionBranch,
+        });
         setIsCommitDialogOpen(true);
         return false;
       }
@@ -1408,23 +1418,32 @@ function CheckoutGitActionsControl({
     });
   };
 
+  const cancelCommitDialog = () => {
+    setIsCommitDialogOpen(false);
+    setCommitRetry(null);
+    setDialogCommitMessage("");
+    setExcludedFiles(new Set());
+    setIsEditingFiles(false);
+  };
+
   const runDialogAction = async (featureBranch: boolean) => {
     if (!isCommitDialogOpen || !hasCurrentCommitFiles || noneSelected) return;
     const commitMessage = dialogCommitMessage.trim();
+    const expectedBranch = commitRetry?.expectedBranch ?? commitFilesStatus?.refName;
 
     setIsCommitDialogOpen(false);
-    setCommitHint(null);
+    setCommitRetry(null);
     setDialogCommitMessage("");
     setIsEditingFiles(false);
 
     const committed = await runGitActionWithToast({
-      action: "commit",
+      action: featureBranch ? "commit" : (commitRetry?.action ?? "commit"),
       ...(commitMessage ? { commitMessage } : {}),
       ...(!allSelected ? { filePaths: selectedFiles.map((f) => f.path) } : {}),
-      ...(commitFilesStatus?.refName ? { expectedBranch: commitFilesStatus.refName } : {}),
+      ...(expectedBranch ? { expectedBranch } : {}),
       statusOverride: commitFilesStatus,
-      featureBranch,
-      skipDefaultBranchPrompt: featureBranch,
+      featureBranch: featureBranch || commitRetry?.featureBranch === true,
+      skipDefaultBranchPrompt: featureBranch || commitRetry !== null,
     });
     if (!committed && commitMessage) {
       // Keep a typed message for the retry unless the user already started a new one.
@@ -1500,7 +1519,7 @@ function CheckoutGitActionsControl({
       return;
     }
     setIsEditingFiles(false);
-    setCommitHint(null);
+    setCommitRetry(null);
     setIsCommitDialogOpen(true);
   };
 
@@ -1892,12 +1911,7 @@ function CheckoutGitActionsControl({
       <Dialog
         open={isCommitDialogOpen}
         onOpenChange={(open) => {
-          if (!open) {
-            setIsCommitDialogOpen(false);
-            setDialogCommitMessage("");
-            setExcludedFiles(new Set());
-            setIsEditingFiles(false);
-          }
+          if (!open) cancelCommitDialog();
         }}
       >
         <DialogPopup>
@@ -2089,40 +2103,41 @@ function CheckoutGitActionsControl({
                 placeholder={gt`Leave empty to auto-generate`}
                 size="sm"
               />
-              {commitHint && (
+              {commitRetry && (
                 <p role="status" className="text-xs text-muted-foreground">
-                  {commitHint}
+                  {commitRetry.detail}
                 </p>
               )}
             </div>
           </DialogPanel>
           <DialogFooter variant="bare">
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setIsCommitDialogOpen(false);
-                setDialogCommitMessage("");
-                setExcludedFiles(new Set());
-                setIsEditingFiles(false);
-              }}
-            >
+            <Button variant="outline" size="sm" onClick={cancelCommitDialog}>
               <T>Cancel</T>
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!canCreateFeatureBranch || noneSelected}
-              onClick={() => void runDialogAction(true)}
-            >
-              <T>Commit on new branch</T>
-            </Button>
+            {!commitRetry?.featureBranch && (
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!canCreateFeatureBranch || noneSelected}
+                onClick={() => void runDialogAction(true)}
+              >
+                <T>Commit on new branch</T>
+              </Button>
+            )}
             <Button
               size="sm"
               disabled={!canWriteSourceControl || noneSelected}
               onClick={() => void runDialogAction(false)}
             >
-              <T context="verb">Commit</T>
+              {commitRetry?.action === "commit_push" ? (
+                gt`Commit & push`
+              ) : commitRetry?.action === "commit_push_pr" ? (
+                gt`Commit, push & ${select({ term: changeRequestTermKind(changeRequestTerminology) }, { mr: "MR", cr: "change request", other: "PR" })}`
+              ) : commitRetry?.featureBranch ? (
+                <T>Commit on new branch</T>
+              ) : (
+                <T context="verb">Commit</T>
+              )}
             </Button>
           </DialogFooter>
         </DialogPopup>

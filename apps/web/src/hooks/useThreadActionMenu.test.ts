@@ -41,7 +41,9 @@ vi.mock("gt-react", async (importOriginal) => {
 });
 vi.mock("../composerDraftStore", () => ({
   composerTargetKey: (target: { threadId: string }) => target.threadId,
-  useComposerDraftStore: { getState: () => ({ getComposerDraft: () => null }) },
+  useComposerDraftStore: {
+    getState: () => ({ getComposerDraft: () => null, getDraftIdByRef: () => null }),
+  },
 }));
 vi.mock("../components/customSnoozeDialogStore", () => ({
   requestCustomSnooze: async () => ({ snoozedUntil: "2099-01-02T00:00:00Z" }),

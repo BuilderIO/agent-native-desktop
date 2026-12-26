@@ -1,8 +1,9 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   EnvironmentId,
+  ProjectId,
   ProviderDriverKind,
   ProviderInstanceId,
   RunId,
@@ -37,8 +38,10 @@ vi.mock(import("../../state/threads"), async (original) => {
 });
 
 import { render } from "../../../test/render";
+import { NO_PROVIDER_MODEL_SELECTION } from "../../providerInstances";
 import { readPickedChatModel, registerChatPicker, chatWriterInput } from "./pickedChatModel";
 import {
+  DraftId,
   composerTargetKey,
   queuedRunEditDraftId,
   useComposerDraftStore,
@@ -122,6 +125,44 @@ function Picker(props: {
   );
 }
 
+it("keeps unavailable or incomplete draft models out of handwritten commits", () => {
+  const draftId = DraftId.make("loading");
+  const target = scopeThreadRef(environmentId, ThreadId.make("draft-loading"));
+  const store = useComposerDraftStore.getState();
+  store.setProjectDraftThreadId(
+    scopeProjectRef(environmentId, ProjectId.make("project")),
+    draftId,
+    {
+      threadId: target.threadId,
+    },
+  );
+  const context = {
+    selectedModelSelection: stored,
+    providerAvailable: false,
+    multipleModelSelections: null,
+  };
+  const unregister = registerChatPicker(composerTargetKey(draftId), {
+    current: { getSendContext: () => context },
+  });
+  try {
+    expect.soft(chatWriterInput(target).pickedModelSelection).toBeNull();
+    context.providerAvailable = true;
+    for (const selection of [
+      { instanceId: ProviderInstanceId.make("antigravity"), model: "" },
+      { ...NO_PROVIDER_MODEL_SELECTION, model: "default" },
+      NO_PROVIDER_MODEL_SELECTION,
+    ]) {
+      context.selectedModelSelection = selection;
+      expect.soft(chatWriterInput(target).pickedModelSelection).toBeNull();
+    }
+    context.selectedModelSelection = stored;
+    expect(chatWriterInput(target).pickedModelSelection).toEqual(stored);
+  } finally {
+    unregister();
+    store.clearDraftThread(draftId);
+  }
+});
+
 it("never sends the saved model during or after a failed picker save", async () => {
   const { setModelSelection } = setup();
   const pending = Promise.withResolvers<AtomCommandResult<void, unknown>>();
@@ -137,7 +178,7 @@ it("never sends the saved model during or after a failed picker save", async () 
     providerAvailable: true,
     multipleModelSelections: null as readonly (typeof stored)[] | null,
   };
-  const ref = { current: { getAttachmentTargetKey: () => key, getSendContext: () => context } };
+  const ref = { current: { getSendContext: () => context } };
   const unregister = registerChatPicker(key, ref);
   try {
     await using _screen = await render(
@@ -145,6 +186,10 @@ it("never sends the saved model during or after a failed picker save", async () 
         <Picker thread={thread} runtime={null} model={next.model} />
       </AppAtomRegistryProvider>,
     );
+    context.providerAvailable = false;
+    expect(readPickedChatModel(target, ref)).toBeNull();
+    expect(chatWriterInput(target)).toEqual({ threadId: target.threadId });
+    context.providerAvailable = true;
     expect(readPickedChatModel(target)).toEqual(stored);
     await page.getByRole("button", { name: "Pick the model" }).click();
     expect(setModelSelection).toHaveBeenCalledTimes(1);
@@ -158,17 +203,22 @@ it("never sends the saved model during or after a failed picker save", async () 
     expect(readPickedChatModel(target)).toBeNull();
     context.multipleModelSelections = null;
     context.providerAvailable = false;
+    expect(readPickedChatModel(target, ref)).toBeNull();
     expect(chatWriterInput(target).pickedModelSelection).toBeNull();
     context.providerAvailable = true;
     useComposerDraftStore.getState().setModelSelection(target, local, { explicit: true });
-    expect(chatWriterInput(target).pickedModelSelection).toBeNull();
+    expect(readPickedChatModel(target, ref)).toBeNull();
     context.selectedModelSelection = local;
     expect(chatWriterInput(target).pickedModelSelection).toEqual(local);
-    ref.current.getAttachmentTargetKey = () => "another";
-    expect(chatWriterInput(target).pickedModelSelection).toBeNull();
-    ref.current.getAttachmentTargetKey = () => key;
-    using _second = { [Symbol.dispose]: registerChatPicker(key, ref) };
+    const other = { ...context };
+    const second = { current: { getSendContext: () => other } };
+    expect(readPickedChatModel(target, second)).toBeNull();
+    using _second = { [Symbol.dispose]: registerChatPicker(key, second) };
+    expect(readPickedChatModel(target)).toEqual(local);
+    expect(chatWriterInput(target).pickedModelSelection).toEqual(local);
+    other.selectedModelSelection = stored;
     expect(readPickedChatModel(target)).toBeNull();
+    expect(readPickedChatModel(target, ref)).toEqual(local);
   } finally {
     unregister();
   }

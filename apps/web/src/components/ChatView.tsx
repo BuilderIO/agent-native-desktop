@@ -3350,16 +3350,10 @@ export default function ChatView(props: ChatViewProps) {
     !queuedRunEdit.isEditing;
   const composerDraftTargetKey = composerTargetKey(composerDraftTarget);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Register the mounted picker for commands outside this view.
-  useLayoutEffect(() => {
-    const unregister = registerChatPicker(composerDraftTargetKey, composerRef);
-    if (routeThreadKey === composerDraftTargetKey) return unregister;
-    // A queued edit owns the composer. The open thread must not look like a closed chat.
-    const unregisterThread = registerChatPicker(routeThreadKey, composerRef);
-    return () => {
-      unregisterThread();
-      unregister();
-    };
-  }, [composerDraftTargetKey, composerRef, routeThreadKey]);
+  useLayoutEffect(
+    () => registerChatPicker(composerDraftTargetKey, composerRef),
+    [composerDraftTargetKey, composerRef],
+  );
   const composerSendHeld = useComposerSendHeld(composerDraftTargetKey);
   const cancelHeldSendStable = useStableCallback(() => {
     cancelHeldComposerSend(composerDraftTargetKey);
@@ -5680,11 +5674,17 @@ export default function ChatView(props: ChatViewProps) {
       <SpeechCleanupContext.Provider
         value={(targetEnvironment) => {
           if (targetEnvironment !== environmentId) return null;
-          const modelSelection = readPickedChatModel(composerDraftTarget);
-          if (!modelSelection) return null;
-          return routeKind === "server"
-            ? { kind: "chat", threadId, modelSelection }
-            : { kind: "draft", projectId: activeProject?.id ?? null, modelSelection };
+          return {
+            owner:
+              routeKind === "server"
+                ? { kind: "chat", threadId }
+                : {
+                    kind: "draft",
+                    draftKey: composerDraftTargetKey,
+                    projectId: activeProject?.id ?? null,
+                  },
+            readModel: () => readPickedChatModel(composerDraftTarget, composerRef),
+          };
         }}
       >
         {content}

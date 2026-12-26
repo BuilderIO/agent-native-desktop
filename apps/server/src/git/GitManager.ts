@@ -43,7 +43,6 @@ import {
   ProviderDriverKind,
   type ProviderInstanceConfig,
   type ServerProvider,
-  isProviderAvailable,
   resolveProjectProviderInstanceEnabled,
   TextGenerationError,
   type PullRequestDetail,
@@ -66,6 +65,7 @@ import {
   sanitizeBranchFragment,
   sanitizeFeatureBranchName,
 } from "@t3tools/shared/git";
+import { readCustomModelEntries, resolveChatTextModel } from "@t3tools/shared/model";
 import { isSshRemoteUrl } from "@t3tools/shared/sourceControl";
 import {
   type ChangeRequestTerminology,
@@ -151,7 +151,12 @@ const PICK_WRITER_MESSAGE =
 const hasEndpointOverride = Effect.fnUntraced(function* (driver: ProviderDriverKind) {
   const names: Readonly<Record<string, readonly string[]>> = {
     codex: ["OPENAI_BASE_URL", "OPENAI_API_BASE"],
-    claudeAgent: ["ANTHROPIC_BASE_URL"],
+    claudeAgent: [
+      "ANTHROPIC_BASE_URL",
+      "CLAUDE_CODE_USE_BEDROCK",
+      "CLAUDE_CODE_USE_VERTEX",
+      "CLAUDE_CODE_USE_FOUNDRY",
+    ],
     cursor: ["CURSOR_BACKEND_URL"],
     antigravity: ["GOOGLE_GEMINI_BASE_URL", "GOOGLE_VERTEX_BASE_URL"],
   };
@@ -174,20 +179,24 @@ function usesStockHostedModel(
   instance: ProviderInstanceConfig | undefined,
 ) {
   if (
-    !["codex", "claudeAgent", "cursor", "antigravity"].includes(provider.driver) ||
     !provider.enabled ||
     !provider.installed ||
-    !isProviderAvailable(provider) ||
-    provider.status !== "ready" ||
-    provider.auth.status !== "authenticated" ||
-    provider.auth.endpoint ||
-    provider.auth.type === "customEndpoint" ||
     provider.awaitingFirstCheck ||
     provider.modelsRetained ||
+    provider.status !== "ready" ||
+    provider.availability === "unavailable" ||
+    provider.auth.status !== "authenticated" ||
+    !["codex", "claudeAgent", "cursor", "antigravity"].includes(provider.driver) ||
+    ((provider.driver === "codex" || provider.driver === "claudeAgent") &&
+      !provider.auth.firstPartyRoute) ||
+    (provider.driver === "claudeAgent" &&
+      ["bedrock", "vertex", "foundry"].includes(provider.auth.type?.toLowerCase() ?? "")) ||
+    provider.auth.endpoint ||
+    provider.auth.type === "customEndpoint" ||
     provider.configurableProviders ||
     (instance && instance.driver !== provider.driver) ||
     instance?.environment?.length ||
-    !provider.models.some((model) => model.slug === pick.model && !model.isCustom) ||
+    provider.models.some((model) => model.slug === pick.model && model.isCustom) ||
     (provider.driver === "codex" && /gpt[-_ ]?oss/iu.test(pick.model))
   )
     return false;
@@ -198,12 +207,15 @@ function usesStockHostedModel(
   const binary = provider.driver === "claudeAgent" ? "claude" : provider.driver;
   return Object.entries(config).every(
     ([key, value]) =>
+      value === undefined ||
       value === "" ||
-      (key === "binaryPath" && value === binary) ||
+      (key === "binaryPath" && (value === binary || provider.driver === "cursor")) ||
+      (key === "shadowHomePath" && provider.driver === "codex") ||
+      (key === "customModels" &&
+        !readCustomModelEntries(value).some((entry) => entry.slug === pick.model)) ||
       [
         "enabled",
         "setupMode",
-        "customModels",
         "autoCompactWindow",
         "idleCompaction",
         "authMethod",
@@ -217,8 +229,8 @@ function usesStockHostedModel(
 interface SourceControlTextGenerationSettings {
   readonly modelSelection: ModelSelection | null;
   readonly fromChat: boolean;
-  readonly hasPicker: boolean;
-  readonly missingPick: boolean;
+  readonly showChatFeedback: boolean;
+  readonly conflictingPick: boolean;
   readonly projectId: ProjectId | null;
   readonly style: SourceControlWritingStyleSettings;
 }
@@ -1063,7 +1075,7 @@ export const make = Effect.gen(function* () {
     const thread =
       input.threadId === undefined
         ? null
-        : yield* threads.getThreadShell(input.threadId).pipe(Effect.orElseSucceed(() => null));
+        : yield* threads.getThreadShell(input.threadId).pipe(Effect.orElseSucceed(() => undefined));
     if (!hasProjectSettingsOverrides(settings))
       return { settings, projectId: thread?.projectId ?? null, thread };
     const projectId =
@@ -3009,12 +3021,14 @@ export const make = Effect.gen(function* () {
       }
 
       if (!input.settings.modelSelection) {
-        if (input.settings.hasPicker) {
+        if (input.settings.showChatFeedback) {
           return yield* new TextGenerationError({
             operation: "generateCommitMessage",
-            detail: input.settings.missingPick
-              ? "Choose one available chat model or write the message by hand."
-              : PICK_WRITER_MESSAGE,
+            detail: input.settings.conflictingPick
+              ? "Send a message with the selected model or write the commit message by hand."
+              : input.settings.fromChat
+                ? "Choose one available chat model or write the message by hand."
+                : PICK_WRITER_MESSAGE,
           });
         }
         return yield* new GitManagerError({
@@ -3041,7 +3055,7 @@ export const make = Effect.gen(function* () {
         })
         .pipe(
           Effect.mapError((error) =>
-            input.settings.hasPicker
+            input.settings.showChatFeedback
               ? new TextGenerationError({
                   operation: "generateCommitMessage",
                   detail: "Enter a commit message by hand or choose another model.",
@@ -3470,7 +3484,7 @@ export const make = Effect.gen(function* () {
               .map((line) => line.replace(/^[0-9a-f]+\s+/u, "").trim())
               .filter(Boolean);
             return {
-              ...(settings.hasPicker
+              ...(settings.showChatFeedback
                 ? { notice: "Used commit subjects because the selected writer was unavailable." }
                 : {}),
               title: subjects[0] ?? headBranch,
@@ -5098,35 +5112,37 @@ export const make = Effect.gen(function* () {
           settings,
           settings.sourceControlWriterModelSelection,
         );
-        const pick = input.pickedModelSelection;
-        const fromChat = input.threadId !== undefined;
-        let selection = fromChat ? (thread?.modelSelection ?? null) : writer;
+        const fromChat = input.threadId !== undefined || input.pickedModelSelection !== undefined;
+        const saved = thread?.modelSelection ?? null;
+        const picked = input.pickedModelSelection;
+        const candidate = picked === undefined ? saved : picked;
+        const provider =
+          candidate && (writer || (saved && saved.model !== candidate.model))
+            ? (yield* providerRegistry.getProviders).find(
+                (entry) => entry.instanceId === candidate.instanceId,
+              )
+            : undefined;
+        // A missing thread is a draft. A failed lookup cannot confirm that it is a draft.
+        const pick =
+          thread === undefined || input.threadId === undefined
+            ? null
+            : resolveChatTextModel(saved, picked, provider);
+        let selection = fromChat ? pick : writer;
         let useChatProvider = fromChat;
-        if (pick !== undefined) {
-          selection = thread ? pick : null;
-          if (
-            thread &&
-            pick &&
-            writer &&
-            (writer.instanceId !== pick.instanceId || writer.model !== pick.model)
-          ) {
-            const provider = (yield* providerRegistry.getProviders).find(
-              (candidate) => candidate.instanceId === pick.instanceId,
-            );
-            const hosted =
-              provider !== undefined &&
-              resolveProjectProviderInstanceEnabled(settings, projectId, pick.instanceId) &&
-              usesStockHostedModel(pick, provider, settings.providerInstances[pick.instanceId]) &&
-              !(yield* hasEndpointOverride(provider.driver));
-            selection = hosted ? writer : null;
-            useChatProvider = false;
-          }
+        if (fromChat && pick && writer && !resolveChatTextModel(pick, writer, provider)) {
+          const hosted =
+            provider !== undefined &&
+            resolveProjectProviderInstanceEnabled(settings, projectId, pick.instanceId) &&
+            usesStockHostedModel(pick, provider, settings.providerInstances[pick.instanceId]) &&
+            !(yield* hasEndpointOverride(provider.driver));
+          selection = hosted ? writer : null;
+          useChatProvider = false;
         }
         const textGenerationSettings: SourceControlTextGenerationSettings = {
           modelSelection: selection,
           fromChat: useChatProvider,
-          hasPicker: pick !== undefined,
-          missingPick: !pick || !thread,
+          showChatFeedback: input.pickedModelSelection !== undefined || thread != null,
+          conflictingPick: pick === null && input.pickedModelSelection != null,
           projectId,
           style: settings.sourceControlWritingStyle,
         };

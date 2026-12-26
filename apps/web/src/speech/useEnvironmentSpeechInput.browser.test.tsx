@@ -3,12 +3,14 @@ import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { PreparedConnection } from "@t3tools/client-runtime/connection";
 import {
   DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   type EnvironmentSpeechModel,
+  type ModelSelection,
   type ProjectId,
   ProviderInstanceId,
   type SpeechCleanupScope,
@@ -19,6 +21,8 @@ import {
 } from "@t3tools/contracts";
 
 import { act, render, stubGlobal } from "../../test/render";
+import { composerTargetKey } from "../composerDraftStore";
+import { readPickedChatModel, registerChatPicker } from "../components/chat/pickedChatModel";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import type { createBrowserVoiceInputPlatform } from "./browserVoiceInput";
@@ -290,12 +294,26 @@ function Probe(props: {
   readonly cleanup?: boolean;
   readonly showWizard?: boolean;
   readonly cleanupScope?: SpeechCleanupScope | null;
+  readonly readModel?: () => ModelSelection | null;
+  readonly draftKey?: string;
   readonly ownerKey?: string;
   readonly persistent?: boolean;
   readonly acceptsAudio?: boolean;
 }) {
   const value = useEnvironmentSpeechInput({
-    readCleanupScope: () => (props.cleanupScope === undefined ? chatScope : props.cleanupScope),
+    readCleanupScope: () => {
+      const scope = props.cleanupScope === undefined ? chatScope : props.cleanupScope;
+      if (!scope) return null;
+      if (scope.kind === "outsideChat") return { owner: scope };
+      const readModel = props.readModel ?? (() => scope.modelSelection);
+      if (scope.kind === "chat") {
+        return { owner: { kind: "chat", threadId: scope.threadId }, readModel };
+      }
+      return {
+        owner: { kind: "draft", draftKey: props.draftKey ?? "draft", projectId: scope.projectId },
+        readModel,
+      };
+    },
     environmentId: THREAD_ENV as EnvironmentId,
     projectId: props.projectId as ProjectId | undefined,
     projectName: props.projectName,
@@ -706,29 +724,113 @@ it.each([
   ["opencode", "before recording"],
   ["codex", "before retry"],
   ["opencode", "before retry"],
-] as const)("uses the current chat picker after switching from %s to local %s", async (id, when) => {
+] as const)(
+  "uses the current chat picker after switching from %s to local %s",
+  async (id, when) => {
+    setup({ destination: "env-a" });
+    chooseTranscriptCleanup(true);
+    const hosted = {
+      ...chatScope,
+      modelSelection: { instanceId: ProviderInstanceId.make(id), model: "hosted" },
+    };
+    await using screen = await render(<Probe cleanupScope={hosted} />);
+    if (when === "before recording") {
+      await screen.rerender(<Probe cleanupScope={chatScope} />);
+    } else {
+      mocks.transcripts = [new Error("Offline"), "recovered"];
+    }
+    await act(() => mocks.voice.start());
+    await act(() => mocks.voice.stop());
+    if (when === "before retry") {
+      expect(mocks.voice.state.errorCode).toBe("transcription-failed");
+      expect(mocks.cleanupCalls).toEqual([]);
+      await screen.rerender(<Probe cleanupScope={chatScope} />);
+      await act(() => mocks.voice.start());
+    }
+    expect(mocks.microphoneRequests).toHaveLength(1);
+    expect(mocks.cleanupScope).toHaveBeenCalledExactlyOnceWith(chatScope);
+  },
+);
+
+it.each([
+  chatScope,
+  { kind: "draft", projectId: null, modelSelection: chatScope.modelSelection },
+] as const)("can resolve a missing $kind pick on Retry", async (scope) => {
   setup({ destination: "env-a" });
   chooseTranscriptCleanup(true);
-  const hosted = {
-    ...chatScope,
-    modelSelection: { instanceId: ProviderInstanceId.make(id), model: "hosted" },
-  };
-  await using screen = await render(<Probe cleanupScope={hosted} />);
-  if (when === "before recording") {
-    await screen.rerender(<Probe cleanupScope={chatScope} />);
-  } else {
-    mocks.transcripts = [new Error("Offline"), "recovered"];
-  }
+  mocks.transcripts = [new Error("Offline"), "recovered"];
+  const readModel = vi.fn(() => null);
+  await using screen = await render(<Probe cleanupScope={scope} readModel={readModel} />);
   await act(() => mocks.voice.start());
   await act(() => mocks.voice.stop());
-  if (when === "before retry") {
-    expect(mocks.voice.state.errorCode).toBe("transcription-failed");
-    expect(mocks.cleanupCalls).toEqual([]);
-    await screen.rerender(<Probe cleanupScope={chatScope} />);
-    await act(() => mocks.voice.start());
-  }
+  expect(mocks.voice.state.errorCode).toBe("transcription-failed");
+  expect(readModel).not.toHaveBeenCalled();
+  await screen.rerender(<Probe cleanupScope={scope} />);
+  await act(() => mocks.voice.start());
   expect(mocks.microphoneRequests).toHaveLength(1);
-  expect(mocks.cleanupScope).toHaveBeenCalledExactlyOnceWith(chatScope);
+  expect(mocks.cleanupScope).toHaveBeenCalledExactlyOnceWith(scope);
+});
+
+it("keeps raw text when the picker is still unresolved at dispatch", async () => {
+  setup({ destination: "env-a" });
+  chooseTranscriptCleanup(true);
+  await using _screen = await render(<Probe readModel={() => null} />);
+  await act(() => mocks.voice.start());
+  await act(() => mocks.voice.stop());
+  expect(mocks.cleanupCalls).toEqual([]);
+  expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
+});
+
+it("keeps the recording with its own picker when a second view opens", async () => {
+  setup({ destination: "env-a" });
+  chooseTranscriptCleanup(true);
+  const target = scopeThreadRef(THREAD_ENV as EnvironmentId, chatScope.threadId);
+  const picker = (model: string) => ({
+    current: {
+      getSendContext: () => ({
+        selectedModelSelection: { ...chatScope.modelSelection, model },
+        multipleModelSelections: null,
+        providerAvailable: true,
+      }),
+    },
+  });
+  const first = picker(chatScope.modelSelection.model);
+  const second = picker("hosted");
+  const key = composerTargetKey(target);
+  const removeFirst = registerChatPicker(key, first);
+  const removeSecond = registerChatPicker(key, second);
+  try {
+    const view = (both: boolean) => (
+      <>
+        <Probe persistent readModel={() => readPickedChatModel(target, first)} />
+        {both && <Probe persistent readModel={() => readPickedChatModel(target, second)} />}
+      </>
+    );
+    await using screen = await render(view(false));
+    await act(() => mocks.voice.start());
+    await screen.rerender(view(true));
+    await act(() => mocks.voice.stop());
+    expect(mocks.cleanupScope).toHaveBeenCalledExactlyOnceWith(chatScope);
+  } finally {
+    removeSecond();
+    removeFirst();
+  }
+});
+
+it("keeps raw text when another draft in the same project takes over", async () => {
+  setup({ destination: "env-a" });
+  chooseTranscriptCleanup(true);
+  const scope = {
+    kind: "draft",
+    projectId: null,
+    modelSelection: chatScope.modelSelection,
+  } as const;
+  await using screen = await render(<Probe cleanupScope={scope} draftKey="one" />);
+  await act(() => mocks.voice.start());
+  await screen.rerender(<Probe cleanupScope={scope} draftKey="two" />);
+  await act(() => mocks.voice.stop());
+  expect(mocks.cleanupCalls).toEqual([]);
+  expect(mocks.committed).toHaveBeenCalledExactlyOnceWith("dictated", expect.anything());
 });
 
 it("retries the same recording with the draft's current model", async () => {

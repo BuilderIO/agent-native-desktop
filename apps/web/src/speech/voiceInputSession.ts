@@ -16,7 +16,6 @@ import type {
   ClientSettings,
   EnvironmentId,
   EnvironmentSpeechStatus,
-  SpeechCleanupScope,
   SpeechCustomWords,
   SpeechPostProcessingOptions,
   SpeechStreamText,
@@ -26,6 +25,7 @@ import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
 import { resolveSpeechVocabulary } from "@t3tools/shared/speech";
 import { useEffect, useSyncExternalStore } from "react";
 
+import { resolveCleanupScope, type CleanupOwner, type CleanupTarget } from "./cleanupScope";
 import { toastManager } from "../components/ui/toast";
 import { chooseRecordingMicrophone } from "./browserMicrophones";
 import {
@@ -56,13 +56,14 @@ export type VoiceRecordingContext = {
   readonly projectWords: SpeechCustomWords;
   readonly clientSettings: ClientSettings;
   readonly cleanup: boolean;
-  readonly cleanupScope: SpeechCleanupScope | null;
+  readonly cleanupScope: CleanupTarget | null;
   readonly cleanupPrepared: PreparedConnection | null;
   /** False when the editor shows no live transcript, so the stream skips partial text. */
   readonly partialText: boolean;
 };
 
 export type VoiceInputTarget = {
+  readonly isLive: () => boolean;
   readonly attachRecording?: VoiceRecordingHandler | null;
   readonly ownerKey: string;
   /** Names the draft in the indicator shown while its editor is off screen. */
@@ -155,7 +156,7 @@ export class VoiceInputSession {
       | {
           readonly cleanup: SpeechPostProcessingOptions | null;
           readonly cleanupGrant: string | null;
-          readonly cleanupOrigin: SpeechCleanupScope | null;
+          readonly cleanupOrigin: CleanupOwner | null;
           readonly cleanupPrepared: PreparedConnection | null;
         }
       | undefined;
@@ -180,7 +181,7 @@ export class VoiceInputSession {
         });
         recordingPreferences = {
           cleanupGrant,
-          cleanupOrigin: context.cleanupScope,
+          cleanupOrigin: context.cleanupScope?.owner ?? null,
           cleanupPrepared: context.cleanupPrepared,
           cleanup: cleanupEnabled
             ? {
@@ -260,18 +261,7 @@ export class VoiceInputSession {
             if (!current.cleanup || current.cleanupPrepared !== preferences.cleanupPrepared) {
               return null;
             }
-            const scope = current.cleanupScope;
-            if (!scope) return null;
-            switch (origin.kind) {
-              case "chat":
-                return scope.kind === "chat" && scope.threadId === origin.threadId ? scope : null;
-              case "draft":
-                return scope.kind === "draft" && scope.projectId === origin.projectId
-                  ? scope
-                  : null;
-              case "outsideChat":
-                return scope.kind === "outsideChat" ? scope : null;
-            }
+            return resolveCleanupScope(origin, current.cleanupScope);
           },
           () => hasAudioConsent() && preferences.cleanupGrant === readCleanupGrant(),
         ),
@@ -406,9 +396,9 @@ export class VoiceInputSession {
     return this.controller.start();
   }
 
-  /** A newly mounted editor for the recording's draft replaces the target that started it. */
+  /** A remount can take over a detached editor. A second view cannot take its recording. */
   adopt(target: VoiceInputTarget): void {
-    if (this.disposed || this.target?.ownerKey !== target.ownerKey) return;
+    if (this.disposed || this.target?.ownerKey !== target.ownerKey || this.target.isLive()) return;
     this.target = target;
     this.publish({ ...this.snapshot, target });
   }
