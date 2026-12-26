@@ -53,6 +53,7 @@ import {
   flattenTemporaryWorktreeBranchName,
   formatGeneratedBranchName,
   isTemporaryWorktreeBranch,
+  resolveDefaultWorktreeBaseBranch,
 } from "@t3tools/shared/git";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
@@ -2020,6 +2021,17 @@ const make = Effect.gen(function* () {
           return { ...worktree, baseRef: plainProjectBaseRef ?? "HEAD" };
         }
       }
+      const project = yield* projects
+        .getById(input.projectId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      // The checked-out and the default branch are listed first.
+      const defaultBase = Option.isNone(project)
+        ? null
+        : yield* git.listRefs({ cwd: project.value.workspaceRoot, limit: 2, refresh: true }).pipe(
+            Effect.map(({ refs }) => resolveDefaultWorktreeBaseBranch(refs)),
+            Effect.orElseSucceed(() => null),
+          );
+      if (defaultBase !== null) return { ...worktree, baseRef: defaultBase };
       return yield* new ThreadLaunchBaseRefRequiredError();
     });
 
