@@ -297,11 +297,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         getThreadShell: (threadId) =>
           Ref.get(launches).pipe(
             Effect.map((all) => {
-              if (threadId === THREAD)
-                return {
-                  ...shell,
-                  modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "local" },
-                };
+              if (threadId === THREAD) return shell;
               const opened = all.find((launch) => launch.threadId === threadId);
               return opened
                 ? {
@@ -329,8 +325,8 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         streamChanges: Stream.empty,
         getProviders: Effect.succeed([
           ServerProvider.make({
-            instanceId: ProviderInstanceId.make("codex"),
-            driver: ProviderDriverKind.make("codex"),
+            instanceId: ProviderInstanceId.make("pi"),
+            driver: ProviderDriverKind.make("pi"),
             displayName: "Local",
             enabled: true,
             installed: true,
@@ -339,20 +335,6 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
             auth: { status: "unknown" },
             checkedAt: "2026-11-30T15:00:00.000Z",
             models: [{ slug: "local", name: "Local", isCustom: false, capabilities: null }],
-            slashCommands: [],
-            skills: [],
-          }),
-          ServerProvider.make({
-            instanceId: ProviderInstanceId.make("pi"),
-            driver: ProviderDriverKind.make("pi"),
-            displayName: "Other",
-            enabled: true,
-            installed: true,
-            version: null,
-            status: "ready",
-            auth: { status: "unknown" },
-            checkedAt: "2026-11-30T15:00:00.000Z",
-            models: [{ slug: "local", name: "Other", isCustom: false, capabilities: null }],
             slashCommands: [],
             skills: [],
           }),
@@ -370,13 +352,12 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         sender: "Desktop",
         senderIsOwner: true,
         source: { conversationId: "session:1:2", label: "FigCraft" },
-        handle: "editor-codex",
-        editorProvider: ProviderInstanceId.make("codex"),
+        handle: "editor-pi",
+        editorProvider: ProviderInstanceId.make("pi"),
         deliveryId: "post",
         text: "Suggest a color.",
       } as const;
       for (const invalid of [
-        { ...editor, handle: "editor-pi", editorProvider: ProviderInstanceId.make("pi") },
         { ...editor, app: "mail" },
         { ...editor, app: "code-server", senderIsOwner: false },
         { ...editor, senderIsOwner: false },
@@ -470,13 +451,6 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       );
       assert.strictEqual(opened[0]?.title, "Claude · Launch feedback");
       assert.lengthOf(yield* Ref.get(sends), 3);
-      assert.strictEqual(opened[0]?.modelSelection.instanceId, "pi");
-      // A canvas chat never follows the assistant's own chat to a provider without isolation.
-      yield* assistants.receiveMention({ ...input, app: "figcraft" });
-      assert.strictEqual((yield* Ref.get(launches)).at(-1)?.modelSelection.instanceId, "codex");
-      const delivered = yield* Ref.get(sends);
-      assert.isUndefined(delivered.at(-2)?.modelSelection);
-      assert.strictEqual(delivered.at(-1)?.modelSelection?.instanceId, "codex");
       assert.strictEqual((yield* store.getBot(bot.id))?.threadId, THREAD);
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(dependencies))));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

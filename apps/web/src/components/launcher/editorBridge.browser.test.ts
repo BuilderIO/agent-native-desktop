@@ -602,6 +602,66 @@ it.each(["dismiss", "connect", "close", "change page", "unsupported"])(
   },
 );
 
+it("starts a normal chat for a FigCraft pin when canvas replies are off", async () => {
+  const app = editors.find((entry) => entry.id === "figcraft")!;
+  await acquire(app, "get");
+  const deliver = vi.fn(async () => true);
+  const stop = registerWorkspaceAppAssistantMentions({
+    environmentId: EnvironmentId.make("local"),
+    editorsOnly: true,
+    assistants: [],
+    editorRecipients: [
+      { name: "Local", handle: "editor-pi", editorProvider: ProviderInstanceId.make("pi") },
+    ],
+    deliver,
+  });
+  let port!: MessagePort;
+  const received: unknown[] = [];
+  const guest = {
+    postMessage(_msg: unknown, _origin: string, ports: MessagePort[]) {
+      port = ports[0]!;
+      port.onmessage = ({ data }) => received.push(data);
+    },
+  } as unknown as Window;
+  const detach = attachEditorBridge(
+    guest,
+    app.id,
+    app.id,
+    location.protocol + "//figcraft.artcraft.invalid/",
+  )!;
+  try {
+    setEditor(app.id, true);
+    toggleMod(app.id, "agent-mentions", true);
+    await vi.waitFor(() =>
+      expect(received.at(-1)).toEqual({
+        type: "assistants",
+        assistants: [{ name: "Local", handle: "editor-pi" }],
+      }),
+    );
+    const mention = { handle: "editor-pi", prompt: "What color?", source: "session:7:3:pin" };
+    port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "post" }, id: 1 });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 1, ok: true }));
+    const delivered = (deliver.mock.calls[0] as unknown as [string, string, MentionDelivery])[2];
+    expect(delivered).toMatchObject({ editorProvider: "pi", prompt: "What color?" });
+    expect(delivered).not.toHaveProperty("bindCanvas");
+    port.postMessage({ type: "stopMention", deliveryId: "post" });
+    await vi.waitFor(() => expect(delivered.response.stopRequested?.aborted).toBe(true));
+    received.length = 0;
+    delivered.response.send("Too late");
+    port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "post" }, id: 2 });
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: false }));
+    expect(received).not.toContainEqual(expect.objectContaining({ type: "reply" }));
+  } finally {
+    detach();
+    stop();
+    port.close();
+    toggleMod(app.id, "agent-mentions", false);
+    setEditor(null);
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
 it("does not replay an unconfirmed canvas edit or edit after a stop", async () => {
   const id = "figcraft";
   const frame = document.createElement("div");
