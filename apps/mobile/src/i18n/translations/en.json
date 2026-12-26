@@ -10727,7 +10727,7 @@
   "c10c63f28bc019af": "Could not restore queued messages.",
   "25ea9413fd563724": "Failed to pair with the environment.",
   "ba2b444c4aebc6ec": "This connection cannot update the thread's branch.",
-  "fb4f4f7367a78103": "This environment's server does not support this chat's picked model yet. Update the server to use it.",
+  "9ca0517b3d405c5b": "This environment's server does not support this chat's picked model yet. Update the server to use the model you picked for this chat.",
   "9ca21d8f7622f31a": "Attachments are not ready",
   "e8e508394f9ae7ab": "Wait for uploads to finish, or retry failed uploads.",
   "7f900c33fec31cf9": [

@@ -11,6 +11,7 @@ import {
 } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import { AsyncResult } from "effect/reactivity";
+import * as Option from "effect/Option";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({
@@ -41,6 +42,10 @@ const state = vi.hoisted(() => ({
   unsettleValue: undefined as unknown,
   heldActions: new Map<string, Promise<void>>(),
   chatTextModelPick: true,
+  confirmedThreads: [] as Array<{
+    id: string;
+    modelSelection: { instanceId: string; model: string };
+  }>,
 }));
 
 vi.mock("gt-react-native", async (importOriginal) => {
@@ -87,6 +92,11 @@ vi.mock("../../state/presentation", () => ({
 vi.mock("../../state/server", () => ({
   environmentServerConfigsAtom: "server-configs",
 }));
+vi.mock("../../state/shell", () => ({
+  environmentShell: { stateValueAtom: () => "shell-state-value" },
+  confirmedThreadModelSelection: (_environmentId: string, threadId: string) =>
+    state.confirmedThreads.find((thread) => thread.id === threadId)?.modelSelection,
+}));
 vi.mock("../../state/atom-registry", async () => {
   const registry = (await import("effect/reactivity")).AtomRegistry.make();
   const stub = {
@@ -96,31 +106,33 @@ vi.mock("../../state/atom-registry", async () => {
     get: (atom: string) =>
       atom === "connected-environments"
         ? state.connectedEnvironmentIds
-        : atom === "thread-drop-busy"
-          ? state.dropBusy
-          : atom === "steady-shells-holding"
-            ? state.holdingRows
-            : atom === "thread-shells"
-              ? state.shells
-              : atom === "queued-thread-keys" || atom === "pending-sync"
-                ? new Set<string>()
-                : new Map(
-                    [...state.scopes.keys()].map((environmentId) => [
-                      environmentId,
-                      {
-                        environment: {
-                          capabilities: {
-                            threadSettlement: true,
-                            threadSnooze: true,
-                            threadPinning: true,
-                            threadPinReorder: true,
-                            threadTitleRegeneration: true,
-                            ...(state.chatTextModelPick ? { chatTextModelPick: true } : {}),
+        : atom === "shell-state-value"
+          ? { status: "live", snapshot: Option.some({ threads: state.confirmedThreads }) }
+          : atom === "thread-drop-busy"
+            ? state.dropBusy
+            : atom === "steady-shells-holding"
+              ? state.holdingRows
+              : atom === "thread-shells"
+                ? state.shells
+                : atom === "queued-thread-keys" || atom === "pending-sync"
+                  ? new Set<string>()
+                  : new Map(
+                      [...state.scopes.keys()].map((environmentId) => [
+                        environmentId,
+                        {
+                          environment: {
+                            capabilities: {
+                              threadSettlement: true,
+                              threadSnooze: true,
+                              threadPinning: true,
+                              threadPinReorder: true,
+                              threadTitleRegeneration: true,
+                              ...(state.chatTextModelPick ? { chatTextModelPick: true } : {}),
+                            },
                           },
                         },
-                      },
-                    ]),
-                  ),
+                      ]),
+                    ),
   };
   // Real atoms such as composerDraftsAtom go to a real registry; strings are stubbed state.
   return {
@@ -262,6 +274,7 @@ beforeEach(() => {
   state.unsettleValue = undefined;
   state.heldActions = new Map();
   state.chatTextModelPick = true;
+  state.confirmedThreads = [];
 });
 
 afterEach(() => {
@@ -326,11 +339,73 @@ describe("thread list operation permissions", () => {
     }
   });
 
+  it("sends a pending pick for a single title when the displayed model is the pick but the server still has the old model", async () => {
+    const thread = makeThread({
+      modelSelection: { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" },
+    });
+    state.confirmedThreads = [
+      {
+        id: thread.id,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "model" },
+      },
+    ];
+    const actions = useThreadListActions();
+    const pick = thread.modelSelection;
+    appAtomRegistry.set(composerDraftsAtom, {
+      "primary:thread": { text: "", attachments: [], modelSelection: pick },
+    });
+    try {
+      expect(await actions.regenerateThreadTitle(thread)).toBe(true);
+      expect(state.requests.map(({ input }) => input)).toEqual([
+        { threadId: thread.id, pickedModelSelection: pick },
+      ]);
+    } finally {
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
+  it("sends pending picks for bulk titles when displayed models are the picks but the server still has the old models", async () => {
+    const displayed = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" };
+    const thread = makeThread({ modelSelection: displayed });
+    const other = makeThread({
+      environmentId: otherEnvironmentId,
+      id: ThreadId.make("other-thread"),
+      modelSelection: displayed,
+    });
+    state.scopes.get(otherEnvironmentId)!.add(AuthOrchestrationOperateScope);
+    state.confirmedThreads = [
+      {
+        id: thread.id,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "model" },
+      },
+      {
+        id: other.id,
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "model" },
+      },
+    ];
+    const actions = useThreadListActions();
+    const pick = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" };
+    appAtomRegistry.set(composerDraftsAtom, {
+      "primary:thread": { text: "", attachments: [], modelSelection: pick },
+      "other:other-thread": { text: "", attachments: [], modelSelection: pick },
+    });
+    try {
+      expect(await actions.regenerateThreadTitles([thread, other])).toBe(2);
+      expect(state.requests.map(({ input }) => input)).toEqual([
+        { threadId: thread.id, pickedModelSelection: pick },
+        { threadId: other.id, pickedModelSelection: pick },
+      ]);
+    } finally {
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
   it("regenerates a title without a pick field when the pick is already the chat's model", async () => {
     state.chatTextModelPick = false;
     const thread = makeThread();
     const actions = useThreadListActions();
     const saved = { instanceId: ProviderInstanceId.make("codex"), model: "model" };
+    state.confirmedThreads = [{ id: thread.id, modelSelection: saved }];
     appAtomRegistry.set(composerDraftsAtom, {
       "primary:thread": { text: "", attachments: [], modelSelection: saved },
     });

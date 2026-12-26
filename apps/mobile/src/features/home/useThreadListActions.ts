@@ -20,6 +20,7 @@ import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "../../state/session";
 import { clearComposerDraft, readThreadWriterInput } from "../../state/use-composer-drafts";
+import { confirmedThreadModelSelection } from "../../state/shell";
 import {
   environmentThreadShells,
   showLatestThreadRows,
@@ -769,13 +770,14 @@ export function useThreadListActions(): {
     const writerInput = readThreadWriterInput(
       thread,
       environmentSupportsChatTextModelPick(thread.environmentId),
+      confirmedThreadModelSelection(thread.environmentId, thread.id),
     );
     if (!writerInput) {
       Dialog.alert(
         m(msg("Could not regenerate title")),
         m(
           msg(
-            "This environment's server does not support this chat's picked model yet. Update the server to use it.",
+            "This environment's server does not support this chat's picked model yet. Update the server to use the model you picked for this chat.",
           ),
         ),
       );
@@ -1481,12 +1483,13 @@ export function useThreadListActions(): {
       const writerInput = readThreadWriterInput(
         thread,
         environmentSupportsChatTextModelPick(thread.environmentId),
+        confirmedThreadModelSelection(thread.environmentId, thread.id),
       );
       if (!writerInput) {
         failures.push(
           m(
             msg(
-              "This environment's server does not support this chat's picked model yet. Update the server to use it.",
+              "This environment's server does not support this chat's picked model yet. Update the server to use the model you picked for this chat.",
             ),
           ),
         );

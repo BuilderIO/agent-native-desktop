@@ -771,15 +771,20 @@ export function getComposerDraftSnapshot(draftKey: string): ComposerDraft {
 }
 
 export function readThreadWriterInput(
-  thread: Pick<EnvironmentThreadShell, "environmentId" | "id" | "modelSelection">,
+  thread: Pick<EnvironmentThreadShell, "environmentId" | "id">,
   supportsPickedModel: boolean,
+  confirmedModelSelection: ModelSelection | undefined,
 ) {
   const pick = getComposerDraftSnapshot(
     scopedThreadKey(thread.environmentId, thread.id),
   ).modelSelection;
   if (!pick) return { threadId: thread.id };
   const usable = pick.model.trim() ? pick : null;
-  if (usable && draftModelPickMatchesThread(usable, thread.modelSelection)) {
+  if (
+    usable &&
+    confirmedModelSelection &&
+    draftModelPickMatchesThread(usable, confirmedModelSelection)
+  ) {
     return { threadId: thread.id };
   }
   // An older server would ignore an unsaved pick and use its saved model instead.
@@ -1817,9 +1822,13 @@ export function subscribeComposerDraftModelReconciliation(input: {
       ) {
         matches.push([key, draft]);
       } else if (
-        draft.modelSelectionBase &&
         !draftModelPickMatchesThread(draft.modelSelection, authoritativeThread.modelSelection) &&
-        !draftModelPickMatchesThread(draft.modelSelectionBase, authoritativeThread.modelSelection)
+        // A pick saved before bases existed ends at the first live model that differs from it.
+        (!draft.modelSelectionBase ||
+          !draftModelPickMatchesThread(
+            draft.modelSelectionBase,
+            authoritativeThread.modelSelection,
+          ))
       ) {
         // The chat moved past the model held at pick time, so the pick's save will not land.
         stale.push([key, draft]);

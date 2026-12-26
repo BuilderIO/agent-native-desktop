@@ -10834,7 +10834,7 @@
   "c10c63f28bc019af": "Kunde inte återställa köade meddelanden.",
   "25ea9413fd563724": "Kunde inte parkoppla med miljön.",
   "ba2b444c4aebc6ec": "Den här anslutningen kan inte uppdatera trådens gren.",
-  "fb4f4f7367a78103": "This environment's server does not support this chat's picked model yet. Update the server to use it.",
+  "9ca0517b3d405c5b": "Miljöns server stöder inte den valda modellen för den här chatten än. Uppdatera servern för att använda modellen du valde för den här chatten.",
   "9ca21d8f7622f31a": "Bilagorna är inte klara",
   "e8e508394f9ae7ab": "Vänta tills uppladdningarna är klara, eller försök igen med misslyckade uppladdningar.",
   "7f900c33fec31cf9": [

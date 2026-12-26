@@ -10971,7 +10971,7 @@
   "c10c63f28bc019af": "Impossible de restaurer les messages en file d’attente.",
   "25ea9413fd563724": "Échec de l’appairage avec l’environnement.",
   "ba2b444c4aebc6ec": "Cette connexion ne peut pas mettre à jour la branche du fil.",
-  "fb4f4f7367a78103": "This environment's server does not support this chat's picked model yet. Update the server to use it.",
+  "9ca0517b3d405c5b": "Le serveur de cet environnement ne prend pas encore en charge le modèle choisi pour cette conversation. Mettez à jour le serveur pour utiliser le modèle que vous avez choisi pour cette conversation.",
   "9ca21d8f7622f31a": "Les pièces jointes ne sont pas prêtes",
   "e8e508394f9ae7ab": "Attendez la fin des envois, ou relancez les envois échoués.",
   "7f900c33fec31cf9": [

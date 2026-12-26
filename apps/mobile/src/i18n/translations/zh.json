@@ -9997,7 +9997,7 @@
   "c10c63f28bc019af": "无法恢复排队消息。",
   "25ea9413fd563724": "与环境配对失败。",
   "ba2b444c4aebc6ec": "此连接无法更新会话的分支。",
-  "fb4f4f7367a78103": "This environment's server does not support this chat's picked model yet. Update the server to use it.",
+  "9ca0517b3d405c5b": "此环境的服务器尚不支持此对话所选的模型。请更新服务器以使用你为此对话选择的模型。",
   "9ca21d8f7622f31a": "附件尚未就绪",
   "e8e508394f9ae7ab": "请等待上传完成，或重试失败的上传。",
   "7f900c33fec31cf9": [

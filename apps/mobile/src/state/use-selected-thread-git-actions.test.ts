@@ -6,8 +6,10 @@ import {
   ProviderInstanceId,
 } from "@t3tools/contracts";
 import type { VcsListRefsResult } from "@t3tools/contracts";
+import type { EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
 import { resolveAutoFeatureBranchName } from "@t3tools/shared/git";
 import * as Cause from "effect/Cause";
+import * as Option from "effect/Option";
 import { mSource } from "gt-react-native";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -81,6 +83,32 @@ vi.mock("./server", async () => {
     environmentServerConfigsAtom: Atom.make(new Map([["environment", state.serverConfig]])),
   };
 });
+vi.mock("./shell", async () => {
+  const { Atom } = await import("effect/reactivity");
+  const Option = await import("effect/Option");
+  const { appAtomRegistry } = await import("./atom-registry");
+  const shellStateAtom = Atom.make({
+    snapshot: Option.some({
+      threads: [
+        {
+          id: "thread",
+          modelSelection: { instanceId: "opencode", model: "opencode/big-pickle" },
+        },
+      ],
+    }),
+    status: "live" as const,
+    error: Option.none(),
+    generation: 1,
+    removedAt: new Map(),
+  });
+  return {
+    environmentShell: { stateValueAtom: () => shellStateAtom },
+    confirmedThreadModelSelection: (_environmentId: string, threadId: string) =>
+      Option.getOrNull(appAtomRegistry.get(shellStateAtom).snapshot)?.threads.find(
+        (thread) => thread.id === threadId,
+      )?.modelSelection,
+  };
+});
 vi.mock("./use-remote-environment-registry", () => ({
   environmentConnectedAtom: () => null,
   setPendingConnectionError: () => {},
@@ -105,7 +133,6 @@ vi.mock("./threads", () => ({
     threadShellAtom: () =>
       Atom.make({
         ...state.thread,
-        modelSelection: { instanceId: "opencode", model: "opencode/big-pickle" },
         hasPendingUserInput: true,
       }),
   },
@@ -177,6 +204,22 @@ import * as Dialog from "../components/ui/Dialog";
 import { selectThreadModel } from "./thread-model-selection";
 import { appAtomRegistry } from "./atom-registry";
 import { composerDraftsAtom, getComposerDraftSnapshot } from "./use-composer-drafts";
+import { environmentShell } from "./shell";
+
+function confirmedShellState(modelSelection: {
+  readonly instanceId: string;
+  readonly model: string;
+}): EnvironmentShellState {
+  return {
+    snapshot: Option.some({
+      threads: [{ id: state.thread.id, modelSelection }],
+    }),
+    status: "live",
+    error: Option.none(),
+    generation: 1,
+    removedAt: new Map(),
+  } as unknown as EnvironmentShellState;
+}
 import { useSelectedThreadGitActions } from "./use-selected-thread-git-actions";
 
 describe("thread Git mutation permissions", () => {
@@ -189,6 +232,12 @@ describe("thread Git mutation permissions", () => {
     state.thread.worktreePath = null;
     state.thread.modelSelection = { instanceId: "opencode", model: "opencode/big-pickle" };
     state.serverConfig.environment.capabilities = { chatTextModelPick: true };
+    appAtomRegistry.set(
+      environmentShell.stateValueAtom(
+        EnvironmentId.make("environment"),
+      ) as Atom.Writable<EnvironmentShellState>,
+      confirmedShellState({ instanceId: "opencode", model: "opencode/big-pickle" }),
+    );
     vi.mocked(Dialog.alert).mockClear();
     state.commits = 0;
     state.pushes = 0;
@@ -338,6 +387,43 @@ describe("thread Git mutation permissions", () => {
       await actions.onRunSelectedThreadGitAction({ action: "push" });
       expect(state.runAction).toHaveBeenCalledTimes(2);
       expect(state.runAction.mock.lastCall?.[0]).not.toHaveProperty("pickedModelSelection");
+    } finally {
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
+  it("sends a pending pick for Git actions when the displayed model is the pick but the server still has the old model", async () => {
+    const local = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" };
+    // The optimistic save already shows the pick; the confirmed snapshot still has the old model.
+    state.thread.modelSelection = { instanceId: "opencode", model: "lab/local" };
+    appAtomRegistry.set(composerDraftsAtom, {
+      "environment:thread": { text: "", attachments: [], modelSelection: local },
+    });
+    try {
+      const actions = useSelectedThreadGitActions();
+      await actions.onRunSelectedThreadGitAction({ action: "commit" });
+      expect(state.runAction).toHaveBeenCalledWith(
+        expect.objectContaining({ pickedModelSelection: local }),
+      );
+    } finally {
+      appAtomRegistry.set(composerDraftsAtom, {});
+    }
+  });
+
+  it("records the confirmed model as the base when the displayed model is a pending pick", async () => {
+    const next = { instanceId: ProviderInstanceId.make("opencode"), model: "lab/local" };
+    state.thread.modelSelection = { instanceId: "opencode", model: "lab/pending" };
+    state.savePick.mockReturnValueOnce(Promise.resolve(AsyncResult.success(undefined)));
+    try {
+      selectThreadModel(
+        { environmentId: EnvironmentId.make("environment"), threadId: ThreadId.make("thread") },
+        next,
+        mSource,
+      );
+      expect(getComposerDraftSnapshot("environment:thread").modelSelectionBase).toEqual({
+        instanceId: "opencode",
+        model: "opencode/big-pickle",
+      });
     } finally {
       appAtomRegistry.set(composerDraftsAtom, {});
     }

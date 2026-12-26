@@ -22,6 +22,7 @@ import {
   releaseComposerDraftModelSelection,
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
+import { confirmedThreadModelSelection } from "./shell";
 
 /** Sets an existing thread's pick on the thread, so any next turn runs on it. */
 export function selectThreadModel(
@@ -41,9 +42,11 @@ export function selectThreadModel(
   );
   if (draftKey !== threadKey && isQueuedRunEditSaving(threadKey)) return;
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
+  const modelSelectionBase =
+    confirmedThreadModelSelection(ref.environmentId, ref.threadId) ?? thread?.modelSelection;
   updateComposerDraftSettings(draftKey, {
     modelSelection,
-    ...(draftKey === threadKey && thread ? { modelSelectionBase: thread.modelSelection } : {}),
+    ...(draftKey === threadKey && modelSelectionBase ? { modelSelectionBase } : {}),
   });
   if (draftKey !== threadKey) return;
   // Another instance replaces the live session, which may hold an open question; that pick

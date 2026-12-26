@@ -464,6 +464,7 @@ describe("mobile composer drafts", () => {
     );
     updateComposerDraftSettings(key, {
       modelSelection: pick,
+      modelSelectionBase: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
       runtimeMode: "approval-required",
       interactionMode: "plan",
     });
@@ -479,7 +480,11 @@ describe("mobile composer drafts", () => {
       status: "running",
       modelSelection: { ...pick, options: [{ id: "fastMode", value: false }] },
     });
-    expect(getComposerDraftSnapshot(key)).toEqual({ ...before, modelSelection: undefined });
+    expect(getComposerDraftSnapshot(key)).toEqual({
+      ...before,
+      modelSelection: undefined,
+      modelSelectionBase: undefined,
+    });
     expect(getComposerDraftSnapshot(remoteKey)).toEqual(remoteBefore);
 
     h.update({
@@ -489,10 +494,14 @@ describe("mobile composer drafts", () => {
       },
     });
     expect(getComposerDraftSnapshot(key).modelSelection ?? h.model()).toEqual(h.model());
-    expect(getComposerDraftSnapshot(key)).toEqual({ ...before, modelSelection: undefined });
+    expect(getComposerDraftSnapshot(key)).toEqual({
+      ...before,
+      modelSelection: undefined,
+      modelSelectionBase: undefined,
+    });
   });
 
-  it("retains an unavailable provider pick through differing durable model updates", () => {
+  it("ends a pre-upgrade pick at the first live model that differs, keeping the draft text", () => {
     const environmentId = EnvironmentId.make("environment-1");
     const threadId = ThreadId.make("thread-1");
     const key = `${environmentId}:${threadId}`;
@@ -504,27 +513,18 @@ describe("mobile composer drafts", () => {
         { id: "fastMode", value: true },
       ],
     };
+    setComposerDraftText(key, "keep this text");
+    // Saved before modelSelectionBase existed: a pick with no base.
     updateComposerDraftSettings(key, { modelSelection: pick });
-    const before = getComposerDraftSnapshot(key);
+    expect(getComposerDraftSnapshot(key).modelSelectionBase).toBeUndefined();
     const h = modelReconciliationHarness(environmentId, threadId);
-    expect(getComposerDraftSnapshot(key)).toEqual(before);
-    for (const modelSelection of [
-      { ...pick, instanceId: ProviderInstanceId.make("codex") },
-      { ...pick, model: "gpt-5.4" },
-      { ...pick, options: [{ id: "reasoningEffort", value: "high" }] },
-      {
-        ...pick,
-        options: [
-          { id: "reasoningEffort", value: "low" },
-          { id: "fastMode", value: true },
-        ],
-      },
-    ]) {
-      h.update({ modelSelection });
-      expect(getComposerDraftSnapshot(key)).toEqual(before);
-    }
+    expect(h.model()).toEqual({ instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" });
+    const after = getComposerDraftSnapshot(key);
+    expect(after.modelSelection).toBeUndefined();
+    expect(after.text).toBe("keep this text");
     h.update({ modelSelection: { ...pick, options: pick.options!.toReversed() } });
-    expect(appAtomRegistry.get(composerDraftsAtom)[key]).toBeUndefined();
+    expect(getComposerDraftSnapshot(key).modelSelection).toBeUndefined();
+    expect(getComposerDraftSnapshot(key).text).toBe("keep this text");
   });
 
   it("drops a picked model at restart when the chat moved from the model held at pick time", () => {
