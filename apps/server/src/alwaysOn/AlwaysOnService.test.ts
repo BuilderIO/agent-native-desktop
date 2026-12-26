@@ -297,7 +297,11 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         getThreadShell: (threadId) =>
           Ref.get(launches).pipe(
             Effect.map((all) => {
-              if (threadId === THREAD) return shell;
+              if (threadId === THREAD)
+                return {
+                  ...shell,
+                  modelSelection: { instanceId: ProviderInstanceId.make("pi"), model: "local" },
+                };
               const opened = all.find((launch) => launch.threadId === threadId);
               return opened
                 ? {
@@ -466,6 +470,10 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       );
       assert.strictEqual(opened[0]?.title, "Claude · Launch feedback");
       assert.lengthOf(yield* Ref.get(sends), 3);
+      assert.strictEqual(opened[0]?.modelSelection.instanceId, "pi");
+      // A canvas chat never follows the assistant's own chat to a provider without isolation.
+      yield* assistants.receiveMention({ ...input, app: "figcraft" });
+      assert.strictEqual((yield* Ref.get(launches)).at(-1)?.modelSelection.instanceId, "codex");
       assert.strictEqual((yield* store.getBot(bot.id))?.threadId, THREAD);
     }).pipe(Effect.provide(layer.pipe(Layer.provideMerge(dependencies))));
   }).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),

@@ -207,38 +207,37 @@ it("stops only this pin delivery even when its run arrives late", () => {
     appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status: "running" }] } });
     appAtomRegistry.set(thread, { projection: { runs: [run] } });
     appAtomRegistry.set(visible, rows);
-    expect(interrupt).toHaveBeenCalledExactlyOnceWith(run.id);
+    expect(interrupt).toHaveBeenCalledExactlyOnceWith(run.id, false);
     expect(send).not.toHaveBeenCalled();
   } finally {
     controller.abort();
   }
 });
 
-it.each(["running", "completed", "interrupted"] as const)(
-  "keeps a stopped queued pin scoped until its run is %s",
-  (status) => {
-    const lifetime = new AbortController();
-    const cancel = new AbortController();
-    const interrupt = vi.fn(async () => true);
-    const send = vi.fn();
-    appAtomRegistry.set(visible, [request]);
-    appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status: "queued" }] } });
-    try {
-      watchEditorAnswer(ref, "delivery", lifetime.signal, send, {
-        signal: cancel.signal,
-        interrupt,
-      });
-      cancel.abort();
-      expect(interrupt).not.toHaveBeenCalled();
-      appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status }] } });
-      appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status }] } });
-      expect(interrupt).toHaveBeenCalledTimes(status === "running" ? 1 : 0);
-      expect(send).not.toHaveBeenCalled();
-    } finally {
-      lifetime.abort();
-    }
-  },
-);
+it("cancels a queued pin, or interrupts it when it started first", async () => {
+  const lifetime = new AbortController();
+  const cancel = new AbortController();
+  const interrupt = vi.fn(async (_runId: unknown, queued: boolean) => !queued);
+  const send = vi.fn();
+  appAtomRegistry.set(visible, [request]);
+  appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status: "queued" }] } });
+  try {
+    watchEditorAnswer(ref, "delivery", lifetime.signal, send, {
+      signal: cancel.signal,
+      interrupt,
+    });
+    cancel.abort();
+    await Promise.resolve();
+    appAtomRegistry.set(thread, { projection: { runs: [{ ...run, status: "running" }] } });
+    expect(interrupt.mock.calls).toEqual([
+      [run.id, true],
+      [run.id, false],
+    ]);
+    expect(send).not.toHaveBeenCalled();
+  } finally {
+    lifetime.abort();
+  }
+});
 
 it("retries a failed pin interrupt on the next update only once", async () => {
   const lifetime = new AbortController();
@@ -257,7 +256,10 @@ it("retries a failed pin interrupt on the next update only once", async () => {
     appAtomRegistry.set(thread, { projection: { runs: [running] } });
     await Promise.resolve();
     appAtomRegistry.set(thread, { projection: { runs: [running] } });
-    expect(interrupt.mock.calls).toEqual([[run.id], [run.id]]);
+    expect(interrupt.mock.calls).toEqual([
+      [run.id, false],
+      [run.id, false],
+    ]);
   } finally {
     lifetime.abort();
   }

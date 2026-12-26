@@ -217,7 +217,7 @@ const make = Effect.gen(function* () {
           session.providerInstanceId === invocation.thread?.providerInstanceId &&
           (session.driver === "codex" ||
             session.driver === "claudeAgent" ||
-            session.driver === "pi") &&
+            (session.driver === "pi" && !canvas)) &&
           (session.status === "ready" || session.status === "waiting" || active(session.status)),
       )
     )

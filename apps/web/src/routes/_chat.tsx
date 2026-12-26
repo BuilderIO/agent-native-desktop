@@ -178,6 +178,7 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
   const activeEnvironmentId = isElectron ? environmentId : null;
   const { data: state } = useAlwaysOnStateForEnvironment(activeEnvironmentId);
   const interrupt = useAtomCommand(threadEnvironment.interruptTurn);
+  const cancelQueued = useAtomCommand(threadEnvironment.cancelQueuedRun, { reportFailure: false });
   const deliver = useEffectEvent(
     async (
       appId: string,
@@ -226,11 +227,14 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
           response.stopRequested
             ? {
                 signal: response.stopRequested,
-                interrupt: async (runId) => {
-                  const result = await interrupt({
-                    environmentId: activeEnvironmentId,
-                    input: { threadId, runId },
-                  });
+                interrupt: async (runId, queued) => {
+                  const environmentId = activeEnvironmentId;
+                  const result = queued
+                    ? await cancelQueued({ environmentId, input: { threadId, runId } })
+                    : await interrupt({
+                        environmentId,
+                        input: { threadId, runId, holdQueue: false },
+                      });
                   return result._tag === "Success";
                 },
               }

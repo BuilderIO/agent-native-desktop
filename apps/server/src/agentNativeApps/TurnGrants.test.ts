@@ -546,7 +546,8 @@ describe.each(["codex", "claudeAgent", "pi"] as const)("per-turn app grants (%s)
         expect(f.mints).toBe(0);
         return;
       }
-      expect(yield* verify()).toBe(state === "live" || state === "wrapped" ? "turn-1" : undefined);
+      const bound = driver !== "pi" && (state === "live" || state === "wrapped");
+      expect(yield* verify()).toBe(bound ? "turn-1" : undefined);
       expect(yield* verify()).toBeUndefined();
       expect(f.mints).toBe(0);
     }).pipe(Effect.scoped),
