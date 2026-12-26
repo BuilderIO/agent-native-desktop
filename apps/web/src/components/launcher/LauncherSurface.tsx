@@ -61,6 +61,7 @@ import { AppPanePicker } from "./AppPanePicker";
 import { AppLaunching } from "./AppLaunching";
 import { NativeSeparateWindow } from "./SeparateWindowCard";
 import { LauncherTabs } from "./LauncherTabs";
+import { MailCraftSurface } from "./MailCraftSurface";
 import { AppFlowySurface } from "./AppFlowySurface";
 import { MailspringSurface } from "./MailspringSurface";
 import { DBeaverSurface } from "./DBeaverSurface";
@@ -374,6 +375,11 @@ export function LauncherSurface({
       tabGeneration(id) === generation &&
       (!agent || (agent() && !!original && target() === original && !hasPendingGets(id)));
     if (!currentTab || !current()) return "blocked";
+    if (id === "mailcraft" && isNativeApp(currentTab.app)) {
+      if (automatic || agent) return "blocked";
+      window.dispatchEvent(new Event("mailcraft-open"));
+      return "unverified";
+    }
     const verify = () => {
       if (!agent) return "unverified";
       const edition = liveTab(id);
@@ -806,7 +812,9 @@ export function LauncherSurface({
                         chatVisible={active === app.id && isChatShown({ panel, modsBesideChat })}
                       />
                     ) : isNativeApp(app) ? (
-                      app.id === "appflowy" ? (
+                      app.id === "mailcraft" ? (
+                        <MailCraftSurface visible={show && !listing && active === app.id} />
+                      ) : app.id === "appflowy" ? (
                         <AppFlowySurface visible={show && !listing && active === app.id} />
                       ) : app.id === "mailspring" ? (
                         <MailspringSurface visible={show && !listing && active === app.id} />

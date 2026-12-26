@@ -286,6 +286,8 @@ type Request = {
     | "blenderAction"
     | "blenderRemove"
     | "appflowyStatus"
+    | "mailcraftLaunch"
+    | "mailcraftChooseMailbox"
     | "appflowyLaunch"
     | "appflowyLaunchPreview"
     | "appflowySetAssistant"
@@ -507,6 +509,8 @@ type Reply = Partial<SourceStatus> & {
   downloads?: boolean;
   verification?: AppVerifyImportResult;
   editionId?: string;
+  nativeReady?: boolean;
+  mailcraftRunning?: boolean;
   editionUrl?: string;
   css?: string;
   draftDigest?: string;

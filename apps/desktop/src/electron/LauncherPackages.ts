@@ -1323,6 +1323,23 @@ export function createLauncherPackages(
         !runtimeRequest
       )
         return new Response(null, { status: 405 });
+      // Probe the existing guest origin without starting MailCraft (which can autosave sample mail).
+      if (id === "mailcraft" && url.pathname === "/browser-mailbox") {
+        return new Response(
+          `<script>
+          let present = null;
+          try { present = localStorage.getItem("mailcraft.mailbox.v1") !== null; } catch {}
+          parent.postMessage({type:"mailcraft-storage",present},${JSON.stringify(origin)});
+        </script>`,
+          {
+            headers: {
+              "Content-Type": "text/html",
+              "Content-Security-Policy": policyFor(id),
+              "Cache-Control": "no-store",
+            },
+          },
+        );
+      }
       const app = mounted.get(id);
       const documentRequest =
         url.pathname === "/" ||
@@ -1363,6 +1380,27 @@ export function createLauncherPackages(
           "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), usb=(), serial=(), hid=()",
       };
       const injectIndex = (html: string) => {
+        if (id === "mailcraft" && url.searchParams.has("mailboxCopy")) {
+          // Expose a snapshot before any WebAssembly loads. Even an autosave or a writer
+          // lease must leave the old mailbox alone. Fail closed if storage is unavailable.
+          if (!/<head>/i.test(html)) return "";
+          html = html.replace(
+            /<head>/i,
+            () => `<head><script>
+            (() => {
+              try {
+                const mailbox = localStorage.getItem("mailcraft.mailbox.v1");
+                if (mailbox === null) throw new Error();
+                Object.defineProperty(window, "localStorage", { value: sessionStorage });
+                sessionStorage.setItem("mailcraft.mailbox.v1", mailbox);
+              } catch {
+                window.stop();
+                location.replace("about:blank");
+              }
+            })();
+          </script>`,
+          );
+        }
         const theme = app ? editorThemeScript(url, app, origin) : "";
         if (app && !url.searchParams.has("photoCopy"))
           served.set(id, {

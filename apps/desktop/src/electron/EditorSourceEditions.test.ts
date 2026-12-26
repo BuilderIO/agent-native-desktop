@@ -13,6 +13,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
 import * as NodeZlib from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { nativeMailCraftSpec } from "./MailCraftApp.ts";
 import type { GetStage } from "./BackgroundGet.ts";
 import {
   BUILD_DISK_FLOOR,
@@ -8387,4 +8388,56 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
       await NodeFSP.readFile(NodePath.join(workspace, "crates/store/src/file_b.rs"), "utf8"),
     ).toBe("pub const B: u32 = 2;\n");
   });
+});
+
+it("verifies the native MailCraft edition separately from its retained browser edition", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "mailcraft-edition-"),
+  );
+  const source = NodePath.join(tmp.path, "source");
+  const revision = await makeFixtureRepo(source, {
+    "apps/mailcraft/src/main.rs": "fn main() {}",
+    "crates/core/src/lib.rs": "",
+    "Cargo.toml": "[workspace]",
+  });
+  const fontsSource = NodePath.join(tmp.path, "fonts");
+  const fontsRevision = await makeFixtureRepo(fontsSource, { "README.md": "fonts" });
+  const upstream = editorSourceById("mailcraft");
+  if (upstream?.kind !== "rust-trunk") throw new Error("Missing MailCraft source");
+  const profile = NodePath.join(tmp.path, "profile");
+  const browser = NodePath.join(profile, "mailcraft", "editions.json");
+  await NodeFSP.mkdir(NodePath.dirname(browser), { recursive: true });
+  await NodeFSP.writeFile(browser, "retained browser edition");
+  const editions = createEditorSourceEditions(profile, {
+    resolveSpec: (id) =>
+      id === "mailcraft"
+        ? nativeMailCraftSpec({ ...upstream, revision, source, fontsSource, fontsRevision })
+        : undefined,
+    env: {
+      PATH: await makeFakeTools(NodePath.join(tmp.path, "bin"), NodePath.join(tmp.path, "sysroot")),
+    },
+    freeBytes: async () => 64e9,
+    buildCommand: async ({ distDir }) => {
+      const file = NodePath.join(distDir, "MailCraft.app/Contents/MacOS/MailCraft");
+      await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
+      await NodeFSP.writeFile(file, "compiled");
+    },
+  });
+  await editions.ensureTools("mailcraft", async () => true);
+  await editions.installBase("mailcraft");
+  const active = await editions.activeDist("mailcraft");
+  expect(active?.dir).toContain("mailcraft-mac");
+  await NodeFSP.writeFile(
+    NodePath.join(active!.dir, "MailCraft.app/Contents/MacOS/MailCraft"),
+    "changed",
+  );
+  expect((await editions.activeDist("mailcraft"))?.id).not.toBe(active?.id);
+  await expect(editions.remove("mailcraft")).rejects.toThrow("has changed");
+  await NodeFSP.writeFile(
+    NodePath.join(active!.dir, "MailCraft.app/Contents/MacOS/MailCraft"),
+    "compiled",
+  );
+  await editions.remove("mailcraft");
+  expect(await editions.activeDist("mailcraft")).toBeUndefined();
+  expect(await NodeFSP.readFile(browser, "utf8")).toBe("retained browser edition");
 });

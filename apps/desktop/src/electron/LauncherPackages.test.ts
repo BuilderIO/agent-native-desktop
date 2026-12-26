@@ -2428,3 +2428,29 @@ it("omits the host print bridge and keeps the editor sandbox unchanged", async (
     packages.close();
   }
 });
+
+it("checks the browser mailbox without a package and isolates the export view before the app starts", async () => {
+  await using cache = await tempCache();
+  const data = zip({
+    "index.html": "<html><head><script>start()</script></head><body></body></html>",
+  });
+  const app = { id: "mailcraft", web: pin(data, "0.19.0") };
+  using _download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(data));
+  const packages = createLauncherPackages(cache.path, origin, [app]);
+  try {
+    const probe = await packages.serve(
+      new Request("t3code-dev://mailcraft.artcraft.invalid/browser-mailbox"),
+    );
+    expect(await probe.text()).toContain('localStorage.getItem("mailcraft.mailbox.v1") !== null');
+    const { url } = await packages.ensure("mailcraft", "now");
+    const normal = await (await packages.serve(new Request(url))).text();
+    expect(normal).not.toContain('Object.defineProperty(window, "localStorage"');
+    const copy = await (await packages.serve(new Request(url + "?mailboxCopy=1"))).text();
+    expect(copy).toContain(
+      'Object.defineProperty(window, "localStorage", { value: sessionStorage })',
+    );
+    expect(copy.indexOf("sessionStorage")).toBeLessThan(copy.indexOf("start()"));
+  } finally {
+    packages.close();
+  }
+});

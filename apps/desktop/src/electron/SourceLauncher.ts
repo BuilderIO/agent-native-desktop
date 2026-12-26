@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- managed editions live inside this launcher's isolated desktop profile.
+import { createMailCraftApp, nativeMailCraftSpec } from "./MailCraftApp.ts";
 import { personalRequest } from "@t3tools/shared/personalApps";
 import { personalApps } from "./PersonalApps.ts";
 import { consumeGhosttyDraft } from "./GhosttyAgent.ts";
@@ -560,6 +561,8 @@ export const sourceRequest = Schema.Struct({
     "blenderAction",
     "blenderRemove",
     "appflowyStatus",
+    "mailcraftLaunch",
+    "mailcraftChooseMailbox",
     "appflowyLaunch",
     "appflowyLaunchPreview",
     "appflowySetAssistant",
@@ -938,11 +941,25 @@ export function createSourceLauncher(
   const liveMods = createLiveSourceMods(NodePath.join(root, "live-mods"), {
     bundledDir: editorModsDir,
   });
+  const mailcraft =
+    HostProcess.Platform.defaultValue() === "darwin"
+      ? createMailCraftApp(NodePath.join(root, "mailcraft"), defaultAppFlowyRunner())
+      : undefined;
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
+    resolveSpec(id) {
+      const spec = editorSourceById(id);
+      return mailcraft && spec?.id === "mailcraft" && spec.kind === "rust-trunk"
+        ? nativeMailCraftSpec(spec)
+        : spec;
+    },
+    async beforeEditionSwitch(id) {
+      if (id === "mailcraft") await mailcraft?.requireClosed();
+    },
     livePatch: liveMods.patch,
     preparePresenton: (workspace, node) => preparePresenton(workspace, presentonRoot, node),
     basePatchesDir: editorModsDir,
     bundledStock: (id) => {
+      if (mailcraft && id === "mailcraft") return;
       const stock = releaseStock(id);
       if (stock !== undefined) return stock ?? undefined;
       const dir = resolveBundledEditorDir("editor-defaults", id);
@@ -1553,7 +1570,8 @@ export function createSourceLauncher(
       );
     });
     const packageCheck = async () => {
-      if (spec.kind !== "rust-trunk" || !ensurePackage) return;
+      if ((mailcraft && appId === "mailcraft") || spec.kind !== "rust-trunk" || !ensurePackage)
+        return;
       const installed = await ensurePackage(appId, { signal });
       if (operation !== "remove" && operation !== "undo" && installed.version !== spec.version)
         throw new Error("Update this editor before installing mods.");
@@ -1957,7 +1975,12 @@ export function createSourceLauncher(
         return Promise.reject(new Error("Another T3 operation is in progress."));
       if (id === undefined && t3Supported)
         return withLocalModWork(() => gets.start("t3", requestId, owner, host.install));
-      if (id && editorSourceById(id)?.kind === "rust-trunk" && ensurePackage) {
+      if (
+        id &&
+        !(mailcraft && id === "mailcraft") &&
+        editorSourceById(id)?.kind === "rust-trunk" &&
+        ensurePackage
+      ) {
         return withLocalModWork(() =>
           gets.start(id, requestId, owner, async (signal, publish) => {
             const installed = await ensurePackage(id, {
@@ -2636,6 +2659,41 @@ export function createSourceLauncher(
       return { setupIssue: result.tag === "Failed" ? "failed" : "cancelled" } as const;
     }
     if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
+    if (action === "mailcraftLaunch" || action === "mailcraftChooseMailbox") {
+      if (!mailcraft || !owner) throw new Error("MailCraft for Mac requires a Mac window.");
+      const active = await editorEditions.activeDist("mailcraft");
+      if (!active) throw new Error("Install MailCraft first.");
+      if (active.preview)
+        throw new Error("Keep or discard your MailCraft changes before opening the app.");
+      const choose = async () => {
+        const { BrowserWindow, dialog } = await import("electron");
+        const parent = BrowserWindow.fromWebContents(owner);
+        if (!parent) return;
+        const result = await dialog.showOpenDialog(parent, {
+          properties: ["openFile"],
+          filters: [{ name: "MailCraft", extensions: ["mailcraft"] }],
+        });
+        return result.canceled ? undefined : result.filePaths[0];
+      };
+      const pid = await mailcraft.launch(
+        active.dir,
+        action === "mailcraftChooseMailbox" ? choose : undefined,
+        () =>
+          showSetupDialog(
+            {
+              type: "question",
+              message: "Use a copy of this mailbox instead?",
+              detail: "Your current mailbox will be kept on this Mac.",
+              buttons: ["Use copy", "Cancel"],
+              defaultId: 1,
+              cancelId: 1,
+            },
+            owner,
+          ),
+      );
+      if (pid) tileNativeApp(owner, pid, nativeExternalTile);
+      return { mailcraftRunning: !!pid };
+    }
     if (action === "appflowyLaunch") {
       const launched = await appflowy.launch(
         enabled === undefined ? undefined : { assistantEnabled: enabled },
@@ -3382,6 +3440,11 @@ export function createSourceLauncher(
       }
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
+        if (mailcraft && id === "mailcraft")
+          return {
+            ...reply,
+            nativeReady: !!(await editorEditions.activeDist(id, action === "editorStatus")),
+          };
         if (id === "hyperframes" || id === "opencode" || isolatedEditions.has(id!)) return reply;
         const active =
           (await editorEditions.activeDist(id!, action === "editorStatus")) ?? releaseStock(id!);
@@ -4161,6 +4224,7 @@ export function createSourceLauncher(
     installedPhoneApps,
     serve: (request: Request) => apps.serve(request),
     async beforeEditorRemove(id: string) {
+      if (id === "mailcraft") await mailcraft?.requireClosed();
       if (!editorEditions.supported(id)) {
         await styles.remove(id);
         return;
@@ -4173,6 +4237,7 @@ export function createSourceLauncher(
       });
     },
     async beforeEditorUpgrade(context: LauncherPackageUpgrade) {
+      if (mailcraft && context.id === "mailcraft") return;
       if (installer.active(context.id)) throw new Error("A mod is being installed for this app.");
       if (!editorEditions.supported(context.id)) return;
       const current = await editorEditions.status(context.id);
@@ -4196,6 +4261,7 @@ export function createSourceLauncher(
       readonly from: { readonly version: string; readonly sha256: string };
       readonly to: { readonly version: string; readonly sha256: string };
     }) {
+      if (mailcraft && context.id === "mailcraft") return;
       if (installer.active(context.id)) throw new Error("A mod is being installed for this app.");
       if (!editorEditions.supported(context.id)) return undefined;
       return editorEditions.preparePackageRollback(context.id, {
@@ -4227,7 +4293,7 @@ export function createSourceLauncher(
       });
     },
     async editorEdition(id: string, packageVersion?: string) {
-      if (isolatedEditions.has(id)) return undefined;
+      if ((mailcraft && id === "mailcraft") || isolatedEditions.has(id)) return undefined;
       if (editorEditions.supported(id)) {
         const active = await editorEditions.activeDist(id);
         if (active) {
