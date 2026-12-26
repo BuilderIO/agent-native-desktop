@@ -4330,6 +4330,14 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
           return undefined;
         });
 
+        const repairTitle = Effect.fnUntraced(function* (session: OpenCodeSession) {
+          if (!OpenCodeRuntime.needsOpenCodeTitle(session.title)) return;
+          const params = { sessionID: session.id, title: "Chat" };
+          yield* sdkCall("session.update", params, (signal) =>
+            client.session.update(params, { signal }),
+          );
+        });
+
         const forkAtBoundary = Effect.fnUntraced(function* (
           sessionId: string,
           messageID: string | undefined,
@@ -4370,6 +4378,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                 "OpenCode did not preserve the requested fork or rewind boundary.",
               );
           }
+          yield* repairTitle(fork);
           return fork;
         });
 
@@ -4811,6 +4820,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
             ) {
               return null;
             }
+            yield* repairTitle(original.session);
             // Sent even with no tail: its metadata names the source, which rollback and fork need.
             const tailMessageId = yield* makeOpenCodeMessageId(messageIdClock);
             const source = {
@@ -4978,11 +4988,7 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   );
                 }
               }
-              if (OpenCodeRuntime.isOpenCodePlaceholder(nativeSession.title)) {
-                yield* sdkCall("session.update", { sessionID: sessionId }, () =>
-                  client.session.update({ sessionID: sessionId, title: "Chat" }),
-                );
-              }
+              yield* repairTitle(nativeSession);
               const resumedAt = yield* DateTime.now;
               const providerThread = {
                 ...threadInput.providerThread,

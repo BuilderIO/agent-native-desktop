@@ -4601,11 +4601,17 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
     });
 
     const writeTitle = Effect.fnUntraced(function* (state: ThreadState, title: string) {
-      const next = OpenCodeRuntime.openCodeSessionTitle(title);
-      if (next === state.title) return;
+      const next = title.trim();
+      if (next === state.title || OpenCodeRuntime.needsOpenCodeTitle(next)) return;
       yield* client.session.update({ sessionID: Session.ID.make(state.sessionId), title: next });
       state.title = next;
     });
+
+    // OpenCode 2 can ask its small model to name a resumed session or a fork with no title.
+    const repairTitle = (state: ThreadState, created: DateTime.Utc) =>
+      OpenCodeRuntime.needsOpenCodeTitle(state.title, DateTime.formatIso(created))
+        ? writeTitle(state, "Chat")
+        : Effect.void;
 
     const register = (
       providerThread: OrchestrationV2ProviderThread,
@@ -5658,7 +5664,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           const cwd = threadInput.runtimePolicy?.cwd;
           const loaded = threads.has(sessionId);
           const state = register(providerThread, native, cwd ?? native.location.directory);
-          if (OpenCodeRuntime.isOpenCodePlaceholder(native.title)) yield* writeTitle(state, "Chat");
+          yield* repairTitle(state, native.time.created);
           if (!loaded) yield* stopLeftoverRequests(state);
           if (!loaded && supportsNativeGoals()) {
             yield* readGoal(state).pipe(
@@ -6363,6 +6369,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           // Forks inherit source worktrees and skip initial resume; relocate to the destination now.
           const cwd = forkInput.runtimePolicy?.cwd;
           const state = register(providerThread, forked, cwd ?? forked.location.directory);
+          yield* repairTitle(state, forked.time.created);
           yield* writeRules(state, forkInput.runtimePolicy ?? state.policy);
           if (cwd != null && forked.location.directory !== cwd) {
             yield* client.session.move({

@@ -45,10 +45,18 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as TestClock from "effect/testing/TestClock";
 
+import {
+  threadCreatedEvent,
+  providerThreadUpdatedEvent,
+} from "../../../testkit/PersistenceFixtures.ts";
+import * as Sqlite from "../../persistence/Sqlite.ts";
+import * as ProjectionStore from "../ProjectionStore.ts";
 import { resolveAttachmentPath } from "../../attachmentStore.ts";
 import { openCode2ReplayAdapter } from "./OpenCode2Adapter.testkit.ts";
 
@@ -758,16 +766,19 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }),
   );
 
-  it.effect("repairs an old placeholder on resume before prompting", () =>
+  it.effect.each([
+    { title: undefined, repair: true },
+    { title: "", repair: true },
+    { title: " \t ", repair: true },
+    { title: "New session - 2026-09-29T04:36:41.394Z", repair: true },
+    { title: "New session - 2026-12-25T23:00:00.000Z", repair: false },
+    { title: "Earlier project name", repair: false },
+  ])("only repairs unnamed sessions before prompting ($title)", ({ title, repair }) =>
     Effect.gen(function* () {
       const harness = yield* openHarness([
         ...opening,
-        ...reqData(
-          "session.get",
-          { sessionID: SESSION },
-          sessionInfo({ title: "New session - 2026-12-25T23:00:00.000Z" }),
-        ),
-        ...req("session.update", { sessionID: SESSION, title: "Chat" }),
+        ...reqData("session.get", { sessionID: SESSION }, sessionInfo({ title })),
+        ...(repair ? req("session.update", { sessionID: SESSION, title: "Chat" }) : []),
         ...openRequests(),
         ...withInstructions([...promptSeq(), execOk()]),
       ]);
@@ -782,15 +793,102 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
     }),
   );
 
+  it.effect(
+    "stops on a failed session read and repairs the missing title before a retry prompts",
+    () =>
+      Effect.gen(function* () {
+        const harness = yield* openHarness([
+          ...opening,
+          ...req(
+            "session.get",
+            { sessionID: SESSION },
+            {
+              status: 500,
+              body: { _tag: "UnknownError", message: "read failed" },
+            },
+          ),
+          ...reqData("session.get", { sessionID: SESSION }, sessionInfo({ title: undefined })),
+          ...req("session.update", { sessionID: SESSION, title: "Chat" }),
+          ...openRequests(),
+          ...withInstructions([...promptSeq(), execOk()]),
+        ]);
+        const existingProviderThread = baseProviderThread(yield* DateTime.now, {});
+        const resume = harness.ensureThread({ existingProviderThread, runtimePolicy: policy() });
+        assert.equal((yield* Effect.flip(resume))._tag, "ProviderAdapterResumeThreadError");
+        const thread = yield* resume;
+        assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+      }),
+  );
+
+  it.effect.each([undefined, "Orchid notes (fork #1)"])(
+    "preserves a named fork and repairs an untitled fork (%s)",
+    (title) =>
+      Effect.gen(function* () {
+        const fork = "ses_f1484db83ffeLGtrRCFimo1H0e";
+        const { thread } = yield* openResumed([
+          ...reqData("session.fork", { sessionID: SESSION }, sessionInfo({ id: fork, title })),
+          ...(title === undefined ? req("session.update", { sessionID: fork, title: "Chat" }) : []),
+          ...req("session.update", { sessionID: fork, permissions: "<any>" }),
+        ]);
+        const copy = yield* thread.fork({
+          targetThreadId: ThreadId.make("thread:opencode2-adapter:fork"),
+          runtimePolicy: policy(),
+        });
+        assert.equal(copy.nativeThreadRef?.nativeId, fork);
+      }),
+  );
+
+  it.effect("keeps the sidebar title after a native rename event and a database restart", () =>
+    Effect.gen(function* () {
+      const harness = yield* openHarness([
+        ...opening,
+        ...reqData("session.get", { sessionID: SESSION }, sessionInfo({ title: undefined })),
+        ...req("session.update", { sessionID: SESSION, title: "Chat" }),
+        ev("session.renamed", { sessionID: SESSION, title: "Chat" }),
+        ...openRequests(),
+        ...withInstructions([...promptSeq(), execOk()]),
+      ]);
+      const thread = yield* harness.ensureThread({
+        threadId,
+        title: TITLE,
+        modelSelection: bigPickle,
+        runtimePolicy: policy(),
+        existingProviderThread: baseProviderThread(yield* DateTime.now, {}),
+      });
+      assert.equal((yield* thread.turn("hi")).terminal.status, "completed");
+      assert.notInclude(JSON.stringify(harness.events()), '"Chat"');
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "opencode-title-" });
+      const reopen = () =>
+        ProjectionStore.layer.pipe(
+          Layer.provide(Sqlite.layerFromPath(path.join(dir, "statev2.sqlite"))),
+        );
+      const readTitle = Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        return (yield* store.getShellSnapshot()).threads.find((row) => row.id === threadId)?.title;
+      });
+      yield* Effect.gen(function* () {
+        const store = yield* ProjectionStore.ProjectionStoreV2;
+        yield* store.apply(threadCreatedEvent("event:chat", thread.appThread));
+        const updates = harness.eventsOf("provider_thread.updated");
+        assert.isNotEmpty(updates);
+        for (const [i, event] of updates.entries()) {
+          yield* store.apply(
+            providerThreadUpdatedEvent(`event:provider:${i}`, event.providerThread),
+          );
+        }
+        assert.equal(yield* readTitle, TITLE);
+      }).pipe(Effect.provide(reopen()));
+      assert.equal(yield* readTitle.pipe(Effect.provide(reopen())), TITLE);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect.each(["New", "Child"])(
     "does not rearm native titles on a rename to a %s placeholder",
     (prefix) =>
       Effect.gen(function* () {
-        const { harness, thread, session } = yield* openResumed([
-          ...req("session.update", { sessionID: SESSION, title: "Chat" }),
-          ...promptSeq(),
-          execOk(),
-        ]);
+        const { harness, thread, session } = yield* openResumed([...promptSeq(), execOk()]);
         yield* session.startTurn({
           appThread: {
             ...thread.appThread,
