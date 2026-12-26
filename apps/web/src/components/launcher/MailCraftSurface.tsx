@@ -7,23 +7,6 @@ import { acquire, editors, useLibrary, browserMailbox } from "./library";
 import { source } from "./sourceClient";
 
 const dismissed = "mailcraft.browserMailbox.dismissed";
-function BrowserMailbox({ url }: { url: string }) {
-  const gt = useGT();
-  return (
-    <>
-      <p className="text-sm">
-        <T>Use Save As to save a copy. Changes here are temporary.</T>
-      </p>
-      <iframe
-        // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate origin with a temporary copy of browser storage.
-        sandbox="allow-same-origin allow-scripts allow-downloads"
-        className="min-h-0 w-full flex-1"
-        title={gt`Browser mailbox`}
-        src={url}
-      />
-    </>
-  );
-}
 export function MailCraftSurface({
   visible,
   browserUrl,
@@ -98,7 +81,6 @@ function NativeEdition({
   const [transfer, setTransfer] = useState(() => !localStorage.getItem(dismissed));
   const [previous, setPrevious] = useState(hasPrevious);
   const [copies, setCopies] = useState<readonly { id: string; date: number }[]>([]);
-  const [legacy, setLegacy] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const started = useRef(besideBrowser);
@@ -126,7 +108,7 @@ function NativeEdition({
     setError("");
     try {
       if (action === "browser") {
-        setLegacy((await browserMailbox()).url);
+        await browserMailbox();
       } else {
         const result = await source({
           ...(mailboxId && { mailboxId }),
@@ -146,7 +128,6 @@ function NativeEdition({
           if (result.mailcraftRunning) {
             if (present) localStorage.setItem(dismissed, "1");
             setTransfer(false);
-            setLegacy("");
           }
         }
       }
@@ -172,14 +153,14 @@ function NativeEdition({
     function reopen() {
       if (present !== undefined && (!present || !transfer) && !busy) void open("native");
     }
-    function showTransfer() {
-      if (present) setTransfer(true);
+    function showBrowser() {
+      if (present && !besideBrowser && !busy) void open("browser");
     }
-    window.addEventListener("mailcraft-browser-mailbox", showTransfer);
+    window.addEventListener("mailcraft-browser-mailbox", showBrowser);
     window.addEventListener("mailcraft-open", reopen);
     return () => {
       window.removeEventListener("mailcraft-open", reopen);
-      window.removeEventListener("mailcraft-browser-mailbox", showTransfer);
+      window.removeEventListener("mailcraft-browser-mailbox", showBrowser);
     };
   });
   const history = copies.length ? (
@@ -238,11 +219,9 @@ function NativeEdition({
             </T>
           </p>
           <div className="flex flex-wrap gap-2">
-            {!legacy && (
-              <Button disabled={busy} onClick={() => void open("browser")}>
-                <T>Open browser mailbox</T>
-              </Button>
-            )}
+            <Button disabled={busy} variant="outline" onClick={() => void open("browser")}>
+              <T>Open browser mailbox</T>
+            </Button>
             <Button disabled={busy} variant="outline" onClick={() => void open("choose")}>
               <T>Choose saved copy</T>
             </Button>
@@ -250,7 +229,6 @@ function NativeEdition({
               <T>Skip</T>
             </Button>
           </div>
-          {legacy && <BrowserMailbox url={legacy} />}
         </>
       ) : (
         <>
@@ -258,7 +236,7 @@ function NativeEdition({
             <T>Open MailCraft</T>
           </Button>
           {present && (
-            <Button variant="ghost" onClick={() => setTransfer(true)}>
+            <Button variant="ghost" disabled={busy} onClick={() => void open("browser")}>
               <T>Browser mailbox</T>
             </Button>
           )}

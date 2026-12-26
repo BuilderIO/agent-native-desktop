@@ -183,7 +183,7 @@ index 5ec658e..9ec495f 100644
          log::warn!("mailbox repaired: {line}");
      }
 diff --git a/crates/ui-egui/src/data_removal.rs b/crates/ui-egui/src/data_removal.rs
-index bdd844e..078de83 100644
+index bdd844e..fc1ddae 100644
 --- a/crates/ui-egui/src/data_removal.rs
 +++ b/crates/ui-egui/src/data_removal.rs
 @@ -590,6 +590,5 @@ impl MailApp {
@@ -191,7 +191,7 @@ index bdd844e..078de83 100644
                  Why::Io(
 -                    tl!("the names of some sign-ins and private keys kept there couldn't be read, so they may still be there: look for entries named MailCraft, but keep those with “mailbox-key” in the name, unless this list says that they could not be removed: a mailbox may still need them")
 -                        .to_string(),
-+                    format!("the names of some sign-ins and private keys kept there couldn't be read, so they may still be there: look for entries named {}. Leave the official MailCraft entries alone. For this edition only, delete them, but keep those with “mailbox-key” in the name unless this list says they could not be removed: a mailbox may still need them.", env!("MAILCRAFT_KEYCHAIN_SERVICE")),
++                    crate::i18n::fmt(tl!("the names of some sign-ins and private keys kept there couldn't be read, so they may still be there: look for entries named {service}. Leave the official MailCraft entries alone. For this edition only, delete them, but keep those with “mailbox-key” in the name unless this list says they could not be removed: a mailbox may still need them."), &[("service", env!("MAILCRAFT_KEYCHAIN_SERVICE"))]),
                  ),
              ));
 @@ -604,6 +603,5 @@ impl MailApp {
@@ -199,7 +199,7 @@ index bdd844e..078de83 100644
                  Why::Io(
 -                    tl!("something MailCraft kept there may still be there: unlock it if it is locked, look for entries named MailCraft and delete them, but keep those with “mailbox-key” in the name, unless this list says that they could not be removed: a mailbox may still need them")
 -                        .to_string(),
-+                    format!("something MailCraft kept there may still be there: unlock it if it is locked, look for entries named {}. Leave the official MailCraft entries alone. For this edition only, delete them, but keep those with “mailbox-key” in the name unless this list says they could not be removed: a mailbox may still need them.", env!("MAILCRAFT_KEYCHAIN_SERVICE")),
++                    crate::i18n::fmt(tl!("something MailCraft kept there may still be there: unlock it if it is locked, look for entries named {service}. Leave the official MailCraft entries alone. For this edition only, delete them, but keep those with “mailbox-key” in the name unless this list says they could not be removed: a mailbox may still need them."), &[("service", env!("MAILCRAFT_KEYCHAIN_SERVICE"))]),
                  ),
              ));
 diff --git a/crates/ui-egui/src/data_removal_tests.rs b/crates/ui-egui/src/data_removal_tests.rs
@@ -214,21 +214,23 @@ index b15eb65..d60aa60 100644
          assert_eq!((left, told), if key_there { (0, false) } else { (2, true) }, "{by_hand} {key_there}");
      }
 diff --git a/crates/ui-egui/src/lib.rs b/crates/ui-egui/src/lib.rs
-index f7168fb..e7390ca 100644
+index f7168fb..9f48ffd 100644
 --- a/crates/ui-egui/src/lib.rs
 +++ b/crates/ui-egui/src/lib.rs
-@@ -1184,5 +1184,5 @@ pub fn store_trouble_notice(trouble: StoreTrouble) -> String {
+@@ -1183,6 +1183,6 @@ pub fn store_trouble_notice(trouble: StoreTrouble) -> String {
+
  /// What giving up the names of entries that stayed means: on its button, and once it is done.
- pub(crate) fn names_forgotten() -> &'static str {
+-pub(crate) fn names_forgotten() -> &'static str {
 -    tl!("MailCraft no longer keeps track of these sign-ins. They may still be in the system's credential store, in entries named MailCraft.")
-+    concat!("MailCraft no longer keeps track of these sign-ins. They may still be in the system's credential store, in entries named ", env!("MAILCRAFT_KEYCHAIN_SERVICE"), ". Leave the official MailCraft entries alone.")
++pub(crate) fn names_forgotten() -> String {
++    crate::i18n::fmt(tl!("MailCraft no longer keeps track of these sign-ins. They may still be in the system's credential store, in entries named {service}. Leave the official MailCraft entries alone."), &[("service", env!("MAILCRAFT_KEYCHAIN_SERVICE"))])
  }
 
 @@ -4988,5 +4988,5 @@ impl MailApp {
          }
          if left.iter().any(|key| self.ui.remembered_keys.contains(key)) {
 -            self.status(tl!("What was remembered may still be in the system's credential store, in entries named MailCraft."));
-+            self.status(concat!("What was remembered may still be in the system's credential store, in entries named ", env!("MAILCRAFT_KEYCHAIN_SERVICE"), ". Leave the official MailCraft entries alone."));
++            self.status(crate::i18n::fmt(tl!("What was remembered may still be in the system's credential store, in entries named {service}. Leave the official MailCraft entries alone."), &[("service", env!("MAILCRAFT_KEYCHAIN_SERVICE"))]));
          }
      }
 diff --git a/crates/ui-egui/src/secret_locked_tests.rs b/crates/ui-egui/src/secret_locked_tests.rs

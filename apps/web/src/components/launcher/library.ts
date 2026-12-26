@@ -418,10 +418,10 @@ export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 const nativeMailCraft = (id: string) => id === "mailcraft" && hasMacTools;
 export async function browserMailbox() {
   if (!runtime || !nativeMailCraft("mailcraft")) throw new Error("MailCraft is unavailable.");
+  const tab = liveTab("mailcraft");
+  if (!tab || tab.url) return;
   const cached = await runtime.ensure("mailcraft", "manual");
-  const url = new URL(cached.url);
-  url.searchParams.set("mailboxCopy", "1");
-  return { ...cached, url: url.href };
+  if (liveTab("mailcraft") === tab) setTabEdition("mailcraft", cached.url);
 }
 export function isNativeApp(app: ArtcraftApp) {
   return (

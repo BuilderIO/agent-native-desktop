@@ -1549,7 +1549,7 @@ export function createSourceLauncher(
           message: m(msg("Build MailCraft for Mac?")),
           detail: m(
             msg(
-              "The first build downloads the source, dependencies and any missing tools. Allow about 2 GB of downloads, 11 GB of free space and up to 40 minutes.",
+              "The first build downloads the source, dependencies and any missing tools. Allow about 2 GB of downloads, 11 GB of free space and up to 40 minutes. After an update or mod, macOS may ask again to use your saved mail passwords.",
             ),
           ),
           buttons: [m(msg("Build")), m(msg("Cancel"))],

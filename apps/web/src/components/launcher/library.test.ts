@@ -2755,6 +2755,13 @@ it.each(["get", "open"] as const)(
       expect(library.liveTab(app.id)).toBe(browser);
       await library.acquire(app, "open");
       expect(library.liveTab(app.id)).toBe(browser);
+      library.closeEditor(app.id);
+      await library.acquire(app, "open");
+      expect(library.liveTab(app.id)?.url).toBe("");
+      await library.browserMailbox();
+      expect(ensure).toHaveBeenLastCalledWith("mailcraft", "manual");
+      expect(library.liveTab(app.id)?.url).toBe(browser?.url);
+      expect(saved().installed.mailcraft.version).toBe("0.19.0");
       return;
     }
     expect(ready).toBe(true);

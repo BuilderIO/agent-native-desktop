@@ -1380,27 +1380,6 @@ export function createLauncherPackages(
           "camera=(), microphone=(), geolocation=(), display-capture=(), clipboard-read=(), usb=(), serial=(), hid=()",
       };
       const injectIndex = (html: string) => {
-        if (id === "mailcraft" && url.searchParams.has("mailboxCopy")) {
-          // Expose a snapshot before any WebAssembly loads. Even an autosave or a writer
-          // lease must leave the old mailbox alone. Fail closed if storage is unavailable.
-          if (!/<head>/i.test(html)) return "";
-          html = html.replace(
-            /<head>/i,
-            () => `<head><script>
-            (() => {
-              try {
-                const mailbox = localStorage.getItem("mailcraft.mailbox.v1");
-                sessionStorage.removeItem("mailcraft.mailbox.v1");
-                Object.defineProperty(window, "localStorage", { value: sessionStorage });
-                if(mailbox!==null)sessionStorage.setItem("mailcraft.mailbox.v1", mailbox);
-              } catch {
-                window.stop();
-                location.replace("about:blank");
-              }
-            })();
-          </script>`,
-          );
-        }
         const theme = app ? editorThemeScript(url, app, origin) : "";
         if (app && !url.searchParams.has("photoCopy"))
           served.set(id, {

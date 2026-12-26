@@ -2429,7 +2429,7 @@ it("omits the host print bridge and keeps the editor sandbox unchanged", async (
   }
 });
 
-it("checks the browser mailbox without a package and isolates the export view before the app starts", async () => {
+it("checks for browser mail without starting the editor and keeps its original storage", async () => {
   await using cache = await tempCache();
   const data = zip({
     "index.html": "<html><head><script>start()</script></head><body></body></html>",
@@ -2445,11 +2445,6 @@ it("checks the browser mailbox without a package and isolates the export view be
     const { url } = await packages.ensure("mailcraft", "now");
     const normal = await (await packages.serve(new Request(url))).text();
     expect(normal).not.toContain('Object.defineProperty(window, "localStorage"');
-    const copy = await (await packages.serve(new Request(url + "?mailboxCopy=1"))).text();
-    expect(copy).toContain(
-      'Object.defineProperty(window, "localStorage", { value: sessionStorage })',
-    );
-    expect(copy.indexOf("sessionStorage")).toBeLessThan(copy.indexOf("start()"));
   } finally {
     packages.close();
   }
@@ -2471,9 +2466,7 @@ it("keeps the cached 0.17.1 MailCraft export page available offline after a fail
   try {
     const cached = await packages.ensure(app.id, "manual");
     expect(cached.version).toBe("0.17.1");
-    expect(
-      await (await packages.serve(new Request(cached.url + "?mailboxCopy=1"))).text(),
-    ).toContain("old mailbox");
+    expect(await (await packages.serve(new Request(cached.url))).text()).toContain("old mailbox");
     expect(download).toHaveBeenCalledTimes(1);
   } finally {
     packages.close();
