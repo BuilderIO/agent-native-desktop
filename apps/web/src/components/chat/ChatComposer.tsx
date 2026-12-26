@@ -2879,12 +2879,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           submitComposerRef.current(dispatchMode, submissionIntent, { afterDictation: true });
           return;
         }
-        if (
-          !capturedDetachedSend ||
-          !capturedSendContext ||
-          pendingDraftWork.has(queuedOwnerKey) ||
-          countPreparingComposerImages(queuedOwnerKey) > 0
-        ) {
+        // Images still compressing need no check: the send itself waits for them, without this view.
+        if (!capturedDetachedSend || !capturedSendContext || pendingDraftWork.has(queuedOwnerKey)) {
           return;
         }
         const liveTarget = resolveLiveComposerDraftTarget(capturedDraftTarget);
