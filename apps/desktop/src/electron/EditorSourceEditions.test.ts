@@ -8410,6 +8410,7 @@ it("verifies the native MailCraft edition separately from its retained browser e
   await NodeFSP.mkdir(NodePath.dirname(browser), { recursive: true });
   await NodeFSP.writeFile(browser, "retained browser edition");
   let running = false;
+  let compiled = "original";
   const editions = createEditorSourceEditions(profile, {
     beforeEditionSwitch: async () => {
       if (running) throw new Error("Quit MailCraft first.");
@@ -8425,15 +8426,23 @@ it("verifies the native MailCraft edition separately from its retained browser e
     buildCommand: async ({ distDir }) => {
       const file = NodePath.join(distDir, "MailCraft.app/Contents/MacOS/MailCraft");
       await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
-      await NodeFSP.writeFile(file, "compiled");
+      await NodeFSP.writeFile(file, compiled);
     },
   });
   await editions.ensureTools("mailcraft", async () => true);
   await editions.installBase("mailcraft");
+  const dock = NodePath.join(profile, "mailcraft-mac", "MailCraft.app");
+  const executable = NodePath.join(dock, "Contents/MacOS/MailCraft");
+  const inode = (await NodeFSP.stat(dock)).ino;
+  expect(await NodeFSP.readFile(executable, "utf8")).toBe("original");
+  compiled = "compiled";
   const file = NodePath.join(await editions.prepare("mailcraft"), "crates/core/src/lib.rs");
   await NodeFSP.writeFile(file, "pub fn changed() {}\n");
   await editions.preview("mailcraft", await editions.diff("mailcraft"));
+  expect(await NodeFSP.readFile(executable, "utf8")).toBe("original");
   await editions.save("mailcraft");
+  expect((await NodeFSP.stat(dock)).ino).toBe(inode);
+  expect(await NodeFSP.readFile(executable, "utf8")).toBe("compiled");
   const active = await editions.activeDist("mailcraft");
   expect(active?.dir).toContain("mailcraft-mac");
   expect((await editions.status("mailcraft")).canViewOriginal).toBeFalsy();
@@ -8451,17 +8460,23 @@ it("verifies the native MailCraft edition separately from its retained browser e
   expect(await NodeFSP.readFile(file, "utf8")).toContain("changed");
   expect((await editions.activeDist("mailcraft"))?.id).toBe(active?.id);
   running = false;
+  await NodeFSP.writeFile(executable, "stale");
+  expect(await editions.activeDist("mailcraft")).toBeUndefined();
+  await NodeFSP.writeFile(executable, "compiled");
   await NodeFSP.writeFile(
-    NodePath.join(active!.dir, "MailCraft.app/Contents/MacOS/MailCraft"),
+    NodePath.join(active!.dir, active!.id, "dist/MailCraft.app/Contents/MacOS/MailCraft"),
     "changed",
   );
   expect((await editions.activeDist("mailcraft"))?.id).not.toBe(active?.id);
   await expect(editions.remove("mailcraft")).rejects.toThrow("has changed");
   await NodeFSP.writeFile(
-    NodePath.join(active!.dir, "MailCraft.app/Contents/MacOS/MailCraft"),
+    NodePath.join(active!.dir, active!.id, "dist/MailCraft.app/Contents/MacOS/MailCraft"),
     "compiled",
   );
+  await editions.rollback("mailcraft");
+  expect(await NodeFSP.readFile(executable, "utf8")).toBe("original");
   await editions.remove("mailcraft");
+  await expect(NodeFSP.stat(dock)).rejects.toMatchObject({ code: "ENOENT" });
   expect(await editions.activeDist("mailcraft")).toBeUndefined();
   expect(await NodeFSP.readFile(browser, "utf8")).toBe("retained browser edition");
 });

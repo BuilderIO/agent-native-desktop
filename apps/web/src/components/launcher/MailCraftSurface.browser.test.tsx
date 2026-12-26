@@ -4,7 +4,16 @@ import { act, render, stubGlobal } from "../../../test/render";
 import "~/index.css";
 
 it("opens a fresh mailbox directly and keeps a skipped browser transfer available in options", async () => {
-  const source = vi.fn(async (_request: { action: string }) => ({ mailcraftRunning: true }));
+  const source = vi.fn(async (request: { action: string; mailboxId?: string }) =>
+    request.action === "mailcraftPreviousMailbox" && !request.mailboxId
+      ? {
+          mailcraftCopies: [
+            { id: "first", date: 1000000000000 },
+            { id: "second", date: 1600000000000 },
+          ],
+        }
+      : { mailcraftRunning: true, mailcraftPrevious: true },
+  );
   using _bridge = stubGlobal("launcherPackages", { source, macToolsSupported: true });
   const { MailCraftSurface } = await import("./MailCraftSurface");
   const report = async (present: boolean) => {
@@ -36,6 +45,12 @@ it("opens a fresh mailbox directly and keeps a skipped browser transfer availabl
     });
     await page.getByRole("button", { name: "Choose saved copy" }).click();
     expect(source).toHaveBeenLastCalledWith({ action: "mailcraftChooseMailbox" });
+    await page.getByRole("button", { name: "Use previous mailbox" }).click();
+    await page.getByRole("button", { name: /2001/ }).click();
+    expect(source).toHaveBeenLastCalledWith({
+      action: "mailcraftPreviousMailbox",
+      mailboxId: "first",
+    });
   } finally {
     localStorage.removeItem("mailcraft.browserMailbox.dismissed");
     localStorage.removeItem("mailcraft.hasBrowserMailbox");

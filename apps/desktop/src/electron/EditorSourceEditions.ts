@@ -1,6 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
-import { bundleMailCraft, mailCraftBinary } from "./MailCraftApp.ts";
+import {
+  bundleMailCraft,
+  mailCraftBinary,
+  mailCraftService,
+  publishMailCraft,
+} from "./MailCraftApp.ts";
 import { defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import {
@@ -150,6 +155,7 @@ export class BuildDiskSpaceError extends ReviewedError {
 }
 
 interface Edition {
+  mailCraftHash?: string;
   personal?: boolean;
   id: string;
   digest: string;
@@ -1142,10 +1148,25 @@ export function createEditorSourceEditions(
         paths.appDir,
         `.editions-${NodeCrypto.randomBytes(16).toString("hex")}.tmp`,
       );
+      const switchMail =
+        spec.kind === "rust-trunk" &&
+        spec.build === "mailcraft-mac" &&
+        old?.saved?.id !== next.saved?.id;
+      if (switchMail && next.saved) {
+        const files = new Map<string, string>();
+        await verify(next.saved, files);
+        const hash = files.get("dist/" + mailCraftBinary);
+        if (!hash) throw new Error("Missing MailCraft executable.");
+        next.saved = { ...next.saved, mailCraftHash: hash };
+      }
       await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
       try {
         await unchanged(old);
-        await NodeFSP.rename(stage, paths.stateFile);
+        const commitState = () => NodeFSP.rename(stage, paths.stateFile);
+        if (switchMail) {
+          await options.beforeEditionSwitch?.(id);
+          await publishMailCraft(paths.appDir, next.saved && paths.dist(next.saved), commitState);
+        } else await commitState();
       } catch (error) {
         await NodeFSP.rm(stage, { force: true });
         throw error;
@@ -2218,6 +2239,8 @@ export function createEditorSourceEditions(
                 env: {
                   ...buildEnv,
                   MAILCRAFT_EDITION_ROOT: NodePath.join(NodePath.dirname(root), "mailcraft"),
+                  MAILCRAFT_APP_DIR: paths.appDir,
+                  MAILCRAFT_KEYCHAIN_SERVICE: mailCraftService(root),
                   MACOSX_DEPLOYMENT_TARGET: "11.0",
                 },
                 timeout: 3_600_000,
@@ -4464,6 +4487,8 @@ export function createEditorSourceEditions(
         await detach("history", retained);
         await detach(state.prior?.id, retained);
         await detach(state.active.id, retained);
+        if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac")
+          await detach("MailCraft.app");
         await detach("editions.json");
       } catch (error) {
         for (const [from, to] of moved.reverse()) await NodeFSP.rename(to, from);
@@ -4762,9 +4787,19 @@ export function createEditorSourceEditions(
           );
         }
         if (verified) {
+          const mail = spec.kind === "rust-trunk" && spec.build === "mailcraft-mac";
+          if (mail) {
+            // The Dock and Desktop must agree on the same verified executable.
+            if (fallback || !edition.mailCraftHash) continue;
+            const hash = await NodeFSP.readFile(NodePath.join(paths.appDir, mailCraftBinary)).then(
+              (bytes) => NodeCrypto.hash("sha256", bytes),
+              () => undefined,
+            );
+            if (hash !== edition.mailCraftHash) continue;
+          }
           return {
             ...verified,
-            dir: paths.dist(edition),
+            dir: mail ? paths.appDir : paths.dist(edition),
             id: edition.id,
             preview: false,
             ...(editionVersion ? { version: editionVersion } : {}),

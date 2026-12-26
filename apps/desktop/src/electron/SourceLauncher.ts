@@ -637,6 +637,7 @@ export const sourceRequest = Schema.Struct({
     }),
   ),
   reviewedUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(256))),
+  mailboxId: Schema.optional(Schema.String.check(Schema.isMaxLength(36))),
   id: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
   force: Schema.optional(Schema.Boolean),
   reload: Schema.optional(Schema.Boolean),
@@ -2219,6 +2220,7 @@ export function createSourceLauncher(
       teamEnv,
       listing,
       blenderAction,
+      mailboxId,
       blenderParams,
       appflowyAction,
       appflowyParams,
@@ -2708,6 +2710,8 @@ export function createSourceLauncher(
     ) {
       const { m } = await import("../i18n/messages.ts");
       if (!mailcraft || !owner) throw new Error(m(msg("MailCraft for Mac requires a Mac window.")));
+      if (action === "mailcraftPreviousMailbox" && !mailboxId)
+        return { mailcraftCopies: await mailcraft.listMailboxes() };
       const active = await editorEditions.activeDist("mailcraft");
       if (!active) throw new Error(m(msg("Install MailCraft first.")));
       if (active.preview)
@@ -2727,7 +2731,7 @@ export function createSourceLauncher(
         action === "mailcraftChooseMailbox"
           ? choose
           : action === "mailcraftPreviousMailbox"
-            ? "previous"
+            ? mailboxId
             : undefined,
         () =>
           showSetupDialog(
@@ -2743,7 +2747,10 @@ export function createSourceLauncher(
           ),
       );
       if (pid) tileNativeApp(owner, pid, nativeExternalTile);
-      return { mailcraftRunning: !!pid, mailcraftPrevious: await mailcraft.hasPrevious() };
+      return {
+        mailcraftRunning: !!pid,
+        mailcraftPrevious: (await mailcraft.listMailboxes()).length > 0,
+      };
     }
     if (action === "appflowyLaunch") {
       const launched = await appflowy.launch(
@@ -3503,7 +3510,7 @@ export function createSourceLauncher(
         if (mailcraft && id === "mailcraft")
           return {
             ...reply,
-            mailcraftPrevious: await mailcraft.hasPrevious(),
+            mailcraftPrevious: (await mailcraft.listMailboxes()).length > 0,
             nativeReady: !!(await editorEditions.activeDist(id, action === "editorStatus")),
           };
         if (id === "hyperframes" || id === "opencode" || isolatedEditions.has(id!)) return reply;

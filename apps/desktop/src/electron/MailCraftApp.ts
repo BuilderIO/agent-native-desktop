@@ -67,32 +67,81 @@ export async function bundleMailCraft(
   await exec("/usr/bin/codesign", ["--verify", "--strict", "--deep", app]);
 }
 
-// The first line is also read by the native app on Dock and Finder launches.
-// Commit both choices with a single rename. Each mailbox keeps its own sidecars.
+// The Dock keeps this directory across publishes. Replace only its signed Contents,
+// and keep the previous one until the edition receipt has committed.
+export async function publishMailCraft(
+  dir: string,
+  dist: string | undefined,
+  commit: () => Promise<void>,
+) {
+  const app = NodePath.join(dir, "MailCraft.app");
+  const contents = NodePath.join(app, "Contents");
+  const stage = await NodeFSP.mkdtemp(NodePath.join(dir, ".publish-"));
+  const next = NodePath.join(stage, "new");
+  const old = NodePath.join(stage, "old");
+  let moved = false;
+  try {
+    if (dist) {
+      await NodeFSP.cp(NodePath.join(dist, "MailCraft.app", "Contents"), next, { recursive: true });
+      await NodeFSP.mkdir(app, { recursive: true });
+      if (!(await NodeFSP.lstat(app)).isDirectory()) throw new Error("Invalid MailCraft bundle.");
+    }
+    try {
+      await NodeFSP.rename(contents, old);
+      moved = true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    try {
+      if (dist) await NodeFSP.rename(next, contents);
+      await commit();
+    } catch (error) {
+      if (dist) await NodeFSP.rm(contents, { recursive: true, force: true });
+      if (moved) await NodeFSP.rename(old, contents);
+      throw error;
+    }
+  } finally {
+    await NodeFSP.rm(stage, { recursive: true, force: true }).catch(() => undefined);
+  }
+}
+
+export function mailCraftService(profile: string) {
+  return (
+    mailCraftBundleId + "." + NodeCrypto.hash("sha256", NodePath.resolve(profile)).slice(0, 32)
+  );
+}
+
+// Include older imports even if the two-line selection from a previous version
+// no longer mentions them. Never accept a caller-supplied file path.
 async function selection(root: string) {
   const selected = NodePath.join(root, "selected");
   const text = await NodeFSP.readFile(selected, "utf8").catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return "";
     throw error;
   });
-  const [key, previous] = text.split("\n");
-  const valid = (s?: string) => (s && /^(default|[a-f0-9-]{36})$/.test(s) ? s : undefined);
-  const current = valid(key) ?? "default";
+  const valid = (s: string) => /^(default|[a-f0-9-]{36})$/.test(s);
+  const key = text.split("\n")[0] ?? "";
   const path = (id: string) => NodePath.join(root, id, "mailbox.mailcraft");
-  async function select(next: string, keep: boolean) {
-    const temp = selected + "-" + NodeCrypto.randomUUID();
-    try {
-      await NodeFSP.writeFile(temp, keep ? next + "\n" + current : next, {
-        flag: "wx",
-        mode: 0o600,
-        flush: true,
-      });
-      await NodeFSP.rename(temp, selected);
-    } finally {
-      await NodeFSP.rm(temp, { force: true });
-    }
+  const entries = await NodeFSP.readdir(root, { withFileTypes: true }).catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return [];
+      throw error;
+    },
+  );
+  const copies = [];
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !valid(entry.name)) continue;
+    const file = await NodeFSP.lstat(path(entry.name)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+    if (file?.isFile()) copies.push({ id: entry.name, date: file.birthtimeMs });
   }
-  return { path, current, previous: valid(previous), select };
+  return {
+    path,
+    current: valid(key) ? key : "default",
+    copies: copies.sort((a, b) => b.date - a.date),
+  };
 }
 
 export function createMailCraftApp(
@@ -115,19 +164,13 @@ export function createMailCraftApp(
     if (starting || (await running()))
       throw new Error(m(msg("Quit MailCraft first so it can save your work.")));
   }
-  async function hasPrevious() {
-    const { previous, path } = await selection(mailboxes);
-    return (
-      !!previous &&
-      (await NodeFSP.stat(path(previous)).then(
-        (file) => file.isFile(),
-        () => false,
-      ))
-    );
+  async function listMailboxes() {
+    const { copies, current } = await selection(mailboxes);
+    return copies.filter((copy) => copy.id !== current);
   }
   async function launch(
     dist: string,
-    choose?: "previous" | (() => Promise<string | undefined>),
+    choose?: string | (() => Promise<string | undefined>),
     confirm?: () => Promise<boolean>,
   ) {
     const { m } = await import("../i18n/messages.ts");
@@ -150,12 +193,13 @@ export function createMailCraftApp(
         '=identifier "' + mailCraftBundleId + '"',
         app,
       ]);
-      const { current, previous, path, select } = await selection(mailboxes);
+      const { current, copies, path } = await selection(mailboxes);
+      let requested: string | undefined;
       await NodeFSP.mkdir(NodePath.dirname(path(current)), { recursive: true, mode: 0o700 });
-      if (choose === "previous") {
-        if (!previous || !(await hasPrevious()))
+      if (typeof choose === "string") {
+        if (!copies.some((copy) => copy.id === choose))
           throw new Error(m(msg("The previous mailbox could not be found.")));
-        await select(previous, true);
+        requested = choose;
       } else if (choose) {
         const file = await choose();
         if (!file) return;
@@ -179,7 +223,7 @@ export function createMailCraftApp(
           await NodeFSP.copyFile(file, path(id), NodeFSP.constants.COPYFILE_EXCL);
           await NodeFSP.chmod(path(id), 0o600);
           await runner.execFile(binary, ["--check-browser-mailbox", path(id)]);
-          await select(id, !!present);
+          requested = id;
         } catch {
           await NodeFSP.rm(folder, { recursive: true, force: true });
           throw new Error(
@@ -190,6 +234,7 @@ export function createMailCraftApp(
       // The bundle resolves its own data directory. Leave HOME and Keychain alone.
       const child = await runner.spawn(binary, [], {
         HOME: process.env.HOME,
+        ...(requested && { MAILCRAFT_OPEN_MAILBOX: requested }),
         PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
       });
       if (!child.pid) throw new Error(m(msg("MailCraft did not start.")));
@@ -199,5 +244,5 @@ export function createMailCraftApp(
       starting = false;
     }
   }
-  return { launch, requireClosed, running, hasPrevious };
+  return { launch, requireClosed, running, listMailboxes };
 }

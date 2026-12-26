@@ -3,7 +3,13 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
-import { bundleMailCraft, createMailCraftApp, mailCraftBinary } from "./MailCraftApp.ts";
+import {
+  bundleMailCraft,
+  createMailCraftApp,
+  mailCraftBinary,
+  mailCraftService,
+  publishMailCraft,
+} from "./MailCraftApp.ts";
 
 it("uses an inline codesign requirement, preserves HOME and always launches the same way", async () => {
   await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mailcraft-"));
@@ -15,7 +21,11 @@ it("uses an inline codesign requirement, preserves HOME and always launches the 
   await NodeFSP.writeFile(old, "old draft");
   await NodeFSP.writeFile(selected, "");
   await NodeFSP.writeFile(file, "export");
-  const spawn = vi.fn(() => ({ pid: 433 }));
+  const spawn = vi.fn(async (_file: string, _args: readonly string[], env: NodeJS.ProcessEnv) => {
+    // Only the native reader commits a successfully opened mailbox.
+    if (env.MAILCRAFT_OPEN_MAILBOX) await NodeFSP.writeFile(selected, env.MAILCRAFT_OPEN_MAILBOX);
+    return { pid: 433 };
+  });
   let running = false;
   const execFile = vi.fn(async (program: string, args: readonly string[]) => {
     if (program === "/usr/bin/codesign") {
@@ -58,15 +68,14 @@ it("uses an inline codesign requirement, preserves HOME and always launches the 
     async () => file,
     async () => true,
   );
-  const [key, prior] = (await NodeFSP.readFile(selected, "utf8")).split("\n");
-  expect(prior).toBe("default");
+  const key = await NodeFSP.readFile(selected, "utf8");
   const copy = NodePath.join(root, key!, "mailbox.mailcraft");
   await NodeFSP.writeFile(copy, "native draft");
   expect(await NodeFSP.readFile(file, "utf8")).toBe("export");
   expect(await NodeFSP.readFile(old, "utf8")).toBe("old draft");
   const restart = createMailCraftApp(dir.path, { spawn, execFile });
   await restart.launch("/edition");
-  expect(await restart.hasPrevious()).toBe(true);
+  expect(await restart.listMailboxes()).toEqual([{ id: "default", date: expect.any(Number) }]);
   await NodeFSP.writeFile(
     file,
     JSON.stringify({ version: 1, accounts: [], folders: [], messages: { 1: { id: {} } } }),
@@ -78,10 +87,51 @@ it("uses an inline codesign requirement, preserves HOME and always launches the 
       async () => true,
     ),
   ).rejects.toThrow("Your current mailbox hasn’t changed.");
-  expect(await NodeFSP.readFile(selected, "utf8")).toBe(key + "\ndefault");
-  await restart.launch("/edition", "previous");
-  expect(await NodeFSP.readFile(selected, "utf8")).toBe("default\n" + key);
+  expect(await NodeFSP.readFile(selected, "utf8")).toBe(key);
+  await NodeFSP.writeFile(file, "export");
+  const imports = [key];
+  for (let i = 0; i < 2; i++) {
+    await restart.launch(
+      "/edition",
+      async () => file,
+      async () => true,
+    );
+    imports.push(await NodeFSP.readFile(selected, "utf8"));
+  }
+  expect(new Set(imports).size).toBe(3);
+  expect((await restart.listMailboxes()).map((item) => item.id).sort()).toEqual(
+    ["default", ...imports.slice(0, 2)].sort(),
+  );
+  spawn.mockRejectedValueOnce(new Error("failed start"));
+  await expect(restart.launch("/edition", key)).rejects.toThrow("failed start");
+  expect(await NodeFSP.readFile(selected, "utf8")).toBe(imports[2]);
+  await expect(restart.launch("/edition", "../outside")).rejects.toThrow("could not be found");
+  await restart.launch("/edition", key);
+  expect(await NodeFSP.readFile(selected, "utf8")).toBe(key);
   expect(await NodeFSP.readFile(copy, "utf8")).toBe("native draft");
+});
+
+it("keeps one credential service across rebuilds and separates profiles", () => {
+  const service = mailCraftService("/profiles/one");
+  expect(service).not.toBe("MailCraft");
+  expect(mailCraftService("/profiles/one/")).toBe(service);
+  expect(mailCraftService("/profiles/two")).not.toBe(service);
+});
+
+it("restores the previous Dock target if the receipt cannot commit", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "dock-"));
+  const file = NodePath.join(dir.path, mailCraftBinary);
+  const dist = NodePath.join(dir.path, "candidate");
+  for (const path of [file, NodePath.join(dist, mailCraftBinary)]) {
+    await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true });
+    await NodeFSP.writeFile(path, path === file ? "old" : "new");
+  }
+  await expect(
+    publishMailCraft(dir.path, dist, async () => {
+      throw new Error("disk full");
+    }),
+  ).rejects.toThrow("disk full");
+  expect(await NodeFSP.readFile(file, "utf8")).toBe("old");
 });
 it("does not register mailto or file types", async () => {
   await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mailcraft-"));

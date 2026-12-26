@@ -37,14 +37,15 @@ export function MailCraftSurface({
   const app = editors.find((item) => item.id === "mailcraft")!;
   const { getting, cancelEditorGet } = useLibrary();
   const building = getting.includes(app.id);
-  const [ready, setReady] = useState(false);
+  const [ready, setReady] = useState<{ previous: boolean }>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Recheck the installed bundle after Get finishes or is cancelled.
   useEffect(() => {
     if (!browserUrl || building) return;
     let current = true;
     void source({ action: "editorStatus", id: "mailcraft" })
       .then((status) => {
-        if (current) setReady(!!status.nativeReady);
+        if (current)
+          setReady(status.nativeReady ? { previous: !!status.mailcraftPrevious } : undefined);
       })
       .catch(() => {});
     return () => {
@@ -64,7 +65,7 @@ export function MailCraftSurface({
             onCancel={cancelEditorGet.get(app.id)}
           />
         ) : ready ? (
-          <NativeEdition visible={visible} besideBrowser />
+          <NativeEdition visible={visible} besideBrowser hasPrevious={ready.previous} />
         ) : (
           <Button onClick={() => void acquire(app, "get")}>{gt`Get MailCraft for Mac`}</Button>
         )}
@@ -86,14 +87,17 @@ export function MailCraftSurface({
 function NativeEdition({
   visible,
   besideBrowser = false,
+  hasPrevious = false,
 }: {
   visible: boolean;
   besideBrowser?: boolean;
+  hasPrevious?: boolean;
 }) {
   const gt = useGT();
   const [present, setPresent] = useState<boolean | undefined>(besideBrowser || undefined);
   const [transfer, setTransfer] = useState(() => !localStorage.getItem(dismissed));
-  const [previous, setPrevious] = useState(false);
+  const [previous, setPrevious] = useState(hasPrevious);
+  const [copies, setCopies] = useState<readonly { id: string; date: number }[]>([]);
   const [legacy, setLegacy] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -117,7 +121,7 @@ function NativeEdition({
       window.removeEventListener("message", receive);
     };
   }, [present]);
-  async function open(action: "native" | "choose" | "browser" | "previous") {
+  async function open(action: "native" | "choose" | "browser" | "previous", mailboxId?: string) {
     setBusy(true);
     setError("");
     try {
@@ -125,6 +129,7 @@ function NativeEdition({
         setLegacy((await browserMailbox()).url);
       } else {
         const result = await source({
+          ...(mailboxId && { mailboxId }),
           action:
             action === "previous"
               ? "mailcraftPreviousMailbox"
@@ -132,11 +137,17 @@ function NativeEdition({
                 ? "mailcraftChooseMailbox"
                 : "mailcraftLaunch",
         });
-        setPrevious(!!result.mailcraftPrevious);
-        if (result.mailcraftRunning) {
-          if (present) localStorage.setItem(dismissed, "1");
-          setTransfer(false);
-          setLegacy("");
+        if (result.mailcraftCopies) {
+          setPrevious(result.mailcraftCopies.length > 0);
+          setCopies(result.mailcraftCopies);
+        } else {
+          setCopies([]);
+          setPrevious(!!result.mailcraftPrevious);
+          if (result.mailcraftRunning) {
+            if (present) localStorage.setItem(dismissed, "1");
+            setTransfer(false);
+            setLegacy("");
+          }
         }
       }
     } catch (cause) {
@@ -171,6 +182,29 @@ function NativeEdition({
       window.removeEventListener("mailcraft-browser-mailbox", showTransfer);
     };
   });
+  const history = copies.length ? (
+    <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
+      {copies.map(({ id, date }, index) => (
+        <Button
+          key={id}
+          disabled={busy}
+          variant="outline"
+          onClick={() => void open("previous", id)}
+        >
+          {copies.length - index} ·{" "}
+          {new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "medium" }).format(
+            date,
+          )}
+        </Button>
+      ))}
+    </div>
+  ) : (
+    previous && (
+      <Button disabled={busy} variant="outline" onClick={() => void open("previous")}>
+        <T>Use previous mailbox</T>
+      </Button>
+    )
+  );
   if (besideBrowser) {
     return (
       <>
@@ -180,6 +214,7 @@ function NativeEdition({
         <Button disabled={busy} variant="outline" onClick={() => void open("choose")}>
           <T>Choose saved copy</T>
         </Button>
+        {history}
         {error && <p role="alert">{error}</p>}
       </>
     );
@@ -229,11 +264,7 @@ function NativeEdition({
           )}
         </>
       )}
-      {previous && (
-        <Button disabled={busy} variant="outline" onClick={() => void open("previous")}>
-          <T>Use previous mailbox</T>
-        </Button>
-      )}
+      {history}
       {error && <p role="alert">{error}</p>}
     </div>
   );
