@@ -30,6 +30,7 @@ import { editorKeysScript } from "./EditorKeysGuest.ts";
 import { editorLibraryScript, libraryRestoreBlocked } from "./EditorLibraryGuest.ts";
 import { editorDialogsScript } from "./EditorDialogsGuest.ts";
 import { editorSaveScript } from "./EditorSaveGuest.ts";
+import { editorPrintScript } from "./EditorPrintGuest.ts";
 import { editorThemeScript } from "./EditorThemeGuest.ts";
 import { editorCopyScript } from "./EditorCopyGuest.ts";
 import { noteFilesScript } from "./NoteFilesGuest.ts";
@@ -1292,6 +1293,7 @@ export function createLauncherPackages(
           (app ? editorDirtyScript(url, app, origin) : "") +
           (app ? editorDialogsScript(url, app, origin) : "") +
           (app ? editorSaveScript(url, app, origin) : "") +
+          editorPrintScript(id, origin) +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
           (figcraftSessionScript(url, app, origin) ?? "") +
           (app ? photoImportScript(url, app, origin) : "");

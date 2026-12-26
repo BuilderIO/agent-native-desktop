@@ -378,7 +378,9 @@ async function editorsToConfirm(window: BrowserWindow, deadline: number): Promis
     .filter((entry) => entry.window === window)
     .map(({ title }) => ({ title, known: true }));
   if (answer) return [...answer, ...apps, ...saves];
-  return window.isDestroyed?.() ? [] : [{ title: "Your open editors", known: false }, ...apps, ...saves];
+  return window.isDestroyed?.()
+    ? []
+    : [{ title: "Your open editors", known: false }, ...apps, ...saves];
 }
 
 function promptDiscardUnsaved(
