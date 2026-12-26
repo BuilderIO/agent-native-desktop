@@ -343,6 +343,21 @@ describe("native IPC", () => {
       );
     },
   );
+  effectIt.effect("reports an unreadable login item as null rather than off", () =>
+    withIpc(
+      undefined,
+      async (invoke) => {
+        expect(await invoke(Channels.NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL, valid, null)).toBeNull();
+      },
+      {
+        calendarStatus: async () => null,
+        requestCalendarAccess: async () => {},
+        inputMonitoringStatus: async () => true,
+        requestInputMonitoringAccess: async () => {},
+        getLaunchAtLogin: () => undefined,
+      },
+    ),
+  );
   effectIt.effect("closes only host-selected workspace guests for the trusted main frame", () =>
     withIpc(undefined, async (invoke) => {
       expect(await invoke(Channels.WORKSPACE_APPS_CLOSE_CHANNEL, valid)).toBe(true);

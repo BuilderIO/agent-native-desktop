@@ -119,11 +119,7 @@ import {
   resolveFirstLaunchProvenance,
   type FirstLaunchMarkerState,
 } from "../app/FirstLaunchProvenance.ts";
-import {
-  createLoginItem,
-  resolveStartupLogin,
-  STARTUP_LOGIN_STATUS_UNAVAILABLE,
-} from "./StartupLoginDefault.ts";
+import { createLoginItem, resolveStartupLogin } from "./StartupLoginDefault.ts";
 import { persistStartupLoginMarker } from "./StartupLoginMarker.ts";
 import { setQuitConfirmation } from "../app/QuitConfirmation.ts";
 import { trackLocalModWork } from "../electron/LocalModActivity.ts";
@@ -693,18 +689,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
             trayMenu = Electron.Menu.buildFromTemplate(
               entries as Electron.MenuItemConstructorOptions[],
             );
-            const login = trayMenu.getMenuItemById("launch-at-login");
-            if (login) {
-              const refreshLogin = () => {
-                const current = loginItem.read();
-                login.label =
-                  current === undefined ? STARTUP_LOGIN_STATUS_UNAVAILABLE : "Launch at login";
-                login.enabled = current !== undefined;
-                login.checked = current === true;
-              };
-              refreshLogin();
-              trayMenu.on("menu-will-show", refreshLogin);
-            }
             return trayMenu;
           },
         },
@@ -2078,23 +2062,6 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
           void voice?.cancel().catch(reportVoice);
         },
       },
-      {
-        id: "launch-at-login",
-        label: "Launch at login",
-        type: "checkbox",
-        click: () => {
-          if (!loginItem.toggle()) {
-            void Electron.dialog
-              .showMessageBox({
-                type: "warning",
-                message: "Could not change launch at login.",
-                detail: "Check Login Items in System Settings.",
-              })
-              .catch(report);
-          }
-          draw();
-        },
-      },
       ...(error ? [{ label: error.message.slice(0, 160), enabled: false }] : []),
     ]);
     const missing = Object.entries(captureStatuses()).some(
@@ -2588,9 +2555,7 @@ export const installDesktopNative = Effect.fn("desktop.native.install")(function
       voiceControls.setEnabled(value, signal),
     getLaunchAtLogin: loginItem.read,
     setLaunchAtLogin: (enabled: boolean) => {
-      const changed = loginItem.set(enabled);
-      draw();
-      if (!changed) throw new Error("Could not change launch at login.");
+      if (!loginItem.set(enabled)) throw new Error("Could not change launch at login.");
     },
     voiceMicrophones: async () => (await voiceOwner.get()).microphones(),
     updateVoicePreferences: async (input: unknown) => {

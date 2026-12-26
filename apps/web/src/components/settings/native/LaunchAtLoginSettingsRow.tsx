@@ -1,27 +1,46 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState } from "react";
+import { localEnvironmentIdAtom } from "../../../state/primaryEnvironment";
 import { Switch } from "../../ui/switch";
 import { SettingsRow } from "../settingsLayout";
+import { useSettingsScope } from "../SettingsScopeContext";
+import { useSearchableSetting } from "../settingsSearch";
 
+/** Belongs to this Mac, so it hides while Settings shows another machine. */
 export function LaunchAtLoginSettingsRow() {
   const gt = useGT();
+  const setting = useSearchableSetting()("launch-at-login");
+  const { scope } = useSettingsScope();
+  const localEnvironmentId = useAtomValue(localEnvironmentIdAtom);
+  const isRemote = scope.kind === "environment" && scope.environmentId !== localEnvironmentId;
   const bridge = window.desktopBridge;
-  const api = bridge?.getClientPlatform?.() === "darwin" ? bridge.native : undefined;
+  const native = bridge?.getClientPlatform?.() === "darwin" ? bridge.native : undefined;
+  // Older desktop shells lack one or both methods.
+  const api =
+    !isRemote && native && "getLaunchAtLogin" in native && "setLaunchAtLogin" in native
+      ? native
+      : undefined;
   const [enabled, setEnabled] = useState<boolean | null>();
   const [pending, setPending] = useState(false);
-  const [failed, setFailed] = useState(false);
+  /** The state macOS did not accept, until a later read shows it. */
+  const [refused, setRefused] = useState<boolean | null>(null);
+  const changing = useRef(false);
   const generation = useRef(0);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- macOS can change this setting while the app is open.
   useEffect(() => {
-    if (!api?.getLaunchAtLogin || pending) return;
+    if (!api || pending) return;
     const refresh = () => {
+      if (changing.current) return;
       const request = ++generation.current;
       void api
         .getLaunchAtLogin()
         .catch(() => null)
         .then((value) => {
-          if (request === generation.current) setEnabled(value);
+          if (request !== generation.current) return;
+          setEnabled(value);
+          setRefused((current) => (current === value ? null : current));
         });
     };
     refresh();
@@ -34,37 +53,41 @@ export function LaunchAtLoginSettingsRow() {
     };
   }, [api, pending]);
 
-  if (!api?.getLaunchAtLogin || enabled === undefined) return null;
+  if (!api || enabled === undefined) return null;
   const change = (next: boolean) => {
-    if (pending) return;
+    // State lags a second click in the same frame; the ref does not.
+    if (changing.current) return;
+    changing.current = true;
     generation.current++;
     setPending(true);
-    setFailed(false);
+    setRefused(null);
     void api
       .setLaunchAtLogin(next)
       .then(
         (actual) => {
           setEnabled(actual);
-          setFailed(actual !== next);
+          setRefused(actual === next ? null : next);
         },
-        () => setFailed(true),
+        () => setRefused(next),
       )
-      .then(() => setPending(false));
+      .then(() => {
+        changing.current = false;
+        setPending(false);
+      });
   };
 
-  const title = gt`Launch at login`;
-  const warning = failed ? gt`Could not change launch at login. Try again.` : null;
+  const warning = refused === null ? null : gt`Could not change launch at login. Try again.`;
   return (
     <SettingsRow
+      {...setting}
       devicePreference
-      title={title}
       description={warning ? <span role="alert">{warning}</span> : null}
       control={
         enabled === null ? (
           <span role="status">{gt`Unavailable`}</span>
         ) : (
           <Switch
-            aria-label={title}
+            aria-label={setting.title}
             checked={enabled}
             disabled={pending}
             onCheckedChange={(checked) => change(Boolean(checked))}

@@ -10,7 +10,6 @@ export type StartupLoginStatus =
   | { readonly state: "error"; readonly message: string };
 
 export const STARTUP_LOGIN_SAVE_FAILED = "Could not record the first launch";
-export const STARTUP_LOGIN_STATUS_UNAVAILABLE = "Launch at login status is unavailable";
 
 /** macOS can refuse a write without throwing. Never infer the current state from a prior request. */
 export function createLoginItem(input: {
@@ -32,14 +31,7 @@ export function createLoginItem(input: {
       return false;
     }
   };
-  return {
-    read,
-    set,
-    toggle() {
-      const current = read();
-      return current !== undefined && set(!current);
-    },
-  };
+  return { read, set };
 }
 
 /** Read the OS choice even on first run. Only an explicit user action can change it. */

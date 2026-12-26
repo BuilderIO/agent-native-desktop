@@ -5,7 +5,7 @@ import {
   STARTUP_LOGIN_SAVE_FAILED,
 } from "./StartupLoginDefault.ts";
 
-it("reads a change made in System Settings before toggling the login item", () => {
+it("reads a change made in System Settings before writing the login item", () => {
   let enabled = false;
   const write = vi.fn((value: boolean) => {
     enabled = value;
@@ -15,7 +15,7 @@ it("reads a change made in System Settings before toggling the login item", () =
   enabled = true;
   expect(item.read()).toBe(true);
   expect(write).not.toHaveBeenCalled();
-  expect(item.toggle()).toBe(true);
+  expect(item.set(false)).toBe(true);
   expect(write).toHaveBeenCalledExactlyOnceWith(false);
   expect(item.read()).toBe(false);
 });
@@ -27,12 +27,12 @@ it("reports both silent refusal and a thrown login item error", () => {
   write.mockImplementationOnce(() => {
     throw new Error("Denied");
   });
-  expect(item.toggle()).toBe(false);
+  expect(item.set(true)).toBe(false);
   expect(write).toHaveBeenCalledTimes(2);
   expect(item.read()).toBe(false);
 });
 
-it("does not toggle an unreadable login item or assume a write worked", () => {
+it("does not assume a write worked when the login item is unreadable", () => {
   const write = vi.fn();
   const item = createLoginItem({
     read: () => {
@@ -41,8 +41,6 @@ it("does not toggle an unreadable login item or assume a write worked", () => {
     write,
   });
   expect(item.read()).toBeUndefined();
-  expect(item.toggle()).toBe(false);
-  expect(write).not.toHaveBeenCalled();
   expect(item.set(false)).toBe(false);
   expect(write).toHaveBeenCalledExactlyOnceWith(false);
 });
