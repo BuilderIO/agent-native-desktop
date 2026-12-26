@@ -191,12 +191,13 @@ function waitForWindowFocus(
   discarded: AbortSignal,
 ): Promise<"focused" | "closed"> {
   if (discarded.aborted || owner.isDestroyed?.()) return Promise.resolve("closed");
-  if (typeof owner.isFocused !== "function" || owner.isFocused()) return Promise.resolve("focused");
+  if (typeof owner.isFocused !== "function") return Promise.resolve("focused");
+  if (owner.isFocused() && !isConfirmingUnsavedEditors()) return Promise.resolve("focused");
   const emitter = owner as {
-    once?: (event: string, listener: () => void) => unknown;
+    on?: (event: string, listener: () => void) => unknown;
     removeListener?: (event: string, listener: () => void) => unknown;
   };
-  if (typeof emitter.once !== "function") return Promise.resolve("focused");
+  if (typeof emitter.on !== "function") return Promise.resolve("focused");
   return new Promise((resolve) => {
     const timer = setInterval(() => {
       if (owner.isDestroyed?.()) done("closed");
@@ -209,10 +210,12 @@ function waitForWindowFocus(
       discarded.removeEventListener("abort", onClosed);
       resolve(outcome);
     };
-    const onFocus = () => done("focused");
+    const onFocus = () => {
+      if (!isConfirmingUnsavedEditors()) done("focused");
+    };
     const onClosed = () => done("closed");
-    emitter.once!("focus", onFocus);
-    emitter.once!("closed", onClosed);
+    emitter.on!("focus", onFocus);
+    emitter.on!("closed", onClosed);
     discarded.addEventListener("abort", onClosed);
   });
 }
