@@ -65,10 +65,12 @@ import {
 } from "./NativeWindowTiler.ts";
 import {
   createNativeExternalApps,
+  MeetilyModelsRequired,
   defaultNativeExternalRunner,
   isNativeExternalAppId,
   NATIVE_EXTERNAL_APP_MANIFESTS,
 } from "./NativeExternalApp.ts";
+import { copyMeetilyRecording } from "./MeetilyRecording.ts";
 import { createNativeAppReload, type NativeReloadAdapter } from "./NativeAppReload.ts";
 import { installAppleTools } from "./AppleTools.ts";
 import {
@@ -166,6 +168,7 @@ import { msg } from "gt-i18n";
 import { CheckpointConflictError } from "./Checkpoints.ts";
 
 const isReviewedCommand = Schema.is(Schema.Literals(reviewedCommands));
+const isMeetilyModelsRequired = Schema.is(MeetilyModelsRequired);
 
 // A version that no longer fits is an answer the History list shows, not a failure.
 const isCheckpointConflict = Schema.is(CheckpointConflictError);
@@ -529,6 +532,8 @@ export const sourceRequest = Schema.Struct({
     "dock",
     "nativeWindow",
     "nativeSelection",
+    "meetilyMeeting",
+    "meetilyCopyRecording",
     "windowWidth",
     "shortcut",
     "macAppPin",
@@ -651,6 +656,7 @@ export const sourceRequest = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   frames: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   consented: Schema.optional(Schema.Boolean),
+  repairOnly: Schema.optional(Schema.Boolean),
   switchId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   expiresAt: Schema.optional(Schema.Finite),
   cancel: Schema.optional(Schema.Boolean),
@@ -694,6 +700,8 @@ export const sourceRequest = Schema.Struct({
   dbeaverAction: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   dbeaverParams: Schema.optional(Schema.Record(Schema.String, Schema.Unknown)),
   nativeWindowMode: Schema.optional(Schema.Literals(["side-by-side", "off"])),
+  meetingTitle: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  meetingToken: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   nativeProcess: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   windowWidth: Schema.optional(Schema.Finite),
   theme: Schema.optional(Schema.NullOr(Schema.Literals(["light", "dark"]))),
@@ -890,7 +898,7 @@ export function createSourceLauncher(
         id,
         {
           // A terminal can hold the user's sessions, so Desktop never asks it to quit.
-          canQuit: id !== "ghostty",
+          canQuit: id !== "ghostty" && id !== "meetily",
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
@@ -1236,6 +1244,8 @@ export function createSourceLauncher(
   let reviewed: SourceMod[] | undefined;
   let installing: { item: SourceMod; patch: string } | undefined;
   let shellWindow: Electron.WebContents | undefined;
+  let meetingOwner: { window: Electron.WebContents; frame: Electron.WebFrameMain } | undefined;
+  let copyingRecording = false;
   function reportReplay(phase: "running" | "succeeded" | "failed") {
     if (!shellWindow || shellWindow.isDestroyed()) return;
     shellWindow.send(LAUNCHER_T3_UPDATE_CHANNEL, phase);
@@ -2197,6 +2207,10 @@ export function createSourceLauncher(
       theme,
       nativeWindowMode: requestedNativeMode,
       nativeProcess,
+      meetingTitle,
+      meetingToken,
+      consented,
+      repairOnly,
       windowWidth,
       mod,
       page,
@@ -2958,13 +2972,54 @@ export function createSourceLauncher(
       if (action === "nativeExternalInstall") {
         if (owner && !owner.isDestroyed()) requesters.set(id, owner);
         try {
+          if (
+            id === "meetily" &&
+            (!owner || owner.isDestroyed() || owner.getType() !== "window" || consented !== true)
+          )
+            throw new Error("Confirm the local model download in the Meetily Get window.");
+          if (id === "meetily" || id === "openwhispr") {
+            if (disposed || !owner || !requestId) throw new Error("Missing app download request.");
+            return await gets.run(id, requestId, owner, async (signal, publish) => ({
+              nativeExternal: await nativeExternalApps.install(
+                id,
+                id === "meetily",
+                signal,
+                publish,
+                repairOnly === true,
+              ),
+            }));
+          }
           return { nativeExternal: await nativeExternalApps.install(id) };
         } finally {
           requesters.delete(id);
         }
       }
       if (action === "nativeExternalLaunch") {
-        const nativeExternal = await nativeExternalApps.launch(id);
+        const sender =
+          id === "meetily" && owner && !owner.isDestroyed() && owner.getType() === "window"
+            ? { window: owner, frame: owner.mainFrame }
+            : undefined;
+        if (id === "meetily" && !sender) throw new Error("Reopen Meetily from this window.");
+        let nativeExternal;
+        try {
+          nativeExternal = await nativeExternalApps.launch(id);
+        } catch (error) {
+          if (id === "meetily" && isMeetilyModelsRequired(error))
+            return { meetilyRepairRequired: true };
+          throw error;
+        }
+        if (sender) {
+          if (
+            disposed ||
+            sender.window.isDestroyed() ||
+            sender.window.mainFrame !== sender.frame ||
+            !nativeExternal.running ||
+            !nativeExternal.verified ||
+            nativeExternal.source !== "managed"
+          )
+            throw new Error("Meetily did not open in its private profile.");
+          meetingOwner = sender;
+        }
         // Records the fingerprint of what just launched, so later edits read as changes to reload.
         await nativeAppReload.status(id).catch(() => undefined);
         const pid = await nativeExternalApps.runningPid(id);
@@ -2988,6 +3043,7 @@ export function createSourceLauncher(
           nativeExternal: await nativeExternalApps.rollbackEdit(id, profileEditId ?? "legacy"),
         };
       }
+      if (id === "meetily") meetingOwner = undefined;
       return { nativeExternal: await nativeExternalApps.remove(id) };
     }
     if (action === "modWithdraw") {
@@ -3919,7 +3975,91 @@ export function createSourceLauncher(
       if (requestedNativeMode) nativeWindowMode = requestedNativeMode;
       return { nativeWindowMode: nativeWindowMode ?? defaultNativeWindowMode() };
     }
+    if (action === "meetilyCopyRecording") {
+      const sender = meetingOwner;
+      if (copyingRecording || id !== "meetily" || !sender || !owner || sender.window !== owner)
+        return { applied: false };
+      const focused = () =>
+        !disposed &&
+        meetingOwner === sender &&
+        !owner.isDestroyed() &&
+        owner.getType() === "window" &&
+        owner.mainFrame === sender.frame &&
+        owner.isFocused();
+      if (!focused()) return { applied: false };
+      copyingRecording = true;
+      try {
+        const { BrowserWindow, dialog, shell } = await import("electron");
+        const parent = BrowserWindow.fromWebContents(owner);
+        const pid = await nativeExternalApps.runningPid("meetily");
+        if (!parent || !pid || !focused()) return { applied: false };
+        return await copyMeetilyRecording({
+          profile: nativeExternalApps.profileDir("meetily"),
+          current: async () => {
+            if (!focused() || parent.isDestroyed()) return false;
+            const state = await nativeExternalApps.status("meetily");
+            return (
+              state.installed &&
+              state.running &&
+              state.verified &&
+              state.source === "managed" &&
+              (await nativeExternalApps.runningPid("meetily")) === pid &&
+              focused() &&
+              !parent.isDestroyed() &&
+              BrowserWindow.fromWebContents(owner) === parent
+            );
+          },
+          pick: async (extensions) => {
+            const result = await dialog.showOpenDialog(parent, {
+              properties: ["openFile", "noResolveAliases"],
+              filters: [{ name: "Meetily", extensions }],
+            });
+            if (result.canceled) return;
+            if (result.filePaths.length !== 1) throw new Error("Choose one recording.");
+            return result.filePaths[0];
+          },
+          reveal: (path) => shell.showItemInFolder(path),
+        });
+      } finally {
+        copyingRecording = false;
+      }
+    }
+    if (action === "meetilyMeeting" || (action === "nativeSelection" && id === "meetily")) {
+      const sender = meetingOwner;
+      if (
+        id !== "meetily" ||
+        !sender ||
+        !owner ||
+        owner !== sender.window ||
+        owner.isDestroyed() ||
+        owner.getType() !== "window" ||
+        owner.mainFrame !== sender.frame ||
+        !owner.isFocused() ||
+        (meetingToken === undefined) !== (meetingTitle === undefined)
+      )
+        throw new Error("Reopen Meetily from this window.");
+      const result = await nativeExternalApps.meeting(
+        action === "nativeSelection"
+          ? { action: "selection" }
+          : meetingToken && meetingTitle !== undefined
+            ? { action: "rename", token: meetingToken, title: meetingTitle }
+            : { action: "inspect" },
+      );
+      // Reading or changing the title requires bringing the guest to the front.
+      if (
+        disposed ||
+        sender !== meetingOwner ||
+        owner.isDestroyed() ||
+        owner.mainFrame !== sender.frame ||
+        (action === "nativeSelection" && !owner.isFocused())
+      )
+        throw new Error("The window changed.");
+      return action === "nativeSelection"
+        ? { nativeSelectedText: result.selection ?? "" }
+        : { meeting: { token: result.token, title: result.title, count: result.count } };
+    }
     if (action === "nativeSelection") {
+      if (id === "openwhispr") return { nativeSelectedText: "" };
       if (id === "hex") {
         const focused = () =>
           !!owner && !owner.isDestroyed() && owner.getType() === "window" && owner.isFocused();
