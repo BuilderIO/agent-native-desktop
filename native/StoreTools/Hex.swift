@@ -1,6 +1,91 @@
 import AppKit
 import UniformTypeIdentifiers
 
+// Never activate the guest or read the pasteboard. Rune drops AXFocusedUIElement
+// when the user returns to Desktop, but keeps the selected range on the input.
+func selectedHexText(_ pid: pid_t, path: String) -> String {
+    guard pid > 0, AXIsProcessTrusted(),
+          let app = NSRunningApplication(processIdentifier: pid),
+          app.bundleIdentifier == "anomaly.hex", !app.isTerminated,
+          app.bundleURL?.resolvingSymlinksInPath().path == URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    else { return "" }
+    let host = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(host, 0.4)
+    func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+        return value
+    }
+    let deadline = Date().addingTimeInterval(1.8)
+    func owned(_ element: AXUIElement) -> Bool {
+        var owner: pid_t = 0
+        return AXUIElementGetPid(element, &owner) == .success && owner == pid
+    }
+    func element(_ parent: AXUIElement, _ name: String) -> AXUIElement? {
+        guard let value = attribute(parent, name), CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let child = value as! AXUIElement
+        return owned(child) ? child : nil
+    }
+    // Discover controls by stable Rune identifiers only. Never sample arbitrary
+    // values to guess the last selection, even inside the managed window.
+    func backgroundInput(_ window: AXUIElement) -> AXUIElement? {
+        var stack: [(AXUIElement, Bool)] = [(window, false)]
+        var remaining = 384
+        var match: AXUIElement?
+        while let (node, inInput) = stack.popLast() {
+            guard remaining > 0, owned(node), Date() < deadline else { return nil }
+            remaining -= 1
+            guard let role = attribute(node, kAXRoleAttribute) as? String else { return nil }
+            if role == kAXTextFieldRole || role == kAXTextAreaRole {
+                guard inInput, match == nil else { return nil }
+                match = node
+                continue
+            }
+            let id = role == kAXGroupRole ? attribute(node, kAXIdentifierAttribute) as? String : nil
+            let allowed = inInput || id == "history-search" || id == "try-input"
+            // Rune reports noValue on leaf buttons. A failed subtree read could
+            // hide another input and make the match ambiguous.
+            var value: CFTypeRef?
+            let status = AXUIElementCopyAttributeValue(node, kAXChildrenAttribute as CFString, &value)
+            if status == .noValue, role == kAXButtonRole { continue }
+            guard status == .success, let children = value as? [AXUIElement],
+                  children.count + stack.count <= remaining else { return nil }
+            for child in children { stack.append((child, allowed)) }
+        }
+        return match
+    }
+    func current() -> AXUIElement? {
+        guard let window = element(host, kAXFocusedWindowAttribute) else { return nil }
+        let candidate: AXUIElement?
+        if let focused = attribute(host, kAXFocusedUIElementAttribute) {
+            guard CFGetTypeID(focused) == AXUIElementGetTypeID() else { return nil }
+            candidate = (focused as! AXUIElement)
+        } else {
+            guard !app.isActive else { return nil }
+            candidate = backgroundInput(window)
+        }
+        guard let control = candidate, owned(control),
+              let role = attribute(control, kAXRoleAttribute) as? String,
+              [kAXTextFieldRole, kAXTextAreaRole, kAXStaticTextRole].contains(role),
+              (attribute(control, kAXSubroleAttribute) as? String) != kAXSecureTextFieldSubrole,
+              (attribute(control, "AXProtectedContent") as? Bool) != true,
+              let parent = element(control, kAXWindowAttribute), CFEqual(window, parent)
+        else { return nil }
+        return control
+    }
+    // Ask this already-authorized app to expose its lazy accessibility tree.
+    if (attribute(host, "AXManualAccessibility") as? Bool) != true {
+        _ = AXUIElementSetAttributeValue(host, "AXManualAccessibility" as CFString, kCFBooleanTrue)
+    }
+    guard let control = current(),
+          let text = attribute(control, kAXSelectedTextAttribute) as? String,
+          !text.isEmpty, text.utf16.count <= 2000,
+          let confirmed = current(), CFEqual(control, confirmed),
+          (attribute(confirmed, kAXSelectedTextAttribute) as? String) == text, !app.isTerminated
+    else { return "" }
+    return text
+}
+
 enum HexWorkflow: String {
     case recordings = "batch-transcription"
     case terms = "document-vocabulary"

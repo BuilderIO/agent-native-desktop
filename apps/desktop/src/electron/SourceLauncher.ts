@@ -8,6 +8,7 @@ import type { GhosttyHudBackendBridge } from "./GhosttyHud.ts";
 import {
   LAUNCHER_GET_STAGE_CHANNEL,
   LAUNCHER_SOURCE_PREPARING_CHANNEL,
+  LAUNCHER_SETTING_TARGET_CHANNEL,
   LAUNCHER_T3_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
@@ -3793,7 +3794,42 @@ export function createSourceLauncher(
       return {};
     }
     if (action === "setAppSetting") {
-      if (!owner || change?.app !== "plannotator" || change.setting !== "textSize")
+      if (change?.app === "hex") {
+        if (
+          id !== "hex" ||
+          change.setting !== "soundEffects" ||
+          typeof change.value !== "boolean" ||
+          !requestId ||
+          !owner ||
+          owner.isDestroyed() ||
+          owner.getType() !== "window"
+        )
+          return { applied: false };
+        const frame = owner.mainFrame;
+        const current = () => !disposed && !owner.isDestroyed() && owner.mainFrame === frame;
+        const verifyTurn = async () => {
+          if (!current()) return false;
+          const { MessageChannelMain } = await import("electron");
+          if (!current()) return false;
+          const { port1, port2 } = new MessageChannelMain();
+          const timeout = AbortSignal.timeout(1500);
+          return new Promise<boolean>((resolve) => {
+            const stop = () => resolve(false);
+            timeout.addEventListener("abort", stop, { once: true });
+            port1.once("close", stop);
+            port1.once("message", ({ data }) => resolve(data === true && current()));
+            port1.start();
+            frame.postMessage(LAUNCHER_SETTING_TARGET_CHANNEL, requestId, [port2]);
+          }).finally(() => port1.close());
+        };
+        return { applied: await nativeExternalApps.setHexSounds(change.value, verifyTurn) };
+      }
+      if (
+        !owner ||
+        change?.app !== "plannotator" ||
+        change.setting !== "textSize" ||
+        typeof change.value !== "number"
+      )
         return { applied: false };
       const contents = review.capture(owner);
       if (!contents) return { applied: false };
@@ -3884,6 +3920,14 @@ export function createSourceLauncher(
       return { nativeWindowMode: nativeWindowMode ?? defaultNativeWindowMode() };
     }
     if (action === "nativeSelection") {
+      if (id === "hex") {
+        const focused = () =>
+          !!owner && !owner.isDestroyed() && owner.getType() === "window" && owner.isFocused();
+        const selection = focused() ? await nativeExternalApps.hexSelection() : null;
+        return selection && focused()
+          ? { nativeSelectedText: selection.text, nativeSelectionPid: selection.pid }
+          : { nativeSelectedText: "" };
+      }
       if (id === "ghostty") {
         if (!owner || owner.isDestroyed() || owner.getType() !== "window" || !owner.isFocused())
           return { nativeSelectedText: "" };

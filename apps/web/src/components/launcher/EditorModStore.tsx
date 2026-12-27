@@ -7,6 +7,7 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { appLink } from "./storeLinks";
 import { ShareIcon, CheckIcon } from "lucide-react";
 import { isExternalNativeApp } from "./nativeExternalClient";
+import { HandyTranscriptTools } from "./HandyTranscriptTools";
 import { NativePaneAction } from "./NativeReloadBar";
 import { CustomizationPrompt } from "./SetupComposer";
 import type { SetupSubmission } from "./useSourceChat";
@@ -566,6 +567,9 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                 />
               </div>
             </Step>
+            {app.id === "handy" && !preparing && host.nativeStatus && (
+              <HandyTranscriptTools status={host.nativeStatus} />
+            )}
             {hasChoices && (
               <Step number={2}>
                 {header}
