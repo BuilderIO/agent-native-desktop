@@ -4,15 +4,15 @@
 // export that goes back to one download per page loses most of them. Only a browser shows that.
 //
 // Usage: node check-pdfcraft-downloads.mjs <built editor folder> [Chrome executable]
-import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
-import { once } from "node:events";
-import { mkdtemp, readFile, rm } from "node:fs/promises";
-import http from "node:http";
-import os from "node:os";
-import path from "node:path";
-import { createInterface } from "node:readline";
-import { setTimeout as sleep } from "node:timers/promises";
+import * as NodeAssert from "node:assert/strict";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeEvents from "node:events";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeReadline from "node:readline";
+import * as NodeTimersPromises from "node:timers/promises";
 
 const [site, chrome = "google-chrome"] = process.argv.slice(2);
 const PAGES = 100;
@@ -54,27 +54,28 @@ function unzip(zip) {
 }
 
 const types = { ".html": "text/html", ".js": "text/javascript", ".wasm": "application/wasm" };
-const server = http.createServer(async (request, response) => {
+const server = NodeHttp.createServer(async (request, response) => {
   const name = decodeURIComponent(new URL(request.url, "http://localhost").pathname);
   const file = name === "/" ? "/index.html" : name;
   try {
-    const body = file === "/doc.pdf" ? pagesPdf() : await readFile(path.join(site, file));
-    const type = types[path.extname(file)] ?? "application/octet-stream";
+    const body =
+      file === "/doc.pdf" ? pagesPdf() : await NodeFSP.readFile(NodePath.join(site, file));
+    const type = types[NodePath.extname(file)] ?? "application/octet-stream";
     response.writeHead(200, { "content-type": type }).end(body);
   } catch {
     response.writeHead(404).end();
   }
 });
 server.listen(0, "127.0.0.1");
-await once(server, "listening");
+await NodeEvents.once(server, "listening");
 
-const work = await mkdtemp(path.join(os.tmpdir(), "pdfcraft-downloads-"));
-const browser = spawn(
+const work = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "pdfcraft-downloads-"));
+const browser = NodeChildProcess.spawn(
   chrome,
   [
     "--headless=new",
     "--remote-debugging-port=0",
-    `--user-data-dir=${path.join(work, "profile")}`,
+    `--user-data-dir=${NodePath.join(work, "profile")}`,
     "--no-first-run",
     "--window-size=1500,900",
     // Runners have no graphics card.
@@ -86,14 +87,14 @@ const browser = spawn(
 
 try {
   let address;
-  for await (const line of createInterface({ input: browser.stderr })) {
+  for await (const line of NodeReadline.createInterface({ input: browser.stderr })) {
     address = /^DevTools listening on (\S+)/.exec(line)?.[1];
     if (address) break;
   }
   browser.stderr.resume();
-  assert(address, "Chrome did not start");
+  NodeAssert.ok(address, "Chrome did not start");
   const socket = new WebSocket(address);
-  await once(socket, "open");
+  await NodeEvents.once(socket, "open");
 
   const answers = new Map();
   const downloads = [];
@@ -169,7 +170,7 @@ try {
       } catch (error) {
         last = error;
       }
-      await sleep(200);
+      await NodeTimersPromises.setTimeout(200);
     }
     throw new Error(`Timed out waiting for ${what}. ${last ?? ""}`);
   };
@@ -189,11 +190,15 @@ try {
   const saved = async (count) => {
     await until(`download ${count}`, 180, () => downloads.length >= count);
     // More would start within a second.
-    await sleep(3000);
-    assert.equal(downloads.length, count, `downloads: ${downloads.map((d) => d.name).join(", ")}`);
+    await NodeTimersPromises.setTimeout(3000);
+    NodeAssert.equal(
+      downloads.length,
+      count,
+      `downloads: ${downloads.map((d) => d.name).join(", ")}`,
+    );
     const last = downloads.at(-1);
     await until(`${last.name} to arrive`, 60, () => last.state === "completed");
-    return { name: last.name, bytes: await readFile(path.join(work, last.guid)) };
+    return { name: last.name, bytes: await NodeFSP.readFile(NodePath.join(work, last.guid)) };
   };
 
   const pages = async () => (await state())?.documents?.[0]?.pages;
@@ -201,32 +206,33 @@ try {
 
   await answer("export.image");
   const archive = await saved(1);
-  assert.equal(archive.name, "doc_pages.zip");
+  NodeAssert.equal(archive.name, "doc_pages.zip");
   const images = unzip(archive.bytes);
-  assert.deepEqual(
+  NodeAssert.deepEqual(
     images.map(({ name }) => name),
     Array.from({ length: PAGES }, (_, i) => `doc_page_${String(i + 1).padStart(3, "0")}.png`),
   );
   images.forEach(({ name, bytes }, i) => {
-    assert.equal(bytes.toString("latin1", 1, 4), "PNG", name);
+    NodeAssert.equal(bytes.toString("latin1", 1, 4), "PNG", name);
     const points = (bytes.readUInt32BE(16) * 72) / 150;
-    assert(Math.abs(points - (201 + i)) < 0.5, `${name} shows a page ${points} points wide`);
+    NodeAssert.ok(Math.abs(points - (201 + i)) < 0.5, `${name} shows a page ${points} points wide`);
   });
 
   // The browser never says whether a download was saved, so the extracted pages have to stay.
   await answer("page.extract", { pages: "3-7", separate: true, delete: true });
   const extracted = await saved(2);
-  assert.equal(extracted.name, "doc.zip");
-  assert.deepEqual(
+  NodeAssert.equal(extracted.name, "doc.zip");
+  NodeAssert.deepEqual(
     unzip(extracted.bytes).map(({ name }) => name),
     [3, 4, 5, 6, 7].map((page) => `doc (page 00${page}).pdf`),
   );
-  assert.equal(await pages(), PAGES, "the extracted pages were deleted from the document");
+  NodeAssert.equal(await pages(), PAGES, "the extracted pages were deleted from the document");
   console.log(`PdfCraft exported ${PAGES} pages, then pages 3-7, as one download each.`);
 } finally {
   browser.kill();
-  if (browser.exitCode === null && browser.signalCode === null) await once(browser, "exit");
+  if (browser.exitCode === null && browser.signalCode === null)
+    await NodeEvents.once(browser, "exit");
   server.close();
   server.closeAllConnections();
-  await rm(work, { recursive: true, force: true, maxRetries: 5 });
+  await NodeFSP.rm(work, { recursive: true, force: true, maxRetries: 5 });
 }
