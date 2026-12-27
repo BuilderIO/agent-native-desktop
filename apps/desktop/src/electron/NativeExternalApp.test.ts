@@ -66,7 +66,12 @@ function makeRunner(
           stderr: `Identifier=${manifest.bundleId}\nTeamIdentifier=${manifest.teamId}\n`,
         };
       }
-      if (id === "openwhispr" && file === "/usr/bin/osascript" && args.length === 5)
+      if (
+        id === "openwhispr" &&
+        file === "/usr/bin/osascript" &&
+        args[4] === manifest.bundleId &&
+        (args.length === 5 || (args.length === 6 && args[5]?.endsWith("/" + manifest.bundleName)))
+      )
         return { stdout: "0", stderr: "" };
       if (file === "/usr/bin/ditto") {
         const dest = args[args.length - 1]!;
@@ -596,16 +601,25 @@ describe("createNativeExternalApps", () => {
     await createFakeBundle(managed, id);
     const runner = makeRunner(id);
     const spawn = vi.fn(runner.spawn);
+    let matchingId = true;
     const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
       if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
-      expect(args.slice(4)).toEqual([manifest.bundleId]);
+      expect(args[4]).toBe(manifest.bundleId);
       const stdout: string = NodeVM.runInNewContext(args[3] + "\nrun(argv)", {
         argv: args.slice(4),
-        ObjC: { import: () => {} },
+        ObjC: { import: () => {}, unwrap: (value: string) => value },
         $: {
+          NSWorkspace: {
+            sharedWorkspace: {
+              runningApplications: {
+                count: 1,
+                objectAtIndex: () => ({ bundleURL: { path: managed } }),
+              },
+            },
+          },
           NSRunningApplication: {
             runningApplicationsWithBundleIdentifier: () => ({
-              count: 1,
+              count: matchingId ? 1 : 0,
               objectAtIndex: () => ({ processIdentifier: process.pid }),
             }),
           },
@@ -620,11 +634,29 @@ describe("createNativeExternalApps", () => {
       { ...NATIVE_EXTERNAL_APP_MANIFESTS, openwhispr: { ...manifest, minDarwinMajor: 0 } },
     );
     await expect(apps.launch(id)).rejects.toThrow(/Quit OpenWhispr first.*Launch at login.*notes/);
-    await expect(apps.remove(id)).rejects.toThrow(/Quit OpenWhispr first.*Launch at login.*notes/);
+    await expect(apps.remove(id)).rejects.toThrow(
+      /Quit OpenWhispr first, then uninstall.*Launch at login.*notes/,
+    );
+    matchingId = false;
+    await expect(apps.remove(id)).rejects.toThrow(/then uninstall/);
     expect(await apps.runningPid(id)).toBeUndefined();
     expect(await NodeFSP.readdir(NodePath.join(root, id))).toEqual([manifest.bundleName]);
     expect(spawn).not.toHaveBeenCalled();
     expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
+  });
+
+  it("leaves an unverified bundle without an OpenWhispr receipt alone", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const managed = NodePath.join(root, id, manifest.bundleName);
+    const apps = createNativeExternalApps(root, true, makeRunner(id), {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      openwhispr: { ...manifest, minDarwinMajor: 0 },
+    });
+    await createFakeBundle(managed, id, "1.13.0", "other.bundle");
+    await expect(apps.remove(id)).rejects.toThrow(/Could not identify/);
+    expect((await NodeFSP.stat(managed)).isDirectory()).toBe(true);
   });
 
   it("preserves a newer signed OpenWhispr and never reopens its profile with the pin", async () => {
@@ -695,7 +727,7 @@ describe("createNativeExternalApps", () => {
   });
 
   it.each(["team", "bundle", "signature", "notarization", "Gatekeeper", "version"])(
-    "keeps an unverified OpenWhispr intact and turns tools off on %s failure",
+    "blocks use on OpenWhispr %s failure but can uninstall without losing the profile",
     async (failure) => {
       const root = await makeTempDir();
       const id = "openwhispr";
@@ -737,7 +769,9 @@ describe("createNativeExternalApps", () => {
         { ...NATIVE_EXTERNAL_APP_MANIFESTS, openwhispr: { ...manifest, minDarwinMajor: 0 } },
       );
       await createFakeBundle(managed, id, "1.13.0");
-      expect((await apps.status(id)).verified).toBe(true);
+      expect((await apps.install(id)).verified).toBe(true);
+      const note = NodePath.join(apps.profileDir(id), "data", "keep");
+      await NodeFSP.writeFile(note, "untouched");
       trusted = false;
       if (failure === "bundle") await createFakeBundle(managed, id, "1.13.0", "other.bundle");
       if (failure === "version") await createFakeBundle(managed, id, "1.13.0-beta");
@@ -749,6 +783,10 @@ describe("createNativeExternalApps", () => {
         await expect(apps.setMod(id, mod.id, true)).rejects.toThrow(/Both tools are off/);
       expect(await apps.status(id)).toMatchObject({ verified: false, enabledMods: [] });
       expect(await NodeFSP.readFile(plist, "utf8")).toBe(original);
+      expect((await apps.remove(id)).installed).toBe(false);
+      await expect(NodeFSP.stat(managed)).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await NodeFSP.readFile(note, "utf8")).toBe("untouched");
+      await expect(apps.install(id)).rejects.toThrow(/newer version/);
       expect(fetchImpl).not.toHaveBeenCalled();
       expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
       expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/xattr")).toBe(false);

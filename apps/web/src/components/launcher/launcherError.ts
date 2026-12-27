@@ -10,6 +10,30 @@ export function mailCraftBlocked(id: string, error: unknown) {
   return id === "mailcraft" && formatLauncherError(error, "") === mailCraftQuitMessage();
 }
 
+// Only these exact host refusals are safe to show in place of a generic install failure.
+export function openWhisprRefusal(id: string, detail: string | undefined) {
+  if (id !== "openwhispr") return;
+  if (
+    detail ===
+    "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native."
+  )
+    return "openWhisprRunning" as const;
+  if (detail === "This profile needs a newer version of OpenWhispr. Both tools are off.")
+    return "openWhisprNewer" as const;
+}
+
+export function openWhisprRefusalMessage(
+  reason: NonNullable<ReturnType<typeof openWhisprRefusal>>,
+) {
+  return reason === "openWhisprRunning"
+    ? m(
+        msg(
+          "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+        ),
+      )
+    : m(msg("This profile needs a newer version of OpenWhispr. Both tools are off."));
+}
+
 const launcherErrorPrefix =
   /^(?:Error invoking remote method 'desktop:launcher-[^']+':\s*|(?:LauncherPackageError|Error):\s*)+/;
 

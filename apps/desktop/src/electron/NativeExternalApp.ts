@@ -3957,13 +3957,28 @@ function run([id]) {
       if (manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(`Quit the running isolated ${manifest.name} instance before removing it.`);
       }
-      if (manifest.id === "openwhispr") {
-        const existing = await detectInstall();
-        if (existing || (await inspectDirectoryRoot(managedAppPath, "OpenWhispr")) !== "missing")
-          await checkOpenWhisprInstall(existing, null);
-        else await checkOpenWhisprOwner(runner, undefined);
-      }
       const state = await readState();
+      if (manifest.id === "openwhispr") {
+        await checkOpenWhisprOwner(runner, undefined, managedAppPath);
+        const existing = await detectInstall();
+        // A failed signature check blocks use, but a receipt still identifies the
+        // managed installation. Never infer a profile version from an untrusted plist.
+        if (
+          !existing &&
+          state.source !== "managed" &&
+          (await inspectDirectoryRoot(managedAppPath, "OpenWhispr")) !== "missing"
+        )
+          throw new Error("Could not identify the managed OpenWhispr installation.");
+        const saved = await openWhisprFloor();
+        let highest = saved;
+        for (const version of [state.version, existing?.version]) {
+          if (!version) continue;
+          if (!manifest.normalizeVersion?.(version))
+            throw new Error("Could not verify the OpenWhispr profile version.");
+          if (!highest || isVersionAtLeast(version, highest)) highest = version;
+        }
+        if (highest && highest !== saved) await atomicWriteFile(profileVersion, highest);
+      }
       ghosttyTabs?.stop();
       ghosttyHud?.stop();
       for (const tool of menuTools.values()) tool?.stop();
@@ -4006,10 +4021,13 @@ function run([id]) {
         }
       }
       // Preserve profileDir so user workspaces, extensions and personal overrides survive removal.
-      if (manifest.id === "openwhispr") await checkOpenWhisprOwner(runner, undefined);
+      if (manifest.id === "openwhispr")
+        await checkOpenWhisprOwner(runner, undefined, managedAppPath);
       await NodeFSP.rm(backupDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
-      await NodeFSP.rm(managedAppPath, { recursive: true, force: true }).catch(() => {});
+      await NodeFSP.rm(managedAppPath, { recursive: true, force: true }).catch((error: unknown) => {
+        if (manifest.id === "openwhispr") throw error;
+      });
       signatureCache.clear();
       if (cleanupErrors.length > 0) {
         // Persist recoverable state so a follow-up remove finishes reverting once invalid files are fixed.

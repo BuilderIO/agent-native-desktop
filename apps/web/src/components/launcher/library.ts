@@ -82,7 +82,13 @@ type Runtime = {
   rollback?(id: string, expectedVersion: string, expectedSha256?: string): Promise<Edition>;
   remove(id: string): Promise<void>;
 };
-import { formatLauncherError, mailCraftBlocked, mailCraftQuitMessage } from "./launcherError";
+import {
+  formatLauncherError,
+  mailCraftBlocked,
+  mailCraftQuitMessage,
+  openWhisprRefusal,
+  openWhisprRefusalMessage,
+} from "./launcherError";
 export { formatLauncherError };
 
 const runtime = (globalThis as typeof globalThis & { launcherPackages?: Runtime }).launcherPackages;
@@ -2628,7 +2634,7 @@ export async function acquire(
 ) {
   if (typeof input !== "string" && "install" in input) {
     const { install } = input;
-    let failureReason: "spaceFailed" | "downloadFailed" | undefined;
+    let failureReason: "spaceFailed" | "downloadFailed" | ReturnType<typeof openWhisprRefusal>;
     const done = await runStoreInstall(
       app.id,
       install,
@@ -2646,6 +2652,7 @@ export async function acquire(
         if (result.status === "failed") {
           if (result.detail === installHints.space) failureReason = "spaceFailed";
           else if (result.detail === installHints.download) failureReason = "downloadFailed";
+          else failureReason = openWhisprRefusal(app.id, result.detail);
         }
         return result;
       },
@@ -3249,6 +3256,12 @@ export async function acquire(
           msg("AppFlowy needs full Xcode with the macOS SDK. Open Xcode and finish its setup."),
         );
         issue = installSummary;
+        repairable = false;
+      }
+      const refusal = openWhisprRefusal(app.id, detail);
+      if (refusal) {
+        issue = detail;
+        installSummary = openWhisprRefusalMessage(refusal);
         repairable = false;
       }
       if (nativeMailCraft(app.id) && detail === mailCraftQuitMessage()) {

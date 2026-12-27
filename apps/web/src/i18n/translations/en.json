@@ -10,6 +10,8 @@
   "7b6c81740b9c00d2": "Check captions",
   "c0d7dd6fa0aaa327": "Check captions and save WebVTT. SRT times can be inaccurate. The tool preserves them.",
   "8718fddf0088886c": "OpenWhispr needs an Apple silicon Mac with macOS 12 or later. Get downloads the app (376 MB). Setup requires Microphone access, even for file imports. For local transcription, download a speech model in OpenWhispr (about 556 MB for Ribbon 1).",
+  "29324e500033b81e": "This profile needs a newer version of OpenWhispr. Both tools are off.",
+  "95ba34741e361ff6": "OpenWhispr’s update button can’t install updates here. Update Agent-Native instead.",
   "0b686a5799f64cde": "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
   "3f4333494da93eca": "Both tools are off because this version of OpenWhispr hasn’t been tested with Agent-Native.",
   "0312def49801031d": "For recordings in Downloads or other folders, choose “Copy recording to Meetily” in Agent-Native first. Import the copy in Meetily.",

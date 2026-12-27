@@ -12,7 +12,8 @@ export const OPENWHISPR_NATIVE_MANIFEST: NativeExternalManifest = {
   id: "openwhispr",
   name: source.name,
   version: release.shortVersion,
-  minCompatibleVersion: release.shortVersion,
+  // Updating the download pin must not invalidate earlier supported copies.
+  minCompatibleVersion: "1.12.8",
   // Only stable releases. The native installer enforces the minimum and the profile floor.
   normalizeVersion: (version) =>
     version && /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/.test(version) ? version : null,
@@ -68,23 +69,35 @@ export const OPENWHISPR_NATIVE_MANIFEST: NativeExternalManifest = {
 export async function checkOpenWhisprOwner(
   runner: NativeExternalRunner,
   recordedPid: number | undefined,
+  removalPath?: string,
 ) {
   const { stdout } = await runner.execFile("/usr/bin/osascript", [
     "-l",
     "JavaScript",
     "-e",
     `ObjC.import("AppKit");
-function run([id]) {
+function run([id, removalPath]) {
   const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id);
+  if (apps.count === 0 && removalPath) {
+    // A damaged bundle may no longer have the expected identifier.
+    const running = $.NSWorkspace.sharedWorkspace.runningApplications;
+    for (let i = 0; i < running.count; i++) {
+      const url = running.objectAtIndex(i).bundleURL;
+      if (url && ObjC.unwrap(url.path) === removalPath) return "running";
+    }
+  }
   if (apps.count === 0) return "0";
   if (apps.count !== 1) return "multiple";
   return String(apps.objectAtIndex(0).processIdentifier);
 }`,
     release.bundleId,
+    ...(removalPath ? [removalPath] : []),
   ]);
   if (stdout.trim() !== String(recordedPid ?? 0))
     throw new Error(
-      "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+      removalPath
+        ? "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native."
+        : "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
     );
 }
 
