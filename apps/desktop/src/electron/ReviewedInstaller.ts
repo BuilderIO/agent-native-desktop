@@ -648,7 +648,8 @@ export function createReviewedInstaller(driver: {
                     ? { conflicts: culprit ? [culprit] : batch.ids }
                     : {}),
                 error:
-                  (!agent && error instanceof Error) || needsUser(error)
+                  ((!agent || failure.kind === "mailcraft-running") && error instanceof Error) ||
+                  needsUser(error)
                     ? error.message
                     : "Installation failed.",
               },
