@@ -159,27 +159,33 @@ function SourceSession({
     if (!visible) return;
     let active = true;
     let timer: number | undefined;
+    let revision = 0;
     async function refresh() {
+      window.clearTimeout(timer);
+      const request = ++revision;
       // A local operation owns its completion, even across an unmount. A late
       // status reply must not put a finished or rejected build back in progress.
       const session = readSession(appId);
       if (session.busy) return;
       try {
         const status = await source({ action: "editorStatus", id: appId });
-        if (!active || readSession(appId) !== session) return;
+        if (!active || request !== revision || readSession(appId) !== session) return;
         updateSession(appId, { status });
         setCheckedForUpdate(!needsReopen);
         // A build started in another renderer has no local completion callback.
         if (status.building) timer = window.setTimeout(refresh, 2000);
       } catch {
-        if (!active || readSession(appId) !== session) return;
+        if (!active || request !== revision || readSession(appId) !== session) return;
         updateSession(appId, {
           error: gt`Could not read source status. Try again.`,
         });
       }
     }
+    const changed = () => void refresh();
+    window.addEventListener("launcher-mods-changed", changed);
     void refresh();
     return () => {
+      window.removeEventListener("launcher-mods-changed", changed);
       active = false;
       window.clearTimeout(timer);
     };
@@ -441,7 +447,15 @@ function SourceSession({
           return;
         }
         let reviewedPatch = snapshot.reviewPatch ?? snapshot.previewPatch;
-        if (action === "editorDiscard") {
+        const inactivePreviewId = snapshot.status?.inactivePreviewId;
+        if (action === "editorDiscard" && inactivePreviewId) {
+          if (
+            !(await requestConfirmDialog(gt`Discard changes and restore the saved app?`, {
+              variant: "destructive",
+            }))
+          )
+            return;
+        } else if (action === "editorDiscard") {
           if (
             !(await requestConfirmDialog(gt`Discard all unsaved source changes to ${{ name }}?`, {
               variant: "destructive",
@@ -476,7 +490,13 @@ function SourceSession({
           }
         }
         const reply = await source(
-          action === "editorDiscard" ? { action, id: appId, reviewedPatch } : { action, id: appId },
+          action === "editorDiscard"
+            ? {
+                action,
+                id: appId,
+                ...(inactivePreviewId ? { inactivePreviewId } : { reviewedPatch }),
+              }
+            : { action, id: appId },
         );
         if (setupInterrupted(reply)) return;
         trackDesktopEvent("desktop.mod.custom_action", {
@@ -576,7 +596,9 @@ function SourceSession({
             <div className="flex items-center gap-3 pb-1">
               <ModArtwork small id={appId + ":custom-source"} />
               <div className="min-w-0 flex-1">
-                <h3 className="font-semibold tracking-tight">{gt`Custom source mod`}</h3>
+                <h3 className="font-semibold tracking-tight">
+                  {status?.communityDraftTitle || gt`Custom source mod`}
+                </h3>
                 {status?.saved && !status.previewing && !isRunningBuild && !needsReopen ? (
                   status.activeVersion && version && status.activeVersion !== version ? (
                     <p role="status" className="text-xs text-muted-foreground">
@@ -669,7 +691,7 @@ function SourceSession({
               </div>
             ) : null}
 
-            {reviewPatch ? (
+            {reviewPatch && !status?.inactivePreviewId ? (
               <>
                 {teamSource?.patch === reviewPatch ? (
                   <TeamSourceLine by={teamSource.by} revision={teamSource.revision} />
@@ -693,16 +715,18 @@ function SourceSession({
                   </Button>
                 </div>
               </>
-            ) : status?.previewing ? (
+            ) : status?.previewing || status?.inactivePreviewId ? (
               <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-1">
                   <p className="font-medium">{gt`Preview`}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="compact" className="flex-1" onClick={() => change("editorSave")}>
-                    <CheckIcon />
-                    {gt`Keep`}
-                  </Button>
+                  {status.previewing && (
+                    <Button size="compact" className="flex-1" onClick={() => change("editorSave")}>
+                      <CheckIcon />
+                      {gt`Keep`}
+                    </Button>
+                  )}
                   <Button
                     size="compact"
                     className="flex-1"

@@ -592,3 +592,34 @@ it("shows the MailCraft quit request when Update cannot start", async () => {
   await screen.getByRole("button", { name: "Update and replay" }).click();
   await expect.element(screen.getByText(message, { exact: false })).toBeVisible();
 });
+
+it("can discard an inactive preview after restart without offering Keep or clearing a draft", async () => {
+  vi.clearAllMocks();
+  const onEditionChange = vi.fn();
+  mocks.source.mockImplementation(async ({ action }) =>
+    action === "editorStatus"
+      ? {
+          prepared: false,
+          saved: true,
+          preview: true,
+          previewing: false,
+          inactivePreviewId: "old-build",
+        }
+      : { saved: true, preview: false, previewing: false },
+  );
+  await using screen = await render(
+    <Surface appId="excalidraw" name="Excalidraw" visible onEditionChange={onEditionChange} />,
+  );
+  await expect.element(button("Discard")).toBeEnabled();
+  await expect.element(screen.getByRole("button", { name: "Keep" })).not.toBeInTheDocument();
+  await button("Discard").click();
+  await vi.waitFor(() =>
+    expect(mocks.source).toHaveBeenCalledWith({
+      action: "editorDiscard",
+      id: "excalidraw",
+      inactivePreviewId: "old-build",
+    }),
+  );
+  await expect.element(button("Discard")).not.toBeInTheDocument();
+  expect(onEditionChange).toHaveBeenCalledOnce();
+});
