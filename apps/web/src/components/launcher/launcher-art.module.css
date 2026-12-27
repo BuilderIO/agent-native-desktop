@@ -53,16 +53,19 @@
   border: 1px solid var(--border);
   border-radius: 14px;
 }
-/* Pictures span the tile from its top edge, from 16:9 to 16:10. Taller ones lose their bottom edge,
-   and beside a wide one the text takes the spare height, so the tiles in a row match. */
 .picture {
   position: relative;
   flex-shrink: 0;
-  min-height: 56.25cqw;
+  aspect-ratio: 16 / 10;
   border-radius: 13px 13px 0 0;
 }
+/* Pictures start at the tile's top edge and span it. Wide ones leave their spare height above the
+   text, so the names in a row line up. Tall ones lose their bottom edge. */
 .media {
-  max-height: 62.5cqw;
+  position: absolute;
+  inset: 0;
+  display: grid;
+  align-items: start;
   overflow: hidden;
   border-radius: inherit;
 }
@@ -85,6 +88,11 @@
   gap: 12px;
   width: 100%;
   min-width: 0;
+}
+/* Mods sit in pairs, so their names line up even when one description is longer. */
+.tile[data-mod] .heading {
+  align-self: stretch;
+  align-items: flex-start;
 }
 .feature {
   display: flex;
@@ -173,11 +181,10 @@
   .hero .picture {
     align-self: center;
     width: 62%;
-    min-height: 0;
     border-radius: 8px;
   }
   .hero .media {
-    max-height: 38.75cqw;
+    align-items: safe center;
   }
   .hero .tile .cover {
     flex-flow: column;
