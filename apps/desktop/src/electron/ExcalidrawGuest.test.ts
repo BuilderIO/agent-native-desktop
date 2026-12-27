@@ -401,7 +401,7 @@ it("ends the target when an element changes in place, as a nudge or drag does", 
   const box = { id: "box", type: "rectangle", x: 20, y: 20, width: 90, height: 40, version: 1 };
   const scene = [box];
   let notify = () => {};
-  const { win, canvas, editor, target, send, outcome, reshow } = drawingGuest(
+  const { win, canvas, page, port, editor, target, send, outcome, reshow } = drawingGuest(
     {
       getNonDeletedElements: () => scene,
       onUpdate(callback: () => void) {
@@ -420,7 +420,10 @@ it("ends the target when an element changes in place, as a nudge or drag does", 
     box.version++;
     notify();
   };
+  const announced = () =>
+    port.postMessage.mock.calls.findLast(([data]) => data.type === "canvas")?.[0];
   const asked = target();
+  const before = announced();
   notify();
   expect(timers).toHaveLength(0);
   editor.state.selectedElementsAreBeingDragged = true;
@@ -435,9 +438,21 @@ it("ends the target when an element changes in place, as a nudge or drag does", 
   timers.shift()!();
   const next = target();
   expect(next).not.toBe(asked);
+  // An unfinished shape on a hidden board must not keep the timer going.
+  editor.state.selectedElementsAreBeingDragged = true;
+  nudge();
+  page.hidden = true;
+  reshow();
+  timers.shift()!();
+  expect(timers).toHaveLength(0);
+  editor.state.selectedElementsAreBeingDragged = false;
+  page.hidden = false;
   nudge();
   reshow();
   expect(target()).not.toBe(next);
+  // The same elements, but no longer the same drawing.
+  expect(announced().fingerprint).toBe(before.fingerprint);
+  expect(announced().revision).not.toBe(before.revision);
   send(target());
   expect(outcome()).toMatchObject({ ok: true });
 });

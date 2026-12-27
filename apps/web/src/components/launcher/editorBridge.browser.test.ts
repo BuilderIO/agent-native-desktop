@@ -2121,6 +2121,29 @@ describe("a create target across a mid-turn reload", () => {
     expect(sent).toHaveLength(1);
   });
 
+  scenario("moves to the reloaded board only while its elements are unchanged", async () => {
+    for (const [revision, result] of [
+      ["2f", { applied: true }],
+      ["30", { applied: false, reason: "grant-revoked" }],
+    ] as const) {
+      const { first, token } = await sendPrompt();
+      first.port!.postMessage(
+        { type: "canvas", target, fingerprint: "2:1a2b", revision: "2f" },
+        [],
+      );
+      await settle(first, "settled");
+      first.stop();
+      const second = mount();
+      second.port!.postMessage(
+        { type: "canvas", target: other, fingerprint: "2:1a2b", revision },
+        [],
+      );
+      await settle(second, "m9");
+      expect(await create(token)).toEqual(result);
+      second.stop();
+    }
+  });
+
   scenario("does not move from a hidden board to its replacement", async () => {
     const { first, token } = await sendPrompt();
     first.port!.postMessage({ type: "canvas", target: null }, []);

@@ -19,6 +19,11 @@ function installDrawing(origin: string, url: string) {
     visible && !document.hidden && location.href === url && !!board()?.querySelector("canvas");
   let previewReady: (probe?: boolean) => void = () => {};
   let syncSelection: (force?: boolean) => void = () => {};
+  const hash = (text: string) => {
+    let value = 0;
+    for (const char of text) value = (Math.imul(value, 31) + char.charCodeAt(0)) | 0;
+    return (value >>> 0).toString(16);
+  };
   const refresh = () => {
     previewReady();
     if (available()) {
@@ -41,10 +46,16 @@ function installDrawing(origin: string, url: string) {
     anchors = target && readScene ? uniqueAnchors(readScene()) : undefined;
     // Which elements the board holds, so a reload of the same drawing can be told from another.
     const ids = target && readScene ? readScene().map((item) => item.id) : undefined;
-    let hash = 0;
-    for (const char of ids?.join(",") ?? "") hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
-    const fingerprint = ids && ids.length + ":" + (hash >>> 0).toString(16);
-    port?.postMessage({ type: "canvas", target, codeWindow: !!codeWindowApi(), fingerprint });
+    const fingerprint = ids && ids.length + ":" + hash(ids.join(","));
+    // The same elements can still have been moved or restyled since.
+    const revision = ids && hash(revisionOf(readScene?.()));
+    port?.postMessage({
+      type: "canvas",
+      target,
+      codeWindow: !!codeWindowApi(),
+      fingerprint,
+      revision,
+    });
     syncSelection();
   };
 
@@ -834,7 +845,7 @@ function installDrawing(origin: string, url: string) {
       let settling = false;
       // Announce a new target once a drag, nudge or keystroke is over, not on every step of it.
       const settle = () => {
-        if (sceneApi?.moving()) return void window.setTimeout(settle, 100);
+        if (target && available() && sceneApi?.moving()) return void window.setTimeout(settle, 100);
         settling = false;
         if (target && issued?.revision !== revisionOf(readScene?.())) refresh();
       };
