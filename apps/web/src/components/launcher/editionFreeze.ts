@@ -48,7 +48,7 @@ function editionFrames(appId: string) {
  * until `release`. After a switch, `release(true)` waits for each view to load the other version.
  * A view thaws only once no switch holds its editor.
  */
-function freezeFrames(appId: string) {
+export function freezeFrames(appId: string) {
   // React keeps hidden candidates inert itself, and keeps every frame inert while this holds.
   const frames = editionFrames(appId).filter((frame) => !frame.inert);
   const loaded = frames.map(
