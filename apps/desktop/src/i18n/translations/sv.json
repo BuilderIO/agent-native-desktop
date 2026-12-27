@@ -334,5 +334,7 @@
   "8a90c5a0c0eaa0d4": "Avsluta MailCraft innan du väljer en brevlåda.",
   "fc32d5aee9d67144": "Det gick inte att hitta föregående brevlåda.",
   "40c4de87b5a08653": "MailCraft kunde inte öppna kopian. Din nuvarande brevlåda är oförändrad.",
+  "1ba265fbe3f2953c": "Spara öppna utkast i webbläsarens brevlåda och vänta tills ändringarna har sparats. Försök sedan igen.",
+  "5d27811822f97c44": "Det finns ingen sparad brevlåda i webbläsaren att kopiera.",
   "9175cedbc2313d03": "MailCraft startade inte."
 }

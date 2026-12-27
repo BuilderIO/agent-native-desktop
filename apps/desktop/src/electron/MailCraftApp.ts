@@ -158,6 +158,54 @@ async function selection(root: string) {
   };
 }
 
+const mailboxLimit = 32 * 1024 ** 2;
+
+// Read in the requesting window's own storage partition. The launcher renderer
+// gets only the outcome, never the mailbox or a path to it.
+export async function readBrowserMailbox(
+  frames: readonly Pick<Electron.WebFrameMain, "url" | "executeJavaScript">[],
+  origin: string,
+) {
+  const { m } = await import("../i18n/messages.ts");
+  const host = new URL(origin).protocol + "//mailcraft.artcraft.invalid/";
+  const guests = frames.filter(({ url }) => url.startsWith(host));
+  const frame = guests.length === 1 ? guests[0] : undefined;
+  const url = frame?.url;
+  const unreadable = () =>
+    new Error(m(msg("MailCraft couldn’t open this copy. Your current mailbox hasn’t changed.")));
+  if (!frame || !url || !["/", "/index.html", "/browser-mailbox"].includes(new URL(url).pathname))
+    throw unreadable();
+  // Both browser releases report unsaved drafts through beforeunload. Allow
+  // a normal three-second autosave to finish, but never copy a stale snapshot.
+  const result: unknown = await frame
+    .executeJavaScript(`(async () => {
+    if (location.href !== ${JSON.stringify(url)}) return;
+    if (location.pathname !== "/browser-mailbox") {
+      for (let i = 0; i < 20; i++) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+        if (typeof window.onbeforeunload === "function" &&
+            window.dispatchEvent(new Event("beforeunload", {cancelable:true}))) break;
+        if (i === 19) return false;
+      }
+    }
+    return localStorage.getItem("mailcraft.mailbox.v1");
+  })()`)
+    .catch(() => undefined);
+  if (frame.url !== url) throw unreadable();
+  if (result === false)
+    throw new Error(
+      m(
+        msg(
+          "Save open drafts in the browser mailbox and wait for changes to save. Then try again.",
+        ),
+      ),
+    );
+  if (result === null) throw new Error(m(msg("There is no saved browser mailbox to copy.")));
+  if (typeof result !== "string" || !result || Buffer.byteLength(result) > mailboxLimit)
+    throw unreadable();
+  return result;
+}
+
 export function createMailCraftApp(
   root: string,
   runner: Pick<AppFlowyRunner, "execFile" | "spawn">,
@@ -180,11 +228,13 @@ export function createMailCraftApp(
   }
   async function listMailboxes() {
     const { copies, current } = await selection(mailboxes);
-    return copies.filter((copy) => copy.id !== current);
+    // The child writes selected only after opening its mailbox. A lone
+    // first import is not a previous mailbox during that interval.
+    return copies.length < 2 ? [] : copies.filter((copy) => copy.id !== current);
   }
   async function launch(
     dist: string,
-    choose?: string | (() => Promise<string | undefined>),
+    choose?: string | (() => Promise<string | undefined>) | { readBrowser: () => Promise<string> },
     confirm?: () => Promise<boolean>,
   ) {
     const { m } = await import("../i18n/messages.ts");
@@ -215,27 +265,34 @@ export function createMailCraftApp(
           throw new Error(m(msg("The previous mailbox could not be found.")));
         requested = choose;
       } else if (choose) {
-        const file = await choose();
-        if (!file) return;
+        const file = typeof choose === "function" ? await choose() : undefined;
+        if (typeof choose === "function" && !file) return;
         const present = await NodeFSP.stat(path(current)).catch((error: NodeJS.ErrnoException) => {
           if (error.code !== "ENOENT") throw error;
           return undefined;
         });
         if (present && !(await confirm?.())) return;
+        const browser = typeof choose === "object" ? await choose.readBrowser() : undefined;
         const id = NodeCrypto.randomUUID();
         const folder = NodePath.dirname(path(id));
         await NodeFSP.mkdir(folder, { mode: 0o700 });
         try {
-          const input = await NodeFSP.lstat(file);
-          if (
-            !input.isFile() ||
-            !file.toLowerCase().endsWith(".mailcraft") ||
-            !input.size ||
-            input.size > 32 * 1024 ** 2
-          )
-            throw new Error();
-          await NodeFSP.copyFile(file, path(id), NodeFSP.constants.COPYFILE_EXCL);
-          await NodeFSP.chmod(path(id), 0o600);
+          if (file) {
+            const input = await NodeFSP.lstat(file);
+            if (
+              !input.isFile() ||
+              !file.toLowerCase().endsWith(".mailcraft") ||
+              input.size > mailboxLimit
+            )
+              throw new Error();
+            await NodeFSP.copyFile(file, path(id), NodeFSP.constants.COPYFILE_EXCL);
+            await NodeFSP.chmod(path(id), 0o600);
+          } else {
+            if (!browser || Buffer.byteLength(browser) > mailboxLimit) throw new Error();
+            await NodeFSP.writeFile(path(id), browser, { flag: "wx", mode: 0o600 });
+          }
+          const { size } = await NodeFSP.stat(path(id));
+          if (!size || size > mailboxLimit) throw new Error();
           await runner.execFile(binary, ["--check-browser-mailbox", path(id)]);
           requested = id;
         } catch {

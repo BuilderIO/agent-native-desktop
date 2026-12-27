@@ -2745,6 +2745,7 @@ it.each(["get", "open"] as const)(
       const browser = library.liveTab(app.id);
       expect(browser?.url).toBeTruthy();
       expect(browser?.url).not.toContain("mailboxCopy");
+      library.setEditor(app.id, true);
       source
         .mockImplementationOnce(async () => ({ nativeReady: false, activeVersion: "0.17.1" }))
         .mockRejectedValueOnce(new Error("offline"));
@@ -2752,6 +2753,10 @@ it.each(["get", "open"] as const)(
       expect(library.liveTab(app.id)).toBe(browser);
       await library.acquire(app, "get");
       expect(ready).toBe(true);
+      expect(library.activeEditorChat()).toBe(app.id);
+      library.setAppPaneHidden(true);
+      library.setAppPaneHidden(false);
+      expect(library.activeEditorChat()).toBe(app.id);
       expect(library.liveTab(app.id)).toBe(browser);
       await library.acquire(app, "open");
       expect(library.liveTab(app.id)).toBe(browser);

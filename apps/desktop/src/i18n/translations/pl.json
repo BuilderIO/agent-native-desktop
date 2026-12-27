@@ -330,5 +330,7 @@
   "8a90c5a0c0eaa0d4": "Zamknij MailCraft przed wybraniem skrzynki.",
   "fc32d5aee9d67144": "Nie znaleziono poprzedniej skrzynki.",
   "40c4de87b5a08653": "MailCraft nie może otworzyć tej kopii. Obecna skrzynka nie została zmieniona.",
+  "1ba265fbe3f2953c": "Zapisz otwarte wersje robocze w skrzynce w przeglądarce i poczekaj na zapisanie zmian. Następnie spróbuj ponownie.",
+  "5d27811822f97c44": "W przeglądarce nie ma zapisanej skrzynki do skopiowania.",
   "9175cedbc2313d03": "Nie udało się uruchomić MailCraft."
 }

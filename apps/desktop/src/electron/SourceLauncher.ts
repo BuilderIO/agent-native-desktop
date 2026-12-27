@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- managed editions live inside this launcher's isolated desktop profile.
-import { createMailCraftApp, nativeMailCraftSpec } from "./MailCraftApp.ts";
+import { createMailCraftApp, nativeMailCraftSpec, readBrowserMailbox } from "./MailCraftApp.ts";
 import { personalRequest } from "@t3tools/shared/personalApps";
 import { personalApps } from "./PersonalApps.ts";
 import { consumeGhosttyDraft } from "./GhosttyAgent.ts";
@@ -566,6 +566,7 @@ export const sourceRequest = Schema.Struct({
     "appflowyStatus",
     "mailcraftLaunch",
     "mailcraftChooseMailbox",
+    "mailcraftBringMail",
     "mailcraftPreviousMailbox",
     "appflowyLaunch",
     "appflowyLaunchPreview",
@@ -2713,6 +2714,7 @@ export function createSourceLauncher(
     if (
       action === "mailcraftLaunch" ||
       action === "mailcraftChooseMailbox" ||
+      action === "mailcraftBringMail" ||
       action === "mailcraftPreviousMailbox"
     ) {
       const { m } = await import("../i18n/messages.ts");
@@ -2735,11 +2737,13 @@ export function createSourceLauncher(
       };
       const pid = await mailcraft.launch(
         active.dir,
-        action === "mailcraftChooseMailbox"
-          ? choose
-          : action === "mailcraftPreviousMailbox"
-            ? mailboxId
-            : undefined,
+        action === "mailcraftBringMail"
+          ? { readBrowser: () => readBrowserMailbox(owner.mainFrame.frames, origin) }
+          : action === "mailcraftChooseMailbox"
+            ? choose
+            : action === "mailcraftPreviousMailbox"
+              ? mailboxId
+              : undefined,
         () =>
           showSetupDialog(
             {

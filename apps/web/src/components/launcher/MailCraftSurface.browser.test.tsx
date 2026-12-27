@@ -68,6 +68,9 @@ it("opens a fresh mailbox directly and keeps a skipped browser transfer availabl
       );
     const browser = frame();
     expect(browser?.src).toBe(url);
+    await page.getByRole("button", { name: "Bring my mail" }).click();
+    expect(source).toHaveBeenLastCalledWith({ action: "mailcraftBringMail" });
+    expect(frame()).toBe(browser);
     await page.getByRole("button", { name: "Choose saved copy" }).click();
     expect(source).toHaveBeenLastCalledWith({ action: "mailcraftChooseMailbox" });
     expect(frame()).toBe(browser);

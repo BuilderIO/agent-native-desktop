@@ -3094,6 +3094,9 @@ export async function acquire(
     if (action === "open" || openAfterGet || app.id === t3App.id) {
       rememberStore?.();
       if (reopenNative) {
+        // The inline Mac install only changes the buttons above the live browser.
+        // Selecting this tab again would detach its side chat and hide the pane.
+        if (action === "get" && browserMailTab(current)) return;
         // A browser draft may have changed while Get was running. Keep its frame mounted.
         if (nativeMailCraft(app.id) && !current.url)
           window.dispatchEvent(new Event("mailcraft-open"));

@@ -334,5 +334,7 @@
   "8a90c5a0c0eaa0d4": "Cierra MailCraft antes de elegir un buzón.",
   "fc32d5aee9d67144": "No se encontró el buzón anterior.",
   "40c4de87b5a08653": "MailCraft no pudo abrir esta copia. Tu buzón actual no ha cambiado.",
+  "1ba265fbe3f2953c": "Guarda los borradores abiertos en el buzón del navegador y espera a que se guarden los cambios. Luego, vuelve a intentarlo.",
+  "5d27811822f97c44": "No hay ningún buzón guardado en el navegador para copiar.",
   "9175cedbc2313d03": "MailCraft no se inició."
 }

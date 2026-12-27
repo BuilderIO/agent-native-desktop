@@ -288,6 +288,7 @@ type Request = {
     | "appflowyStatus"
     | "mailcraftLaunch"
     | "mailcraftChooseMailbox"
+    | "mailcraftBringMail"
     | "mailcraftPreviousMailbox"
     | "appflowyLaunch"
     | "appflowyLaunchPreview"

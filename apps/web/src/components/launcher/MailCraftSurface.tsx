@@ -123,7 +123,10 @@ function NativeEdition({
       window.removeEventListener("message", receive);
     };
   }, [present]);
-  async function open(action: "native" | "choose" | "browser" | "previous", mailboxId?: string) {
+  async function open(
+    action: "native" | "bring" | "choose" | "browser" | "previous",
+    mailboxId?: string,
+  ) {
     setBusy(true);
     setError("");
     try {
@@ -133,11 +136,13 @@ function NativeEdition({
         const result = await source({
           ...(mailboxId && { mailboxId }),
           action:
-            action === "previous"
-              ? "mailcraftPreviousMailbox"
-              : action === "choose"
-                ? "mailcraftChooseMailbox"
-                : "mailcraftLaunch",
+            action === "bring"
+              ? "mailcraftBringMail"
+              : action === "previous"
+                ? "mailcraftPreviousMailbox"
+                : action === "choose"
+                  ? "mailcraftChooseMailbox"
+                  : "mailcraftLaunch",
         });
         if (result.mailcraftCopies) {
           setPrevious(result.mailcraftCopies.length > 0);
@@ -207,14 +212,15 @@ function NativeEdition({
       </Button>
     )
   );
+  const bring = (
+    <Button disabled={busy} onClick={() => void open("bring")}>
+      <T>Bring my mail</T>
+    </Button>
+  );
   if (besideBrowser) {
     return (
       <>
-        <p className="w-full text-center text-sm text-muted-foreground">
-          <T>
-            In File → Open &amp; Export, choose Save Mailbox As. Then choose the saved copy here.
-          </T>
-        </p>
+        {bring}
         <Button disabled={busy} onClick={() => void open("native")}>
           {retry ? gt`Try again` : <T>Open MailCraft for Mac</T>}
         </Button>
@@ -228,23 +234,20 @@ function NativeEdition({
   }
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3 p-4">
-      {present === undefined ? (
-        <iframe
-          // oxlint-disable-next-line react/iframe-missing-sandbox -- The separate MailCraft origin needs scripts and its own browser storage.
-          sandbox="allow-same-origin allow-scripts allow-downloads"
-          title={gt`Check for browser mail`}
-          ref={probe}
-          hidden
-        />
-      ) : present && transfer ? (
+      <iframe
+        // oxlint-disable-next-line react/iframe-missing-sandbox -- The separate MailCraft origin needs scripts and its own browser storage.
+        sandbox="allow-same-origin allow-scripts allow-downloads"
+        title={gt`Check for browser mail`}
+        ref={probe}
+        hidden
+      />
+      {present === undefined ? null : present && transfer ? (
         <>
           <p className="text-sm">
-            <T>
-              You used MailCraft in the browser before. To bring your mail to MailCraft for Mac,
-              save a copy and choose it.
-            </T>
+            <T>Copy your saved mail to MailCraft for Mac. Your browser mailbox stays as it is.</T>
           </p>
           <div className="flex flex-wrap gap-2">
+            {bring}
             <Button disabled={busy} variant="outline" onClick={() => void open("browser")}>
               <T>Open browser mailbox</T>
             </Button>

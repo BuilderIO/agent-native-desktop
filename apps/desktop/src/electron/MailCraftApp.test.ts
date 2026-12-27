@@ -10,6 +10,7 @@ import {
   mailCraftBinary,
   mailCraftService,
   publishMailCraft,
+  readBrowserMailbox,
 } from "./MailCraftApp.ts";
 
 it("uses an inline codesign requirement, preserves HOME and always launches the same way", async () => {
@@ -110,6 +111,71 @@ it("uses an inline codesign requirement, preserves HOME and always launches the 
   await restart.launch("/edition", key);
   expect(await NodeFSP.readFile(selected, "utf8")).toBe(key);
   expect(await NodeFSP.readFile(copy, "utf8")).toBe("native draft");
+});
+
+it("copies only saved mail from the browser origin through the private native reader", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "browser-mail-"),
+  );
+  const origin = "t3code://app";
+  const raw = '{"draft":"unsent","attachment":"AA=="}';
+  const executeJavaScript = vi.fn(async (): Promise<unknown> => raw);
+  const frame = { url: "t3code://mailcraft.artcraft.invalid/browser-mailbox", executeJavaScript };
+  const bring = { readBrowser: () => readBrowserMailbox([frame], origin) };
+  const root = NodePath.join(dir.path, "MailCraft", "mailboxes");
+  const old = NodePath.join(root, "default", "mailbox.mailcraft");
+  await NodeFSP.mkdir(NodePath.dirname(old), { recursive: true });
+  await NodeFSP.writeFile(old, "keep");
+  let checked = "";
+  let running = false;
+  const app = createMailCraftApp(dir.path, {
+    spawn: async () => ({ pid: 433 }),
+    execFile: async (program, args) => {
+      if (program.endsWith(mailCraftBinary)) {
+        checked = args[1]!;
+        if (
+          args[0] !== "--check-browser-mailbox" ||
+          (await NodeFSP.readFile(checked, "utf8")) !== raw
+        )
+          throw new Error("unreadable");
+      }
+      return { stdout: running ? "MailCraft" : "", stderr: "" };
+    },
+  });
+  const copy = (allow = true) => app.launch("/edition", bring, async () => allow);
+  await expect(copy(false)).resolves.toBeUndefined();
+  await expect(
+    readBrowserMailbox([{ ...frame, url: "t3code://other.artcraft.invalid/" }], origin),
+  ).rejects.toThrow("couldn’t open");
+  expect(executeJavaScript).not.toHaveBeenCalled();
+  executeJavaScript
+    .mockResolvedValueOnce(null)
+    .mockResolvedValueOnce(false)
+    .mockResolvedValueOnce("encrypted");
+  await expect(copy()).rejects.toThrow("no saved browser mailbox");
+  await expect(copy()).rejects.toThrow("Save open drafts");
+  await expect(copy()).rejects.toThrow("couldn’t open");
+  expect(await NodeFSP.readdir(root)).toEqual(["default"]);
+  await expect(copy()).resolves.toBe(433);
+  expect(NodePath.dirname(NodePath.dirname(checked))).toBe(root);
+  expect((await NodeFSP.stat(checked)).mode & 0o777).toBe(0o600);
+  expect(await NodeFSP.readFile(checked, "utf8")).toBe(raw);
+  expect(await NodeFSP.readFile(old, "utf8")).toBe("keep");
+  running = true;
+  await expect(copy()).rejects.toThrow("Quit MailCraft");
+  expect(executeJavaScript).toHaveBeenCalledTimes(4);
+});
+
+it("does not offer the first import as a previous mailbox before selection commits", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "first-mail-"));
+  const file = NodePath.join(dir.path, "first.mailcraft");
+  await NodeFSP.writeFile(file, "sample");
+  const app = createMailCraftApp(dir.path, {
+    spawn: async () => ({ pid: 123 }),
+    execFile: async () => ({ stdout: "", stderr: "" }),
+  });
+  await app.launch("/edition", async () => file);
+  expect(await app.listMailboxes()).toEqual([]);
 });
 
 it("keeps one credential service across rebuilds and separates profiles", () => {
