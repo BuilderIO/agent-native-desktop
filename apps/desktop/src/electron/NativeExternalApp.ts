@@ -2,11 +2,9 @@
 // oxlint-disable effecttsgo/global-date -- Imperative Electron install and launch record timestamps.
 // oxlint-disable effecttsgo/global-timers -- Launch startup liveness check uses a short bounded grace timer.
 import * as Schema from "effect/Schema";
-import { removeBundleTree, uninstallBundle } from "./NativeBundle.ts";
 import { hexToolListings, meetilyToolListings } from "@t3tools/shared/storeModListings";
 import { BRUNO_NATIVE_MANIFEST } from "./BrunoSupport.ts";
 import {
-  checkOpenWhisprOwner,
   launchOpenWhispr,
   OPENWHISPR_NATIVE_MANIFEST,
   openWhisprStart,
@@ -2701,9 +2699,6 @@ function createSingleNativeExternalApp(
   }
 
   async function verifyCached(appPath: string, mtimeMs: number) {
-    // An external updater can replace signed resources without changing executable mtime.
-    // Checking an existing OpenWhispr bundle must never "repair" its metadata.
-    if (manifest.id === "openwhispr") return verifyCodeSignature(appPath, manifest, runner);
     const cached = signatureCache.get(appPath);
     if (cached && cached.mtimeMs === mtimeMs) return cached;
     const result = await verifyCodeSignature(
@@ -2719,12 +2714,6 @@ function createSingleNativeExternalApp(
   }
 
   async function detectInstall(onUnverified?: () => void) {
-    if (manifest.id === "openwhispr") {
-      const contents = NodePath.join(managedAppPath, "Contents");
-      for (const dir of [base, managedAppPath, contents, NodePath.join(contents, "MacOS")]) {
-        if ((await inspectDirectoryRoot(dir, "OpenWhispr")) === "missing") return null;
-      }
-    }
     const candidates: Array<{ source: "managed" | "system"; path: string }> = [
       { source: "managed", path: managedAppPath },
       ...systemSearchPaths.map((path) => ({ source: "system" as const, path })),
@@ -2737,16 +2726,6 @@ function createSingleNativeExternalApp(
         : meta.version;
       if (!isVersionAtLeast(normalizedVersion, manifest.minCompatibleVersion)) continue;
       const sig = await verifyCached(candidate.path, meta.mtimeMs);
-      if (manifest.id === "openwhispr" && sig.verified) {
-        const after = await readAppMetadata(candidate.path, manifest.executableName);
-        if (
-          !after ||
-          after.bundleId !== meta.bundleId ||
-          after.version !== meta.version ||
-          after.mtimeMs !== meta.mtimeMs
-        )
-          return null;
-      }
       if (sig.verified) {
         return {
           source: candidate.source,
@@ -2933,55 +2912,6 @@ function createSingleNativeExternalApp(
     return false;
   }
 
-  async function enforceOpenWhisprToolVersion(version: string | null | undefined) {
-    if (version === manifest.version && ((await openWhisprFloor()) ?? version) === version)
-      return true;
-    for (const tool of menuTools.values()) tool?.stop();
-    return false;
-  }
-
-  // The private profile survives Remove. Keep its highest verified version outside
-  // the guest's data and the disposable installation receipt.
-  const profileVersion = NodePath.join(base, "profile-version");
-  async function openWhisprFloor() {
-    return NodeFSP.readFile(profileVersion, "utf8").catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return null;
-      throw error;
-    });
-  }
-
-  async function protectOpenWhisprProfile(version: string | null) {
-    const saved = await openWhisprFloor();
-    if (!version && saved === null && (await inspectDirectoryRoot(profileDir, "profile")) === "dir")
-      throw new Error("Keep the existing OpenWhispr profile. Its version could not be verified.");
-    const candidate = version ?? manifest.version;
-    const receipt = (await readState()).version;
-    for (const floor of [saved, receipt]) {
-      if (floor == null) continue;
-      if (!manifest.normalizeVersion?.(floor) || !isVersionAtLeast(candidate, floor)) {
-        await enforceOpenWhisprToolVersion(null);
-        throw new Error("This profile needs a newer version of OpenWhispr. Both tools are off.");
-      }
-    }
-    if (version && version !== saved) await atomicWriteFile(profileVersion, version);
-  }
-
-  async function checkOpenWhisprInstall(
-    detected: Awaited<ReturnType<typeof detectInstall>>,
-    running: Awaited<ReturnType<typeof readRunningLaunch>>,
-  ) {
-    await enforceOpenWhisprToolVersion(detected?.version);
-    await checkOpenWhisprOwner(runner, running?.pid);
-    if (
-      !detected &&
-      (running || (await inspectDirectoryRoot(managedAppPath, "OpenWhispr")) !== "missing")
-    )
-      throw new Error(
-        "Could not verify OpenWhispr. Both tools are off. Check the app before continuing.",
-      );
-    await protectOpenWhisprProfile(detected?.version ?? null);
-  }
-
   async function statusImpl(): Promise<NativeExternalAppStatus & { hasProfileChanges: boolean }> {
     const [state, detected, running, backupExists] = await Promise.all([
       readState(),
@@ -2989,10 +2919,7 @@ function createSingleNativeExternalApp(
       supported ? readRunningLaunch() : Promise.resolve(null),
       hasBackup(),
     ]);
-    const compatible =
-      manifest.id !== "openwhispr" || (await enforceOpenWhisprToolVersion(detected?.version));
-    const enabledMods = compatible ? state.enabledMods : [];
-    const enabledSet = new Set(enabledMods);
+    const enabledSet = new Set(state.enabledMods);
     const canRollbackEdit = Boolean(manifest.editPrompt && state.canRollbackEdit && backupExists);
     return {
       id: manifest.id,
@@ -3011,7 +2938,7 @@ function createSingleNativeExternalApp(
       hasProfileChanges: canRollbackEdit && (await profileChanged().catch(() => false)),
       ...(state.profileEditId && { profileEditId: state.profileEditId }),
       ...(state.restoredEditId && { restoredEditId: state.restoredEditId }),
-      enabledMods,
+      enabledMods: state.enabledMods,
       mods: manifest.mods.map((mod) => ({ ...mod, enabled: enabledSet.has(mod.id) })),
     };
   }
@@ -3098,8 +3025,6 @@ function createSingleNativeExternalApp(
       signal?.throwIfAborted();
       const state = await readState();
       const existing = await detectInstall();
-      if (manifest.id === "openwhispr")
-        await checkOpenWhisprInstall(existing, await readRunningLaunch());
       if (repairOnly && (!existing || manifest.id !== "meetily" || !withModels))
         throw new Error("Reinstall Meetily before repairing its models.");
       const needsModels = manifest.id === "meetily" && withModels;
@@ -3177,20 +3102,11 @@ function createSingleNativeExternalApp(
             throw new Error("Unexpected Meetily release.");
           await provisionModels(models);
         }
-        if (manifest.id === "openwhispr") {
-          const staged = await readAppMetadata(stagedApp, manifest.executableName);
-          if (staged?.version !== manifest.version || staged.bundleId !== manifest.bundleId)
-            throw new Error("Unexpected OpenWhispr release.");
-          // A download may outlive a login launch or an external update.
-          await checkOpenWhisprInstall(null, null);
-        }
         const backup = `${managedAppPath}.prev-${NodeCrypto.randomUUID()}`;
         const hadPrev = await NodeFSP.stat(managedAppPath).then(
           () => true,
           () => false,
         );
-        if (manifest.id === "openwhispr" && hadPrev)
-          throw new Error("OpenWhispr changed during installation. Keep the existing copy.");
         signal?.throwIfAborted();
         beforePublish?.();
         if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
@@ -3200,12 +3116,9 @@ function createSingleNativeExternalApp(
           if (hadPrev) await NodeFSP.rename(backup, managedAppPath).catch(() => {});
           throw error;
         }
-        if (hadPrev) await removeBundleTree(backup).catch(() => {});
+        if (hadPrev) await NodeFSP.rm(backup, { recursive: true, force: true }).catch(() => {});
 
         signatureCache.delete(managedAppPath);
-        // Only mark the profile after publishing the verified pin. This also covers
-        // removal outside Desktop before the first launch.
-        if (manifest.id === "openwhispr") await protectOpenWhisprProfile(manifest.version);
         const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
         await writeState({
           ...synced,
@@ -3220,7 +3133,7 @@ function createSingleNativeExternalApp(
             .execFile("/usr/bin/hdiutil", ["detach", mountPoint, "-force"])
             .catch(() => {});
         }
-        await removeBundleTree(workDir).catch(() => {});
+        await NodeFSP.rm(workDir, { recursive: true, force: true }).catch(() => {});
       }
     });
   }
@@ -3233,13 +3146,6 @@ function createSingleNativeExternalApp(
     mods: readonly string[],
     changedMod?: string,
   ) {
-    if (manifest.id === "openwhispr" && mods.length) {
-      const current = await detectInstall();
-      if (!(await enforceOpenWhisprToolVersion(current?.version))) return;
-      const guest = await readRecordedLaunch();
-      if (guest?.pid !== pid) throw new Error("OpenWhispr closed or changed while opening.");
-      await checkOpenWhisprOwner(runner, pid);
-    }
     for (const [id, menuTool] of menuTools) {
       if (!mods.includes(id)) continue;
       if (!menuTool) throw new Error("Menu bar tools require Agent Native Desktop.");
@@ -3279,22 +3185,9 @@ function createSingleNativeExternalApp(
         if (!menuTool) throw new Error("Menu bar tools require Agent Native Desktop.");
         if (enabled) {
           const installed = await detectInstall();
-          if (manifest.id === "openwhispr") {
-            await checkOpenWhisprInstall(installed, await readRunningLaunch());
-            if (installed && installed.version !== manifest.version)
-              throw new Error(
-                "Both tools are off for this version of OpenWhispr. Wait for a compatible Desktop update.",
-              );
-          }
           if (!installed) throw new Error(`Install ${manifest.name} before enabling this tool.`);
           await menuTool.prepare();
           const running = await readRunningLaunch();
-          if (manifest.id === "openwhispr") {
-            const current = await detectInstall();
-            await checkOpenWhisprInstall(current, running);
-            if (current?.version !== manifest.version)
-              throw new Error("OpenWhispr changed. Both tools are off.");
-          }
           if (running && running.appPath === installed.appPath) {
             await menuTool.start(running.pid, running.appPath);
           }
@@ -3779,8 +3672,6 @@ function createSingleNativeExternalApp(
       const detected = await detectInstall(() => {
         unverified = true;
       });
-      const running = detected || manifest.id === "openwhispr" ? await readRunningLaunch() : null;
-      if (manifest.id === "openwhispr") await checkOpenWhisprInstall(detected, running);
       if (!detected) {
         throw new Error(
           unverified
@@ -3791,6 +3682,7 @@ function createSingleNativeExternalApp(
 
       // Check running state before syncing profile so live browser writes never race a running
       // instance, and a second Open on a system browser never spawns a duplicate profile run.
+      const running = await readRunningLaunch();
       if (
         running &&
         resolvedOptions.localExtensionDirs &&
@@ -3876,7 +3768,12 @@ function createSingleNativeExternalApp(
             message: "Meetily needs verified Parakeet and Qwen models in its private profile.",
           });
       }
-      if (manifest.id === "handy" || manifest.id === "hex" || manifest.id === "meetily") {
+      if (
+        manifest.id === "handy" ||
+        manifest.id === "hex" ||
+        manifest.id === "meetily" ||
+        manifest.id === "openwhispr"
+      ) {
         const { stdout } = await runner.execFile("/usr/bin/osascript", [
           "-l",
           "JavaScript",
@@ -3959,27 +3856,6 @@ function run([id]) {
         throw new Error(`Quit the running isolated ${manifest.name} instance before removing it.`);
       }
       const state = await readState();
-      if (manifest.id === "openwhispr") {
-        await checkOpenWhisprOwner(runner, undefined, managedAppPath);
-        const existing = await detectInstall();
-        // A failed signature check blocks use, but a receipt still identifies the
-        // managed installation. Never infer a profile version from an untrusted plist.
-        if (
-          !existing &&
-          state.source !== "managed" &&
-          (await inspectDirectoryRoot(managedAppPath, "OpenWhispr")) !== "missing"
-        )
-          throw new Error("Could not identify the managed OpenWhispr installation.");
-        const saved = await openWhisprFloor();
-        let highest = saved;
-        for (const version of [state.version, existing?.version]) {
-          if (!version) continue;
-          if (!manifest.normalizeVersion?.(version))
-            throw new Error("Could not verify the OpenWhispr profile version.");
-          if (!highest || isVersionAtLeast(version, highest)) highest = version;
-        }
-        if (highest && highest !== saved) await atomicWriteFile(profileVersion, highest);
-      }
       ghosttyTabs?.stop();
       ghosttyHud?.stop();
       for (const tool of menuTools.values()) tool?.stop();
@@ -4022,11 +3898,9 @@ function run([id]) {
         }
       }
       // Preserve profileDir so user workspaces, extensions and personal overrides survive removal.
-      if (manifest.id === "openwhispr")
-        await checkOpenWhisprOwner(runner, undefined, managedAppPath);
       await NodeFSP.rm(backupDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
-      await uninstallBundle(managedAppPath);
+      await NodeFSP.rm(managedAppPath, { recursive: true, force: true }).catch(() => {});
       signatureCache.clear();
       if (cleanupErrors.length > 0) {
         // Persist recoverable state so a follow-up remove finishes reverting once invalid files are fixed.

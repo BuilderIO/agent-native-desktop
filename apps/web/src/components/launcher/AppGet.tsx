@@ -16,7 +16,6 @@ import { isExternalNativeApp } from "./nativeExternalClient";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { acquire, reserveInstallFailure, showSetupPage, useLibrary } from "./library";
-import { openWhisprRefusalMessage } from "./launcherError";
 import { source } from "./sourceClient";
 
 export function AppGet({
@@ -147,11 +146,7 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
       failInline(app.name, () => getCatalogApp(app, router, showSetup));
       return;
     }
-    const refusal =
-      outcome === "openWhisprRunning" || outcome === "openWhisprNewer" ? outcome : undefined;
-    const failureMessage = refusal
-      ? openWhisprRefusalMessage(refusal)
-      : installFailureText(app.name, outcome);
+    const failureMessage = installFailureText(app.name, outcome);
     if (setup) {
       const failed =
         outcome &&
@@ -161,7 +156,7 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
         failed
           ? {
               retry: () => getCatalogApp(app, router, true),
-              ...(!refusal && { resume: () => getCatalogApp(app, router, true, true) }),
+              resume: () => getCatalogApp(app, router, true, true),
               ...(failureMessage && { failureMessage }),
             }
           : undefined,
@@ -172,7 +167,7 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
       failInline(
         app.name,
         () => getCatalogApp(app, router, false),
-        refusal ? undefined : () => getCatalogApp(app, router, false, true),
+        () => getCatalogApp(app, router, false, true),
         failureMessage,
       );
     }

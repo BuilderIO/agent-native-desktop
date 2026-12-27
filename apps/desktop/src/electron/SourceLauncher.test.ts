@@ -4915,11 +4915,8 @@ ${original}`,
   });
 });
 
-it("leaves terminals and recording apps open and keeps other native apps restartable", async () => {
+it("never offers to quit Ghostty to reload it, and leaves other native apps restartable", async () => {
   await using app = await fixture();
-  expect(await app.handle({ action: "nativeReloadStatus", id: "openwhispr" })).toMatchObject({
-    nativeReload: { running: false, applyMode: "manual" },
-  });
   expect(await app.handle({ action: "nativeReloadStatus", id: "ghostty" })).toMatchObject({
     nativeReload: { running: false, applyMode: "manual" },
   });

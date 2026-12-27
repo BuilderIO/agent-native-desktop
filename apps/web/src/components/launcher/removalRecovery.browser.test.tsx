@@ -3,7 +3,6 @@ import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { ToastProvider } from "../ui/toast";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
@@ -409,46 +408,3 @@ it.each([
     }
   },
 );
-
-it.each([
-  "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
-  "Quit the running isolated OpenWhispr instance before removing it.",
-])("keeps OpenWhispr installed without AI recovery when busy: %s", async (reason) => {
-  vi.clearAllMocks();
-  const target = editors.find((entry) => entry.id === "openwhispr")!;
-  rememberNativeInstall(target.id, "1.12.8");
-  const receipt = removalReceipt(target.id);
-  source.mockImplementation(async ({ action }) => {
-    if (action === "nativeExternalRemove")
-      throw new Error("Error invoking remote method 'desktop:launcher-source': Error: " + reason);
-    return { nativeExternal: { id: target.id, installed: true, mods: [] } };
-  });
-  await using _screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <ToastProvider>
-        <ConfirmDialogHost />
-      </ToastProvider>
-    </GTProvider>,
-  );
-  try {
-    const done = uninstallApp(target);
-    const dialog = page.getByRole("alertdialog");
-    await expect.element(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
-    expect(await done).toBe("busy");
-    await expect
-      .element(
-        page.getByText(
-          "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
-          { exact: true },
-        ),
-      )
-      .toBeVisible();
-    expect(removalReceipt(target.id)).toBe(receipt);
-    expect(handoff).not.toHaveBeenCalled();
-    expect(open).not.toHaveBeenCalled();
-  } finally {
-    source.mockResolvedValue({ nativeExternal: { id: target.id, installed: false, mods: [] } });
-    await removeEditor(target);
-  }
-});
