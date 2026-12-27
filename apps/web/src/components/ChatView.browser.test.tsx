@@ -487,6 +487,8 @@ it("a waiting send follows Auto balance to another machine, but not a project sw
     await runAtomCommand(appAtomRegistry, environmentCatalog.remove, other);
   });
   await using app = await openApp(`/draft/${draftId}`);
+  // Exercise a destination where the client must look up the worktree base.
+  await act(() => setFakeCapabilities({ worktreeLaunchDefaultBaseRef: false }));
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
