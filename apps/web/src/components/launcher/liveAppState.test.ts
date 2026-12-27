@@ -56,6 +56,8 @@ vi.mock("./library", () => ({
     { id: "photocraft", name: "PhotoCraft" },
     { id: "t3", name: "T3" },
     { id: "ghostty", name: "Ghostty" },
+    { id: "meetily", name: "Meetily Community" },
+    { id: "openwhispr", name: "OpenWhispr" },
     { id: "hex", name: "Hex" },
     ...["zed", "dbeaver", "appflowy", "mailspring"].map((id) => ({ id, name: id })),
     { id: "zen", name: "Zen" },
@@ -490,6 +492,105 @@ function nativeFixture(app = "zed") {
   });
   return { status, reload };
 }
+
+it.each([
+  ["correct-transcript", "Correct transcript", "Label speakers"],
+  ["label-speakers", "Label speakers", "Correct transcript"],
+] as const)("verifies the Meetily %s switch without claiming a live edit", async (id, on, off) => {
+  const app = "meetily";
+  const { nativeExternalListing } = await import("./nativeExternalClient");
+  const listing = nativeExternalListing(app);
+  nativeFixture(app);
+  const saved = (enabled: boolean) => ({
+    ...host.native,
+    version: "0.5.1",
+    pinnedVersion: "0.5.1",
+    appPath: "/private/test.app",
+    profileDir: "/private/profile",
+    editableWorkspace: "",
+    canRollbackEdit: false,
+    enabledMods: enabled ? [id] : [],
+    mods: listing?.mods.map((mod) => ({ ...mod, enabled: enabled && mod.id === id })),
+  });
+  host.native = saved(false);
+  host.setMod.mockImplementationOnce(async () => {
+    host.native = saved(true);
+    return host.native;
+  });
+  const result = await appControl({ action: "installMod", app, mods: [id] }, context);
+  expect(result.status).toBe("ok");
+  expect(result.state?.installedMods).toMatchObject([{ id, configured: true, enabled: null }]);
+  for (const text of [
+    "0.5.1",
+    on + " is on",
+    off + " is off",
+    "macOS menu bar",
+    "Replace or Replace all",
+    "Label selection",
+  ])
+    expect(result.message).toContain(text);
+  expect(result.message.match(/explicitly attached/g)).toHaveLength(1);
+  expect(result.state?.native?.nextStep.match(/explicitly attached/g)).toHaveLength(1);
+  expect(JSON.stringify(result)).not.toContain("/private/");
+  host.setMod.mockResolvedValueOnce(saved(false));
+  const stale = await appControl({ action: "removeMod", app, mods: [id] }, context);
+  expect(stale.status).toBe("failed");
+  host.native = { ...saved(true), verified: false };
+  const unverified = (await readLiveAppState(app))?.native?.nextStep;
+  expect(unverified).not.toContain("macOS menu bar");
+  expect(unverified?.match(/explicitly attached/g)).toHaveLength(1);
+});
+
+it.each([
+  ["transcript-corrections", "Fix transcript terms", "Check captions"],
+  ["caption-check", "Check captions", "Fix transcript terms"],
+] as const)(
+  "verifies the OpenWhispr %s switch without claiming a live edit",
+  async (id, on, off) => {
+    const app = "openwhispr";
+    const { nativeExternalListing } = await import("./nativeExternalClient");
+    const listing = nativeExternalListing(app);
+    nativeFixture(app);
+    const saved = (enabled: boolean) => ({
+      ...host.native,
+      version: "1.12.8",
+      pinnedVersion: "1.12.8",
+      appPath: "/private/test.app",
+      profileDir: "/private/profile",
+      editableWorkspace: "",
+      canRollbackEdit: false,
+      enabledMods: enabled ? [id] : [],
+      mods: listing?.mods.map((mod) => ({ ...mod, enabled: enabled && mod.id === id })),
+    });
+    host.native = saved(false);
+    host.setMod.mockImplementationOnce(async () => {
+      host.native = saved(true);
+      return host.native;
+    });
+    const result = await appControl({ action: "installMod", app, mods: [id] }, context);
+    expect(result.status).toBe("ok");
+    expect(result.state?.installedMods).toMatchObject([{ id, configured: true, enabled: null }]);
+    for (const text of [
+      "1.12.8",
+      on + " is on",
+      off + " is off",
+      "macOS menu bar",
+      "Save corrected copy",
+      "Save WebVTT",
+    ])
+      expect(result.message).toContain(text);
+    expect(result.message.match(/explicitly provides/g)).toHaveLength(1);
+    expect(result.state?.native?.nextStep.match(/explicitly provides/g)).toHaveLength(1);
+    expect(JSON.stringify(result)).not.toContain("/private/");
+    host.setMod.mockResolvedValueOnce(saved(false));
+    const stale = await appControl({ action: "removeMod", app, mods: [id] }, context);
+    expect(stale.status).toBe("failed");
+    host.native = { ...saved(true), verified: false };
+    const unverified = (await readLiveAppState(app))?.native?.nextStep;
+    expect(unverified).not.toContain("macOS menu bar");
+    expect(unverified?.match(/explicitly provides/g)).toHaveLength(1);
+  },
+);
 
 it("verifies Hex switches separately from the running guest", async () => {
   const app = "hex";

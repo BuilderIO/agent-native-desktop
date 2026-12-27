@@ -658,6 +658,7 @@ type Session = {
   busy: string | null;
   getting: readonly string[];
   cancelEditorGet: ReadonlyMap<string, () => void>;
+  cancelMeetilyRepair: (() => void) | null;
   installFailures: ReadonlyMap<string, InstallFailure>;
   // The app whose Get is only waiting for the user's choice: nothing is running for it.
   choosing: string | null;
@@ -753,6 +754,7 @@ let session: Session = {
   busy: null,
   getting: [],
   cancelEditorGet: new Map(),
+  cancelMeetilyRepair: null,
   installFailures: new Map(),
   choosing: null,
   error: "",
@@ -2007,23 +2009,38 @@ export async function acquireForMod(
   return !app.web && !app.url && canOpenSourceEdition(app) && !prerequisiteErrors.has(app.id);
 }
 
-async function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
+function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
+  return cancellableGet(
+    {
+      action: "open",
+      background: true,
+      ...(app.id !== t3App.id && { id: app.id }),
+    },
+    signal,
+  );
+}
+
+// The host owns the inactivity deadline only while this exact Get is in flight.
+const nativeTransfers = new WeakSet<AbortSignal>();
+export function nativeTransferActive(signal: AbortSignal) {
+  return !signal.aborted && nativeTransfers.has(signal);
+}
+
+async function cancellableGet(request: Parameters<typeof source>[0], signal?: AbortSignal) {
   const requestId = randomUUID();
   let drain: Promise<unknown> | undefined;
   const cancel = () => {
     drain = source({ action: "cancelOpen", requestId }).catch(() => undefined);
   };
-  signal.throwIfAborted();
-  signal.addEventListener("abort", cancel, { once: true });
+  signal?.throwIfAborted();
+  signal?.addEventListener("abort", cancel, { once: true });
+  const transfer = request.action === "nativeExternalInstall" && signal;
+  if (transfer) nativeTransfers.add(transfer);
   try {
-    return await source({
-      action: "open",
-      requestId,
-      background: true,
-      ...(app.id !== t3App.id && { id: app.id }),
-    });
+    return await source({ ...request, requestId });
   } finally {
-    signal.removeEventListener("abort", cancel);
+    if (transfer) nativeTransfers.delete(transfer);
+    signal?.removeEventListener("abort", cancel);
     await drain;
   }
 }
@@ -2138,6 +2155,7 @@ async function acquireCatalogApp(
   visible: () => boolean,
   signal?: AbortSignal,
   direct = false,
+  atCatalogOrigin?: () => boolean,
 ) {
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
     return { status: "unavailable" as const };
@@ -2167,6 +2185,7 @@ async function acquireCatalogApp(
     current: visible,
     signal,
     direct,
+    atCatalogOrigin,
     reportIssue: (message, canRepair = false) => {
       issue = message;
       repairable = canRepair;
@@ -2308,6 +2327,9 @@ function isKnownHostDownloadMessage(detail: string): boolean {
     // LauncherPackages.ts:625, 869, 954
     /^PhotoCraft font download failed$/.test(trimmed) ||
     /^The Agent Native download (?:failed|is unavailable)\./.test(trimmed) ||
+    // Inactivity and model HTTP errors are safe to categorize without exposing paths.
+    trimmed === "Download stalled for five minutes. Check your connection and try again." ||
+    /^Meetily model download failed \(HTTP \d{3}\)\.$/.test(trimmed) ||
     // Node/undici fetch error crossing IPC as text
     /^(?:fetch failed|Failed to fetch)$/.test(trimmed)
   );
@@ -2597,6 +2619,7 @@ export async function acquire(
         action: "get" | "open";
         reportIssue: (message: string, repairable?: boolean) => void;
         direct?: boolean;
+        atCatalogOrigin?: (() => boolean) | undefined;
         current: () => boolean;
         signal?: AbortSignal | undefined;
       },
@@ -2620,6 +2643,7 @@ export async function acquire(
           visible,
           install.signal,
           "direct" in install,
+          "direct" in install ? undefined : install.atCatalogOrigin,
         );
         if (result.status === "failed") {
           if (result.detail === installHints.space) failureReason = "spaceFailed";
@@ -2638,7 +2662,7 @@ export async function acquire(
   const continuing = !!chatRequest?.signal;
   const signal = chatRequest?.signal ?? prerequisite;
   if (signal?.aborted) return "declined" as const;
-  const parallel = action === "get" || !!prerequisite;
+  let parallel = action === "get" || !!prerequisite;
   if ((!continuing && appBusy(app.id)) || (!parallel && session.busy)) return "busy" as const;
   if (!canLaunch(app) || (action === "get" && !canGet(app))) return;
   const foreground = !prerequisite && (typeof input === "string" || input.current());
@@ -2842,8 +2866,35 @@ export async function acquire(
         return;
       }
       if (action === "get") {
-        const installed = await source({ action: "nativeExternalInstall", id: app.id });
-        if (signal?.aborted) return "declined" as const;
+        if (app.id === "meetily") {
+          const { requestConfirmDialog } = await import("~/confirmDialog");
+          // Thread visibility controls launching and focus. The unchanged catalog
+          // route can also host this question for its own active, authorized Get.
+          const canConfirm = () =>
+            !signal?.aborted &&
+            selection === requestedFrom &&
+            (stillHere() || chatRequest?.atCatalogOrigin?.() === true);
+          if (!canConfirm()) return "declined" as const;
+          const approved = await requestConfirmDialog(
+            m(
+              msg(
+                "Download Meetily Community 0.5.1 (48.1 MB) from Zackriya Solutions and five local model files (3.41 GB) from Hugging Face? Parakeet transcribes recordings and Qwen generates summaries on this Mac.",
+              ),
+            ),
+            { variant: "default" },
+          );
+          if (approved !== true || !canConfirm()) return "declined" as const;
+        }
+        const install = {
+          action: "nativeExternalInstall",
+          id: app.id,
+          ...(app.id === "meetily" ? { consented: true } : {}),
+        } as const;
+        const installed =
+          app.id === "meetily" || app.id === "openwhispr"
+            ? await cancellableGet(install, signal)
+            : await source(install);
+        if (signal?.aborted || installed.setupIssue === "cancelled") return "declined" as const;
         if (!installed.nativeExternal?.installed || installed.nativeExternal.id !== app.id) {
           throw new Error(m(msg`Could not install ${{ name: app.name }}. Try again.`));
         }
@@ -2883,7 +2934,62 @@ export async function acquire(
         return;
       }
       setGetStage(app.id, "opening");
-      const launched = await source({ action: "nativeExternalLaunch", id: app.id });
+      let launched = await source({ action: "nativeExternalLaunch", id: app.id });
+      if (app.id === "meetily" && launched.meetilyRepairRequired) {
+        const { requestConfirmDialog } = await import("~/confirmDialog");
+        if (!stillHere()) return "superseded" as const;
+        const approved = await requestConfirmDialog(
+          m(
+            msg(
+              "Repair Meetily’s local models? Download missing or changed files from Hugging Face (up to 3.41 GB). Changed files will be kept as backups.",
+            ),
+          ),
+          { variant: "default" },
+        );
+        if (approved !== true || !stillHere()) return "declined" as const;
+        // A repair starts as Open. Once approved it belongs to this app alone,
+        // just like Get, so other apps can open while the host drains a cancellation.
+        const controller = signal ? undefined : new AbortController();
+        const cancel = () => controller?.abort();
+        const repairSignal = signal ?? controller?.signal;
+        if (controller) {
+          parallel = true;
+          patch({
+            busy: null,
+            getting: [...session.getting, app.id],
+            cancelEditorGet: new Map(session.cancelEditorGet).set(app.id, cancel),
+            cancelMeetilyRepair: cancel,
+          });
+        }
+        try {
+          setGetStage(app.id, "downloading");
+          const repaired = await cancellableGet(
+            {
+              action: "nativeExternalInstall",
+              id: app.id,
+              consented: true,
+              repairOnly: true,
+            },
+            repairSignal,
+          );
+          if (repaired.setupIssue === "cancelled" || repairSignal?.aborted)
+            return "declined" as const;
+          if (!stillHere()) return "superseded" as const;
+          if (repaired.nativeExternal?.id !== app.id || !repaired.nativeExternal.installed)
+            throw new Error(m(msg`Could not install ${{ name: app.name }}. Try again.`));
+        } catch (cause) {
+          if (repairSignal?.aborted) return "declined" as const;
+          throw cause;
+        } finally {
+          if (session.cancelMeetilyRepair === cancel) {
+            const cancelEditorGet = new Map(session.cancelEditorGet);
+            if (cancelEditorGet.get(app.id) === cancel) cancelEditorGet.delete(app.id);
+            patch({ cancelEditorGet, cancelMeetilyRepair: null });
+          }
+        }
+        setGetStage(app.id, "opening");
+        launched = await source({ action: "nativeExternalLaunch", id: app.id });
+      }
       if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
         throw new Error(m(msg`Could not open ${{ name: app.name }}. Try again.`));
       }

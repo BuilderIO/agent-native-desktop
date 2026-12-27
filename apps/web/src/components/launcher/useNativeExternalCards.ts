@@ -13,9 +13,9 @@ export function useNativeExternalCards(appId: string, state: NativeExternalAppSt
   const listing = nativeExternalListing(appId);
   const appName = listing?.name ?? appId;
   const copyById = new Map(listing?.mods.map((mod) => [mod.id, mod]) ?? []);
-  // A retired offer stays manageable only where it is already on.
+  // Existing tools stay manageable when their listing is hidden or retired.
   const visible = (state?.mods ?? []).filter(
-    (mod) => mod.enabled || !isRetiredNativeMod(appId, mod.id),
+    (mod) => mod.enabled || (listing?.storeEnabled && !isRetiredNativeMod(appId, mod.id)),
   );
   const mods: NativeMod[] = visible.map((mod) => {
     const copy = copyById.get(mod.id);

@@ -12,14 +12,15 @@ import {
 } from "../src/electron/NativeExternalApp.ts";
 import helio from "../../../agent-native/upstream/mods/helio/source.json" with { type: "json" };
 import musescore from "../../../agent-native/upstream/mods/musescore/source.json" with { type: "json" };
+import meetily from "../../../agent-native/upstream/mods/meetily/source.json" with { type: "json" };
 
-for (const id of ["musescore", "helio"] as const) {
+for (const id of ["musescore", "helio", "meetily"] as const) {
   NodeTest.test(`verify the official ${id} disk image without launching the app`, async (t) => {
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone verifier checks host OS.
     NodeAssert.equal(NodeOS.platform(), "darwin");
     // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone verifier checks host architecture.
     NodeAssert.equal(NodeOS.arch(), "arm64");
-    const source = id === "musescore" ? musescore : helio;
+    const source = { musescore, helio, meetily }[id];
     const dmg = source.upstream.macosDmg;
     const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
     NodeAssert.equal(manifest.sourceUrl, source.upstream.repository);
@@ -61,6 +62,15 @@ for (const id of ["musescore", "helio"] as const) {
     NodeAssert.equal(installed.teamId, dmg.teamId);
     NodeAssert.equal(installed.version, dmg.shortVersion);
     NodeAssert.equal(installed.appPath, NodePath.join(root, id, dmg.bundleName));
+    if (id === "meetily") {
+      const assessment = await run(
+        "/usr/sbin/spctl",
+        ["-a", "-t", "execute", "-vv", installed.appPath!],
+        { env },
+      );
+      NodeAssert.match(assessment.stderr, /^source=Notarized Developer ID$/m);
+      NodeAssert.equal((await apps.install(id)).appPath, installed.appPath);
+    }
     const contents = NodePath.join(installed.appPath!, "Contents");
     for (const [key, value] of Object.entries({
       CFBundleIdentifier: dmg.bundleId,
@@ -84,7 +94,7 @@ for (const id of ["musescore", "helio"] as const) {
     const project = NodePath.join(
       profile,
       "Documents",
-      id === "musescore" ? "score.mscz" : "song.helio",
+      { musescore: "score.mscz", helio: "song.helio", meetily: "review.wav" }[id],
     );
     await NodeFSP.writeFile(project, "fixture", { flag: "wx" });
     let enabled = installed;
@@ -92,6 +102,15 @@ for (const id of ["musescore", "helio"] as const) {
     for (const mod of resources) {
       enabled = await apps.setMod(id, mod.id, true);
       await NodeFSP.access(NodePath.join(profile, mod.resource));
+    }
+    if (id === "meetily") {
+      NodeAssert.deepEqual(
+        manifest.mods.map((tool) => tool.id),
+        meetily.storeMods,
+      );
+      NodeAssert.ok(manifest.mods.every((tool) => tool.menuBar));
+      NodeAssert.equal(installed.running, false);
+      await NodeAssert.rejects(apps.meeting({ action: "inspect" }));
     }
     const launch = manifest.buildLaunch(profile, {}, undefined, enabled.enabledMods);
     NodeAssert.equal(launch.env.HOME, profile);
