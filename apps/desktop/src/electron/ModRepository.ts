@@ -55,7 +55,7 @@ export interface CanonicalModBundle {
   readonly files: CanonicalModFiles;
 }
 
-export function modFolderSlug(proposal: Proposal, digest: string): string {
+function modFolderSlug(proposal: Proposal, digest: string): string {
   const explicit = proposal.mod.id?.trim().toLowerCase();
   if (explicit && explicit.length <= 62 && SLUG_PATTERN.test(explicit)) return explicit;
   const fromTitle = proposal.listing.title
@@ -68,7 +68,7 @@ export function modFolderSlug(proposal: Proposal, digest: string): string {
   return `mod-${digest.slice(0, 12)}`;
 }
 
-export function modFolderPath(proposal: Proposal, digest: string): string {
+function modFolderPath(proposal: Proposal, digest: string): string {
   return `mods/${modFolderSlug(proposal, digest)}`;
 }
 
@@ -81,7 +81,7 @@ function githubRepoFromSource(source: string | undefined, app: string): string {
   return match?.[1] ?? `local/${app}`;
 }
 
-export function targetRepoForApp(app: string): string {
+function targetRepoForApp(app: string): string {
   if (app === "t3") return githubRepoFromSource(t3Guest.source, "t3");
   return githubRepoFromSource(editorSourceById(app)?.source, app);
 }

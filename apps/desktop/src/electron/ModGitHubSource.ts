@@ -260,7 +260,7 @@ function portablePackage(manifest: Record<string, unknown>, patch: Buffer) {
 }
 
 /** Accepts only the ZIP `an-mod share` writes. */
-export function readModZip(bytes: Buffer): Map<string, Buffer> {
+function readModZip(bytes: Buffer): Map<string, Buffer> {
   if (bytes.length > maxZip) throw new Error("Choose a mod ZIP made by an-mod share.");
   try {
     return new Map(Object.entries(unzip(bytes)));
