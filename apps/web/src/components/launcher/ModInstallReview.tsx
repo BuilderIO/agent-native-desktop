@@ -117,13 +117,10 @@ function Checks({ community }: { community: Community }) {
   const gt = useGT();
   const { ai, checker } = community;
   const name = checker?.name ?? "";
+  if (ai === "unavailable" && !community.warnings.length && !community.hosts.length) return null;
   return (
     <div className="space-y-1 rounded-lg border border-border/60 bg-muted/20 p-2.5 text-xs">
-      <p>
-        {community.warnings.length
-          ? gt`Basic checks found things to know:`
-          : gt`Basic checks found nothing blocked.`}
-      </p>
+      {community.warnings.length > 0 && <p>{gt`Basic checks found things to know:`}</p>}
       {community.warnings.map((warning) => (
         <p key={warning} className="text-warning-foreground wrap-anywhere">
           {warning}
@@ -137,7 +134,9 @@ function Checks({ community }: { community: Community }) {
           <p className="wrap-anywhere">
             {ai.verdict === "block"
               ? gt`${{ name }} found a serious problem: ${{ summary: ai.summary }}`
-              : gt`${{ name }} checked it: ${{ summary: ai.summary }}`}
+              : ai.verdict === "ok" && ai.concerns.length === 0
+                ? gt`AI found no obvious security issues in the code.`
+                : gt`${{ name }} checked it: ${{ summary: ai.summary }}`}
           </p>
           {ai.concerns.map((concern) => (
             <p key={concern} className="wrap-anywhere">
@@ -150,9 +149,7 @@ function Checks({ community }: { community: Community }) {
           <Spinner size="xs" aria-hidden />
           {gt`${{ name }} is checking the code…`}
         </p>
-      ) : ai === "unavailable" ? (
-        <p>{gt`No AI check was run. Connect Claude to add one.`}</p>
-      ) : (
+      ) : ai === "unavailable" ? null : (
         <div className="flex flex-wrap items-center gap-2">
           <p role="status" className="min-w-0 flex-1 text-muted-foreground">
             {ai === "unchecked"
@@ -174,7 +171,6 @@ export function ModInstallReview({ thread }: { thread: ScopedThreadRef }) {
   if (!review) return null;
   const { community, built, problem } = review;
   const blocked = typeof community?.ai === "object" && community.ai.verdict === "block";
-  const unchecked = !!community && typeof community.ai !== "object";
   return (
     <div className="max-h-80 space-y-2 overflow-auto border-b border-border px-4 py-2 text-sm">
       {problem ? (
@@ -215,13 +211,7 @@ export function ModInstallReview({ thread }: { thread: ScopedThreadRef }) {
             disabled={community?.ai === "checking"}
             onClick={() => review.decide(true)}
           >
-            {built
-              ? gt`Keep`
-              : !community
-                ? gt`Build preview`
-                : unchecked
-                  ? gt`Try without AI check`
-                  : gt`Try in app`}
+            {built ? gt`Keep` : !community ? gt`Build preview` : gt`Try in app`}
           </Button>
         )}
         <Button size="sm" variant="outline" onClick={() => review.decide(false)}>
