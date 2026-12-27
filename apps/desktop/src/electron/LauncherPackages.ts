@@ -757,16 +757,35 @@ export function createLauncherPackages(
     }
   }
   const mounted = new Map<string, Mounted>();
-  // Only a verified fallback document pins its assets. A new document or
-  // package must resolve the selected edition again, including after repair.
-  const fallbacks = new Map<
-    string,
-    { app: Mounted | undefined; edition: LauncherEditionOverride }
-  >();
+  // A document can still request code and borrowed data after Mods publishes its replacement.
+  // Keep the exact pair it loaded until the next document takes over.
   const served = new Map<
     string,
-    { editionId: string; generation: number; archive: Mounted; theme: boolean }
+    {
+      edition: LauncherEditionOverride | undefined;
+      generation: number;
+      archive: Mounted | undefined;
+      theme: boolean;
+      held: boolean;
+    }
   >();
+  function releasePage(id: string) {
+    const page = served.get(id);
+    if (page?.archive && page.archive.files !== mounted.get(id)?.files) page.archive.close();
+    served.delete(id);
+  }
+  function holdPage(id: string) {
+    const page = served.get(id);
+    if (page && hooks?.isOpen?.(id)) page.held = true;
+  }
+  function retire(id: string, archive: Mounted) {
+    const page = served.get(id);
+    if (page?.archive?.files === archive.files) {
+      if (page.held) return;
+      served.delete(id);
+    }
+    archive.close();
+  }
   let generation = 0;
   type Open = { frequency: Frequency; release: Release };
   const pending = new Map<string, { task: Promise<unknown>; open: Open | undefined }>();
@@ -911,14 +930,27 @@ export function createLauncherPackages(
   }
 
   return {
+    holdPage,
+    servingEdition(id: string, editionId: string) {
+      const page = served.get(id);
+      return !!page?.held && page.edition?.id === editionId;
+    },
     servedEditor(id: string) {
       const entry = served.get(id);
-      if (entry && entry.archive === mounted.get(id))
-        return { editionId: entry.editionId, generation: entry.generation, theme: entry.theme };
+      if (entry?.archive && entry.archive === mounted.get(id))
+        return {
+          editionId: entry.edition?.id ?? "stock",
+          generation: entry.generation,
+          theme: entry.theme,
+        };
       return undefined;
     },
     version(id: string) {
       return mounted.get(id)?.version;
+    },
+    async installedVersion(id: string) {
+      if (!/^[a-z0-9-]+$/.test(id)) throw new Error("Unknown launcher package");
+      return mounted.get(id)?.version ?? (await readMetadata(NodePath.join(base, id)))?.version;
     },
     status(id: string) {
       if (!/^[a-z0-9-]+$/.test(id)) throw new Error("Unknown launcher package");
@@ -983,6 +1015,16 @@ export function createLauncherPackages(
           checkedAt: current.checkedAt,
         };
         const stagingJob = staging.get(id);
+        const beforeUpgrade = async () => {
+          const { version, sha256 } = release;
+          if (frequency === "now") holdPage(id);
+          await hooks?.onBeforeUpgrade?.({
+            id,
+            automatic: frequency !== "now",
+            from: prior ? { version: prior.version, sha256: prior.sha256 } : { version, sha256 },
+            to: { version, sha256 },
+          });
+        };
         const desktopVersion =
           hooks?.desktopVersion && parseSemver(hooks.desktopVersion)
             ? hooks.desktopVersion
@@ -1020,6 +1062,11 @@ export function createLauncherPackages(
                 (checkedAt >= existing.checkedAt &&
                   checkedAt - existing.checkedAt < intervals[frequency]))))
         ) {
+          if (frequency === "now") {
+            if (closedVersion && hooks?.isOpen?.(id))
+              throw new Error("The package is still in use.");
+            await beforeUpgrade();
+          }
           if (raisedDesktopVersion) {
             await writeMetadata(directory, {
               version: current.version,
@@ -1100,8 +1147,14 @@ export function createLauncherPackages(
           }));
         // A closed tab only speaks for its window. Check every frame after the download,
         // inside the queue that holds back subsequent opens until the swap finishes.
-        if (closedVersion && current && next !== current && hooks?.isOpen?.(id)) {
-          next.close();
+        if (
+          (closedVersion || request || frequency !== "now") &&
+          current &&
+          next !== current &&
+          hooks?.isOpen?.(id)
+        ) {
+          if (next !== current) next.close();
+          if (existing && !closedVersion && frequency !== "now") return existing;
           throw new Error("The package is still in use.");
         }
         if (current && request) {
@@ -1116,16 +1169,11 @@ export function createLauncherPackages(
         request?.onProgress("Applying the verified package");
         const upgrading = prior && prior.sha256 !== sha256;
         // A staged rebuild opens on the next launch without replaying source changes.
-        if (upgrading && (!sameVersion || frequency !== "open") && hooks?.onBeforeUpgrade) {
+        if (frequency === "now" || (upgrading && (!sameVersion || frequency !== "open"))) {
           try {
-            await hooks.onBeforeUpgrade({
-              id,
-              automatic: frequency !== "now",
-              from: { version: prior.version, sha256: prior.sha256 },
-              to: { version, sha256 },
-            });
+            await beforeUpgrade();
           } catch (error) {
-            next.close();
+            if (next !== current) next.close();
             if (current) {
               const previous = validPrevious(current, current.previous);
               if (existing && frequency !== "now") {
@@ -1192,7 +1240,7 @@ export function createLauncherPackages(
           ...(installedDesktopVersion ? { desktopVersion: installedDesktopVersion } : {}),
         });
         if (current !== next) {
-          if (!closedUpdate) current?.close();
+          if (!closedUpdate && current) retire(id, current);
           // On first Get the pin may have changed after a crash. Only prune archives already
           // present before this attempt, after the replacement index has been published.
           const keep = new Set<string>([sha256, ...(previous ? [previous.sha256] : [])]);
@@ -1241,6 +1289,7 @@ export function createLauncherPackages(
         };
         let transaction: RollbackTransaction | undefined;
         try {
+          holdPage(id);
           transaction = (await hooks?.onBeforeRollback?.(rollbackContext)) ?? undefined;
           if (transaction) {
             await writeMetadata(directory, {
@@ -1259,7 +1308,7 @@ export function createLauncherPackages(
           throw error;
         }
         mounted.delete(id);
-        current.close();
+        retire(id, current);
         try {
           await transaction?.commit();
         } catch (error) {
@@ -1294,10 +1343,9 @@ export function createLauncherPackages(
         job?.controller.abort();
         await job?.done;
         await hooks?.onBeforeRemove?.(id);
+        releasePage(id);
         mounted.get(id)?.close();
         mounted.delete(id);
-        fallbacks.delete(id);
-        served.delete(id);
         // Removing the app ends its PostHog session instead of leaving a token behind.
         if (id === "posthog") await hooks?.posthogHost?.signOut();
         if (directory) await NodeFSP.rm(directory, { recursive: true, force: true });
@@ -1323,7 +1371,6 @@ export function createLauncherPackages(
         !runtimeRequest
       )
         return new Response(null, { status: 405 });
-      const app = mounted.get(id);
       const documentRequest =
         url.pathname === "/" ||
         url.pathname === "/index.html" ||
@@ -1331,11 +1378,11 @@ export function createLauncherPackages(
         request.destination === "document" ||
         request.destination === "iframe";
       const copy = url.searchParams.has("photoCopy");
-      const pinned = fallbacks.get(id);
-      if (pinned && (pinned.app !== app || (documentRequest && !copy))) fallbacks.delete(id);
-      const edition =
-        (!copy ? fallbacks.get(id)?.edition : undefined) ??
-        (await hooks?.resolveEdition?.(id, app?.version ?? ""));
+      if (documentRequest) await pending.get(id)?.task.catch(() => {});
+      const page = documentRequest || copy ? undefined : served.get(id);
+      const held = page?.held || (page?.edition?.verifyAsset && page.archive === mounted.get(id));
+      const app = held ? page.archive : mounted.get(id);
+      const edition = held ? page.edition : await hooks?.resolveEdition?.(id, app?.version ?? "");
       if (runtimeRequest && id !== "presenton") {
         if (!edition?.handleRuntime) return new Response(null, { status: 404 });
         return edition.handleRuntime(request);
@@ -1364,14 +1411,16 @@ export function createLauncherPackages(
       };
       const injectIndex = (html: string) => {
         const theme = app ? editorThemeScript(url, app, origin) : "";
-        if (app && !url.searchParams.has("photoCopy"))
+        if (!copy && mounted.get(id) === app) {
+          releasePage(id);
           served.set(id, {
-            editionId: edition?.id ?? "stock",
+            edition,
+            held: false,
             generation: ++generation,
             archive: app,
             theme: !!theme && /<\/body>/i.test(html),
           });
-        else if (!url.searchParams.has("photoCopy")) served.delete(id);
+        }
         const script =
           (id === "notecraft" ? noteFilesScript(origin) : "") +
           (app ? editorCopyScript(id) : "") +
@@ -1495,8 +1544,6 @@ export function createLauncherPackages(
           let content: Uint8Array<ArrayBuffer> | string | null = null;
           if (request.method !== "HEAD") {
             if (name === "index.html") {
-              if (edition.verifyAsset && !copy && mounted.get(id) === app)
-                fallbacks.set(id, { app, edition });
               const decoded = new TextDecoder("utf-8").decode(data);
               const localized = id === "excalidraw" ? rewriteExcalidrawLocalHtml(decoded) : decoded;
               content = injectIndex(localized);
@@ -1545,10 +1592,9 @@ export function createLauncherPackages(
 
     close() {
       for (const job of staging.values()) job.controller.abort();
+      for (const id of served.keys()) releasePage(id);
       for (const app of mounted.values()) app.close();
       mounted.clear();
-      fallbacks.clear();
-      served.clear();
     },
   };
 }

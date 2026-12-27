@@ -3,6 +3,8 @@ import {
   pruneCaughtUpAcknowledgedThreadMessages,
 } from "./acknowledged-thread-messages";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
+import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 import {
   CommandId,
   EnvironmentId,
@@ -10,6 +12,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   ThreadId,
+  type ModelSelection,
 } from "@t3tools/contracts";
 import { describe, expect, it } from "@effect/vitest";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
@@ -32,12 +35,21 @@ const harness = vi.hoisted(() => ({
   draftFile: (() => {
     let document = "";
     let writeError: Error | null = null;
+    let writeGate: Promise<void> | null = null;
+    let writeStarted: PromiseWithResolvers<void> | null = null;
     return {
       setDocument(value: unknown) {
         document = JSON.stringify(value);
       },
       setWriteError(error: Error | null) {
         writeError = error;
+      },
+      setWriteGate(gate: Promise<void> | null) {
+        writeGate = gate;
+        writeStarted = gate ? Promise.withResolvers<void>() : null;
+      },
+      writeStarted() {
+        return writeStarted?.promise;
       },
       Directory: class {
         create() {}
@@ -55,6 +67,12 @@ const harness = vi.hoisted(() => ({
         }
 
         write(value: string) {
+          if (writeGate) {
+            writeStarted?.resolve();
+            return writeGate.then(() => {
+              document = value;
+            });
+          }
           if (writeError) {
             throw writeError;
           }
@@ -218,6 +236,7 @@ afterEach(() => {
   appAtomRegistry.set(pendingThreadCreationOutcomesAtom, {});
   appAtomRegistry.set(threadComposerErrorsAtom, {});
   harness.draftFile.setWriteError(null);
+  harness.draftFile.setWriteGate(null);
   harness.removePersistedFile.mockClear();
   harness.removeOutboxMessage.mockClear();
   harness.prepareTurnAttachments.mockReset();
@@ -424,6 +443,153 @@ describe("thread outbox recovery rollback", () => {
         ],
       ).toEqual({ kind: "failed", message, reason: "rejected by server" });
     }),
+  );
+
+  it.effect("keeps a model picked while delivering when a rejected message is restored", () =>
+    Effect.gen(function* () {
+      const message: QueuedThreadMessage = {
+        ...queuedMessage({ messageId: "message-restore-pick", text: "queued text" }),
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      };
+      const pickedB = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
+      const draftKey = `${message.environmentId}:${message.threadId}`;
+      appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
+        [draftKey]: { text: "", attachments: [], modelSelection: pickedB },
+      });
+      yield* Effect.promise(() => harness.manager.enqueue(message));
+
+      expect(yield* restoreRejectedQueuedMessage(message, "rejected by server")).toBe("restored");
+
+      expect(composerDrafts.getComposerDraftSnapshot(draftKey)).toMatchObject({
+        text: "queued text",
+        modelSelection: pickedB,
+      });
+      expect(remainingMessages()).toEqual([]);
+    }),
+  );
+
+  it.effect("restores the message model when the draft has no pick", () =>
+    Effect.gen(function* () {
+      const message: QueuedThreadMessage = {
+        ...queuedMessage({ messageId: "message-restore-model", text: "queued text" }),
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      };
+      const draftKey = `${message.environmentId}:${message.threadId}`;
+      appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
+        [draftKey]: { text: "typed offline", attachments: [] },
+      });
+      yield* Effect.promise(() => harness.manager.enqueue(message));
+
+      expect(yield* restoreRejectedQueuedMessage(message, "rejected by server")).toBe("restored");
+
+      expect(composerDrafts.getComposerDraftSnapshot(draftKey)).toMatchObject({
+        text: "typed offline\n\nqueued text",
+        modelSelection: message.modelSelection,
+      });
+      expect(remainingMessages()).toEqual([]);
+    }),
+  );
+
+  it.effect("keeps a model picked while a rejected message waits on storage to be restored", () =>
+    Effect.gen(function* () {
+      const message: QueuedThreadMessage = {
+        ...queuedMessage({ messageId: "message-restore-late-pick", text: "queued text" }),
+        modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+      };
+      const pickedB = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
+      const draftKey = `${message.environmentId}:${message.threadId}`;
+      appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
+        [draftKey]: { text: "", attachments: [] },
+      });
+      yield* Effect.promise(() => harness.manager.enqueue(message));
+      const gate = Promise.withResolvers<void>();
+      harness.draftFile.setWriteGate(gate.promise);
+      const restoring = yield* Effect.forkChild(
+        restoreRejectedQueuedMessage(message, "rejected by server"),
+      );
+      yield* Effect.promise(() => harness.draftFile.writeStarted()!);
+      expect(composerDrafts.getComposerDraftSnapshot(draftKey).text).toContain("queued text");
+      composerDrafts.updateComposerDraftSettings(draftKey, { modelSelection: pickedB });
+      gate.resolve();
+      harness.draftFile.setWriteGate(null);
+
+      expect(yield* Fiber.join(restoring)).toBe("restored");
+      expect(composerDrafts.getComposerDraftSnapshot(draftKey)).toMatchObject({
+        text: "queued text",
+        modelSelection: pickedB,
+      });
+      expect(remainingMessages()).toEqual([]);
+    }),
+  );
+
+  it.effect(
+    "does not restore the message model when a pick made before the restore is confirmed during it",
+    () =>
+      Effect.gen(function* () {
+        const message: QueuedThreadMessage = {
+          ...queuedMessage({ messageId: "message-restore-confirmed-pick", text: "queued text" }),
+          modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" },
+        };
+        const pickedB = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
+        const draftKey = `${message.environmentId}:${message.threadId}`;
+        appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
+          [draftKey]: { text: "", attachments: [], modelSelection: pickedB },
+        });
+        const tasks: Array<() => void> = [];
+        const registry = AtomRegistry.make({
+          scheduleTask: (task) => {
+            tasks.push(task);
+            return () => {};
+          },
+        });
+        const flushRegistry = () => {
+          for (let task = tasks.shift(); task !== undefined; task = tasks.shift()) task();
+        };
+        const liveShell = (modelSelection: typeof pickedB) =>
+          AsyncResult.success({
+            status: "live",
+            snapshot: Option.some({
+              threads: [{ id: message.threadId, modelSelection }],
+            }),
+          } as never);
+        const threadShellAtom = Atom.make<{ readonly modelSelection: ModelSelection } | null>({
+          modelSelection: message.modelSelection!,
+        });
+        const shellStateAtom = Atom.make<AsyncResult.AsyncResult<never, never>>(
+          liveShell(message.modelSelection!),
+        );
+        const unsubscribe = composerDrafts.subscribeComposerDraftModelReconciliation({
+          registry,
+          threadRefsAtom: Atom.make([
+            { environmentId: message.environmentId, threadId: message.threadId },
+          ] as never),
+          threadShellAtom: () => threadShellAtom,
+          shellStateAtom: () => shellStateAtom,
+          pendingThreadIdsAtom: () => Atom.make(new Set() as never),
+        } as never);
+        flushRegistry();
+        yield* Effect.promise(() => harness.manager.enqueue(message));
+        const gate = Promise.withResolvers<void>();
+        harness.draftFile.setWriteGate(gate.promise);
+        const restoring = yield* Effect.forkChild(
+          restoreRejectedQueuedMessage(message, "rejected by server"),
+        );
+        yield* Effect.promise(() => harness.draftFile.writeStarted()!);
+        registry.set(threadShellAtom, { modelSelection: pickedB });
+        registry.set(shellStateAtom, liveShell(pickedB));
+        flushRegistry();
+        expect(composerDrafts.getComposerDraftSnapshot(draftKey).modelSelection).toBeUndefined();
+        unsubscribe();
+        gate.resolve();
+        harness.draftFile.setWriteGate(null);
+
+        expect(yield* Fiber.join(restoring)).toBe("restored");
+        registry.dispose();
+        const restored = composerDrafts.getComposerDraftSnapshot(draftKey);
+        expect(restored.modelSelection).toBeUndefined();
+        expect(restored.text).toBe("queued text");
+        expect(remainingMessages()).toEqual([]);
+      }),
   );
 
   it.effect("rolls a failed recovery merge back so the retry cannot duplicate the text", () =>
