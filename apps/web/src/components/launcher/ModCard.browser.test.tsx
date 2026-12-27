@@ -408,9 +408,10 @@ it.each([320, 980])(
     await badge.decode();
     const icon = badge.getBoundingClientRect();
     expect(icon.bottom).toBeLessThanOrEqual(cover.bottom);
-    expect(icon.left - leadFrame.left).toBeCloseTo(16, 0);
-    expect(icon.bottom).toBeGreaterThan(leadFrame.bottom);
-    expect(icon.top).toBeLessThan(leadFrame.bottom);
+    expect(icon.top).toBeGreaterThan(leadFrame.bottom);
+    // Get sits beside the name when there is room, and below it otherwise.
+    const install = screen.getByRole("button", { name: "Get " + name }).element();
+    expect(install.getBoundingClientRect().top > icon.bottom).toBe(width === 320);
     await page.screenshot({ element: card, path: `test-results/picker-${width}.png` });
     await screen.getByRole("button", { name, exact: true }).click();
     const frames = screen.getByRole("button", { name: /^Enlarge / }).elements();
