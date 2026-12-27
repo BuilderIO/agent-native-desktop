@@ -1,4 +1,9 @@
 {
+  "95c4c927c320b49e": "Abre Meetily desde esta ventana y elige una grabación local de hasta 2 GB. Comprueba el espacio disponible y vuelve a intentarlo.",
+  "a4181cda112f8a6c": "En Meetily, activa «Import Audio & Retranscribe» en «Settings > Beta». Arrastra la copia seleccionada desde el Finder a Meetily y elige «Import». Después puedes eliminar la copia.",
+  "8138af94034b6168": "Copiar grabación a Meetily",
+  "1abd0a4fc70f16b3": "Elige una grabación de hasta 2 GB. La copia permanecerá en este Mac hasta que la elimines en el Finder, aunque desinstales Meetily.",
+  "d1618462e3e75f93": "¿Reparar los modelos locales de Meetily? Se descargarán de Hugging Face los archivos que falten o se hayan modificado (hasta 3,41 GB). Los archivos modificados se conservarán como copias de seguridad.",
   "b09da2c0e5fb8a65": "Dicta o transcribe archivos de audio en local en un Mac con chip de Apple.",
   "3f73cf06d7b8c3fa": "Corregir términos de la transcripción",
   "ec6c59e928993575": "Corrige nombres y frases repetidos en una transcripción TXT y guarda una copia nueva.",
@@ -36,7 +41,7 @@
   "128c9672d72521cd": "Con la reunión abierta, elige «Correct transcript» en la barra de menús. Escribe el nombre y su sustituto y usa «Replace» o «Replace all». «Save local copy» crea un archivo aparte. «Undo» solo modifica la copia de trabajo.",
   "9b834b4fcb9fdcb3": "Elige «Label speakers» en la barra de menús. Escribe el nombre de una persona, selecciona sus palabras en un solo párrafo y usa «Label selection». «Save local copy» conserva intacta la reunión original.",
   "0a8478f7e96eb155": "Transcripción local · Chip de Apple",
-  "be64e4d281a58e4f": "Meetily Community requiere un Mac con chip de Apple. «Get» descarga la app (48,1 MB) y cinco archivos de modelos de Hugging Face (3,41 GB). Puedes importar audio sin acceso al micrófono. Concede el permiso de Accesibilidad para adjuntar texto, editar el título de la reunión o usar las herramientas de transcripción.",
+  "96ab417ea01fef39": "Meetily Community requiere un Mac con chip de Apple. «Get» descarga la app (48,1 MB) y cinco archivos de modelos de Hugging Face (3,41 GB). Al desinstalar la app se conservan tus reuniones, grabaciones y modelos. Puedes importar audio sin acceso al micrófono. Concede el permiso de Accesibilidad para adjuntar texto, editar el título de la reunión o usar las herramientas de transcripción.",
   "1c334c436084daf8": "Hex se abre en una ventana aparte con su propio perfil. La primera vez que lo abres, descarga automáticamente unos 733 MB de modelos de reconocimiento de voz. Para dictar, concede los permisos de Micrófono y Accesibilidad en macOS.",
   "74486bab5f553a5e": "Dictado sin conexión · Chip de Apple, macOS 15+",
   "4292624577065eb8": "Hex convierte la voz en texto en tu Mac. Mantén pulsado el atajo para dictar y suéltalo para insertar el texto donde está el cursor.",

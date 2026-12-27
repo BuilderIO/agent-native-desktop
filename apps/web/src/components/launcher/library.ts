@@ -2007,23 +2007,38 @@ export async function acquireForMod(
   return !app.web && !app.url && canOpenSourceEdition(app) && !prerequisiteErrors.has(app.id);
 }
 
-async function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
+function prepareGuest(app: ArtcraftApp, signal: AbortSignal) {
+  return cancellableGet(
+    {
+      action: "open",
+      background: true,
+      ...(app.id !== t3App.id && { id: app.id }),
+    },
+    signal,
+  );
+}
+
+// The host owns the inactivity deadline only while this exact Get is in flight.
+const nativeTransfers = new WeakSet<AbortSignal>();
+export function nativeTransferActive(signal: AbortSignal) {
+  return !signal.aborted && nativeTransfers.has(signal);
+}
+
+async function cancellableGet(request: Parameters<typeof source>[0], signal?: AbortSignal) {
   const requestId = randomUUID();
   let drain: Promise<unknown> | undefined;
   const cancel = () => {
     drain = source({ action: "cancelOpen", requestId }).catch(() => undefined);
   };
-  signal.throwIfAborted();
-  signal.addEventListener("abort", cancel, { once: true });
+  signal?.throwIfAborted();
+  signal?.addEventListener("abort", cancel, { once: true });
+  const transfer = request.action === "nativeExternalInstall" && signal;
+  if (transfer) nativeTransfers.add(transfer);
   try {
-    return await source({
-      action: "open",
-      requestId,
-      background: true,
-      ...(app.id !== t3App.id && { id: app.id }),
-    });
+    return await source({ ...request, requestId });
   } finally {
-    signal.removeEventListener("abort", cancel);
+    if (transfer) nativeTransfers.delete(transfer);
+    signal?.removeEventListener("abort", cancel);
     await drain;
   }
 }
@@ -2310,6 +2325,9 @@ function isKnownHostDownloadMessage(detail: string): boolean {
     // LauncherPackages.ts:625, 869, 954
     /^PhotoCraft font download failed$/.test(trimmed) ||
     /^The Agent Native download (?:failed|is unavailable)\./.test(trimmed) ||
+    // Inactivity and model HTTP errors are safe to categorize without exposing paths.
+    trimmed === "Download stalled for five minutes. Check your connection and try again." ||
+    /^Meetily model download failed \(HTTP \d{3}\)\.$/.test(trimmed) ||
     // Node/undici fetch error crossing IPC as text
     /^(?:fetch failed|Failed to fetch)$/.test(trimmed)
   );
@@ -2865,12 +2883,16 @@ export async function acquire(
           );
           if (approved !== true || !canConfirm()) return "declined" as const;
         }
-        const installed = await source({
+        const install = {
           action: "nativeExternalInstall",
           id: app.id,
           ...(app.id === "meetily" ? { consented: true } : {}),
-        });
-        if (signal?.aborted) return "declined" as const;
+        } as const;
+        const installed =
+          app.id === "meetily" || app.id === "openwhispr"
+            ? await cancellableGet(install, signal)
+            : await source(install);
+        if (signal?.aborted || installed.setupIssue === "cancelled") return "declined" as const;
         if (!installed.nativeExternal?.installed || installed.nativeExternal.id !== app.id) {
           throw new Error(m(msg`Could not install ${{ name: app.name }}. Try again.`));
         }
@@ -2910,7 +2932,36 @@ export async function acquire(
         return;
       }
       setGetStage(app.id, "opening");
-      const launched = await source({ action: "nativeExternalLaunch", id: app.id });
+      let launched = await source({ action: "nativeExternalLaunch", id: app.id });
+      if (app.id === "meetily" && launched.meetilyRepairRequired) {
+        const { requestConfirmDialog } = await import("~/confirmDialog");
+        if (!stillHere()) return "superseded" as const;
+        const approved = await requestConfirmDialog(
+          m(
+            msg(
+              "Repair Meetily’s local models? Download missing or changed files from Hugging Face (up to 3.41 GB). Changed files will be kept as backups.",
+            ),
+          ),
+          { variant: "default" },
+        );
+        if (approved !== true || !stillHere()) return "declined" as const;
+        setGetStage(app.id, "downloading");
+        const repaired = await cancellableGet(
+          {
+            action: "nativeExternalInstall",
+            id: app.id,
+            consented: true,
+            repairOnly: true,
+          },
+          signal,
+        );
+        if (repaired.setupIssue === "cancelled" || signal?.aborted) return "declined" as const;
+        if (!stillHere()) return "superseded" as const;
+        if (repaired.nativeExternal?.id !== app.id || !repaired.nativeExternal.installed)
+          throw new Error(m(msg`Could not install ${{ name: app.name }}. Try again.`));
+        setGetStage(app.id, "opening");
+        launched = await source({ action: "nativeExternalLaunch", id: app.id });
+      }
       if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
         throw new Error(m(msg`Could not open ${{ name: app.name }}. Try again.`));
       }

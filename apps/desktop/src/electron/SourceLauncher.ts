@@ -65,10 +65,12 @@ import {
 } from "./NativeWindowTiler.ts";
 import {
   createNativeExternalApps,
+  MeetilyModelsRequired,
   defaultNativeExternalRunner,
   isNativeExternalAppId,
   NATIVE_EXTERNAL_APP_MANIFESTS,
 } from "./NativeExternalApp.ts";
+import { copyMeetilyRecording } from "./MeetilyRecording.ts";
 import { createNativeAppReload, type NativeReloadAdapter } from "./NativeAppReload.ts";
 import { installAppleTools } from "./AppleTools.ts";
 import {
@@ -530,6 +532,7 @@ export const sourceRequest = Schema.Struct({
     "nativeWindow",
     "nativeSelection",
     "meetilyMeeting",
+    "meetilyCopyRecording",
     "windowWidth",
     "shortcut",
     "macAppPin",
@@ -652,6 +655,7 @@ export const sourceRequest = Schema.Struct({
   enabled: Schema.optional(Schema.Boolean),
   frames: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   consented: Schema.optional(Schema.Boolean),
+  repairOnly: Schema.optional(Schema.Boolean),
   switchId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   expiresAt: Schema.optional(Schema.Finite),
   cancel: Schema.optional(Schema.Boolean),
@@ -1240,6 +1244,7 @@ export function createSourceLauncher(
   let installing: { item: SourceMod; patch: string } | undefined;
   let shellWindow: Electron.WebContents | undefined;
   let meetingOwner: { window: Electron.WebContents; frame: Electron.WebFrameMain } | undefined;
+  let copyingRecording = false;
   function reportReplay(phase: "running" | "succeeded" | "failed") {
     if (!shellWindow || shellWindow.isDestroyed()) return;
     shellWindow.send(LAUNCHER_T3_UPDATE_CHANNEL, phase);
@@ -2204,6 +2209,7 @@ export function createSourceLauncher(
       meetingTitle,
       meetingToken,
       consented,
+      repairOnly,
       windowWidth,
       mod,
       page,
@@ -2970,7 +2976,19 @@ export function createSourceLauncher(
             (!owner || owner.isDestroyed() || owner.getType() !== "window" || consented !== true)
           )
             throw new Error("Confirm the local model download in the Meetily Get window.");
-          return { nativeExternal: await nativeExternalApps.install(id, id === "meetily") };
+          if (id === "meetily" || id === "openwhispr") {
+            if (disposed || !owner || !requestId) throw new Error("Missing app download request.");
+            return await gets.run(id, requestId, owner, async (signal, publish) => ({
+              nativeExternal: await nativeExternalApps.install(
+                id,
+                id === "meetily",
+                signal,
+                publish,
+                repairOnly === true,
+              ),
+            }));
+          }
+          return { nativeExternal: await nativeExternalApps.install(id) };
         } finally {
           requesters.delete(id);
         }
@@ -2981,7 +2999,14 @@ export function createSourceLauncher(
             ? { window: owner, frame: owner.mainFrame }
             : undefined;
         if (id === "meetily" && !sender) throw new Error("Reopen Meetily from this window.");
-        const nativeExternal = await nativeExternalApps.launch(id);
+        let nativeExternal;
+        try {
+          nativeExternal = await nativeExternalApps.launch(id);
+        } catch (error) {
+          if (id === "meetily" && error instanceof MeetilyModelsRequired)
+            return { meetilyRepairRequired: true };
+          throw error;
+        }
         if (sender) {
           if (
             disposed ||
@@ -3948,6 +3973,55 @@ export function createSourceLauncher(
     if (action === "nativeWindow") {
       if (requestedNativeMode) nativeWindowMode = requestedNativeMode;
       return { nativeWindowMode: nativeWindowMode ?? defaultNativeWindowMode() };
+    }
+    if (action === "meetilyCopyRecording") {
+      const sender = meetingOwner;
+      if (copyingRecording || id !== "meetily" || !sender || !owner || sender.window !== owner)
+        return { applied: false };
+      const focused = () =>
+        !disposed &&
+        meetingOwner === sender &&
+        !owner.isDestroyed() &&
+        owner.getType() === "window" &&
+        owner.mainFrame === sender.frame &&
+        owner.isFocused();
+      if (!focused()) return { applied: false };
+      copyingRecording = true;
+      try {
+        const { BrowserWindow, dialog, shell } = await import("electron");
+        const parent = BrowserWindow.fromWebContents(owner);
+        const pid = await nativeExternalApps.runningPid("meetily");
+        if (!parent || !pid || !focused()) return { applied: false };
+        return await copyMeetilyRecording({
+          profile: nativeExternalApps.profileDir("meetily"),
+          current: async () => {
+            if (!focused() || parent.isDestroyed()) return false;
+            const state = await nativeExternalApps.status("meetily");
+            return (
+              state.installed &&
+              state.running &&
+              state.verified &&
+              state.source === "managed" &&
+              (await nativeExternalApps.runningPid("meetily")) === pid &&
+              focused() &&
+              !parent.isDestroyed() &&
+              BrowserWindow.fromWebContents(owner) === parent
+            );
+          },
+          pick: async (extensions) => {
+            const result = await dialog.showOpenDialog(parent, {
+              properties: ["openFile", "noResolveAliases"],
+              filters: [{ name: "Meetily", extensions }],
+            });
+            if (result.canceled) return;
+            if (result.filePaths.length !== 1) throw new Error("Choose one recording.");
+            return result.filePaths[0];
+          },
+          reveal: (path) => shell.showItemInFolder(path),
+        });
+      } finally {
+        copyingRecording = false;
+      }
     }
     if (action === "meetilyMeeting" || (action === "nativeSelection" && id === "meetily")) {
       const sender = meetingOwner;

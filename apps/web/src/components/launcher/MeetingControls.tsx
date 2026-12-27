@@ -61,11 +61,34 @@ export function MeetingControls() {
     setMessage(gt`Loaded paragraphs: ${{ count: result.count }}`);
   }
 
+  async function copyRecording() {
+    if (busy) return;
+    setBusy(true);
+    const failed = gt`Open Meetily from this window and choose a local recording up to 2 GB. Check available space and try again.`;
+    let result;
+    try {
+      result = await source({ action: "meetilyCopyRecording", id: "meetily" });
+    } catch {
+      result = undefined;
+    }
+    if (!alive.current) return;
+    setBusy(false);
+    if (!result?.cancelled)
+      setMessage(
+        result?.applied
+          ? gt`In Meetily, enable Import Audio & Retranscribe in Settings > Beta. Drag the selected copy from Finder into Meetily and choose Import. You can then delete the copy.`
+          : failed,
+      );
+  }
+
   return (
     <div className="space-y-2 border-t pt-3">
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void run()}>
           {gt`Read current meeting title`}
+        </Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void copyRecording()}>
+          {gt`Copy recording to Meetily`}
         </Button>
         {meeting && (
           <>
@@ -90,6 +113,9 @@ export function MeetingControls() {
           </>
         )}
       </div>
+      <p className="text-xs text-muted-foreground">
+        {gt`Choose a recording up to 2 GB. The copy stays on this Mac until you delete it in Finder, even if you uninstall Meetily.`}
+      </p>
       <p role="status" className="text-xs text-muted-foreground">
         {message}
       </p>

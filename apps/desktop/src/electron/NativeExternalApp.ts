@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Native desktop app verification and isolated launch run inside Electron main.
 // oxlint-disable effecttsgo/global-date -- Imperative Electron install and launch record timestamps.
 // oxlint-disable effecttsgo/global-timers -- Launch startup liveness check uses a short bounded grace timer.
+import * as Schema from "effect/Schema";
 import { hexToolListings, meetilyToolListings } from "@t3tools/shared/storeModListings";
 import { BRUNO_NATIVE_MANIFEST } from "./BrunoSupport.ts";
 import {
@@ -39,8 +40,9 @@ import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
 import {
   meetilyManifest,
-  verifyMeetilyModels,
+  prepareMeetilyModels,
 } from "../../../../agent-native/upstream/packages/mods/desktop/MeetilySupport.ts";
+import { withDownloadProgress } from "../../../../agent-native/upstream/packages/mods/desktop/DownloadProgress.ts";
 import { controlMeeting, meetingStart, type MeetingCommand } from "./MeetilyControl.ts";
 import { MIXXX_NATIVE_MANIFEST } from "./MixxxSupport.ts";
 import { MUSESCORE_NATIVE_MANIFEST } from "./MuseScoreSupport.ts";
@@ -107,6 +109,11 @@ export type {
   NativeExternalProfileCleanupResult,
   NativeExternalManifest,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
+export class MeetilyModelsRequired extends Schema.TaggedError<MeetilyModelsRequired>()(
+  "MeetilyModelsRequired",
+  { message: Schema.String },
+) {}
+
 type StoredState = NativeExternalStoredState;
 type ProfileCleanupResult = NativeExternalProfileCleanupResult;
 export interface NativeExternalSpawnedProcess {
@@ -314,24 +321,53 @@ function zedAgentTasks(profileDir: string) {
 
 // Launch Services can select a personal window when the same app has several profiles.
 // Prints how many windows are on screen, waiting a moment for one to unhide or change Space.
-// It reads only owner and layer: window names would need the Screen Recording permission.
+// No window titles or Screen Recording permission needed. For the two tray apps only,
+// hold the NSRunningApplication across activation and a possible PID-addressed reopen.
 const activateProfileWindow = `
 ObjC.import("AppKit");
 ObjC.import("CoreGraphics");
-function run([pid, executable]) {
-  const app = $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid));
-  if (!app || ObjC.unwrap(app.executableURL.path) !== executable ||
-      !app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps))
-    throw new Error("Could not activate the custom app window.");
+function run([pid, executable, bundle, identifier]) {
+  const lookup = () => $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid));
+  const app = lookup();
+  function verify() {
+    if (!app || ObjC.unwrap(app.executableURL.path) !== executable ||
+        (bundle && (!app.isEqual(lookup()) || ObjC.unwrap(app.bundleURL.path) !== bundle ||
+          ObjC.unwrap(app.bundleIdentifier) !== identifier)))
+      throw new Error("The running app changed.");
+  }
   const count = () =>
     ObjC.deepUnwrap(ObjC.castRefToObject(
       $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID),
-    )).filter((w) => w.kCGWindowOwnerPID === Number(pid) && w.kCGWindowLayer === 0).length;
-  let windows = count();
-  for (let tries = 0; !windows && tries < 10; tries++) {
-    delay(0.1);
-    windows = count();
+    )).filter((w) => w.kCGWindowOwnerPID === Number(pid) && w.kCGWindowLayer === 0 &&
+      (!bundle || (w.kCGWindowAlpha > 0 && w.kCGWindowBounds.Width > 1 &&
+        w.kCGWindowBounds.Height > 1))).length;
+  function waitForWindow(tries) {
+    let windows = count();
+    while (!windows && tries-- > 0) {
+      delay(0.1);
+      windows = count();
+    }
+    return windows;
   }
+  verify();
+  const activated = app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);
+  if (!activated && !bundle) throw new Error("Could not activate the custom app window.");
+  let windows = waitForWindow(10);
+  if (!activated && windows) throw new Error("Could not activate the custom app window.");
+  if (bundle && !windows) {
+    // kCoreEventClass / kAEReopenApplication, never a URL or bundle-id target.
+    const descriptor = $.NSAppleEventDescriptor;
+    const target = descriptor.descriptorWithProcessIdentifier(Number(pid));
+    if (target.descriptorType !== 0x6b706964) throw new Error("Missing process target.");
+    const event = descriptor.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(
+      0x61657674, 0x72617070, target, -1, 0);
+    if (!count()) {
+      verify();
+      event.sendEventWithOptionsTimeoutError(0x11, 1, null); // no reply, never interact
+    }
+    windows = waitForWindow(30);
+  }
+  if (bundle) verify();
   return String(windows);
 }`;
 
@@ -2730,7 +2766,7 @@ function createSingleNativeExternalApp(
     return zen ? { pid: zen.pid, source: "managed" as const, appPath: managedAppPath } : null;
   }
 
-  async function readRunningLaunch() {
+  async function readRunningLaunch(): ReturnType<typeof readRecordedLaunch> {
     return (
       (await readRecordedLaunch()) ??
       (manifest.id === "zen" ? await findRestartedZen().catch(() => null) : null)
@@ -2739,6 +2775,7 @@ function createSingleNativeExternalApp(
 
   async function readRecordedLaunch(): Promise<{
     readonly pid: number;
+    readonly started?: string | undefined;
     readonly source: "managed" | "system";
     readonly appPath: string;
   } | null> {
@@ -2829,7 +2866,12 @@ function createSingleNativeExternalApp(
         )
           return null;
       } else if (!line.includes(profileDir)) return null;
-      return { pid: parsed.pid, source: parsed.source, appPath: parsed.appPath };
+      return {
+        pid: parsed.pid,
+        source: parsed.source,
+        appPath: parsed.appPath,
+        started: typeof parsed.started === "string" ? parsed.started : undefined,
+      };
     } catch {
       return null;
     }
@@ -2901,34 +2943,40 @@ function createSingleNativeExternalApp(
     };
   }
 
-  async function downloadVerifiedDmg(tempDmgPath: string) {
+  async function downloadVerifiedDmg(tempDmgPath: string, parent?: AbortSignal) {
     let lastError: unknown;
     runner.onStage?.(manifest.id, "downloading");
     try {
       for (const url of manifest.urls) {
         try {
-          await NodeFSP.rm(tempDmgPath, { force: true }).catch(() => {});
-          const response = await runner.fetchImpl(url, {
-            credentials: "omit",
-            signal: AbortSignal.timeout(300_000),
-          });
-          if (!response.ok || !response.body) {
-            throw new Error(`${manifest.name} download returned HTTP ${response.status}`);
-          }
-          let downloaded = 0;
-          await NodeStreamPromises.pipeline(
-            response.body,
-            async function* (stream) {
-              for await (const chunk of stream) {
-                downloaded += chunk.byteLength;
-                if (downloaded > manifest.maxDownloadBytes) {
-                  throw new Error(`${manifest.name} installer exceeds size limit.`);
+          parent?.throwIfAborted();
+          await NodeFSP.rm(tempDmgPath, { force: true });
+          await withDownloadProgress(parent, async (signal, progress) => {
+            const response = await runner.fetchImpl(url, {
+              credentials: "omit",
+              signal,
+            });
+            if (!response.ok || !response.body) {
+              throw new Error(`${manifest.name} download returned HTTP ${response.status}`);
+            }
+            let downloaded = 0;
+            await NodeStreamPromises.pipeline(
+              response.body,
+              async function* (stream) {
+                for await (const chunk of stream) {
+                  if (chunk.byteLength) progress();
+                  downloaded += chunk.byteLength;
+                  if (downloaded > manifest.maxDownloadBytes) {
+                    throw new Error(`${manifest.name} installer exceeds size limit.`);
+                  }
+                  yield chunk;
                 }
-                yield chunk;
-              }
-            },
-            NodeFS.createWriteStream(tempDmgPath, { flags: "wx", mode: 0o600 }),
-          );
+              },
+              NodeFS.createWriteStream(tempDmgPath, { flags: "wx", mode: 0o600 }),
+              { signal },
+            );
+          });
+          parent?.throwIfAborted();
           const digest = await sha256File(tempDmgPath);
           if (digest !== manifest.sha256) {
             throw new Error(
@@ -2948,12 +2996,17 @@ function createSingleNativeExternalApp(
     }
   }
 
-  async function install(withModels = false): Promise<NativeExternalAppStatus> {
-    async function provisionModels() {
-      if (manifest.id !== "meetily" || !withModels) return;
+  async function install(
+    withModels = false,
+    signal?: AbortSignal,
+    beforePublish?: () => void,
+    repairOnly = false,
+  ): Promise<NativeExternalAppStatus> {
+    async function provisionModels(plan: Awaited<ReturnType<typeof prepareMeetilyModels>>) {
+      if (!plan.requiredBytes) return;
       runner.onStage?.(manifest.id, "downloading");
       try {
-        await verifyMeetilyModels(profileDir, runner.fetchImpl);
+        await plan.provision(runner.fetchImpl);
       } finally {
         runner.onStage?.(manifest.id, null);
       }
@@ -2969,14 +3022,21 @@ function createSingleNativeExternalApp(
       throw new Error(`${manifest.name} desktop installation requires an Apple silicon Mac.`);
     }
     return serialize(async () => {
+      signal?.throwIfAborted();
       const state = await readState();
       const existing = await detectInstall();
+      if (repairOnly && (!existing || manifest.id !== "meetily" || !withModels))
+        throw new Error("Reinstall Meetily before repairing its models.");
+      const needsModels = manifest.id === "meetily" && withModels;
       if (existing) {
-        if (manifest.guardWhileRunning && (await readRunningLaunch())) {
+        if ((manifest.guardWhileRunning || needsModels) && (await readRunningLaunch())) {
+          if (repairOnly) throw new Error("Quit Meetily before repairing its models.");
           return statusImpl();
         }
         const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
-        await provisionModels();
+        if (needsModels) await provisionModels(await prepareMeetilyModels(profileDir, signal));
+        signal?.throwIfAborted();
+        beforePublish?.();
         await writeState({
           ...synced,
           source: existing.source,
@@ -2987,13 +3047,26 @@ function createSingleNativeExternalApp(
       }
 
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
+      if (needsModels) await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+      const models = needsModels ? await prepareMeetilyModels(profileDir, signal) : undefined;
+      if (manifest.id === "meetily" || manifest.id === "openwhispr") {
+        const free = await NodeFSP.statfs(base);
+        // Allow room for the mounted image, expanded application and all missing models.
+        const required = manifest.maxDownloadBytes * 4 + (models?.requiredBytes ?? 0);
+        if (free.bavail * free.bsize < required)
+          throw new Error(
+            "Not enough space to install " + manifest.name + ". Free up disk space and try again.",
+          );
+      }
+      signal?.throwIfAborted();
       const workDir = await NodeFSP.mkdtemp(NodePath.join(base, ".install-"));
       const dmgPath = NodePath.join(workDir, `${manifest.id}-${manifest.version}.dmg`);
       const mountPoint = NodePath.join(workDir, "mount");
       const stagedApp = NodePath.join(workDir, manifest.bundleName);
       let mounted = false;
       try {
-        await downloadVerifiedDmg(dmgPath);
+        await downloadVerifiedDmg(dmgPath, signal);
+        signal?.throwIfAborted();
         await NodeFSP.mkdir(mountPoint, { recursive: true, mode: 0o700 });
         await runner.execFile("/usr/bin/hdiutil", [
           "attach",
@@ -3022,18 +3095,20 @@ function createSingleNativeExternalApp(
           throw new Error(`Downloaded ${manifest.name} failed Apple Developer ID verification.`);
         }
 
-        if (manifest.id === "meetily" && withModels) {
+        signal?.throwIfAborted();
+        if (models) {
           const staged = await readAppMetadata(stagedApp, manifest.executableName);
           if (staged?.version !== manifest.version || staged.bundleId !== manifest.bundleId)
             throw new Error("Unexpected Meetily release.");
-          await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
-          await provisionModels();
+          await provisionModels(models);
         }
         const backup = `${managedAppPath}.prev-${NodeCrypto.randomUUID()}`;
         const hadPrev = await NodeFSP.stat(managedAppPath).then(
           () => true,
           () => false,
         );
+        signal?.throwIfAborted();
+        beforePublish?.();
         if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
         try {
           await NodeFSP.rename(stagedApp, managedAppPath);
@@ -3637,6 +3712,20 @@ function createSingleNativeExternalApp(
         await attachLaunchTools(running.pid, running.appPath, currentState.enabledMods);
         // A bare Launch Services retry can race process exit and reopen the personal profile.
         if (isolatedProfile) {
+          const tray = manifest.id === "meetily" || manifest.id === "openwhispr";
+          const verifyTrayProcess = async () => {
+            const current = await readRecordedLaunch();
+            if (
+              !running.started ||
+              !current ||
+              current.pid !== running.pid ||
+              current.started !== running.started ||
+              current.source !== "managed" ||
+              current.appPath !== detected.appPath
+            )
+              throw new Error(`${manifest.name} closed or changed while opening.`);
+          };
+          if (tray) await verifyTrayProcess();
           const { stdout } = await runner.execFile("/usr/bin/osascript", [
             "-l",
             "JavaScript",
@@ -3644,7 +3733,15 @@ function createSingleNativeExternalApp(
             activateProfileWindow,
             String(running.pid),
             detected.execPath,
+            ...(tray ? [detected.appPath, manifest.bundleId] : []),
           ]);
+          if (tray) {
+            const status = await statusImpl();
+            await verifyTrayProcess();
+            if (!status.verified || !status.running || !/^[1-9]\d*$/.test(stdout.trim()))
+              throw new Error(`Could not show the running ${manifest.name} window.`);
+            return status;
+          }
           if (stdout.trim() === "0" && reopensWindow(manifest.id)) {
             await reopenWindow(running.pid, detected, resolvedOptions, currentState.enabledMods);
           }
@@ -3666,11 +3763,10 @@ function createSingleNativeExternalApp(
 
       // Only the recorded process above is safe to activate. Never hand off to another profile.
       if (manifest.id === "meetily") {
-        await verifyMeetilyModels(profileDir).catch(() => {
-          throw new Error(
-            "Meetily needs verified Parakeet and Qwen models in its private profile.",
-          );
-        });
+        if ((await prepareMeetilyModels(profileDir)).requiredBytes > 0)
+          throw new MeetilyModelsRequired({
+            message: "Meetily needs verified Parakeet and Qwen models in its private profile.",
+          });
       }
       if (
         manifest.id === "handy" ||
@@ -3890,7 +3986,13 @@ export function createNativeExternalApps(
 
   return {
     status: (id: NativeExternalAppId) => resolve(id).status(),
-    install: (id: NativeExternalAppId, withModels = false) => resolve(id).install(withModels),
+    install: (
+      id: NativeExternalAppId,
+      withModels = false,
+      signal?: AbortSignal,
+      beforePublish?: () => void,
+      repairOnly = false,
+    ) => resolve(id).install(withModels, signal, beforePublish, repairOnly),
     launch: (id: NativeExternalAppId, options?: NativeExternalLaunchOptions) =>
       resolve(id).launch(options),
     setMod: (id: NativeExternalAppId, modId: string, enabled: boolean) =>

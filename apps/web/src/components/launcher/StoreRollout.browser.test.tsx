@@ -208,6 +208,7 @@ it.each([
           action: "nativeExternalInstall",
           id,
           ...(id === "meetily" ? { consented: true } : {}),
+          ...(id === "meetily" || id === "openwhispr" ? { requestId: expect.any(String) } : {}),
         }),
       );
       if (id === "meetily") {

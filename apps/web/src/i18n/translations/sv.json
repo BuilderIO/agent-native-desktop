@@ -1,4 +1,9 @@
 {
+  "95c4c927c320b49e": "Öppna Meetily från det här fönstret och välj en lokal inspelning på högst 2 GB. Kontrollera hur mycket ledigt utrymme du har och försök igen.",
+  "a4181cda112f8a6c": "Aktivera ”Import Audio & Retranscribe” under ”Settings > Beta” i Meetily. Dra den markerade kopian från Finder till Meetily och välj ”Import”. Sedan kan du radera kopian.",
+  "8138af94034b6168": "Kopiera inspelning till Meetily",
+  "1abd0a4fc70f16b3": "Välj en inspelning på högst 2 GB. Kopian finns kvar på den här Mac-datorn tills du raderar den i Finder, även om du avinstallerar Meetily.",
+  "d1618462e3e75f93": "Reparera Meetilys lokala modeller? Filer som saknas eller har ändrats hämtas från Hugging Face (upp till 3,41 GB). Ändrade filer sparas som säkerhetskopior.",
   "b09da2c0e5fb8a65": "Diktera eller transkribera ljudfiler lokalt på en Mac med Apple-chip.",
   "3f73cf06d7b8c3fa": "Rätta termer i transkriptionen",
   "ec6c59e928993575": "Rätta återkommande namn och fraser i en TXT-transkription och spara en ny kopia.",
@@ -36,7 +41,7 @@
   "128c9672d72521cd": "Öppna mötet och välj ”Correct transcript” i menyraden. Ange namnet och vad det ska ersättas med och välj sedan ”Replace” eller ”Replace all”. ”Save local copy” skapar en separat fil. ”Undo” ändrar bara arbetskopian.",
   "9b834b4fcb9fdcb3": "Välj ”Label speakers” i menyraden. Ange talarens namn, markera personens ord i ett och samma stycke och välj ”Label selection”. ”Save local copy” lämnar det ursprungliga mötet oförändrat.",
   "0a8478f7e96eb155": "Lokal transkription · Apple-chip",
-  "be64e4d281a58e4f": "Meetily Community kräver en Mac med Apple-chip. ”Get” hämtar appen (48,1 MB) och fem modellfiler från Hugging Face (3,41 GB). Du kan importera ljud utan mikrofonåtkomst. Tillåt åtkomst till hjälpmedelsfunktionerna för att bifoga text, ändra mötestiteln eller använda transkriptionsverktygen.",
+  "96ab417ea01fef39": "Meetily Community kräver en Mac med Apple-chip. ”Get” hämtar appen (48,1 MB) och fem modellfiler från Hugging Face (3,41 GB). Dina möten, inspelningar och modeller finns kvar när du avinstallerar appen. Du kan importera ljud utan mikrofonåtkomst. Tillåt åtkomst till hjälpmedelsfunktionerna för att bifoga text, ändra mötestiteln eller använda transkriptionsverktygen.",
   "1c334c436084daf8": "Hex öppnas i ett separat fönster med en egen profil. Första gången du öppnar Hex hämtas automatiskt cirka 733 MB med modeller för taligenkänning. Diktering kräver åtkomst till mikrofonen och hjälpmedelsfunktionerna i macOS.",
   "74486bab5f553a5e": "Diktera offline · Apple-chip, macOS 15+",
   "4292624577065eb8": "Hex omvandlar tal till text på din Mac. Håll ner kortkommandot för att diktera och släpp det för att infoga texten vid markören.",

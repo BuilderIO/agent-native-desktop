@@ -1,4 +1,9 @@
 {
+  "95c4c927c320b49e": "Otwórz Meetily z tego okna i wybierz lokalne nagranie o rozmiarze do 2 GB. Sprawdź ilość wolnego miejsca i spróbuj ponownie.",
+  "a4181cda112f8a6c": "W Meetily włącz opcję „Import Audio & Retranscribe” w sekcji „Settings > Beta”. Przeciągnij zaznaczoną kopię z Findera do Meetily i wybierz „Import”. Po zaimportowaniu możesz usunąć kopię.",
+  "8138af94034b6168": "Skopiuj nagranie do Meetily",
+  "1abd0a4fc70f16b3": "Wybierz nagranie o rozmiarze do 2 GB. Kopia pozostanie na tym Macu, dopóki nie usuniesz jej w Finderze, nawet jeśli odinstalujesz Meetily.",
+  "d1618462e3e75f93": "Naprawić lokalne modele Meetily? Brakujące lub zmienione pliki zostaną pobrane z Hugging Face (do 3,41 GB). Zmienione pliki zostaną zachowane jako kopie zapasowe.",
   "b09da2c0e5fb8a65": "Dyktuj lub transkrybuj pliki audio lokalnie na Macu z układem Apple.",
   "3f73cf06d7b8c3fa": "Popraw terminy w transkrypcji",
   "ec6c59e928993575": "Popraw powtarzające się nazwy i zwroty w transkrypcji TXT i zapisz nową kopię.",
@@ -36,7 +41,7 @@
   "128c9672d72521cd": "Otwórz spotkanie i wybierz „Correct transcript” na pasku menu. Wpisz imię i tekst zastępczy, a następnie użyj „Replace” lub „Replace all”. „Save local copy” tworzy osobny plik. „Undo” zmienia tylko kopię roboczą.",
   "9b834b4fcb9fdcb3": "Wybierz „Label speakers” na pasku menu. Wpisz imię rozmówcy, zaznacz jego słowa w obrębie jednego akapitu i użyj „Label selection”. „Save local copy” pozostawia oryginalne spotkanie bez zmian.",
   "0a8478f7e96eb155": "Lokalne transkrypcje · Układ Apple",
-  "be64e4d281a58e4f": "Meetily Community wymaga Maca z układem Apple. Opcja „Get” pobiera aplikację (48,1 MB) i pięć plików modeli z Hugging Face (3,41 GB). Możesz importować dźwięk bez dostępu do mikrofonu. Zezwól na dostęp do funkcji dostępności, aby dołączać tekst, edytować tytuł spotkania i używać narzędzi do transkrypcji.",
+  "96ab417ea01fef39": "Meetily Community wymaga Maca z układem Apple. Opcja „Get” pobiera aplikację (48,1 MB) i pięć plików modeli z Hugging Face (3,41 GB). Po odinstalowaniu aplikacji spotkania, nagrania i modele zostaną zachowane. Możesz importować dźwięk bez dostępu do mikrofonu. Zezwól na dostęp do funkcji dostępności, aby dołączać tekst, edytować tytuł spotkania i używać narzędzi do transkrypcji.",
   "1c334c436084daf8": "Hex otwiera się w osobnym oknie z własnym profilem. Przy pierwszym uruchomieniu automatycznie pobiera modele rozpoznawania mowy o łącznym rozmiarze około 733 MB. Dyktowanie wymaga dostępu do mikrofonu i funkcji dostępności w macOS.",
   "74486bab5f553a5e": "Dyktowanie offline · Układ Apple, macOS 15+",
   "4292624577065eb8": "Hex zamienia mowę na tekst na Macu. Przytrzymaj skrót klawiszowy podczas dyktowania i zwolnij go, aby wstawić tekst w miejscu kursora.",

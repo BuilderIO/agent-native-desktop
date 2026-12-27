@@ -1,4 +1,9 @@
 {
+  "95c4c927c320b49e": "Ouvrez Meetily depuis cette fenêtre et choisissez un enregistrement local de 2 Go maximum. Vérifiez l’espace disponible et réessayez.",
+  "a4181cda112f8a6c": "Dans Meetily, activez « Import Audio & Retranscribe » dans « Settings > Beta ». Faites glisser la copie sélectionnée du Finder vers Meetily et choisissez « Import ». Vous pouvez ensuite supprimer la copie.",
+  "8138af94034b6168": "Copier l’enregistrement dans Meetily",
+  "1abd0a4fc70f16b3": "Choisissez un enregistrement de 2 Go maximum. La copie reste sur ce Mac jusqu’à ce que vous la supprimiez dans le Finder, même si vous désinstallez Meetily.",
+  "d1618462e3e75f93": "Réparer les modèles locaux de Meetily ? Les fichiers manquants ou modifiés seront téléchargés depuis Hugging Face (jusqu’à 3,41 Go). Les fichiers modifiés seront conservés comme copies de sauvegarde.",
   "b09da2c0e5fb8a65": "Dictez ou transcrivez des fichiers audio en local sur un Mac avec puce Apple.",
   "3f73cf06d7b8c3fa": "Corriger les termes de la transcription",
   "ec6c59e928993575": "Corrigez les noms et expressions récurrents d’une transcription TXT et enregistrez une nouvelle copie.",
@@ -36,7 +41,7 @@
   "128c9672d72521cd": "Ouvrez la réunion et choisissez « Correct transcript » dans la barre des menus. Saisissez un nom et son remplacement, puis utilisez « Replace » ou « Replace all ». « Save local copy » crée un fichier distinct. « Undo » ne modifie que la copie de travail.",
   "9b834b4fcb9fdcb3": "Choisissez « Label speakers » dans la barre des menus. Saisissez le nom d’une personne, sélectionnez ses paroles dans un seul paragraphe et utilisez « Label selection ». « Save local copy » laisse la réunion d’origine intacte.",
   "0a8478f7e96eb155": "Transcription locale · Puce Apple",
-  "be64e4d281a58e4f": "Meetily Community nécessite un Mac avec puce Apple. « Get » télécharge l’app (48,1 Mo) et cinq fichiers de modèles depuis Hugging Face (3,41 Go). Vous pouvez importer du son sans accès au micro. Autorisez l’accès aux fonctions d’accessibilité pour joindre du texte, modifier le titre de la réunion ou utiliser les outils de transcription.",
+  "96ab417ea01fef39": "Meetily Community nécessite un Mac avec puce Apple. « Get » télécharge l’app (48,1 Mo) et cinq fichiers de modèles depuis Hugging Face (3,41 Go). Vos réunions, enregistrements et modèles sont conservés après la désinstallation. Vous pouvez importer du son sans accès au micro. Autorisez l’accès aux fonctions d’accessibilité pour joindre du texte, modifier le titre de la réunion ou utiliser les outils de transcription.",
   "1c334c436084daf8": "Hex s’ouvre dans une fenêtre distincte avec son propre profil. À la première ouverture, Hex télécharge automatiquement environ 733 Mo de modèles de reconnaissance vocale. Pour dicter, autorisez l’accès au micro et aux fonctions d’accessibilité dans macOS.",
   "74486bab5f553a5e": "Dictée hors ligne · Puce Apple, macOS 15+",
   "4292624577065eb8": "Hex convertit la parole en texte sur votre Mac. Maintenez le raccourci enfoncé pour dicter, puis relâchez-le pour insérer le texte à l’emplacement du curseur.",

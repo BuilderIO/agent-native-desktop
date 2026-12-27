@@ -1,4 +1,9 @@
 {
+  "95c4c927c320b49e": "请从此窗口打开 Meetily，然后选择不超过 2 GB 的本地录音。请检查可用空间后重试。",
+  "a4181cda112f8a6c": "在 Meetily 的“Settings > Beta”中启用“Import Audio & Retranscribe”。将访达中选中的副本拖到 Meetily，然后选择“Import”。导入后即可删除副本。",
+  "8138af94034b6168": "将录音拷贝到 Meetily",
+  "1abd0a4fc70f16b3": "请选择不超过 2 GB 的录音。即使卸载 Meetily，副本也会保留在这台 Mac 上，直到你在访达中将其删除。",
+  "d1618462e3e75f93": "要修复 Meetily 的本地模型吗？将从 Hugging Face 下载缺失或已更改的文件（最多 3.41 GB）。已更改的文件将保留为备份。",
   "b09da2c0e5fb8a65": "在搭载 Apple 芯片的 Mac 上本地听写或转录音频文件。",
   "3f73cf06d7b8c3fa": "修正转录术语",
   "ec6c59e928993575": "修正 TXT 转录稿中反复出现的姓名和短语，并另存为新副本。",
@@ -36,7 +41,7 @@
   "128c9672d72521cd": "打开会议，在菜单栏中选取“Correct transcript”。输入原姓名和替换后的姓名，然后使用“Replace”或“Replace all”。“Save local copy”会创建单独的文件。“Undo”只更改工作副本。",
   "9b834b4fcb9fdcb3": "在菜单栏中选取“Label speakers”。输入发言人的姓名，在同一段落内选中其发言，然后使用“Label selection”。“Save local copy”会保留原始会议，不做改动。",
   "0a8478f7e96eb155": "本地转写 · Apple 芯片",
-  "be64e4d281a58e4f": "Meetily Community 需要配备 Apple 芯片的 Mac。点按“Get”将下载应用（48.1 MB）和来自 Hugging Face 的 5 个模型文件（3.41 GB）。无需麦克风权限即可导入音频。请允许辅助功能访问，以附加文本、编辑会议标题或使用转写工具。",
+  "96ab417ea01fef39": "Meetily Community 需要配备 Apple 芯片的 Mac。点按“Get”将下载应用（48.1 MB）和来自 Hugging Face 的 5 个模型文件（3.41 GB）。卸载应用后，你的会议、录音和模型仍会保留。无需麦克风权限即可导入音频。请允许辅助功能访问，以附加文本、编辑会议标题或使用转写工具。",
   "1c334c436084daf8": "Hex 在单独的窗口中打开，并使用独立的配置文件。首次打开时，Hex 会自动下载总计约 733 MB 的语音识别模型。要使用听写功能，请在 macOS 中允许访问麦克风和辅助功能。",
   "74486bab5f553a5e": "离线听写 · Apple 芯片，macOS 15 或更高版本",
   "4292624577065eb8": "Hex 在 Mac 上将语音转换为文字。按住快捷键开始听写，松开即可在光标所在位置插入文字。",

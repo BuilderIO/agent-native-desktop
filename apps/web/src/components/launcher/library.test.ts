@@ -2416,6 +2416,17 @@ it("counts a frame paint only for the exact guest the tab shows now", async () =
 
 it.each([
   {
+    label: "stalled native transfer",
+    error: () =>
+      new Error("Download stalled for five minutes. Check your connection and try again."),
+    expected: "downloadFailed",
+  },
+  {
+    label: "model host refused the request",
+    error: () => new Error("Meetily model download failed (HTTP 503)."),
+    expected: "downloadFailed",
+  },
+  {
     label: "shared package disk full (LauncherPackages.ts:762)",
     error: () => new Error("Free up disk space and try again."),
     expected: "spaceFailed",
@@ -2793,7 +2804,7 @@ it("leaves the browser edition on hosts without Mac tools", async () => {
   expect(app.web?.version).toBe("0.19.0");
 });
 
-it.each(["confirm", "cancel", "abort", "left", "missing", "stale"] as const)(
+it.each(["confirm", "cancel", "abort", "left", "missing", "stale", "cancel-transfer"] as const)(
   "anchors Meetily consent to the connected catalog Get without opening its background thread (%s)",
   async (scenario) => {
     const { saved } = setup();
@@ -2805,9 +2816,13 @@ it.each(["confirm", "cancel", "abort", "left", "missing", "stale"] as const)(
       if (scenario === "abort") signal.abort();
       return Promise.resolve(scenario !== "cancel");
     });
-    const source = vi.fn(async () => ({
-      nativeExternal: { id: "meetily", installed: true, version: "0.5.1" },
-    }));
+    const source = vi.fn(async (request: { action: string; requestId?: string }) => {
+      if (scenario === "cancel-transfer" && request.action === "nativeExternalInstall") {
+        signal.abort();
+        return { setupIssue: "cancelled" };
+      }
+      return { nativeExternal: { id: "meetily", installed: true, version: "0.5.1" } };
+    });
     vi.stubGlobal("launcherPackages", { source, t3Supported: true });
     vi.doMock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
     try {
@@ -2828,6 +2843,17 @@ it.each(["confirm", "cancel", "abort", "left", "missing", "stale"] as const)(
         } as never,
       });
       expect(confirm).toHaveBeenCalledTimes(scenario === "stale" ? 0 : 1);
+      if (scenario === "cancel-transfer") {
+        const requestId = source.mock.calls[0]?.[0].requestId;
+        expect(requestId).toEqual(expect.any(String));
+        expect(source.mock.calls).toEqual([
+          [{ action: "nativeExternalInstall", id: "meetily", consented: true, requestId }],
+          [{ action: "cancelOpen", requestId }],
+        ]);
+        expect(result).toBe("declined");
+        expect(saved().installed?.meetily).toBeUndefined();
+        return;
+      }
       if (scenario !== "confirm") {
         expect(source).not.toHaveBeenCalled();
         expect(result).toBe("declined");
@@ -2835,10 +2861,61 @@ it.each(["confirm", "cancel", "abort", "left", "missing", "stale"] as const)(
       }
       expect(result).toBeUndefined();
       expect(source.mock.calls).toEqual([
-        [{ action: "nativeExternalInstall", id: "meetily", consented: true }],
+        [
+          {
+            action: "nativeExternalInstall",
+            id: "meetily",
+            consented: true,
+            requestId: expect.any(String),
+          },
+        ],
       ]);
       expect(saved().installed.meetily.version).toBe("0.5.1");
       expect(library.activeEditor()).not.toBe("meetily");
+    } finally {
+      vi.doUnmock("~/confirmDialog");
+    }
+  },
+);
+
+it.each([true, false])(
+  "requires fresh consent before repairing Meetily on Open (%s)",
+  async (approved) => {
+    setup();
+    const confirm = vi.fn(async () => approved);
+    const source = vi
+      .fn()
+      .mockResolvedValueOnce({ meetilyRepairRequired: true })
+      .mockResolvedValue({ nativeExternal: { id: "meetily", installed: true, version: "0.5.1" } });
+    vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+    vi.doMock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
+    try {
+      const library = await import("./library");
+      const app = library.editors.find((item) => item.id === "meetily")!;
+      await library.acquire(app, "open");
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(confirm).toHaveBeenCalledWith(
+        expect.stringMatching(/Repair Meetily.*3.41 GB.*backups/),
+        { variant: "default" },
+      );
+      const open = { action: "nativeExternalLaunch", id: "meetily" };
+      expect(source.mock.calls).toEqual(
+        approved
+          ? [
+              [open],
+              [
+                {
+                  action: "nativeExternalInstall",
+                  id: "meetily",
+                  consented: true,
+                  repairOnly: true,
+                  requestId: expect.any(String),
+                },
+              ],
+              [open],
+            ]
+          : [[open]],
+      );
     } finally {
       vi.doUnmock("~/confirmDialog");
     }

@@ -1,4 +1,9 @@
 {
+  "95c4c927c320b49e": "Öffne Meetily von diesem Fenster aus und wähle eine lokale Aufnahme mit einer Größe von bis zu 2 GB aus. Prüfe den verfügbaren Speicherplatz und versuche es erneut.",
+  "a4181cda112f8a6c": "Gehe in Meetily zu „Settings > Beta“ und aktiviere „Import Audio & Retranscribe“. Ziehe die ausgewählte Kopie aus dem Finder in Meetily und wähle „Import“. Danach kannst du die Kopie löschen.",
+  "8138af94034b6168": "Aufnahme nach Meetily kopieren",
+  "1abd0a4fc70f16b3": "Wähle eine Aufnahme mit einer Größe von bis zu 2 GB aus. Die Kopie bleibt auf diesem Mac, bis du sie im Finder löschst, auch wenn du Meetily deinstallierst.",
+  "d1618462e3e75f93": "Lokale Modelle von Meetily reparieren? Fehlende oder geänderte Dateien werden von Hugging Face heruntergeladen (bis zu 3,41 GB). Geänderte Dateien bleiben als Sicherungskopien erhalten.",
   "b09da2c0e5fb8a65": "Auf einem Mac mit Apple Chip lokal diktieren oder Audiodateien transkribieren.",
   "3f73cf06d7b8c3fa": "Begriffe im Transkript korrigieren",
   "ec6c59e928993575": "Wiederkehrende Namen und Ausdrücke in einem TXT-Transkript korrigieren und eine neue Kopie speichern.",
@@ -36,7 +41,7 @@
   "128c9672d72521cd": "Öffne die Besprechung und wähle „Correct transcript“ in der Menüleiste. Gib den Namen und den Ersatz ein und wähle „Replace“ oder „Replace all“. „Save local copy“ erstellt eine separate Datei. „Undo“ ändert nur die Arbeitskopie.",
   "9b834b4fcb9fdcb3": "Wähle „Label speakers“ in der Menüleiste. Gib den Namen einer Person ein, markiere ihre Worte in einem Absatz und wähle „Label selection“. „Save local copy“ lässt die ursprüngliche Besprechung unverändert.",
   "0a8478f7e96eb155": "Lokale Transkripte · Apple-Chip",
-  "be64e4d281a58e4f": "Meetily Community benötigt einen Mac mit Apple-Chip. „Get“ lädt die App (48,1 MB) und fünf Modelldateien von Hugging Face (3,41 GB). Du kannst Audio ohne Mikrofonzugriff importieren. Erlaube den Zugriff auf die Bedienungshilfen, um Text anzuhängen, den Besprechungstitel zu bearbeiten oder die Transkriptwerkzeuge zu verwenden.",
+  "96ab417ea01fef39": "Meetily Community benötigt einen Mac mit Apple-Chip. „Get“ lädt die App (48,1 MB) und fünf Modelldateien von Hugging Face (3,41 GB). Bei der Deinstallation bleiben deine Besprechungen, Aufnahmen und Modelle erhalten. Du kannst Audio ohne Mikrofonzugriff importieren. Erlaube den Zugriff auf die Bedienungshilfen, um Text anzuhängen, den Besprechungstitel zu bearbeiten oder die Transkriptwerkzeuge zu verwenden.",
   "1c334c436084daf8": "Hex öffnet sich in einem eigenen Fenster mit eigenem Profil. Beim ersten Öffnen lädt Hex automatisch etwa 733 MB an Modellen für Spracherkennung herunter. Zum Diktieren braucht Hex in macOS Zugriff auf Mikrofon und Bedienungshilfen.",
   "74486bab5f553a5e": "Offline diktieren · Apple-Chip, macOS 15+",
   "4292624577065eb8": "Hex wandelt Sprache auf deinem Mac in Text um. Halte zum Diktieren die Tastenkombination gedrückt und lass sie los, um den Text an der Cursorposition einzufügen.",

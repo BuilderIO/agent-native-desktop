@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Unit tests exercise temp directories and mocked dmg/codesign runners.
 // oxlint-disable effecttsgo/global-timers -- Helper pipe tests schedule short delays between stdin chunks.
 import * as hexControl from "./HexControl.ts";
+import * as meetilyControl from "./MeetilyControl.ts";
+import * as NodeVM from "node:vm";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -253,8 +255,10 @@ describe("createNativeExternalApps", () => {
 
   it("does not replace a model or continue after a download refusal", async () => {
     const root = await makeTempDir();
-    const { verifyMeetilyModels } =
+    const { prepareMeetilyModels } =
       await import("../../../../agent-native/upstream/packages/mods/desktop/MeetilySupport.ts");
+    const verifyMeetilyModels = async (path: string, download: typeof fetch) =>
+      (await prepareMeetilyModels(path)).provision(download);
     const profile = NodePath.join(root, "profile");
     await NodeFSP.mkdir(profile, { mode: 0o700 });
     const refuse = vi.fn(async () => new Response("no", { status: 403 }));
@@ -319,7 +323,8 @@ describe("createNativeExternalApps", () => {
         `(literal "/Library/Apple/System/Library/PrivateFrameworks/${name}.framework/Versions/A/${name}")`,
       );
     }
-    await expect(apps.launch("meetily")).rejects.toThrow("verified Parakeet");
+    const { MeetilyModelsRequired } = await import("./NativeExternalApp.ts");
+    await expect(apps.launch("meetily")).rejects.toBeInstanceOf(MeetilyModelsRequired);
     await expect(apps.meeting({ action: "inspect" })).rejects.toThrow("verified Meetily");
     await expect(apps.setMod("meetily", "unknown", true)).rejects.toThrow("Unknown");
     const file = NodePath.join(installed.profileDir, "Documents", "notes.txt");
@@ -338,6 +343,158 @@ describe("createNativeExternalApps", () => {
     await apps.remove("meetily");
     expect(await NodeFSP.readFile(file, "utf8")).toBe("private fixture");
   });
+
+  it.each(["meetily", "openwhispr"] as const)(
+    "reopens only the recorded %s process and requires a visible window",
+    async (id) => {
+      const root = await makeTempDir();
+      const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+      const managed = NodePath.join(root, id, manifest.bundleName);
+      const executable = NodePath.join(managed, "Contents/MacOS", manifest.executableName);
+      await createFakeBundle(managed, id);
+      const runtime = NodePath.join(root, id, "runtime");
+      await NodeFSP.mkdir(runtime);
+      const marker = NodePath.join(runtime, "launched.json");
+      const record = {
+        pid: process.pid,
+        appPath: managed,
+        source: "managed",
+        started: "123456789.1",
+      };
+      await NodeFSP.writeFile(marker, JSON.stringify(record));
+      const data = NodePath.join(root, id, "profile", "data");
+      const command = id === "openwhispr" ? executable + " --user-data-dir=" + data : executable;
+      let started = record.started;
+      let visible = true;
+      let replaced = false;
+      let onDelay = () => {};
+      let onSend = () => {};
+      const target = { descriptorType: 0x6b706964 };
+      const address = vi.fn(() => target);
+      const send = vi.fn(() => onSend());
+      const event = vi.fn(() => ({ sendEventWithOptionsTimeoutError: send }));
+      const guest = {
+        executableURL: { path: executable },
+        bundleURL: { path: managed },
+        bundleIdentifier: manifest.bundleId,
+        activateWithOptions: vi.fn(() => true),
+        isEqual: (other: unknown): boolean => other === guest,
+      };
+      const window = {
+        kCGWindowOwnerPID: process.pid,
+        kCGWindowLayer: 0,
+        kCGWindowAlpha: 1,
+        kCGWindowBounds: { Width: 960, Height: 640 },
+      };
+      const identity = (value: unknown) => value;
+      const runner = makeRunner(id);
+      const spawn = vi.fn(runner.spawn);
+      const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
+        if (file === "/bin/ps") {
+          const stdout = args.includes("lstart=")
+            ? started
+            : args.includes("command=")
+              ? command
+              : "S " + command;
+          return { stdout, stderr: "" };
+        }
+        if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
+        // Exercise the actual JXA branches with AppKit and the window list stubbed.
+        expect(args.slice(4)).toEqual([
+          String(process.pid),
+          executable,
+          managed,
+          manifest.bundleId,
+        ]);
+        const stdout: string = NodeVM.runInNewContext(args[3] + "\nrun(argv)", {
+          argv: args.slice(4),
+          delay: () => onDelay(),
+          ObjC: {
+            import: identity,
+            unwrap: identity,
+            castRefToObject: identity,
+            deepUnwrap: identity,
+          },
+          $: {
+            NSRunningApplication: {
+              runningApplicationWithProcessIdentifier: (pid: number) =>
+                pid === process.pid && !replaced ? guest : null,
+            },
+            NSAppleEventDescriptor: {
+              descriptorWithProcessIdentifier: address,
+              appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID: event,
+            },
+            CGWindowListCopyWindowInfo: () => [
+              { ...window, kCGWindowOwnerPID: process.pid + 1 },
+              { ...window, kCGWindowLayer: 3 },
+              { ...window, kCGWindowAlpha: 0 },
+              ...(visible ? [window] : []),
+            ],
+          },
+        });
+        return { stdout, stderr: "" };
+      });
+      const apps = createNativeExternalApps(
+        root,
+        true,
+        { ...runner, spawn, execFile },
+        { ...NATIVE_EXTERNAL_APP_MANIFESTS, [id]: { ...manifest, minDarwinMajor: 0 } },
+      );
+      const stamp = vi
+        .spyOn(meetilyControl, "meetingStart")
+        .mockImplementation(async () => started);
+      try {
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(guest.activateWithOptions).toHaveBeenCalledOnce();
+        expect(send).not.toHaveBeenCalled();
+
+        visible = false;
+        onDelay = () => {
+          visible = true;
+        };
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(send).not.toHaveBeenCalled();
+
+        visible = false;
+        onDelay = () => {};
+        onSend = () => {
+          onDelay = () => {
+            visible = true;
+          };
+        };
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(address).toHaveBeenCalledExactlyOnceWith(process.pid);
+        expect(event).toHaveBeenCalledExactlyOnceWith(0x61657674, 0x72617070, target, -1, 0);
+        expect(send).toHaveBeenCalledExactlyOnceWith(0x11, 1, null);
+
+        visible = false;
+        onDelay = () => {};
+        onSend = () => {};
+        await expect(apps.launch(id)).rejects.toThrow(/could not show/i);
+        expect(send).toHaveBeenCalledTimes(2);
+
+        onDelay = () => {
+          replaced = true;
+        };
+        await expect(apps.launch(id)).rejects.toThrow(/changed/i);
+        expect(send).toHaveBeenCalledTimes(2);
+
+        replaced = false;
+        onDelay = () => {};
+        onSend = () => {
+          visible = true;
+          started = "123456790.2";
+        };
+        await expect(apps.launch(id)).rejects.toThrow(/closed or changed/i);
+        expect(send).toHaveBeenCalledTimes(3);
+        expect(spawn).not.toHaveBeenCalled();
+        expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
+        expect(JSON.parse(await NodeFSP.readFile(marker, "utf8"))).toEqual(record);
+      } finally {
+        stamp.mockRestore();
+      }
+    },
+  );
 
   it("keeps Hex controls and CLI discovery separate from any personal install", async () => {
     const root = await makeTempDir();
@@ -494,6 +651,68 @@ describe("createNativeExternalApps", () => {
     command = original;
     started = "replacement start";
     expect(await apps.runningPid(id)).toBeUndefined();
+  });
+
+  it.each(["meetily", "openwhispr"] as const)(
+    "cancels an active %s installer before publishing",
+    async (id) => {
+      const root = await makeTempDir();
+      const controller = new AbortController();
+      const publish = vi.fn();
+      const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        expect(init?.signal).toBeDefined();
+        return new Response(
+          new ReadableStream({
+            pull(stream) {
+              stream.enqueue(new Uint8Array(100));
+              controller.abort();
+            },
+          }),
+        );
+      });
+      const apps = createNativeExternalApps(root, true, makeRunner(id, { fetchImpl }), {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS,
+        [id]: { ...NATIVE_EXTERNAL_APP_MANIFESTS[id], minDarwinMajor: 0 },
+      });
+      await expect(
+        apps.install(id, id === "meetily", controller.signal, publish),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(fetchImpl).toHaveBeenCalledOnce();
+      expect(publish).not.toHaveBeenCalled();
+      expect(
+        (await NodeFSP.readdir(NodePath.join(root, id))).filter((name) =>
+          name.startsWith(".install-"),
+        ),
+      ).toEqual([]);
+      expect((await apps.status(id)).installed).toBe(false);
+    },
+  );
+
+  it("checks disk space before downloading the Meetily installer", async () => {
+    const root = await makeTempDir();
+    const fetchImpl = vi.fn(async () => new Response());
+    const apps = createNativeExternalApps(root, true, makeRunner("meetily", { fetchImpl }), {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      meetily: {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS.meetily,
+        maxDownloadBytes: Number.MAX_SAFE_INTEGER,
+      },
+    });
+    await expect(apps.install("meetily", true)).rejects.toThrow("Not enough space");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("never reinstalls an absent app through model repair", async () => {
+    const fetchImpl = vi.fn(async () => new Response());
+    const apps = createNativeExternalApps(
+      await makeTempDir(),
+      true,
+      makeRunner("meetily", { fetchImpl }),
+    );
+    await expect(apps.install("meetily", true, undefined, undefined, true)).rejects.toThrow(
+      "Reinstall Meetily",
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("rejects SHA-256 mismatch, oversized installers and invalid Apple Developer ID signatures", async () => {

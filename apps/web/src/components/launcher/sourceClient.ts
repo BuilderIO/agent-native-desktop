@@ -146,6 +146,7 @@ type Request = {
     | "nativeWindow"
     | "nativeSelection"
     | "meetilyMeeting"
+    | "meetilyCopyRecording"
     | "windowWidth"
     | "cancelOpen"
     | "cancelApproval"
@@ -367,6 +368,7 @@ type Request = {
   enabled?: boolean;
   frames?: string;
   consented?: boolean;
+  repairOnly?: boolean;
   switchId?: string;
   expiresAt?: number;
   cancel?: boolean;
@@ -558,6 +560,7 @@ type Reply = Partial<SourceStatus> & {
   dbeaverSource?: DBeaverSourceStatus;
   dbeaverResult?: Record<string, unknown>;
   ghosttyPrompt?: string | null;
+  meetilyRepairRequired?: boolean;
   nativeExternal?: NativeExternalAppStatus;
   nativeReload?: NativeReloadStatus;
   capture?: AppViewCaptureReply;
