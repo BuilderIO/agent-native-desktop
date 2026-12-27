@@ -3812,7 +3812,9 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
         ["other-tool", "t3-code_app_remove_mod", CHOSEN],
         ["other-server", "docs_app_install_mod", CHOSEN],
         ["read-state", "t3-code_app_get_state", { app: "photocraft" }],
+        ["find-store", "t3-code_store_find_apps", { query: "good mods" }],
         ["other-server-state", "docs_app_get_state", { app: "photocraft" }],
+        ["other-server-store", "docs_store_find_apps", { query: "good mods" }],
       ];
       for (const [id, tool, input] of calls) {
         yield* push(installPart(id, tool, null), installPart(id, tool, input), askTool(id, tool));
@@ -3829,6 +3831,7 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
       assert.deepEqual(replies, [
         { requestID: "exact", reply: "once" },
         { requestID: "read-state", reply: "once" },
+        { requestID: "find-store", reply: "once" },
       ]);
       assert.deepEqual(
         [...new Set(approvals().map(({ id }) => id))],
@@ -3840,6 +3843,7 @@ describe("OpenCodeAdapterV2 fork behavior", () => {
           "other-tool",
           "other-server",
           "other-server-state",
+          "other-server-store",
           "exact-again",
           "other-message",
           "subagent",

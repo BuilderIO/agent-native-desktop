@@ -61,6 +61,7 @@ export function ModListing({
   name,
   summary,
   app,
+  creator,
   setupNote,
   icon,
   action,
@@ -70,6 +71,7 @@ export function ModListing({
   name: string;
   summary: string | undefined;
   app?: string | undefined;
+  creator?: string | undefined;
   setupNote?: ReactNode;
   icon: ReactNode;
   action: ReactNode;
@@ -93,9 +95,16 @@ export function ModListing({
       >
         {icon}
         <span className="min-w-0 flex-1">
-          <StoreTitle className="text-sm leading-tight font-semibold tracking-tight group-hover:text-foreground/80">
-            {name}
-          </StoreTitle>
+          <span className="flex min-w-0 items-baseline gap-2">
+            <StoreTitle className="min-w-0 text-sm leading-tight font-semibold tracking-tight group-hover:text-foreground/80">
+              {name}
+            </StoreTitle>
+            {creator && (
+              <span className="max-w-[44%] truncate text-xs font-normal text-muted-foreground">
+                @{creator}
+              </span>
+            )}
+          </span>
           {(app || summary) && (
             <span className="mt-1 block truncate text-xs leading-4 text-muted-foreground">
               {!setupNote && app && <ModAppLabel app={app} />}

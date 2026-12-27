@@ -2,7 +2,8 @@
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { describe, expect, it } from "vite-plus/test";
-import { parseModUrl, previewGitHubMod } from "./ModGitHubSource.ts";
+import { zip } from "../../../../agent-native/upstream/packages/mods/src/modArchive.ts";
+import { parseModUrl, previewGitHubMod, previewModZip } from "./ModGitHubSource.ts";
 
 const mods = NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods");
 const packageDir = "cadcraft/cadcraft-group-circles";
@@ -210,5 +211,54 @@ describe("previewGitHubMod", () => {
     await expect(previewGitHubMod("https://github.com/owner/repo", huge)).rejects.toThrow(
       "too large",
     );
+  });
+});
+
+describe("portable packages", () => {
+  const manifest = {
+    schemaVersion: 2,
+    kind: "source",
+    defaultOn: false,
+    app: "squoosh",
+    id: "compact-label",
+    version: 1,
+    title: "Compact label",
+    summary: "Shorten the label.",
+    description: "Shorten the label.",
+    author: "Example",
+    base: "a".repeat(40),
+    target: { repo: "GoogleChromeLabs/squoosh", subdir: "." },
+    metadata: { intent: "Shorten the label.", networkHosts: ["example.com"], checks: [] },
+  };
+  const file = "src/client/lazy-app/Compress/index.tsx";
+  const files = (value: object = manifest) => ({
+    "mod.json": Buffer.from(JSON.stringify(value)),
+    "README.md": Buffer.from("# Compact label\n"),
+    "changes.patch": Buffer.from(
+      `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-a\n+b\n`,
+    ),
+  });
+
+  it("reads the same three files from a repository folder and a ZIP", async () => {
+    const hosted = Object.fromEntries(
+      Object.entries(files()).map(([name, bytes]) => [
+        "author/agent-native-mods/main/mods/compact-label/" + name,
+        bytes,
+      ]),
+    );
+    const linked = await previewGitHubMod(
+      "https://github.com/author/agent-native-mods/tree/main/mods/compact-label",
+      serve(hosted).fetcher,
+    );
+    const zipped = previewModZip(zip(files()));
+    expect(linked).toMatchObject({ title: "Compact label", hosts: ["example.com"] });
+    expect(zipped.digest).toBe(linked.digest);
+    expect(zipped.files).toEqual([file]);
+  });
+
+  it("refuses another repository's target and damaged archives", () => {
+    const elsewhere = { ...manifest, target: { repo: "someone/else", subdir: "." } };
+    expect(() => previewModZip(zip(files(elsewhere)))).toThrow("not supported");
+    expect(() => previewModZip(Buffer.from("not a zip"))).toThrow("an-mod share");
   });
 });

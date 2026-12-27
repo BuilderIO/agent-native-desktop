@@ -37,7 +37,7 @@ const LOCAL_SCREEN_NOTE =
 
 // Sent on every turn, so the agent never mistakes a restart or rebuild for a closed app.
 const LIVE_APP_STATE_NOTE =
-  "The app's live state when this message was sent. activeJobs means it is installing, building or restarting: wait and check app_get_state instead of reporting it closed or failed. For a requested action, use the available app tools and verify the result in the target app. For instructions only, explain without changing anything. Use app_list_mods for exact IDs and app_install_mod for requested installs. If supportsSourceEditing is false, use supported settings or mods. Do not suggest more permissions or dev mode to enable source editing in that app.";
+  "The app's live state when this message was sent. activeJobs means it is installing, building or restarting: wait and check app_get_state instead of reporting it closed or failed. For a requested action, use the available app tools and verify the result in the target app. For instructions only, explain without changing anything. Use app_list_mods for exact IDs and app_install_mod for requested installs. To publish a saved app change as a mod, call app_open_publish_mod to check, preview and confirm. If supportsSourceEditing is false, use supported settings or mods. Do not suggest more permissions or dev mode to enable source editing in that app.";
 
 function liveAppStateField(state: LiveAppState) {
   const compact = { ...state, installedMods: state.installedMods.slice(0, 20) };

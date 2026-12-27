@@ -127,7 +127,7 @@ function storeMods(
   }
   for (const item of community) {
     const app = reviewTarget(item);
-    if (!app || !item.repo || !item.revision) continue;
+    if (!app || !item.installable || !item.repo || !item.revision) continue;
     mods.push({
       id: "community:" + item.digest,
       modId: "import:" + item.digest,

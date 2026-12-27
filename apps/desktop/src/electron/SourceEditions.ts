@@ -719,7 +719,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     }
   }
 
-  async function apply(input: string, requireClean = false) {
+  async function apply(input: string, requireClean = false, threeWay = false) {
     if (Buffer.byteLength(input) > maxPatch || !validPatch(input))
       throw new Error("Choose a plain-text Git patch for apps/web/src up to 2 MB.");
     const state = await recover(await read());
@@ -727,7 +727,10 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     if (requireClean && state.active.revision !== pin)
       throw new Error("Update T3 before applying a mod for this version.");
     const before = requireClean ? await active.assertClean(state.saved) : await active.snapshot();
-    await active.indexed(["apply", "--cached", "--whitespace=nowarn", "-"], input);
+    await active.indexed(
+      ["apply", ...(threeWay ? ["--3way"] : []), "--cached", "--whitespace=nowarn", "-"],
+      input,
+    );
     const after = await active.tree();
     if (before === after) throw new Error("The patch makes no changes.");
     // Calculate the exact change from the immutable trees before another editor can write.
