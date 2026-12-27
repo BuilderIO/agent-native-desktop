@@ -2507,7 +2507,7 @@ describe("agent_native_app_open", () => {
     ),
   );
 
-  it.effect("prepares only the attached app from a managed scratch chat", () =>
+  it.effect("prepares the attached app in plain projects and managed scratch folders", () =>
     Effect.gen(function* () {
       const turn = {
         appId: "excalidraw",
@@ -2516,7 +2516,7 @@ describe("agent_native_app_open", () => {
       };
       for (const [overrides, allowed] of [
         [{ worktreePath: "/scratch/chat" }, true],
-        [{ scratch: false }, false],
+        [{ scratch: false }, true],
         [{ scratch: false, worktreePath: "/scratch/chat" }, false],
         [{ worktreePath: "/work/project" }, false],
         [{ worktreePath: "/scratch/chat/nested" }, false],
@@ -2545,6 +2545,34 @@ describe("agent_native_app_open", () => {
       }
     }),
   );
+
+  it.effect("withholds the checkout if the chat folder changed during setup", () => {
+    const editorTurn = {
+      appId: "excalidraw",
+      prompt: "Add a button to the toolbar",
+      runId: RunId.make("run:move"),
+      worktreePath: "/scratch/chat",
+    };
+    return run(
+      ["preview"],
+      (call, requests) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_prepare_source", {});
+          expect(requests).toHaveLength(1);
+          expect(result.structuredContent).toMatchObject({ prepared: false });
+          expect(result.structuredContent).not.toHaveProperty("workspace");
+        }),
+      [],
+      { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+      {
+        editorTurn,
+        paneResponse: () => {
+          editorTurn.worktreePath = "/scratch/other";
+          return { workspace: "/managed/excalidraw" };
+        },
+      },
+    );
+  });
 
   it.effect(
     "prepares only the current Auto editor from the user turn with no target arguments",
@@ -2631,7 +2659,7 @@ describe("agent_native_app_open", () => {
           [{ reason: "stale" }, "moved away from the attached editor"],
           [{ reason: "busy" }, "Another conversation is using this app"],
           [{ reason: "dirty" }, "without a matching interrupted save"],
-          [{ status: "error", code: "invalid_request" }, "start a new chat beside it"],
+          [{ status: "error", code: "invalid_request" }, "send the request again here"],
         ] as const) {
           yield* run(
             ["preview"],
@@ -2710,7 +2738,7 @@ describe("agent_native_app_open", () => {
                 const result = yield* call("agent_native_prepare_source", {});
                 expect(result.structuredContent).toMatchObject({ prepared: false });
                 expect(text(result)).toContain(
-                  "editorTurn" in options ? "mode does not allow" : "start a new chat beside it",
+                  "editorTurn" in options ? "mode does not allow" : "send the request again here",
                 );
                 expect(invocations).toHaveLength(0);
               }),
@@ -2787,7 +2815,7 @@ describe("agent_native_app_open", () => {
               Effect.gen(function* () {
                 const result = yield* call("agent_native_prepare_source", {});
                 expect(result.structuredContent).toMatchObject({ prepared: false });
-                expect(text(result)).toContain("start a new chat beside it");
+                expect(text(result)).toContain("send the request again here");
                 expect(invocations).toHaveLength(0);
               }),
             [],

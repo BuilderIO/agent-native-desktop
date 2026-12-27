@@ -1221,8 +1221,7 @@ const isScratchChat = Effect.fn("AgentNativeApps.isScratchChat")(function* (
   caller: NonNullable<Caller["caller"]>,
 ) {
   const folders = yield* ManagedProjectFolders;
-  if (!(yield* folders.isScratchProject(caller.projectId))) return false;
-  if (!caller.worktreePath) return true;
+  if (!caller.worktreePath || !(yield* folders.isScratchProject(caller.projectId))) return false;
   const root = yield* folders.scratchRoot;
   return (
     Option.isSome(root) &&
@@ -1245,7 +1244,7 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
   const unavailable = {
     prepared: false,
     message:
-      "Stop without changing files or permissions. Ask the person to open the app, start a new chat beside it outside any project, and send the request again.",
+      "Stop without changing files or permissions. Ask the person to open the intended app beside this chat and send the request again here.",
   };
   if (!caller?.activeRunId || caller.linkOrigin || caller.delegatedFrom || scope.thread.subagent)
     return unavailable;
@@ -1258,6 +1257,12 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
       prepared: false,
       message:
         "This turn's mode does not allow source setup. Stop without changing files or requesting more access.",
+    };
+  if (caller.worktreePath && !(yield* isScratchChat(caller)))
+    return {
+      prepared: false,
+      message:
+        "Stop without changing files or permissions. Ask the person to open the app in a chat without a worktree and send the request there.",
     };
   const turn = yield* appTurn({ caller, threads }, scope, "prepare");
   const target = turn?.target;
@@ -1273,7 +1278,7 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
     recordModIdeaGap(target.runId, caller.id, target.appId);
     return unsupportedSource;
   }
-  if (turn.sourceEditor !== "attached" || !(yield* isScratchChat(caller))) return unavailable;
+  if (turn.sourceEditor !== "attached") return unavailable;
   const { runId } = target;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = asRecord(

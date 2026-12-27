@@ -235,6 +235,7 @@ function run(
 }
 
 export interface FakeThread {
+  readonly worktreePath?: string | null;
   readonly createdAt?: DateTime.Utc;
   /** Makes this a side chat of that thread. */
   readonly sideChatOf?: ThreadId;
@@ -306,7 +307,7 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     runtimeMode: thread.runtimeMode ?? "full-access",
     interactionMode: "default",
     branch: "main",
-    worktreePath: null,
+    worktreePath: thread.worktreePath ?? null,
     activeProviderThreadId: thread.providerThreads?.[0]?.id ?? null,
     ...(thread.issues === undefined ? {} : { issues: thread.issues }),
     ...(thread.pullRequests === undefined ? {} : { pullRequests: thread.pullRequests }),

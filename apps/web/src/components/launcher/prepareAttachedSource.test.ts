@@ -8,7 +8,13 @@ import { editorFeatureTarget } from "./editorFeatureRequest";
 import { prepareAttachedSource, setVisibleAppSetting } from "./prepareAttachedSource";
 import { latestSourceTurn, preparedSourceWorkspace, sourceBaseline } from "./sourceTurn";
 
-const state = vi.hoisted(() => ({ app: "", source: vi.fn(), shell: vi.fn(), local: vi.fn() }));
+const state = vi.hoisted(() => ({
+  app: "",
+  scratch: true,
+  source: vi.fn(),
+  shell: vi.fn(),
+  local: vi.fn(),
+}));
 vi.mock("./sourceClient", () => ({ hasSource: true, hasT3: true, source: state.source }));
 vi.mock("./library", () => ({
   t3App: { id: "t3", name: "T3" },
@@ -19,7 +25,7 @@ vi.mock("./library", () => ({
 vi.mock("~/composerDraftStore", () => ({}));
 vi.mock("~/state/entities", () => ({
   readThreadShell: state.shell,
-  readProject: () => ({ workspaceRoot: "/chat", isScratch: true }),
+  readProject: () => ({ workspaceRoot: "/chat", isScratch: state.scratch }),
 }));
 vi.mock("~/rpc/atomRegistry", () => ({ appAtomRegistry: { get: state.local } }));
 vi.mock("~/state/primaryEnvironment", () => ({ localEnvironmentIdAtom: {} }));
@@ -53,6 +59,7 @@ const open = (app: string) => {
 };
 beforeEach(() => {
   useLauncherThreads.setState(new Map(), true);
+  state.scratch = true;
   state.shell.mockReturnValue(shell);
   state.local.mockReturnValue(ref.environmentId);
   state.source.mockReset();
@@ -185,6 +192,10 @@ it("refuses the wrong editor, project, run, environment, mode and a competing co
     state.shell.mockReturnValueOnce({ ...shell, ...change });
     expect(await prepareAttachedSource(ref, input, visible)).toEqual({ reason: "stale" });
   }
+  state.scratch = false;
+  state.shell.mockReturnValueOnce({ ...shell, worktreePath: "/chat/branch" });
+  expect(await prepareAttachedSource(ref, input, visible)).toEqual({ reason: "stale" });
+  state.scratch = true;
   state.local.mockReturnValueOnce("remote");
   expect(await prepareAttachedSource(ref, input, visible)).toEqual({ reason: "stale" });
   showThreadTab(
