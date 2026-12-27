@@ -206,6 +206,20 @@ function visibleEditorFrame(key: string) {
     : null;
 }
 
+// Showing a hidden pane registers it again. The same mounted frame, page and revision is the same view.
+function sameEditorFrame(
+  before: Grant["capture"],
+  now: NonNullable<ReturnType<typeof visibleEditorFrame>>,
+) {
+  return (
+    before === now ||
+    (before.kind === now.kind &&
+      before.key === now.key &&
+      before.token === now.token &&
+      before.getElement?.() === now.getElement?.())
+  );
+}
+
 // A FigCraft frame owns every layer up to the next frame.
 function groupFrames(elements: Creation["elements"]) {
   const groups: Creation["elements"][number][][] = [];
@@ -300,7 +314,8 @@ export async function createVisibleContent(
     if (images.length && grant.imageSelection !== currentAppSelection(grant.capture.key))
       return "capture-changed";
     const frame = visibleEditorFrame(grant.capture.key);
-    if (grant.capture !== frame) return frame ? "capture-changed" : "frame-hidden";
+    if (!frame) return "frame-hidden";
+    if (!sameEditorFrame(grant.capture, frame)) return "capture-changed";
     // Only a local refusal before dispatch is retryable. A guest reply, even
     // "post-busy", cannot give a spent grant back to the chat.
     return bridge.busy ? "post-busy" : undefined;

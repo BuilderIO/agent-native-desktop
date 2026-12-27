@@ -1952,8 +1952,10 @@ describe("a create target across a mid-turn reload", () => {
       port?: MessagePort | undefined;
       stop: () => void;
       frame: HTMLIFrameElement;
+      hide: () => void;
+      show: () => void;
       refuse?: string;
-    } = { stop: () => {}, frame };
+    } = { stop: () => {}, hide: () => {}, show: () => {}, frame };
     guest.postMessage = (_message: unknown, _origin?: unknown, ports?: Transferable[]) => {
       if (!(ports?.[0] instanceof MessagePort)) return;
       const port = ports[0];
@@ -1992,14 +1994,20 @@ describe("a create target across a mid-turn reload", () => {
         );
       };
     };
-    const clear = registerAppCaptureTarget({
-      key,
-      appId: "excalidraw",
-      appName: "excalidraw",
-      token: "mounted",
-      kind: "editor-frame",
-      getElement: () => frame,
-    });
+    const register = () =>
+      registerAppCaptureTarget({
+        key,
+        appId: "excalidraw",
+        appName: "excalidraw",
+        token: "mounted",
+        kind: "editor-frame",
+        getElement: () => frame,
+      });
+    let clear = register();
+    mounted.hide = () => clear();
+    mounted.show = () => {
+      clear = register();
+    };
     const detach = attachEditorBridge(guest, "excalidraw", "Excalidraw", guestOrigin + "/")!;
     window.dispatchEvent(
       new MessageEvent("message", {
@@ -2102,8 +2110,10 @@ describe("a create target across a mid-turn reload", () => {
     first.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
     first.port!.postMessage({ type: "canvas", target: null }, []);
     await settle(first, "hidden");
+    first.hide();
     expect(await create(token)).toEqual({ applied: false, reason: "frame-hidden" });
     expect(sent).toEqual([]);
+    first.show();
     first.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
     await settle(first, "back");
     expect(await create(token)).toEqual({ applied: true });
