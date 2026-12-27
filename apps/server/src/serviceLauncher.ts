@@ -563,16 +563,6 @@ async function copyWithoutOpening(source: string, destination: string): Promise<
   if (!(await runCp([source, destination]))) throw new Error(`cp ${source} failed.`);
 }
 
-// Opening and closing another descriptor in this process would drop SQLite's POSIX locks.
-export async function copyLockedDatabaseFile(
-  source: string,
-  destination: string,
-  signal?: AbortSignal,
-) {
-  await copyDatabaseFile(source, destination, signal, copyWithoutOpening);
-  await syncFile(destination);
-}
-
 // Copies the main file while the server runs; an open read transaction stops SQLite resetting the WAL,
 // which `finish` copies after the stop and which overrides any page the copy caught mid-checkpoint.
 // Leave out `-shm`: its backfill count could make SQLite trust pages from a partial checkpoint.
@@ -720,11 +710,13 @@ async function backupDatabaseOnce(
         const source = `${dbPath}${suffix}`;
         if (suffix !== "" && !(await pathExists(source))) continue;
         const destination = databaseBackupFile(stagingDir, suffix);
-        if (snapshot) await copyLockedDatabaseFile(source, destination, signal);
-        else {
-          await copyDatabaseFile(source, destination, signal);
-          await syncFile(destination);
-        }
+        await copyDatabaseFile(
+          source,
+          destination,
+          signal,
+          snapshot === undefined ? undefined : copyWithoutOpening,
+        );
+        await syncFile(destination);
       }
     } finally {
       snapshot?.close();

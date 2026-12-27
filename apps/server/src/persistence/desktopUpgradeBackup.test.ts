@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeSqlite from "node:sqlite";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import { afterEach, expect, vi } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as TestClock from "effect/testing/TestClock";
@@ -62,14 +63,30 @@ it.effect(
       );
       expect(child.status).toBe(0);
       expect(NodeFS.statSync(file + "-wal").size).toBeGreaterThan(0);
+      const original = [file, file + "-wal"].map((path) => NodeFS.readFileSync(path));
+      const stat = NodeFS.statfsSync(file);
+      const space = vi
+        .spyOn(NodeFS.promises, "statfs")
+        .mockResolvedValueOnce(stat)
+        .mockResolvedValue({ ...stat, bavail: 0 });
+      expect((yield* Effect.flip(run())).message).toMatch(/Free up space/);
+      space.mockRestore();
+      expect([file, file + "-wal"].map((path) => NodeFS.readFileSync(path))).toEqual(original);
+      expect(NodeFS.existsSync(backup)).toBe(false);
       yield* run();
       const db = new NodeSqlite.DatabaseSync(file);
       db.exec("INSERT INTO effect_sql_migrations VALUES (2,'second'); DELETE FROM chats");
       db.close();
       yield* run();
+      expect(NodeFS.existsSync(saved + "-shm")).toBe(false);
       const restored = NodePath.join(dir, "restore");
-      NodeFS.cpSync(backup, restored, { recursive: true, filter: (p) => !p.endsWith("-shm") });
+      NodeFS.cpSync(backup, restored, { recursive: true });
       expect(rows(NodePath.join(restored, "database"))).toEqual(["before", "日本"]);
+      expect(rows(saved)).toEqual(["before", "日本"]);
+      NodeFS.renameSync(file, file + ".moved");
+      NodeFS.copyFileSync(saved, file);
+      NodeFS.copyFileSync(saved + "-wal", file + "-wal");
+      yield* run();
       expect(rows(saved)).toEqual(["before", "日本"]);
     }),
 );
@@ -109,6 +126,7 @@ it.effect("expires the copy only after reaching the target", () =>
   Effect.gen(function* () {
     const { file, backup, run } = fixture();
     yield* run();
+    NodeFS.writeFileSync(NodePath.join(backup, ".DS_Store"), "");
     yield* TestClock.adjust("8 days");
     yield* run();
     expect(NodeFS.existsSync(backup)).toBe(true);
@@ -153,5 +171,32 @@ it.effect("protects a real pending migration and skips new and current databases
     NodeFS.renameSync(backup, backup + ".restored");
     yield* protectDesktopUpgrade(file);
     expect(NodeFS.existsSync(backup)).toBe(false);
+  }),
+);
+
+it.effect("waits for interrupted staging to be cleaned before releasing ownership", () =>
+  Effect.gen(function* () {
+    const { file, backup, run } = fixture();
+    const staged = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const stats = NodeFS.statfsSync(file);
+    const spy = vi
+      .spyOn(NodeFS.promises, "statfs")
+      .mockResolvedValueOnce(stats)
+      .mockImplementationOnce(async () => {
+        staged.resolve();
+        await release.promise;
+        return stats;
+      });
+    const task = yield* run().pipe(Effect.forkChild);
+    yield* Effect.promise(() => staged.promise);
+    const stop = yield* Fiber.interrupt(task).pipe(Effect.forkChild({ startImmediately: true }));
+    release.resolve();
+    yield* Fiber.join(stop);
+    spy.mockRestore();
+    expect(NodeFS.existsSync(backup)).toBe(false);
+    expect(NodeFS.existsSync(backup + ".partial")).toBe(false);
+    yield* run();
+    expect(NodeFS.existsSync(backup)).toBe(true);
   }),
 );
