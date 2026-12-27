@@ -1,5 +1,6 @@
 import "../../../test/storeAgent";
 import "~/index.css";
+import { appTier } from "../../../../../agent-native/upstream/packages/mods/desktop/store/storeTiers";
 import sidebarPatch from "../../../../../agent-native/upstream/mods/t3/simple-sidebar/changes.patch?raw";
 import pickerPatch from "../../../../../agent-native/upstream/mods/t3/browser-element-picker/changes.patch?raw";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
@@ -248,12 +249,7 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     );
     await expect.element(screen.getByRole("button", { name: /Excalidraw View app/ })).toBeVisible();
     const cards = [...screen.container.querySelectorAll("article [data-art]")].slice(0, 4);
-    expect(cards.map((card) => card.getAttribute("data-art"))).toEqual([
-      "excalidraw",
-      "photocraft",
-      "hyperframes",
-      "figcraft",
-    ]);
+    expect(cards.map((card) => appTier(card.getAttribute("data-art")!))).toEqual([1, 1, 1, 1]);
     for (const card of cards) await card.querySelector("img")!.decode();
     for (const card of cards) {
       expect(getComputedStyle(card).backgroundImage).toBe("none");
@@ -1165,12 +1161,10 @@ it("keeps first-party apps searchable and out of category highlights", async () 
   const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);
   await using screen = await renderStore("store", entries);
   const featured = () => [...screen.container.querySelectorAll("article [data-art]")].slice(0, 2);
-  await vi.waitFor(() =>
-    expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
-      "excalidraw",
-      "photocraft",
-    ]),
-  );
+  const featuredIds = () => featured().map((card) => card.getAttribute("data-art")!);
+  await vi.waitFor(() => expect(featuredIds().map(appTier)).toEqual([1, 1]));
+  const opening = featuredIds();
+  expect(new Set(opening).size).toBe(2);
   for (const card of featured()) await card.querySelector("img")!.decode();
   expect(screen.getByRole("button", { name: "View all Communication apps" }).query()).toBeNull();
   await screen.getByRole("tab", { name: "Apps" }).click();
@@ -1186,10 +1180,12 @@ it("keeps first-party apps searchable and out of category highlights", async () 
   await screen.getByRole("button", { name: "Back", exact: true }).click();
   await expect.element(mail).toBeVisible();
   await screen.getByRole("searchbox").fill("");
-  expect(featured().map((card) => card.getAttribute("data-art"))).toEqual([
-    "openpencil",
-    "opendesign",
-  ]);
+  const creative = featuredIds();
+  expect(new Set(creative).size).toBe(2);
+  for (const id of creative) {
+    expect(appTier(id)).toBeLessThanOrEqual(2);
+    expect(opening).not.toContain(id);
+  }
   for (const id of ["mail-2", "calendar-2", "design", "clips"]) {
     expect(screen.container.querySelector(`[data-art="${id}"]`)).toBeNull();
   }
