@@ -147,6 +147,11 @@
 .modActions {
   gap: 6px;
 }
+/* Always takes its space, so Get stays put when the chat link appears. */
+.modActions [data-mod-chat] {
+  flex-shrink: 0;
+  width: 28px;
+}
 .previewLink {
   display: inline-flex;
   flex-shrink: 0;
@@ -167,6 +172,9 @@
   /* Mods can have several actions. Ones that don't fit beside the name move below it. */
   .heading {
     flex: 1 1 14rem;
+  }
+  .modActions [data-mod-chat] {
+    order: -1;
   }
 }
 /* Featured shows one app at a time, so the picture sits beside the text when there is room. */
