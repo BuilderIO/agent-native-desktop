@@ -129,6 +129,28 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--hex-selectio
     exit(0)
 }
 
+// An update can unlink a running executable. KERN_PROCARGS2 starts with argc
+// and the kernel's saved executable path. Never decode argv or the environment.
+private func unlinkedExecutable(_ pid: pid_t) -> String? {
+    var mib = [CTL_KERN, KERN_PROCARGS2, pid]
+    var size = sysconf(_SC_ARG_MAX)
+    let start = MemoryLayout<CInt>.size
+    guard size > start else { exit(2) }
+    var bytes = [UInt8](repeating: 0, count: size)
+    let result = bytes.withUnsafeMutableBytes { buffer in
+        sysctl(&mib, 3, buffer.baseAddress, &size, nil, 0)
+    }
+    guard result == 0 else {
+        if errno == ESRCH { return nil }
+        exit(2)
+    }
+    guard size > start, size <= bytes.count,
+          let end = bytes[start..<size].firstIndex(of: 0),
+          let path = String(bytes: bytes[start..<end], encoding: .utf8),
+          path.hasPrefix("/") else { exit(2) }
+    return path
+}
+
 MainActor.assumeIsolated {
     let args = CommandLine.arguments
     if args.count == 3 && args[1] == "--anarlog-in-use" {
@@ -152,11 +174,16 @@ MainActor.assumeIsolated {
         guard used > 0, used < capacity, Int(used) % stride == 0 else { exit(2) }
         var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
         for pid in pids.prefix(Int(used) / stride) {
-            guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else {
+            let executable: String
+            if proc_pidpath(pid, &path, UInt32(path.count)) > 0 {
+                executable = String(cString: path)
+            } else {
                 if errno == ESRCH { continue }
-                exit(2)
+                guard errno == ENOENT else { exit(2) }
+                guard let saved = unlinkedExecutable(pid) else { continue }
+                executable = saved
             }
-            if String(cString: path).hasPrefix(prefix) {
+            if executable.hasPrefix(prefix) {
                 print("1")
                 exit(0)
             }

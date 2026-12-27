@@ -492,10 +492,20 @@ describe("createNativeExternalApps", () => {
         onDelay = () => {
           replaced = true;
         };
-        await expect(apps.launch(id)).rejects.toThrow(/changed/i);
+        // JXA throws during the identity check. Node includes the full command in
+        // this error, so expose only the app name even when the command fails.
+        await expect(apps.launch(id)).rejects.toThrow(
+          new Error(`Could not show the running ${manifest.name} window.`),
+        );
         expect(send).toHaveBeenCalledTimes(2);
 
         replaced = false;
+        onDelay = () => {
+          throw new Error("Command failed: /usr/bin/osascript " + executable);
+        };
+        await expect(apps.launch(id)).rejects.toThrow(
+          new Error(`Could not show the running ${manifest.name} window.`),
+        );
         onDelay = () => {};
         onSend = () => {
           visible = true;

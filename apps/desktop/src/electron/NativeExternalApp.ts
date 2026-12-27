@@ -3931,7 +3931,7 @@ function run([id]) {
               ...(tray ? [detected.appPath, manifest.bundleId] : []),
             ]));
           } catch (error) {
-            if (manifest.id !== "anarlog") throw error;
+            if (!tray) throw error;
             // The command contains the private executable and bundle paths.
             throw showError();
           }
@@ -3976,7 +3976,7 @@ function run([id]) {
 
       if (manifest.id === "openwhispr") {
         if (detected.source !== "managed" || detected.appPath !== managedAppPath)
-          throw new Error("Open the managed copy of OpenWhispr.");
+          throw new Error("Open OpenWhispr from Agent-Native.");
         const guest = await launchOpenWhispr(runner, managedAppPath, profileDir);
         await recordLaunch(guest.pid, detected, synced.enabledMods, guest.started);
         return statusImpl();
@@ -4031,7 +4031,7 @@ function run([id]) {
               ? `signal ${startup.signal}`
               : `code ${startup.code ?? "unknown"}`;
           throw new Error(
-            `${manifest.name} exited immediately (${reason}) while starting its isolated profile.`,
+            `${manifest.name} exited immediately (${reason}). Try opening it again from Agent-Native.`,
           );
         }
         return statusImpl();
@@ -4046,6 +4046,7 @@ function run([id]) {
   async function remove(): Promise<NativeExternalAppStatus> {
     return serialize(async () => {
       if (manifest.guardWhileRunning && (await readRunningLaunch())) {
+        if (manifest.id === "anarlog") throw new Error("Quit Anarlog before removing it.");
         throw new Error(`Quit the running isolated ${manifest.name} instance before removing it.`);
       }
       if (manifest.id === "anarlog") await requireAnarlogClosed("removing");
