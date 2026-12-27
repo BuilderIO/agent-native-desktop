@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Electron owns the managed guest profile.
 import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import source from "../../../../agent-native/upstream/mods/openwhispr/source.json" with { type: "json" };
 import { openWhisprToolListings } from "@t3tools/shared/storeModListings";
@@ -146,12 +147,30 @@ function run([id, path, executable]) {
   return "";
 }`;
 
+// The guest needs a private HOME for its CLI bridge, but macOS locates the
+// login keychain under HOME/Library. Never replace a guest-created entry.
+export async function prepareOpenWhisprKeychains(profile: string, accountHome: string) {
+  const library = NodePath.join(profile, "home", "Library");
+  await NodeFSP.mkdir(library, { recursive: true, mode: 0o700 });
+  if (!(await NodeFSP.lstat(library)).isDirectory())
+    throw new Error("OpenWhispr needs a private Library directory.");
+  const target = NodePath.join(accountHome, "Library", "Keychains");
+  const link = NodePath.join(library, "Keychains");
+  if (link === target) return;
+  try {
+    await NodeFSP.symlink(target, link, "dir");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+  }
+}
+
 export async function launchOpenWhispr(
   runner: NativeExternalRunner,
   appPath: string,
   profile: string,
 ) {
   const { args, env } = OPENWHISPR_NATIVE_MANIFEST.buildLaunch(profile, {});
+  await prepareOpenWhisprKeychains(profile, NodeOS.userInfo().homedir);
   await checkOpenWhisprOwner(runner, undefined);
   await runner.execFile("/usr/bin/open", [
     "-n",

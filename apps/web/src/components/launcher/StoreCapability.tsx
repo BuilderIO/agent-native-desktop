@@ -103,7 +103,9 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
           " " +
           gt`Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.` +
           " " +
-          gt`OpenWhispr’s update button can’t install updates here. Update Agent-Native instead.`
+          gt`OpenWhispr’s update button can’t install updates here. Update Agent-Native instead.` +
+          " " +
+          gt`Both copies of OpenWhispr share Keychain items. Erasing local data in either copy can make saved API keys and sign-in unavailable in both.`
         );
       case "meetily":
         return gt`Meetily Community needs an Apple silicon Mac. Get downloads the app (48.1 MB) and five model files from Hugging Face (3.41 GB). Uninstall keeps your meetings, recordings and models. You can import audio without microphone access. Allow Accessibility to attach text, edit the meeting title or use transcript tools.`;

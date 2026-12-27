@@ -13,6 +13,7 @@
   "8718fddf0088886c": "OpenWhispr wymaga Maca z układem Apple i systemem macOS 12 lub nowszym. Opcja „Pobierz” pobiera aplikację (376 MB). Konfiguracja wymaga dostępu do mikrofonu nawet przy imporcie plików. Aby transkrybować lokalnie, pobierz model mowy w OpenWhispr (ok. 556 MB dla Ribbon 1).",
   "29324e500033b81e": "Ten profil wymaga nowszej wersji OpenWhispr. Oba narzędzia są wyłączone.",
   "95ba34741e361ff6": "Przycisk aktualizacji OpenWhispr nie pozwala tu zainstalować aktualizacji. Zamiast tego zaktualizuj Agent-Native.",
+  "58eadeec20c78134": "Obie kopie OpenWhispr współdzielą elementy pęku kluczy. Usunięcie danych lokalnych w jednej z nich może uniemożliwić korzystanie z zapisanych kluczy API i danych logowania w obu.",
   "2a71c46803fe46d0": "Najpierw zamknij OpenWhispr, a następnie odinstaluj aplikację z poziomu Agent-Native. W OpenWhispr pozostaw opcję „Launch at login” wyłączoną. Gdy aplikacja uruchamia się przy logowaniu, nie widać w niej notatek zapisanych w Agent-Native.",
   "0b686a5799f64cde": "Najpierw zamknij OpenWhispr, a następnie otwórz aplikację z poziomu Agent-Native. W OpenWhispr pozostaw opcję „Launch at login” wyłączoną. Gdy aplikacja uruchamia się przy logowaniu, nie widać w niej notatek zapisanych w Agent-Native.",
   "3f4333494da93eca": "Oba narzędzia są wyłączone, ponieważ ta wersja OpenWhispr nie została jeszcze przetestowana z Agent-Native.",

@@ -2,6 +2,7 @@
 // oxlint-disable effecttsgo/global-date -- Imperative Electron install and launch record timestamps.
 // oxlint-disable effecttsgo/global-timers -- Launch startup liveness check uses a short bounded grace timer.
 import * as Schema from "effect/Schema";
+import { removeBundleTree, uninstallBundle } from "./NativeBundle.ts";
 import { hexToolListings, meetilyToolListings } from "@t3tools/shared/storeModListings";
 import { BRUNO_NATIVE_MANIFEST } from "./BrunoSupport.ts";
 import {
@@ -3199,7 +3200,7 @@ function createSingleNativeExternalApp(
           if (hadPrev) await NodeFSP.rename(backup, managedAppPath).catch(() => {});
           throw error;
         }
-        if (hadPrev) await NodeFSP.rm(backup, { recursive: true, force: true }).catch(() => {});
+        if (hadPrev) await removeBundleTree(backup);
 
         signatureCache.delete(managedAppPath);
         // Only mark the profile after publishing the verified pin. This also covers
@@ -3219,7 +3220,7 @@ function createSingleNativeExternalApp(
             .execFile("/usr/bin/hdiutil", ["detach", mountPoint, "-force"])
             .catch(() => {});
         }
-        await NodeFSP.rm(workDir, { recursive: true, force: true }).catch(() => {});
+        await removeBundleTree(workDir);
       }
     });
   }
@@ -4025,9 +4026,7 @@ function run([id]) {
         await checkOpenWhisprOwner(runner, undefined, managedAppPath);
       await NodeFSP.rm(backupDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
-      await NodeFSP.rm(managedAppPath, { recursive: true, force: true }).catch((error: unknown) => {
-        if (manifest.id === "openwhispr") throw error;
-      });
+      await uninstallBundle(managedAppPath);
       signatureCache.clear();
       if (cleanupErrors.length > 0) {
         // Persist recoverable state so a follow-up remove finishes reverting once invalid files are fixed.

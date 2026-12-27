@@ -3,7 +3,11 @@
 import * as hexControl from "./HexControl.ts";
 import * as meetilyControl from "./MeetilyControl.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-import { openWhisprOwnerScript, openWhisprLaunchScript } from "./OpenWhisprSupport.ts";
+import {
+  openWhisprOwnerScript,
+  openWhisprLaunchScript,
+  prepareOpenWhisprKeychains,
+} from "./OpenWhisprSupport.ts";
 import * as NodeVM from "node:vm";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -581,6 +585,65 @@ describe("createNativeExternalApps", () => {
     expect(await NodeFSP.readFile(note, "utf8")).toBe("untouched");
   });
 
+  it("can remove the receipt and remaining app.asar after an interrupted OpenWhispr uninstall", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const base = NodePath.join(root, id);
+    const apps = createNativeExternalApps(root, true, makeRunner(id), {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      openwhispr: { ...manifest, minDarwinMajor: 0 },
+    });
+    const resources = NodePath.join(base, manifest.bundleName, "Contents", "Resources");
+    const state = NodePath.join(base, "state.json");
+    await NodeFSP.mkdir(resources, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(resources, "app.asar"), "archive");
+    await NodeFSP.writeFile(
+      state,
+      JSON.stringify({ source: "managed", version: manifest.version, enabledMods: [] }),
+    );
+    const profile = apps.profileDir(id);
+    const home = NodePath.join(root, "account");
+    const target = NodePath.join(home, "Library", "Keychains");
+    await NodeFSP.mkdir(target, { recursive: true });
+    const sentinel = NodePath.join(target, "sentinel");
+    await NodeFSP.writeFile(sentinel, "preserve");
+    await prepareOpenWhisprKeychains(profile, home);
+    const link = NodePath.join(profile, "home", "Library", "Keychains");
+    expect(await NodeFSP.readlink(link)).toBe(target);
+    expect((await apps.remove(id)).installed).toBe(false);
+    expect(await NodeFSP.readdir(base)).not.toContain(manifest.bundleName);
+    expect((await NodeFSP.readdir(base)).some((name) => name.includes(".removing-"))).toBe(false);
+    await expect(NodeFSP.stat(state)).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await NodeFSP.readlink(link)).toBe(target);
+    expect(await NodeFSP.readFile(sentinel, "utf8")).toBe("preserve");
+    expect(await NodeFSP.readFile(NodePath.join(base, "profile-version"), "utf8")).toBe(
+      manifest.version,
+    );
+  });
+
+  it("keeps existing OpenWhispr Keychains entries and refuses a redirected Library", async () => {
+    const root = await makeTempDir();
+    const profile = NodePath.join(root, "profile");
+    const account = NodePath.join(root, "account");
+    const library = NodePath.join(profile, "home", "Library");
+    const link = NodePath.join(library, "Keychains");
+    await NodeFSP.mkdir(link, { recursive: true });
+    await prepareOpenWhisprKeychains(profile, account);
+    expect((await NodeFSP.lstat(link)).isDirectory()).toBe(true);
+    await NodeFSP.rmdir(link);
+    const elsewhere = NodePath.join(root, "other");
+    await NodeFSP.symlink(elsewhere, link, "dir");
+    await prepareOpenWhisprKeychains(profile, account);
+    expect(await NodeFSP.readlink(link)).toBe(elsewhere);
+    await NodeFSP.unlink(link);
+    await NodeFSP.rmdir(library);
+    await NodeFSP.mkdir(elsewhere);
+    await NodeFSP.symlink(elsewhere, library, "dir");
+    await expect(prepareOpenWhisprKeychains(profile, account)).rejects.toThrow(/private Library/);
+    expect(await NodeFSP.readdir(elsewhere)).toEqual([]);
+  });
+
   it("never guesses the version of an orphaned OpenWhispr profile on Get", async () => {
     const root = await makeTempDir();
     const id = "openwhispr";
@@ -930,6 +993,9 @@ describe("createNativeExternalApps", () => {
     const originalPreferences = JSON.stringify({ example: "keep me" });
     await NodeFSP.writeFile(preferences, originalPreferences);
     await apps.launch(id);
+    expect(await NodeFSP.readlink(NodePath.join(profile, "home", "Library", "Keychains"))).toBe(
+      NodePath.join(NodeOS.userInfo().homedir, "Library", "Keychains"),
+    );
     const launchArgs: readonly string[] = open.mock.calls[0]![0];
     const separator = launchArgs.indexOf("--args");
     const disabled = launchArgs.indexOf("DISABLE_UPDATE_CHECK=1");
