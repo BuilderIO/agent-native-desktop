@@ -548,6 +548,7 @@ type Reply = Partial<SourceStatus> & {
   appflowyResult?: Record<string, unknown>;
   nativeWindowMode?: "side-by-side" | "off";
   nativeSelectedText?: string;
+  nativeSelectionPid?: number;
   windowWidth?: number;
   dbeaver?: DBeaverStatus;
   dbeaverSource?: DBeaverSourceStatus;
@@ -581,7 +582,11 @@ const bridge = (
     launcherPackages?: {
       t3Supported?: boolean;
       t3ShortcutSupported?: boolean;
-      source?: (request: Request, onPreparing?: () => void) => Promise<Reply>;
+      source?: (
+        request: Request,
+        onPreparing?: () => void,
+        verifyTarget?: () => boolean,
+      ) => Promise<Reply>;
       onAppTabStopped?: (listener: (id: string, feedback?: string) => void) => () => void;
       onLocalWebSelection?: (
         listener: (event: { id: LocalWebId; action: string; selection: string }) => void,
@@ -614,8 +619,9 @@ export function subscribeToT3Update(
 export function subscribeToT3Window(listener: (separate: boolean) => void, appId = "t3") {
   return bridge?.onT3WindowChange?.(listener, appId);
 }
-export function source(request: Request, onPreparing?: () => void) {
+export function source(request: Request, onPreparing?: () => void, verifyTarget?: () => boolean) {
   if (!bridge?.source) throw new Error("Source editing requires the desktop launcher.");
+  if (verifyTarget) return bridge.source(request, onPreparing, verifyTarget);
   return onPreparing ? bridge.source(request, onPreparing) : bridge.source(request);
 }
 
