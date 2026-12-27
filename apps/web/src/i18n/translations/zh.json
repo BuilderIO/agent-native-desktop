@@ -1,6 +1,7 @@
 {
   "95c4c927c320b49e": "请从此窗口打开 Meetily，然后选择不超过 2 GB 的本地录音。请检查可用空间后重试。",
   "a4181cda112f8a6c": "在 Meetily 的“Settings > Beta”中启用“Import Audio & Retranscribe”。将访达中选中的副本拖到 Meetily，然后选择“Import”。导入后即可删除副本。",
+  "722c9430c827e785": "Meetily 无法读取“下载”文件夹或桌面上的录音。请打开 Meetily，选择“将录音拷贝到 Meetily”，然后在 Meetily 中导入副本。",
   "8138af94034b6168": "将录音拷贝到 Meetily",
   "1abd0a4fc70f16b3": "请选择不超过 2 GB 的录音。即使卸载 Meetily，副本也会保留在这台 Mac 上，直到你在访达中将其删除。",
   "d1618462e3e75f93": "要修复 Meetily 的本地模型吗？将从 Hugging Face 下载缺失或已更改的文件（最多 3.41 GB）。已更改的文件将保留为备份。",
@@ -15,7 +16,6 @@
   "2a71c46803fe46d0": "请先退出 OpenWhispr，再从 Agent-Native 卸载它。请勿在 OpenWhispr 中开启“Launch at login”。如果在登录时自动启动，应用将不会显示你保存在 Agent-Native 中的笔记。",
   "0b686a5799f64cde": "请先退出 OpenWhispr，再从 Agent-Native 打开它。请勿在 OpenWhispr 中开启“Launch at login”。如果在登录时自动启动，应用将不会显示你保存在 Agent-Native 中的笔记。",
   "3f4333494da93eca": "此版本的 OpenWhispr 尚未与 Agent-Native 一起测试，因此两项工具均已关闭。",
-  "0312def49801031d": "对于“下载”或其他文件夹中的录音，请先在 Agent-Native 中选择“将录音拷贝到 Meetily”，再将副本导入 Meetily。",
   "64772e568b08f463": "移除 OpenWhispr 后，笔记、设置、已下载的模型和导出的文件都会保留。可在“系统设置”中管理麦克风权限。",
   "0ee8073f9e84a65e": "选择在设备上设置，无需账号即可转录。导入录音前，在“Speech to Text”中将“Audio Upload”设为“Local”，然后选择已下载的模型。",
   "c1610f251f1cfb23": "选择“Transcript”，然后选择“Share”并导出纯文本。在菜单栏中打开“Fix transcript terms”，选择 TXT 文件。每行输入一条规则，例如 Meyer = Maya。使用“Save corrected copy”可保留原文件。",

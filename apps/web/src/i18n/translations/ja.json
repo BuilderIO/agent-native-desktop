@@ -1,6 +1,7 @@
 {
   "95c4c927c320b49e": "このウインドウから Meetily を開き、この Mac にある 2 GB 以下の録音を選択してください。空き容量を確認して、もう一度お試しください。",
   "a4181cda112f8a6c": "Meetily の「Settings > Beta」で「Import Audio & Retranscribe」を有効にします。Finder で選択されたコピーを Meetily にドラッグし、「Import」を選択します。読み込み後はコピーを削除できます。",
+  "722c9430c827e785": "Meetily はダウンロードフォルダやデスクトップにある録音を読み取れません。Meetily を開き、「録音を Meetily にコピー」を選び、コピーを Meetily に読み込んでください。",
   "8138af94034b6168": "録音を Meetily にコピー",
   "1abd0a4fc70f16b3": "2 GB 以下の録音を選択してください。Meetily をアンインストールしても、Finder で削除するまでコピーはこの Mac に残ります。",
   "d1618462e3e75f93": "Meetily のローカルモデルを修復しますか？不足しているファイルや変更されたファイルを Hugging Face からダウンロードします（最大 3.41 GB）。変更されたファイルはバックアップとして保存されます。",
@@ -15,7 +16,6 @@
   "2a71c46803fe46d0": "まず OpenWhispr を終了し、Agent-Native からアンインストールしてください。OpenWhispr の「Launch at login」はオフのままにしてください。ログイン時に起動すると、Agent-Native に保存したノートは表示されません。",
   "0b686a5799f64cde": "まず OpenWhispr を終了し、Agent-Native から開き直してください。OpenWhispr の「Launch at login」はオフのままにしてください。ログイン時に起動すると、Agent-Native に保存したノートは表示されません。",
   "3f4333494da93eca": "このバージョンの OpenWhispr は Agent-Native での動作が未確認のため、両方のツールがオフになっています。",
-  "0312def49801031d": "「ダウンロード」などのフォルダにある録音は、まず Agent-Native で「録音を Meetily にコピー」を選択し、コピーを Meetily に読み込んでください。",
   "64772e568b08f463": "OpenWhispr を削除しても、メモ、設定、ダウンロード済みのモデル、書き出したファイルは残ります。マイクへのアクセスはシステム設定で管理できます。",
   "0ee8073f9e84a65e": "アカウントなしで文字起こしするには、デバイス上での設定を選択します。録音を読み込む前に「Speech to Text」で「Audio Upload」を「Local」に設定し、ダウンロード済みのモデルを選択します。",
   "c1610f251f1cfb23": "「Transcript」から「Share」を選び、標準テキストで書き出します。メニューバーの「Fix transcript terms」を開き、TXT ファイルを選びます。Meyer = Maya のように、1 行に 1 つのルールを入力します。「Save corrected copy」で元のファイルを変更せずに保存できます。",

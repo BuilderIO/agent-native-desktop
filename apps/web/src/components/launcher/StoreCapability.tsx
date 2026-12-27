@@ -106,11 +106,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
           gt`OpenWhispr’s update button can’t install updates here. Update Agent-Native instead.`
         );
       case "meetily":
-        return (
-          gt`Meetily Community needs an Apple silicon Mac. Get downloads the app (48.1 MB) and five model files from Hugging Face (3.41 GB). Uninstall keeps your meetings, recordings and models. You can import audio without microphone access. Allow Accessibility to attach text, edit the meeting title or use transcript tools.` +
-          " " +
-          gt`For recordings in Downloads or other folders, choose “Copy recording to Meetily” in Agent-Native first. Import the copy in Meetily.`
-        );
+        return gt`Meetily Community needs an Apple silicon Mac. Get downloads the app (48.1 MB) and five model files from Hugging Face (3.41 GB). Uninstall keeps your meetings, recordings and models. You can import audio without microphone access. Allow Accessibility to attach text, edit the meeting title or use transcript tools.`;
       case "helio":
         return gt`Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale or ready-made arpeggio patterns.`;
       case "audacity":

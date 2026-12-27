@@ -1,6 +1,7 @@
 {
   "95c4c927c320b49e": "Ouvrez Meetily depuis cette fenêtre et choisissez un enregistrement local de 2 Go maximum. Vérifiez l’espace disponible et réessayez.",
   "a4181cda112f8a6c": "Dans Meetily, activez « Import Audio & Retranscribe » dans « Settings > Beta ». Faites glisser la copie sélectionnée du Finder vers Meetily et choisissez « Import ». Vous pouvez ensuite supprimer la copie.",
+  "722c9430c827e785": "Meetily ne peut pas lire les enregistrements dans Téléchargements ou sur le Bureau. Ouvrez Meetily, choisissez « Copier l’enregistrement dans Meetily », puis importez la copie dans Meetily.",
   "8138af94034b6168": "Copier l’enregistrement dans Meetily",
   "1abd0a4fc70f16b3": "Choisissez un enregistrement de 2 Go maximum. La copie reste sur ce Mac jusqu’à ce que vous la supprimiez dans le Finder, même si vous désinstallez Meetily.",
   "d1618462e3e75f93": "Réparer les modèles locaux de Meetily ? Les fichiers manquants ou modifiés seront téléchargés depuis Hugging Face (jusqu’à 3,41 Go). Les fichiers modifiés seront conservés comme copies de sauvegarde.",
@@ -15,7 +16,6 @@
   "2a71c46803fe46d0": "Quittez d’abord OpenWhispr, puis désinstallez-le depuis Agent-Native. Laissez l’option « Launch at login » désactivée dans OpenWhispr. Si l’app s’ouvre à la connexion, les notes que vous conservez dans Agent-Native ne s’affichent pas.",
   "0b686a5799f64cde": "Quittez d’abord OpenWhispr, puis ouvrez-le depuis Agent-Native. Laissez l’option « Launch at login » désactivée dans OpenWhispr. Si l’app s’ouvre à la connexion, les notes que vous conservez dans Agent-Native ne s’affichent pas.",
   "3f4333494da93eca": "Les deux outils sont désactivés, car cette version d’OpenWhispr n’a pas encore été testée avec Agent-Native.",
-  "0312def49801031d": "Pour les enregistrements dans Téléchargements ou d’autres dossiers, choisissez d’abord « Copier l’enregistrement dans Meetily » dans Agent-Native. Importez la copie dans Meetily.",
   "64772e568b08f463": "La suppression d’OpenWhispr conserve les notes, les réglages, les modèles téléchargés et les fichiers exportés. Gérez l’accès au micro dans Réglages Système.",
   "0ee8073f9e84a65e": "Choisissez la configuration sur l’appareil pour transcrire sans compte. Dans « Speech to Text », réglez « Audio Upload » sur « Local » et choisissez un modèle téléchargé avant d’importer un enregistrement.",
   "c1610f251f1cfb23": "Sélectionnez « Transcript », puis « Share » et exportez le texte brut. Dans la barre des menus, ouvrez « Fix transcript terms » et choisissez le fichier TXT. Saisissez une règle par ligne, par exemple Meyer = Maya. « Save corrected copy » préserve l’original.",

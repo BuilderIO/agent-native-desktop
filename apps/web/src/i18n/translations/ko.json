@@ -1,6 +1,7 @@
 {
   "95c4c927c320b49e": "이 창에서 Meetily를 열고 이 Mac에 저장된 2 GB 이하의 녹음 파일을 선택하세요. 여유 공간을 확인하고 다시 시도하세요.",
   "a4181cda112f8a6c": "Meetily의 ‘Settings > Beta’에서 ‘Import Audio & Retranscribe’를 켜세요. Finder에서 선택된 복사본을 Meetily로 드래그한 다음 ‘Import’를 선택하세요. 가져오기가 끝나면 복사본을 삭제할 수 있습니다.",
+  "722c9430c827e785": "Meetily는 다운로드 폴더나 데스크탑에 있는 녹음을 읽을 수 없습니다. Meetily를 열고 “녹음 파일을 Meetily로 복사”를 선택한 다음 Meetily에서 복사본을 가져오세요.",
   "8138af94034b6168": "녹음 파일을 Meetily로 복사",
   "1abd0a4fc70f16b3": "2 GB 이하의 녹음 파일을 선택하세요. Meetily를 제거해도 복사본은 Finder에서 삭제할 때까지 이 Mac에 남아 있습니다.",
   "d1618462e3e75f93": "Meetily의 로컬 모델을 복구하시겠습니까? 누락되거나 변경된 파일을 Hugging Face에서 다운로드합니다(최대 3.41 GB). 변경된 파일은 백업으로 보관됩니다.",
@@ -15,7 +16,6 @@
   "2a71c46803fe46d0": "먼저 OpenWhispr를 종료한 다음 Agent-Native에서 제거하세요. OpenWhispr의 ‘Launch at login’은 꺼 두세요. 로그인할 때 자동으로 실행하면 Agent-Native에 저장한 노트가 표시되지 않습니다.",
   "0b686a5799f64cde": "먼저 OpenWhispr를 종료한 다음 Agent-Native에서 다시 여세요. OpenWhispr의 ‘Launch at login’은 꺼 두세요. 로그인할 때 자동으로 실행하면 Agent-Native에 저장한 노트가 표시되지 않습니다.",
   "3f4333494da93eca": "이 버전의 OpenWhispr는 Agent-Native와 함께 테스트되지 않아 두 도구가 모두 꺼져 있습니다.",
-  "0312def49801031d": "다운로드 또는 다른 폴더에 있는 녹음 파일은 먼저 Agent-Native에서 ‘녹음 파일을 Meetily로 복사’를 선택하세요. 그런 다음 Meetily에서 복사본을 가져오세요.",
   "64772e568b08f463": "OpenWhispr를 제거해도 메모, 설정, 다운로드한 모델과 내보낸 파일은 유지됩니다. 시스템 설정에서 마이크 접근 권한을 관리하세요.",
   "0ee8073f9e84a65e": "계정 없이 전사하려면 기기 내 설정을 선택하세요. 녹음 파일을 가져오기 전에 ‘Speech to Text’에서 ‘Audio Upload’를 ‘Local’로 설정하고 다운로드한 모델을 선택하세요.",
   "c1610f251f1cfb23": "‘Transcript’, ‘Share’를 차례로 선택하고 일반 텍스트로 내보내세요. 메뉴 막대에서 ‘Fix transcript terms’를 열고 TXT 파일을 선택하세요. Meyer = Maya와 같이 한 줄에 하나씩 규칙을 입력하세요. ‘Save corrected copy’를 사용하면 원본이 유지됩니다.",

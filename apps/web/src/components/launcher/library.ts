@@ -666,6 +666,7 @@ type Session = {
   busy: string | null;
   getting: readonly string[];
   cancelEditorGet: ReadonlyMap<string, () => void>;
+  cancelMeetilyRepair: (() => void) | null;
   installFailures: ReadonlyMap<string, InstallFailure>;
   // The app whose Get is only waiting for the user's choice: nothing is running for it.
   choosing: string | null;
@@ -761,6 +762,7 @@ let session: Session = {
   busy: null,
   getting: [],
   cancelEditorGet: new Map(),
+  cancelMeetilyRepair: null,
   installFailures: new Map(),
   choosing: null,
   error: "",
@@ -2965,6 +2967,7 @@ export async function acquire(
             busy: null,
             getting: [...session.getting, app.id],
             cancelEditorGet: new Map(session.cancelEditorGet).set(app.id, cancel),
+            cancelMeetilyRepair: cancel,
           });
         }
         try {
@@ -2987,10 +2990,10 @@ export async function acquire(
           if (repairSignal?.aborted) return "declined" as const;
           throw cause;
         } finally {
-          if (session.cancelEditorGet.get(app.id) === cancel) {
+          if (session.cancelMeetilyRepair === cancel) {
             const cancelEditorGet = new Map(session.cancelEditorGet);
-            cancelEditorGet.delete(app.id);
-            patch({ cancelEditorGet });
+            if (cancelEditorGet.get(app.id) === cancel) cancelEditorGet.delete(app.id);
+            patch({ cancelEditorGet, cancelMeetilyRepair: null });
           }
         }
         setGetStage(app.id, "opening");

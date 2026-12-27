@@ -1,6 +1,7 @@
 {
   "95c4c927c320b49e": "Otwórz Meetily z tego okna i wybierz lokalne nagranie o rozmiarze do 2 GB. Sprawdź ilość wolnego miejsca i spróbuj ponownie.",
   "a4181cda112f8a6c": "W Meetily włącz opcję „Import Audio & Retranscribe” w sekcji „Settings > Beta”. Przeciągnij zaznaczoną kopię z Findera do Meetily i wybierz „Import”. Po zaimportowaniu możesz usunąć kopię.",
+  "722c9430c827e785": "Meetily nie może odczytać nagrań z folderu Pobrane ani z biurka. Otwórz Meetily, wybierz „Skopiuj nagranie do Meetily”, a następnie zaimportuj kopię w Meetily.",
   "8138af94034b6168": "Skopiuj nagranie do Meetily",
   "1abd0a4fc70f16b3": "Wybierz nagranie o rozmiarze do 2 GB. Kopia pozostanie na tym Macu, dopóki nie usuniesz jej w Finderze, nawet jeśli odinstalujesz Meetily.",
   "d1618462e3e75f93": "Naprawić lokalne modele Meetily? Brakujące lub zmienione pliki zostaną pobrane z Hugging Face (do 3,41 GB). Zmienione pliki zostaną zachowane jako kopie zapasowe.",
@@ -15,7 +16,6 @@
   "2a71c46803fe46d0": "Najpierw zamknij OpenWhispr, a następnie odinstaluj aplikację z poziomu Agent-Native. W OpenWhispr pozostaw opcję „Launch at login” wyłączoną. Gdy aplikacja uruchamia się przy logowaniu, nie widać w niej notatek zapisanych w Agent-Native.",
   "0b686a5799f64cde": "Najpierw zamknij OpenWhispr, a następnie otwórz aplikację z poziomu Agent-Native. W OpenWhispr pozostaw opcję „Launch at login” wyłączoną. Gdy aplikacja uruchamia się przy logowaniu, nie widać w niej notatek zapisanych w Agent-Native.",
   "3f4333494da93eca": "Oba narzędzia są wyłączone, ponieważ ta wersja OpenWhispr nie została jeszcze przetestowana z Agent-Native.",
-  "0312def49801031d": "W przypadku nagrań z folderu Pobrane lub innych folderów najpierw wybierz „Skopiuj nagranie do Meetily” w Agent-Native. Zaimportuj kopię w Meetily.",
   "64772e568b08f463": "Po usunięciu OpenWhispr pozostaną notatki, ustawienia, pobrane modele i wyeksportowane pliki. Dostępem do mikrofonu można zarządzać w Ustawieniach systemowych.",
   "0ee8073f9e84a65e": "Wybierz konfigurację na urządzeniu, aby transkrybować bez konta. Przed importem nagrania w sekcji „Speech to Text” ustaw „Audio Upload” na „Local” i wybierz pobrany model.",
   "c1610f251f1cfb23": "Wybierz „Transcript”, a następnie „Share” i wyeksportuj zwykły tekst. Na pasku menu otwórz „Fix transcript terms” i wybierz plik TXT. Wpisz po jednej regule w wierszu, np. Meyer = Maya. Opcja „Save corrected copy” zachowuje oryginał bez zmian.",

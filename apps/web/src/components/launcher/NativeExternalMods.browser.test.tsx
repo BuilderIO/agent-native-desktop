@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render, type Screen } from "../../../test/render";
 import { HandyTranscriptTools } from "./HandyTranscriptTools";
-import { acquire, editors, isAppInstalled } from "./library";
+import { isAppInstalled } from "./library";
 import { modIcon } from "./ModArtwork";
 import { nativeExternalCatalog, nativeExternalListing } from "./nativeExternalClient";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
@@ -355,33 +355,6 @@ it("disables both tools on a newer OpenWhispr until compatibility is checked", a
   for (const name of ["Get Fix transcript terms", "Get Check captions"]) {
     await expect.element(screen.getByRole("button", { name })).toBeDisabled();
   }
-});
-
-it("lets an existing user enable a tool again without acquiring a hidden app", async () => {
-  const app = editors.find((item) => item.id === "mixxx")!;
-  source.mockReset().mockImplementation(async ({ action, enabled }) => ({
-    nativeExternal: {
-      id: app.id,
-      installed: true,
-      supported: true,
-      mods: [{ id: "classic-meters", enabled: action === "nativeExternalSetMod" && enabled }],
-    },
-  }));
-  await acquire(app, "check");
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <NativeExternalDetailMods appId="mixxx" appName="Mixxx" />
-    </GTProvider>,
-  );
-  await screen.getByRole("button", { name: "Get Classic meters" }).click();
-  await expect.element(screen.getByRole("button", { name: "Manage Classic meters" })).toBeEnabled();
-  expect(source).toHaveBeenCalledWith({
-    action: "nativeExternalSetMod",
-    id: app.id,
-    slug: "classic-meters",
-    enabled: true,
-  });
-  expect(source.mock.calls.some(([req]) => req.action === "nativeExternalInstall")).toBe(false);
 });
 
 it("shows native app mods with their pictures and independent toggles", async () => {

@@ -1,6 +1,7 @@
 {
   "95c4c927c320b49e": "Öppna Meetily från det här fönstret och välj en lokal inspelning på högst 2 GB. Kontrollera hur mycket ledigt utrymme du har och försök igen.",
   "a4181cda112f8a6c": "Aktivera ”Import Audio & Retranscribe” under ”Settings > Beta” i Meetily. Dra den markerade kopian från Finder till Meetily och välj ”Import”. Sedan kan du radera kopian.",
+  "722c9430c827e785": "Meetily kan inte läsa inspelningar från Hämtade filer eller skrivbordet. Öppna Meetily, välj ”Kopiera inspelning till Meetily” och importera sedan kopian i Meetily.",
   "8138af94034b6168": "Kopiera inspelning till Meetily",
   "1abd0a4fc70f16b3": "Välj en inspelning på högst 2 GB. Kopian finns kvar på den här Mac-datorn tills du raderar den i Finder, även om du avinstallerar Meetily.",
   "d1618462e3e75f93": "Reparera Meetilys lokala modeller? Filer som saknas eller har ändrats hämtas från Hugging Face (upp till 3,41 GB). Ändrade filer sparas som säkerhetskopior.",
@@ -15,7 +16,6 @@
   "2a71c46803fe46d0": "Avsluta först OpenWhispr och avinstallera sedan appen från Agent-Native. Låt ”Launch at login” vara avstängt i OpenWhispr. Om appen startar vid inloggning visas inte anteckningarna du har sparat i Agent-Native.",
   "0b686a5799f64cde": "Avsluta först OpenWhispr och öppna sedan appen från Agent-Native. Låt ”Launch at login” vara avstängt i OpenWhispr. Om appen startar vid inloggning visas inte anteckningarna du har sparat i Agent-Native.",
   "3f4333494da93eca": "Båda verktygen är avstängda eftersom den här versionen av OpenWhispr inte har testats med Agent-Native.",
-  "0312def49801031d": "För inspelningar i Hämtade filer eller andra mappar väljer du först ”Kopiera inspelning till Meetily” i Agent-Native. Importera kopian i Meetily.",
   "64772e568b08f463": "När du tar bort OpenWhispr behålls anteckningar, inställningar, hämtade modeller och exporterade filer. Hantera mikrofonåtkomst i Systeminställningar.",
   "0ee8073f9e84a65e": "Välj konfiguration på enheten för att transkribera utan konto. Under ”Speech to Text” ställer du in ”Audio Upload” på ”Local” och väljer en hämtad modell innan du importerar en inspelning.",
   "c1610f251f1cfb23": "Välj ”Transcript”, sedan ”Share” och exportera som ren text. Öppna ”Fix transcript terms” i menyraden och välj TXT-filen. Ange en regel per rad, till exempel Meyer = Maya. ”Save corrected copy” lämnar originalet oförändrat.",

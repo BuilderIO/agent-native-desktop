@@ -1,6 +1,7 @@
 {
   "95c4c927c320b49e": "Open Meetily from this window and choose a local recording up to 2 GB. Check available space and try again.",
   "a4181cda112f8a6c": "In Meetily, enable Import Audio & Retranscribe in Settings > Beta. Drag the selected copy from Finder into Meetily and choose Import. You can then delete the copy.",
+  "722c9430c827e785": "Meetily can’t read recordings from Downloads or your Desktop. Open Meetily, choose “Copy recording to Meetily”, then import the copy in Meetily.",
   "8138af94034b6168": "Copy recording to Meetily",
   "1abd0a4fc70f16b3": "Choose a recording up to 2 GB. The copy stays on this Mac until you delete it in Finder, even if you uninstall Meetily.",
   "d1618462e3e75f93": "Repair Meetily’s local models? Download missing or changed files from Hugging Face (up to 3.41 GB). Changed files will be kept as backups.",
@@ -15,7 +16,6 @@
   "2a71c46803fe46d0": "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
   "0b686a5799f64cde": "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
   "3f4333494da93eca": "Both tools are off because this version of OpenWhispr hasn’t been tested with Agent-Native.",
-  "0312def49801031d": "For recordings in Downloads or other folders, choose “Copy recording to Meetily” in Agent-Native first. Import the copy in Meetily.",
   "64772e568b08f463": "Removing OpenWhispr keeps its notes, settings, downloaded models and exported files. Manage Microphone access in System Settings.",
   "0ee8073f9e84a65e": "Choose on-device setup to transcribe without an account. In Speech to Text, set Audio Upload to Local and choose a downloaded model before importing a recording.",
   "c1610f251f1cfb23": "Choose Transcript, then Share and export plain text. In the menu bar, open Fix transcript terms and choose the TXT file. Enter one rule per line, such as Meyer = Maya. Save corrected copy leaves the original unchanged.",
