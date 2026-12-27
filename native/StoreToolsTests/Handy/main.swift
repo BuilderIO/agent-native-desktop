@@ -21,6 +21,9 @@ MainActor.assumeIsolated {
     }
     precondition(!blocked([managed, staged]))
     precondition(blocked([managed, personal]))
+    let trashed = home.appendingPathComponent(".Trash/Handy.app")
+    try! files.createDirectory(at: trashed, withIntermediateDirectories: true)
+    precondition(!blocked([trashed]))
     try! files.removeItem(at: personal)
     precondition(!blocked([personal])) // stale Launch Services entry
     for url in [applications.appendingPathComponent("Handy.app"),

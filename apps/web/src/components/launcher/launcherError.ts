@@ -12,9 +12,11 @@ export function mailCraftBlocked(id: string, error: unknown) {
 
 function handyRefusal(id: string, detail: string | undefined) {
   if (id !== "handy") return;
+  if (detail === "Handy has changed. Keep your current version and update Agent-Native.")
+    return "handyChanged" as const;
   if (
     detail ===
-    "Agent-Native found a separate Handy library. Back it up before switching to your Mac’s Handy library."
+    "Agent-Native found a separate Handy library. Use the copy that created it to keep your history and settings."
   )
     return "handyLibrary" as const;
   if (detail === "Quit Handy first, then try again in Agent-Native.")
@@ -27,10 +29,12 @@ function handyRefusal(id: string, detail: string | undefined) {
 }
 
 function handyMessage(reason: NonNullable<ReturnType<typeof handyRefusal>>) {
+  if (reason === "handyChanged")
+    return m(msg("Handy has changed. Keep your current version and update Agent-Native."));
   if (reason === "handyLibrary")
     return m(
       msg(
-        "Agent-Native found a separate Handy library. Back it up before switching to your Mac’s Handy library.",
+        "Agent-Native found a separate Handy library. Use the copy that created it to keep your history and settings.",
       ),
     );
   return reason === "handyRunning"
@@ -79,7 +83,12 @@ export function nativeInstallRefusal(id: string, detail: string | undefined) {
 export function nativeInstallRefusalMessage(
   reason: NonNullable<ReturnType<typeof nativeInstallRefusal>>,
 ) {
-  if (reason === "handyRunning" || reason === "handyPersonal" || reason === "handyLibrary")
+  if (
+    reason === "handyRunning" ||
+    reason === "handyPersonal" ||
+    reason === "handyChanged" ||
+    reason === "handyLibrary"
+  )
     return handyMessage(reason);
   return reason === "openWhisprRunning"
     ? m(

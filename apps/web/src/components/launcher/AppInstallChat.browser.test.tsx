@@ -1125,10 +1125,11 @@ it("uses a connected Pi provider after Browse the Store without another sign-in"
 });
 
 it.each([
+  ["Handy", "Handy has changed. Keep your current version and update Agent-Native."],
   ["Handy", "Quit Handy first, then try again in Agent-Native."],
   [
     "Handy",
-    "Agent-Native found a separate Handy library. Back it up before switching to your Mac’s Handy library.",
+    "Agent-Native found a separate Handy library. Use the copy that created it to keep your history and settings.",
   ],
   [
     "Handy",
@@ -1144,6 +1145,7 @@ it.each([
   using _agent = setupAgent();
   connected = false;
   source.mockImplementation(async ({ action }) => {
+    if (action === "localList") return { apps: [] };
     if (action === "nativeExternalInstall")
       throw new Error("Error invoking remote method 'desktop:launcher-source': Error: " + reason);
     return { nativeExternal: { id, installed: false, running: false, mods: [] } };

@@ -41,16 +41,55 @@ export const HANDY_NATIVE_MANIFEST: NativeExternalManifest = {
   buildLaunch: () => ({ args: [], env: { HANDY_DISABLE_UPDATER: "1" } }),
 };
 
-// Earlier builds created these folders even before first launch. Never merge
-// their contents into another library or silently switch away from them.
-export async function checkHandyLibrary(profile: string) {
-  if (await hasHandyData(profile).catch(() => true)) {
-    throw new Error(
-      "Agent-Native found a separate Handy library. Back it up before switching to your Mac’s Handy library.",
-    );
-  }
+const conflict =
+  "Agent-Native found a separate Handy library. Use the copy that created it to keep your history and settings.";
+
+async function entry(path: string) {
+  return NodeFSP.lstat(path, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  });
 }
 
+// A deleted publisher app can leave a complete library behind. Reserve a new
+// directory exclusively, then bind this installation to that directory, not
+// merely its name. The receipt survives removal alongside the private profile.
+export async function checkHandyLibrary(profile: string, home: string, claim = false) {
+  if (await hasHandyData(profile).catch(() => true)) throw new Error(conflict);
+  const base = NodePath.dirname(profile);
+  const support = NodePath.join(home, "Library", "Application Support");
+  const library = NodePath.join(support, release.bundleId);
+  const receipt = NodePath.join(base, "handy-library");
+  for (const parent of [base, NodePath.dirname(support), support]) {
+    const info = await entry(parent);
+    if (info && !info.isDirectory()) throw new Error(conflict);
+  }
+  const folder = await entry(library);
+  const saved = await entry(receipt);
+  if (saved) {
+    if (
+      !folder?.isDirectory() ||
+      !saved.isFile() ||
+      saved.nlink !== 1n ||
+      saved.size > 100n ||
+      (await NodeFSP.readFile(receipt, "utf8")) !== folder.ino + ":" + folder.birthtimeNs
+    )
+      throw new Error(conflict);
+    return;
+  }
+  if (folder) throw new Error(conflict);
+  if (!claim) return;
+  await NodeFSP.mkdir(support, { recursive: true });
+  await NodeFSP.mkdir(library, { mode: 0o700 }).catch((cause: unknown) => {
+    throw new Error(conflict, { cause });
+  });
+  const created = await entry(library);
+  if (!created?.isDirectory()) throw new Error(conflict);
+  await NodeFSP.writeFile(receipt, created.ino + ":" + created.birthtimeNs, {
+    flag: "wx",
+    mode: 0o600,
+  });
+}
 async function hasHandyData(profile: string) {
   const root = await NodeFSP.lstat(profile).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;

@@ -9,6 +9,7 @@ enum HandySession {
     static func hasOtherCopy(_ managed: URL, staged: URL?, registered: [URL], home: URL, applications: URL = URL(fileURLWithPath: "/Applications")) -> Bool {
         let canonical = managed.resolvingSymlinksInPath().path
         let staging = staged?.resolvingSymlinksInPath().path
+        let trash = home.appendingPathComponent(".Trash").resolvingSymlinksInPath().path + "/"
         let local = [
             applications.appendingPathComponent("Handy.app"),
             home.appendingPathComponent("Applications/Handy.app"),
@@ -17,7 +18,7 @@ enum HandySession {
         // Launch Services can retain URLs after removal. Ignore only confirmed absence.
         return (registered + local).contains { file in
             let path = file.resolvingSymlinksInPath().path
-            if path == canonical || path == staging { return false }
+            if path == canonical || path == staging || path.hasPrefix(trash) { return false }
             var info = stat()
             return lstat(file.path, &info) == 0 || errno != ENOENT
         }
