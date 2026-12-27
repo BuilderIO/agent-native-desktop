@@ -8524,28 +8524,26 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
   });
 });
 
-it("verifies the native MailCraft edition separately from its retained browser edition", async () => {
-  await using tmp = await NodeFSP.mkdtempDisposable(
-    NodePath.join(NodeOS.tmpdir(), "mailcraft-edition-"),
-  );
-  const source = NodePath.join(tmp.path, "source");
+async function installedMailCraft(root: string) {
+  const source = NodePath.join(root, "source");
   const revision = await makeFixtureRepo(source, {
     ...renderPreimages([mailCraftSourcePatch], {}),
     "crates/core/src/lib.rs": "",
     "Cargo.toml": "[workspace]",
   });
-  const fontsSource = NodePath.join(tmp.path, "fonts");
+  const fontsSource = NodePath.join(root, "fonts");
   const fontsRevision = await makeFixtureRepo(fontsSource, { "README.md": "fonts" });
   const upstream = editorSourceById("mailcraft");
   if (upstream?.kind !== "rust-trunk") throw new Error("Missing MailCraft source");
-  const profile = NodePath.join(tmp.path, "profile");
+  const profile = NodePath.join(root, "profile");
   expect(validEditorPatch(nativeMailCraftSpec(upstream), mailCraftSourcePatch)).toBe(false);
   const browser = NodePath.join(profile, "mailcraft", "editions.json");
   await NodeFSP.mkdir(NodePath.dirname(browser), { recursive: true });
   await NodeFSP.writeFile(browser, "retained browser edition");
   let running = false;
   let compiled = "original";
-  const editions = createEditorSourceEditions(profile, {
+  let builds = 0;
+  const options: EditorSourceEditionsOptions = {
     beforeEditionSwitch: async () => {
       if (running) throw new Error("Quit MailCraft first.");
     },
@@ -8554,10 +8552,11 @@ it("verifies the native MailCraft edition separately from its retained browser e
         ? nativeMailCraftSpec({ ...upstream, revision, source, fontsSource, fontsRevision })
         : undefined,
     env: {
-      PATH: await makeFakeTools(NodePath.join(tmp.path, "bin"), NodePath.join(tmp.path, "sysroot")),
+      PATH: await makeFakeTools(NodePath.join(root, "bin"), NodePath.join(root, "sysroot")),
     },
     freeBytes: async () => 64e9,
     buildCommand: async ({ distDir, workspace }) => {
+      builds++;
       // Linux and dev builds already provide sha2. The Mac release must declare it too.
       const manifest = await NodeFSP.readFile(
         NodePath.join(workspace, "apps/mailcraft/Cargo.toml"),
@@ -8570,14 +8569,94 @@ it("verifies the native MailCraft edition separately from its retained browser e
       await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
       await NodeFSP.writeFile(file, compiled);
     },
-  });
+  };
+  const restart = () => createEditorSourceEditions(profile, options);
+  const editions = restart();
   await editions.ensureTools("mailcraft", async () => true);
   await editions.installBase("mailcraft");
   const dock = NodePath.join(profile, "mailcraft-mac", "MailCraft.app");
   const executable = NodePath.join(dock, "Contents/MacOS/MailCraft");
+  return {
+    editions,
+    restart,
+    dock,
+    executable,
+    browser,
+    builds: () => builds,
+    setRunning(value: boolean) {
+      running = value;
+    },
+    compile(value: string) {
+      compiled = value;
+    },
+  };
+}
+
+it.each(["old moved", "new placed", "receipt staged"])(
+  "restores MailCraft from the committed edition after interruption (%s)",
+  async (point) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mailcraft-"));
+    const app = await installedMailCraft(tmp.path);
+    const dir = NodePath.dirname(app.dock);
+    const receipt = NodePath.join(dir, "editions.json");
+    const original = await NodeFSP.readFile(receipt, "utf8");
+    const mailbox = NodePath.join(tmp.path, "profile/mailcraft/MailCraft/mailboxes/selected");
+    await NodeFSP.mkdir(NodePath.dirname(mailbox), { recursive: true });
+    await NodeFSP.writeFile(mailbox, "default");
+    const stage = await NodeFSP.mkdtemp(NodePath.join(dir, ".publish-"));
+    await NodeFSP.rename(NodePath.join(app.dock, "Contents"), NodePath.join(stage, "old"));
+    if (point !== "old moved") {
+      await NodeFSP.mkdir(NodePath.dirname(app.executable), { recursive: true });
+      await NodeFSP.writeFile(app.executable, "uncommitted");
+    }
+    if (point === "receipt staged")
+      await NodeFSP.writeFile(
+        NodePath.join(dir, ".editions-" + "a".repeat(32) + ".tmp"),
+        "uncommitted",
+      );
+    const restarted = app.restart();
+    expect(await restarted.canLaunchMailCraft()).toBe(true);
+    expect(await restarted.activeDist("mailcraft", true)).toBeUndefined();
+    app.setRunning(true);
+    await expect(restarted.activeDist("mailcraft")).rejects.toThrow("Quit MailCraft");
+    app.setRunning(false);
+    if (point === "new placed") await restarted.installBase("mailcraft");
+    else expect((await restarted.activeDist("mailcraft"))?.dir).toBe(dir);
+    expect(await NodeFSP.readFile(app.executable, "utf8")).toBe("original");
+    expect(await NodeFSP.readFile(receipt, "utf8")).toBe(original);
+    expect(await NodeFSP.readFile(mailbox, "utf8")).toBe("default");
+    expect(app.builds()).toBe(1);
+  },
+);
+
+it("rebuilds missing saved MailCraft output on retry from the unchanged source", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mailcraft-"));
+  const app = await installedMailCraft(tmp.path);
+  const saved = (await app.editions.activeDist("mailcraft"))!;
+  await NodeFSP.rm(NodePath.join(saved.dir, saved.id, "dist"), { recursive: true });
+  await NodeFSP.rm(app.executable);
+  app.compile("rebuilt");
+  const restarted = app.restart();
+  expect(await restarted.canLaunchMailCraft()).toBe(false);
+  app.setRunning(true);
+  await expect(restarted.installBase("mailcraft")).rejects.toThrow("Quit MailCraft");
+  expect(app.builds()).toBe(1);
+  app.setRunning(false);
+  await restarted.installBase("mailcraft");
+  expect(await NodeFSP.readFile(app.executable, "utf8")).toBe("rebuilt");
+  expect((await restarted.activeDist("mailcraft"))?.dir).toBe(saved.dir);
+  expect(app.builds()).toBe(2);
+});
+
+it("verifies the native MailCraft edition separately from its retained browser edition", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "mailcraft-edition-"),
+  );
+  const app = await installedMailCraft(tmp.path);
+  const { editions, dock, executable, browser } = app;
   const inode = (await NodeFSP.stat(dock)).ino;
   expect(await NodeFSP.readFile(executable, "utf8")).toBe("original");
-  compiled = "compiled";
+  app.compile("compiled");
   const file = NodePath.join(await editions.prepare("mailcraft"), "crates/core/src/lib.rs");
   await NodeFSP.writeFile(file, "pub fn changed() {}\n");
   await editions.preview("mailcraft", await editions.diff("mailcraft"));
@@ -8589,7 +8668,7 @@ it("verifies the native MailCraft edition separately from its retained browser e
   expect(active?.dir).toContain("mailcraft-mac");
   expect((await editions.status("mailcraft")).canViewOriginal).toBeFalsy();
   const before = await editions.diff("mailcraft");
-  running = true;
+  app.setRunning(true);
   await expect(editions.rollback("mailcraft")).rejects.toThrow("Quit MailCraft");
   await expect(
     editions.applyReviewed("mailcraft", {
@@ -8601,10 +8680,11 @@ it("verifies the native MailCraft edition separately from its retained browser e
   expect(await editions.diff("mailcraft")).toEqual(before);
   expect(await NodeFSP.readFile(file, "utf8")).toContain("changed");
   expect((await editions.activeDist("mailcraft"))?.id).toBe(active?.id);
-  running = false;
+  app.setRunning(false);
   await NodeFSP.writeFile(executable, "stale");
-  expect(await editions.activeDist("mailcraft")).toBeUndefined();
-  await NodeFSP.writeFile(executable, "compiled");
+  expect(await editions.activeDist("mailcraft", true)).toBeUndefined();
+  expect((await editions.activeDist("mailcraft"))?.id).toBe(active?.id);
+  expect(await NodeFSP.readFile(executable, "utf8")).toBe("compiled");
   await NodeFSP.writeFile(
     NodePath.join(active!.dir, active!.id, "dist/MailCraft.app/Contents/MacOS/MailCraft"),
     "changed",

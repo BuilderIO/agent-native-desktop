@@ -3522,7 +3522,11 @@ export function createSourceLauncher(
           return {
             ...reply,
             mailcraftPrevious: (await mailcraft.listMailboxes()).length > 0,
-            nativeReady: !!(await editorEditions.activeDist(id, action === "editorStatus")),
+            // Open can restore a missing Dock bundle. A status probe must not replace it.
+            nativeReady:
+              action === "editorStatus"
+                ? await editorEditions.canLaunchMailCraft()
+                : !!(await editorEditions.activeDist(id)),
           };
         if (id === "hyperframes" || id === "opencode" || isolatedEditions.has(id!)) return reply;
         const active =
@@ -3560,8 +3564,11 @@ export function createSourceLauncher(
           return prepareEditorSource();
         case "editorInstall": {
           const install = async (signal?: AbortSignal, beforePublish?: () => void) => {
-            const issue = await setupEditor(signal);
-            if (issue) return setupReply(issue);
+            // Restoring the committed bundle needs neither a download nor build tools.
+            if (!(mailcraft && id === "mailcraft" && (await editorEditions.canLaunchMailCraft()))) {
+              const issue = await setupEditor(signal);
+              if (issue) return setupReply(issue);
+            }
             // installBase prepares its own checkout. Keep it in the same cancellable job
             // as dependency installation, and wait for all child processes to exit.
             return withEditionUrl(await editorEditions.installBase(id, signal, beforePublish));
