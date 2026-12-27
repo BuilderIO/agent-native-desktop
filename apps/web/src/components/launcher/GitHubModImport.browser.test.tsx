@@ -28,7 +28,28 @@ vi.mock("./library", async (original) => ({
   selectSourceMod,
 }));
 
+const checker = vi.hoisted(() => ({ enabled: false, calls: [] as string[] }));
+const confirmConsent = vi.hoisted(() => vi.fn(async (..._args: unknown[]) => true));
+vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: confirmConsent }));
+vi.mock("./communityCheck", async (original) => ({
+  ...(await original<typeof import("./communityCheck")>()),
+  modChecker: () =>
+    checker.enabled ? { instanceId: "claude-test" as never, name: "Claude" } : undefined,
+  askChecker: async (_checker: unknown, purpose: string) => {
+    checker.calls.push(purpose);
+    return purpose === "mod-fit"
+      ? "```diff\ndiff --git a/src/a.ts b/src/a.ts\n--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new\n```"
+      : JSON.stringify({ verdict: "warning", summary: "Minor note", concerns: ["One file"] });
+  },
+}));
+
 const link = "https://github.com/example/compact";
+// What the desktop's basic checks report for the staged patch in these tests.
+const safety = {
+  warnings: ["Uses eval()"],
+  hosts: ["example.com"],
+  files: ["src/client/lazy-app/Compress/index.tsx"],
+};
 function preview(base = editorSourceById("squoosh")!.revision, app = "squoosh") {
   return {
     digest: "d".repeat(64),
@@ -60,6 +81,9 @@ function reset() {
   source.mockReset();
   openEditorMods.mockClear();
   selectSourceMod.mockClear();
+  checker.enabled = false;
+  checker.calls.length = 0;
+  confirmConsent.mockClear();
 }
 
 it("previews a GitHub mod, then stages exactly what was previewed", async () => {
@@ -67,11 +91,17 @@ it("previews a GitHub mod, then stages exactly what was previewed", async () => 
   source.mockImplementation(async ({ action }) =>
     action === "modUrlPreview"
       ? { modUrl: preview() }
-      : action === "editorPreview"
-        ? { previewing: true }
-        : action === "editorSave"
-          ? { saved: true, previewing: false }
-          : { patch: "-a\n+b\n" },
+      : action === "modCheck"
+        ? { safety }
+        : action === "editorStageUrl"
+          ? { patch: "-a\n+b\n" }
+          : action === "editorPreview"
+            ? { previewing: true }
+            : action === "editorReview"
+              ? { patch: "-a\n+b\n" }
+              : action === "editorSave"
+                ? { saved: true, previewing: false }
+                : {},
   );
   await using screen = await mount();
   await screen.getByRole("button", { name: "Import mod" }).click();
@@ -89,9 +119,9 @@ it("previews a GitHub mod, then stages exactly what was previewed", async () => 
   await expect
     .element(screen.getByRole("link", { name: /example\/compact/ }))
     .toHaveAttribute("href", link + "/tree/main");
-  await screen.getByRole("button", { name: "Install" }).click();
+  await screen.getByRole("button", { name: "Get", exact: true }).click();
   await vi.waitFor(() =>
-    expect(source).toHaveBeenLastCalledWith({
+    expect(source).toHaveBeenCalledWith({
       action: "editorStageUrl",
       id: "squoosh",
       modUrl: link,
@@ -99,15 +129,33 @@ it("previews a GitHub mod, then stages exactly what was previewed", async () => 
     }),
   );
   expect(openEditorMods).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: "Build preview" }).click();
-  expect(source).toHaveBeenLastCalledWith({
-    action: "editorPreview",
+  // The staged stranger patch is checked in chat before anything builds.
+  await expect
+    .element(screen.getByText("Only continue if you trust Example.", { exact: false }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Basic checks found things to know:")).toBeVisible();
+  await expect.element(screen.getByText("Uses eval()")).toBeVisible();
+  await expect.element(screen.getByText("Connects to example.com")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Try without AI check" })).toBeVisible();
+  expect(source).toHaveBeenCalledWith({
+    action: "modCheck",
     id: "squoosh",
     reviewedPatch: "-a\n+b\n",
   });
+  await screen.getByRole("button", { name: "Try without AI check" }).click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "editorPreview",
+      id: "squoosh",
+      reviewedPatch: "-a\n+b\n",
+    }),
+  );
+  await expect
+    .element(screen.getByText("Try the change in the app, then keep or cancel it."))
+    .toBeVisible();
   await screen.getByRole("button", { name: "Keep" }).click();
   await vi.waitFor(() =>
-    expect(source).toHaveBeenLastCalledWith({ action: "editorSave", id: "squoosh" }),
+    expect(source).toHaveBeenCalledWith({ action: "editorSave", id: "squoosh" }),
   );
   await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
 });
@@ -127,38 +175,78 @@ it("shows why a link cannot be read and lets the person fix it", async () => {
   await expect.element(screen.getByRole("textbox", { name: "GitHub mod URL" })).toBeEnabled();
 });
 
-it("refuses to install a mod written for another version of its app", async () => {
+it("tries a mod written for another version after basic checks, without building on Cancel", async () => {
   reset();
-  source.mockResolvedValue({ modUrl: preview("f".repeat(40)) });
+  source.mockImplementation(async ({ action }) =>
+    action === "modUrlPreview"
+      ? { modUrl: preview("f".repeat(40)) }
+      : action === "modCheck"
+        ? { safety: { warnings: [], hosts: [], files: safety.files } }
+        : action === "editorStageUrl"
+          ? { patch: "-a\n+b\n" }
+          : {},
+  );
   await using screen = await mount();
   await screen.getByRole("button", { name: "Import mod" }).click();
   await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
   await screen.getByRole("button", { name: "Preview" }).click();
   await expect
-    .element(screen.getByRole("alert"))
-    .toHaveTextContent(
-      "This mod was made for a different version of Squoosh, so it can’t be installed yet.",
-    );
-  await expect.element(screen.getByText(/Not listed in Apps & Mods/)).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("button", { name: "Install" })).toBeDisabled();
-  await screen.getByRole("button", { name: "Back" }).click();
-  await expect.element(screen.getByRole("textbox", { name: "GitHub mod URL" })).toBeEnabled();
+    .element(
+      screen.getByText("Not tested on your version of Squoosh. You check it before keeping it."),
+    )
+    .toBeVisible();
+  await expect
+    .element(
+      screen.getByText(/Not listed in Apps & Mods\. Only install mods from people you trust/),
+    )
+    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Get", exact: true })).toBeEnabled();
+  await screen.getByRole("button", { name: "Get", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "editorStageUrl",
+      id: "squoosh",
+      modUrl: link,
+      reviewedDigest: "d".repeat(64),
+      fit: true,
+    }),
+  );
+  await expect.element(screen.getByText("Basic checks found nothing blocked.")).toBeVisible();
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorPreview" }));
 });
 
 it("uses the selected T3 bytes and never builds them without consent", async () => {
   reset();
   const item = preview(t3Guest.revision, "t3");
-  source.mockResolvedValueOnce({ modUrl: item }).mockResolvedValue({ patch: item.mod.patch });
+  source.mockImplementation(async ({ action }) =>
+    action === "modUrlPreview"
+      ? { modUrl: item }
+      : action === "modCheck"
+        ? { safety }
+        : action === "apply"
+          ? { patch: item.mod.patch }
+          : {},
+  );
   await using screen = await mount();
   await screen.getByRole("button", { name: "Import mod" }).click();
   await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
   await screen.getByRole("button", { name: "Preview" }).click();
-  await screen.getByRole("button", { name: "Install" }).click();
-  await vi.waitFor(() => expect(source).toHaveBeenCalledWith({ action: "apply", mod: item.mod }));
+  await screen.getByRole("button", { name: "Get", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "apply",
+      id: "t3",
+      modUrl: link,
+      reviewedDigest: "d".repeat(64),
+    }),
+  );
+  await expect.element(screen.getByText("Basic checks found things to know:")).toBeVisible();
   await screen.getByRole("button", { name: "Cancel" }).click();
   expect(openEditorMods).not.toHaveBeenCalled();
   expect(selectSourceMod).not.toHaveBeenCalled();
-  expect(source).toHaveBeenCalledTimes(2);
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "preview" }));
+  expect(source).toHaveBeenCalledTimes(3);
 });
 
 it("names the app by its display name and never shows a raw app id", async () => {
@@ -169,6 +257,7 @@ it("names the app by its display name and never shows a raw app id", async () =>
   await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
   await screen.getByRole("button", { name: "Preview" }).click();
   await expect.element(screen.getByText(/isn’t available on this computer/)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Get", exact: true })).toBeDisabled();
   expect(document.body.textContent).not.toContain("madeupapp");
   expect(document.body.textContent).toContain("by Example");
   await screen.getByRole("button", { name: "Back" }).click();
@@ -176,4 +265,113 @@ it("names the app by its display name and never shows a raw app id", async () =>
   await screen.getByRole("button", { name: "Preview" }).click();
   await expect.element(screen.getByText("for Squoosh", { exact: false })).toBeVisible();
   expect(document.body.textContent).not.toContain("squoosh");
+});
+
+const conflict = () =>
+  new Error(
+    "Error invoking remote method 'desktop:launcher-source': Error: This mod does not apply cleanly to your copy.",
+  );
+async function importClicked(screen: Awaited<ReturnType<typeof mount>>) {
+  await screen.getByRole("button", { name: "Import mod" }).click();
+  await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
+  await screen.getByRole("button", { name: "Preview" }).click();
+  await screen.getByRole("button", { name: "Get", exact: true }).click();
+}
+
+it("adapts a same-version mod that conflicts with edits already in the app, after trying it plain", async () => {
+  reset();
+  checker.enabled = true;
+  let stages = 0;
+  source.mockImplementation(async (request: { action: string; fitPatch?: string }) =>
+    request.action === "modUrlPreview"
+      ? { modUrl: preview() }
+      : request.action === "editorStageUrl"
+        ? ++stages === 1
+          ? Promise.reject(conflict())
+          : { patch: "-a\n+b\n" }
+        : request.action === "modFitSource"
+          ? { fitSource: { patch: "x\n", files: [{ path: "src/a.ts", content: "old" }] } }
+          : request.action === "modCheck"
+            ? { safety }
+            : {},
+  );
+  await using screen = await mount();
+  await importClicked(screen);
+  // Plain first with no adaptation consent, then one consented retry carrying the fitted patch.
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "editorStageUrl",
+        fit: true,
+        fitPatch: expect.any(String),
+      }),
+    ),
+  );
+  const staged = source.mock.calls.flatMap(([request]) =>
+    request.action === "editorStageUrl" ? [request] : [],
+  );
+  expect(staged).toHaveLength(2);
+  expect(staged[0]).not.toMatchObject({ fit: true });
+  expect(staged[1]).toMatchObject({ fit: true, fitPatch: expect.any(String) });
+  expect(confirmConsent).toHaveBeenCalledTimes(1);
+  expect(confirmConsent.mock.calls[0]?.[0]).toContain("src/a.ts");
+  expect(checker.calls).toEqual(["mod-fit"]);
+  await screen.getByRole("button", { name: "Cancel" }).click();
+});
+
+it("explains the unavailable check when a conflicting mod has no checker to adapt it", async () => {
+  reset();
+  source.mockImplementation(async ({ action }: { action: string }) =>
+    action === "modUrlPreview"
+      ? { modUrl: preview() }
+      : action === "editorStageUrl"
+        ? Promise.reject(conflict())
+        : {},
+  );
+  await using screen = await mount();
+  await importClicked(screen);
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent(
+      "This mod conflicts with your copy. Connect Claude to help resolve the conflict.",
+    );
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "modFitSource" }));
+  expect(confirmConsent).not.toHaveBeenCalled();
+  expect(checker.calls).toEqual([]);
+});
+
+it("carries the AI verdict to the built step without sending the same patch twice", async () => {
+  reset();
+  checker.enabled = true;
+  source.mockImplementation(async ({ action }: { action: string }) =>
+    action === "modUrlPreview"
+      ? { modUrl: preview() }
+      : action === "editorStageUrl"
+        ? { patch: "-a\n+b\n" }
+        : action === "modCheck"
+          ? { safety: { warnings: [], hosts: [], files: [] } }
+          : action === "editorPreview"
+            ? { previewing: true }
+            : action === "editorReview"
+              ? { patch: "-a\n+b\n" }
+              : action === "editorSave"
+                ? { saved: true, previewing: false }
+                : {},
+  );
+  await using screen = await mount();
+  await importClicked(screen);
+  await expect.element(screen.getByText("Basic checks found nothing blocked.")).toBeVisible();
+  await screen.getByRole("button", { name: "Check with Claude" }).click();
+  await expect.element(screen.getByText(/Claude checked it: Minor note/)).toBeVisible();
+  await screen.getByRole("button", { name: "Try in app" }).click();
+  await expect
+    .element(screen.getByText("Try the change in the app, then keep or cancel it."))
+    .toBeVisible();
+  await expect.element(screen.getByText(/Claude checked it: Minor note/)).toBeVisible();
+  expect(checker.calls).toEqual(["mod-check"]);
+  await screen.getByRole("button", { name: "Keep" }).click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({ action: "editorSave", id: "squoosh" }),
+  );
+  expect(checker.calls).toEqual(["mod-check"]);
 });

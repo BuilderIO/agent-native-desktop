@@ -8,23 +8,54 @@ function installDrawing(origin: string, url: string) {
   const ready = () => window.parent.postMessage({ channel: "excalidraw:ready" }, origin);
   let port: MessagePort | undefined;
   let target: string | null = null;
+  // The unspent target and the exact drawing it was minted for.
+  let issued: { target: string; elements: unknown; revision: string; root: unknown } | undefined;
+  // Dragging, nudging and typing change elements in place, so the array alone doesn't show them.
+  const revisionOf = (elements?: SceneElement[]) =>
+    elements?.map((item) => `${item.id}:${item.version}:${item.versionNonce}`).join() ?? "";
   let visible = false;
   const board = () => document.querySelector<HTMLElement>(".excalidraw");
   const available = () =>
     visible && !document.hidden && location.href === url && !!board()?.querySelector("canvas");
   let previewReady: (probe?: boolean) => void = () => {};
   let syncSelection: (force?: boolean) => void = () => {};
+  const hash = (text: string) => {
+    let value = 0;
+    for (const char of text) value = (Math.imul(value, 31) + char.charCodeAt(0)) | 0;
+    return (value >>> 0).toString(16);
+  };
   const refresh = () => {
     previewReady();
-    // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Serialized guest code runs in an isolated browser frame without Effect.
-    target = available() ? crypto.randomUUID() : null;
+    if (available()) {
+      const elements = readScene?.();
+      const root = board();
+      const revision = revisionOf(elements);
+      // A click, a key or a return to the same drawing keeps its target. An edit or an opened
+      // file replaces the array or changes an element's version, so those mint a new one.
+      if (
+        !issued ||
+        !elements ||
+        issued.elements !== elements ||
+        issued.revision !== revision ||
+        issued.root !== root
+      )
+        // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Serialized guest code runs in an isolated browser frame without Effect.
+        issued = { target: crypto.randomUUID(), elements, revision, root };
+      target = issued.target;
+    } else target = null;
     anchors = target && readScene ? uniqueAnchors(readScene()) : undefined;
     // Which elements the board holds, so a reload of the same drawing can be told from another.
     const ids = target && readScene ? readScene().map((item) => item.id) : undefined;
-    let hash = 0;
-    for (const char of ids?.join(",") ?? "") hash = (Math.imul(hash, 31) + char.charCodeAt(0)) | 0;
-    const fingerprint = ids && ids.length + ":" + (hash >>> 0).toString(16);
-    port?.postMessage({ type: "canvas", target, codeWindow: !!codeWindowApi(), fingerprint });
+    const fingerprint = ids && ids.length + ":" + hash(ids.join(","));
+    // The same elements can still have been moved or restyled since.
+    const revision = ids && hash(revisionOf(readScene?.()));
+    port?.postMessage({
+      type: "canvas",
+      target,
+      codeWindow: !!codeWindowApi(),
+      fingerprint,
+      revision,
+    });
     syncSelection();
   };
 
@@ -811,10 +842,22 @@ function installDrawing(origin: string, url: string) {
     // Both editions replace the scene array on load, even for files with identical IDs.
     if (typeof editor.scene?.getNonDeletedElements === "function") {
       let elements = editor.scene.getNonDeletedElements();
+      let settling = false;
+      // Announce a new target once a drag, nudge or keystroke is over, not on every step of it.
+      const settle = () => {
+        if (target && available() && sceneApi?.moving()) return void window.setTimeout(settle, 100);
+        settling = false;
+        if (target && issued?.revision !== revisionOf(readScene?.())) refresh();
+      };
       editor.scene.onUpdate?.(() => {
         previewReady();
         const next = editor.scene.getNonDeletedElements();
-        if (next === elements) return;
+        if (next === elements) {
+          if (settling || !target || issued?.revision === revisionOf(readScene?.())) return;
+          settling = true;
+          window.setTimeout(settle, 100);
+          return;
+        }
         elements = next;
         if (target) refresh();
       });
@@ -1408,6 +1451,9 @@ function installDrawing(origin: string, url: string) {
       if (!target || data.target !== target || !(Date.now() < data.expires))
         return result(false, "guest-stale-target");
       if (!available()) return result(false, "guest-unavailable");
+      // An in-place edit since the target was announced.
+      if (readScene && issued?.revision !== revisionOf(readScene()))
+        return result(false, "guest-stale-target");
       if (pending || creatingCodeWindow) return result(false, "guest-pending");
       const pinned = data.placement && anchors?.get(data.placement.anchor);
       if (data.placement && (!batchTag || !pinned)) return result(false, "guest-no-anchor");
@@ -1422,6 +1468,7 @@ function installDrawing(origin: string, url: string) {
           return result(false, "input-refused");
         creatingCodeWindow = true;
         target = null;
+        issued = undefined;
         const started = board();
         void (async () => {
           let applied = true;
@@ -1442,6 +1489,7 @@ function installDrawing(origin: string, url: string) {
       }
       pending = request;
       target = null;
+      issued = undefined;
       const paste = create(data.elements);
       const unaimed = paste
         ? undefined

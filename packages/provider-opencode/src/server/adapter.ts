@@ -121,8 +121,12 @@ const OPENCODE_LONGEST_SILENT_WAIT_MS = 5 * 60 * 1_000;
 const OPENCODE_STOP_CONFIRM_TIMEOUT_MS = 10_000;
 // request_secret can wait an hour, and OpenCode 1.x otherwise ends every call after 60 s.
 const OPENCODE_T3_MCP_TOOL_TIMEOUT_MS = 65 * 60 * 1_000;
-/** T3 tools that only read app state. Claude and Codex run these without asking too. */
-const OPENCODE_UNASKED_T3_TOOLS: ReadonlySet<string> = new Set(["app_get_state", "app_list_mods"]);
+/** T3 tools that only read app state or local catalog. Claude and Codex run these without asking too. */
+const OPENCODE_UNASKED_T3_TOOLS: ReadonlySet<string> = new Set([
+  "app_get_state",
+  "app_list_mods",
+  "store_find_apps",
+]);
 
 /** The servers an OpenCode tool name can belong to; names may hold "_", so there can be several. */
 const mcpServersForTool = (serverNames: ReadonlyArray<string> | undefined, tool: string) =>

@@ -667,7 +667,8 @@ const make = Effect.gen(function* () {
         ? configured
         : selectNativeAssistantModel(null, [provider]);
     if (!modelSelection) return yield* refused;
-    return yield* instance.privateReply({ text: input.text, modelSelection }).pipe(
+    const { text, purpose } = input;
+    return yield* instance.privateReply({ text, modelSelection, purpose }).pipe(
       // The error carries no prompt or reply, so nothing here needs redacting.
       Effect.mapError(() => failure("Claude could not answer privately.")),
     );

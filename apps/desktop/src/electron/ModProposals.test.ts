@@ -803,6 +803,13 @@ it("cuts a neighbouring change in the same file against stock source", async () 
     "utf8",
   );
   expect(guide).toContain("The app replays selected edits in save order");
+  expect(guide).toContain("Icon format:");
+  expect(guide).toContain("never use `🖌️`");
+  expect(guide).toContain("Never draw fake UI mockups");
+  expect(guide).toContain("before/result");
+  expect(guide).toContain("agent_native_screenshot");
+  expect(guide).toContain("app_open_publish_mod");
+  expect(guide).toContain("Export ZIP or Publish on GitHub");
   const exclude = await NodeFSP.readFile(NodePath.join(workspace, ".git/info/exclude"), "utf8");
   expect(exclude).toContain(".agent-native-proposal/");
 });

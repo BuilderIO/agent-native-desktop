@@ -78,7 +78,8 @@ vi.mock("./publicationChat", () => ({
       expect((await invoke("other", threadKey)).status).toBe("unavailable");
       const result = invoke(id, threadKey);
       expect((await invoke(id, threadKey)).status).toBe("unavailable");
-      expect((await result).status).toBe("ok");
+      // A blocked receipt is verified, then reported back as a tool failure.
+      expect(["ok", "failed"]).toContain((await result).status);
       return "completed";
     } finally {
       release();
@@ -797,7 +798,11 @@ it("shows both public listing screenshots and explains who receives them before 
       extras: { icon: "🎯" },
     },
   };
-  source.mockReset().mockResolvedValue({ modDraft, destination, proposalDigest: "a".repeat(64) });
+  source.mockReset().mockResolvedValue({
+    modDraft,
+    destination: { ...destination, repo: "designer/agent-native-mods", path: "mods/focus-mode" },
+    proposalDigest: "a".repeat(64),
+  });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <ReviewMod id="figcraft" workspace="/local/studio" />
@@ -806,8 +811,13 @@ it("shows both public listing screenshots and explains who receives them before 
   const preview = screen.getByRole("article", { name: "Focus mode" });
   await expect.element(preview.getByText("for FigCraft")).toBeVisible();
   await expect.element(preview.getByText(modDraft.listing.summary)).toBeVisible();
+  const shots = preview.getByRole("region", { name: "Screenshots" });
+  await expect.element(shots.getByText("(2)")).toBeVisible();
+  expect(preview.getByRole("button", { name: /^View Focus mode screenshot/ }).all()).toHaveLength(
+    2,
+  );
   const secondShot = preview.getByRole("button", {
-    name: "Enlarge Focus mode screenshot 2 of 2",
+    name: "View Focus mode screenshot 2 of 2",
   });
   await secondShot.click();
   const dialog = page.getByRole("dialog", { name: "Focus mode" });
@@ -815,10 +825,15 @@ it("shows both public listing screenshots and explains who receives them before 
     .element(dialog.getByRole("img", { name: "Focus mode screenshot 2 of 2" }))
     .toHaveAttribute("src", second);
   await userEvent.keyboard("{Escape}");
-  const submit = screen.getByRole("button", { name: "Submit for review" });
+  const submit = screen.getByRole("button", { name: "Publish on GitHub" });
   await expect.element(submit).toBeEnabled();
   await expect
-    .element(screen.getByText("Only reviewers receive your mod, listing and screenshots."))
+    .element(
+      screen.getByText(
+        "Publishing makes your mod public on GitHub and lists it in Apps & Mods after basic checks.",
+        { exact: false },
+      ),
+    )
     .toBeVisible();
   expect(source).toHaveBeenCalledExactlyOnceWith({
     action: "modProposal",
@@ -855,7 +870,12 @@ it("keeps a submitted draft visible without Submit while its status cannot be re
   expect(page.getByRole("button", { name: "Submit for review" }).query()).toBeNull();
   // The disclosure stays readable: what is private, and what would be shared.
   await expect
-    .element(page.getByText("Only reviewers receive your mod, listing and screenshots."))
+    .element(
+      page.getByText(
+        "Publishing makes your mod public on GitHub and lists it in Apps & Mods after basic checks.",
+        { exact: false },
+      ),
+    )
     .toBeVisible();
   const files = page.getByRole("button", { name: "View files" });
   await files.click();
@@ -881,9 +901,28 @@ it("requires review of the selected change and shows a blocked submission", asyn
       extras: { icon: "🎯" },
     },
   };
+  const modBundle = {
+    id: "focus-mode",
+    path: "mods/focus-mode",
+    files: {
+      "mod.json": JSON.stringify({ schemaVersion: 2, id: "focus-mode", app: "figcraft" }, null, 2),
+      "changes.patch": "+ Show selected panel\n",
+      "README.md": "# Focus mode\n\nKeep the current panel in view.\n",
+    },
+  };
+  const modDestination = {
+    ...destination,
+    repo: "designer/agent-native-mods",
+    path: "mods/focus-mode",
+  };
   source
     .mockReset()
-    .mockResolvedValueOnce({ modDraft, destination, proposalDigest: "a".repeat(64) })
+    .mockResolvedValueOnce({
+      modDraft,
+      modBundle,
+      destination: modDestination,
+      proposalDigest: "a".repeat(64),
+    })
     .mockResolvedValueOnce({
       receipt: { id: "one", status: "blocked", reason: "Remove private content." },
     });
@@ -894,21 +933,30 @@ it("requires review of the selected change and shows a blocked submission", asyn
   );
   await expect.element(screen.getByRole("region", { name: "Listing" })).toBeVisible();
   expect(screen.getByRole("textbox").query()).toBeNull();
-  const submit = page.getByRole("button", { name: "Submit for review" });
-  await expect.element(submit).toBeEnabled();
+  // Exact diff and thumbnails are shown before ZIP export or public upload.
+  await expect.element(screen.getByRole("region", { name: "Changes included" })).toBeVisible();
+  await expect.element(screen.getByText("+ Show selected panel", { exact: false })).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Export ZIP" })).toBeEnabled();
+  const publish = page.getByRole("button", { name: "Publish on GitHub" });
+  await expect.element(publish).toBeEnabled();
+  await expect
+    .element(page.getByText(/designer\/agent-native-mods\/mods\/focus-mode/))
+    .toBeVisible();
   expect(source).toHaveBeenCalledTimes(1);
   expect(page.getByRole("button", { name: "Share with team" }).query()).toBeNull();
-  await submit.click();
+  await publish.click();
   await expect.element(page.getByText(/Remove private content/)).toBeVisible();
   expect(source).toHaveBeenLastCalledWith({
-    action: "modSubmit",
+    action: "modPublish",
     account: destination.account,
+    repo: modDestination.repo,
+    modPath: modDestination.path,
     id: "figcraft",
     workspace: "/local/studio",
     reviewedDigest: "a".repeat(64),
   });
   await expect.element(page.getByText(/Remove private content/)).toBeVisible();
-  await expect.element(submit).not.toBeInTheDocument();
+  await expect.element(publish).not.toBeInTheDocument();
   source.mockRejectedValueOnce(new Error("Listing unavailable"));
   await screen.rerender(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -918,10 +966,10 @@ it("requires review of the selected change and shows a blocked submission", asyn
   await expect.element(screen.getByText("Listing unavailable")).toBeVisible();
   await expect.element(screen.getByText("Focus mode")).not.toBeInTheDocument();
   await expect.element(screen.getByText(/Remove private content/)).not.toBeInTheDocument();
-  await expect.element(submit).not.toBeInTheDocument();
+  await expect.element(publish).not.toBeInTheDocument();
 });
 
-it("saves local details, then submits exactly the updated mod once for private review", async () => {
+it("saves local details, exports ZIP locally, and publishes directly with server verification", async () => {
   const workspace = "/fixture/posthog";
   const modDraft = {
     mod: { app: "posthog", base: listing.revision, patch: "+ Use flat buttons" },
@@ -942,19 +990,56 @@ it("saves local details, then submits exactly the updated mod once for private r
       extras: { icon: listingEdit.icon },
     },
   };
+  const modBundle = {
+    id: "quiet-buttons",
+    path: "mods/quiet-buttons",
+    files: {
+      "mod.json": JSON.stringify(
+        { schemaVersion: 2, id: "quiet-buttons", app: "posthog" },
+        null,
+        2,
+      ),
+      "changes.patch": "+ Use flat buttons",
+      "README.md": "# Quiet buttons\n\nUse thin outlines.\n",
+    },
+  };
+  const modDestination = {
+    ...destination,
+    repo: "designer/agent-native-mods",
+    path: "mods/quiet-buttons",
+  };
   const reviewedDigest = "b".repeat(64);
   source
     .mockReset()
-    .mockResolvedValueOnce({ modDraft, destination, proposalDigest: "a".repeat(64) })
-    .mockResolvedValueOnce({ modDraft: revised, destination, proposalDigest: reviewedDigest })
-    .mockResolvedValueOnce({ receipt: { id: "review-001", status: "pending" } });
+    .mockResolvedValueOnce({
+      modDraft,
+      modBundle,
+      destination: modDestination,
+      proposalDigest: "a".repeat(64),
+    })
+    .mockResolvedValueOnce({
+      modDraft: revised,
+      modBundle,
+      destination: modDestination,
+      proposalDigest: reviewedDigest,
+    })
+    .mockResolvedValueOnce({ exported: true, path: "/tmp/quiet-buttons.zip" })
+    .mockResolvedValueOnce({
+      receipt: {
+        id: "review-001",
+        status: "approved",
+        repo: modDestination.repo,
+        revision: listing.revision,
+        path: modDestination.path,
+      },
+    });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <ReviewMod id="posthog" workspace={workspace} />
     </GTProvider>,
   );
   await screen.getByRole("button", { name: "Edit details" }).click();
-  const publish = screen.getByRole("button", { name: "Submit for review" });
+  const publish = screen.getByRole("button", { name: "Publish on GitHub" });
   expect(publish.query()).toBeNull();
   await screen.getByRole("textbox", { name: "Name" }).fill(listingEdit.title);
   await screen.getByRole("textbox", { name: "Icon" }).fill(listingEdit.icon);
@@ -969,12 +1054,22 @@ it("saves local details, then submits exactly the updated mod once for private r
     reviewedDigest: "a".repeat(64),
     listingEdit,
   });
-  await publish.click();
-  await expect.element(screen.getByText("Submitted for review")).toBeVisible();
-  expect(source).toHaveBeenCalledTimes(3);
+  await screen.getByRole("button", { name: "Export ZIP" }).click();
   expect(source).toHaveBeenLastCalledWith({
-    action: "modSubmit",
+    action: "modExportZip",
+    id: "posthog",
+    workspace,
+    reviewedDigest,
+    repo: modDestination.repo,
+  });
+  await publish.click();
+  await expect.element(screen.getByText("Published")).toBeVisible();
+  expect(source).toHaveBeenCalledTimes(4);
+  expect(source).toHaveBeenLastCalledWith({
+    action: "modPublish",
     account: destination.account,
+    repo: modDestination.repo,
+    modPath: modDestination.path,
     id: "posthog",
     workspace,
     reviewedDigest,
@@ -982,15 +1077,27 @@ it("saves local details, then submits exactly the updated mod once for private r
   expect(screen.getByText(/review-001/).query()).toBeNull();
   await screen.getByRole("button", { name: "View files" }).click();
   const files = page.getByRole("dialog", { name: listingEdit.title });
+  await expect.element(files.getByRole("tab", { name: "mod.json" })).toBeVisible();
+  await expect
+    .element(files.getByRole("tab", { name: "changes.patch" }))
+    .toHaveAttribute("aria-selected", "true");
   await expect.element(files.getByText(/review-001/)).toBeVisible();
   await expect.element(files.getByText("+ Use flat buttons")).toBeVisible();
+  await files.getByRole("tab", { name: "mod.json" }).click();
+  await expect.element(files.getByText(/quiet-buttons/)).toBeVisible();
+  await files.getByRole("tab", { name: "README.md" }).click();
+  await expect.element(files.getByText("# Quiet buttons")).toBeVisible();
   await userEvent.keyboard("{Escape}");
-  expect(screen.getByRole("button", { name: "Publish on GitHub" }).query()).toBeNull();
   expect(publish.query()).toBeNull();
 });
 
-it("withdraws the displayed Store receipt only after confirmation and allows fresh review", async () => {
+it("withdraws the displayed Store receipt only after confirmation and allows republishing", async () => {
   const digest = "d".repeat(64);
+  const modDestination = {
+    ...destination,
+    repo: "designer/agent-native-mods",
+    path: "mods/focus-mode",
+  };
   source
     .mockReset()
     .mockResolvedValueOnce({
@@ -1004,7 +1111,13 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
         },
       },
       proposalDigest: digest,
-      receipt: { id: "one", status: "approved", repo: listing.repo, revision: listing.revision },
+      receipt: {
+        id: "one",
+        status: "approved",
+        repo: modDestination.repo,
+        revision: listing.revision,
+        path: modDestination.path,
+      },
     })
     .mockResolvedValueOnce({ receipt: { id: "one", status: "withdrawn" } })
     .mockResolvedValueOnce({
@@ -1018,11 +1131,18 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
         },
       },
       proposalDigest: digest,
-      destination,
+      destination: modDestination,
       receipt: { id: "one", status: "withdrawn" },
     })
-
-    .mockResolvedValueOnce({ receipt: { id: "two", status: "pending" } });
+    .mockResolvedValueOnce({
+      receipt: {
+        id: "two",
+        status: "approved",
+        repo: modDestination.repo,
+        revision: listing.revision,
+        path: modDestination.path,
+      },
+    });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <ReviewMod id="figcraft" workspace="/local/studio" />
@@ -1050,11 +1170,11 @@ it("withdraws the displayed Store receipt only after confirmation and allows fre
     receiptId: "one",
   });
   await expect.element(screen.getByRole("link")).not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Submit for review" }).click();
-  await expect.element(screen.getByText("Submitted for review")).toBeVisible();
+  await screen.getByRole("button", { name: "Publish on GitHub" }).click();
+  await expect.element(screen.getByText("Published")).toBeVisible();
   await withdraw.click();
   await expect
-    .element(page.getByRole("alertdialog", { name: "Withdraw this mod from review?" }))
+    .element(page.getByRole("alertdialog", { name: "Withdraw this mod from Apps & Mods?" }))
     .toBeVisible();
   source.mockRejectedValueOnce(
     new Error("Error invoking remote method 'desktop:launcher-source': Error: Review unavailable."),
@@ -1195,7 +1315,7 @@ it.each([
   },
 );
 
-it("requires a separate public action for approved mods and links the pinned source", async () => {
+it("publishes mods to the personal agent-native-mods repo and links the pinned folder", async () => {
   const modDraft = {
     mod: { app: "figcraft", base: listing.revision, patch: "-old\n+new" },
     listing: {
@@ -1205,18 +1325,34 @@ it("requires a separate public action for approved mods and links the pinned sou
       screenshots: listing.tiles,
     },
   };
-  const receipt = { id: "review", status: "approved" };
+  const modBundle = {
+    id: "focus-mode",
+    path: "mods/focus-mode",
+    files: {
+      "mod.json": JSON.stringify(
+        { schemaVersion: 2, id: "focus-mode", app: "figcraft", base: listing.revision },
+        null,
+        2,
+      ),
+      "changes.patch": "-old\n+new",
+      "README.md": "# Focus mode\n\nFocus on the selected panel.\n",
+    },
+  };
   const digest = "f".repeat(64);
-  const github = { repo: "designer/focus", revision: listing.revision };
+  const github = {
+    repo: "designer/agent-native-mods",
+    revision: listing.revision,
+    path: "mods/focus-mode",
+  };
   source
     .mockReset()
     .mockResolvedValueOnce({
       modDraft,
+      modBundle,
       proposalDigest: digest,
-      receipt,
-      destination: { ...destination, repo: github.repo },
+      destination: { ...destination, repo: github.repo, path: github.path },
     })
-    .mockResolvedValueOnce({ receipt: { ...receipt, ...github } });
+    .mockResolvedValueOnce({ receipt: { id: "review", status: "approved", ...github } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <ReviewMod id="figcraft" workspace="/saved" />
@@ -1225,14 +1361,17 @@ it("requires a separate public action for approved mods and links the pinned sou
   const publish = page.getByRole("button", { name: "Publish on GitHub" });
   await expect.element(publish).toBeEnabled();
   expect(source).toHaveBeenCalledTimes(1);
-  await expect.element(page.getByText("github.com/designer/focus")).toBeVisible();
-  await expect.element(page.getByText(/mod, listing and screenshots go public/)).toBeVisible();
+  await expect.element(page.getByText(/github\.com\/designer\/agent-native-mods/)).toBeVisible();
+  await expect.element(page.getByText(/Publishing makes your mod public on GitHub/)).toBeVisible();
   const files = page.getByRole("button", { name: "View files" });
   files.element().focus();
   await userEvent.keyboard("{Enter}");
   const dialog = page.getByRole("dialog", { name: modDraft.listing.title });
-  await dialog.getByRole("button", { name: "Patch and metadata" }).click();
-  expect(dialog.element().querySelector("pre")?.textContent).toBe(modDraft.mod.patch);
+  await expect
+    .element(dialog.getByRole("tab", { name: "changes.patch" }))
+    .toHaveAttribute("aria-selected", "true");
+  expect(dialog.element().textContent).toContain(modDraft.mod.patch);
+  await dialog.getByRole("tab", { name: "mod.json" }).click();
   expect(dialog.element().textContent).toContain(listing.revision);
   await userEvent.keyboard("{Escape}");
   await expect.element(files).toHaveFocus();
@@ -1242,27 +1381,34 @@ it("requires a separate public action for approved mods and links the pinned sou
   expect(source).toHaveBeenLastCalledWith({
     action: "modPublish",
     account: destination.account,
-    receiptId: receipt.id,
     repo: github.repo,
+    modPath: github.path,
     id: "figcraft",
     workspace: "/saved",
     reviewedDigest: digest,
   });
   const link = page.getByRole("link", { name: /View source on GitHub/ });
-  const url = "https://github.com/designer/focus/tree/" + listing.revision;
+  const url =
+    "https://github.com/designer/agent-native-mods/tree/" + listing.revision + "/mods/focus-mode";
   await expect.element(link).toHaveAttribute("href", url);
   await expect.element(publish).not.toBeInTheDocument();
   await expect.element(page.getByText(/Apps & Mods → Import mod/)).toBeVisible();
   using write = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
   await page.getByRole("button", { name: "Copy GitHub link" }).click();
-  expect(write).toHaveBeenCalledExactlyOnceWith("https://github.com/designer/focus");
+  expect(write).toHaveBeenCalledExactlyOnceWith(url);
   await expect.element(page.getByRole("button", { name: "Copied" })).toBeVisible();
-  source.mockResolvedValueOnce({
-    publicMods: [
-      { ...modDraft, digest, ...github },
-      { ...modDraft, digest: "unlinked" },
-    ],
-  });
+  source.mockImplementation(async ({ action }) =>
+    action === "modDirectory"
+      ? {
+          publicMods: [
+            { ...modDraft, digest, ...github, installable: true },
+            { ...modDraft, digest: "unlinked" },
+          ],
+        }
+      : action === "modRevoked"
+        ? {}
+        : {},
+  );
   await screen.rerender(
     <GTProvider translations={{ en: {} }} locale="en">
       <CommunityMods query="" />
@@ -1271,8 +1417,69 @@ it("requires a separate public action for approved mods and links the pinned sou
   await expect.element(page.getByRole("button", { name: "Download mod" })).not.toBeInTheDocument();
   await page.getByRole("button", { name: modDraft.listing.title, exact: true }).click();
   await expect.element(page.getByRole("button", { name: "Download mod" })).toBeVisible();
-  await expect.element(link).toHaveAttribute("href", url);
+  await expect
+    .element(page.getByRole("link", { name: /View source on GitHub/ }))
+    .toHaveAttribute(
+      "href",
+      "https://github.com/designer/agent-native-mods/tree/" + listing.revision + "/mods/focus-mode",
+    );
   expect(page.getByRole("article").all()).toHaveLength(1);
+});
+
+it("bounds a very large patch in the inline changes and the package tabs", async () => {
+  const patch = Array.from({ length: 3000 }, (_, i) => `+line ${i}`).join("\n");
+  const digest = "e".repeat(64);
+  source.mockReset().mockResolvedValue({
+    modDraft: {
+      mod: { app: "figcraft", base: listing.revision, patch },
+      listing: {
+        title: "Focus mode",
+        summary: "Focus on the selected panel.",
+        extras: { icon: "🎯" },
+        screenshots: listing.tiles,
+      },
+    },
+    modBundle: {
+      id: "focus-mode",
+      path: "mods/focus-mode",
+      files: {
+        "mod.json": JSON.stringify(
+          { schemaVersion: 2, id: "focus-mode", app: "figcraft", base: listing.revision },
+          null,
+          2,
+        ),
+        "changes.patch": patch,
+        "README.md": "# Focus mode\n",
+      },
+    },
+    proposalDigest: digest,
+    destination: { ...destination, repo: "designer/agent-native-mods", path: "mods/focus-mode" },
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewMod id="figcraft" workspace="/saved" />
+    </GTProvider>,
+  );
+  const changes = screen.getByRole("region", { name: "Changes included" });
+  await expect.element(changes.getByText(/Showing 250 of 3000 lines/)).toBeVisible();
+  await expect.element(changes.getByText("+line 0")).toBeVisible();
+  expect(changes.element().textContent).not.toContain("+line 2999");
+  const firstRow = changes.element().querySelector("pre > div");
+  expect(firstRow?.className).toContain("bg-diff-addition");
+  await screen.getByRole("button", { name: "View files" }).click();
+  const dialog = page.getByRole("dialog", { name: "Focus mode" });
+  await expect
+    .element(dialog.getByRole("tab", { name: "changes.patch" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect.element(dialog.getByText(/Showing 250 of 3000 lines/)).toBeVisible();
+  expect(dialog.element().querySelectorAll("pre > div")).toHaveLength(250);
+  await dialog.getByRole("button", { name: "Show more lines" }).click();
+  await expect.element(dialog.getByText(/Showing 500 of 3000 lines/)).toBeVisible();
+  await expect.element(dialog.getByText("+line 499")).toBeVisible();
+  expect(dialog.element().textContent).not.toContain("+line 2999");
+  await dialog.getByRole("tab", { name: "mod.json" }).click();
+  await expect.element(dialog.getByText(/a{40}/)).toBeVisible();
+  await userEvent.keyboard("{Escape}");
 });
 
 it("keeps failed Community search retryable and shows the empty state only for no matches", async () => {
@@ -1294,6 +1501,7 @@ it("keeps failed Community search retryable and shows the empty state only for n
               screenshots: [],
               extras: {},
             },
+            installable: true,
             mod: {
               app: "squoosh",
               base: editorSourceById("squoosh")!.revision,
@@ -1338,7 +1546,7 @@ it("keeps failed Community search retryable and shows the empty state only for n
   await expect.element(empty).not.toBeInTheDocument();
 });
 
-it("offers Get only for eligible Community mods and ignores a late result after leaving", async () => {
+it("offers Get for tested and untested mods, and ignores a late result after leaving", async () => {
   setup();
   const ready = Promise.withResolvers<{ patch: string; item: { name: string } }>();
   const entry = {
@@ -1352,6 +1560,7 @@ it("offers Get only for eligible Community mods and ignores a late result after 
         publicMods: ["squoosh", "unknown", "t3"].map((app) => ({
           ...entry,
           digest: app,
+          installable: app === "squoosh",
           mod: {
             app,
             base:
@@ -1371,13 +1580,14 @@ it("offers Get only for eligible Community mods and ignores a late result after 
     </GTProvider>,
   );
   const get = screen.getByRole("button", { name: /^Get Compact/ });
-  await expect.element(get).toHaveLength(1);
+  await expect.element(get).toHaveLength(2);
   await screen.rerender(
     <GTProvider translations={{ en: {} }} locale="en">
       <CommunityMods query="" active="t3" />
     </GTProvider>,
   );
-  await expect.element(get).not.toBeInTheDocument();
+  await expect.element(get).toHaveLength(1);
+  await expect.element(get).toHaveAttribute("data-store-action", "get");
   await screen.rerender(
     <GTProvider translations={{ en: {} }} locale="en">
       <CommunityMods query="compact" active="squoosh" />
@@ -1402,10 +1612,18 @@ it("offers Get only for eligible Community mods and ignores a late result after 
     ready.resolve({ patch: "-old\n+new", item: { name: "Compact" } });
     await ready.promise;
   });
-  expect(source.mock.calls.map(([request]) => request.action)).toEqual([
-    "modDirectory",
-    "editorStageCommunity",
-  ]);
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "modCheck",
+      id: "squoosh",
+      reviewedPatch: "-old\n+new",
+    }),
+  );
+  expect(
+    source.mock.calls
+      .map(([request]) => request.action)
+      .filter((action) => action !== "modRevoked"),
+  ).toEqual(["modDirectory", "editorStageCommunity", "modCheck"]);
 });
 
 it("retries an offline Community mod directory without losing the search or showing a late error", async () => {
@@ -1415,19 +1633,27 @@ it("retries an offline Community mod directory without losing the search or show
     digest: "compact",
     repo: "example/compact",
     revision: listing.revision,
+    installable: true,
     listing: { title: "Compact", summary: "Shorten labels", screenshots: [], extras: {} },
     mod: { app: "squoosh", base: editorSourceById("squoosh")!.revision },
   };
-  source
-    .mockReset()
-    .mockRejectedValueOnce(new Error("offline"))
-    .mockResolvedValueOnce({
-      publicMods: [
-        entry,
-        { ...entry, digest: "old", mod: { ...entry.mod, base: listing.revision } },
-      ],
-    })
-    .mockReturnValueOnce(pending.promise);
+  let directoryCalls = 0;
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "modDirectory") {
+      directoryCalls++;
+      if (directoryCalls === 1) throw new Error("offline");
+      if (directoryCalls === 2)
+        return {
+          publicMods: [
+            entry,
+            { ...entry, digest: "old", mod: { ...entry.mod, base: listing.revision } },
+          ],
+        };
+      return { publicMods: [entry] };
+    }
+    if (action === "editorStageCommunity") return pending.promise;
+    return {};
+  });
   const view = (query: string) => (
     <GTProvider translations={{ en: {} }} locale="en">
       <CommunityMods query={query} />
@@ -1436,8 +1662,8 @@ it("retries an offline Community mod directory without losing the search or show
   await using screen = await render(view("compact"));
   await screen.getByRole("button", { name: "Retry" }).click();
   const get = screen.getByRole("button", { name: "Get Compact" });
-  await expect.element(get).toHaveLength(1);
-  await get.click();
+  await expect.element(get).toHaveLength(2);
+  await get.first().click();
   await screen.rerender(view("other app"));
   await act(async () => {
     pending.reject(new Error("unavailable"));
@@ -1456,6 +1682,7 @@ it("sends only the selected community mod to the install chat when titles match"
     digest,
     repo: "example/" + digest,
     revision: listing.revision,
+    installable: true,
     listing: { title, summary: "Shorten labels", screenshots: [], extras: {} },
     mod: { app: "t3", base: t3Guest.revision, name: title, patch: digest },
   }));
@@ -1471,7 +1698,7 @@ it("sends only the selected community mod to the install chat when titles match"
   const applications = () =>
     source.mock.calls.map(([request]) => request).filter((request) => request.action === "apply");
   await vi.waitFor(() =>
-    expect(applications()).toEqual([{ action: "apply", reviewedDigest: "second" }]),
+    expect(applications()).toEqual([{ action: "apply", id: "t3", reviewedDigest: "second" }]),
   );
   await expect.element(screen.getByRole("button", { name: "Get Compact inbox" })).toHaveLength(2);
   expect(applications()).toHaveLength(1);
@@ -1483,15 +1710,22 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
     digest: "inbox",
     repo: "example/inbox",
     revision: listing.revision,
+    installable: true,
     listing: { title: "Compact inbox", summary: "Shorten labels", screenshots: [], extras: {} },
     mod: { app: "t3", base: t3Guest.revision, name: "Compact inbox", patch: "change" },
   };
   const directory = { publicMods: [entry] };
-  source
-    .mockReset()
-    .mockResolvedValueOnce(directory)
-    .mockRejectedValueOnce(new Error("Listing changed"))
-    .mockResolvedValueOnce({ patch: entry.mod.patch });
+  let applies = 0;
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "modDirectory") return directory;
+    if (action === "apply") {
+      // The displayed listing changed under the first try; the retry stages it.
+      if (++applies === 1) throw new Error("Listing changed");
+      return { patch: entry.mod.patch };
+    }
+    if (action === "modCheck") return { safety: { warnings: [], hosts: [], files: [] } };
+    return {};
+  });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <ModCollection>
@@ -1503,15 +1737,24 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
   const get = screen.getByRole("button", { name: "Get Compact inbox" });
   await get.click();
   await vi.waitFor(() =>
-    expect(source).toHaveBeenCalledWith({ action: "apply", reviewedDigest: entry.digest }),
+    expect(source).toHaveBeenCalledWith({
+      action: "apply",
+      id: "t3",
+      reviewedDigest: entry.digest,
+    }),
   );
   await screen.getByRole("button", { name: "Back to mods" }).click();
   await get.click();
   await vi.waitFor(() =>
-    expect(source.mock.calls.map(([request]) => request)).toEqual([
+    expect(
+      source.mock.calls
+        .map(([request]) => request)
+        .filter((request) => request.action !== "modRevoked"),
+    ).toEqual([
       { action: "modDirectory" },
-      { action: "apply", reviewedDigest: entry.digest },
-      { action: "apply", reviewedDigest: entry.digest },
+      { action: "apply", id: "t3", reviewedDigest: entry.digest },
+      { action: "apply", id: "t3", reviewedDigest: entry.digest },
+      { action: "modCheck", id: "t3", reviewedPatch: entry.mod.patch },
     ]),
   );
 });

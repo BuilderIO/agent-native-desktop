@@ -54,6 +54,7 @@ type ModCardProps = {
   appId?: string;
   // Store cards say which app the mod changes. Sidebars inside that app leave it out.
   appName?: string | undefined;
+  creator?: string | undefined;
   grouped?: boolean;
   requiresApp?: string | undefined;
   // Blocks Get and Manage only. People can still read a mod while the installer is busy.
@@ -160,6 +161,10 @@ export function ModCard(props: ModCardProps) {
   const images = promoId ? modImages(promoId) : [];
   const badge = images.length && props.appId ? modAppBadge(props.appId) : null;
   const pitch = promoId ? modSummary(promoId, resolve) : undefined;
+  const creatorOwner =
+    props.creator && /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(props.creator)
+      ? props.creator
+      : undefined;
   const app =
     props.sidebar || (props.grouped && !detail && !props.detailOnly) ? undefined : props.appName;
   const icon = promoId ? (
@@ -269,6 +274,19 @@ export function ModCard(props: ModCardProps) {
             {app && (
               <p className="text-sm text-muted-foreground">
                 <ModAppLabel app={app} />
+                {props.creator && " · "}
+                {creatorOwner ? (
+                  <a
+                    href={"https://github.com/" + creatorOwner}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hover:text-foreground hover:underline hover:underline-offset-2"
+                  >
+                    {"@" + creatorOwner}
+                  </a>
+                ) : (
+                  props.creator && "@" + props.creator
+                )}
               </p>
             )}
           </div>
@@ -425,6 +443,7 @@ export function ModCard(props: ModCardProps) {
         summary={props.installedStatus ? undefined : pitch || summary}
         setupNote={setupNote}
         app={app}
+        creator={props.creator}
         icon={icon}
         action={
           props.installedStatus ||
