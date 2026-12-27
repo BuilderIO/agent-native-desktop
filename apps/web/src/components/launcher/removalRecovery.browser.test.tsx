@@ -412,6 +412,7 @@ it.each([
 
 it.each([
   "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+  "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
   "Quit the running isolated OpenWhispr instance before removing it.",
 ])("keeps OpenWhispr installed without AI recovery when busy: %s", async (reason) => {
   vi.clearAllMocks();
@@ -439,7 +440,7 @@ it.each([
     await expect
       .element(
         page.getByText(
-          "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+          "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
           { exact: true },
         ),
       )

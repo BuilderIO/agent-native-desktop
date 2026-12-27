@@ -16,7 +16,9 @@ export function openWhisprRemovalBlocked(id: string, error: unknown) {
   return (
     detail === "Quit the running isolated OpenWhispr instance before removing it." ||
     detail ===
-      "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native."
+      "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native." ||
+    detail ===
+      "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr."
   );
 }
 
@@ -24,7 +26,7 @@ export function uninstallQuitMessage(id: string) {
   return id === "openwhispr"
     ? m(
         msg(
-          "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+          "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
         ),
       )
     : mailCraftQuitMessage();
@@ -38,6 +40,16 @@ export function openWhisprRefusal(id: string, detail: string | undefined) {
     "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native."
   )
     return "openWhisprRunning" as const;
+  if (
+    detail ===
+    "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr."
+  )
+    return "openWhisprRunningShared" as const;
+  if (
+    detail ===
+    "OpenWhispr or its data is already on this Mac. Use your existing copy to keep your notes together."
+  )
+    return "openWhisprSeparate" as const;
   if (detail === "This profile needs a newer version of OpenWhispr. Both tools are off.")
     return "openWhisprNewer" as const;
 }
@@ -45,6 +57,18 @@ export function openWhisprRefusal(id: string, detail: string | undefined) {
 export function openWhisprRefusalMessage(
   reason: NonNullable<ReturnType<typeof openWhisprRefusal>>,
 ) {
+  if (reason === "openWhisprRunningShared")
+    return m(
+      msg(
+        "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
+      ),
+    );
+  if (reason === "openWhisprSeparate")
+    return m(
+      msg(
+        "OpenWhispr or its data is already on this Mac. Use your existing copy to keep your notes together.",
+      ),
+    );
   return reason === "openWhisprRunning"
     ? m(
         msg(

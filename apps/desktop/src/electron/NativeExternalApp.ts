@@ -11,6 +11,12 @@ import {
   OPENWHISPR_NATIVE_MANIFEST,
   openWhisprStart,
 } from "./OpenWhisprSupport.ts";
+import {
+  checkOpenWhisprLibrary,
+  claimOpenWhisprLibrary,
+  openWhisprLibrary,
+  type OpenWhisprPlace,
+} from "./OpenWhisprLibrary.ts";
 import { HANDY_NATIVE_MANIFEST } from "./HandySupport.ts";
 import { createStoreTool, readHexSelection } from "./StoreTool.ts";
 import { hexCommand, sameHexProcess, setHexSounds } from "./HexControl.ts";
@@ -140,6 +146,8 @@ export interface NativeExternalRunner {
     env: NodeJS.ProcessEnv,
   ) => NativeExternalSpawnedProcess;
   readonly fetchImpl: typeof fetch;
+  /** The signed-in account's real home. Tests replace it. */
+  readonly accountHome?: string;
   readonly systemSearchPaths?:
     | Partial<Readonly<Record<NativeExternalAppId, readonly string[]>>>
     | undefined;
@@ -2649,6 +2657,18 @@ function createSingleNativeExternalApp(
     }
   }
 
+  const accountHome = runner.accountHome ?? NodeOS.userInfo().homedir;
+  const openWhisprPlace: OpenWhisprPlace = {
+    execFile: (file, args) => runner.execFile(file, args),
+    bundleId: manifest.bundleId,
+    base,
+    accountHome,
+    applications: runner.systemSearchPaths?.openwhispr ?? [
+      NodePath.join("/Applications", manifest.bundleName),
+      NodePath.join(accountHome, "Applications", manifest.bundleName),
+    ],
+  };
+
   async function readState(): Promise<StoredState> {
     try {
       const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
@@ -2849,7 +2869,14 @@ function createSingleNativeExternalApp(
           parsed.source !== "managed" ||
           parsed.appPath !== managedAppPath ||
           typeof parsed.started !== "string" ||
-          parsed.started !== (await openWhisprStart(runner, parsed.pid, managedAppPath, profileDir))
+          parsed.started !==
+            (await openWhisprStart(
+              runner,
+              parsed.pid,
+              managedAppPath,
+              profileDir,
+              await openWhisprLibrary(base, accountHome),
+            ))
         )
           return null;
       } else if (manifest.id === "handy" || manifest.id === "meetily") {
@@ -2971,7 +2998,6 @@ function createSingleNativeExternalApp(
     running: Awaited<ReturnType<typeof readRunningLaunch>>,
   ) {
     await enforceOpenWhisprToolVersion(detected?.version);
-    await checkOpenWhisprOwner(runner, running?.pid);
     if (
       !detected &&
       (running || (await inspectDirectoryRoot(managedAppPath, "OpenWhispr")) !== "missing")
@@ -2979,6 +3005,8 @@ function createSingleNativeExternalApp(
       throw new Error(
         "Could not verify OpenWhispr. Both tools are off. Check the app before continuing.",
       );
+    const library = await checkOpenWhisprLibrary(openWhisprPlace, !detected);
+    await checkOpenWhisprOwner(runner, running?.pid, undefined, Boolean(library));
     await protectOpenWhisprProfile(detected?.version ?? null);
   }
 
@@ -3193,6 +3221,7 @@ function createSingleNativeExternalApp(
           throw new Error("OpenWhispr changed during installation. Keep the existing copy.");
         signal?.throwIfAborted();
         beforePublish?.();
+        if (manifest.id === "openwhispr") await claimOpenWhisprLibrary(openWhisprPlace);
         if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
         try {
           await NodeFSP.rename(stagedApp, managedAppPath);
@@ -3895,7 +3924,13 @@ function run([id]) {
       if (manifest.id === "openwhispr") {
         if (detected.source !== "managed" || detected.appPath !== managedAppPath)
           throw new Error("Open the managed copy of OpenWhispr.");
-        const guest = await launchOpenWhispr(runner, managedAppPath, profileDir);
+        const guest = await launchOpenWhispr(
+          runner,
+          managedAppPath,
+          profileDir,
+          accountHome,
+          await openWhisprLibrary(base, accountHome),
+        );
         await recordLaunch(guest.pid, detected, synced.enabledMods, guest.started);
         return statusImpl();
       }
@@ -3959,8 +3994,10 @@ function run([id]) {
         throw new Error(`Quit the running isolated ${manifest.name} instance before removing it.`);
       }
       const state = await readState();
+      const ordinary =
+        manifest.id === "openwhispr" && Boolean(await openWhisprLibrary(base, accountHome));
       if (manifest.id === "openwhispr") {
-        await checkOpenWhisprOwner(runner, undefined, managedAppPath);
+        await checkOpenWhisprOwner(runner, undefined, managedAppPath, ordinary);
         const existing = await detectInstall();
         // A failed signature check blocks use, but a receipt still identifies the
         // managed installation. Never infer a profile version from an untrusted plist.
@@ -4023,7 +4060,7 @@ function run([id]) {
       }
       // Preserve profileDir so user workspaces, extensions and personal overrides survive removal.
       if (manifest.id === "openwhispr")
-        await checkOpenWhisprOwner(runner, undefined, managedAppPath);
+        await checkOpenWhisprOwner(runner, undefined, managedAppPath, ordinary);
       await NodeFSP.rm(backupDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
       await uninstallBundle(managedAppPath);

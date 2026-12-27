@@ -1,9 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Electron owns the managed guest profile.
 import * as NodeFSP from "node:fs/promises";
-import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import source from "../../../../agent-native/upstream/mods/openwhispr/source.json" with { type: "json" };
 import { openWhisprToolListings } from "@t3tools/shared/storeModListings";
+import { shareOpenWhisprCache } from "./OpenWhisprLibrary.ts";
 import type { NativeExternalManifest, NativeExternalRunner } from "./NativeExternalApp.ts";
 
 const release = source.upstream.macosArm64Dmg;
@@ -91,6 +91,7 @@ export async function checkOpenWhisprOwner(
   runner: NativeExternalRunner,
   recordedPid: number | undefined,
   removalPath?: string,
+  ordinary = false,
 ) {
   const { stdout } = await runner.execFile("/usr/bin/osascript", [
     "-l",
@@ -100,12 +101,24 @@ export async function checkOpenWhisprOwner(
     release.bundleId,
     ...(removalPath ? [removalPath] : []),
   ]);
-  if (stdout.trim() !== String(recordedPid ?? 0))
+  if (stdout.trim() === String(recordedPid ?? 0)) return;
+  // With the ordinary library, a login launch opens the same notes.
+  if (ordinary)
     throw new Error(
       removalPath
-        ? "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native."
-        : "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+        ? "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr."
+        : "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
     );
+  throw new Error(
+    removalPath
+      ? "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native."
+      : "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+  );
+}
+
+function openWhisprLaunchContext(profile: string, library: string | undefined) {
+  const launch = OPENWHISPR_NATIVE_MANIFEST.buildLaunch(profile, {});
+  return library ? { ...launch, args: ["--user-data-dir=" + library] } : launch;
 }
 
 // Launch Services associates microphone permission with the signed app.
@@ -115,9 +128,10 @@ export async function openWhisprStart(
   pid: number,
   appPath: string,
   profile: string,
+  library?: string,
 ) {
   const executable = NodePath.join(appPath, "Contents/MacOS", release.executableName);
-  const { args } = OPENWHISPR_NATIVE_MANIFEST.buildLaunch(profile, {});
+  const { args } = openWhisprLaunchContext(profile, library);
   const readStart = async () =>
     (await runner.execFile("/bin/ps", ["-p", String(pid), "-o", "lstart="])).stdout.trim();
   const started = await readStart();
@@ -168,10 +182,13 @@ export async function launchOpenWhispr(
   runner: NativeExternalRunner,
   appPath: string,
   profile: string,
+  accountHome: string,
+  library?: string,
 ) {
-  const { args, env } = OPENWHISPR_NATIVE_MANIFEST.buildLaunch(profile, {});
-  await prepareOpenWhisprKeychains(profile, NodeOS.userInfo().homedir);
-  await checkOpenWhisprOwner(runner, undefined);
+  const { args, env } = openWhisprLaunchContext(profile, library);
+  await prepareOpenWhisprKeychains(profile, accountHome);
+  if (library) await shareOpenWhisprCache(profile, accountHome);
+  await checkOpenWhisprOwner(runner, undefined, undefined, Boolean(library));
   await runner.execFile("/usr/bin/open", [
     "-n",
     "-a",
@@ -191,5 +208,5 @@ export async function launchOpenWhispr(
   ]);
   const pid = Number(stdout.trim());
   if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error("Could not identify OpenWhispr.");
-  return { pid, started: await openWhisprStart(runner, pid, appPath, profile) };
+  return { pid, started: await openWhisprStart(runner, pid, appPath, profile, library) };
 }

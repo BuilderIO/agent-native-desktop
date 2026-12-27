@@ -1126,6 +1126,8 @@ it("uses a connected Pi provider after Browse the Store without another sign-in"
 
 it.each([
   "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+  "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
+  "OpenWhispr or its data is already on this Mac. Use your existing copy to keep your notes together.",
   "This profile needs a newer version of OpenWhispr. Both tools are off.",
 ])("shows the OpenWhispr Get refusal without AI repair: %s", async (reason) => {
   using _agent = setupAgent();

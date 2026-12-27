@@ -101,7 +101,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return (
           gt`OpenWhispr needs an Apple silicon Mac with macOS 12 or later. Get downloads the app (376 MB). Setup requires Microphone access, even for file imports. For local transcription, download a speech model in OpenWhispr (about 556 MB for Ribbon 1).` +
           " " +
-          gt`Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.` +
+          gt`Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr.` +
           " " +
           gt`OpenWhispr’s update button can’t install updates here. Update Agent-Native instead.` +
           " " +

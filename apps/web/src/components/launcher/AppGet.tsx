@@ -148,7 +148,12 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
       return;
     }
     const refusal =
-      outcome === "openWhisprRunning" || outcome === "openWhisprNewer" ? outcome : undefined;
+      outcome === "openWhisprRunning" ||
+      outcome === "openWhisprRunningShared" ||
+      outcome === "openWhisprSeparate" ||
+      outcome === "openWhisprNewer"
+        ? outcome
+        : undefined;
     const failureMessage = refusal
       ? openWhisprRefusalMessage(refusal)
       : installFailureText(app.name, outcome);
