@@ -1,6 +1,7 @@
 {
   "95c4c927c320b49e": "이 창에서 Meetily를 열고 이 Mac에 저장된 2 GB 이하의 녹음 파일을 선택하세요. 여유 공간을 확인하고 다시 시도하세요.",
   "a4181cda112f8a6c": "Meetily의 ‘Settings > Beta’에서 ‘Import Audio & Retranscribe’를 켜세요. Finder에서 선택된 복사본을 Meetily로 드래그한 다음 ‘Import’를 선택하세요. 가져오기가 끝나면 복사본을 삭제할 수 있습니다.",
+  "1b2ed74b5970c104": "Meetily는 다운로드 폴더나 데스크탑에 있는 녹음을 읽을 수 없습니다. 먼저 “녹음 파일을 Meetily로 복사”를 선택한 다음 Meetily에서 복사본을 가져오세요.",
   "8138af94034b6168": "녹음 파일을 Meetily로 복사",
   "1abd0a4fc70f16b3": "2 GB 이하의 녹음 파일을 선택하세요. Meetily를 제거해도 복사본은 Finder에서 삭제할 때까지 이 Mac에 남아 있습니다.",
   "d1618462e3e75f93": "Meetily의 로컬 모델을 복구하시겠습니까? 누락되거나 변경된 파일을 Hugging Face에서 다운로드합니다(최대 3.41 GB). 변경된 파일은 백업으로 보관됩니다.",

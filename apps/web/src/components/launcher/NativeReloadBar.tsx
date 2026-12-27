@@ -7,6 +7,7 @@ import { useId } from "react";
 import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
+import { MeetingControls } from "./MeetingControls";
 import { GetProgressText } from "./getProgress";
 import { Switch } from "../ui/switch";
 import { AppTile } from "./StoreArt";
@@ -129,6 +130,7 @@ export function NativePaneAction({
           </div>
         </div>
       </div>
+      {app.id === "meetily" && managed && <MeetingControls recordingOnly />}
       {preparing ? (
         failureMessage ? (
           <p role="alert" className="text-xs text-muted-foreground">

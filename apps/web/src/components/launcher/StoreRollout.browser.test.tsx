@@ -7,9 +7,18 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { page } from "vite-plus/test/browser";
 import { LocalWebDetailMods } from "./LocalWebMods";
+import { EditorModStore } from "./EditorModStore";
 import { NativePaneAction } from "./NativeReloadBar";
 import { LauncherHome } from "./LauncherHome";
-import { activeEditor, closeEditor, editors, removeEditor, requestStoreDetail } from "./library";
+import {
+  acquire,
+  activeEditor,
+  closeEditor,
+  editors,
+  liveTab,
+  removeEditor,
+  requestStoreDetail,
+} from "./library";
 
 const { source } = vi.hoisted(() => {
   const source = vi.fn().mockResolvedValue({ apps: [] });
@@ -45,6 +54,62 @@ const renderStore = () =>
       </TooltipProvider>
     </GTProvider>,
   );
+
+it("shows Copy recording above the mods immediately after a direct Meetily Get and after Open", async () => {
+  const app = editors.find((entry) => entry.id === "meetily")!;
+  let running = false;
+  confirmDownload.mockReset().mockResolvedValueOnce(true);
+  source.mockReset().mockImplementation(async ({ action, id }) => {
+    if (id !== app.id) return { apps: [] };
+    if (action === "meetilyCopyRecording") return { cancelled: true };
+    if (action === "nativeExternalLaunch") running = true;
+    return {
+      nativeExternal: {
+        id,
+        installed: true,
+        supported: true,
+        verified: true,
+        source: "managed",
+        version: "0.5.1",
+        pinnedVersion: "0.5.1",
+        running,
+        enabledMods: [],
+        mods: [{ id: "sample", name: "Sample", summary: "Sample mod", enabled: false }],
+      },
+    };
+  });
+  try {
+    await acquire(app, { action: "get", direct: true, current: () => true, reportIssue: vi.fn() });
+    expect(confirmDownload).toHaveBeenCalledOnce();
+    expect(running).toBe(false);
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <EditorModStore tab={liveTab(app.id)!} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const copy = screen.getByRole("button", { name: "Copy recording to Meetily", exact: true });
+    const mods = screen.getByRole("heading", { name: "Let’s add some mods" });
+    await expect.element(copy).toBeVisible();
+    await expect
+      .element(screen.getByText(/Meetily can’t read recordings from Downloads/))
+      .toBeVisible();
+    await expect.element(mods).toBeVisible();
+    expect(copy.element().getBoundingClientRect().bottom).toBeLessThan(
+      mods.element().getBoundingClientRect().top,
+    );
+    await screen.getByRole("button", { name: "Open Meetily Community" }).click();
+    await vi.waitFor(() => expect(running).toBe(true));
+    await expect.element(copy).toBeEnabled();
+    await copy.click();
+    expect(source).toHaveBeenCalledWith({ action: "meetilyCopyRecording", id: app.id });
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    source.mockReset().mockResolvedValue({ apps: [] });
+  }
+});
 
 it("shows progress and cancels an approved model repair from Meetily’s own pane", async () => {
   const app = editors.find((entry) => entry.id === "meetily")!;

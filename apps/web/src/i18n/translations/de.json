@@ -1,6 +1,7 @@
 {
   "95c4c927c320b49e": "Öffne Meetily von diesem Fenster aus und wähle eine lokale Aufnahme mit einer Größe von bis zu 2 GB aus. Prüfe den verfügbaren Speicherplatz und versuche es erneut.",
   "a4181cda112f8a6c": "Gehe in Meetily zu „Settings > Beta“ und aktiviere „Import Audio & Retranscribe“. Ziehe die ausgewählte Kopie aus dem Finder in Meetily und wähle „Import“. Danach kannst du die Kopie löschen.",
+  "1b2ed74b5970c104": "Meetily kann Aufnahmen aus „Downloads“ oder vom Schreibtisch nicht lesen. Wähle zuerst „Aufnahme nach Meetily kopieren“ und importiere dann die Kopie in Meetily.",
   "8138af94034b6168": "Aufnahme nach Meetily kopieren",
   "1abd0a4fc70f16b3": "Wähle eine Aufnahme mit einer Größe von bis zu 2 GB aus. Die Kopie bleibt auf diesem Mac, bis du sie im Finder löschst, auch wenn du Meetily deinstallierst.",
   "d1618462e3e75f93": "Lokale Modelle von Meetily reparieren? Fehlende oder geänderte Dateien werden von Hugging Face heruntergeladen (bis zu 3,41 GB). Geänderte Dateien bleiben als Sicherungskopien erhalten.",

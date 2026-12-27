@@ -4,7 +4,7 @@ import { Button } from "../ui/button";
 import { nativeAccessibility } from "./nativeExternalClient";
 import { source, type MeetingPreview } from "./sourceClient";
 
-export function MeetingControls() {
+export function MeetingControls({ recordingOnly = false }: { recordingOnly?: boolean }) {
   const gt = useGT();
   const [meeting, setMeeting] = useState<MeetingPreview>();
   const [name, setName] = useState("");
@@ -83,13 +83,18 @@ export function MeetingControls() {
 
   return (
     <div className="space-y-2 border-t pt-3">
+      <p className="text-sm">
+        {gt`Meetily can’t read recordings from Downloads or your Desktop. Choose “Copy recording to Meetily” first, then import the copy in Meetily.`}
+      </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void run()}>
-          {gt`Read current meeting title`}
-        </Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void copyRecording()}>
           {gt`Copy recording to Meetily`}
         </Button>
+        {!recordingOnly && (
+          <Button size="sm" variant="outline" disabled={busy} onClick={() => void run()}>
+            {gt`Read current meeting title`}
+          </Button>
+        )}
         {meeting && (
           <>
             <input
