@@ -364,7 +364,9 @@ export type AlwaysOnBotMentionInput = typeof AlwaysOnBotMentionInput.Type;
 /** One typed message answered by a connected Claude with nothing else in reach; see `ProviderInstance.privateReply`. */
 export const AlwaysOnPrivateReplyInput = Schema.Struct({
   editorProvider: ProviderInstanceId,
-  text: TrimmedNonEmptyString.check(Schema.isMaxLength(8_000)),
+  /** A person's message is capped at 8,000 characters; the mod purposes carry code. */
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(200_000)),
+  purpose: Schema.optionalKey(Schema.Literals(["mod-check", "mod-fit"])),
 });
 export type AlwaysOnPrivateReplyInput = typeof AlwaysOnPrivateReplyInput.Type;
 

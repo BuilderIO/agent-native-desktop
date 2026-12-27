@@ -1952,8 +1952,10 @@ describe("a create target across a mid-turn reload", () => {
       port?: MessagePort | undefined;
       stop: () => void;
       frame: HTMLIFrameElement;
+      hide: () => void;
+      show: () => void;
       refuse?: string;
-    } = { stop: () => {}, frame };
+    } = { stop: () => {}, hide: () => {}, show: () => {}, frame };
     guest.postMessage = (_message: unknown, _origin?: unknown, ports?: Transferable[]) => {
       if (!(ports?.[0] instanceof MessagePort)) return;
       const port = ports[0];
@@ -1992,14 +1994,20 @@ describe("a create target across a mid-turn reload", () => {
         );
       };
     };
-    const clear = registerAppCaptureTarget({
-      key,
-      appId: "excalidraw",
-      appName: "excalidraw",
-      token: "mounted",
-      kind: "editor-frame",
-      getElement: () => frame,
-    });
+    const register = () =>
+      registerAppCaptureTarget({
+        key,
+        appId: "excalidraw",
+        appName: "excalidraw",
+        token: "mounted",
+        kind: "editor-frame",
+        getElement: () => frame,
+      });
+    let clear = register();
+    mounted.hide = () => clear();
+    mounted.show = () => {
+      clear = register();
+    };
     const detach = attachEditorBridge(guest, "excalidraw", "Excalidraw", guestOrigin + "/")!;
     window.dispatchEvent(
       new MessageEvent("message", {
@@ -2095,6 +2103,66 @@ describe("a create target across a mid-turn reload", () => {
     await vi.waitFor(() => expect(currentAppSelection(key)?.id).toBe("third"));
     expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
     expect(sent).toHaveLength(1);
+  });
+
+  scenario("keeps the target while the same board takes a click or hides and returns", async () => {
+    const { first, token } = await sendPrompt();
+    first.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
+    first.port!.postMessage({ type: "canvas", target: null }, []);
+    await settle(first, "hidden");
+    first.hide();
+    expect(await create(token)).toEqual({ applied: false, reason: "frame-hidden" });
+    expect(sent).toEqual([]);
+    first.show();
+    first.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
+    await settle(first, "back");
+    expect(await create(token)).toEqual({ applied: true });
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toHaveLength(1);
+  });
+
+  scenario("moves to the reloaded board only while its elements are unchanged", async () => {
+    for (const [revision, result] of [
+      ["2f", { applied: true }],
+      ["30", { applied: false, reason: "grant-revoked" }],
+    ] as const) {
+      const { first, token } = await sendPrompt();
+      first.port!.postMessage(
+        { type: "canvas", target, fingerprint: "2:1a2b", revision: "2f" },
+        [],
+      );
+      await settle(first, "settled");
+      first.stop();
+      const second = mount();
+      second.port!.postMessage(
+        { type: "canvas", target: other, fingerprint: "2:1a2b", revision },
+        [],
+      );
+      await settle(second, "m9");
+      expect(await create(token)).toEqual(result);
+      second.stop();
+    }
+  });
+
+  scenario("does not move from a hidden board to its replacement", async () => {
+    const { first, token } = await sendPrompt();
+    first.port!.postMessage({ type: "canvas", target: null }, []);
+    await settle(first, "hidden");
+    first.stop();
+    const second = mount();
+    second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
+    await settle(second, "m8");
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toEqual([]);
+  });
+
+  scenario("revokes the target when another board returns after hiding", async () => {
+    const { first, token } = await sendPrompt();
+    first.port!.postMessage({ type: "canvas", target: null }, []);
+    first.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
+    await settle(first, "replaced");
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toEqual([]);
   });
 
   scenario("does not move to another thread", async () => {

@@ -691,6 +691,7 @@ type Session = {
   composeMod?: "requested" | "preparing" | undefined;
   proposalMessage?: string | undefined;
   proposalWorkspace?: string | undefined;
+  proposalRevision: number;
   panel: "chat" | "mods" | null;
   // Chat stays open next to the Mods drawer while the app pane keeps room.
   modsBesideChat: boolean;
@@ -768,6 +769,7 @@ let session: Session = {
   sideChat: false,
   styleWorkspace: null,
   sourceChat: false,
+  proposalRevision: 0,
   panel: null,
   modsBesideChat: false,
   requestedMod: null,
@@ -959,7 +961,7 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
 export function showModListing(workspace: string, messageId?: string, preparedApp?: string) {
   const ordinary = preparedApp && visibleChatEditor() === preparedApp && !session.styleWorkspace;
   if (
-    session.proposalMessage !== messageId &&
+    (messageId !== undefined || session.proposalMessage !== undefined) &&
     (activeSourceChat(workspace) ||
       ordinary ||
       (!messageId && session.proposalWorkspace === workspace))
@@ -970,6 +972,7 @@ export function showModListing(workspace: string, messageId?: string, preparedAp
         : {}),
       proposalMessage: messageId,
       proposalWorkspace: messageId ? workspace : undefined,
+      proposalRevision: session.proposalRevision + 1,
     });
 }
 export function selectSourceMod(mod: SourceMod | null, reviewedDigest?: string) {
