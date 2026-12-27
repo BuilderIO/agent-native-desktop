@@ -1315,7 +1315,8 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     );
     const newest = Math.max(...live.map((grant) => grant.at));
     const [only, ...rest] = live.filter((grant) => grant.at === newest);
-    if (drawing && only && !rest.length && bridge.fingerprint)
+    // A hidden drawing can't be told from its replacement, so its target ends here.
+    if (drawing && only && !rest.length && bridge.fingerprint && bridge.canvas)
       reloadedGrants.set(id, {
         grant: only,
         origin,
