@@ -19,7 +19,9 @@ import { activeComposerDraftKey, getQueuedRunEdit, isQueuedRunEditSaving } from 
 import { readEnvironmentScope } from "./session";
 import { environmentThreadShells, threadEnvironment } from "./threads";
 import {
-  releaseComposerDraftModelSelection,
+  beginThreadModelSave,
+  getComposerDraftSnapshot,
+  settleThreadModelSave,
   updateComposerDraftSettings,
 } from "./use-composer-drafts";
 
@@ -30,44 +32,49 @@ export function selectThreadModel(
     readonly threadId: ThreadId;
     readonly draftKey?: string;
   },
-  value: ModelSelection,
+  modelSelection: ModelSelection,
   m: M,
 ): void {
   const threadKey = scopedThreadKey(ref.environmentId, ref.threadId);
-  // Its own object, so an older reply for an equal pick cannot release this one.
-  const modelSelection = { ...value };
   const draftKey = activeComposerDraftKey(
     threadKey,
     ref.draftKey ?? threadKey,
     getQueuedRunEdit(threadKey),
   );
   if (draftKey !== threadKey && isQueuedRunEditSaving(threadKey)) return;
-  updateComposerDraftSettings(draftKey, { modelSelection });
-  if (draftKey !== threadKey) return;
+  // Its own object, so an older reply for an equal pick cannot settle this one.
+  const ownModelSelection = { ...modelSelection };
   const thread = appAtomRegistry.get(environmentThreadShells.threadShellAtom(ref));
+  updateComposerDraftSettings(draftKey, { modelSelection: ownModelSelection });
   // Another instance replaces the live session, which may hold an open question; that pick
   // still waits for a sent message.
-  if (
-    thread?.modelSelection.instanceId !== modelSelection.instanceId ||
-    !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
-  ) {
-    return;
-  }
+  const canSave =
+    draftKey === threadKey &&
+    thread?.modelSelection.instanceId === ownModelSelection.instanceId &&
+    Boolean(readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope));
+  if (canSave) beginThreadModelSave(threadKey, ownModelSelection);
+  if (!canSave) return;
   void runAtomCommand(
     appAtomRegistry,
     threadEnvironment.setModelSelection,
-    { environmentId: ref.environmentId, input: { threadId: ref.threadId, modelSelection } },
+    {
+      environmentId: ref.environmentId,
+      input: { threadId: ref.threadId, modelSelection: ownModelSelection },
+    },
     { label: "change model", reportFailure: true, reportDefect: true },
   ).then((result) => {
-    // Released on the reply, so a later change from another client shows.
-    if (result._tag === "Success") {
-      releaseComposerDraftModelSelection(threadKey, modelSelection);
-    } else if (!isAtomCommandInterrupted(result)) {
+    // A failed save never removes the pick; it is released when the live chat shows it.
+    settleThreadModelSave(threadKey, ownModelSelection);
+    if (
+      result._tag === "Failure" &&
+      !isAtomCommandInterrupted(result) &&
+      getComposerDraftSnapshot(threadKey).modelSelection === ownModelSelection
+    ) {
       const error = squashAtomCommandFailure(result);
       Dialog.alert(
         m(msg("Could not apply model selection")),
         m(
-          msg`This model pick was not saved. ${{ detail: errorDisplayMessage(error, m) ?? m(msg("Try again.")) }}`,
+          msg`The chat hasn't switched to this model yet. Your next message will still use it. ${{ detail: errorDisplayMessage(error, m) ?? m(msg("Try again.")) }}`,
         ),
       );
     }

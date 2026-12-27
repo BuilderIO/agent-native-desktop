@@ -450,6 +450,7 @@ export function EditorFrame({
       !ready ||
       suspended ||
       !pending?.size ||
+      pending.has("source-edition") ||
       busy ||
       frozen
     )

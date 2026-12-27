@@ -235,6 +235,7 @@ export interface EditorPackageStatusInfo {
 }
 
 export interface EditorSourceEditionsOptions {
+  readonly servingEdition?: ((id: string, editionId: string) => boolean) | undefined;
   readonly onFallback?: (name: string) => void;
   /** A first build moves from download to install to build; null when the job ends. */
   readonly onStage?: (app: string, stage: GetStage | null, startedAt: number) => void;
@@ -1056,6 +1057,8 @@ export function createEditorSourceEditions(
       for (const item of [old.stock, old.preview, old.saved, old.previous]) {
         if (
           item &&
+          // A retired page may still load assets. The next startup sweeps its directory.
+          !options.servingEdition?.(id, item.id) &&
           ![next.stock, next.preview, next.saved, next.previous].some((e) => e?.id === item.id)
         ) {
           await NodeFSP.rm(paths.dir(item), { recursive: true, force: true }).catch(
@@ -3689,6 +3692,11 @@ export function createEditorSourceEditions(
       return status();
     }
 
+    async function rollbackVersion() {
+      const state = await read();
+      return state?.prior && state.saved ? checkoutVersion(state.prior) : undefined;
+    }
+
     async function rollback(failedUpgrade?: string) {
       const existing = await read();
       if (!existing?.saved) return status();
@@ -4882,6 +4890,7 @@ export function createEditorSourceEditions(
       personalEdition: async () => personalEdition(await read()),
       upgrade,
       nativeBaseChanged,
+      rollbackVersion,
       inspectPackageStatus,
       preparePackageRollback,
       reconcilePackageRollback,
@@ -5061,6 +5070,7 @@ export function createEditorSourceEditions(
     upgrade: (id: string, automatic = false, signal?: AbortSignal) =>
       serial(id, () => appManager(id).upgrade(automatic, undefined, signal)),
     nativeBaseChanged: (id: string) => serial(id, () => appManager(id).nativeBaseChanged()),
+    rollbackVersion: (id: string) => appManager(id).rollbackVersion(),
     inspectPackageStatus: (
       id: string,
       context: { readonly version: string; readonly previousVersion?: string },
