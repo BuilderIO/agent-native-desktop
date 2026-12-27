@@ -131,7 +131,7 @@ const advanced = (appId: string, action: "latest" | "review" | "restore") =>
 const lent = (appId: string, action: "latest" | "review" | "restore") =>
   vi.waitFor(() => expect(hasAdvancedAction(appId, action)).toBe(true));
 
-it("retires a pending drawing when New tab covers the board and accepts a fresh request after Escape", async () => {
+it("keeps a pending drawing when New tab covers the unchanged board and spends it once after Escape", async () => {
   vi.clearAllMocks();
   mocks.source.mockResolvedValue({});
   const app = editors.find((item) => item.id === "excalidraw")!;
@@ -189,9 +189,9 @@ it("retires a pending drawing when New tab covers the board and accepts a fresh 
     const draft = screen.getByLabelText("excalidraw unsaved board");
     await draft.fill("unsaved sketch");
     await vi.waitFor(() => expect(prepare()).toBeTruthy());
-    const stale = prepare()!;
+    const asked = prepare()!;
     mocks.confirm.mockReturnValueOnce(decision.promise);
-    const pending = draw(stale, true);
+    const pending = draw(asked, true);
     expect(mocks.confirm).toHaveBeenCalledOnce();
     await screen.getByRole("button", { name: "New tab", exact: true }).click();
     const picker = screen.getByTestId("app-pane-picker");
@@ -202,14 +202,14 @@ it("retires a pending drawing when New tab covers the board and accepts a fresh 
     await expect.element(picker).not.toBeInTheDocument();
     await expect.element(screen.getByTitle("Excalidraw", { exact: true })).toHaveFocus();
     decision.resolve(true);
-    expect(await pending).toBe(false);
-    expect(await draw(stale)).toBe(false);
-    expect(sent).toEqual([]);
+    expect(await pending).toBe(true);
+    expect(await draw(asked)).toBe(false);
+    expect(sent).toHaveLength(1);
     await expect.element(draft).toHaveValue("unsaved sketch");
     const fresh = prepare()!;
     expect(await draw(fresh)).toBe(true);
     expect(await draw(fresh)).toBe(false);
-    expect(sent).toHaveLength(1);
+    expect(sent).toHaveLength(2);
   } finally {
     decision.resolve(false);
     detach();
