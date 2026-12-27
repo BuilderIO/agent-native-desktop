@@ -12,6 +12,7 @@
   "8718fddf0088886c": "OpenWhispr 需要搭载 Apple 芯片且运行 macOS 12 或更高版本的 Mac。点按“获取”可下载应用（376 MB）。即使只导入文件，初始设置也需要麦克风权限。如需本地转录，请在 OpenWhispr 中下载语音模型（Ribbon 1 约为 556 MB）。",
   "29324e500033b81e": "此配置文件需要更新版本的 OpenWhispr。两项工具均已关闭。",
   "95ba34741e361ff6": "在这里无法通过 OpenWhispr 的更新按钮安装更新。请改为更新 Agent-Native。",
+  "2a71c46803fe46d0": "请先退出 OpenWhispr，再从 Agent-Native 卸载它。请勿在 OpenWhispr 中开启“Launch at login”。如果在登录时自动启动，应用将不会显示你保存在 Agent-Native 中的笔记。",
   "0b686a5799f64cde": "请先退出 OpenWhispr，再从 Agent-Native 打开它。请勿在 OpenWhispr 中开启“Launch at login”。如果在登录时自动启动，应用将不会显示你保存在 Agent-Native 中的笔记。",
   "3f4333494da93eca": "此版本的 OpenWhispr 尚未与 Agent-Native 一起测试，因此两项工具均已关闭。",
   "0312def49801031d": "对于“下载”或其他文件夹中的录音，请先在 Agent-Native 中选择“将录音拷贝到 Meetily”，再将副本导入 Meetily。",

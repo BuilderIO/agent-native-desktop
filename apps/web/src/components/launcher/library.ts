@@ -88,6 +88,8 @@ import {
   mailCraftQuitMessage,
   openWhisprRefusal,
   openWhisprRefusalMessage,
+  openWhisprRemovalBlocked,
+  uninstallQuitMessage,
 } from "./launcherError";
 export { formatLauncherError };
 
@@ -3847,8 +3849,8 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
     if (receipt) trackAppRemoved(app.id);
     return true;
   } catch (error) {
-    if (mailCraftBlocked(app.id, error)) {
-      patch({ busy: null, error: mailCraftQuitMessage() });
+    if (mailCraftBlocked(app.id, error) || openWhisprRemovalBlocked(app.id, error)) {
+      patch({ busy: null, error: uninstallQuitMessage(app.id) });
       return "busy" as const;
     }
     patch({

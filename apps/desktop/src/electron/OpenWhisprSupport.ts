@@ -64,6 +64,26 @@ export const OPENWHISPR_NATIVE_MANIFEST: NativeExternalManifest = {
   },
 };
 
+// JXA can bridge NSArray.count as text. Convert it before strict comparisons.
+export const openWhisprOwnerScript = `ObjC.import("AppKit");
+function run([id, removalPath]) {
+  const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id);
+  const count = Number(apps.count);
+  if (count === 0 && removalPath) {
+    // A damaged bundle may no longer have the expected identifier.
+    const running = $.NSWorkspace.sharedWorkspace.runningApplications;
+    const total = Number(running.count);
+    if (!Number.isSafeInteger(total) || total < 0) return "unknown";
+    for (let i = 0; i < total; i++) {
+      const url = running.objectAtIndex(i).bundleURL;
+      if (url && ObjC.unwrap(url.path) === removalPath) return "running";
+    }
+  }
+  if (count === 0) return "0";
+  if (count !== 1) return "multiple";
+  return String(apps.objectAtIndex(0).processIdentifier);
+}`;
+
 // A macOS login item or session restore can start even our exact bundle without
 // the private launch context. A matching path alone never establishes ownership.
 export async function checkOpenWhisprOwner(
@@ -75,21 +95,7 @@ export async function checkOpenWhisprOwner(
     "-l",
     "JavaScript",
     "-e",
-    `ObjC.import("AppKit");
-function run([id, removalPath]) {
-  const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id);
-  if (apps.count === 0 && removalPath) {
-    // A damaged bundle may no longer have the expected identifier.
-    const running = $.NSWorkspace.sharedWorkspace.runningApplications;
-    for (let i = 0; i < running.count; i++) {
-      const url = running.objectAtIndex(i).bundleURL;
-      if (url && ObjC.unwrap(url.path) === removalPath) return "running";
-    }
-  }
-  if (apps.count === 0) return "0";
-  if (apps.count !== 1) return "multiple";
-  return String(apps.objectAtIndex(0).processIdentifier);
-}`,
+    openWhisprOwnerScript,
     release.bundleId,
     ...(removalPath ? [removalPath] : []),
   ]);
@@ -124,6 +130,22 @@ export async function openWhisprStart(
   return started;
 }
 
+export const openWhisprLaunchScript = `ObjC.import("AppKit");
+function run([id, path, executable]) {
+  for (let n = 0; n < 50; n++) {
+    const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id);
+    const count = Number(apps.count);
+    if (count !== 0 && count !== 1) break;
+    if (count === 1) {
+      const app = apps.objectAtIndex(0);
+      if (ObjC.unwrap(app.bundleURL.path) !== path) break;
+      if (ObjC.unwrap(app.executableURL.path) === path + "/Contents/MacOS/" + executable) return String(app.processIdentifier);
+    }
+    delay(0.1);
+  }
+  return "";
+}`;
+
 export async function launchOpenWhispr(
   runner: NativeExternalRunner,
   appPath: string,
@@ -143,22 +165,10 @@ export async function launchOpenWhispr(
     "-l",
     "JavaScript",
     "-e",
-    `ObjC.import("AppKit");
-function run([id, path]) {
-  for (let n = 0; n < 50; n++) {
-    const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id);
-    if (apps.count > 1) break;
-    if (apps.count === 1) {
-      const app = apps.objectAtIndex(0);
-      if (ObjC.unwrap(app.bundleURL.path) !== path) break;
-      if (ObjC.unwrap(app.executableURL.path) === path + "/Contents/MacOS/OpenWhispr") return String(app.processIdentifier);
-    }
-    delay(0.1);
-  }
-  return "";
-}`,
+    openWhisprLaunchScript,
     release.bundleId,
     appPath,
+    release.executableName,
   ]);
   const pid = Number(stdout.trim());
   if (!Number.isSafeInteger(pid) || pid <= 1) throw new Error("Could not identify OpenWhispr.");

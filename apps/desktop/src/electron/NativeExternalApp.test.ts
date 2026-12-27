@@ -2,6 +2,8 @@
 // oxlint-disable effecttsgo/global-timers -- Helper pipe tests schedule short delays between stdin chunks.
 import * as hexControl from "./HexControl.ts";
 import * as meetilyControl from "./MeetilyControl.ts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { openWhisprOwnerScript, openWhisprLaunchScript } from "./OpenWhisprSupport.ts";
 import * as NodeVM from "node:vm";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -593,6 +595,64 @@ describe("createNativeExternalApps", () => {
     expect(await NodeFSP.readdir(apps.profileDir(id))).toEqual([]);
   });
 
+  it.each(["0", "1", "2"])("checks both OpenWhispr scripts with a text count of %s", (count) => {
+    const path = "/Applications/OpenWhispr.app";
+    const run = (script: string, argv: string[]) =>
+      NodeVM.runInNewContext(script + "\nrun(argv)", {
+        argv,
+        delay: () => {},
+        ObjC: { import: () => {}, unwrap: (value: string) => value },
+        $: {
+          NSRunningApplication: {
+            runningApplicationsWithBundleIdentifier: () => ({
+              count,
+              objectAtIndex: () => ({
+                bundleURL: { path },
+                executableURL: { path: path + "/Contents/MacOS/OpenWhispr" },
+                processIdentifier: 42,
+              }),
+            }),
+          },
+        },
+      });
+    expect(run(openWhisprOwnerScript, ["test"])).toBe(
+      count === "0" ? "0" : count === "1" ? "42" : "multiple",
+    );
+    expect(run(openWhisprLaunchScript, ["test", path, "OpenWhispr"])).toBe(
+      count === "1" ? "42" : "",
+    );
+  });
+
+  // Read-only checks against AppKit. Never launch, activate or send events to another app.
+  // Run on macOS CI or opt in locally with OPENWHISPR_JXA_E2E=1.
+  describe.runIf(
+    HostProcess.Platform.defaultValue() === "darwin" &&
+      (process.env.GITHUB_ACTIONS === "true" || process.env.OPENWHISPR_JXA_E2E === "1"),
+  )("OpenWhispr JXA on macOS", () => {
+    const query = async (script: string, ...args: string[]) => {
+      const { stdout } = await execFileAsync(
+        "/usr/bin/osascript",
+        ["-l", "JavaScript", "-e", script, ...args],
+        { timeout: 12000 },
+      );
+      return stdout.trim();
+    };
+    const finder = "/System/Library/CoreServices/Finder.app";
+    const absent = "invalid.agent-native.no-running-application";
+
+    it("accepts an absent owner and never invents a launch PID", async () => {
+      expect(await query(openWhisprOwnerScript, absent)).toBe("0");
+      expect(await query(openWhisprLaunchScript, absent, finder, "Finder")).toBe("");
+    });
+
+    it("identifies the same running Finder by identifier, path and executable", async (context) => {
+      const pid = await query(openWhisprOwnerScript, "com.apple.finder");
+      if (pid === "0") context.skip("No running Finder in this macOS session");
+      expect(Number(pid)).toBeGreaterThan(1);
+      expect(await query(openWhisprLaunchScript, "com.apple.finder", finder, "Finder")).toBe(pid);
+    });
+  });
+
   it("refuses an external OpenWhispr before creating a profile or launch record", async () => {
     const root = await makeTempDir();
     const id = "openwhispr";
@@ -612,14 +672,14 @@ describe("createNativeExternalApps", () => {
           NSWorkspace: {
             sharedWorkspace: {
               runningApplications: {
-                count: 1,
+                count: "1",
                 objectAtIndex: () => ({ bundleURL: { path: managed } }),
               },
             },
           },
           NSRunningApplication: {
             runningApplicationsWithBundleIdentifier: () => ({
-              count: matchingId ? 1 : 0,
+              count: matchingId ? "1" : "0",
               objectAtIndex: () => ({ processIdentifier: process.pid }),
             }),
           },
@@ -833,11 +893,11 @@ describe("createNativeExternalApps", () => {
                 : "S    " + command;
             return { stdout: output, stderr: "" };
           }
-          if (file === "/usr/bin/osascript")
-            return {
-              stdout: String(command || args.at(-1) === managed ? process.pid : copies),
-              stderr: "",
-            };
+          if (file === "/usr/bin/osascript") {
+            if (args[3] === openWhisprLaunchScript)
+              expect(args.slice(4)).toEqual([manifest.bundleId, managed, "OpenWhispr"]);
+            return { stdout: String(command ? process.pid : copies), stderr: "" };
+          }
           if (file === "/usr/bin/open") {
             open(args);
             command = [
