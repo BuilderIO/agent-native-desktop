@@ -1128,6 +1128,10 @@ it.each([
   ["Handy", "Quit Handy first, then try again in Agent-Native."],
   [
     "Handy",
+    "Agent-Native found a separate Handy library. Back it up before switching to your Mac’s Handy library.",
+  ],
+  [
+    "Handy",
     "Handy is already installed outside Agent-Native. Use that copy to keep your login settings unchanged.",
   ],
   [

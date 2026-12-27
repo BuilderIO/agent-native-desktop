@@ -55,8 +55,9 @@ enum HandySession {
         }
         if action == "--handy-check" || action == "--handy-open" {
             let staged = action == "--handy-check" && args.count == 4 ? URL(fileURLWithPath: args[3]) : nil
+            guard let home = getpwuid(getuid())?.pointee.pw_dir else { return "failed" }
             if hasOtherCopy(url, staged: staged, registered: workspace.urlsForApplications(withBundleIdentifier: identifier),
-                            home: FileManager.default.homeDirectoryForCurrentUser) { return "personal" }
+                            home: URL(fileURLWithPath: String(cString: home))) { return "personal" }
         }
         if action != "--handy-open" {
             guard let guest = apps.first else { return "idle" }
@@ -67,15 +68,10 @@ enum HandySession {
         // bundle identifier could adopt an unrelated simultaneous login launch.
         let configuration = NSWorkspace.OpenConfiguration()
         configuration.createsNewApplicationInstance = true
-        var environment = [String: String]()
-        for pair in args.dropFirst(3) {
-            let fields = pair.split(separator: "=", maxSplits: 1)
-            guard fields.count == 2 else { return "failed" }
-            environment[String(fields[0])] = String(fields[1])
-        }
-        guard Set(environment.keys) == ["HOME", "CFFIXED_USER_HOME", "TMPDIR", "PATH", "HF_HOME", "HANDY_DISABLE_UPDATER"],
-              environment["HANDY_DISABLE_UPDATER"] == "1" else { return "failed" }
-        configuration.environment = environment
+        // Inherit the same login session defaults as a Finder launch. In
+        // particular, never pass Desktop’s HOME, model cache or temporary path.
+        guard args.count == 4, args[3] == "HANDY_DISABLE_UPDATER=1" else { return "failed" }
+        configuration.environment = ["HANDY_DISABLE_UPDATER": "1"]
         workspace.openApplication(at: url, configuration: configuration) { app, error in
             guard error == nil, let app else { exit(2) }
             DispatchQueue.main.async {

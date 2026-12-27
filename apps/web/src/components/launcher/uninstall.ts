@@ -242,24 +242,30 @@ async function confirmUninstall(
   const confirmed = await confirmDesktopAction({
     title: m(msg`Uninstall ${{ name: app.name }}?`),
     description:
-      app.id === "mailcraft"
-        ? [
-            m(msg("This removes MailCraft and its mods. Your browser mailbox and chats stay.")),
-            ...(hasMacTools && details?.macMail !== false
-              ? [
-                  m(
-                    msg(
-                      "All mail stored by MailCraft for Mac is deleted, including imported copies. Mail on the server and saved passwords in Keychain stay.",
-                    ),
-                  ),
-                ]
-              : []),
-          ].join(" ")
-        : m(
+      app.id === "handy"
+        ? m(
             msg(
-              "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+              "This removes Handy and its mods. Your history, settings, models and chats stay on this Mac.",
             ),
-          ),
+          )
+        : app.id === "mailcraft"
+          ? [
+              m(msg("This removes MailCraft and its mods. Your browser mailbox and chats stay.")),
+              ...(hasMacTools && details?.macMail !== false
+                ? [
+                    m(
+                      msg(
+                        "All mail stored by MailCraft for Mac is deleted, including imported copies. Mail on the server and saved passwords in Keychain stay.",
+                      ),
+                    ),
+                  ]
+                : []),
+            ].join(" ")
+          : m(
+              msg(
+                "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+              ),
+            ),
     warning: unsaved
       ? m(msg`You have unsaved changes in ${{ name: app.name }}. Save them before uninstalling.`)
       : liveTab(app.id)

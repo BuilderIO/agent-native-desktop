@@ -115,7 +115,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "audacity":
         return gt`Audacity opens in its own native window inside a macOS sandbox with external plug-ins and network access off. Work in its isolated profile folder and check the Mods tab for startup and scaling options.`;
       case "handy":
-        return gt`Handy needs a speech model and macOS Microphone and Accessibility permissions. Turn off automatic startup during setup and open Handy from Agent-Native to use your separate history.`;
+        return gt`Handy needs a speech model and Microphone and Accessibility permissions. It uses the same history, settings and models however you open it.`;
       case "mixxx":
         return gt`Mixxx opens in its own native window with a dedicated offline library folder. Check the Mods tab for classic VU meters and interface scaling.`;
       case "native":

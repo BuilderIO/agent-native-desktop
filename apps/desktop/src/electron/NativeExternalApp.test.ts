@@ -178,6 +178,32 @@ describe("createNativeExternalApps", () => {
     expect((await apps.status("handy")).enabledMods).toEqual([]);
   });
 
+  it.each(["home", "models", "tmp"])(
+    "protects old Handy %s data on Get, Open and removal",
+    async (folder) => {
+      using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
+      const root = await makeTempDir();
+      const runner = makeRunner("handy");
+      const fetchImpl = vi.fn(runner.fetchImpl);
+      const apps = createNativeExternalApps(root, true, {
+        ...runner,
+        fetchImpl,
+        execFile: async (file, args) =>
+          file === "tool" ? { stdout: "idle", stderr: "" } : runner.execFile(file, args),
+      });
+      const old = NodePath.join(apps.profileDir("handy"), folder);
+      await NodeFSP.mkdir(old, { recursive: true });
+      const data = NodePath.join(old, "saved");
+      await NodeFSP.writeFile(data, "private");
+      await expect(apps.install("handy")).rejects.toThrow(/separate Handy library/);
+      expect(fetchImpl).not.toHaveBeenCalled();
+      await createFakeBundle(NodePath.join(root, "handy", "Handy.app"), "handy");
+      await expect(apps.launch("handy")).rejects.toThrow(/separate Handy library/);
+      await apps.remove("handy");
+      expect(await NodeFSP.readFile(data, "utf8")).toBe("private");
+    },
+  );
+
   it("binds Handy to the exact Launch Services result and rejects PID reuse", async () => {
     using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
     const root = await makeTempDir();
@@ -198,19 +224,13 @@ describe("createNativeExternalApps", () => {
         return { stdout: current, stderr: "" };
       },
     });
+    for (const folder of ["home", "models", "tmp"]) {
+      await NodeFSP.mkdir(NodePath.join(apps.profileDir("handy"), folder), { recursive: true });
+    }
     expect((await apps.launch("handy")).running).toBe(true);
     await apps.launch("handy");
     expect(requests).toEqual([
-      [
-        "--handy-open",
-        app,
-        "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
-        "HOME=" + NodePath.join(apps.profileDir("handy"), "home"),
-        "CFFIXED_USER_HOME=" + NodePath.join(apps.profileDir("handy"), "home"),
-        "HANDY_DISABLE_UPDATER=1",
-        "HF_HOME=" + NodePath.join(apps.profileDir("handy"), "models"),
-        "TMPDIR=" + NodePath.join(apps.profileDir("handy"), "tmp") + NodePath.sep,
-      ],
+      ["--handy-open", app, "HANDY_DISABLE_UPDATER=1"],
       ["--handy-show", app, key],
     ]);
     current = process.pid + ":1798000000.123457";

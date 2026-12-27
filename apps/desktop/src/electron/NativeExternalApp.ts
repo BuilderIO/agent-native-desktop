@@ -11,7 +11,12 @@ import {
   OPENWHISPR_NATIVE_MANIFEST,
   openWhisprStart,
 } from "./OpenWhisprSupport.ts";
-import { HANDY_NATIVE_MANIFEST, handyQuit, handySession } from "./HandySupport.ts";
+import {
+  HANDY_NATIVE_MANIFEST,
+  checkHandyLibrary,
+  handyQuit,
+  handySession,
+} from "./HandySupport.ts";
 import { createStoreTool, readHexSelection } from "./StoreTool.ts";
 import { hexCommand, sameHexProcess, setHexSounds } from "./HexControl.ts";
 import * as NodeChildProcess from "node:child_process";
@@ -2797,6 +2802,7 @@ function createSingleNativeExternalApp(
   // Read the launch receipt before checking the live process. Never infer
   // ownership from the bundle path, which a login item can start independently.
   async function checkHandy(staged?: string) {
+    await checkHandyLibrary(profileDir);
     const recorded = await readRecordedLaunch();
     const current = await handySession(
       runner,

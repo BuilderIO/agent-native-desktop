@@ -150,6 +150,7 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
     const refusal =
       outcome === "handyRunning" ||
       outcome === "handyPersonal" ||
+      outcome === "handyLibrary" ||
       outcome === "openWhisprRunning" ||
       outcome === "openWhisprNewer"
         ? outcome
