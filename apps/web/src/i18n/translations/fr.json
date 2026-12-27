@@ -26533,6 +26533,11 @@
     ["name"],
     ". Save them before uninstalling."
   ],
+  "35a10fc416030e40": [
+    "Desktop n’a pas pu vérifier si ",
+    ["name"],
+    " contient des modifications non enregistrées. La désinstallation peut les supprimer."
+  ],
   "5a43cc5ea6e0e080": "Save any unsaved changes before uninstalling.",
   "95c05f4c5b53ade3": [
     [

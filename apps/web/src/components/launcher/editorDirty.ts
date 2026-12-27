@@ -1,6 +1,7 @@
 import { FLUSH_EDITORS_EVENT, reloadEditorFrame } from "@agent-native/shell/unsavedEditors";
 
 const TIMEOUT_MS = 400;
+const HIDDEN_TIMEOUT_MS = 800;
 let syncCount = 0;
 
 // These bring their work back after a restart and report only a cancelled save. Their "false" is too
@@ -25,9 +26,41 @@ export function dirtyChannel(editorId: string, unifiedTabs: boolean) {
   return undefined;
 }
 
+const answering = new Map<Element, number>();
+
+/**
+ * A hidden pane has no layout, which pauses its editor's drawing loop, so it never answers. This lays
+ * the pane out unseen (`data-answering` in index.css) until released.
+ */
+export function wakeFrame(frame: HTMLIFrameElement) {
+  const hidden: Element[] = [];
+  let pane = frame.parentElement?.closest(".hidden");
+  while (pane) {
+    hidden.push(pane);
+    pane = pane.parentElement?.closest(".hidden");
+  }
+  for (const element of hidden) {
+    answering.set(element, (answering.get(element) ?? 0) + 1);
+    element.setAttribute("data-answering", "");
+  }
+  return {
+    timeoutMs: hidden.length ? HIDDEN_TIMEOUT_MS : TIMEOUT_MS,
+    release: () => {
+      for (const element of hidden.splice(0)) {
+        const left = answering.get(element)! - 1;
+        if (left) answering.set(element, left);
+        else {
+          answering.delete(element);
+          element.removeAttribute("data-answering");
+        }
+      }
+    },
+  };
+}
+
 /**
  * Asks an editor frame for unsaved work on each editor flush. Only a reply echoing the request id
- * counts. Anything else, including silence, removes `data-unsaved-changes` so the frame stays protected.
+ * counts. Silence turns a clean frame into an unknown one, but known unsaved work stays known.
  */
 export function connectEditorDirty(
   host: Window,
@@ -115,11 +148,14 @@ function dirtyProbe(host: Window, frame: HTMLIFrameElement, origin: string, chan
     new Promise<boolean>((resolve) => {
       const guest = frame.contentWindow;
       const syncId = ++syncCount;
+      const wake = wakeFrame(frame);
       const settle = (dirty: boolean | undefined) => {
         clearTimeout(timer);
         waiting.delete(syncId);
+        wake.release();
         if (dirty === undefined) {
-          frame.removeAttribute("data-unsaved-changes");
+          if (frame.dataset.unsavedChanges !== "true")
+            frame.removeAttribute("data-unsaved-changes");
           frame.dataset.unsavedSync = "stale";
         } else {
           frame.dataset.unsavedChanges = String(dirty);
@@ -127,7 +163,7 @@ function dirtyProbe(host: Window, frame: HTMLIFrameElement, origin: string, chan
         }
         resolve(dirty !== undefined);
       };
-      const timer = setTimeout(() => settle(undefined), TIMEOUT_MS);
+      const timer = setTimeout(() => settle(undefined), wake.timeoutMs);
       waiting.set(syncId, settle);
       if (guest) guest.postMessage({ channel, syncId }, origin);
       else settle(undefined);
