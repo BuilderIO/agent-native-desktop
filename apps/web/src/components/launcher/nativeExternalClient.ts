@@ -138,7 +138,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     ),
     category: msg("Audio"),
     // Finder and URL launches bypass --profile and the network sandbox.
-    storeEnabled: false,
+    storeEnabled: true,
     mods: nativeToolListings.filter((mod) => mod.appId === "anarlog"),
   },
   {
