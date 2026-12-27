@@ -5165,3 +5165,44 @@ it("serves a saved browser MailCraft mod independently of the Mac edition", asyn
     await app.dispose();
   }
 });
+
+it("runs uninstall cleanup for both MailCraft source directories", async () => {
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "mail-remove-"),
+  );
+  const source = NodePath.join(root.path, "editor-source");
+  for (const id of ["mailcraft", "mailcraft-mac"])
+    await NodeFSP.mkdir(NodePath.join(source, id, ".uninstall-abc123"), { recursive: true });
+  const app = createSourceLauncher(root.path);
+  try {
+    await app.beforeEditorRemove("mailcraft");
+    expect(await NodeFSP.readdir(source)).not.toContain("mailcraft-mac");
+    expect(await NodeFSP.readdir(source)).not.toContain("mailcraft");
+  } finally {
+    await app.dispose();
+  }
+});
+
+it("passes the MailCraft quit request through source setup", async () => {
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mail-setup-"));
+  const runners = await import("./AppFlowyApp.ts");
+  const runner = runners.defaultAppFlowyRunner();
+  using _runner = vi
+    .spyOn(runners, "defaultAppFlowyRunner")
+    .mockReturnValue({ ...runner, execFile: async () => ({ stdout: "MailCraft", stderr: "" }) });
+  await NodeFSP.mkdir(NodePath.join(root.path, "mailcraft"));
+  await NodeFSP.writeFile(NodePath.join(root.path, "mailcraft/running"), "123");
+  const app = createSourceLauncher(root.path);
+  try {
+    await expect(
+      app.handle({ action: "editorPreview", id: "mailcraft", reviewedPatch: "edit" }),
+    ).resolves.toMatchObject({
+      setupIssue: "failed",
+      setupError: "Quit MailCraft first so it can save your work.",
+    });
+  } finally {
+    await app.dispose();
+  }
+});

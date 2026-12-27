@@ -577,3 +577,18 @@ it("reports a running MailCraft when Advanced restores outside the drawer", asyn
   );
   expect(mocks.toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title }));
 });
+
+it("shows the MailCraft quit request when Update cannot start", async () => {
+  vi.clearAllMocks();
+  const message = "Quit MailCraft first so it can save your work.";
+  mocks.source.mockImplementation(async ({ action }) => {
+    if (action === "editorStatus") return { prepared: true, saved: true, updatePending: true };
+    if (action === "editorCheckpoints") return { dirty: false };
+    return { setupIssue: "failed", setupError: message };
+  });
+  await using screen = await render(
+    <Surface visible appId="mailcraft" name="MailCraft" onEditionChange={vi.fn()} />,
+  );
+  await screen.getByRole("button", { name: "Update and replay" }).click();
+  await expect.element(screen.getByText(message, { exact: false })).toBeVisible();
+});

@@ -186,6 +186,13 @@ it("checks other windows for drafts before reading through a storage probe", asy
     await vi.runAllTimersAsync();
     await blocked;
     expect(probe.executeJavaScript).not.toHaveBeenCalled();
+    const stalled = Promise.withResolvers<boolean>();
+    draft.executeJavaScript.mockReturnValueOnce(stalled.promise);
+    const frozen = read().catch((error: Error) => error.message);
+    await vi.runAllTimersAsync();
+    stalled.resolve(true);
+    expect(await frozen).toContain("Save open drafts");
+    expect(probe.executeJavaScript).not.toHaveBeenCalled();
     draft.executeJavaScript.mockResolvedValue(true);
     const saved = read();
     await vi.runAllTimersAsync();
@@ -201,16 +208,28 @@ it("keeps a verified first import available if the process exits before selectin
   await NodeFSP.writeFile(file, "sample");
   const selected = NodePath.join(dir.path, "MailCraft", "mailboxes", "selected");
   let retry = false;
+  let alive = false;
   const app = createMailCraftApp(dir.path, {
     spawn: async (_file, _args, env) => {
       if (retry) await NodeFSP.writeFile(selected, env.MAILCRAFT_OPEN_MAILBOX!);
       return { pid: 123 };
     },
-    execFile: async () => ({ stdout: "", stderr: "" }),
+    execFile: async () => ({ stdout: alive ? "MailCraft" : "", stderr: "" }),
   });
   await expect(app.launch("/edition", async () => file)).rejects.toThrow("did not start");
   const copies = await app.listMailboxes();
   expect(copies).toHaveLength(1);
+  await NodeFSP.rm(NodePath.join(dir.path, "running"));
+  alive = true;
+  vi.useFakeTimers().setTimerTickMode("nextTimerAsync");
+  try {
+    await expect(app.launch("/edition", copies[0]!.id)).rejects.toThrow(
+      "Check the MailCraft window",
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+  alive = false;
   retry = true;
   await app.launch("/edition", copies[0]!.id);
   expect(await app.listMailboxes()).toEqual([]);

@@ -102,7 +102,7 @@ index dfbfd43..1bcdc08 100644
 @@ -2111,4 +2166,9 @@ fn main() -> eframe::Result {
                  let (mailbox, path, unavailable, again, unchecked, damaged) =
                      (arrival.mailbox, arrival.path, arrival.unavailable, arrival.again, arrival.unchecked, arrival.damaged);
-+                if let Some(key) = requested.as_deref().filter(|_| !damaged && arrival.trouble.is_none()) {
++                if let Some(key) = requested.as_deref().filter(|_| !damaged && matches!(arrival.trouble, None | Some(mailcraft_ui_egui::opening::Trouble::Repaired(_)))) {
 +                    if let Err(e) = remember_mailbox(root, key, path.as_deref()) {
 +                        log::warn!("Could not remember mailbox: {e}");
 +                    }

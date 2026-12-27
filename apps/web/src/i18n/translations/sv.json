@@ -26149,8 +26149,9 @@
   "a0f5b1299a9e11c4": "Update Mac app",
   "eb06fd1d68c363fa": "Keyboard palette",
   "701be1312e6170d5": "This removes the app from this device. Your data and chats are kept.",
+  "f9e25b6f51dc5256": "MailCraft och dess moddar tas bort. Din brevlåda i webbläsaren och dina chattar finns kvar.",
+  "a85f376944c2e34d": "All e-post som sparats av MailCraft för Mac tas bort, inklusive importerade kopior. E-post på servern och lösenord som sparats i Nyckelring finns kvar.",
   "bf2622d13691b849": "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
-  "312d71ccfe2ddabc": "Även den e-post som MailCraft sparar på den här datorn tas bort. E-post på din e-postserver finns kvar.",
   "9ef52f316071557d": [
     "You have unsaved changes in ",
     ["name"],

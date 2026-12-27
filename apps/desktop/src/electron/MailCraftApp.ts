@@ -1,8 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Build and launch a profile-local macOS bundle and copy user-selected mailbox files.
+// oxlint-disable effecttsgo/global-timers -- Bound Electron frame replies and wait for the detached mailbox reader.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import * as NodeTimersPromises from "node:timers/promises";
 import type {
   EditorSourceSpec,
   RustTrunkEditorSourceSpec,
@@ -166,6 +166,24 @@ async function selection(root: string) {
 
 const mailboxLimit = 32 * 1024 ** 2;
 
+// A suspended renderer may never settle executeJavaScript. Never treat silence as a save.
+async function mailboxReply(
+  frame: Pick<Electron.WebFrameMain, "executeJavaScript">,
+  script: string,
+) {
+  const deadline = Promise.withResolvers<undefined>();
+  const timer = setTimeout(() => deadline.resolve(undefined), 5000);
+  try {
+    const reply: unknown = await Promise.race([
+      frame.executeJavaScript(script).catch(() => undefined),
+      deadline.promise,
+    ]);
+    return reply;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 // Read in the requesting window's own storage partition. The launcher renderer
 // gets only the outcome, never the mailbox or a path to it.
 export async function readBrowserMailbox(
@@ -189,18 +207,19 @@ export async function readBrowserMailbox(
       ({ url }) => url.startsWith(host) && new URL(url).pathname !== "/browser-mailbox",
     );
     if (!live.length) break;
-    await NodeTimersPromises.setTimeout(250);
+    await new Promise((resolve) => setTimeout(resolve, 250));
     const clean = await Promise.all(
       live.map((guest) =>
-        guest
-          .executeJavaScript(`location.href === ${JSON.stringify(guest.url)} &&
+        mailboxReply(
+          guest,
+          `location.href === ${JSON.stringify(guest.url)} &&
         typeof window.onbeforeunload === "function" &&
-        window.dispatchEvent(new Event("beforeunload", {cancelable:true}))`)
-          .catch(() => false),
+        window.dispatchEvent(new Event("beforeunload", {cancelable:true}))`,
+        ),
       ),
     );
     if (clean.every((value) => value === true)) break;
-    if (attempt === 19)
+    if (attempt === 19 || clean.some((value) => typeof value !== "boolean"))
       throw new Error(
         m(
           msg(
@@ -210,11 +229,10 @@ export async function readBrowserMailbox(
       );
   }
   if (frame.url !== url) throw unreadable();
-  const result: unknown = await frame
-    .executeJavaScript(
-      `location.href === ${JSON.stringify(url)} ? localStorage.getItem("mailcraft.mailbox.v1") : undefined`,
-    )
-    .catch(() => undefined);
+  const result = await mailboxReply(
+    frame,
+    `location.href === ${JSON.stringify(url)} ? localStorage.getItem("mailcraft.mailbox.v1") : undefined`,
+  );
   if (frame.url !== url) throw unreadable();
   if (result === null) throw new Error(m(msg("There is no saved browser mailbox to copy.")));
   if (typeof result !== "string" || !result || Buffer.byteLength(result) > mailboxLimit)
@@ -338,12 +356,14 @@ export function createMailCraftApp(
       // The native reader atomically commits selected only after opening this copy.
       if (requested) {
         for (let attempt = 0; (await selectedMailbox(mailboxes)) !== requested; attempt++) {
-          if (attempt >= 120 || (await running()) !== child.pid) {
+          if ((await running()) !== child.pid) {
             if ((await selectedMailbox(mailboxes)) !== requested)
               throw new Error(m(msg("MailCraft did not start.")));
             break;
           }
-          await NodeTimersPromises.setTimeout(250);
+          if (attempt >= 120)
+            throw new Error(m(msg("Check the MailCraft window to finish opening this mailbox.")));
+          await new Promise((resolve) => setTimeout(resolve, 250));
         }
       }
       return child.pid;

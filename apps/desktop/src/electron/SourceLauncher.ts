@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- managed editions live inside this launcher's isolated desktop profile.
+import { ReviewedError } from "./ReviewedFailure.ts";
 import { createMailCraftApp, nativeMailCraftSpec, readBrowserMailbox } from "./MailCraftApp.ts";
 import { personalRequest } from "@t3tools/shared/personalApps";
 import { personalApps } from "./PersonalApps.ts";
@@ -3436,7 +3437,11 @@ export function createSourceLauncher(
       // A refusal the user can act on, such as too little free space, reaches the UI as is.
       let setupError: string | undefined;
       const actionable = (error: unknown) => {
-        if (error instanceof BuildDiskSpaceError || error instanceof EditorPrerequisiteError)
+        if (
+          error instanceof BuildDiskSpaceError ||
+          error instanceof EditorPrerequisiteError ||
+          (error instanceof ReviewedError && error.failure.kind === "mailcraft-running")
+        )
           setupError = error.message;
       };
       const setupReply = (setupIssue: "cancelled" | "failed") => ({
@@ -4374,6 +4379,11 @@ export function createSourceLauncher(
       }
       await installer.removeApp(id, async () => {
         const spec = editorSourceById(id);
+        if (id === "mailcraft" && browserMail) {
+          // Check the running Mac edition before removing even the old browser build.
+          await mailcraft?.requireClosed();
+          await browserMail.remove(id);
+        }
         if (spec) await stockDownloads.remove(spec);
         await editorEditions.remove(id);
         await styles.remove(id);

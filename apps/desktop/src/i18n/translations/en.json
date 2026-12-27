@@ -331,5 +331,6 @@
   "40c4de87b5a08653": "MailCraft couldn’t open this copy. Your current mailbox hasn’t changed.",
   "1ba265fbe3f2953c": "Save open drafts in the browser mailbox and wait for changes to save. Then try again.",
   "5d27811822f97c44": "There is no saved browser mailbox to copy.",
-  "9175cedbc2313d03": "MailCraft did not start."
+  "9175cedbc2313d03": "MailCraft did not start.",
+  "7e04e60a0cb07fe1": "Check the MailCraft window to finish opening this mailbox."
 }

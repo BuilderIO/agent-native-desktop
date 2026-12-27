@@ -61,6 +61,7 @@ async function unsavedEditor(id: string) {
 }
 
 type Details = {
+  macMail?: boolean;
   names: string[] | undefined;
   ids?: string[] | undefined;
   unsaved?: boolean | undefined;
@@ -137,6 +138,9 @@ async function uninstallDetails(app: ArtcraftApp): Promise<Details | undefined> 
   const status = catalog?.reviewedStatus;
   const items = status?.items?.filter((item) => item.appId === id);
   return {
+    ...(id === "mailcraft" &&
+      hasMacTools &&
+      typeof editor?.saved === "boolean" && { macMail: editor.saved }),
     ids: items?.filter((item) => item.installed).map((item) => item.id),
     names:
       !status?.error &&
@@ -178,6 +182,10 @@ async function confirmUninstall(
       if (!receipt || removalReceipt(appId) !== receipt || signal?.aborted) return "declined";
       if (hasPendingGets(appId)) return "busy";
       const current = await uninstallDetails(target);
+      // Never delete Mac mail after a browser-only confirmation if the install changed
+      // or its status could not be verified.
+      if (appId === "mailcraft" && hasMacTools && !approved?.macMail && current?.macMail !== false)
+        return "declined";
       if (current?.unsaved || (await unsavedEditor(appId))) return "declined";
       const mods = current?.ids ?? current?.names;
       if (mods?.some((id) => !attached?.includes(id)) || (attached?.length && !mods))
@@ -230,22 +238,25 @@ async function confirmUninstall(
   const names = details?.names?.every((name) => name?.trim()) ? details.names : undefined;
   const confirmed = await confirmDesktopAction({
     title: m(msg`Uninstall ${{ name: app.name }}?`),
-    description: [
-      m(
-        msg(
-          "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
-        ),
-      ),
-      ...(app.id === "mailcraft" && hasMacTools
+    description:
+      app.id === "mailcraft"
         ? [
-            m(
-              msg(
-                "This also deletes the mail MailCraft keeps on this Mac. Mail on your mail server stays.",
-              ),
+            m(msg("This removes MailCraft and its mods. Your browser mailbox and chats stay.")),
+            ...(details?.macMail
+              ? [
+                  m(
+                    msg(
+                      "All mail stored by MailCraft for Mac is deleted, including imported copies. Mail on the server and saved passwords in Keychain stay.",
+                    ),
+                  ),
+                ]
+              : []),
+          ].join(" ")
+        : m(
+            msg(
+              "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
             ),
-          ]
-        : []),
-    ].join(" "),
+          ),
     warning: unsaved
       ? m(msg`You have unsaved changes in ${{ name: app.name }}. Save them before uninstalling.`)
       : liveTab(app.id)
