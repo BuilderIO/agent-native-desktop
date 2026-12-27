@@ -398,6 +398,7 @@ export function ModCard(props: ModCardProps) {
           pitch={pitch || summary}
           image={images[0]}
           video={video}
+          icon={icon}
           badge={badge}
           onSelect={showDetails}
           triggerRef={restoreTrigger}
