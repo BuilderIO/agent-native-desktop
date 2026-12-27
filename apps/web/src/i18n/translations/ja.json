@@ -16,7 +16,7 @@
   "58eadeec20c78134": "2 つの OpenWhispr はキーチェーン項目を共有します。どちらかでローカルデータを消去すると、両方で保存済みの API キーやサインイン情報が使えなくなる場合があります。",
   "fac2c43fbd3dcdc6": "まず OpenWhispr を終了し、Agent-Native からアンインストールしてください。OpenWhispr の「Launch at login」はオフのままにしてください。",
   "400eb13f38fd1a8c": "OpenWhispr のライブラリが変更されています。元のライブラリとインストール記録を復元してから開いてください。",
-  "bec40be93dec8bf5": "2 つの OpenWhispr ライブラリにデータがあります。両方をバックアップし、古い Desktop プロファイルから「data」フォルダを外に移動すると、Mac のライブラリが使えます。",
+  "1f8d87a76f09d0fb": "以前の OpenWhispr ファイルは Agent-Native の OpenWhispr プロファイルに残ります。「開く」では Mac の OpenWhispr ライブラリを使用します。",
   "610d8bd696346129": "OpenWhispr の別のコピーがあるか確認できませんでした。",
   "7dd5edacd11dcea3": "OpenWhispr で有効です。",
   "4e2904b9e71ff10a": "以前のバージョンの Agent-Native で OpenWhispr をインストールした場合、Finder またはログイン時に開くと別のライブラリが表示されることがあります。",

@@ -16,7 +16,7 @@
   "58eadeec20c78134": "Båda kopiorna av OpenWhispr delar nyckelringsobjekt. Om du raderar lokala data i den ena kan sparade API-nycklar och inloggningsuppgifter bli otillgängliga i båda.",
   "fac2c43fbd3dcdc6": "Avsluta först OpenWhispr och avinstallera sedan appen från Agent-Native. Låt ”Launch at login” vara avstängt i OpenWhispr.",
   "400eb13f38fd1a8c": "OpenWhispr-biblioteket har ändrats. Återställ det ursprungliga biblioteket och installationsuppgifterna innan du öppnar det igen.",
-  "bec40be93dec8bf5": "Två OpenWhispr-bibliotek innehåller data. Säkerhetskopiera båda och flytta mappen ”data” ut ur den äldre Desktop-profilen för att använda datorns bibliotek.",
+  "1f8d87a76f09d0fb": "Äldre filer finns kvar i OpenWhisprs profil i Agent-Native. Öppna använder Macens OpenWhispr-bibliotek.",
   "610d8bd696346129": "Det gick inte att kontrollera om andra kopior av OpenWhispr finns.",
   "7dd5edacd11dcea3": "Aktiv i OpenWhispr.",
   "4e2904b9e71ff10a": "Om du installerade OpenWhispr med en äldre version av Agent-Native kan ett annat bibliotek visas när du startar från Finder eller vid inloggning.",

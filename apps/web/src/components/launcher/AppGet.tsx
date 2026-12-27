@@ -151,7 +151,6 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
       outcome === "openWhisprRunning" ||
       outcome === "openWhisprRunningShared" ||
       outcome === "openWhisprConflict" ||
-      outcome === "openWhisprRollback" ||
       outcome === "openWhisprLookup" ||
       outcome === "openWhisprSeparate" ||
       outcome === "openWhisprNewer"

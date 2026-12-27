@@ -46,6 +46,7 @@ export interface NativeExternalAppStatus {
   readonly editableWorkspace: string;
   readonly canRollbackEdit: boolean;
   readonly hasProfileChanges?: boolean;
+  readonly earlierLibrary?: boolean;
   readonly profileEditId?: string;
   readonly restoredEditId?: string;
   readonly enabledMods: readonly string[];

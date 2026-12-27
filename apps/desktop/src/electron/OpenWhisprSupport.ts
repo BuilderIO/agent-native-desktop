@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import source from "../../../../agent-native/upstream/mods/openwhispr/source.json" with { type: "json" };
 import { openWhisprToolListings } from "@t3tools/shared/storeModListings";
+import { stableGuestVersion } from "./NativeLibrary.ts";
 import { shareOpenWhisprCache } from "./OpenWhisprLibrary.ts";
 import type { NativeExternalManifest, NativeExternalRunner } from "./NativeExternalApp.ts";
 
@@ -16,8 +17,7 @@ export const OPENWHISPR_NATIVE_MANIFEST: NativeExternalManifest = {
   // Updating the download pin must not invalidate earlier supported copies.
   minCompatibleVersion: "1.12.8",
   // Only stable releases. The native installer enforces the minimum and the profile floor.
-  normalizeVersion: (version) =>
-    version && /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/.test(version) ? version : null,
+  normalizeVersion: stableGuestVersion,
   minDarwinMajor: 21,
   urls: [release.url],
   maxDownloadBytes: release.bytes,

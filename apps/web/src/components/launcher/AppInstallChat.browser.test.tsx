@@ -1128,7 +1128,6 @@ it.each([
   "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
   "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
   "OpenWhispr’s library changed. Restore the original library and its installation records before opening it again.",
-  "Two OpenWhispr libraries contain data. Back up both, then move the older Desktop profile’s data folder out of the profile to use your Mac’s library.",
   "Could not check for other copies of OpenWhispr.",
   "OpenWhispr or its data is already on this Mac. Use your existing copy to keep your notes together.",
   "This profile needs a newer version of OpenWhispr. Both tools are off.",

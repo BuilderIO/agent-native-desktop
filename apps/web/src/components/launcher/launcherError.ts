@@ -39,11 +39,6 @@ export function openWhisprRefusal(id: string, detail: string | undefined) {
     return "openWhisprLookup" as const;
   if (
     detail ===
-    "Two OpenWhispr libraries contain data. Back up both, then move the older Desktop profile’s data folder out of the profile to use your Mac’s library."
-  )
-    return "openWhisprRollback" as const;
-  if (
-    detail ===
     "OpenWhispr’s library changed. Restore the original library and its installation records before opening it again."
   )
     return "openWhisprConflict" as const;
@@ -79,12 +74,6 @@ export function openWhisprRefusalMessage(
     return m(
       msg(
         "OpenWhispr’s library changed. Restore the original library and its installation records before opening it again.",
-      ),
-    );
-  if (reason === "openWhisprRollback")
-    return m(
-      msg(
-        "Two OpenWhispr libraries contain data. Back up both, then move the older Desktop profile’s data folder out of the profile to use your Mac’s library.",
       ),
     );
   if (reason === "openWhisprLookup")

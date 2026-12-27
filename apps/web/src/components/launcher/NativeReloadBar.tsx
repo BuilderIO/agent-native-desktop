@@ -132,6 +132,12 @@ export function NativePaneAction({
           </div>
         </div>
       </div>
+      {app.id === "openwhispr" && managed && state?.earlierLibrary && (
+        <p
+          role="status"
+          className="text-xs text-muted-foreground"
+        >{gt`Older OpenWhispr files stay in Agent-Native’s OpenWhispr profile. Open uses your Mac’s OpenWhispr library.`}</p>
+      )}
       {app.id === "meetily" && managed && <MeetingControls recordingOnly />}
       {preparing ? (
         failureMessage ? (

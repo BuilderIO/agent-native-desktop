@@ -16,7 +16,7 @@
   "58eadeec20c78134": "Both copies of OpenWhispr share Keychain items. Erasing local data in either copy can make saved API keys and sign-in unavailable in both.",
   "fac2c43fbd3dcdc6": "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
   "400eb13f38fd1a8c": "OpenWhispr’s library changed. Restore the original library and its installation records before opening it again.",
-  "bec40be93dec8bf5": "Two OpenWhispr libraries contain data. Back up both, then move the older Desktop profile’s data folder out of the profile to use your Mac’s library.",
+  "1f8d87a76f09d0fb": "Older OpenWhispr files stay in Agent-Native’s OpenWhispr profile. Open uses your Mac’s OpenWhispr library.",
   "610d8bd696346129": "Could not check for other copies of OpenWhispr.",
   "7dd5edacd11dcea3": "Active in OpenWhispr.",
   "4e2904b9e71ff10a": "If you installed OpenWhispr with an earlier Agent-Native version, opening it from Finder or at login can show a different library.",

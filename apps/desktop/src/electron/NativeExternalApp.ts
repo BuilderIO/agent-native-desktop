@@ -12,6 +12,7 @@ import {
   openWhisprStart,
 } from "./OpenWhisprSupport.ts";
 import {
+  earlierOpenWhisprData,
   checkOpenWhisprLibrary,
   claimOpenWhisprLibrary,
   openWhisprLibrary,
@@ -3010,13 +3011,28 @@ function createSingleNativeExternalApp(
     await protectOpenWhisprProfile(detected?.version ?? null);
   }
 
-  async function statusImpl(): Promise<NativeExternalAppStatus & { hasProfileChanges: boolean }> {
+  async function statusImpl(): Promise<
+    NativeExternalAppStatus & { hasProfileChanges: boolean; earlierLibrary?: boolean }
+  > {
     const [state, detected, running, backupExists] = await Promise.all([
       readState(),
       supported ? detectInstall() : Promise.resolve(null),
       supported ? readRunningLaunch() : Promise.resolve(null),
       hasBackup(),
     ]);
+    // Finder can update the signed bundle without a Desktop launch. Remember
+    // that version even if the user later removes the bundle in Finder.
+    if (
+      manifest.id === "openwhispr" &&
+      detected?.source === "managed" &&
+      detected.version &&
+      detected.version !== manifest.version
+    ) {
+      const saved = await openWhisprFloor();
+      if (saved && saved !== detected.version && isVersionAtLeast(detected.version, saved)) {
+        await protectOpenWhisprProfile(detected.version);
+      }
+    }
     const compatible =
       manifest.id !== "openwhispr" || (await enforceOpenWhisprToolVersion(detected?.version));
     const enabledMods = compatible ? state.enabledMods : [];
@@ -3036,6 +3052,11 @@ function createSingleNativeExternalApp(
       profileDir,
       editableWorkspace: manifest.editPrompt ? editableWorkspace : "",
       canRollbackEdit,
+      ...(manifest.id === "openwhispr" &&
+        detected &&
+        (await earlierOpenWhisprData(base, accountHome).catch(() => false)) && {
+          earlierLibrary: true,
+        }),
       hasProfileChanges: canRollbackEdit && (await profileChanged().catch(() => false)),
       ...(state.profileEditId && { profileEditId: state.profileEditId }),
       ...(state.restoredEditId && { restoredEditId: state.restoredEditId }),
@@ -3221,7 +3242,8 @@ function createSingleNativeExternalApp(
           throw new Error("OpenWhispr changed during installation. Keep the existing copy.");
         signal?.throwIfAborted();
         beforePublish?.();
-        if (manifest.id === "openwhispr") await claimOpenWhisprLibrary(openWhisprPlace);
+        if (manifest.id === "openwhispr")
+          await claimOpenWhisprLibrary(openWhisprPlace, manifest.version);
         if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
         try {
           await NodeFSP.rename(stagedApp, managedAppPath);

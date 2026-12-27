@@ -12,7 +12,6 @@ import {
   checkOpenWhisprLibrary,
   claimOpenWhisprLibrary,
   openWhisprConflict,
-  openWhisprRollback,
   openWhisprCopiesScript,
   openWhisprOrdinaryData,
   openWhisprSeparate,
@@ -600,7 +599,7 @@ describe("createNativeExternalApps", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     const olderNote = NodePath.join(apps.profileDir(id), "data", "older");
     await NodeFSP.writeFile(olderNote, "older version");
-    await expect(apps.launch(id)).rejects.toThrow(openWhisprRollback);
+    expect(await apps.install(id)).toMatchObject({ installed: true, earlierLibrary: true });
     expect(await NodeFSP.readFile(olderNote, "utf8")).toBe("older version");
     expect(await NodeFSP.readFile(note, "utf8")).toBe("untouched");
   });
@@ -620,7 +619,7 @@ describe("createNativeExternalApps", () => {
       const folder = NodePath.join(accountHome, name);
       await NodeFSP.mkdir(folder, { recursive: true });
       await NodeFSP.writeFile(NodePath.join(folder, "kept"), "original");
-      await expect(claimOpenWhisprLibrary(place)).rejects.toThrow(openWhisprSeparate);
+      await expect(claimOpenWhisprLibrary(place, "1.12.8")).rejects.toThrow(openWhisprSeparate);
       expect(await NodeFSP.readFile(NodePath.join(folder, "kept"), "utf8")).toBe("original");
       await NodeFSP.rename(folder, folder + "-saved");
     }
@@ -660,15 +659,17 @@ describe("createNativeExternalApps", () => {
     const library = openWhisprOrdinaryData(accountHome);
     await NodeFSP.mkdir(NodePath.join(base, "ordinary-reservation"));
     await NodeFSP.mkdir(library, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(base, "ordinary-library"), "");
     const note = NodePath.join(library, "note");
     await NodeFSP.writeFile(note, "unclaimed");
-    await expect(claimOpenWhisprLibrary(place)).rejects.toThrow(openWhisprSeparate);
+    await expect(claimOpenWhisprLibrary(place, "1.12.8")).rejects.toThrow(openWhisprSeparate);
     await NodeFSP.unlink(note);
-    await claimOpenWhisprLibrary(place);
+    await claimOpenWhisprLibrary(place, "1.12.8");
     expect(await checkOpenWhisprLibrary(place, false)).toBe(library);
     await NodeFSP.rename(library, library + ".kept");
+    expect(await checkOpenWhisprLibrary(place, false)).toBe(library);
     await NodeFSP.mkdir(library);
-    await expect(checkOpenWhisprLibrary(place, false)).rejects.toThrow(openWhisprConflict);
+    expect(await checkOpenWhisprLibrary(place, false)).toBe(library);
   });
 
   it.each(["new", "private profile", "own library", "own copy"])(
@@ -1018,6 +1019,10 @@ describe("createNativeExternalApps", () => {
     for (const mod of manifest.mods) await apps.setMod(id, mod.id, true);
     prepare.mockClear();
     await createFakeBundle(managed, id, "1.12.10");
+    expect(await apps.status(id)).toMatchObject({ version: "1.12.10", enabledMods: [] });
+    expect(await NodeFSP.readFile(NodePath.join(root, id, "profile-version"), "utf8")).toBe(
+      "1.12.10",
+    );
     expect(await apps.install(id)).toMatchObject({
       installed: true,
       verified: true,

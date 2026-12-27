@@ -16,7 +16,7 @@
   "58eadeec20c78134": "두 OpenWhispr 앱은 키체인 항목을 공유합니다. 한쪽에서 로컬 데이터를 지우면 양쪽 모두에서 저장된 API 키와 로그인 정보를 사용할 수 없게 될 수 있습니다.",
   "fac2c43fbd3dcdc6": "먼저 OpenWhispr를 종료한 다음 Agent-Native에서 제거하세요. OpenWhispr의 ‘Launch at login’은 꺼 두세요.",
   "400eb13f38fd1a8c": "OpenWhispr 보관함이 변경되었습니다. 원래 보관함과 설치 기록을 복원한 다음 다시 여세요.",
-  "bec40be93dec8bf5": "두 OpenWhispr 보관함에 데이터가 있습니다. 둘 다 백업한 후 이전 Desktop 프로필의 data 폴더를 프로필 밖으로 옮기면 Mac의 보관함을 사용할 수 있습니다.",
+  "1f8d87a76f09d0fb": "이전 OpenWhispr 파일은 Agent-Native의 OpenWhispr 프로필에 남습니다. 열기를 누르면 Mac의 OpenWhispr 보관함을 사용합니다.",
   "610d8bd696346129": "다른 OpenWhispr 사본이 있는지 확인하지 못했습니다.",
   "7dd5edacd11dcea3": "OpenWhispr에서 활성화됨.",
   "4e2904b9e71ff10a": "이전 버전의 Agent-Native로 OpenWhispr를 설치했다면 Finder에서 열거나 로그인할 때 다른 보관함이 표시될 수 있습니다.",

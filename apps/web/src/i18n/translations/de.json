@@ -16,7 +16,7 @@
   "58eadeec20c78134": "Beide Kopien von OpenWhispr verwenden dieselben Schlüsselbundeinträge. Wenn du in einer Kopie lokale Daten löschst, können gespeicherte API-Schlüssel und Anmeldedaten in beiden verloren gehen.",
   "fac2c43fbd3dcdc6": "Beende zuerst OpenWhispr und deinstalliere es dann über Agent-Native. Lass „Launch at login“ in OpenWhispr ausgeschaltet.",
   "400eb13f38fd1a8c": "Die OpenWhispr-Mediathek hat sich geändert. Stelle die ursprüngliche Mediathek und die Installationsdaten wieder her, bevor du die App erneut öffnest.",
-  "bec40be93dec8bf5": "Zwei OpenWhispr-Mediatheken enthalten Daten. Sichere beide und verschiebe den Ordner „data“ aus dem älteren Desktop-Profil, um die Mediathek deines Mac zu verwenden.",
+  "1f8d87a76f09d0fb": "Ältere OpenWhispr-Dateien bleiben im OpenWhispr-Profil von Agent-Native. „Öffnen“ verwendet die OpenWhispr-Mediathek deines Mac.",
   "610d8bd696346129": "Weitere Kopien von OpenWhispr konnten nicht ermittelt werden.",
   "7dd5edacd11dcea3": "In OpenWhispr aktiv.",
   "4e2904b9e71ff10a": "Wenn du OpenWhispr mit einer früheren Agent-Native-Version installiert hast, kann beim Start über den Finder oder bei der Anmeldung eine andere Mediathek erscheinen.",

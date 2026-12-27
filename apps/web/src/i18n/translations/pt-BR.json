@@ -16,7 +16,7 @@
   "58eadeec20c78134": "As duas cópias do OpenWhispr compartilham itens das Chaves. Apagar os dados locais em uma delas pode impedir o uso das chaves de API e das credenciais salvas nas duas.",
   "fac2c43fbd3dcdc6": "Primeiro, encerre o OpenWhispr e desinstale-o pelo Agent-Native. Deixe a opção “Launch at login” desativada no OpenWhispr.",
   "400eb13f38fd1a8c": "A biblioteca do OpenWhispr mudou. Restaure a biblioteca original e os registros de instalação antes de abri-la novamente.",
-  "bec40be93dec8bf5": "Duas bibliotecas do OpenWhispr contêm dados. Faça backup de ambas e mova a pasta “data” para fora do perfil antigo do Desktop para usar a biblioteca do Mac.",
+  "1f8d87a76f09d0fb": "Os arquivos antigos ficam no perfil do OpenWhispr no Agent-Native. Abrir usa a biblioteca do OpenWhispr no Mac.",
   "610d8bd696346129": "Não foi possível verificar se há outras cópias do OpenWhispr.",
   "7dd5edacd11dcea3": "Ativo no OpenWhispr.",
   "4e2904b9e71ff10a": "Se você instalou o OpenWhispr com uma versão anterior do Agent-Native, outra biblioteca pode aparecer ao abrir pelo Finder ou ao iniciar a sessão.",
