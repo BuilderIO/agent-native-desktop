@@ -53,6 +53,22 @@ it("matches all enabled native app and mod IDs to the desktop installer", async 
     "transcript-corrections",
     "caption-check",
   ]);
+  expect(manifests.anarlog).toMatchObject({
+    version: "2.0.22",
+    teamId: "6SLY7V277V",
+    minDarwinMajor: 25,
+    verifyGatekeeper: true,
+  });
+  expect(nativeExternalListing("anarlog")).toMatchObject({
+    version: manifests.anarlog?.version,
+    source: manifests.anarlog?.sourceUrl,
+    storeEnabled: false,
+  });
+  expect(nativeExternalDiscoveryMods("anarlog")).toEqual([]);
+  expect(nativeExternalListing("anarlog")?.mods.map((mod) => mod.id)).toEqual([
+    "check-summary-details",
+    "find-missed-notes",
+  ]);
   expect(manifests.meetily).toMatchObject({
     version: "0.5.1",
     sourceUrl: "https://github.com/Zackriya-Solutions/meetily",

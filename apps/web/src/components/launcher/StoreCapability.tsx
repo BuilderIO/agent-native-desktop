@@ -35,9 +35,11 @@ function scope(app: Listing) {
     if (app.id === "musescore") return "musescore";
     if (app.id === "hex") return "hex";
     if (app.id === "openwhispr") return "openwhispr";
+    if (app.id === "anarlog") return "anarlog";
     if (app.id === "meetily") return "meetily";
     if (app.id === "helio") return "helio";
     if (app.id === "audacity") return "audacity";
+    if (app.id === "handy") return "handy";
     if (app.id === "mixxx") return "mixxx";
     if (app.id === "dbeaver") return "sql";
     if (app.id === "appflowy") return "documents";
@@ -109,12 +111,16 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
           " " +
           gt`Both copies of OpenWhispr share Keychain items. Erasing local data in either copy can make saved API keys and sign-in unavailable in both.`
         );
+      case "anarlog":
+        return gt`Choose Apple Speech and upload a recording. For summaries, select Apple Intelligence in Settings. Export Markdown to Anarlog’s Downloads folder to use the menu bar tools.`;
       case "meetily":
         return gt`Meetily Community needs an Apple silicon Mac. Get downloads the app (48.1 MB) and five model files from Hugging Face (3.41 GB). Uninstall keeps your meetings, recordings and models. You can import audio without microphone access. Allow Accessibility to attach text, edit the meeting title or use transcript tools.`;
       case "helio":
         return gt`Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale or ready-made arpeggio patterns.`;
       case "audacity":
         return gt`Audacity opens in its own native window inside a macOS sandbox with external plug-ins and network access off. Work in its isolated profile folder and check the Mods tab for startup and scaling options.`;
+      case "handy":
+        return gt`Handy needs an Apple silicon Mac, a speech model, Microphone and Accessibility. If you already have Handy, use that copy. Quit Handy before switching from Finder to Agent-Native.`;
       case "mixxx":
         return gt`Mixxx opens in its own native window with a dedicated offline library folder. Check the Mods tab for classic VU meters and interface scaling.`;
       case "native":

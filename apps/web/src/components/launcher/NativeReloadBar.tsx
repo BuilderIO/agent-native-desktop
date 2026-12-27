@@ -132,6 +132,12 @@ export function NativePaneAction({
           </div>
         </div>
       </div>
+      {app.id === "handy" && managed && state?.earlierLibrary && (
+        <p
+          role="status"
+          className="text-xs text-muted-foreground"
+        >{gt`Older Handy files stay in Agent-Native’s Handy profile. Open uses your Mac’s Handy library.`}</p>
+      )}
       {app.id === "openwhispr" && managed && state?.earlierLibrary && (
         <p
           role="status"

@@ -82,13 +82,21 @@ function modsFor(id: string) {
   return mods;
 }
 
-export const { storeSearchCatalog, searchStoreApps, suggestStoreMods } = createStoreCatalog({
+// Shared listings can arrive before their login behavior is ready for Desktop.
+const listed = (id: string) => id !== "anarlog";
+const catalog = createStoreCatalog({
   liveArtcraftApps,
   liveWorkspaceApps,
-  modsFor,
+  // Exclude hidden mods before the catalog ranks and caps suggestions at three.
+  modsFor: (id) => (listed(id) ? modsFor(id) : []),
   t3Id: T3_APP_ID,
   t3Name: T3_APP_NAME,
 });
+
+export const storeSearchCatalog = catalog.storeSearchCatalog.filter((app) => listed(app.id));
+export const searchStoreApps: typeof catalog.searchStoreApps = (query, category) =>
+  catalog.searchStoreApps(query, category).filter((app) => listed(app.id));
+export const suggestStoreMods = catalog.suggestStoreMods;
 
 function storeModTitle(appId: string, modId: string) {
   const listed = storeSearchCatalog

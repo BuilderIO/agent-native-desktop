@@ -10,9 +10,11 @@ import { render } from "../../../test/render";
 import {
   editors,
   isAppInstalled,
+  liveTab,
   rememberNativeInstall,
   removalReceipt,
   removeEditor,
+  restoreEditorTab,
 } from "./library";
 import { uninstallApp } from "./uninstall";
 import { removeNativeMod } from "./removalRecovery";
@@ -410,19 +412,23 @@ it.each([
   },
 );
 
-it.each([
-  "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
-  "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
-  "Quit the running isolated OpenWhispr instance before removing it.",
-])("keeps OpenWhispr installed without AI recovery when busy: %s", async (reason) => {
-  vi.clearAllMocks();
-  const target = editors.find((entry) => entry.id === "openwhispr")!;
-  rememberNativeInstall(target.id, "1.12.8");
-  const receipt = removalReceipt(target.id);
+const legacyWarning =
+  "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.";
+
+const openWhisprWarning =
+  "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr.";
+
+async function refusedRemoval(id: string, reason: string, expected: string, status: string) {
+  const target = editors.find((entry) => entry.id === id)!;
+  rememberNativeInstall(id, "1");
+  restoreEditorTab(id, true);
+  const pane = liveTab(id);
+  expect(pane).toBeDefined();
+  const receipt = removalReceipt(id);
   source.mockImplementation(async ({ action }) => {
     if (action === "nativeExternalRemove")
       throw new Error("Error invoking remote method 'desktop:launcher-source': Error: " + reason);
-    return { nativeExternal: { id: target.id, installed: true, mods: [] } };
+    return { nativeExternal: { id, installed: true, mods: [] } };
   });
   await using _screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -435,24 +441,63 @@ it.each([
     const done = uninstallApp(target);
     const dialog = page.getByRole("alertdialog");
     await expect.element(dialog).toBeVisible();
-    expect(dialog.element().textContent).toContain(
-      "OpenWhispr and its tools will be removed. Your notes, settings and models stay on this Mac.",
-    );
+    if (id === "openwhispr")
+      expect(dialog.element().textContent).toContain(
+        "OpenWhispr and its tools will be removed. Your notes, settings and models stay on this Mac.",
+      );
     await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
-    expect(await done).toBe("busy");
-    await expect
-      .element(
-        page.getByText(
-          "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
-          { exact: true },
-        ),
-      )
-      .toBeVisible();
-    expect(removalReceipt(target.id)).toBe(receipt);
-    expect(handoff).not.toHaveBeenCalled();
+    expect(await done).toBe(status);
+    await expect.element(page.getByText(expected, { exact: true })).toBeVisible();
+    expect(document.body.textContent).not.toContain("/private/");
+    expect(liveTab(id)).toBe(pane);
+    expect(removalReceipt(id)).toBe(receipt);
     expect(open).not.toHaveBeenCalled();
   } finally {
-    source.mockResolvedValue({ nativeExternal: { id: target.id, installed: false, mods: [] } });
+    source.mockResolvedValue({ nativeExternal: { id, installed: false, mods: [] } });
     await removeEditor(target);
   }
+  expect(liveTab(id)).toBeUndefined();
+}
+
+it.each([
+  ["openwhispr", legacyWarning, openWhisprWarning],
+  ["openwhispr", openWhisprWarning, openWhisprWarning],
+  [
+    "openwhispr",
+    "Quit the running isolated OpenWhispr instance before removing it.",
+    openWhisprWarning,
+  ],
+  ["anarlog", "Quit Anarlog before removing it.", "Quit Anarlog, then uninstall it."],
+  [
+    "anarlog",
+    "Quit the other copy of Anarlog before removing this one.",
+    "Quit Anarlog, then uninstall it.",
+  ],
+  [
+    "meetily",
+    "Quit the running isolated Meetily Community instance before removing it.",
+    "Quit Meetily Community, then uninstall it.",
+  ],
+  ["handy", "Quit Handy first, then try again in Agent-Native.", "Quit Handy, then uninstall it."],
+])("keeps the %s pane open without AI recovery when busy: %s", async (id, reason, expected) => {
+  vi.clearAllMocks();
+  await refusedRemoval(id, reason, expected, "busy");
+  expect(handoff).not.toHaveBeenCalled();
 });
+
+it.each(["unavailable", "rejected", "private"] as const)(
+  "shows the uninstall failure without AI recovery (%s)",
+  async (outcome) => {
+    vi.clearAllMocks();
+    if (outcome === "rejected") handoff.mockRejectedValueOnce(new Error("No provider"));
+    else handoff.mockResolvedValueOnce({ status: "unavailable", message: "Offline" });
+    const reason = "Could not check whether Anarlog is running.";
+    await refusedRemoval(
+      "anarlog",
+      outcome === "private" ? "Locked file /private/fixture" : reason,
+      outcome === "private" ? "Could not remove this app." : reason,
+      outcome === "rejected" ? "failed" : "unavailable",
+    );
+    expect(handoff).toHaveBeenCalledOnce();
+  },
+);

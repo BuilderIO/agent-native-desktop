@@ -917,7 +917,12 @@ export function createSourceLauncher(
         id,
         {
           // Leave terminals and recording apps running until the user quits them.
-          canQuit: id !== "ghostty" && id !== "meetily" && id !== "openwhispr",
+          canQuit:
+            id !== "ghostty" &&
+            id !== "handy" &&
+            id !== "meetily" &&
+            id !== "openwhispr" &&
+            id !== "anarlog",
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
@@ -4333,7 +4338,7 @@ export function createSourceLauncher(
         : { meeting: { token: result.token, title: result.title, count: result.count } };
     }
     if (action === "nativeSelection") {
-      if (id === "openwhispr") return { nativeSelectedText: "" };
+      if (id === "openwhispr" || id === "anarlog") return { nativeSelectedText: "" };
       if (id === "hex") {
         const focused = () =>
           !!owner && !owner.isDestroyed() && owner.getType() === "window" && owner.isFocused();

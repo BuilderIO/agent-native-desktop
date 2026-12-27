@@ -176,6 +176,8 @@ async function confirmUninstall(
   async function uninstallEditor(target: ArtcraftApp, approved?: Details) {
     const appId = target.id;
     const attached = approved?.ids ?? approved?.names;
+    // Keep the error local to this request while recovery checks for a connected agent.
+    let failure = m(msg("Could not remove this app."));
     const remove = async (signal?: AbortSignal): Promise<RemovalStatus> => {
       if (!receipt || removalReceipt(appId) !== receipt || signal?.aborted) return "declined";
       if (hasPendingGets(appId)) return "busy";
@@ -203,9 +205,11 @@ async function confirmUninstall(
       const verify = attached?.length
         ? async () => (await uninstallDetails(target))?.names?.length === 0
         : undefined;
-      const removed = await removeEditor(target, verify);
+      const removed = await removeEditor(target, verify, (message) => {
+        failure = message;
+      });
       if (removed === "busy") {
-        toastManager.add({ type: "error", title: uninstallQuitMessage(appId) });
+        toastManager.add({ type: "error", title: uninstallQuitMessage(target) });
         return "busy";
       }
       if (!removed || removalReceipt(appId)) return "failed";
@@ -213,9 +217,12 @@ async function confirmUninstall(
       return "ok";
     };
     // A chat request already has an agent. Only a failed menu action needs a recovery chat.
-    return currentChat
-      ? remove().catch(() => "failed" as const)
-      : removeWithRecovery({ appId }, remove);
+    if (currentChat) return remove().catch(() => "failed" as const);
+    const outcome = await removeWithRecovery({ appId }, remove);
+    if (outcome === "failed" || outcome === "unavailable") {
+      toastManager.add({ type: "error", title: failure });
+    }
+    return outcome;
   }
 
   if ("appId" in app || opensWebsite(app) || app.id === t3App.id) {
@@ -242,30 +249,36 @@ async function confirmUninstall(
   const confirmed = await confirmDesktopAction({
     title: m(msg`Uninstall ${{ name: app.name }}?`),
     description:
-      app.id === "openwhispr"
+      app.id === "handy"
         ? m(
             msg(
-              "OpenWhispr and its tools will be removed. Your notes, settings and models stay on this Mac.",
+              "This removes Handy and its mods. Your history, settings, models and chats stay on this Mac.",
             ),
           )
-        : app.id === "mailcraft"
-          ? [
-              m(msg("This removes MailCraft and its mods. Your browser mailbox and chats stay.")),
-              ...(hasMacTools && details?.macMail !== false
-                ? [
-                    m(
-                      msg(
-                        "All mail stored by MailCraft for Mac is deleted, including imported copies. Mail on the server and saved passwords in Keychain stay.",
-                      ),
-                    ),
-                  ]
-                : []),
-            ].join(" ")
-          : m(
+        : app.id === "openwhispr"
+          ? m(
               msg(
-                "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+                "OpenWhispr and its tools will be removed. Your notes, settings and models stay on this Mac.",
               ),
-            ),
+            )
+          : app.id === "mailcraft"
+            ? [
+                m(msg("This removes MailCraft and its mods. Your browser mailbox and chats stay.")),
+                ...(hasMacTools && details?.macMail !== false
+                  ? [
+                      m(
+                        msg(
+                          "All mail stored by MailCraft for Mac is deleted, including imported copies. Mail on the server and saved passwords in Keychain stay.",
+                        ),
+                      ),
+                    ]
+                  : []),
+              ].join(" ")
+            : m(
+                msg(
+                  "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+                ),
+              ),
     warning: unsaved
       ? m(msg`You have unsaved changes in ${{ name: app.name }}. Save them before uninstalling.`)
       : liveTab(app.id)

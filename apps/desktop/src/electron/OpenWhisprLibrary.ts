@@ -36,9 +36,16 @@ export interface OpenWhisprPlace {
   readonly accountHome: string;
   /** Where people put their own copy. */
   readonly applications: readonly string[];
+  readonly observeCopy?: (path: string) => Promise<void>;
 }
 
-async function hasSeparateCopy({ execFile, bundleId, base, applications }: OpenWhisprPlace) {
+async function hasSeparateCopy({
+  execFile,
+  bundleId,
+  base,
+  applications,
+  observeCopy,
+}: OpenWhisprPlace) {
   const { stdout } = await execFile("/usr/bin/osascript", [
     "-l",
     "JavaScript",
@@ -51,12 +58,15 @@ async function hasSeparateCopy({ execFile, bundleId, base, applications }: OpenW
     throw new Error("Could not check for other copies of OpenWhispr.");
   const real = (path: string) => NodeFSP.realpath(path).catch(() => path);
   const own = (await real(base)) + NodePath.sep;
-  for (const path of [...applications, ...(registered as string[])]) {
+  let found = false;
+  for (const path of new Set([...applications, ...(registered as string[])])) {
     // Launch Services remembers removed and trashed apps.
     if (path.includes(`${NodePath.sep}.Trash${NodePath.sep}`) || !(await entry(path))) continue;
-    if (!(await real(path)).startsWith(own)) return true;
+    if ((await real(path)).startsWith(own)) continue;
+    found = true;
+    await observeCopy?.(path);
   }
-  return false;
+  return found;
 }
 
 // Reserve the mode before touching the user's folders. A missing receipt
@@ -65,11 +75,14 @@ const reservation = (base: string) => NodePath.join(base, "ordinary-reservation"
 export const openWhisprConflict =
   "OpenWhispr’s library changed. Restore the original library and its installation records before opening it again.";
 
-async function checkDirectories(...paths: string[]) {
-  for (const path of paths) {
-    const info = await entry(path);
-    if (info && !info.isDirectory()) throw new Error(openWhisprSeparate);
-  }
+// Finder follows the account's cache root, which may live on another disk.
+// Keep the guest path below that root and never follow a redirected app folder.
+async function checkModelCache(home: string) {
+  const root = NodePath.join(home, ".cache");
+  const cache = await entry(root);
+  if (cache && !(await NodeFSP.stat(root)).isDirectory()) throw new Error(openWhisprConflict);
+  const models = await entry(NodePath.join(root, "openwhispr"));
+  if (models && !models.isDirectory()) throw new Error(openWhisprConflict);
 }
 
 export async function openWhisprLibrary(base: string, accountHome: string) {
@@ -78,7 +91,7 @@ export async function openWhisprLibrary(base: string, accountHome: string) {
   if (!info && !intent) return undefined;
   if (info && !info.isFile()) throw new Error(openWhisprSeparate);
   const version = await readLibraryClaim(marker(base)).catch(() => null);
-  if (!intent?.isDirectory() || !version) throw new Error(openWhisprConflict);
+  if ((intent && !intent.isDirectory()) || !version) throw new Error(openWhisprConflict);
   return openWhisprOrdinaryData(accountHome);
 }
 
@@ -114,20 +127,13 @@ async function libraryChoice(place: OpenWhisprPlace, installing: boolean) {
     }
   }
   if (intent && !intent.isDirectory()) throw new Error(openWhisprConflict);
+  if (await hasSeparateCopy(place)) throw new Error(openWhisprSeparate);
   if (!(await accountLibrary(accountHome, "open-whispr", claimed)))
     throw new Error(openWhisprSeparate);
   const ordinary = openWhisprOrdinaryData(accountHome);
-  const cache = NodePath.join(accountHome, ".cache");
-  const models = NodePath.join(cache, "openwhispr");
-  const bridge = NodePath.join(accountHome, ".openwhispr");
-  await checkDirectories(cache, models, bridge);
-  if (await hasSeparateCopy(place)) throw new Error(openWhisprSeparate);
+  await checkModelCache(accountHome);
   if (claimed) return openWhisprLibrary(base, accountHome);
-  if (
-    (await entry(NodePath.join(NodePath.dirname(ordinary), "OpenWhispr"))) ||
-    (await entry(bridge)) ||
-    (await entry(models))
-  )
+  if (!(await accountLibrary(accountHome, "OpenWhispr", false)))
     throw new Error(openWhisprSeparate);
   return ordinary;
 }
@@ -151,7 +157,8 @@ export async function claimOpenWhisprLibrary(place: OpenWhisprPlace, version: st
   const pending = reservation(place.base);
   if (!(await entry(pending))) await NodeFSP.mkdir(pending, { mode: 0o700 });
   await NodeFSP.mkdir(data, { recursive: true, mode: 0o700 });
-  if ((await NodeFSP.readdir(data)).length) throw new Error(openWhisprSeparate);
+  if ((await NodeFSP.readdir(data)).some((name) => name !== ".DS_Store"))
+    throw new Error(openWhisprSeparate);
   const temp = await NodeFSP.mkdtemp(NodePath.join(pending, "claim-"));
   const file = NodePath.join(temp, "identity");
   try {
@@ -166,21 +173,32 @@ export async function claimOpenWhisprLibrary(place: OpenWhisprPlace, version: st
 // the CLI bridge. Link only its cache so every launch route finds the same files.
 export async function shareOpenWhisprCache(profile: string, accountHome: string) {
   const target = NodePath.join(accountHome, ".cache", "openwhispr");
-  await checkDirectories(NodePath.dirname(target), target);
+  await checkModelCache(accountHome);
   await NodeFSP.mkdir(target, { recursive: true, mode: 0o700 });
   const cache = NodePath.join(profile, "home", ".cache");
   await NodeFSP.mkdir(cache, { recursive: true, mode: 0o700 });
   if (!(await NodeFSP.lstat(cache)).isDirectory())
     throw new Error("OpenWhispr needs a private cache directory.");
   const link = NodePath.join(cache, "openwhispr");
-  try {
+  const existing = await entry(link);
+  if (existing?.isSymbolicLink() && (await NodeFSP.readlink(link)) === target) return;
+  if (existing?.isDirectory()) {
+    // A rollback may have downloaded models into this private folder.
+    const backup = await NodeFSP.mkdtemp(NodePath.join(cache, "kept-models-"));
+    await NodeFSP.rename(link, NodePath.join(backup, "openwhispr"));
+  } else if (existing && !existing.isSymbolicLink()) throw new Error(openWhisprConflict);
+  if (!existing?.isSymbolicLink()) {
     await NodeFSP.symlink(target, link, "dir");
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    if ((await NodeFSP.readlink(link).catch(() => null)) !== target)
-      throw new Error(
-        "OpenWhispr's model folder changed. Keep it and check it before continuing.",
-        { cause: error },
-      );
+    return;
+  }
+  // Replace the link itself, without opening or deleting its old target.
+  const pending = await NodeFSP.mkdtemp(NodePath.join(cache, "link-"));
+  const next = NodePath.join(pending, "openwhispr");
+  try {
+    await NodeFSP.symlink(target, next, "dir");
+    await NodeFSP.rename(next, link);
+  } finally {
+    await NodeFSP.unlink(next).catch(() => {});
+    await NodeFSP.rmdir(pending).catch(() => {});
   }
 }

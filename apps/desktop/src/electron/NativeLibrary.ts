@@ -25,7 +25,7 @@ export async function accountLibrary(home: string, name: string, claimed: boolea
     if (!info) return true;
     if (!info.isDirectory()) return false;
   }
-  return claimed || (await NodeFSP.readdir(data)).length === 0;
+  return claimed || (await NodeFSP.readdir(data)).every((name) => name === ".DS_Store");
 }
 
 export async function readLibraryClaim(path: string) {
