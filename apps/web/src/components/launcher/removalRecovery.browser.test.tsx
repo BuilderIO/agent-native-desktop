@@ -252,7 +252,11 @@ it.each([
     const done = uninstallApp(target);
     if (state === "edit") {
       await expect
-        .element(page.getByText(`You have unsaved changes in ${target.name}.`))
+        .element(
+          page.getByText(
+            `You have unsaved changes in ${target.name}. Save them before uninstalling.`,
+          ),
+        )
         .toBeVisible();
       expect(await done).toBe("declined");
       expect(remove).not.toHaveBeenCalled();

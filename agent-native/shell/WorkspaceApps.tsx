@@ -1037,8 +1037,7 @@ function openLauncherFrame(): HTMLIFrameElement | undefined {
     document.querySelectorAll<HTMLIFrameElement>("iframe[data-launcher-app-frame]:not([inert])"),
   ).find(
     (candidate) =>
-      candidate.closest("[inert]") == null &&
-      candidate.checkVisibility({ opacityProperty: true }),
+      candidate.closest("[inert]") == null && candidate.checkVisibility({ opacityProperty: true }),
   );
 }
 
