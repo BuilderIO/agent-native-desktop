@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   ),
   chat: vi.fn(async (_path: string, _prompt: string) => {}),
   editor: vi.fn(),
+  changes: vi.fn(),
   confirm: vi.fn(async (_message: string) => true),
   toastAdd: vi.fn(),
 }));
@@ -38,6 +39,7 @@ vi.mock("./useSourceChat", () => ({ useSourceChat: () => mocks.chat }));
 vi.mock("./library", async (original) => ({
   ...(await original<typeof import("./library")>()),
   setEditor: mocks.editor,
+  noteModChanges: mocks.changes,
 }));
 vi.mock("~/confirmDialog", () => ({ requestConfirmDialog: mocks.confirm }));
 vi.mock("../ui/toast", () => ({ toastManager: { add: mocks.toastAdd } }));
@@ -166,7 +168,12 @@ it("prepares source workspace, reviews diff, builds preview, keeps, and rolls ba
 
   await advanced("restore");
   await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
-  await vi.waitFor(() => expect(onEditionChange).toHaveBeenCalledTimes(3));
+  await vi.waitFor(() =>
+    expect(mocks.changes).toHaveBeenCalledWith([
+      { appId: "figcraft", id: "source-edition", update: true },
+    ]),
+  );
+  expect(onEditionChange).toHaveBeenCalledTimes(2);
 });
 
 it("explains the first build and preserves in-flight build progress and result across navigation", async () => {

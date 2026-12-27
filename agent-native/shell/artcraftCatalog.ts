@@ -310,9 +310,9 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     source: "https://github.com/UCSLabs/mailcraft",
     url: "",
     web: {
-      version: "0.17.1",
-      url: "https://github.com/UCSLabs/mailcraft/releases/download/v0.17.1/mailcraft-web-0.17.1.zip",
-      sha256: "33e3bd54ed1d51875c5065fc0730cc914b3d83d97fa205df8deb76dc4edfb8d1",
+      version: "0.19.0",
+      url: "https://github.com/UCSLabs/mailcraft/releases/download/v0.19.0/mailcraft-web-0.19.0.tar.gz",
+      sha256: "fe51834b234c370240a44e53896116898348558e6bc364ea36b85ef23a260cf1",
       ...editorDownloads.mailcraft,
     },
   },

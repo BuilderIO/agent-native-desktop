@@ -52,7 +52,6 @@ interface MultipleModelSendInput {
   readonly composerRef: ComposerHandleRef;
   readonly promptRef: { current: string };
   readonly runtimeMode: RuntimeMode;
-  readonly startFromOrigin: boolean;
   readonly worktreeRepositories: ReadonlyArray<{ readonly path: string }> | undefined;
   readonly resetLocalDispatch: ReturnType<typeof useLocalDispatchState>["resetLocalDispatch"];
   readonly setThreadError: ReturnType<typeof makeThreadErrorSetter>;
@@ -74,7 +73,6 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
     composerRef,
     promptRef,
     runtimeMode,
-    startFromOrigin,
     worktreeRepositories,
     resetLocalDispatch,
     setThreadError,
@@ -91,7 +89,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
   return async ({
     threadId,
     project,
-    branch,
+    readWorktreeStart,
     selections,
     targets,
     sendSnapshot,
@@ -106,7 +104,11 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
   }: {
     readonly threadId: ThreadId;
     readonly project: EnvironmentProject;
-    readonly branch: string;
+    /** The draft's base as it is now; without a branch, the server finds the default. */
+    readonly readWorktreeStart: () => {
+      readonly branch: string | null;
+      readonly startFromOrigin: boolean;
+    };
     readonly selections: ReadonlyArray<ModelSelection>;
     readonly targets: ReadonlyArray<MultipleModelTarget>;
     readonly sendSnapshot: ComposerSendSnapshot;
@@ -144,6 +146,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
         boundAttachmentIds(attachments, attachmentsSnapshot),
       );
       const title = deriveComposerSendTitle(sendSnapshot, m);
+      const { branch, startFromOrigin } = readWorktreeStart();
       clearComposerDraftContent(composerDraftTarget);
       if (currentRouteThreadKeyRef.current === routeThreadKey) {
         promptRef.current = "";
@@ -213,7 +216,7 @@ export function useMultipleModelSend(input: MultipleModelSendInput) {
                     },
                     prepareWorktree: {
                       projectCwd: project.workspaceRoot,
-                      baseBranch: branch,
+                      ...(branch === null ? {} : { baseBranch: branch }),
                       requireWorktree: true,
                       ...(startFromOrigin ? { startFromOrigin: true } : {}),
                       ...(worktreeRepositories ? { repositories: worktreeRepositories } : {}),

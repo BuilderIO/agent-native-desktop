@@ -1,3 +1,4 @@
+import { protectDesktopUpgrade } from "./persistence/desktopUpgradeBackup.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { PosixProbeTimeoutStart } from "@t3tools/shared/shell";
 import * as Deferred from "effect/Deferred";
@@ -19,6 +20,8 @@ const layerServer = Layer.unwrap(
     // Before anything opens the database: one server per T3 home.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
     yield* ServerOwnership.claimServerOwnerMachine(config.serverRuntimeStatePath);
+
+    if (config.mode === "desktop") yield* protectDesktopUpgrade(config.dbPath);
 
     // fixPath rewrites PATH, so pin the launcher the shell chose before it does.
     const invokedAs = (yield* resolveLauncherPath) ?? (yield* HostProcess.InvokedAs);

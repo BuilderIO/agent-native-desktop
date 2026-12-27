@@ -21,7 +21,8 @@ import { appAtomRegistry } from "../../state/atom-registry";
 import { environmentServerConfigsAtom } from "../../state/server";
 import { connectedEnvironmentIdsAtom } from "../../state/presentation";
 import { readEnvironmentScope, readEnvironmentScopeDenied } from "../../state/session";
-import { clearComposerDraft } from "../../state/use-composer-drafts";
+import { clearComposerDraft, readThreadWriterInput } from "../../state/use-composer-drafts";
+import { liveConfirmedThreadModelSelection } from "../../state/confirmedThreadModel";
 import {
   environmentThreadShells,
   showLatestThreadRows,
@@ -55,6 +56,15 @@ function environmentSupportsAutoSettleOptOut(
   return (
     appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
       .threadAutoSettleOptOut === true
+  );
+}
+
+function environmentSupportsChatTextModelPick(
+  environmentId: EnvironmentThreadShell["environmentId"],
+) {
+  return (
+    appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId)?.environment.capabilities
+      .chatTextModelPick === true
   );
 }
 
@@ -756,12 +766,28 @@ export function useThreadListActions(): {
       return false;
     }
 
+    const writerInput = readThreadWriterInput(
+      thread,
+      environmentSupportsChatTextModelPick(thread.environmentId),
+      liveConfirmedThreadModelSelection(thread.environmentId, thread.id),
+    );
+    if (!writerInput) {
+      Dialog.alert(
+        m(msg("Could not regenerate title")),
+        m(
+          msg(
+            "This environment's server does not support this chat's picked model yet. Update the server to use the model you picked for this chat.",
+          ),
+        ),
+      );
+      return false;
+    }
     titleRegenerationInFlightThreadKeys.current.add(key);
     selectionHaptic();
     return (async () => {
       const result = await regenerateTitle({
         environmentId: thread.environmentId,
-        input: { threadId: thread.id },
+        input: writerInput,
       });
       if (result._tag === "Failure") {
         const error = Cause.squash(result.cause);
@@ -1430,6 +1456,7 @@ export function useThreadListActions(): {
     if (threads.length === 0) return 0;
     const failures: string[] = [];
     const eligible: EnvironmentThreadShell[] = [];
+    const writerInputs = new Map<string, NonNullable<ReturnType<typeof readThreadWriterInput>>>();
     for (const thread of threads) {
       const key = scopedThreadKey(thread.environmentId, thread.id);
       if (
@@ -1452,6 +1479,22 @@ export function useThreadListActions(): {
         );
         continue;
       }
+      const writerInput = readThreadWriterInput(
+        thread,
+        environmentSupportsChatTextModelPick(thread.environmentId),
+        liveConfirmedThreadModelSelection(thread.environmentId, thread.id),
+      );
+      if (!writerInput) {
+        failures.push(
+          m(
+            msg(
+              "This environment's server does not support this chat's picked model yet. Update the server to use the model you picked for this chat.",
+            ),
+          ),
+        );
+        continue;
+      }
+      writerInputs.set(key, writerInput);
       titleRegenerationInFlightThreadKeys.current.add(key);
       eligible.push(thread);
     }
@@ -1463,7 +1506,7 @@ export function useThreadListActions(): {
         return (async () => {
           const result = await regenerateTitle({
             environmentId: thread.environmentId,
-            input: { threadId: thread.id },
+            input: writerInputs.get(key)!,
           });
           if (result._tag === "Failure") {
             failures.push(

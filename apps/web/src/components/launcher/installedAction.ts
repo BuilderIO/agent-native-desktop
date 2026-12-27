@@ -7,6 +7,7 @@ import {
   confirmPackageRestore,
   editors,
   isAppInstalled,
+  noteModChanges,
   packageHistory,
 } from "./library";
 
@@ -114,6 +115,8 @@ export async function applyEditorUpdate(
       after.activeVersion !== current.version
     )
       return { status: "failed", message: editionMessages.failed };
+    if (editors.some((app) => app.id === id && app.web))
+      noteModChanges([{ appId: id, id: "source-edition", update: true }]);
     return {
       status: "ok",
       message: editionMessages.ready,
