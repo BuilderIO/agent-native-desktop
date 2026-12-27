@@ -2556,3 +2556,61 @@ it.each(["open", "cancel", "hidden", "failed", "oversize", "cancel-write", "time
     }
   },
 );
+
+it("shows a clear message when the PDF viewer cannot open the preview", async () => {
+  const guest = { postMessage: vi.fn(), focus: vi.fn() } as unknown as Window;
+  const frame = { contentWindow: guest, focus: vi.fn() } as unknown as HTMLIFrameElement;
+  const origin = "t3code://wordcraft.artcraft.invalid";
+  const finishPrintPreview = vi.fn(async () => false);
+  const desktopBridge = { stagePrintPreview: async () => "preview", finishPrintPreview };
+  const host = Object.assign(new EventTarget(), {
+    document: { activeElement: frame, defaultView: { desktopBridge } },
+  }) as unknown as Window;
+  const ui = createTestNotifier();
+  const paper = { widthPt: 612, heightPt: 792 };
+  class PreviewWorker {
+    onmessage?: (event: { data: Uint8Array }) => void;
+    postMessage() {
+      this.onmessage?.({ data: new Uint8Array(pdfHeader) });
+    }
+    terminate = vi.fn();
+  }
+  vi.stubGlobal("Worker", PreviewWorker);
+  const handle = connectEditorPrint(host, frame, "wordcraft", origin, () => true, {
+    coordinator: createPrintCoordinator(),
+    notifier: ui.notifier,
+    hasUserActivation: () => true,
+    renderPdf: async () => ({ paper, sheets: [{ ...paper, turned: false, png: letterPng }] }),
+  });
+  try {
+    host.dispatchEvent(
+      Object.assign(new Event("message"), {
+        source: guest,
+        origin,
+        data: {
+          channel: "artcraft:print",
+          kind: "pdf",
+          jobId: 1,
+          title: "Sample",
+          bytes: pdfHeader,
+        },
+      }),
+    );
+    await flushMicrotasks();
+    expect(finishPrintPreview).toHaveBeenCalledExactlyOnceWith("preview", true);
+    expect(ui.failures).toEqual([
+      {
+        reason: "print-not-started",
+        title: "Printing didn't start",
+        description: "Try printing again.",
+      },
+    ]);
+    expect(guest.postMessage).toHaveBeenCalledWith(
+      { channel: "artcraft:print:done", jobId: 1 },
+      origin,
+    );
+  } finally {
+    handle.disconnect();
+    vi.unstubAllGlobals();
+  }
+});
