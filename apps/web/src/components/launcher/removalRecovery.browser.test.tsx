@@ -242,7 +242,7 @@ it("keeps clicks and focus out of a hidden pane while it answers", async () => {
       <input aria-label="Chat" />
       <section className="hidden">
         <button className="pointer-events-auto size-full">Reopen</button>
-        <iframe title="Editor" srcDoc="<input autofocus>" />
+        <iframe title="Editor" sandbox="" srcDoc="<input autofocus>" />
       </section>
     </>,
   );
