@@ -1,4 +1,9 @@
 {
+  "4898fb0ed20c763e": "Handy turns speech into text on your Mac. Download a speech model once, then dictate offline or transcribe an audio file. The optional tools work on a copy of a Handy JSON transcript.",
+  "a3713a8c4441bb71": "Dictate into the text field you’re using with a keyboard shortcut",
+  "427097f5f64dc6b0": "Transcribe recordings locally without sending audio to a server",
+  "449b1e1f62db59eb": "Turn spoken line and paragraph commands into breaks with Spoken formatting",
+  "148e053cab37df57": "Expand saved phrases with Voice snippets and undo edits without changing the original file",
   "88feeaa831d1a31b": "Spoken formatting",
   "334aef1c01d82438": "Turn spoken line and paragraph commands into breaks in selected Handy transcript text.",
   "d4205861a620d678": "Voice snippets",

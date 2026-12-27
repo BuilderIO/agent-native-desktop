@@ -1,4 +1,9 @@
 {
+  "4898fb0ed20c763e": "Handy omvandlar tal till text på din Mac. Ladda ner en talmodell en gång för att diktera offline eller transkribera en ljudfil. De valfria verktygen arbetar med en kopia av en Handy-transkription i JSON-format.",
+  "a3713a8c4441bb71": "Diktera i det aktiva textfältet med ett kortkommando",
+  "427097f5f64dc6b0": "Transkribera inspelningar lokalt utan att skicka ljud till en server",
+  "449b1e1f62db59eb": "Omvandla talade kommandon till rad- och styckebrytningar med Röststyrd formatering",
+  "148e053cab37df57": "Utöka sparade fraser med Röstgenvägar och ångra ändringar utan att ändra originalfilen",
   "88feeaa831d1a31b": "Röststyrd formatering",
   "334aef1c01d82438": "Gör om talade kommandon i den markerade Handy-transkriptionen till rad- och styckebrytningar.",
   "d4205861a620d678": "Röstgenvägar",

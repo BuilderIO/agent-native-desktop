@@ -1,4 +1,9 @@
 {
+  "4898fb0ed20c763e": "Handy zamienia mowę na tekst na Macu. Wystarczy raz pobrać model mowy, aby dyktować offline lub transkrybować pliki audio. Opcjonalne narzędzia działają na kopii transkrypcji Handy w formacie JSON.",
+  "a3713a8c4441bb71": "Dyktuj w aktywnym polu tekstowym za pomocą skrótu klawiszowego",
+  "427097f5f64dc6b0": "Transkrybuj nagrania lokalnie bez wysyłania dźwięku na serwer",
+  "449b1e1f62db59eb": "Zamieniaj polecenia głosowe na podziały wierszy i akapitów za pomocą narzędzia Formatowanie głosem",
+  "148e053cab37df57": "Rozwijaj zapisane frazy za pomocą narzędzia Skróty głosowe i cofaj zmiany bez modyfikowania oryginalnego pliku",
   "88feeaa831d1a31b": "Formatowanie głosem",
   "334aef1c01d82438": "Zamień polecenia głosowe w zaznaczonym fragmencie transkrypcji Handy na podziały wierszy i akapitów.",
   "d4205861a620d678": "Skróty głosowe",

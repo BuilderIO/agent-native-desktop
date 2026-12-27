@@ -1,4 +1,9 @@
 {
+  "4898fb0ed20c763e": "Handy wandelt Sprache auf deinem Mac in Text um. Lade einmal ein Sprachmodell herunter, um offline zu diktieren oder eine Audiodatei zu transkribieren. Die optionalen Werkzeuge bearbeiten eine Kopie eines Handy-Transkripts im JSON-Format.",
+  "a3713a8c4441bb71": "Diktiere per Tastenkürzel direkt in das aktive Textfeld",
+  "427097f5f64dc6b0": "Transkribiere Aufnahmen lokal, ohne Audio an einen Server zu senden",
+  "449b1e1f62db59eb": "Setze mit „Formatieren per Sprache“ gesprochene Befehle in Zeilen- und Absatzumbrüche um",
+  "148e053cab37df57": "Füge gespeicherte Texte mit „Sprachbausteine“ ein und mache Änderungen rückgängig, ohne die Originaldatei zu verändern",
   "88feeaa831d1a31b": "Formatieren per Sprache",
   "334aef1c01d82438": "Wandle gesprochene Befehle im markierten Handy-Transkript in Zeilen- und Absatzumbrüche um.",
   "d4205861a620d678": "Sprachbausteine",
