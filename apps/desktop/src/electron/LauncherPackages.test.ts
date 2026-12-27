@@ -2415,7 +2415,7 @@ it("prunes blocked same-version updates across restarts while keeping active, pr
   }
 });
 
-it("omits the host print bridge and keeps the editor sandbox unchanged", async () => {
+it("limits the host print bridge to supported editors and keeps the editor sandbox unchanged", async () => {
   await using cache = await tempCache();
   await NodeFSP.writeFile(NodePath.join(cache.path, "index.html"), "<body>editor</body>");
   const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
@@ -2454,7 +2454,9 @@ it("omits the host print bridge and keeps the editor sandbox unchanged", async (
       expect(reply.headers.get("content-security-policy")).toBe(expectedBasePolicy);
       expect(reply.headers.get("content-security-policy")).not.toContain("allow-modals");
       const html = await reply.text();
-      expect(html).not.toContain("artcraft:print");
+      expect(html.includes("artcraft:print")).toBe(
+        ["wordcraft", "gridcraft", "pdfcraft"].includes(id),
+      );
     }
 
     const opendesign = await packages.serve(

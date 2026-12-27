@@ -1,3 +1,4 @@
+import { DesktopEnvironment } from "../app/DesktopEnvironment.ts";
 import { installDesktopNative } from "../native/DesktopNative.ts";
 import { prepareDisplayCaptureIntentMethod } from "./methods/displayCaptureIntent.ts";
 import { installAgentNativeRuntime } from "./methods/agentNativeRuntime.ts";
@@ -62,6 +63,7 @@ import {
   getAppUrlOverrides,
   getWindowFullscreenState,
   openExternal,
+  makePrintPreviews,
   readMedia,
   writeClipboardPng,
   restartAudioService,
@@ -198,6 +200,9 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(setTheme);
   yield* ipc.handle(showContextMenu);
   yield* ipc.handle(openExternal);
+  const previews = yield* makePrintPreviews((yield* DesktopEnvironment).stateDir);
+  yield* ipc.handle(previews.stage);
+  yield* ipc.handle(previews.finish);
   yield* ipc.handle(readMedia);
   yield* ipc.handle(writeClipboardPng);
   yield* ipc.handle(receiveProviderAuthCallback);
