@@ -1,12 +1,4 @@
 {
-  "d4452411d9b4979e": "Hex öffnet sich in einem eigenen Fenster mit eigenem Profil. Lade zum Diktieren ein Sprachmodell in Hex herunter und erlaube in macOS den Zugriff auf Mikrofon und Bedienungshilfen.",
-  "74486bab5f553a5e": "Offline diktieren · Apple-Chip, macOS 15+",
-  "751cecfc67c52086": "Hex setzt dein Diktat an der Cursorposition ein und nutzt dafür ein Sprachmodell auf deinem Mac. Halte zum Diktieren die Tastenkombination gedrückt und lass sie los, um den Text einzufügen.",
-  "1a4c69b69c4e3f6b": "Diktiere nach dem Download eines Sprachmodells offline",
-  "0a0a379b67dd9b5b": "Finde frühere Diktate über die Suche in „History“",
-  "38fa5d4327bb5867": "Fasse mit „Stapeltranskription“ mehrere Aufnahmen in einer Textdatei zusammen",
-  "f238133619ac4c1f": "Übernimm mit „Wortschatz aus Texten“ Namen und Kürzel aus einem Textbeispiel",
-  "9cd3a9591ed486f8": "Erfordert einen Mac mit Apple-Chip und macOS 15 oder neuer. Diese unabhängige Integration verwendet die offizielle Hex-Version unter der MIT-Lizenz.",
   "4898fb0ed20c763e": "Handy wandelt Sprache auf deinem Mac in Text um. Lade einmal ein Sprachmodell herunter, um offline zu diktieren oder eine Audiodatei zu transkribieren. Die optionalen Werkzeuge bearbeiten eine Kopie eines Handy-Transkripts im JSON-Format.",
   "a3713a8c4441bb71": "Diktiere per Tastenkürzel direkt in das aktive Textfeld",
   "427097f5f64dc6b0": "Transkribiere Aufnahmen lokal, ohne Audio an einen Server zu senden",

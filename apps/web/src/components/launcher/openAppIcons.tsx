@@ -18,7 +18,6 @@ import ghostty from "./icons/hosted/ghostty.png";
 import graphviz from "./icons/hosted/graphviz.svg";
 import handy from "./icons/hosted/handy.png";
 import helio from "./icons/hosted/helio.png";
-import hex from "./icons/hosted/hex.svg";
 import hyperframes from "./icons/hosted/hyperframes.svg";
 import immich from "./icons/hosted/immich.svg";
 import jsoncrack from "./icons/hosted/jsoncrack.svg";
@@ -87,7 +86,6 @@ const artwork = new Map([
   ["musescore", musescore],
   ["handy", handy],
   ["helio", helio],
-  ["hex", hex],
   ["audacity", audacity],
   ["mixxx", mixxx],
   ["excalidraw", excalidraw],

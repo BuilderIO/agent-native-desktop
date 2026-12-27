@@ -103,17 +103,6 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     ],
   },
   {
-    id: "hex",
-    name: "Hex",
-    version: "3.9.1",
-    source: "https://github.com/anomalyco/hex",
-    website: "https://anoma.ly/hex",
-    summary: msg("Offline dictation · Apple silicon, macOS 15+"),
-    category: msg("Audio"),
-    storeEnabled: true,
-    mods: nativeToolListings.filter((mod) => mod.appId === "hex"),
-  },
-  {
     id: "helio",
     name: "Helio",
     version: "3.18",

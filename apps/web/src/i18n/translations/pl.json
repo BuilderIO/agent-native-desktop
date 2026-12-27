@@ -1,12 +1,4 @@
 {
-  "d4452411d9b4979e": "Hex otwiera się w osobnym oknie z własnym profilem. Aby dyktować, pobierz model mowy w Hex i zezwól na dostęp do mikrofonu oraz funkcji dostępności w macOS.",
-  "74486bab5f553a5e": "Dyktowanie offline · Układ Apple, macOS 15+",
-  "751cecfc67c52086": "Hex korzysta z modelu mowy pobranego na Maca i wpisuje dyktowany tekst w miejscu kursora. Przytrzymaj skrót klawiszowy podczas mówienia i zwolnij go, aby wstawić tekst.",
-  "1a4c69b69c4e3f6b": "Dyktuj offline po pobraniu modelu mowy",
-  "0a0a379b67dd9b5b": "Wyszukuj wcześniejsze dyktanda w sekcji History",
-  "38fa5d4327bb5867": "Łącz kilka nagrań w jeden plik tekstowy za pomocą narzędzia „Transkrypcja zbiorcza”",
-  "f238133619ac4c1f": "Dodawaj nazwy i skróty z próbki tekstu za pomocą narzędzia „Słownictwo z tekstu”",
-  "9cd3a9591ed486f8": "Wymagany jest Mac z układem Apple i systemem macOS 15 lub nowszym. Ta niezależna integracja korzysta z oficjalnego wydania Hex na licencji MIT.",
   "4898fb0ed20c763e": "Handy zamienia mowę na tekst na Macu. Wystarczy raz pobrać model mowy, aby dyktować offline lub transkrybować pliki audio. Opcjonalne narzędzia działają na kopii transkrypcji Handy w formacie JSON.",
   "a3713a8c4441bb71": "Dyktuj w aktywnym polu tekstowym za pomocą skrótu klawiszowego",
   "427097f5f64dc6b0": "Transkrybuj nagrania lokalnie bez wysyłania dźwięku na serwer",

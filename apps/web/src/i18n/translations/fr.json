@@ -1,12 +1,4 @@
 {
-  "d4452411d9b4979e": "Hex s’ouvre dans une fenêtre distincte avec son propre profil. Pour dicter, téléchargez un modèle vocal dans Hex et autorisez l’accès au micro et aux fonctions d’accessibilité dans macOS.",
-  "74486bab5f553a5e": "Dictée hors ligne · Puce Apple, macOS 15+",
-  "751cecfc67c52086": "Hex saisit vos paroles à l’emplacement du curseur grâce à un modèle vocal téléchargé sur votre Mac. Maintenez le raccourci enfoncé pour dicter, puis relâchez-le pour insérer le texte.",
-  "1a4c69b69c4e3f6b": "Dictez hors ligne après avoir téléchargé un modèle vocal",
-  "0a0a379b67dd9b5b": "Retrouvez une dictée précédente dans History",
-  "38fa5d4327bb5867": "Avec Transcription par lot, regroupez plusieurs enregistrements dans un fichier texte",
-  "f238133619ac4c1f": "Ajoutez des noms et des sigles depuis un extrait avec Vocabulaire tiré de vos textes",
-  "9cd3a9591ed486f8": "Nécessite un Mac avec puce Apple sous macOS 15 ou version ultérieure. Cette intégration indépendante utilise la version officielle de Hex sous licence MIT.",
   "4898fb0ed20c763e": "Handy convertit la parole en texte sur votre Mac. Téléchargez un modèle vocal une seule fois pour dicter hors ligne ou transcrire un fichier audio. Les outils facultatifs utilisent une copie de la transcription JSON de Handy.",
   "a3713a8c4441bb71": "Dictez dans le champ de texte actif avec un raccourci clavier",
   "427097f5f64dc6b0": "Transcrivez vos enregistrements en local sans envoyer de son à un serveur",

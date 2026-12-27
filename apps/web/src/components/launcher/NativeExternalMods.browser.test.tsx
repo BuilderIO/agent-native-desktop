@@ -358,14 +358,6 @@ it("shows native app mods with their pictures and independent toggles", async ()
       ],
     ],
     ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],
-    [
-      "hex",
-      "Hex",
-      [
-        ["batch-transcription", "Batch transcription"],
-        ["document-vocabulary", "Vocabulary from writing"],
-      ],
-    ],
     ["helio", "Helio", [["arpeggio-patterns", "Arpeggio patterns"]]],
   ] as const) {
     source.mockReset();
@@ -403,7 +395,7 @@ it("shows native app mods with their pictures and independent toggles", async ()
     );
 
     // Tiles show the screenshot and the app icon. Rows show the mod icon.
-    const tiles = appId === "zen" || appId === "audacity" ? 2 : 0;
+    const tiles = expectedMods.length < 2 ? 0 : 2;
     expect(screen.container.querySelectorAll("[data-mod-card]")).toHaveLength(tiles);
     for (const [index, [modId, modName]] of expectedMods.entries()) {
       const card = screen.getByRole("article", { name: modName, exact: true }).element();

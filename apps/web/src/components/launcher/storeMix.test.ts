@@ -49,7 +49,6 @@ it("limits highlights without dropping surplus Craft picks or ordinary listings"
       (id) => id,
       (id) => id !== "missing",
     );
-  expect(split(["hex"])).toEqual({ highlights: [], rows: ["hex"] });
   expect(split(["jspaint"])).toEqual({ highlights: [], rows: ["jspaint"] });
   expect(split(input)).toEqual({
     highlights: ["figcraft", "photocraft"],

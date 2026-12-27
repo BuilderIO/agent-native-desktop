@@ -37,21 +37,6 @@ it("matches all enabled native app and mod IDs to the desktop installer", async 
       manifests[id]?.mods.map((mod) => mod.id).sort(),
     );
   }
-  expect(manifests.hex).toMatchObject({
-    version: "3.9.1",
-    sourceUrl: "https://github.com/anomalyco/hex",
-    minDarwinMajor: 24,
-    verifyGatekeeper: true,
-  });
-  expect(nativeExternalListing("hex")).toMatchObject({
-    version: manifests.hex?.version,
-    source: manifests.hex?.sourceUrl,
-    storeEnabled: true,
-  });
-  expect(nativeExternalDiscoveryMods("hex").map((mod) => mod.id)).toEqual([
-    "batch-transcription",
-    "document-vocabulary",
-  ]);
   const manifest = manifests.ghostty;
   if (!manifest) throw new Error(`Missing native installer for Ghostty`);
   const listing = nativeExternalListing("ghostty");

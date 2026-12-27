@@ -56,7 +56,6 @@ vi.mock("./library", () => ({
     { id: "photocraft", name: "PhotoCraft" },
     { id: "t3", name: "T3" },
     { id: "ghostty", name: "Ghostty" },
-    { id: "hex", name: "Hex" },
     ...["zed", "dbeaver", "appflowy", "mailspring"].map((id) => ({ id, name: id })),
     { id: "zen", name: "Zen" },
     { id: "brave", name: "Brave" },
@@ -490,56 +489,6 @@ function nativeFixture(app = "zed") {
   });
   return { status, reload };
 }
-
-it("verifies Hex switches separately from the running guest", async () => {
-  const app = "hex";
-  const id = "batch-transcription";
-  const version = "3.9.1";
-  const location = "macOS menu bar";
-  const { nativeExternalListing } = await import("./nativeExternalClient");
-  const listing = nativeExternalListing(app);
-  expect(listing?.version).toBe(version);
-  nativeFixture(app);
-  const saved = (on: boolean) => ({
-    ...host.native,
-    version,
-    pinnedVersion: version,
-    appPath: "/private/test.app",
-    profileDir: "/private/profile",
-    editableWorkspace: "",
-    canRollbackEdit: false,
-    enabledMods: on ? [id] : [],
-    mods: listing?.mods.map((mod) => ({ ...mod, enabled: on && mod.id === id })),
-  });
-  host.native = saved(false);
-  host.setMod.mockImplementationOnce(async () => {
-    host.native = saved(true);
-    return host.native;
-  });
-  const reply = await appControl({ action: "installMod", app, mods: [id] }, context);
-  expect(reply.status).toBe("ok");
-  expect(host.setMod).toHaveBeenCalledWith(app, id, true);
-  for (const part of [
-    version,
-    "Batch transcription is on",
-    "Vocabulary from writing is off",
-    location,
-    "Choose recordings…",
-    "Find terms",
-  ])
-    expect(reply.message).toContain(part);
-  expect(reply.state?.native?.nextStep).toBe(reply.message);
-  expect(reply.state?.installedMods).toMatchObject([{ id, configured: true, enabled: null }]);
-  expect(JSON.stringify(reply)).not.toContain("/private/");
-
-  // An acknowledged write must agree with the next independent status read.
-  host.setMod.mockResolvedValueOnce(saved(false));
-  const stale = await appControl({ action: "removeMod", app, mods: [id] }, context);
-  expect(stale.status).toBe("failed");
-  expect(stale.message).toContain("Could not verify");
-  host.native = { ...saved(true), verified: false };
-  expect((await readLiveAppState(app))?.native?.nextStep).not.toContain(location);
-});
 
 it("reads the native process and policy without treating saved settings as running mods", async () => {
   const { status, reload } = nativeFixture();

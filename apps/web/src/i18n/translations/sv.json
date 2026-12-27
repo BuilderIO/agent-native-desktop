@@ -1,12 +1,4 @@
 {
-  "d4452411d9b4979e": "Hex öppnas i ett separat fönster med en egen profil. För att diktera behöver du hämta en talmodell i Hex och ge åtkomst till mikrofonen och hjälpmedelsfunktionerna i macOS.",
-  "74486bab5f553a5e": "Diktera offline · Apple-chip, macOS 15+",
-  "751cecfc67c52086": "Hex skriver det du säger vid markören med hjälp av en talmodell som du hämtar till din Mac. Håll ner kortkommandot för att diktera och släpp det för att infoga texten.",
-  "1a4c69b69c4e3f6b": "Diktera offline när du har hämtat en talmodell",
-  "0a0a379b67dd9b5b": "Sök efter en tidigare diktering i History",
-  "38fa5d4327bb5867": "Samla flera inspelningar i en textfil med Transkribera flera inspelningar",
-  "f238133619ac4c1f": "Lägg till namn och förkortningar från ett textprov med Ordförråd från text",
-  "9cd3a9591ed486f8": "Kräver en Mac med Apple-chip och macOS 15 eller senare. Den här oberoende integrationen använder den officiella versionen av Hex under MIT-licensen.",
   "4898fb0ed20c763e": "Handy omvandlar tal till text på din Mac. Ladda ner en talmodell en gång för att diktera offline eller transkribera en ljudfil. De valfria verktygen arbetar med en kopia av en Handy-transkription i JSON-format.",
   "a3713a8c4441bb71": "Diktera i det aktiva textfältet med ett kortkommando",
   "427097f5f64dc6b0": "Transkribera inspelningar lokalt utan att skicka ljud till en server",

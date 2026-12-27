@@ -2468,33 +2468,3 @@ The installed handoff helpers ran in disposable profiles with a sample Zed
 selection and fictional route logs. Agent Native’s Ghostty terminal rendered
 the shell output, including the generated task label, keybindings and saved
 fields inspected with jq. Neither example contacted an assistant.
-
-Hex · ../icons/hosted/hex.svg
-https://github.com/anomalyco/hex/blob/26e54a836bad1398b825bccd436b67eb573004b5/site/public/favicon.svg
-https://github.com/anomalyco/hex/blob/26e54a836bad1398b825bccd436b67eb573004b5/LICENSE
-The unmodified site icon identifies the official Hex app. This independent
-integration implies no endorsement or ownership of the Hex name or mark.
-The Store installs the publisher’s signed release. Speech models are separate
-downloads subject to their own licenses.
-
-MIT License
-
-Copyright (c) 2026 Christopher Langton
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.

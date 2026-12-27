@@ -1,12 +1,4 @@
 {
-  "d4452411d9b4979e": "O Hex abre em uma janela separada com perfil próprio. Para ditar, baixe um modelo de fala no Hex e permita o acesso ao Microfone e à Acessibilidade no macOS.",
-  "74486bab5f553a5e": "Ditado offline · Chip da Apple, macOS 15+",
-  "751cecfc67c52086": "O Hex usa um modelo de fala baixado no Mac para digitar o que você diz na posição do cursor. Mantenha o atalho pressionado para ditar e solte para inserir o texto.",
-  "1a4c69b69c4e3f6b": "Dite offline após baixar um modelo de fala",
-  "0a0a379b67dd9b5b": "Encontre um ditado anterior em History",
-  "38fa5d4327bb5867": "Combine várias gravações em um único arquivo de texto com a Transcrição em lote",
-  "f238133619ac4c1f": "Adicione nomes e siglas de um trecho de texto com Vocabulário a partir de textos",
-  "9cd3a9591ed486f8": "Requer um Mac com chip da Apple e macOS 15 ou posterior. Esta integração independente usa a versão oficial do Hex sob a licença MIT.",
   "4898fb0ed20c763e": "O Handy converte fala em texto no Mac. Baixe um modelo de voz uma vez para ditar offline ou transcrever um arquivo de áudio. As ferramentas opcionais usam uma cópia da transcrição do Handy em JSON.",
   "a3713a8c4441bb71": "Use um atalho de teclado para ditar no campo de texto ativo",
   "427097f5f64dc6b0": "Transcreva gravações localmente sem enviar áudio a um servidor",
