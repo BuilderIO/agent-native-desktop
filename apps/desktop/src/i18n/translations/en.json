@@ -278,18 +278,12 @@
   "ca9a878d9b5b286f": "Use a copy of this mailbox instead?",
   "40d33eaafd005d27": "Your current mailbox will be kept on this Mac.",
   "9a4bf5d87cee109b": "Use copy",
-  "6c4839735caddbd8": ["Get the source of “", ["title"], "”?"],
   "3c444a014b6744ca": [
     "Only install if you trust @",
     ["account"],
     ". This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet."
   ],
   "db7af60c99ab5b4a": "Only install if you trust the person who shared this file. This code hasn’t been independently reviewed. It could read your files, run commands or send data over the internet.",
-  "4c6cb8843e2bf3cd": [
-    "It downloads ",
-    ["repo"],
-    " into a new folder. Your other apps stay as they are."
-  ],
   "3cdc82d6554f7846": "Continue",
   "6cc2f8bec5d5ada7": ["Install “", ["name"], "” from GitHub?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
@@ -349,5 +343,12 @@
   "1ba265fbe3f2953c": "Save open drafts in the browser mailbox and wait for changes to save. Then try again.",
   "5d27811822f97c44": "There is no saved browser mailbox to copy.",
   "9175cedbc2313d03": "MailCraft did not start.",
-  "7e04e60a0cb07fe1": "Check the MailCraft window to finish opening this mailbox."
+  "7e04e60a0cb07fe1": "Check the MailCraft window to finish opening this mailbox.",
+  "4bbb11548da542ca": ["Install and open “", ["title"], "”?"],
+  "b74ff81ebe31cd50": [
+    "The app comes from ",
+    ["repo"],
+    ". Continue only if you trust the app and the mod. Setup can install packages and run the app on your computer."
+  ],
+  "37ae56b8d455fd5f": "Setup can install packages and run the app on your computer."
 }

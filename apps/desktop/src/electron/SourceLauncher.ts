@@ -815,7 +815,8 @@ export function createSourceLauncher(
 ) {
   const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
-  const checkRevoked = (sha: string): Promise<void> => community.checkRevoked(sha);
+  const checkRevoked = (sha: string, options?: { readonly failClosed?: boolean }): Promise<void> =>
+    community.checkRevoked(sha, options);
   const github = createGitHubApps(NodePath.join(root, "projects"), apps, { checkRevoked });
   const communityAppCli = createCommunityAppCli({ checkRevoked, env: cliEnvironment });
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
@@ -2123,6 +2124,16 @@ export function createSourceLauncher(
       pending?.abort();
       return Promise.resolve({ cancelled: !!pending });
     }
+    if (request.action === "modFullSourceRun" || request.action === "githubImport") {
+      if (disposed || !owner || owner.isDestroyed() || !request.requestId)
+        return Promise.reject(new Error("Review this mod again."));
+      return gets.run(
+        request.action + ":" + request.requestId,
+        request.requestId,
+        owner,
+        (signal) => withLocalModWork(() => dispatch(request, owner, undefined, commit, signal)),
+      );
+    }
     if (isBackgroundOpen) {
       const { id, requestId } = request;
       if (disposed || !request.background || !requestId || !owner)
@@ -2357,7 +2368,9 @@ export function createSourceLauncher(
     owner?: Electron.WebContents,
     target?: typeof pendingClient,
     commit?: (flip: () => void) => void | Promise<void>,
+    transferSignal?: AbortSignal,
   ) {
+    transferSignal?.throwIfAborted();
     if (disposed) throw new Error("Launcher closed.");
     // Only the initiating window and request should show progress, and only after consent.
     let notified = false;
@@ -3318,32 +3331,40 @@ export function createSourceLauncher(
     if (action === "modFullSourceRun") {
       if (!owner || owner.isDestroyed() || !reviewedDigest)
         throw new Error("Review this mod again.");
-      const result = await fullSource.run(reviewedDigest, async (review) => {
-        const { m } = await import("../i18n/messages.ts");
-        const account = review.source.repo.split("/")[0];
-        return showSetupDialog(
-          {
-            type: "warning",
-            message: m(msg`Get the source of “${{ title: review.title }}”?`),
-            detail: [
-              account
-                ? m(
-                    msg`Only install if you trust @${{ account }}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`,
-                  )
-                : m(
-                    msg`Only install if you trust the person who shared this file. This code hasn’t been independently reviewed. It could read your files, run commands or send data over the internet.`,
-                  ),
-              m(
-                msg`It downloads ${{ repo: review.repo }} into a new folder. Your other apps stay as they are.`,
-              ),
-            ].join("\n\n"),
-            buttons: [m(msg("Continue")), m(msg("Cancel"))],
-            defaultId: 1,
-            cancelId: 1,
-          },
-          owner,
-        ).then((approved) => approved && !disposed && !owner.isDestroyed());
-      });
+      const result = await fullSource.run(
+        reviewedDigest,
+        async (review) => {
+          const { m } = await import("../i18n/messages.ts");
+          transferSignal?.throwIfAborted();
+          const account = review.source.repo.split("/")[0];
+          return showSetupDialog(
+            {
+              type: "warning",
+              message: m(msg`Install and open “${{ title: review.title }}”?`),
+              detail: [
+                account
+                  ? m(
+                      msg`Only install if you trust @${{ account }}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`,
+                    )
+                  : m(
+                      msg`Only install if you trust the person who shared this file. This code hasn’t been independently reviewed. It could read your files, run commands or send data over the internet.`,
+                    ),
+                m(
+                  msg`The app comes from ${{ repo: review.repo + "@" + review.appRevision.slice(0, 12) }}. Continue only if you trust the app and the mod. Setup can install packages and run the app on your computer.`,
+                ),
+              ].join("\n\n"),
+              buttons: [m(msg("Continue")), m(msg("Cancel"))],
+              defaultId: 1,
+              cancelId: 1,
+            },
+            owner,
+          ).then(
+            (approved) => approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted,
+          );
+        },
+        transferSignal ? { signal: transferSignal } : undefined,
+      );
+      transferSignal?.throwIfAborted();
       // An app with nothing to run is shown as the folder it really is, never as installed.
       if (result.outcome === "source") {
         const { shell } = await import("electron");
@@ -3474,7 +3495,9 @@ export function createSourceLauncher(
     if (action === "githubImport") {
       if (!repo) throw new Error("Choose a GitHub repository.");
       try {
-        return await github.importRepo(repo, revision);
+        const imported = await github.importRepo(repo, revision);
+        transferSignal?.throwIfAborted();
+        return imported;
       } catch (error) {
         if (
           !(error instanceof Error) ||
@@ -3486,27 +3509,34 @@ export function createSourceLauncher(
           owner.isDestroyed()
         )
           throw error;
+        transferSignal?.throwIfAborted();
         const result = await communityAppCli.install(repo, {
+          ...(transferSignal && { signal: transferSignal }),
           revision: error.revision,
           confirm: async (target) => {
             const { m } = await import("../i18n/messages.ts");
-            if (disposed || owner.isDestroyed()) return false;
+            if (disposed || owner.isDestroyed() || transferSignal?.aborted) return false;
             const approved = await showSetupDialog(
               {
                 type: "warning",
                 message: m(msg`Install “${{ name: target.name }}” from GitHub?`),
-                detail: m(
-                  msg`Only install if you trust @${{ account: target.owner }}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`,
-                ),
+                detail: [
+                  target.repo + "@" + target.revision.slice(0, 12),
+                  m(
+                    msg`Only install if you trust @${{ account: target.owner }}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`,
+                  ),
+                  m(msg`Setup can install packages and run the app on your computer.`),
+                ].join("\n\n"),
                 buttons: [m(msg("Continue")), m(msg("Cancel"))],
                 defaultId: 1,
                 cancelId: 1,
               },
               owner,
             );
-            return approved && !disposed && !owner.isDestroyed();
+            return approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted;
           },
         });
+        transferSignal?.throwIfAborted();
         if (result.outcome === "source") {
           const { shell } = await import("electron");
           shell.showItemInFolder(result.folder);
@@ -5116,6 +5146,7 @@ export function createSourceLauncher(
     async dispose() {
       disposed = true;
       fullSource.dispose();
+      communityAppCli.dispose();
       phoneApps.dispose();
       for (const localId of localAppViews.keys()) closeLocalAppView(localId);
       warnings.abort();

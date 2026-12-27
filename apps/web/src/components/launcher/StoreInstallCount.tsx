@@ -6,7 +6,7 @@ import { cn } from "~/lib/utils";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { officialAppSlug, officialModSlug } from "./storeLinks";
 
-export const DEFAULT_STORE_INSTALLS_ENDPOINT =
+const DEFAULT_STORE_INSTALLS_ENDPOINT =
   "https://labs.agent-native.com/dispatch/_agent-native/store-installs";
 
 const PUBLIC_LISTING_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

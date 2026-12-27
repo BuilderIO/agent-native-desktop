@@ -301,7 +301,10 @@ it("only opens the latest chat import when two requests name the same repository
   const registry = AtomRegistry.make();
   const first = Promise.withResolvers<unknown>();
   const second = Promise.withResolvers<unknown>();
-  source.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+  source
+    .mockReturnValueOnce(first.promise)
+    .mockResolvedValueOnce({ cancelled: true })
+    .mockReturnValueOnce(second.promise);
   await using _screen = await render(
     <RegistryContext.Provider value={registry}>
       <GTProvider translations={{ en: {} }} locale="en">
@@ -320,7 +323,11 @@ it("only opens the latest chat import when two requests name the same repository
     await act(() => registry.set(requests, request("first")));
     await vi.waitFor(() => expect(source).toHaveBeenCalledOnce());
     await act(() => registry.set(requests, request("second")));
-    await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(source).toHaveBeenCalledTimes(3));
+    expect(source).toHaveBeenNthCalledWith(2, {
+      action: "cancelOpen",
+      requestId: source.mock.calls[0]?.[0].requestId,
+    });
     await act(async () => first.resolve({ id: "old", workspace: "/old", prompt: "Old" }));
     expect(start).not.toHaveBeenCalled();
     expect(nav).not.toHaveBeenCalled();
@@ -437,7 +444,11 @@ it("continues GitHub import with a newly connected Claude without requiring Sonn
       }),
     );
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
-    expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "Ardour/ardour" });
+    expect(source).toHaveBeenCalledWith({
+      action: "githubImport",
+      requestId: expect.any(String),
+      repo: "Ardour/ardour",
+    });
     expect(start).toHaveBeenCalledWith(
       expect.objectContaining({
         input: expect.objectContaining({
@@ -560,12 +571,16 @@ it.each(["My Apps", "Apps & Mods"])(
       if (destination === "Apps & Mods") await submit.click();
       else await userEvent.keyboard("{Enter}");
       await vi.waitFor(() =>
-        expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "example/studio" }),
+        expect(source).toHaveBeenCalledWith({
+          action: "githubImport",
+          requestId: expect.any(String),
+          repo: "example/studio",
+        }),
       );
       await expect.element(dialog).not.toBeInTheDocument();
       expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localImport" }));
       expect(source.mock.calls.filter(([request]) => request.action === "githubImport")).toEqual([
-        [{ action: "githubImport", repo: "example/studio" }],
+        [{ action: "githubImport", requestId: expect.any(String), repo: "example/studio" }],
       ]);
       expect(start).toHaveBeenCalledOnce();
       expect(start).toHaveBeenCalledWith(
@@ -774,6 +789,7 @@ it("installs the reviewed revision from Community", async () => {
     await vi.waitFor(() =>
       expect(source).toHaveBeenCalledWith({
         action: "githubImport",
+        requestId: expect.any(String),
         repo: listing.repo,
         revision: listing.revision,
       }),
@@ -1367,7 +1383,11 @@ it("gets a catalog repository with a connected Builder.io account without asking
         }),
       }),
     );
-    expect(source).toHaveBeenCalledWith({ action: "githubImport", repo: "example/studio" });
+    expect(source).toHaveBeenCalledWith({
+      action: "githubImport",
+      requestId: expect.any(String),
+      repo: "example/studio",
+    });
   } finally {
     closeEditor("local:studio");
   }
@@ -1400,7 +1420,11 @@ it.each([
     try {
       await page.getByRole("button", { name: "Import", exact: true }).click();
       await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
-      expect(source).toHaveBeenCalledWith({ action: "githubImport", repo });
+      expect(source).toHaveBeenCalledWith({
+        action: "githubImport",
+        requestId: expect.any(String),
+        repo,
+      });
     } finally {
       closeEditor("local:studio");
     }

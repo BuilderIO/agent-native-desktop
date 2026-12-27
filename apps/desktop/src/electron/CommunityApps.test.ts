@@ -478,3 +478,44 @@ it("reports listings, aborts revoked app revisions, and verifies pins fail-close
   expect(communityAppListingPrompt).toContain("synthetic data");
   expect(communityAppListingPrompt).toContain("card size");
 });
+
+it("allows best-effort direct checks during Dispatch outages while keeping listed checks fail-closed and known withdrawals blocked", async () => {
+  await using root = await temp();
+  const { apps } = await setup(root.path);
+  const clean = "b".repeat(40);
+  let mode: "ok" | "malformed" | "503" | "offline" = "ok";
+  const community = createCommunityApps(apps, noGitHub, {
+    transport: async (request) => {
+      if (request.path !== "/_agent-native/community-apps/revocations")
+        return { status: 200, json: {} };
+      if (mode === "offline") throw new Error("Dispatch offline");
+      if (mode === "503") return { status: 503, json: {} };
+      if (mode === "malformed") return { status: 200, json: { revoked: ["bad"] } };
+      return { status: 200, json: { revoked: [revision.toUpperCase()] } };
+    },
+  });
+
+  await expect(community.checkRevoked(revision, { failClosed: false })).rejects.toMatchObject({
+    code: "revoked",
+  });
+  await expect(community.checkRevoked(clean, { failClosed: false })).resolves.toBeUndefined();
+
+  for (const outage of ["503", "offline", "malformed"] as const) {
+    mode = outage;
+    await expect(community.checkRevoked(clean)).rejects.toMatchObject({ code: "unavailable" });
+    await expect(community.verifyPin("acme/studio", clean)).rejects.toMatchObject({
+      code: "unavailable",
+    });
+    await expect(community.checkRevoked(clean, { failClosed: false })).resolves.toBeUndefined();
+    await expect(community.checkRevoked(revision, { failClosed: false })).rejects.toMatchObject({
+      code: "revoked",
+    });
+    await expect(community.checkRevoked("short", { failClosed: false })).rejects.toMatchObject({
+      code: "invalid",
+    });
+  }
+
+  const disconnected = createCommunityApps(apps, noGitHub);
+  await expect(disconnected.checkRevoked(clean)).rejects.toMatchObject({ code: "unavailable" });
+  await expect(disconnected.checkRevoked(clean, { failClosed: false })).resolves.toBeUndefined();
+});

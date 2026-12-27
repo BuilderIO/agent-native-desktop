@@ -136,7 +136,7 @@ it("previews a GitHub mod, then stages exactly what was previewed", async () => 
   expect(document.body.textContent).not.toMatch(/AI check|AI found/);
   // The staged stranger patch is checked in chat before anything builds.
   await expect
-    .element(screen.getByText("Only continue if you trust Example.", { exact: false }))
+    .element(screen.getByText("Only continue if you trust its author.", { exact: false }))
     .toBeVisible();
   await expect.element(screen.getByText("Basic checks found things to know:")).toBeVisible();
   await expect.element(screen.getByText("Uses eval()")).toBeVisible();
@@ -388,54 +388,71 @@ it.each([false, true])(
   },
 );
 
-it("reviews a whole-app change, warns about the author, and leaves running to Desktop", async () => {
-  reset();
-  const review = {
-    reviewId: "f".repeat(32),
-    repo: "upstream/other-editor",
-    app: "other-editor",
-    title: "Server change",
-    summary: "Changes the server.",
-    author: "example",
-    files: ["server/main.ts", "package.json"],
-    notes: ["package.json: changes startup, dependencies or build settings"],
-    source: { repo: "someone/other-editor", url: "https://github.com/someone/other-editor" },
-  };
-  source.mockImplementation(async ({ action }) =>
-    action === "modUrlPreview"
-      ? { fullSource: review }
-      : action === "modFullSourceRun"
-        ? { fullSourceRun: { outcome: "source", folder: "/Users/me/Agent Native Source/x" } }
-        : {},
-  );
-  await using screen = await mount();
-  await screen.getByRole("button", { name: "Import mod" }).click();
-  await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
-  await screen.getByRole("button", { name: "Preview" }).click();
-  await expect.element(screen.getByText("Server change")).toBeVisible();
-  await expect
-    .element(screen.getByRole("link", { name: "@someone" }))
-    .toHaveAttribute("href", "https://github.com/someone");
-  await expect
-    .element(screen.getByText(/This code hasn’t been independently reviewed/))
-    .toBeVisible();
-  await screen.getByRole("button", { name: "About community code" }).hover();
-  await expect
-    .element(screen.getByText(/Community code can change any part of the app/))
-    .toBeVisible();
-  await screen.getByRole("button", { name: "Details" }).click();
-  await expect.element(screen.getByText("server/main.ts")).toBeVisible();
-  await expect.element(screen.getByText(/changes startup, dependencies/)).toBeVisible();
-  await expect
-    .element(screen.getByRole("button", { name: "Get", exact: true }))
-    .not.toBeInTheDocument();
-  await screen.getByRole("button", { name: "Get source" }).click();
-  await vi.waitFor(() =>
-    expect(source).toHaveBeenCalledWith({
-      action: "modFullSourceRun",
-      reviewedDigest: review.reviewId,
-    }),
-  );
-  // The editor's own install path is never used for it.
-  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorStageUrl" }));
-});
+it.each([true, false])(
+  "reviews a whole-app change and scopes cancellation to its transfer (cancel %s)",
+  async (cancel) => {
+    reset();
+    const review = {
+      reviewId: "f".repeat(32),
+      appRevision: "a".repeat(40),
+      repo: "upstream/other-editor",
+      app: "other-editor",
+      title: "Server change",
+      summary: "Changes the server.",
+      author: "example",
+      files: ["server/main.ts", "package.json"],
+      notes: ["package.json: changes startup, dependencies or build settings"],
+      source: { repo: "someone/other-editor", url: "https://github.com/someone/other-editor" },
+    };
+    const transfer = Promise.withResolvers<void>();
+    source.mockImplementation(async ({ action }) =>
+      action === "modUrlPreview"
+        ? { fullSource: review }
+        : action === "modFullSourceRun"
+          ? cancel
+            ? transfer.promise.then(() => ({ setupIssue: "cancelled" }))
+            : { fullSourceRun: { outcome: "source", folder: "/Users/me/Agent Native Source/x" } }
+          : {},
+    );
+    await using screen = await mount();
+    await screen.getByRole("button", { name: "Import mod" }).click();
+    await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
+    await screen.getByRole("button", { name: "Preview" }).click();
+    await expect.element(screen.getByText("Server change")).toBeVisible();
+    await expect
+      .element(screen.getByRole("link", { name: "@someone" }))
+      .toHaveAttribute("href", "https://github.com/someone");
+    await expect
+      .element(screen.getByText(/This code hasn’t been independently reviewed/))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "About community code" }).hover();
+    await expect
+      .element(screen.getByText(/Community code can change any part of the app/))
+      .toBeVisible();
+    await screen.getByRole("button", { name: "Details" }).click();
+    await expect.element(screen.getByText("server/main.ts")).toBeVisible();
+    await expect.element(screen.getByText(/changes startup, dependencies/)).toBeVisible();
+    await expect
+      .element(screen.getByRole("link", { name: /upstream\/other-editor/ }))
+      .toHaveAttribute(
+        "href",
+        "https://github.com/upstream/other-editor/tree/" + review.appRevision,
+      );
+    await screen.getByRole("button", { name: "Get", exact: true }).click();
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith({
+        action: "modFullSourceRun",
+        reviewedDigest: review.reviewId,
+        requestId: expect.any(String),
+      }),
+    );
+    if (cancel) {
+      const request = source.mock.calls.find(([input]) => input.action === "modFullSourceRun")?.[0];
+      await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+      expect(source).toHaveBeenCalledWith({ action: "cancelOpen", requestId: request.requestId });
+      transfer.resolve();
+    }
+    // The editor's own install path is never used for it.
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorStageUrl" }));
+  },
+);

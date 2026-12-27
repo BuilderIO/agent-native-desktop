@@ -46,6 +46,7 @@ import {
 } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
 import {
+  cancellableGet,
   canMakeMod,
   editors,
   isAppInstalled,
@@ -313,15 +314,15 @@ export async function importForInstall(thread: ScopedThreadRef, repo: string) {
   item.claimed = true;
   item.state = "installing";
   notify(session);
-  const { source } = await import("./sourceClient");
   if (!authorized(session) || session.active !== item) return { status: "declined" as const };
   let detail: string | undefined;
-  const result = await source({ action: "githubImport", ...session.repository }).catch(
-    (error: unknown) => {
-      detail = formatLauncherError(error, "") || undefined;
-      return null;
-    },
-  );
+  const result = await cancellableGet(
+    { action: "githubImport", ...session.repository },
+    session.controller.signal,
+  ).catch((error: unknown) => {
+    detail = formatLauncherError(error, "") || undefined;
+    return null;
+  });
   const native = result?.communityAppCliRun;
   if (native) {
     if (

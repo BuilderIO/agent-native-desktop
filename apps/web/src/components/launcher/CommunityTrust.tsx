@@ -10,7 +10,7 @@ export function TrustNote({ repo }: { repo: string }) {
   const owner = repoOwner(repo);
   if (!owner) return null;
   return (
-    <span className="text-xs leading-relaxed text-muted-foreground wrap-anywhere">
+    <span className="block text-xs leading-relaxed text-balance text-muted-foreground wrap-anywhere">
       <T>
         Only install if you trust{" "}
         <a
@@ -22,7 +22,8 @@ export function TrustNote({ repo }: { repo: string }) {
           <Var>{"@" + owner}</Var>
         </a>
         . This code hasn’t been independently reviewed.
-      </T>{" "}
+      </T>
+      {"\u00a0"}
       <Popover>
         <PopoverTrigger
           openOnHover

@@ -71,7 +71,7 @@ export function privateAppDrafts(
         id: saved.id,
         repo: saved.repo,
         ...(saved.revision ? { revision: saved.revision } : {}),
-        status: saved.status ?? "approved",
+        status: saved.status ?? "pending",
       };
     if (!transport) throw new Error("Sign in to Agent Native to check review.");
     const receipt = readReceipt(
@@ -139,7 +139,7 @@ export function privateAppDrafts(
       digest: string,
       repo: string,
       imported = false,
-      listingStatus: "approved" | "pending" = "approved",
+      listingStatus: "approved" | "pending" = "pending",
       revision?: string,
     ) {
       const receipt = imported ? { id: repo } : await load(digest);

@@ -283,18 +283,12 @@
   "ca9a878d9b5b286f": "Stattdessen eine Kopie dieses Postfachs verwenden?",
   "40d33eaafd005d27": "Dein aktuelles Postfach bleibt auf diesem Mac erhalten.",
   "9a4bf5d87cee109b": "Kopie verwenden",
-  "6c4839735caddbd8": ["Quellcode von „", ["title"], "“ abrufen?"],
   "3c444a014b6744ca": [
     "Installiere dies nur, wenn du @",
     ["account"],
     " vertraust. Dieser Code wurde nicht unabhängig geprüft. Community-Code kann jeden Teil der App ändern. Er könnte deine Dateien lesen, Befehle ausführen oder Daten über das Internet senden."
   ],
   "db7af60c99ab5b4a": "Installiere dies nur, wenn du der Person vertraust, die diese Datei geteilt hat. Dieser Code wurde nicht unabhängig geprüft. Er könnte deine Dateien lesen, Befehle ausführen oder Daten über das Internet senden.",
-  "4c6cb8843e2bf3cd": [
-    "Damit wird ",
-    ["repo"],
-    " in einen neuen Ordner heruntergeladen. Deine anderen Apps bleiben unverändert."
-  ],
   "3cdc82d6554f7846": "Weiter",
   "6cc2f8bec5d5ada7": ["„", ["name"], "“ von GitHub installieren?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
@@ -354,5 +348,12 @@
   "1ba265fbe3f2953c": "Speichere offene Entwürfe im Browser-Postfach und warte, bis alle Änderungen gespeichert sind. Versuche es dann erneut.",
   "5d27811822f97c44": "Es gibt kein gespeichertes Browser-Postfach zum Kopieren.",
   "9175cedbc2313d03": "MailCraft konnte nicht gestartet werden.",
-  "7e04e60a0cb07fe1": "Sehen Sie im MailCraft-Fenster nach, um dieses Postfach zu öffnen."
+  "7e04e60a0cb07fe1": "Sehen Sie im MailCraft-Fenster nach, um dieses Postfach zu öffnen.",
+  "4bbb11548da542ca": ["„", ["title"], "“ installieren und öffnen?"],
+  "b74ff81ebe31cd50": [
+    "Die App stammt von ",
+    ["repo"],
+    ". Fahre nur fort, wenn du der App und der Mod vertraust. Bei der Einrichtung können Pakete installiert und die App auf deinem Computer gestartet werden."
+  ],
+  "37ae56b8d455fd5f": "Bei der Einrichtung können Pakete installiert und die App auf deinem Computer gestartet werden."
 }

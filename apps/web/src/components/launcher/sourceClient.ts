@@ -456,6 +456,7 @@ export type GitHubModPreview = {
 /** A mod that changes an app's own files beyond what the editor edits. Desktop hands it to an-mod. */
 export type FullSourceReview = {
   reviewId: string;
+  appRevision: string;
   repo: string;
   app: string;
   title: string;

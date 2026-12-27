@@ -31,7 +31,7 @@ export interface GitHubAppsOptions {
   // A path to use, or null for "not installed". Defaults to searching the usual install folders.
   gh?: string | null;
   // Aborts revoked community app revisions before fetching or materializing untrusted source.
-  checkRevoked?: (revision: string) => Promise<void>;
+  checkRevoked?: (revision: string, options?: { readonly failClosed?: boolean }) => Promise<void>;
 }
 
 export function parseRepo(input: string) {
@@ -636,7 +636,8 @@ export function createGitHubApps(
       const repo = parseRepo(repoInput);
       if (revision !== undefined && !commit.test(revision))
         throw new Error("Pin the install to the full 40-character commit.");
-      if (revision !== undefined && options.checkRevoked) await options.checkRevoked(revision);
+      if (revision !== undefined && options.checkRevoked)
+        await options.checkRevoked(revision, { failClosed: true });
       return withStage(async (stage) => {
         // Only the final rename makes the draft visible to list(), with its exact Git revision.
         const drafts = createLocalApps(stage);
@@ -647,7 +648,8 @@ export function createGitHubApps(
         );
         if (revision !== undefined && sha !== revision)
           throw new Error("GitHub returned a different revision than the one requested.");
-        if (options.checkRevoked && sha !== revision) await options.checkRevoked(sha);
+        if (!isPrivate && options.checkRevoked && sha !== revision)
+          await options.checkRevoked(sha, { failClosed: false });
         const source = await prepareSource(gitDir, sha, stage, !isPrivate);
 
         let created: { id: string; workspace: string } | undefined;
@@ -769,7 +771,8 @@ export function createGitHubApps(
             await apps.setGithub(id, { ...meta, update: undefined, retryUpdate: undefined });
             throw new Error("This app is already up to date.");
           }
-          if (options.checkRevoked) await options.checkRevoked(target);
+          if (!meta.isPrivate && options.checkRevoked)
+            await options.checkRevoked(target, { failClosed: false });
           await prepareSource(gitDir, target, stage);
           const patch = await git(
             [

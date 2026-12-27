@@ -504,16 +504,14 @@ export function createCommunityApps(
   }
 
   const revocationFailed = "Could not check for blocked apps. Check your connection and try again.";
+  let lastRevoked: Set<string> | undefined;
 
   async function revocations(): Promise<Set<string>> {
     let body: unknown;
     try {
       body = await send({ method: "GET", path: listPath + "/revocations" });
-    } catch (error) {
-      throw new CommunityAppsError("unavailable", [
-        revocationFailed,
-        ...(error instanceof Error && error.message ? [] : []),
-      ]);
+    } catch {
+      throw new CommunityAppsError("unavailable", [revocationFailed]);
     }
     const items = (body as { revoked?: unknown } | null)?.revoked;
     if (
@@ -521,14 +519,32 @@ export function createCommunityApps(
       !items.every((entry) => typeof entry === "string" && revocationToken.test(entry))
     )
       throw new CommunityAppsError("unavailable", [revocationFailed]);
-    return new Set(items.map((entry) => entry.toLowerCase()));
+    const blocked = new Set(items.map((entry) => entry.toLowerCase()));
+    lastRevoked = blocked;
+    return blocked;
   }
 
-  async function checkRevoked(revision: string): Promise<void> {
+  async function checkRevoked(
+    revision: string,
+    options: { readonly failClosed?: boolean } = {},
+  ): Promise<void> {
     if (!revocationToken.test(revision))
       throw new CommunityAppsError("invalid", ["Pin the install to the full 40-character commit."]);
-    const blocked = await revocations();
-    if (blocked.has(revision.toLowerCase())) throw new CommunityAppsError("revoked");
+    const normalized = revision.toLowerCase();
+    let blocked: Set<string>;
+    try {
+      blocked = await revocations();
+    } catch (error) {
+      if (
+        options.failClosed !== false ||
+        !(error instanceof CommunityAppsError) ||
+        error.code !== "unavailable"
+      )
+        throw error;
+      if (lastRevoked?.has(normalized)) throw new CommunityAppsError("revoked");
+      return;
+    }
+    if (blocked.has(normalized)) throw new CommunityAppsError("revoked");
   }
 
   async function verifyPin(repo: string, revision: string): Promise<void> {

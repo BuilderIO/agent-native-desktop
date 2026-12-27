@@ -3193,9 +3193,12 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
   let body = JSON.stringify(hosted);
   const revoked: string[] = [];
   vi.stubGlobal("fetch", async (url: string) =>
-    url === "https://raw.githubusercontent.com/example/linked/HEAD/mod.t3mod.json"
-      ? new Response(body)
-      : new Response("", { status: 404 }),
+    url === "https://api.github.com/repos/example/linked/commits/HEAD"
+      ? new Response("c".repeat(40))
+      : url ===
+          "https://raw.githubusercontent.com/example/linked/" + "c".repeat(40) + "/mod.t3mod.json"
+        ? new Response(body)
+        : new Response("", { status: 404 }),
   );
   const linked = createSourceLauncher(
     NodePath.join(tmp.path, "linked"),
@@ -3266,6 +3269,8 @@ it("sends a mod for an app the editor cannot take to the full-source review", as
       "diff --git a/server/main.ts b/server/main.ts\n--- a/server/main.ts\n+++ b/server/main.ts\n@@ -1 +1 @@\n-a\n+b\n",
   };
   vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "https://api.github.com/repos/someone/other-editor/commits/HEAD")
+      return new Response("a".repeat(40));
     if (url === "https://api.github.com/repos/example/linked/commits/HEAD")
       return new Response(commit);
     const [, name] =
@@ -3286,7 +3291,7 @@ it("sends a mod for an app the editor cannot take to the full-source review", as
     editorOpts,
   );
   try {
-    const owner = { isDestroyed: () => false } as Electron.WebContents;
+    const owner = windowOwner();
     const reply = (await linked.handle(
       { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
       owner,
@@ -3294,12 +3299,14 @@ it("sends a mod for an app the editor cannot take to the full-source review", as
     expect(reply.modUrl).toBeUndefined();
     expect(reply.fullSource).toMatchObject({
       repo: "someone/other-editor",
+      appRevision: "a".repeat(40),
       files: ["server/main.ts"],
       source: { url: `https://github.com/example/linked/tree/${commit}` },
     });
     // Nothing runs without the window that asked, or for a review Desktop never made.
     const request = {
       action: "modFullSourceRun" as const,
+      requestId: "run-confirmed",
       reviewedDigest: reply.fullSource!.reviewId,
     };
     await expect(

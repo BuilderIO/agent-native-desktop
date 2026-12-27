@@ -35,7 +35,7 @@ import {
 import { Input } from "../ui/input";
 import { TrustNote, repoOwner } from "./CommunityTrust";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { canGet, editors, startLocalApp } from "./library";
+import { canGet, cancellableGet, editors, startLocalApp } from "./library";
 import { source, type CommunityListing } from "./sourceClient";
 import { formatLauncherError } from "./launcherError";
 import { recordStarPromptFriction } from "../GitHubStarPrompt";
@@ -235,11 +235,14 @@ function AgentSetup({
         fail(gt`This computer's server is not connected yet`);
         return;
       }
-      const result = await source({
-        action: task.action,
-        repo,
-        ...(app ? { revision: app.revision } : {}),
-      });
+      const result = await cancellableGet(
+        {
+          action: task.action,
+          repo,
+          ...(app ? { revision: app.revision } : {}),
+        },
+        signal,
+      );
       if (signal?.aborted) return;
       if (result.communityAppCliRun) {
         const native = result.communityAppCliRun;

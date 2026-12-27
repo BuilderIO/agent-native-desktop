@@ -2037,7 +2037,7 @@ export function nativeTransferActive(signal: AbortSignal) {
   return !signal.aborted && nativeTransfers.has(signal);
 }
 
-async function cancellableGet(request: Parameters<typeof source>[0], signal?: AbortSignal) {
+export async function cancellableGet(request: Parameters<typeof source>[0], signal?: AbortSignal) {
   const requestId = randomUUID();
   let drain: Promise<unknown> | undefined;
   const cancel = () => {

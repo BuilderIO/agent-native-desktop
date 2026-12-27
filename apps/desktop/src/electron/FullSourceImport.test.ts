@@ -1,12 +1,15 @@
-// oxlint-disable effecttsgo/node-builtin-import -- The run stages files in disposable folders that the test inspects.
+// oxlint-disable effecttsgo/node-builtin-import -- The run stages files in disposable folders and tests abort cleanup of child process groups.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { zip } from "../../../../agent-native/upstream/packages/mods/src/modArchive.ts";
+import { AN_MOD_CLI_PACKAGE } from "./CommunityAppCli.ts";
 import { createFullSourceImports, NotFullSourceError } from "./FullSourceImport.ts";
 
 const commit = "c".repeat(40);
+const appCommit = "d".repeat(40);
+const forkCommit = "f".repeat(40);
 const manifest = {
   schemaVersion: 2,
   kind: "source",
@@ -48,19 +51,37 @@ afterEach(async () => {
 
 type Exec = NonNullable<Parameters<typeof createFullSourceImports>[0]["exec"]>;
 
+function defaultFetcher() {
+  return (async (input: string | URL | Request) => {
+    const url = String(input);
+    if (url === "https://api.github.com/repos/someone/some-editor/commits/HEAD")
+      return new Response(appCommit);
+    return new Response("missing", { status: 404 });
+  }) as typeof fetch;
+}
+
 function imports(overrides: Partial<Parameters<typeof createFullSourceImports>[0]> = {}) {
   const checkRevoked = vi.fn(async () => {});
   const exec = vi.fn<Exec>(async () => ({ stdout: JSON.stringify({ state: "source_ready" }) }));
-  const value = createFullSourceImports({ checkRevoked, exec, home, tmp, ...overrides });
+  const fetcher = overrides.fetcher ?? defaultFetcher();
+  const value = createFullSourceImports({
+    checkRevoked,
+    exec,
+    fetcher,
+    home,
+    tmp,
+    ...overrides,
+  });
   return { value, checkRevoked, exec };
 }
 
 describe("reading a package", () => {
-  it("reviews any repository from its own target and pins the patch", async () => {
+  it("reviews any repository from its own target, pins the target app HEAD and patch", async () => {
     const { value, checkRevoked } = imports();
     const review = await value.fromZip(zip(files()));
     expect(review).toMatchObject({
       repo: "someone/some-editor",
+      appRevision: appCommit,
       title: "Dark title",
       author: "example",
       files: ["server/main.ts", "package.json"],
@@ -71,13 +92,19 @@ describe("reading a package", () => {
     expect(checkRevoked).toHaveBeenCalledOnce();
   });
 
-  it("refuses a withdrawn mod, and an unsafe or unidentified target", async () => {
+  it("refuses a withdrawn mod, an unavailable target app repo, and an unsafe or unidentified target", async () => {
     const withdrawn = imports({
       checkRevoked: async () => {
         throw new Error("This mod was blocked and can’t be installed.");
       },
     });
     await expect(withdrawn.value.fromZip(zip(files()))).rejects.toThrow("blocked");
+    const missingHost = imports({
+      fetcher: (async () => new Response("no", { status: 404 })) as typeof fetch,
+    });
+    await expect(missingHost.value.fromZip(zip(files()))).rejects.toThrow(
+      "Could not find a public commit",
+    );
     const { value } = imports();
     for (const target of [
       { repo: "someone/..", subdir: "." },
@@ -96,13 +123,17 @@ describe("reading a package", () => {
     ).rejects.toBeInstanceOf(NotFullSourceError);
   });
 
-  it("pins a GitHub folder to the commit it read", async () => {
+  it("pins a GitHub folder to an owned branch commit and resolves the target app HEAD", async () => {
     const requested: string[] = [];
     const fetcher = (async (input: string | URL | Request) => {
       const url = String(input);
       requested.push(url);
-      if (url === "https://api.github.com/repos/author/mods/commits/main")
-        return new Response(commit);
+      if (url === "https://api.github.com/repos/author/mods/git/ref/heads/main")
+        return new Response(
+          JSON.stringify({ ref: "refs/heads/main", object: { type: "commit", sha: commit } }),
+        );
+      if (url === "https://api.github.com/repos/someone/some-editor/commits/HEAD")
+        return new Response(appCommit);
       const prefix = `https://raw.githubusercontent.com/author/mods/${commit}/mods/dark-title/`;
       const body = url.startsWith(prefix)
         ? (files() as Record<string, Buffer>)[url.slice(prefix.length)]
@@ -111,6 +142,7 @@ describe("reading a package", () => {
     }) as typeof fetch;
     const { value } = imports({ fetcher });
     const review = await value.fromLink("https://github.com/author/mods/tree/main/mods/dark-title");
+    expect(review.appRevision).toBe(appCommit);
     expect(review.source).toEqual({
       repo: "author/mods",
       url: `https://github.com/author/mods/tree/${commit}/mods/dark-title`,
@@ -119,6 +151,34 @@ describe("reading a package", () => {
     await expect(
       value.fromLink("https://github.com/author/mods/blob/main/mods/dark-title/mod.t3mod.json"),
     ).rejects.toThrow("an-mod share");
+  });
+
+  it("refuses a fork commit SHA on the mod repository before reading raw files", async () => {
+    const requested: string[] = [];
+    const fetcher = (async (input: string | URL | Request) => {
+      const url = String(input);
+      requested.push(url);
+      if (
+        url === `https://api.github.com/repos/author/mods/compare/HEAD...${forkCommit}?per_page=1`
+      )
+        return new Response(
+          JSON.stringify({
+            status: "diverged",
+            ahead_by: 1,
+            behind_by: 0,
+            merge_base_commit: { sha: commit },
+          }),
+        );
+      return new Response("missing", { status: 404 });
+    }) as typeof fetch;
+    await expect(
+      imports({ fetcher }).value.fromLink(
+        `https://github.com/author/mods/tree/${forkCommit}/mods/dark-title`,
+      ),
+    ).rejects.toThrow("not on the public default branch");
+    expect(requested.some((url) => url.startsWith("https://raw.githubusercontent.com/"))).toBe(
+      false,
+    );
   });
 
   it("does not follow a name that GitHub cannot resolve", async () => {
@@ -130,7 +190,7 @@ describe("reading a package", () => {
 });
 
 describe("running through an-mod", () => {
-  it("asks first, then runs only the reviewed ZIP in a new folder", async () => {
+  it("asks first, then passes owner/repo@appRevision to an-mod@^0.2.7 in a new folder", async () => {
     const bytes = zip(files());
     let staged: Buffer | undefined;
     const order: string[] = [];
@@ -155,8 +215,8 @@ describe("running through an-mod", () => {
     expect(file).toBe("npx");
     expect(args).toEqual([
       "--yes",
-      "an-mod@latest",
-      "someone/some-editor",
+      AN_MOD_CLI_PACKAGE,
+      `someone/some-editor@${appCommit}`,
       args[3],
       "--expect-patch",
       review.patchSha,
@@ -171,14 +231,18 @@ describe("running through an-mod", () => {
     // Only the variables an-mod needs. Nothing from this process leaks into the child.
     expect(Object.keys(options.env).toSorted()).toEqual(["GIT_TERMINAL_PROMPT", "HOME", "PATH"]);
     expect(options.cwd.startsWith(tmp)).toBe(true);
+    expect(options.signal).toBeInstanceOf(AbortSignal);
     expect(await NodeFSP.readdir(tmp)).toEqual([]);
   });
 
-  it("hands over the pinned link and reports a started app", async () => {
+  it("hands over the pinned link and target app revision and reports a started app", async () => {
     const { value, exec } = imports({
       fetcher: (async (input: string | URL | Request) => {
         const url = String(input);
-        if (url.includes("api.github.com")) return new Response(commit);
+        if (url === "https://api.github.com/repos/author/mods/commits/HEAD")
+          return new Response(commit);
+        if (url === "https://api.github.com/repos/someone/some-editor/commits/HEAD")
+          return new Response(appCommit);
         const name = url.split("/").at(-1)!;
         const body = (files() as Record<string, Buffer>)[name];
         return body ? new Response(Uint8Array.from(body)) : new Response("", { status: 404 });
@@ -187,6 +251,7 @@ describe("running through an-mod", () => {
     exec.mockResolvedValue({ stdout: JSON.stringify({ state: "started", root: "/etc" }) });
     const review = await value.fromLink("https://github.com/author/mods");
     const result = await value.run(review.reviewId, async () => true);
+    expect(exec.mock.calls[0]![1][2]).toBe(`someone/some-editor@${appCommit}`);
     expect(exec.mock.calls[0]![1][3]).toBe(`https://github.com/author/mods/tree/${commit}`);
     // A folder the CLI names outside the new one is never shown or revealed.
     expect(result).toEqual({
@@ -261,5 +326,24 @@ describe("running through an-mod", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  it("cancels an in-flight run when the launcher closes", async () => {
+    const started = Promise.withResolvers<void>();
+    const { value } = imports({
+      exec: async (_file, _args, options) => {
+        const signal = options.signal;
+        if (!signal) throw new Error("Missing cancellation signal");
+        started.resolve();
+        return new Promise((_, reject) =>
+          signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
+        );
+      },
+    });
+    const review = await value.fromZip(zip(files()));
+    const pending = value.run(review.reviewId, async () => true);
+    await started.promise;
+    value.dispose();
+    await expect(pending).resolves.toEqual({ outcome: "cancelled" });
   });
 });

@@ -159,14 +159,14 @@ export function normalizeCommunityListingUuid(value: unknown): string | undefine
   return PUBLIC_LISTING_UUID_PATTERN.test(stripped) ? stripped.toLowerCase() : undefined;
 }
 
-export function resolveOfficialAppSlug(appId: unknown): string | undefined {
+function resolveOfficialAppSlug(appId: unknown): string | undefined {
   if (typeof appId !== "string") return undefined;
   const trimmed = appId.trim();
   if (!trimmed || trimmed.startsWith("local:") || trimmed.startsWith("anapp-")) return undefined;
   return OFFICIAL_APP_SLUGS.get(trimmed);
 }
 
-export function resolveOfficialModSlug(
+function resolveOfficialModSlug(
   modId: unknown,
   appId?: unknown,
   modKind?: unknown,

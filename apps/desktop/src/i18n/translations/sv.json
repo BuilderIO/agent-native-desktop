@@ -283,18 +283,12 @@
   "ca9a878d9b5b286f": "Använda en kopia av den här brevlådan i stället?",
   "40d33eaafd005d27": "Din nuvarande brevlåda sparas på den här datorn.",
   "9a4bf5d87cee109b": "Använd kopia",
-  "6c4839735caddbd8": ["Hämta källkoden för ”", ["title"], "”?"],
   "3c444a014b6744ca": [
     "Installera bara om du litar på @",
     ["account"],
     ". Den här koden har inte granskats oberoende. Communitykod kan ändra vilken del av appen som helst. Den kan läsa dina filer, köra kommandon eller skicka data över internet."
   ],
   "db7af60c99ab5b4a": "Installera bara om du litar på personen som delade den här filen. Den här koden har inte granskats oberoende. Den kan läsa dina filer, köra kommandon eller skicka data över internet.",
-  "4c6cb8843e2bf3cd": [
-    "Det laddar ned ",
-    ["repo"],
-    " till en ny mapp. Dina andra appar påverkas inte."
-  ],
   "3cdc82d6554f7846": "Fortsätt",
   "6cc2f8bec5d5ada7": ["Installera ”", ["name"], "” från GitHub?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
@@ -354,5 +348,12 @@
   "1ba265fbe3f2953c": "Spara öppna utkast i webbläsarens brevlåda och vänta tills ändringarna har sparats. Försök sedan igen.",
   "5d27811822f97c44": "Det finns ingen sparad brevlåda i webbläsaren att kopiera.",
   "9175cedbc2313d03": "MailCraft startade inte.",
-  "7e04e60a0cb07fe1": "Titta i MailCraft-fönstret för att slutföra öppningen av brevlådan."
+  "7e04e60a0cb07fe1": "Titta i MailCraft-fönstret för att slutföra öppningen av brevlådan.",
+  "4bbb11548da542ca": ["Installera och öppna ”", ["title"], "”?"],
+  "b74ff81ebe31cd50": [
+    "Appen kommer från ",
+    ["repo"],
+    ". Fortsätt bara om du litar på både appen och modden. Installationen kan lägga till paket och köra appen på datorn."
+  ],
+  "37ae56b8d455fd5f": "Installationen kan lägga till paket och köra appen på datorn."
 }

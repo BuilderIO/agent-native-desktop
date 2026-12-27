@@ -1,5 +1,4 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A reviewed ZIP is staged in a private folder and the an-mod CLI runs as a separate process.
-import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -7,7 +6,19 @@ import * as NodePath from "node:path";
 import { limits } from "../../../../agent-native/upstream/packages/mods/src/modArchive.ts";
 import { inspectModPatch } from "../../../../agent-native/upstream/packages/mods/desktop/modSafety.ts";
 import { cliEnvironment } from "./CliApps.ts";
+import {
+  AN_MOD_CLI_PACKAGE,
+  awaitConfirmWithSignal,
+  execCliProcess,
+  type CliExec,
+} from "./CommunityAppCli.ts";
 import type { CommunityModOrigin } from "./CommunitySafety.ts";
+import {
+  isAbortError,
+  isGitHubProvenanceError,
+  resolvePublicGitHubHead,
+  resolvePublicGitHubRef,
+} from "./GitHubProvenance.ts";
 import {
   fetchFile,
   parseJson,
@@ -26,6 +37,8 @@ export interface FullSourceReview {
   readonly reviewId: string;
   /** The app's GitHub repository, from the package's own target. It is the app's identity. */
   readonly repo: string;
+  /** Verified 40-character commit SHA pinned to the target app repository's public default branch. */
+  readonly appRevision: string;
   readonly app: string;
   readonly title: string;
   readonly summary: string;
@@ -43,16 +56,10 @@ export type FullSourceOutcome =
   | { readonly outcome: "source"; readonly folder: string }
   | { readonly outcome: "cancelled" };
 
-type Exec = (
-  file: string,
-  args: readonly string[],
-  options: { cwd: string; env: NodeJS.ProcessEnv; timeout: number; maxBuffer: number },
-) => Promise<{ stdout: string }>;
-
 export interface FullSourceDeps {
   readonly fetcher?: Fetcher;
   readonly checkRevoked: (patch: string, origin: CommunityModOrigin) => Promise<void>;
-  readonly exec?: Exec;
+  readonly exec?: CliExec;
   readonly home?: string;
   readonly tmp?: string;
 }
@@ -68,7 +75,6 @@ interface Staged {
 }
 
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const commitName = /^[a-f0-9]{40}$/;
 const ownerName = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
 const repoName = /^[\w.-]{1,100}$/;
 const hostName = /^[a-z0-9.-]{1,253}(?::\d{1,5})?$/i;
@@ -91,30 +97,6 @@ const plain = (value: unknown, max: number) =>
   typeof value === "string" && value.trim() !== "" && value.length <= max && !unsafeText.test(value)
     ? value.trim()
     : undefined;
-
-// Only the result line matters. A clone or build can print far more than a buffer should hold,
-// so the child's other output is dropped rather than allowed to stop it.
-const defaultExec: Exec = (file, args, options) =>
-  new Promise((resolve, reject) => {
-    const child = NodeChildProcess.spawn(file, [...args], {
-      cwd: options.cwd,
-      env: options.env,
-      stdio: ["ignore", "pipe", "ignore"],
-      timeout: options.timeout,
-    });
-    const chunks: Buffer[] = [];
-    let size = 0;
-    child.stdout.on("data", (chunk: Buffer) => {
-      size += chunk.length;
-      if (size <= options.maxBuffer) chunks.push(chunk);
-    });
-    child.on("error", reject);
-    child.on("close", (code) => {
-      const stdout = Buffer.concat(chunks).toString("utf8");
-      if (code === 0 && size <= options.maxBuffer) resolve({ stdout });
-      else reject(Object.assign(new Error(`an-mod exited with ${code}`), { stdout }));
-    });
-  });
 
 /** The text an error from the CLI shows. Only its own `error` field, short and without control characters. */
 function cliError(error: unknown) {
@@ -195,12 +177,13 @@ function describe(manifestBytes: Buffer, patchBytes: Buffer) {
 
 export function createFullSourceImports(deps: FullSourceDeps) {
   const fetcher = deps.fetcher ?? fetch;
-  const exec = deps.exec ?? defaultExec;
+  const exec = deps.exec ?? execCliProcess;
   const staged = new Map<string, Staged>();
+  const controllers = new Set<AbortController>();
   let running = false;
 
   function stage(
-    parts: ReturnType<typeof describe>,
+    parts: ReturnType<typeof describe> & { readonly appRevision: string },
     source: FullSourceReview["source"],
     extra: { zip?: Buffer; link?: string },
   ) {
@@ -216,73 +199,99 @@ export function createFullSourceImports(deps: FullSourceDeps) {
     return review;
   }
 
+  async function checkRevokedParts(parts: {
+    readonly patch: string;
+    readonly patchSha: string;
+    readonly title: string;
+    readonly hosts: readonly string[];
+  }) {
+    await deps.checkRevoked(parts.patch, {
+      sha: parts.patchSha,
+      title: parts.title,
+      hosts: parts.hosts,
+    });
+  }
+
   async function revoked(item: Staged) {
-    await deps.checkRevoked(item.patch, {
-      sha: item.review.patchSha,
+    await checkRevokedParts({
+      patch: item.patch,
+      patchSha: item.review.patchSha,
       title: item.review.title,
       hosts: item.hosts,
     });
   }
 
-  async function resolveCommit(owner: string, repo: string, ref: string) {
-    if (commitName.test(ref)) return ref;
-    const response = await fetcher(
-      `https://api.github.com/repos/${owner}/${repo}/commits/${encodeURIComponent(ref)}`,
-      {
-        headers: { Accept: "application/vnd.github.sha", "X-GitHub-Api-Version": "2022-11-28" },
-        redirect: "error",
-        signal: AbortSignal.timeout(15_000),
-      },
-    ).catch(() => {
-      throw new Error("Could not reach GitHub. Check your connection and try again.");
-    });
-    if (response.status === 404 || response.status === 422) return undefined;
-    if (!response.ok) throw new Error("GitHub did not return this mod. Try again later.");
-    const commit = (await response.text()).trim();
-    return commitName.test(commit) ? commit : undefined;
+  async function resolveAppRevision(repo: string, signal?: AbortSignal) {
+    const [owner, name] = repo.split("/") as [string, string];
+    return resolvePublicGitHubHead(fetcher, owner, name, signal ? { signal } : undefined);
   }
 
   return {
-    /** A ZIP made by `an-mod share`. */
-    async fromZip(bytes: Buffer) {
+    /** A ZIP made by `an-mod share`, pinning its target app repository to its public default HEAD. */
+    async fromZip(bytes: Buffer, options?: { readonly signal?: AbortSignal }) {
       const files = readModZip(bytes);
       const manifest = files.get("mod.json");
       const patch = files.get("changes.patch");
       if (!manifest || !patch) throw new NotFullSourceError();
       const parts = describe(manifest, patch);
-      const item = stage(parts, { repo: "", url: "" }, { zip: bytes });
-      await revoked(staged.get(item.reviewId)!);
-      return item;
+      await checkRevokedParts(parts);
+      const appRevision = await resolveAppRevision(parts.repo, options?.signal);
+      return stage({ ...parts, appRevision }, { repo: "", url: "" }, { zip: bytes });
     },
 
-    /** A GitHub folder made by `an-mod share`, pinned to the commit that was read. */
-    async fromLink(input: string) {
+    /** A GitHub folder made by `an-mod share`, pinning both the mod commit and the target app HEAD. */
+    async fromLink(input: string, options?: { readonly signal?: AbortSignal }) {
       if (process.argv.includes("--agent-native-desktop-smoke"))
         throw new Error("Importing from GitHub is disabled during desktop smoke tests.");
       const location = parseModUrl(input);
       if (location.file && location.file !== "mod.json") throw new NotFullSourceError();
+      let provenanceError: Error | undefined;
       for (const { ref, dir } of location.candidates) {
-        const commit = await resolveCommit(location.owner, location.repo, ref);
+        let commit: string | undefined;
+        try {
+          commit = await resolvePublicGitHubRef(fetcher, location.owner, location.repo, ref, {
+            errorMessage: "GitHub did not return this mod. Try again later.",
+            ...(options?.signal ? { signal: options.signal } : {}),
+          });
+        } catch (error) {
+          if (isGitHubProvenanceError(error)) {
+            provenanceError ??= error;
+            continue;
+          }
+          throw error;
+        }
         if (!commit) continue;
         const base = (name: string) =>
           rawUrl(location.owner, location.repo, commit, [dir, name].filter(Boolean).join("/"));
-        const manifest = await fetchFile(fetcher, base("mod.json"), limits["mod.json"]);
+        const manifest = await fetchFile(
+          fetcher,
+          base("mod.json"),
+          limits["mod.json"],
+          options?.signal,
+        );
         if (!manifest) continue;
-        const patch = await fetchFile(fetcher, base("changes.patch"), limits["changes.patch"]);
+        const patch = await fetchFile(
+          fetcher,
+          base("changes.patch"),
+          limits["changes.patch"],
+          options?.signal,
+        );
         if (!patch) throw new Error("This mod is incomplete: changes.patch is missing.");
-        if (!(await fetchFile(fetcher, base("README.md"), limits["README.md"])))
+        if (!(await fetchFile(fetcher, base("README.md"), limits["README.md"], options?.signal)))
           throw new Error("This mod is incomplete: README.md is missing.");
+        const parts = describe(manifest, patch);
+        await checkRevokedParts(parts);
+        const appRevision = await resolveAppRevision(parts.repo, options?.signal);
         const url =
           `https://github.com/${location.owner}/${location.repo}/tree/${commit}` +
           (dir ? "/" + dir : "");
-        const item = stage(
-          describe(manifest, patch),
+        return stage(
+          { ...parts, appRevision },
           { repo: location.owner + "/" + location.repo, url },
           { link: url },
         );
-        await revoked(staged.get(item.reviewId)!);
-        return item;
       }
+      if (provenanceError) throw provenanceError;
       throw new Error(
         "No mod found at this link. Link to the folder that contains mod.json, or to the repository if it is at the top.",
       );
@@ -295,15 +304,26 @@ export function createFullSourceImports(deps: FullSourceDeps) {
     async run(
       reviewId: string,
       confirm: (review: FullSourceReview) => Promise<boolean>,
+      signalOrOptions?: AbortSignal | { readonly signal?: AbortSignal },
     ): Promise<FullSourceOutcome> {
+      const callerSignal =
+        signalOrOptions instanceof AbortSignal ? signalOrOptions : signalOrOptions?.signal;
       const item = staged.get(reviewId);
       if (!item) throw new Error("Review this mod again.");
+      if (callerSignal?.aborted) return { outcome: "cancelled" };
       if (running) throw new Error("Another mod is being prepared. Wait for it to finish.");
       running = true;
+      const runController = new AbortController();
+      controllers.add(runController);
+      const signal = callerSignal
+        ? AbortSignal.any([runController.signal, callerSignal])
+        : runController.signal;
       try {
         const { review } = item;
         await revoked(item);
-        if (!(await confirm(review))) return { outcome: "cancelled" };
+        if (signal.aborted) return { outcome: "cancelled" };
+        if (!(await awaitConfirmWithSignal(confirm, review, signal)))
+          return { outcome: "cancelled" };
         const home = await NodeFSP.realpath(
           deps.home ?? (process.env.AGENT_NATIVE_PROFILE_ROOT || NodeOS.homedir()),
         );
@@ -332,14 +352,15 @@ export function createFullSourceImports(deps: FullSourceDeps) {
           await NodeFSP.writeFile(reference, item.zip, { flag: "wx", mode: 0o600 });
         }
         if (!reference) throw new Error("Review this mod again.");
+        if (signal.aborted) return { outcome: "cancelled" };
         let result: unknown;
         try {
           const { stdout } = await exec(
             "npx",
             [
               "--yes",
-              "an-mod@latest",
-              review.repo,
+              AN_MOD_CLI_PACKAGE,
+              `${review.repo}@${review.appRevision}`,
               reference,
               "--expect-patch",
               review.patchSha,
@@ -348,10 +369,11 @@ export function createFullSourceImports(deps: FullSourceDeps) {
               "--yes",
               "--json",
             ],
-            { cwd, env: cliEnvironment(home), timeout: runLimitMs, maxBuffer: 1 << 20 },
+            { cwd, env: cliEnvironment(home), timeout: runLimitMs, maxBuffer: 1 << 20, signal },
           );
           result = JSON.parse(stdout);
         } catch (error) {
+          if (signal.aborted || isAbortError(error)) return { outcome: "cancelled" };
           throw new Error(cliError(error), { cause: error });
         }
         const { state, root, source } = (result ?? {}) as Record<string, unknown>;
@@ -365,12 +387,18 @@ export function createFullSourceImports(deps: FullSourceDeps) {
             : undefined;
         const folder = real?.startsWith(dir + NodePath.sep) || real === dir ? real : dir;
         return state === "started" ? { outcome: "opened", folder } : { outcome: "source", folder };
+      } catch (error) {
+        if (signal.aborted || isAbortError(error)) return { outcome: "cancelled" };
+        throw error;
       } finally {
+        controllers.delete(runController);
         running = false;
       }
     },
 
     dispose() {
+      for (const controller of controllers) controller.abort();
+      controllers.clear();
       staged.clear();
     },
   };

@@ -1054,3 +1054,57 @@ it("aborts revoked pinned commits before fetching and revoked HEAD or update tar
   await expect(hub.prepareUpdate(imported.id)).rejects.toThrow("blocked");
   expect((await hub.metadata(imported.id))?.pending).toBeUndefined();
 });
+
+it("skips public revocations for private repos and distinguishes listed pins from direct public imports", async () => {
+  await using root = await temp();
+  const privateRepo = await fixture(root.path, { "index.html": "<h1>priv1</h1>" }, "acme/private");
+  const publicRepo = await fixture(root.path, { "index.html": "<h1>pub1</h1>" }, "acme/public");
+  const gh = join(root.path, "gh");
+  await NodeFSP.writeFile(gh, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+  const calls: Array<{ sha: string; failClosed: boolean | undefined }> = [];
+  let outage = true;
+  const blocked = new Set<string>();
+  const remote = vi.fn((name: string, authenticated: boolean) => {
+    if (name === "acme/private" && !authenticated)
+      return `file://${join(root.path, "nope", name)}.git`;
+    return `file://${join(root.path, "hub", name)}.git`;
+  });
+  const { hub } = setup(root.path, {
+    gh,
+    remote,
+    checkRevoked: async (sha, opts) => {
+      calls.push({ sha, failClosed: opts?.failClosed });
+      if (blocked.has(sha))
+        throw new Error("This app revision was blocked and can’t be installed.");
+      if (outage && opts?.failClosed !== false)
+        throw new Error("Could not check for blocked apps. Check your connection and try again.");
+    },
+  });
+
+  const priv = await hub.importRepo("acme/private");
+  expect(await hub.metadata(priv.id)).toMatchObject({
+    isPrivate: true,
+    revision: privateRepo.first,
+  });
+  const privNext = await privateRepo.commit({ "index.html": "<h1>priv2</h1>" });
+  expect((await hub.prepareUpdate(priv.id)).prompt).toContain(privNext);
+  expect(calls).toEqual([]);
+
+  remote.mockClear();
+  await expect(hub.importRepo("acme/public", publicRepo.first)).rejects.toThrow(
+    "Could not check for blocked apps",
+  );
+  expect(remote).not.toHaveBeenCalled();
+  expect(calls.at(-1)).toEqual({ sha: publicRepo.first, failClosed: true });
+
+  const pub = await hub.importRepo("acme/public");
+  expect(calls.at(-1)).toEqual({ sha: publicRepo.first, failClosed: false });
+  const pubNext = await publicRepo.commit({ "index.html": "<h1>pub2</h1>" });
+  expect((await hub.prepareUpdate(pub.id)).prompt).toContain(pubNext);
+  expect(calls.at(-1)).toEqual({ sha: pubNext, failClosed: false });
+
+  outage = false;
+  blocked.add(pubNext);
+  await expect(hub.importRepo("acme/public")).rejects.toThrow("blocked");
+  expect(calls.at(-1)).toEqual({ sha: pubNext, failClosed: false });
+});

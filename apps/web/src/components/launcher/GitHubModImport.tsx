@@ -2,7 +2,7 @@ import { ModArtwork } from "./ModArtwork";
 import { IconBrandGithub } from "@tabler/icons-react";
 import { useGT, plural, part } from "gt-react";
 import { ArrowUpRightIcon, ChevronRightIcon } from "lucide-react";
-import { useId, useState } from "react";
+import { type ReactNode, useId, useRef, useState } from "react";
 import { Button } from "../ui/button";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "../ui/collapsible";
 import {
@@ -21,7 +21,7 @@ import { GetProgressText, useGetStage } from "./getProgress";
 import { formatLauncherError } from "./launcherError";
 import { useRouter } from "@tanstack/react-router";
 import { installImportedMod } from "./ModInstallReview";
-import { editors } from "./library";
+import { cancellableGet, editors } from "./library";
 import { ModAppLabel } from "./ModListing";
 import { Spinner } from "../ui/spinner";
 import { StoreTitle } from "./StoreTitle";
@@ -47,15 +47,25 @@ type Reviewed = {
   files: readonly string[];
   source: { repo: string; url: string };
   app: string;
-  /** Shown when the app is not one of ours. */
-  label?: string;
+  label?: ReactNode;
 };
 
 const reviewed = (preview: GitHubModPreview): Reviewed => ({ ...preview, app: preview.mod.app });
 const reviewedFull = (review: FullSourceReview): Reviewed => ({
   ...review,
   digest: review.reviewId,
-  label: review.repo,
+  author: undefined,
+  label: (
+    <a
+      target="_blank"
+      rel="noopener noreferrer ugc nofollow"
+      className="inline-flex max-w-full items-center gap-1 hover:underline"
+      href={`https://github.com/${review.repo}/tree/${review.appRevision}`}
+    >
+      <span className="truncate">{review.repo}</span>
+      <ArrowUpRightIcon className="size-3 shrink-0" aria-hidden="true" />
+    </a>
+  ),
 });
 
 /** What a stranger's whole-app change is read with, here and again before it runs. */
@@ -77,7 +87,7 @@ function Preview({ preview }: { preview: Reviewed }) {
             {preview.title}
           </StoreTitle>
           <div className="mt-1 text-xs leading-4 text-muted-foreground">
-            {app ? <ModAppLabel app={app.name} /> : preview.label}
+            {preview.label ?? (app && <ModAppLabel app={app.name} />)}
             {preview.author
               ? (app || preview.label ? " · " : "") + gt`by ${{ author: preview.author }}`
               : null}
@@ -140,6 +150,7 @@ export function ModImportDialog({ initialUrl, close }: { initialUrl: string; clo
   const [busy, setBusy] = useState<"preview" | "install">();
   const [error, setError] = useState("");
   const [found, setFound] = useState<{ link: string; preview: GitHubModPreview }>();
+  const transfer = useRef<AbortController | null>(null);
   const [full, setFull] = useState<FullSourceReview>();
 
   async function chooseZip() {
@@ -172,14 +183,24 @@ export function ModImportDialog({ initialUrl, close }: { initialUrl: string; clo
     setBusy(undefined);
   }
 
-  // Desktop keeps the reviewed package pinned and asks before anything runs. The work can take
-  // minutes, so the dialog may be closed meanwhile and the result arrives as a message.
+  function dismiss() {
+    transfer.current?.abort();
+    close();
+  }
+
   function getSource(review: FullSourceReview) {
     if (busy) return;
     setBusy("install");
     setError("");
-    void source({ action: "modFullSourceRun", reviewedDigest: review.reviewId })
-      .then(({ fullSourceRun }) => {
+    const controller = new AbortController();
+    transfer.current = controller;
+    void cancellableGet(
+      { action: "modFullSourceRun", reviewedDigest: review.reviewId },
+      controller.signal,
+    )
+      .then(({ fullSourceRun, setupIssue }) => {
+        if (controller.signal.aborted) return;
+        if (setupIssue === "cancelled") return setBusy(undefined);
         if (fullSourceRun?.outcome === "cancelled") return setBusy(undefined);
         if (fullSourceRun?.outcome === "source")
           toastManager.add({
@@ -190,6 +211,7 @@ export function ModImportDialog({ initialUrl, close }: { initialUrl: string; clo
         close();
       })
       .catch((e: unknown) => {
+        if (controller.signal.aborted) return;
         setBusy(undefined);
         toastManager.add({
           type: "error",
@@ -209,7 +231,7 @@ export function ModImportDialog({ initialUrl, close }: { initialUrl: string; clo
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && (!busy || full)) close();
+        if (!open && (!busy || full)) dismiss();
       }}
     >
       <DialogPopup showCloseButton={!busy || !!full}>
@@ -296,11 +318,11 @@ export function ModImportDialog({ initialUrl, close }: { initialUrl: string; clo
         <DialogFooter>
           {full ? (
             <>
-              <Button variant="ghost" disabled={!!busy} onClick={() => setFull(undefined)}>
-                {gt`Back`}
+              <Button variant="ghost" onClick={busy ? dismiss : () => setFull(undefined)}>
+                {busy ? gt`Cancel` : gt`Back`}
               </Button>
               <Button disabled={!!busy} onClick={() => getSource(full)}>
-                {busy === "install" ? gt`Preparing…` : gt`Get source`}
+                {busy === "install" ? gt`Preparing…` : gt`Get`}
               </Button>
             </>
           ) : found ? (

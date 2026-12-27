@@ -348,7 +348,8 @@ export async function installImportedMod(
       const repo = listed?.repo;
       details = {
         app: id,
-        author: linked?.author ?? repo?.split("/")[0],
+        // Linked and ZIP manifests can claim any author. Only credit a directory-bound repository.
+        author: repo?.split("/")[0],
         powerful: t3 || !!editorSourceById(id),
         ...(listed && { report: { repo: listed.repo, revision: listed.revision } }),
         ...safety,
