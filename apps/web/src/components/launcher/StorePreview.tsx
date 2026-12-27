@@ -11,16 +11,13 @@ import { requestStoreDetail, editors } from "./library";
 import { AppTile, featureImage } from "./StoreArt";
 import { featuredCount, featuredPitch, featuredStoreApps, editorTagline } from "./storeFeatured";
 import { FeaturedRail, PromoCard, usePromoShuffle } from "./FeaturedRail";
-import { storePalettes, type StorePalette } from "./storePalette";
 
 export function StoreAppPromo({
   app,
-  palette,
   onSelect,
   action,
 }: {
   readonly app: ArtcraftApp;
-  readonly palette: StorePalette | undefined;
   readonly onSelect: (trigger: HTMLElement) => void;
   readonly action?: ReactNode;
 }) {
@@ -31,7 +28,7 @@ export function StoreAppPromo({
     <PromoCard
       id={app.id}
       name={app.name}
-      palette={palette}
+      icon={<AppTile app={app} />}
       image={featureImage(app.id)}
       pitch={(pitch ? resolve(pitch) : editorTagline(app, resolve)) ?? ""}
       cta={gt`View app`}
@@ -97,14 +94,13 @@ export function AppShowcase({
 }: {
   readonly title: string;
   readonly apps: readonly ArtcraftApp[];
-  readonly renderPromo: (app: ArtcraftApp, palette: StorePalette | undefined) => ReactNode;
+  readonly renderPromo: (app: ArtcraftApp) => ReactNode;
   readonly renderRow: (app: ArtcraftApp) => ReactNode;
   readonly onSeeAll: () => void;
   readonly className?: string | undefined;
 }) {
   const highlights = apps.filter((app) => featureImage(app.id)).slice(0, featuredCount);
   const rows = apps.filter((app) => !highlights.includes(app)).slice(0, 6);
-  const colors = storePalettes(highlights.map((app) => app.id));
   return (
     <div className={cn("@container min-w-0 w-full", className)}>
       <FeaturedRail
@@ -116,7 +112,7 @@ export function AppShowcase({
           </div>
         }
       >
-        {highlights.map((app, i) => renderPromo(app, colors[i]))}
+        {highlights.map(renderPromo)}
       </FeaturedRail>
     </div>
   );
@@ -139,9 +135,7 @@ export default function StorePreview({ className }: { readonly className?: strin
       title={gt`Featured apps`}
       apps={apps}
       onSeeAll={() => open(null)}
-      renderPromo={(app, palette) => (
-        <StoreAppPromo key={app.id} app={app} palette={palette} onSelect={() => open(app.id)} />
-      )}
+      renderPromo={(app) => <StoreAppPromo key={app.id} app={app} onSelect={() => open(app.id)} />}
       renderRow={(app) => (
         <StoreAppRow
           key={app.id}

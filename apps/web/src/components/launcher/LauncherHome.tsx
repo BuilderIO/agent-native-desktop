@@ -105,7 +105,6 @@ import { ModArtwork, modVideo } from "./ModArtwork";
 import { splitHighlights } from "./storeMix";
 import { storeCollections, storeId } from "./storeCollections";
 import { compactAppName } from "@agent-native/shell/appNames";
-import { storePalettes, type StorePalette } from "./storePalette";
 import { StoreAppPromo, StoreAppRow, AppShowcase } from "./StorePreview";
 import { editorTagline, desktopPromoIds, featuredPitch, featuredStoreApps } from "./storeFeatured";
 import { appLink, collectionLink, storeDestination } from "./storeLinks";
@@ -719,8 +718,6 @@ function categoryHighlights(
   picks: readonly App[],
   shuffle: ReturnType<typeof usePromoShuffle>["shuffle"],
 ) {
-  const featuredColors = storePalettes(picks.map((app) => storeId(app)!));
-  let previous = featuredColors;
   const categories = [];
   const priority = (app: App) => Number(preferredHighlights.has(storeId(app) ?? ""));
   for (const group of groups) {
@@ -732,14 +729,9 @@ function categoryHighlights(
         return !!id && !("appId" in app) && !picks.includes(app) && !!featureImage(id);
       },
     );
-    const colors = storePalettes(
-      highlights.map((app) => storeId(app)!),
-      previous,
-    );
-    if (colors.length) previous = colors;
-    categories.push({ id: group.id, title: group.title, highlights, rows, colors });
+    categories.push({ id: group.id, title: group.title, highlights, rows });
   }
-  return { featuredColors, categories, lastColors: previous };
+  return categories;
 }
 
 export function LauncherHome(props: Props) {
@@ -1441,15 +1433,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     grid?.scrollTo({ left: discoverReturn.left, behavior: "instant" });
     seeAll.current?.focus({ preventScroll: true });
   }, [tab, discoverReturn, scroller]);
-  const { featuredColors, categories, lastColors } = categoryHighlights(groups, picks, shuffle);
+  const categories = categoryHighlights(groups, picks, shuffle);
   const selected = categories.find(({ id }) => id === collection);
-  function categorySection({
-    id,
-    title: category,
-    highlights,
-    rows,
-    colors,
-  }: (typeof categories)[number]) {
+  function categorySection({ id, title: category, highlights, rows }: (typeof categories)[number]) {
     const browsing = tab === "discover";
     const anchored = !browsing && discoverReturn?.id === id;
     const viewAll = browsing && rows.length > 3 && (
@@ -1498,7 +1484,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         >
           {category}
         </StoreSectionTitle>
-        <HighlightGrid>{highlights.map((app, i) => appPromo(app, colors[i]))}</HighlightGrid>
+        <HighlightGrid>{highlights.map(appPromo)}</HighlightGrid>
         {rows.length ? (
           browsing ? (
             <DiscoverGrid label={category}>{rows.map(row)}</DiscoverGrid>
@@ -1509,13 +1495,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       </section>
     );
   }
-  function appPromo(app: App, palette: StorePalette | undefined) {
+  function appPromo(app: App) {
     if ("appId" in app) return null;
     return (
       <StoreAppPromo
         key={key(app)}
         app={app}
-        palette={palette}
         onSelect={(trigger) => setDetail(app, trigger)}
         action={<AppAction app={app} reviewed={reviewed} />}
       />
@@ -1570,15 +1555,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     setCollection(null);
     scroller.current?.scrollTo({ top: 0 });
   };
-  const modColors = storePalettes(
-    modPicks.map((mod) => mod.id),
-    lastColors,
-  );
-  function modPromo(mod: (typeof modPromos)[number], palette: StorePalette | undefined) {
+  function modPromo(mod: (typeof modPromos)[number]) {
     return (
       <PromoCard
         key={mod.key}
-        palette={palette}
         mod
         badge={modAppBadge(mod.appId)}
         id={mod.id}
@@ -1592,19 +1572,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       />
     );
   }
-  const modHighlights = (
-    <HighlightGrid>{modPicks.map((mod, i) => modPromo(mod, modColors[i]))}</HighlightGrid>
-  );
-  const spotlights = new Map<string, (palette: StorePalette) => ReactNode>();
+  const modHighlights = <HighlightGrid>{modPicks.map(modPromo)}</HighlightGrid>;
+  const spotlights = new Map<string, () => ReactNode>();
   if (tab === "mods" && !query) {
     for (const id of inlineModIds) {
       const mod = modRows.find((entry) => entry.id === id);
-      if (mod) spotlights.set(mod.listingId, (palette) => modPromo(mod, palette));
+      if (mod) spotlights.set(mod.listingId, () => modPromo(mod));
     }
   }
-  const featured = picks.length ? (
-    <FeaturedRail>{picks.map((app, i) => appPromo(app, featuredColors[i]))}</FeaturedRail>
-  ) : null;
+  const featured = picks.length ? <FeaturedRail>{picks.map(appPromo)}</FeaturedRail> : null;
   const nativePromo =
     promo && editors.find((app) => app.id === promo.appId && app.id === "mailspring");
   const inlinePromo = tab === "mods" && promo && !nativePromo;
@@ -2051,7 +2027,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               <>
                 {featured}
                 <div className="space-y-8">{categories.map(categorySection)}</div>
-                <StoreListings shuffle={shuffle} adjacent={[...lastColors, ...modColors]}>
+                <StoreListings shuffle={shuffle}>
                   {modPromos.length ? (
                     <section aria-label={gt`Popular mods`} className="min-w-0 space-y-3">
                       <StoreSectionTitle
