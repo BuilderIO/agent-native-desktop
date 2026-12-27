@@ -65,6 +65,7 @@ const collections = [
     apps: [
       "opendaw",
       "musescore",
+      "hex",
       "helio",
       "audacity",
       "hyperframes",

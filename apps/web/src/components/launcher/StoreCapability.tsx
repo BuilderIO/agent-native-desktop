@@ -33,6 +33,7 @@ function scope(app: Listing) {
     if (app.id === "zed") return "zed";
     if (app.id === "ghostty") return "ghostty";
     if (app.id === "musescore") return "musescore";
+    if (app.id === "hex") return "hex";
     if (app.id === "helio") return "helio";
     if (app.id === "audacity") return "audacity";
     if (app.id === "mixxx") return "mixxx";
@@ -92,6 +93,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Your existing Ghostty settings stay the same.`;
       case "musescore":
         return gt`MuseScore Studio opens in its own native window with an isolated Apple silicon profile. Your personal scores and settings stay separate. Check the Mods tab for startup options.`;
+      case "hex":
+        return gt`Hex opens in a separate window with its own profile. To dictate, download a speech model in Hex and allow Microphone and Accessibility access in macOS.`;
       case "helio":
         return gt`Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale or ready-made arpeggio patterns.`;
       case "audacity":

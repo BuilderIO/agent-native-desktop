@@ -1981,6 +1981,7 @@ it.each([
   ["bruno", "4.4.0"],
   ["rustyfiles", "1.3.0"],
   ["musescore", "4.7.8"],
+  ["hex", "3.9.1"],
   ["helio", "3.18"],
   ["audacity", "4.0.2"],
 ] as const)(

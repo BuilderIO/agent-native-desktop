@@ -152,6 +152,35 @@ const rollbackHint =
   "Undo prompt edits restores the previous isolated profile after confirmation and keeps starter mods.";
 
 /* oxlint-disable t3code/no-untranslated-copy -- Instructions sent only to the agent. */
+// These are Desktop tools. Their verified switch is distinct from a guest loading a setting.
+const toolControls: Readonly<Record<string, string>> = {
+  "hex:batch-transcription": "Choose recordings…",
+  "hex:document-vocabulary": "Find terms",
+};
+
+function toolReadback(appId: string, status: NativeExternalAppStatus | null) {
+  if (
+    appId !== "hex" ||
+    !status ||
+    status.id !== appId ||
+    !managedNativeApp(status) ||
+    !status.version ||
+    status.version !== status.pinnedVersion ||
+    !status.appPath ||
+    !status.profileDir ||
+    !Array.isArray(status.enabledMods)
+  )
+    return null;
+  const switches = status.mods.flatMap((mod) => {
+    const control = toolControls[appId + ":" + mod.id];
+    if (!control || status.enabledMods.includes(mod.id) !== mod.enabled) return [];
+    const state = mod.enabled ? "on" : "off";
+    return [`${mod.name} is ${state}. When on, use ${control}.`];
+  });
+  if (!switches.length) return null;
+  return `Verified installed version ${status.version}. With Hex in front, use its tool icons in the macOS menu bar. ${switches.join(" ")} Report these verified Apps & Mods switches independently of guest runtime (enabled). Do not claim to have seen or used the controls.`;
+}
+
 function nativeNextStep(
   appId: string,
   running: boolean | null,
@@ -197,6 +226,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
   ]);
   const nativeStatus = process && "mods" in process ? process : null;
   const managed = !!process && "source" in process && managedNativeApp(process);
+  const tools = toolReadback(appId, nativeStatus);
   const running = process?.running ?? null;
   const manual = manualNativeReload(appId, reload);
   const changesPending =
@@ -324,7 +354,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
           autoReload: manual ? false : (reload?.autoReload ?? null),
           canRollbackEdit: nativeStatus?.canRollbackEdit ?? null,
           nextStep:
-            nativeNextStep(appId, running, manual, changesPending) +
+            (tools ?? nativeNextStep(appId, running, manual, changesPending)) +
             (nativeStatus?.canRollbackEdit ? " " + rollbackHint : ""),
         },
       }),
@@ -445,6 +475,25 @@ async function setMods(
   if (queued.length && context.installReviewed(queued) === false)
     return result("unavailable", "This installation is no longer pending.", current);
   const after = await snapshot(appId, context.threadId);
+  if (done.length && done.every((id) => toolControls[appId + ":" + id])) {
+    const fresh = after?.native;
+    const readback = toolReadback(appId, fresh ?? null);
+    if (
+      !readback ||
+      !fresh ||
+      !done.every(
+        (id) =>
+          fresh.enabledMods.includes(id) === install &&
+          fresh.mods.some((mod) => mod.id === id && mod.enabled === install),
+      )
+    )
+      return result(
+        "failed",
+        "Could not verify the requested switches. Check app_get_state before retrying.",
+        after,
+      );
+    if (done.length === ids.length) return result("ok", readback, after);
+  }
   if (
     !install &&
     done.some((id) => after?.mods.some((mod) => mod.id === id && (mod.configured ?? mod.enabled)))

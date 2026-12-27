@@ -21,6 +21,20 @@ const names = (query: string) => searchStoreApps(query, undefined).map((app) => 
 const ids = (query?: string) => searchStoreApps(query, undefined).map((app) => app.id);
 
 describe("store search", () => {
+  it("finds Hex by name and by its local transcription and vocabulary tools", () => {
+    expect(ids("Hex")[0]).toBe("hex");
+    expect(ids("speech to text")).toContain("hex");
+    expect(ids("text to speech")).not.toContain("hex");
+    expect(ids("favorite hex colors")).not.toContain("hex");
+    expect(ids("transcribe multiple recordings")[0]).toBe("hex");
+    expect(ids("import names from text")[0]).toBe("hex");
+    expect(searchStoreApps("Hex", "Audio")[0]?.mods).toEqual([
+      expect.stringMatching(/^Batch transcription:/),
+      expect.stringMatching(/^Vocabulary from writing:/),
+    ]);
+    expect(searchStoreApps("Hex", "Drawing").some((app) => app.id === "hex")).toBe(false);
+  });
+
   it("keeps the suggested mod on its own host and respects category filters", () => {
     const results = suggestStoreMods("mic pop finder", undefined);
     expect(results).toHaveLength(1);
