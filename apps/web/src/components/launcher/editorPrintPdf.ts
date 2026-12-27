@@ -19,11 +19,11 @@ export async function encodePrintPdf({ title, paper, sheets }: PrintPages) {
       image,
       sheet.turned
         ? {
-            x: 0,
-            y: heightPt,
+            x: widthPt,
+            y: 0,
             width: heightPt,
             height: widthPt,
-            rotate: degrees(-90),
+            rotate: degrees(90),
           }
         : { width: widthPt, height: heightPt },
     );

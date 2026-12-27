@@ -2467,7 +2467,7 @@ it("provides localized print strings in every non-English translation file", asy
 
 it("preserves mixed page sizes and rotated sheets in the viewer PDF", async () => {
   const { encodePrintPdf } = await import("./editorPrintPdf");
-  const { PDFDocument } = await import("pdf-lib");
+  const { PDFDocument, PDFArray, PDFRawStream, decodePDFRawStream } = await import("pdf-lib");
   const png = new Uint8Array(
     Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aZkAAAAASUVORK5CYII=",
@@ -2489,21 +2489,34 @@ it("preserves mixed page sizes and rotated sheets in the viewer PDF", async () =
     { width: 792, height: 612 },
     { width: 612, height: 792 },
   ]);
+  const contents = pdf.getPage(1).node.Contents();
+  if (!(contents instanceof PDFArray)) throw new Error("Missing page contents");
+  const stream = contents.lookup(0, PDFRawStream);
+  const commands = new TextDecoder().decode(decodePDFRawStream(stream).decode());
+  expect(commands).toContain("1 0 0 1 612 0 cm");
+  expect(commands).toMatch(/cm\n[0-9.]+ 1 -1 [0-9.]+ 0 0 cm/);
 });
 
-it.each(["open", "cancel", "hidden", "failed"] as const)(
+it.each(["open", "cancel", "hidden", "failed", "oversize", "cancel-write", "timeout"] as const)(
   "handles %s during PDF handoff",
   async (action) => {
+    vi.useFakeTimers();
     const controller = new AbortController();
     const terminate = vi.fn();
-    const openPrintPreview = vi.fn(async () => action !== "failed");
-    const doc = { defaultView: { desktopBridge: { openPrintPreview } } } as unknown as Document;
-    let complete!: () => void;
+    const staged = Promise.withResolvers<string>();
+    const stagePrintPreview = vi.fn(() => staged.promise);
+    const finishPrintPreview = vi.fn(async () => action !== "failed");
+    const beforeOpen = vi.fn();
+    const doc = {
+      defaultView: { desktopBridge: { stagePrintPreview, finishPrintPreview } },
+    } as unknown as Document;
     class TestWorker {
       terminate = terminate;
       onmessage?: (event: { data: Uint8Array }) => void;
       postMessage() {
-        complete = () => this.onmessage?.({ data: new Uint8Array([1]) });
+        this.onmessage?.({
+          data: new Uint8Array(action === "oversize" ? 64 * 1024 * 1024 + 1 : 1),
+        });
       }
     }
     vi.stubGlobal("Worker", TestWorker);
@@ -2511,25 +2524,35 @@ it.each(["open", "cancel", "hidden", "failed"] as const)(
       const job = printSheetsInHost(doc, "Sample", { widthPt: 612, heightPt: 792 }, [], {
         signal: controller.signal,
         isVisible: () => action !== "hidden",
+        onBeforePrintDialog: beforeOpen,
       });
+      const result = job.catch((error: unknown) => error);
       if (action === "cancel") controller.abort();
-      complete();
+      await flushMicrotasks();
+      expect(beforeOpen).not.toHaveBeenCalled();
+      if (action === "cancel-write") controller.abort();
+      if (action === "timeout") await vi.advanceTimersByTimeAsync(15_001);
+      staged.resolve("job");
+      const expected = {
+        failed: "print-not-started",
+        cancel: "cancelled",
+        hidden: "tab-switched",
+        oversize: "too-large",
+        "cancel-write": "cancelled",
+        timeout: "timeout",
+      };
       if (action === "open") await job;
-      else
-        await expect(job).rejects.toMatchObject({
-          reason:
-            action === "failed"
-              ? "print-not-started"
-              : action === "hidden"
-                ? "tab-switched"
-                : "cancelled",
-        });
+      else expect(await result).toMatchObject({ reason: expected[action] });
+      await flushMicrotasks();
       expect(terminate).toHaveBeenCalledOnce();
-      expect(openPrintPreview).toHaveBeenCalledTimes(
-        action === "open" || action === "failed" ? 1 : 0,
-      );
+      if (action === "open" || action === "failed")
+        expect(finishPrintPreview).toHaveBeenCalledExactlyOnceWith("job", true);
+      else if (action === "cancel-write" || action === "timeout")
+        expect(finishPrintPreview).toHaveBeenCalledExactlyOnceWith("job", false);
+      else expect(stagePrintPreview).not.toHaveBeenCalled();
     } finally {
       vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   },
 );

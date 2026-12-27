@@ -24996,7 +24996,7 @@
   "f86fe918f262da6d": "Preparing to print",
   "2e5d2845cef3861b": "Getting your document ready…",
   "7a96c71112b963c2": "Preparing took over a minute. Click Print to continue.",
-  "21a7ba36df76e0d5": "Click Print to open the print dialog.",
+  "e34beea79f14f507": "Click Print to open a PDF, then choose Print in your PDF viewer.",
   "4700de318d2ca4cd": "Print",
   "3157741a29e823d1": ["\"", ["title"], "\" wasn't printed. Print from ", ["app"], " again."],
   "5d6f17da671ff9e6": ["Couldn't print \"", ["title"], "\""],

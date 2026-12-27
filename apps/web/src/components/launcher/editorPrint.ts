@@ -1,3 +1,4 @@
+import { MAX_PRINT_PREVIEW_BYTES } from "@t3tools/contracts";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { toastManager } from "../ui/toast";
@@ -654,7 +655,8 @@ export async function printSheetsInHost(
   options?: PrintSheetsOptions,
 ): Promise<void> {
   const bridge = doc.defaultView?.desktopBridge;
-  if (!bridge?.openPrintPreview) throw makePrintFailure("print-not-started");
+  if (!bridge?.stagePrintPreview || !bridge.finishPrintPreview)
+    throw makePrintFailure("print-not-started");
   const signal = options?.signal;
   if (signal?.aborted) throw makePrintFailure("cancelled");
   // Electron's modal print panel can block both Quit and Cancel. Let the PDF viewer own it.
@@ -676,8 +678,22 @@ export async function printSheetsInHost(
   }
   if (signal?.aborted) throw makePrintFailure("cancelled");
   if (options?.isVisible && !options.isVisible()) throw makePrintFailure("tab-switched");
+  if (pdf.byteLength > MAX_PRINT_PREVIEW_BYTES) throw makePrintFailure("too-large");
+  const finish = bridge.finishPrintPreview;
+  const staging = bridge.stagePrintPreview(pdf);
+  const discard = () => {
+    void staging.then((id) => (id ? finish(id, false) : false)).catch(() => {});
+  };
+  const id = await raceTimeoutAndAbort(staging, 15_000, signal, discard);
+  if (!id) throw makePrintFailure("print-not-started");
+  if (signal?.aborted || (options?.isVisible && !options.isVisible())) {
+    discard();
+    throw makePrintFailure(signal?.aborted ? "cancelled" : "tab-switched");
+  }
+  // Only commit the launch after the file is ready and the job is still current.
+  const opening = finish(id, true);
   options?.onBeforePrintDialog?.();
-  const opened = await raceTimeoutAndAbort(bridge.openPrintPreview(pdf), 15_000, signal, () => {});
+  const opened = await raceTimeoutAndAbort(opening, 15_000, signal, () => {});
   if (!opened) throw makePrintFailure("print-not-started");
 }
 
@@ -1260,7 +1276,7 @@ export function connectEditorPrint(
       const noticeTitle = m(msg`Print "${{ title: docTitle }}" from ${{ app: appName }}?`);
       const noticeDescription = expiredSlowExport
         ? m(msg("Preparing took over a minute. Click Print to continue."))
-        : m(msg("Click Print to open the print dialog."));
+        : m(msg("Click Print to open a PDF, then choose Print in your PDF viewer."));
 
       const handleConfirmClick = () => {
         const slot = coordinator.pendingConfirm;
