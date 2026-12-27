@@ -62,18 +62,7 @@ NodeChildProcess.execFileSync(
       "ReviewChanges",
       "DiagramReview",
       "Hex",
-      "Meetily",
-      "OpenWhispr",
-      "NativeGuestWindow",
     ].map((name) => NodePath.join(root, "native/StoreTools", name + ".swift")),
-    NodePath.join(
-      root,
-      "agent-native/upstream/mods/openwhispr/mods/transcript-corrections/TranscriptCorrections.swift",
-    ),
-    NodePath.join(
-      root,
-      "agent-native/upstream/mods/openwhispr/mods/caption-check/CaptionCheck.swift",
-    ),
     "-O",
     "-o",
     NodePath.join(output, "agent-native-store-tools"),

@@ -19,8 +19,6 @@ export type NativeExternalAppId =
   | "helio"
   | "handy"
   | "hex"
-  | "meetily"
-  | "openwhispr"
   | "audacity"
   | "mixxx";
 
@@ -114,28 +112,6 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Audio"),
     storeEnabled: true,
     mods: nativeToolListings.filter((mod) => mod.appId === "hex"),
-  },
-  {
-    id: "meetily",
-    name: "Meetily Community",
-    version: "0.5.1",
-    source: "https://github.com/Zackriya-Solutions/meetily",
-    website: "https://meetily.ai/",
-    summary: msg("Local transcripts · Apple silicon"),
-    category: msg("Audio"),
-    storeEnabled: true,
-    mods: nativeToolListings.filter((mod) => mod.appId === "meetily"),
-  },
-  {
-    id: "openwhispr",
-    name: "OpenWhispr",
-    version: "1.12.8",
-    source: "https://github.com/OpenWhispr/openwhispr",
-    website: "https://openwhispr.com/",
-    summary: msg("Dictate or transcribe audio files locally on an Apple silicon Mac."),
-    category: msg("Audio"),
-    storeEnabled: false,
-    mods: nativeToolListings.filter((mod) => mod.appId === "openwhispr"),
   },
   {
     id: "helio",
@@ -653,6 +629,5 @@ export function isRetiredNativeMod(appId: string, modId: string): boolean {
 
 /** Mods a new user can find and Get. Use `nativeExternalListing` to manage what is installed. */
 export function nativeExternalDiscoveryMods(id: string): readonly NativeExternalModCopy[] {
-  if (!isExternalNativeStoreEnabled(id)) return [];
   return (listingById.get(id)?.mods ?? []).filter((mod) => !isRetiredNativeMod(id, mod.id));
 }

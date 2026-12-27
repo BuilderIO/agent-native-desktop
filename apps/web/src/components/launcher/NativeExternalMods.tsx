@@ -11,7 +11,6 @@ import { useRouter } from "@tanstack/react-router";
 import { acquire, activeEditor, editors, isAppInstalled, setEditor } from "./library";
 import { connectForCustomization } from "./installSession";
 import { startAppInstall } from "./installChat";
-import { MeetingControls } from "./MeetingControls";
 import { NativeMods } from "./NativeMods";
 import {
   nativeExternalPrepareEdit,
@@ -57,9 +56,6 @@ export function NativeExternalDetailMods({
   );
   return (
     <div className="space-y-4">
-      {appId === "meetily" && state?.installed && state.verified && state.source === "managed" && (
-        <MeetingControls />
-      )}
       <NativeMods
         appId={appId}
         mods={mods}

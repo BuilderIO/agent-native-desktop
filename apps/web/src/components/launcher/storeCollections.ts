@@ -66,7 +66,6 @@ const collections = [
       "opendaw",
       "musescore",
       "hex",
-      "meetily",
       "helio",
       "audacity",
       "hyperframes",

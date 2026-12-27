@@ -764,63 +764,6 @@ it("keeps B's failure in the top notice while showing A's failure and Try again 
   }
 });
 
-it("attaches only requested Meetily text, clears on focus change and never sends it", async () => {
-  const phrase = "leave out the gift card page";
-  native.source.mockClear();
-  native.source.mockImplementation(async ({ action, id }) => {
-    if (action === "nativeSelection") return { nativeSelectedText: phrase };
-    if (id === "meetily")
-      return {
-        nativeExternal: {
-          id,
-          installed: true,
-          running: true,
-          verified: true,
-          source: "managed",
-          supported: true,
-          version: "0.5.1",
-          mods: nativeExternalListing(id)!.mods.map((mod) => ({ ...mod, enabled: false })),
-        },
-      };
-    return {};
-  });
-  const access = vi.spyOn(nativeAccessibility, "granted").mockResolvedValue(false);
-  const request = vi.spyOn(nativeAccessibility, "request").mockResolvedValue(undefined);
-  try {
-    await using launcher = await docsLauncher([CLAUDE_PROVIDER]);
-    rememberNativeInstall("meetily", "0.5.1");
-    await page
-      .getByRole("region", { name: "Apps", exact: true })
-      .getByRole("button", { name: "Meetily Community", exact: true })
-      .click();
-    await page.getByRole("button", { name: "Chat", exact: true }).first().click();
-    const attach = page.getByRole("button", { name: "Attach Meetily Community selection" });
-    await attach.click();
-    await expect.element(page.getByRole("button", { name: "Allow Accessibility" })).toBeVisible();
-    expect(request).not.toHaveBeenCalled();
-    expect(native.source).not.toHaveBeenCalledWith(
-      expect.objectContaining({ action: "nativeSelection" }),
-    );
-    access.mockResolvedValue(true);
-    await attach.click();
-    await expect.element(page.getByText(phrase)).toBeVisible();
-    expect(native.source).toHaveBeenCalledWith({ action: "nativeSelection", id: "meetily" });
-    await page.getByRole("button", { name: "Remove Selected text from context" }).click();
-    await expect.element(page.getByText(phrase)).not.toBeInTheDocument();
-    await attach.click();
-    await expect.element(page.getByText(phrase)).toBeVisible();
-    window.dispatchEvent(new Event("blur"));
-    await expect.element(page.getByText(phrase)).not.toBeInTheDocument();
-    expect(launcher.sent()).toHaveLength(0);
-    expect(layoutStorage.getItem("agent-native:app-chats:v1")).not.toContain(phrase);
-  } finally {
-    closeEditor("meetily");
-    native.source.mockReset();
-    request.mockRestore();
-    access.mockRestore();
-  }
-});
-
 it("opens the managed Ghostty chat once and shares only a requested selection", async () => {
   native.source.mockClear();
   let selection = "";

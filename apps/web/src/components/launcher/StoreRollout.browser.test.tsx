@@ -7,19 +7,8 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { page } from "vite-plus/test/browser";
 import { LocalWebDetailMods } from "./LocalWebMods";
-import { EditorModStore } from "./EditorModStore";
-import { startAppInstall } from "./installChat";
-import { NativePaneAction } from "./NativeReloadBar";
 import { LauncherHome } from "./LauncherHome";
-import {
-  acquire,
-  activeEditor,
-  closeEditor,
-  editors,
-  liveTab,
-  removeEditor,
-  requestStoreDetail,
-} from "./library";
+import { activeEditor, closeEditor, editors, removeEditor, requestStoreDetail } from "./library";
 
 const { source } = vi.hoisted(() => {
   const source = vi.fn().mockResolvedValue({ apps: [] });
@@ -41,12 +30,6 @@ vi.mock("./sourceClient", () => ({
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.unstubAllGlobals();
 
-const confirmDownload = vi.hoisted(() => vi.fn());
-vi.mock("~/confirmDialog", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("~/confirmDialog")>()),
-  requestConfirmDialog: confirmDownload,
-}));
-
 const renderStore = () =>
   render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -55,178 +38,6 @@ const renderStore = () =>
       </TooltipProvider>
     </GTProvider>,
   );
-
-it("shows Copy recording above the mods immediately after a direct Meetily Get and after Open", async () => {
-  const app = editors.find((entry) => entry.id === "meetily")!;
-  let running = false;
-  confirmDownload.mockReset().mockResolvedValueOnce(true);
-  source.mockReset().mockImplementation(async ({ action, id }) => {
-    if (id !== app.id) return { apps: [] };
-    if (action === "meetilyCopyRecording") return { cancelled: true };
-    if (action === "nativeExternalLaunch") running = true;
-    return {
-      nativeExternal: {
-        id,
-        installed: true,
-        supported: true,
-        verified: true,
-        source: "managed",
-        version: "0.5.1",
-        pinnedVersion: "0.5.1",
-        running,
-        enabledMods: [],
-        mods: [{ id: "sample", name: "Sample", summary: "Sample mod", enabled: false }],
-      },
-    };
-  });
-  try {
-    await acquire(app, { action: "get", direct: true, current: () => true, reportIssue: vi.fn() });
-    expect(confirmDownload).toHaveBeenCalledOnce();
-    expect(running).toBe(false);
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <EditorModStore tab={liveTab(app.id)!} />
-        </TooltipProvider>
-      </GTProvider>,
-    );
-    const copy = screen.getByRole("button", { name: "Copy recording to Meetily", exact: true });
-    const mods = screen.getByRole("heading", { name: "Let’s add some mods" });
-    await expect.element(copy).toBeVisible();
-    await expect
-      .element(screen.getByText(/Meetily can’t read recordings from Downloads/))
-      .toBeVisible();
-    await expect.element(mods).toBeVisible();
-    expect(copy.element().getBoundingClientRect().bottom).toBeLessThan(
-      mods.element().getBoundingClientRect().top,
-    );
-    await screen.getByRole("button", { name: "Open Meetily Community" }).click();
-    await vi.waitFor(() => expect(running).toBe(true));
-    await expect.element(copy).toBeEnabled();
-    await copy.click();
-    expect(source).toHaveBeenCalledWith({ action: "meetilyCopyRecording", id: app.id });
-  } finally {
-    closeEditor(app.id);
-    await removeEditor(app);
-    source.mockReset().mockResolvedValue({ apps: [] });
-  }
-});
-
-it.each(["hex", "meetily"])(
-  "shows the installed %s pane while the agent finishes its Get turn",
-  async (id) => {
-    const app = editors.find((entry) => entry.id === id)!;
-    const current = () => true;
-    const install = startAppInstall(id, current);
-    const tool = Promise.withResolvers<boolean>();
-    const turn = Promise.withResolvers<void>();
-    const run = install.run;
-    install.run = async (resume, verified) => {
-      const claimed = await run(resume, verified);
-      tool.resolve(claimed && verified?.() === true);
-      await turn.promise;
-      return claimed;
-    };
-    confirmDownload.mockReset().mockResolvedValueOnce(true);
-    source.mockReset().mockImplementation(async ({ id: target }) =>
-      target === id
-        ? {
-            nativeExternal: {
-              id,
-              installed: true,
-              supported: true,
-              verified: true,
-              source: "managed",
-              running: true,
-              version: id === "hex" ? "3.9.1" : "0.5.1",
-              mods: [],
-              enabledMods: [],
-            },
-          }
-        : { apps: [] },
-    );
-    const get = acquire(app, { current, install });
-    try {
-      expect(await tool.promise).toBe(true);
-      await using screen = await render(
-        <GTProvider translations={{ en: {} }} locale="en">
-          <TooltipProvider>
-            <EditorModStore tab={liveTab(id)!} />
-          </TooltipProvider>
-        </GTProvider>,
-      );
-      await expect
-        .element(screen.getByRole("button", { name: "Show " + app.name, exact: true }))
-        .toBeEnabled();
-      expect(screen.getByRole("button", { name: "Cancel", exact: true }).query()).toBeNull();
-      const copy = screen.getByRole("button", { name: "Copy recording to Meetily" });
-      if (id === "meetily") await expect.element(copy).toBeVisible();
-      else expect(copy.query()).toBeNull();
-      expect(install.signal.aborted).toBe(false);
-    } finally {
-      turn.resolve();
-      await get;
-      closeEditor(id);
-      await removeEditor(app);
-      source.mockReset().mockResolvedValue({ apps: [] });
-    }
-  },
-);
-
-it("cancels a repair from Meetily’s pane without interrupting a concurrent Hex Get", async () => {
-  const app = editors.find((entry) => entry.id === "meetily")!;
-  const hex = editors.find((entry) => entry.id === "hex")!;
-  const install = startAppInstall(hex.id, () => true);
-  const download = Promise.withResolvers<void>();
-  const transfer = Promise.withResolvers<{ setupIssue: string }>();
-  confirmDownload.mockReset().mockResolvedValueOnce(true);
-  source.mockReset().mockImplementation(async ({ action, id }) => {
-    if (id === hex.id) {
-      if (action === "nativeExternalInstall") await download.promise;
-      return { nativeExternal: { id, installed: true, version: "3.9.1" } };
-    }
-    if (action === "nativeExternalLaunch") return { meetilyRepairRequired: true };
-    if (action === "nativeExternalInstall") return transfer.promise;
-    if (action === "cancelOpen") transfer.resolve({ setupIssue: "cancelled" });
-    return {};
-  });
-  const get = acquire(hex, { current: () => true, install });
-  try {
-    await vi.waitFor(() =>
-      expect(source).toHaveBeenCalledWith({ action: "nativeExternalInstall", id: hex.id }),
-    );
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <TooltipProvider>
-          <NativePaneAction app={app} preparing={false} restoring={false} state={null} />
-        </TooltipProvider>
-      </GTProvider>,
-    );
-    const open = screen.getByRole("button", { name: "Open Meetily Community" });
-    await open.click();
-    await expect.element(screen.getByText("Downloading Meetily Community…")).toBeVisible();
-    expect(open.query()).toBeNull();
-    const repair = source.mock.calls.find(([req]) => req.repairOnly)?.[0];
-    expect(repair).toMatchObject({ id: app.id, repairOnly: true, requestId: expect.any(String) });
-    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
-    await expect.element(open).toBeEnabled();
-    expect(source).toHaveBeenCalledWith({ action: "cancelOpen", requestId: repair.requestId });
-    expect(source.mock.calls.filter(([req]) => req.action === "nativeExternalLaunch")).toHaveLength(
-      1,
-    );
-    expect(install.signal.aborted).toBe(false);
-    expect(await acquire(hex, "open")).toBe("busy");
-    download.resolve();
-    expect(await get).toBeUndefined();
-  } finally {
-    transfer.resolve({ setupIssue: "cancelled" });
-    download.resolve();
-    await get;
-    closeEditor(hex.id);
-    await removeEditor(hex);
-    source.mockReset().mockResolvedValue({ apps: [] });
-  }
-});
 
 it("finds VS Code (OSS) via VS Code aliases and installs it from Store search", async () => {
   source.mockImplementation(async (request: { action: string; id?: string }) =>
@@ -326,7 +137,6 @@ it.each([
   { id: "drawio", name: "draw.io Desktop", kind: "native", version: "32.8.8" },
   { id: "zed", name: "Zed", kind: "native", version: "1.33.0" },
   { id: "ghostty", name: "Ghostty", kind: "native", version: "1.4.0" },
-  { id: "meetily", name: "Meetily Community", kind: "native", version: "0.5.1" },
   { id: "hex", name: "Hex", kind: "native", version: "3.9.1" },
   { id: "univer", name: "Univer Sheets", kind: "localBuild", version: "1.6.3" },
   { id: "drawdb", name: "drawDB", kind: "localWeb", version: "8eb1a425b59b" },
@@ -365,7 +175,6 @@ it.each([
     return { apps: [] };
   });
   const app = editors.find((entry) => entry.id === id)!;
-  if (id === "meetily") confirmDownload.mockReset().mockResolvedValueOnce(true);
   try {
     await using screen = await renderStore();
     await screen.getByRole("searchbox", { name: "Search" }).fill(name);
@@ -386,59 +195,14 @@ it.each([
     }
     if (kind === "native") {
       await vi.waitFor(() =>
-        expect(source).toHaveBeenCalledWith({
-          action: "nativeExternalInstall",
-          id,
-          ...(id === "meetily" ? { consented: true } : {}),
-          ...(id === "meetily" ? { requestId: expect.any(String) } : {}),
-        }),
+        expect(source).toHaveBeenCalledWith({ action: "nativeExternalInstall", id }),
       );
-      if (id === "meetily") {
-        expect(confirmDownload).toHaveBeenCalledOnce();
-        expect(confirmDownload).toHaveBeenCalledWith(
-          expect.stringMatching(/Meetily Community.*48\.1 MB.*five.*3\.41 GB.*Hugging Face/),
-          { variant: "default" },
-        );
-      }
       await vi.waitFor(() =>
         expect(source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id }),
       );
       await expect
         .element(screen.getByRole("button", { name: `Open ${name}`, exact: true }).first())
         .toBeVisible();
-      if (id === "meetily") {
-        confirmDownload.mockResolvedValueOnce(true);
-        const transfer = Promise.withResolvers<{ setupIssue: string }>();
-        source.mockClear();
-        source.mockImplementation(async (request: { action: string; id?: string }) => {
-          if (request.action === "nativeExternalLaunch" && request.id === id)
-            return { meetilyRepairRequired: true };
-          if (request.action === "nativeExternalInstall" && request.id === id)
-            return transfer.promise;
-          if (request.action === "cancelOpen") transfer.resolve({ setupIssue: "cancelled" });
-          return { apps: [] };
-        });
-        const open = screen.getByRole("button", { name: `Open ${name}`, exact: true }).first();
-        await open.click();
-        const cancel = screen.getByRole("button", { name: `Cancel ${name}`, exact: true }).first();
-        await expect.element(cancel).toBeVisible();
-        const repair = source.mock.calls.find(
-          ([req]) => req.action === "nativeExternalInstall",
-        )?.[0];
-        expect(repair).toEqual({
-          action: "nativeExternalInstall",
-          id,
-          consented: true,
-          repairOnly: true,
-          requestId: expect.any(String),
-        });
-        await cancel.click();
-        await expect.element(open).toBeVisible();
-        expect(source).toHaveBeenCalledWith({ action: "cancelOpen", requestId: repair.requestId });
-        expect(
-          source.mock.calls.filter(([req]) => req.action === "nativeExternalLaunch"),
-        ).toHaveLength(1);
-      }
     } else if (kind === "localBuild") {
       await vi.waitFor(() => expect(activeEditor()).toBe(id));
       expect(source).toHaveBeenCalledWith({
@@ -523,17 +287,4 @@ it.each([
     requestStoreDetail(null);
     source.mockResolvedValue({ apps: [] });
   }
-});
-
-it("keeps OpenWhispr out of Store search", async () => {
-  await using screen = await renderStore();
-  const search = screen.getByRole("searchbox", { name: "Search" });
-  await search.fill("Meetily");
-  const get = screen.getByRole("button", { name: "Get Meetily Community", exact: true }).first();
-  await expect.element(get).toBeVisible();
-  await search.fill("OpenWhispr");
-  await expect.element(get).not.toBeInTheDocument();
-  await expect
-    .element(screen.getByRole("button", { name: "Get OpenWhispr" }))
-    .not.toBeInTheDocument();
 });

@@ -575,13 +575,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Immich is an open-source alternative to Google Photos. Browse a timeline, organize albums and mark favorites in a library that stays on this computer.",
   ),
   hex: msg(
-    "Hex turns speech into text on your Mac. Hold your shortcut to dictate, then release it to insert the text at the cursor.",
-  ),
-  openwhispr: msg(
-    "Choose on-device setup to transcribe without an account. In Speech to Text, set Audio Upload to Local and choose a downloaded model before importing a recording.",
-  ),
-  meetily: msg(
-    "Import a recording for a timestamped transcript and an optional local summary. Check names and task assignments against the recording.",
+    "Hex types what you say at the cursor using a speech model you download to your Mac. Hold your shortcut to dictate, then release it to insert the text.",
   ),
   musescore: msg(
     "MuseScore Studio is a free, open-source music notation and engraving suite built as an alternative to Sibelius, Finale and Dorico. Write full orchestral scores, lead sheets and guitar tablature with live playback inside an isolated Apple silicon profile.",
@@ -766,18 +760,6 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   ),
   "storybook-viewport-bar": msg(
     "Choose a phone, tablet or full-width view and check the story for sideways overflow.",
-  ),
-  "openwhispr-transcript-corrections": msg(
-    "Choose Transcript, then Share and export plain text. In the menu bar, open Fix transcript terms and choose the TXT file. Enter one rule per line, such as Meyer = Maya. Save corrected copy leaves the original unchanged.",
-  ),
-  "meetily-correct-transcript": msg(
-    "With the meeting open, choose Correct transcript in the menu bar. Enter a name and its replacement, then use Replace or Replace all. Save local copy creates a separate file. Undo changes the working copy only.",
-  ),
-  "openwhispr-caption-check": msg(
-    "Choose Transcript, then Share and export subtitles. Open the SRT file in Check captions from the menu bar. Review overlaps and fast or long captions before saving WebVTT. Times can be inaccurate, especially for imported audio. The tool preserves the supplied times.",
-  ),
-  "meetily-label-speakers": msg(
-    "Choose Label speakers in the menu bar. Enter a speaker’s name, select their words in one paragraph and use Label selection. Save local copy keeps the original meeting unchanged.",
   ),
   "musescore-find-parallels": msg(
     "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
@@ -1371,18 +1353,6 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Combine several recordings into one text file with Batch transcription"),
     msg("Add names and acronyms from a sample of text with Vocabulary from writing"),
   ],
-  openwhispr: [
-    msg("Dictate with a shortcut or transcribe a local audio file"),
-    msg("Export a note’s transcript as text or subtitles"),
-    msg("Fix repeated names in a separate transcript copy"),
-    msg("Check reading speed and line length before saving WebVTT"),
-  ],
-  meetily: [
-    msg("Import an audio file without microphone access"),
-    msg("Request a summary on your Mac and review the assignments"),
-    msg("Correct one or all occurrences of a name in a transcript copy"),
-    msg("Label a speaker’s words without changing the original transcript"),
-  ],
   musescore: [
     msg("Engrave orchestral scores, lead sheets, chord symbols and guitar tablature"),
     msg("Edit with palettes for clefs, key signatures, dynamics and articulations"),
@@ -1504,12 +1474,6 @@ const notes: Readonly<Record<string, string>> = {
   ),
   hex: msg(
     "Requires an Apple silicon Mac with macOS 15 or later. This independent integration uses the official Hex release under the MIT license.",
-  ),
-  openwhispr: msg(
-    "Removing OpenWhispr keeps its notes, settings, downloaded models and exported files. Manage Microphone access in System Settings.",
-  ),
-  meetily: msg(
-    "Requires an Apple silicon Mac. Get downloads the official Community app (48.1 MB) and five model files (3.41 GB) from Hugging Face. Close other copies of Meetily first. Transcript tools require Accessibility access.",
   ),
   musescore: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary or MuseHub installer. Not endorsed by Muse Group.",
