@@ -1,2 +1,46 @@
-// The team build replaces this empty override with immutable release URLs and digests.
-export const editorDownloads = {};
+export const editorDownloads = {
+  "figcraft": {
+    "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/figcraft.zip",
+    "sha256": "2a31616178abfd43c8f51a08dd3895106a466d6bca522c414485b59311575da8"
+  },
+  "photocraft": {
+    "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/photocraft.zip",
+    "sha256": "977eabc494a6e33bb261a6561f27ffcadff0be67905beb5138856c5fe805f834"
+  },
+  "filmcraft": {
+    "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/filmcraft.zip",
+    "sha256": "864bb97c2a6020afde0ab801263375a1cd59fe4e784d769026ba1dc06d51e558"
+  },
+  "effectcraft": {
+    "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/effectcraft.zip",
+    "sha256": "e547d361c24389c6490336db3bcbf7e4327db7fbf5ed1afca5a804b2b660bdb8"
+  },
+  "gridcraft": {
+    "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/gridcraft.zip",
+    "sha256": "1f1050a0351a6b16f9e1464d54cb9138bd21b4af5591a4ca68eaf73e82e4e452"
+  },
+  "deckcraft": {
+    "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/deckcraft.zip",
+    "sha256": "85ade45a0b19a538b15903bef2fcb2ea550e595a5c2a9b87d1e8b74164af9140"
+  },
+  "wordcraft": {
+    "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/wordcraft.zip",
+    "sha256": "4f2291eebc79835249acf3cf04303ccc12f1e2f6a283852f7b0b9896fd4da515"
+  },
+  "notecraft": {
+    "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/notecraft.zip",
+    "sha256": "aa80b3e4ed9b21b3750d27dd34c6648ce1647f75b537f8a810032fe7396be53b"
+  },
+  "mailcraft": {
+    "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/mailcraft.zip",
+    "sha256": "65270708f839f6c21ff5003838540e46dbbe9289cec76b6f9ac53fd2d3d8e7b5"
+  },
+  "lightcraft": {
+    "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/lightcraft.zip",
+    "sha256": "37405f6868b80e3971c1e01e00f295b2e206a89f4f548b01ef01146e7e9044ca"
+  },
+  "pdfcraft": {
+    "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/pdfcraft.zip",
+    "sha256": "06cef5d1ab89d160de594a26b8474341eadfe2dfccd238efd973489f0590b413"
+  }
+};
