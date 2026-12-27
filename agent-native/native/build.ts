@@ -61,6 +61,7 @@ NodeChildProcess.execFileSync(
       "CompareFolders",
       "ReviewChanges",
       "DiagramReview",
+      "Handy",
       "Hex",
       "MeetingReview",
       "MeetingReviewPanel",
