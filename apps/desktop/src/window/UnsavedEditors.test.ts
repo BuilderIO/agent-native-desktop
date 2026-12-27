@@ -778,6 +778,41 @@ describe("shared quit settle, focus restore, and per-frame checks", () => {
     expect(asked(box).detail).not.toContain("FigCraft");
   });
 
+  it("asks again when an editor is drawn in after it answered clean", async () => {
+    const dirty = ["false", "true"];
+    const { hostContents } = makeScriptedWindow({
+      frames: () => {
+        hostContents.emit("before-mouse-event", {}, { type: "mouseDown" });
+        return [photocraft(dirty.shift())];
+      },
+    });
+    const box = choose(0);
+    expect(await confirmQuit()).toBe(false);
+    expect(asked(box).detail).toContain("PhotoCraft has changes that are not saved.");
+  });
+
+  it("warns instead of asking forever while the person keeps drawing", async () => {
+    let now = 50_000;
+    const { hostContents } = makeScriptedWindow({
+      frames: () => {
+        now += 500;
+        hostContents.emit(
+          "before-mouse-event",
+          {},
+          { type: "mouseMove", modifiers: ["leftbuttondown"] },
+        );
+        return [photocraft("false")];
+      },
+    });
+    const box = vi.fn(async (_window: BrowserWindow, _options: MessageBoxOptions) => ({
+      response: 0,
+      checkboxChecked: false,
+    }));
+    setUnsavedEditorsDeps({ showMessageBox: box, now: () => now });
+    expect(await confirmQuit()).toBe(false);
+    expect(asked(box)).toMatchObject({ message: "Quit with possibly unsaved changes?" });
+  });
+
   it("still warns about an editor modified without keyboard input when it reports dirty", async () => {
     host({
       synced: true,

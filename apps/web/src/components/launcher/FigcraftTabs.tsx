@@ -242,6 +242,9 @@ export function connectFigcraft(
 }
 
 let session: FigcraftSession | null = null;
+// Outlives the session: a guest that stops or cannot be read says nothing about work it last
+// reported as unsaved. Only its next readable report, or closing the frame, settles that.
+let unsaved = false;
 const subscribers = new Set<() => void>();
 function subscribe(fn: () => void) {
   subscribers.add(fn);
@@ -249,10 +252,28 @@ function subscribe(fn: () => void) {
 }
 function publish(next: FigcraftSession | null) {
   session = next;
+  if (next) unsaved = next.documents.some((doc) => doc.dirty);
   for (const fn of subscribers) fn();
 }
 function snapshot() {
   return session;
+}
+
+export async function askFigcraft(
+  { sync }: Pick<FigcraftSession, "sync">,
+  frame: HTMLIFrameElement | null,
+) {
+  const wake = frame ? wakeFrame(frame) : undefined;
+  let ok = false;
+  try {
+    ok = await sync(wake?.timeoutMs);
+  } catch {
+    // The request could not be sent, so the answer stays unknown.
+  } finally {
+    wake?.release();
+  }
+  if (frame) frame.dataset.unsavedSync = ok ? "ok" : "stale";
+  return ok;
 }
 
 /**
@@ -266,14 +287,7 @@ if (typeof window !== "undefined") {
       const frame = document.querySelector<HTMLIFrameElement>(
         'iframe[data-launcher-app-frame][data-editor-id="figcraft"]',
       );
-      const wake = frame ? wakeFrame(frame) : undefined;
-      pending.push(
-        session.sync(wake?.timeoutMs).then((ok) => {
-          wake?.release();
-          if (frame) frame.dataset.unsavedSync = ok ? "ok" : "stale";
-          return ok;
-        }),
-      );
+      pending.push(askFigcraft(session, frame));
     }
   });
   // A version switch nobody confirmed asks this right before it reloads FigCraft.
@@ -526,6 +540,14 @@ export function EditorFrame({
     };
   }, [visible, load, local, editorId, pending, busy]);
   const tabs = useFigcraftTabs();
+  const knownUnsaved = useSyncExternalStore(subscribe, () => unsaved);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unsaved work reported by this frame ends with the frame, not with a reconnect.
+  useLayoutEffect(() => {
+    if (editorId !== "figcraft" || !unified) return;
+    return () => {
+      unsaved = false;
+    };
+  }, [editorId, unified]);
   const clipped = unified && local && !!tabs;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deliver the current preference to the same editor after each navigation.
   useLayoutEffect(() => {
@@ -630,11 +652,7 @@ export function EditorFrame({
           // The unified strip reports FigCraft's documents here. With original tabs the guest answers
           // each flush instead. Absent means unknown, which the desktop treats as possibly unsaved.
           data-unsaved-changes={
-            editorId === "figcraft" && tabs
-              ? tabs.documents.some((doc) => doc.dirty)
-                ? "true"
-                : "false"
-              : undefined
+            editorId === "figcraft" && (knownUnsaved || tabs) ? String(knownUnsaved) : undefined
           }
           data-figcraft-tabs={clipped ? "unified" : undefined}
           className={

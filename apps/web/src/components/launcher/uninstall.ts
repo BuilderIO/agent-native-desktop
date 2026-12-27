@@ -21,6 +21,7 @@ import { m } from "~/i18n/messages";
 import { uninstallQuitMessage } from "./launcherError";
 import { toastManager } from "../ui/toast";
 import { confirmDesktopAction } from "../desktopUpdate.toast";
+import { freezeFrames } from "./editionFreeze";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
 import { hasSource, source } from "./sourceClient";
@@ -209,6 +210,8 @@ async function confirmUninstall(
         current?.macMail !== false
       )
         return "declined";
+      // A clean answer stays true only while the editor takes no more input.
+      using _still = { [Symbol.dispose]: freezeFrames(appId) };
       const unsaved = current?.unsaved ? "known" : await unsavedWork(appId);
       if (unsaved === "known" || (unsaved && !approved?.unchecked))
         return keepUnsaved(unsaved, target.name);

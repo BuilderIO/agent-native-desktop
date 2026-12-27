@@ -14,7 +14,10 @@ import {
   removalReceipt,
   removeEditor,
 } from "./library";
+import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { figcraftTabsScript } from "../../../../desktop/src/electron/FigcraftTabs.ts";
 import { EditorFrame } from "./FigcraftTabs";
+import { wakeFrame } from "./editorDirty";
 import { uninstallApp } from "./uninstall";
 import { removeNativeMod } from "./removalRecovery";
 import { manageInstalledApp, type runBackgroundAction } from "./backgroundAction";
@@ -179,31 +182,103 @@ it.each([
   },
 );
 
+const figcraftUrl = `${location.protocol}//figcraft.artcraft.invalid/`;
+const reportHidden = `<style>html { height: 100%; }</style><script>
+  new IntersectionObserver(([entry]) => {
+    if (!entry.isIntersecting) parent.postMessage("hidden", "*");
+  }).observe(document.documentElement);
+</script>`;
+
+// FigCraft's own page script on a stand-in engine that, like the real one, answers from its drawing loop.
+const figcraftGuest = `<!doctype html><body>${reportHidden}<script>
+  const docs = [
+    { id: 1, index: 0, name: "Drawing", dirty: false, active: true },
+    { id: 2, index: 1, name: "Second", dirty: false, active: false },
+  ];
+  const drawn = (read) => new Promise((done) => requestAnimationFrame(() => done(read())));
+  window.figcraft = {
+    execute: () => drawn(() => docs.map((doc) => ({ ...doc }))),
+    uiInspect: () => drawn(() => ({ home: false, presenting: false, viewOnly: null, presentTabs: [] })),
+  };
+  addEventListener("message", ({ data }) => {
+    if (data === "edit") docs[1].dirty = true;
+    if (data !== "stop") return;
+    const notice = document.createElement("div");
+    notice.id = "figcraft_stopped";
+    document.body.append(notice);
+  });
+</script>${figcraftTabsScript(
+  new URL(`${figcraftUrl}?control`),
+  artcraftCatalog.find((entry) => entry.id === "figcraft")!.web!,
+  location.origin,
+)}</body>`;
+
 // Answers from its drawing loop, which Chromium pauses while the pane is hidden.
-const drawingGuest = `<!doctype html><script>
+const drawingGuest = `<!doctype html><body>${reportHidden}<script>
   let dirty = false;
   let stopped = false;
   addEventListener("message", ({ data }) => {
     if (data === "edit") dirty = true;
     if (data === "stop") stopped = true;
-    if (stopped || (data?.action !== "sync" && typeof data?.syncId !== "number")) return;
+    if (stopped || typeof data?.syncId !== "number") return;
     const { channel, syncId } = data;
-    const documents = [{ id: 1, name: "Drawing", dirty, active: true }];
-    requestAnimationFrame(() => parent.postMessage({ channel, syncId, dirty, documents }, "*"));
+    requestAnimationFrame(() => parent.postMessage({ channel, syncId, dirty }, "*"));
   });
-</script>`;
+</script></body>`;
+
+const guestMessage = (matches: (data: unknown) => boolean) =>
+  new Promise<void>((resolve) => {
+    const listen = ({ data }: MessageEvent) => {
+      if (!matches(data)) return;
+      window.removeEventListener("message", listen);
+      resolve();
+    };
+    window.addEventListener("message", listen);
+  });
+
+it("keeps clicks and focus out of a hidden pane while it answers", async () => {
+  await using screen = await render(
+    <>
+      <input aria-label="Chat" />
+      <section className="hidden">
+        <button className="pointer-events-auto size-full">Reopen</button>
+        <iframe title="Editor" srcDoc="<input autofocus>" />
+      </section>
+    </>,
+  );
+  const chatInput = screen.container.querySelector("input")!;
+  const pane = screen.container.querySelector("section")!;
+  chatInput.focus();
+  const wake = wakeFrame(pane.querySelector("iframe")!);
+  try {
+    expect(pane.checkVisibility()).toBe(true);
+    for (const target of pane.querySelectorAll<HTMLElement>("button, iframe")) {
+      const { left, top, width, height } = target.getBoundingClientRect();
+      expect(width * height).toBeGreaterThan(0);
+      expect(
+        pane.contains(document.elementFromPoint(left + width / 2, top + Math.min(height / 2, 50))),
+      ).toBe(false);
+      target.focus();
+      expect(document.activeElement).toBe(chatInput);
+    }
+  } finally {
+    wake.release();
+  }
+  expect(pane.checkVisibility()).toBe(false);
+});
 
 it.each([
   ["photocraft", "clean"],
   ["figcraft", "clean"],
   ["photocraft", "edit"],
   ["photocraft", "stop"],
+  ["figcraft", "edit then stop"],
 ] as const)("asks a hidden %s before uninstalling (%s)", async (id, state) => {
   vi.clearAllMocks();
   const target = editors.find((entry) => entry.id === id)!;
   const url = `${location.protocol}//${id}.artcraft.invalid/`;
   const served = id === "figcraft" ? `${url}?control` : url;
-  await commands.routeCrossSiteHtml(served, drawingGuest);
+  await commands.routeCrossSiteHtml(served, id === "figcraft" ? figcraftGuest : drawingGuest);
   rememberNativeInstall(id, "1");
   let installed = true;
   source.mockImplementation(async ({ action }) =>
@@ -247,10 +322,25 @@ it.each([
       },
       { timeout: 5000 },
     );
+    if (state === "edit then stop") {
+      frame.contentWindow!.postMessage("edit", "*");
+      await flush();
+      await vi.waitFor(() => expect(frame.dataset.unsavedChanges).toBe("true"));
+      const stopped = guestMessage((data) => (data as { documents?: unknown }).documents === null);
+      frame.contentWindow!.postMessage("stop", "*");
+      await stopped;
+    }
+    const hidden = guestMessage((data) => data === "hidden");
     await screen.rerender(view(false));
-    if (state !== "clean") frame.contentWindow!.postMessage(state, "*");
+    await hidden;
+    if (state === "edit" || state === "stop") frame.contentWindow!.postMessage(state, "*");
+    const heldStill: boolean[] = [];
+    using checks = new DisposableStack();
+    const onFlush = () => heldStill.push(frame.inert);
+    window.addEventListener(FLUSH_EDITORS_EVENT, onFlush);
+    checks.defer(() => window.removeEventListener(FLUSH_EDITORS_EVENT, onFlush));
     const done = uninstallApp(target);
-    if (state === "edit") {
+    if (state === "edit" || state === "edit then stop") {
       await expect
         .element(
           page.getByText(
@@ -268,6 +358,8 @@ it.each([
     expect(frame.checkVisibility()).toBe(false);
     await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
     expect(await done).toBe("ok");
+    // The last answer before removal must come from an editor that takes no more input.
+    expect(heldStill).toEqual([false, true]);
     expect(remove).toHaveBeenCalledExactlyOnceWith(id);
   } finally {
     remove.mockResolvedValue(undefined);
