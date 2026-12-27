@@ -26987,5 +26987,6 @@
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Fyll i localhost-adressen för Vite, Next.js, Astro eller Storybook med ett klick. Den skannar inte dina portar.",
   "35c494ce59241844": "Anpassa en JPEG till en storleksgräns, till exempel 50 KB, utan att gissa med kvalitetsreglaget.",
-  "cd77838e7bccb0ef": "Avsluta MailCraft först så att ditt arbete kan sparas."
+  "cd77838e7bccb0ef": "Avsluta MailCraft först så att ditt arbete kan sparas.",
+  "5025ff216b427b37": ["Ångra ", ["name"]]
 }

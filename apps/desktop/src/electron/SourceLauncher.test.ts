@@ -5167,13 +5167,72 @@ it("rolls back to a downloaded mod after its replacement fails to download, or a
   }
 });
 
+it("withdraws a blocked browser edition from phones and refuses stale open requests", async () => {
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "phone-block-"),
+  );
+  const { dir, entry } = await damagedEdition(root.path, "mailcraft");
+  await NodeFSP.rename(NodePath.join(dir, "held"), entry);
+  const sha = "a".repeat(64);
+  const revoked: string[] = [];
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, "community-mods.json"),
+    JSON.stringify({ installed: [{ app: "mailcraft", sha, title: "Test" }] }),
+  );
+  const app = createSourceLauncher(
+    root.path,
+    undefined,
+    undefined,
+    false,
+    undefined,
+    undefined,
+    async () => ({ status: 200, json: { revoked } }),
+  );
+  try {
+    const id = "mailcraft";
+    const version = "edition-latest";
+    expect((await app.phoneApps.list()).phoneApps).toContainEqual(
+      expect.objectContaining({ id, version }),
+    );
+    revoked.push(sha);
+    expect((await app.phoneApps.list()).phoneApps.some((item) => item.id === id)).toBe(false);
+    await expect(
+      app.phoneApps.open({ id, version, channel: NodeCrypto.randomBytes(20).toString("hex") }),
+    ).rejects.toThrow("Cannot open this saved app");
+  } finally {
+    await app.dispose();
+  }
+});
+
 it("serves a saved browser MailCraft mod independently of the Mac edition", async () => {
   using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mail-mod-"));
   const { dir, entry } = await damagedEdition(root.path, "mailcraft");
   await NodeFSP.rename(NodePath.join(dir, "held"), entry);
-  const app = createSourceLauncher(root.path);
+  const app = createSourceLauncher(root.path, undefined, undefined, false);
   try {
+    const { phoneApps } = await app.phoneApps.list();
+    expect(phoneApps.find((item) => item.id === "mailcraft")).toMatchObject({
+      version: "edition-latest",
+      canEdit: false,
+    });
+    const send = vi.fn(async () => undefined);
+    const request = await app.phoneRequests.request(
+      {
+        session: "test",
+        input: {
+          action: "edit",
+          id: "mailcraft",
+          version: "edition-latest",
+          requestId: "mail",
+          prompt: "Change the sidebar",
+        },
+      },
+      send,
+    );
+    expect(request.state).toBe("failed");
+    expect(send).not.toHaveBeenCalled();
     const browser = await app.editorEdition("mailcraft", "0.17.1");
     expect(browser?.id).toBe("edition-latest");
     expect(await NodeFSP.readFile(NodePath.join(browser!.dir, "app.js"), "utf8")).toBe(

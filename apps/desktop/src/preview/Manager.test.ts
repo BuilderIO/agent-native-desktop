@@ -1542,7 +1542,7 @@ describe("PreviewManager", () => {
           yield* manager.setMainWindow({
             isDestroyed: () => false,
             once: vi.fn(),
-            webContents: { setBackgroundThrottling: hostThrottling },
+            webContents: { isDestroyed: () => false, setBackgroundThrottling: hostThrottling },
           } as never);
           const one = yield* capture.pipe(Effect.forkChild({ startImmediately: true }));
           const two = yield* capture.pipe(Effect.forkChild({ startImmediately: true }));
@@ -1611,7 +1611,7 @@ describe("PreviewManager", () => {
         yield* manager.setMainWindow({
           isDestroyed: () => false,
           once: vi.fn(),
-          webContents: { setBackgroundThrottling },
+          webContents: { isDestroyed: () => false, setBackgroundThrottling },
         } as never);
 
         yield* manager.startRecording("tab_capture_throttling_1");

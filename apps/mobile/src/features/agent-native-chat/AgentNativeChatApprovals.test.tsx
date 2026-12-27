@@ -71,6 +71,7 @@ vi.mock("expo-haptics", () => ({
 }));
 
 vi.mock("react-native", () => ({
+  ActivityIndicator: () => null,
   Linking: { openURL: vi.fn(async () => {}) },
   Pressable: ({
     children,
@@ -152,6 +153,8 @@ vi.mock("../layout/workspace/useSelectWorkspaceTab", () => ({
 vi.mock("../layout/workspace/WorkspaceTabsContext", () => ({
   useWorkspaceTabs: () => ({ bottomClearance: 0 }),
 }));
+vi.mock("../workspace-apps/phoneEditor", () => ({ usePhoneEditor: () => ({ editable: false }) }));
+vi.mock("../mac-handoff/PhoneChangeSheet", () => ({ PhoneChangeSheet: () => null }));
 vi.mock("../workspace-apps/appPager", () => ({
   PagerChatOverlay: ({ children }: Children) => <div>{children}</div>,
 }));

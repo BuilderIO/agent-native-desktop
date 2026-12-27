@@ -2264,6 +2264,7 @@ export function useComposerSend(input: ComposerSendInput) {
             draftId === null ? null : useComposerDraftStore.getState().getDraftSession(draftId),
           )
         : null;
+      let closeSource: (() => void) | undefined;
       if (backgroundThreadRef) beginBackgroundDraftSubmissionByRef(backgroundThreadRef);
       if (
         input.launcherChat &&
@@ -2273,7 +2274,7 @@ export function useComposerSend(input: ComposerSendInput) {
         !detachedOverride &&
         phase !== "running"
       ) {
-        await rememberSourceDraft(
+        closeSource = await rememberSourceDraft(
           activeProject.workspaceRoot,
           messageIdForSend,
           undefined,
@@ -2335,6 +2336,7 @@ export function useComposerSend(input: ComposerSendInput) {
       }
       const startResult = await startPromise;
       if (startResult._tag === "Failure") {
+        closeSource?.();
         failure = startResult;
       } else {
         turnStartSucceeded = true;

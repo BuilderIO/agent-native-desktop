@@ -1,10 +1,15 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Exercise restart recovery in a temporary launcher profile.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { createReviewedJobStore } from "./ReviewedJobStore.ts";
 import { expect, it, vi } from "vite-plus/test";
-import { createReviewedInstaller, type ReviewedItem } from "./ReviewedInstaller.ts";
+import {
+  createReviewedInstaller,
+  reviewedPatchDigest,
+  type ReviewedItem,
+} from "./ReviewedInstaller.ts";
 import { ReviewedConflict, type ReviewedChange } from "./ReviewedTransaction.ts";
 import { ReviewedError, withFailureEvidence } from "./ReviewedFailure.ts";
 import { EditorPrerequisiteError } from "./EditorBuildTools.ts";
@@ -1204,6 +1209,111 @@ it("ignores corrupt, oversized and linked recovery files", async () => {
   await jobs.save([{ id: "t3:b", phase: "preparing" }]);
   expect(await jobs.read()).toEqual([{ id: "t3:b", phase: "preparing" }]);
   expect(await NodeFSP.readFile(other, "utf8")).toContain("t3:a");
+});
+
+it("keeps the confirmed patch separate from other clicks and forwards Stop during setup", async () => {
+  const job = fixture();
+  const controller = new AbortController();
+  const mod = {
+    id: "t3:a",
+    appId: "t3",
+    appName: "T3",
+    name: "A",
+    description: "Test",
+    version: "base",
+    patchDigest: NodeCrypto.hash("sha256", "t3:a"),
+    installed: false,
+  };
+  const phone = {
+    messageId: "message",
+    mod,
+    signal: controller.signal,
+    check: vi.fn(),
+    authorize: vi.fn(),
+    saved: vi.fn(),
+  };
+  const install = () => job.handle("reviewedInstall", ["t3:a"], undefined, true, phone);
+  await expect(job.handle("reviewedInstall", ["t3:b"], undefined, true, phone)).rejects.toThrow();
+  await expect(
+    job.handle("reviewedInstall", ["t3:a"], undefined, true, {
+      ...phone,
+      mod: { ...mod, patchDigest: "other" },
+    }),
+  ).rejects.toThrow();
+  const hold = Promise.withResolvers<void>();
+  job.prepare.mockImplementationOnce(() => hold.promise);
+  await install();
+  await job.handle("reviewedInstall", ["t3:b"], undefined, true);
+  controller.abort();
+  hold.resolve();
+  await job.idle("t3");
+  expect(job.apply).toHaveBeenCalledOnce();
+  expect(job.apply.mock.calls[0]![1].patches.map((r) => r.id)).toEqual(["t3:b"]);
+  const next = { ...phone, signal: new AbortController().signal };
+  await job.handle("reviewedInstall", ["t3:a"], undefined, true, next);
+  await job.idle("t3");
+  expect(job.apply).toHaveBeenCalledWith(
+    "t3",
+    expect.objectContaining({ operation: "install" }),
+    next,
+  );
+  await job.handle("reviewedRemove", ["t3:a"], undefined, true, {
+    ...next,
+    mod: { ...mod, installed: true },
+  });
+  await job.idle("t3");
+  expect(job.apply.mock.calls.at(-1)![1]).toMatchObject({
+    operation: "remove",
+    patches: [{ id: "t3:a" }],
+  });
+  expect(job.items[1]!.installed).toBe(true);
+  await job.close();
+});
+
+it("checks the phone-approved listing against the downloaded patch before applying", async () => {
+  const job = fixture();
+  const patch = "listed patch";
+  const digest = NodeCrypto.hash("sha256", patch);
+  const id = "editor:" + digest;
+  const row = { ...job.items[2]!, id, live: true as const, patch: "" };
+  const mod = {
+    id,
+    appId: row.appId,
+    appName: "Editor",
+    name: row.name,
+    description: row.description,
+    version: "base",
+    patchDigest: reviewedPatchDigest(row),
+    installed: false,
+  };
+  expect(mod.patchDigest).toBe(digest);
+  const phone = {
+    messageId: "message",
+    mod,
+    signal: new AbortController().signal,
+    check: vi.fn(),
+    authorize: vi.fn(),
+    saved: vi.fn(),
+  };
+  const installer = createReviewedInstaller({
+    catalog: async () => [{ ...row }],
+    prepare: job.prepare,
+    apply: job.apply,
+    freeBytes: job.freeBytes,
+    download: vi.fn(async () => patch).mockResolvedValueOnce("different patch"),
+  });
+  try {
+    await installer.handle("reviewedInstall", [id], undefined, true, phone);
+    await installer.idle("editor");
+    expect(job.apply).not.toHaveBeenCalled();
+    await installer.handle("reviewedInstall", [id], undefined, true, phone);
+    await installer.idle("editor");
+    expect(job.apply).toHaveBeenCalledOnce();
+    expect(job.apply.mock.calls[0]![1].patches).toMatchObject([{ id, patch }]);
+  } finally {
+    await installer.close();
+    await job.close();
+  }
 });
 
 it("keeps a failed download from failing the mods chosen with it", async () => {

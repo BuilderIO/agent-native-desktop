@@ -105,28 +105,35 @@ function installOrigin(
   return { ref, editor, ceiling, shell: reusable ? shell : null };
 }
 
+export async function openAppProject(environmentId: EnvironmentId, editor?: string) {
+  const bound = editor ? await editableAppProject(environmentId, `editor:${editor}`) : null;
+  const opened = bound
+    ? { _tag: "Success" as const, value: bound.project }
+    : await runAtomCommand(
+        appAtomRegistry,
+        projectEnvironment.openScratch,
+        { environmentId, input: {} },
+        options,
+      );
+  return opened;
+}
 /** Background jobs create and run ordinary chat turns without changing the visible route. */
 export const modJobGateway: ModJobGateway = {
   async createThread(title, origin = captureAgentChatOrigin(), install) {
     const environmentId = readPrimaryEnvironmentId();
     if (!environmentId) return null;
     const editor = install?.editor;
-    if (editor && !origin) origin = lastEditorChat(environmentId, editor);
-    const initial = install && installOrigin(origin, environmentId);
-    const bound = editor ? await editableAppProject(environmentId, `editor:${editor}`) : null;
-    const opened = bound
-      ? { _tag: "Success" as const, value: bound.project }
-      : await runAtomCommand(
-          appAtomRegistry,
-          projectEnvironment.openScratch,
-          { environmentId, input: {} },
-          options,
-        );
+    const background = install?.background === true;
+    if (editor && !origin && !background) origin = lastEditorChat(environmentId, editor);
+    const initial = install && !background ? installOrigin(origin, environmentId) : undefined;
+    const opened = install?.project
+      ? { _tag: "Success" as const, value: install.project }
+      : await openAppProject(environmentId, editor);
     if (
       opened._tag === "Failure" ||
       (install &&
-        (install.signal.aborted ||
-          environmentId !== install.environmentId ||
+        (install.signal?.aborted ||
+          (install.environmentId && environmentId !== install.environmentId) ||
           readPrimaryEnvironmentId() !== environmentId))
     )
       return null;
@@ -134,7 +141,7 @@ export const modJobGateway: ModJobGateway = {
     const current = initial && installOrigin(origin, environmentId);
     const shell = current?.shell;
     if (
-      install &&
+      install?.modelSelection &&
       initial?.shell &&
       shell &&
       shell.projectId === project.id &&
@@ -162,7 +169,7 @@ export const modJobGateway: ModJobGateway = {
             title,
             ...defaults,
             runtimeMode,
-            ...(install && { modelSelection: install.modelSelection }),
+            ...(install?.modelSelection && { modelSelection: install.modelSelection }),
             interactionMode: "default",
             branch: null,
             worktreePath: null,
@@ -172,17 +179,19 @@ export const modJobGateway: ModJobGateway = {
         options,
       ),
     );
-    if (install && (install.signal.aborted || readPrimaryEnvironmentId() !== environmentId))
+    if (install && (install.signal?.aborted || readPrimaryEnvironmentId() !== environmentId))
       return null;
     if (editor) {
       const key = scopedThreadKey({ environmentId, threadId });
       rememberAppLaunch(key, { editor });
-      const saved = origin && readThreadLayout(origin.from);
-      if (origin && saved && !saved.closed && !useLauncherThreads.getState().has(origin.from))
-        visitThreadTabs(origin.from, saved);
-      if (!origin) showThreadTab(key, `editor:${editor}`, true);
+      if (!background) {
+        const saved = origin && readThreadLayout(origin.from);
+        if (origin && saved && !saved.closed && !useLauncherThreads.getState().has(origin.from))
+          visitThreadTabs(origin.from, saved);
+        if (!origin) showThreadTab(key, `editor:${editor}`, true);
+      }
     }
-    addAgentChatTab({ environmentId, threadId }, origin);
+    if (!background) addAgentChatTab({ environmentId, threadId }, origin);
     return { environmentId, threadId };
   },
   async sendTurn(thread, text, context, install) {
@@ -195,8 +204,14 @@ export const modJobGateway: ModJobGateway = {
           environmentId: pending.environmentId,
           input: {
             threadId: pending.input.threadId,
-            ...(install && { modelSelection: install.modelSelection }),
-            ...(install && !install.diagnostic && { dispatchMode: "queue" as const }),
+            ...(install?.commandId && { commandId: install.commandId }),
+
+            ...(install?.modelSelection && { modelSelection: install.modelSelection }),
+            ...(install?.requireIdle
+              ? { dispatchMode: "start" as const, requireIdle: true }
+              : install && !install.diagnostic
+                ? { dispatchMode: "queue" as const }
+                : {}),
             message: {
               messageId: install?.messageId ?? newMessageId(),
               role: "user",

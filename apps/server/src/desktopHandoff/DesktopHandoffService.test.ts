@@ -52,6 +52,43 @@ const sampleSnapshot = (
   ...overrides,
 });
 
+const requests = ["paired", "other"].map((id) => ({
+  session: phoneChannel(id, "requests"),
+  request: {
+    requestId: id,
+    id: "t3",
+    version: "base",
+    messageId: id,
+    state: "working" as const,
+  },
+}));
+
+const makeEnabledService = (receiverLayer: ReturnType<typeof DesktopTelemetryReceiver.layerTest>) =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-handoff-on-" });
+    const baseConfig = yield* ServerConfig.ServerConfig.pipe(
+      Effect.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
+    );
+    const configLayer = Layer.succeed(ServerConfig.ServerConfig, {
+      ...baseConfig,
+      mode: "desktop",
+      desktopHandoff: true,
+      desktopTelemetryControlFd: 5,
+    });
+
+    return yield* DesktopHandoffService.make().pipe(
+      Effect.provide(
+        Layer.mergeAll(
+          NodeCrypto.layer,
+          Layer.succeed(HostProcess.Platform, "darwin"),
+          configLayer,
+          receiverLayer,
+        ),
+      ),
+    );
+  });
+
 describe("DesktopHandoffService", () => {
   it("gates review, request, and cancel RPCs behind AuthEnvironmentMaintainScope", () => {
     assert.equal(
@@ -120,12 +157,35 @@ describe("DesktopHandoffService", () => {
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect("filters the cached first snapshot to the subscribing phone", () =>
+    Effect.gen(function* () {
+      const service = yield* makeEnabledService(
+        DesktopTelemetryReceiver.layerTest({
+          desktopHandoffStatus: Effect.succeed({
+            latest: Option.some<DesktopHandoffStatusReport>({
+              version: 1,
+              type: "desktopHandoffStatus",
+              snapshot: sampleSnapshot(),
+              requests,
+            }),
+            changes: Stream.empty,
+          }),
+        }),
+      );
+      for (const id of ["paired", "other"]) {
+        const first = yield* Stream.runHead(service.subscribe(id));
+        assert.deepStrictEqual(
+          Option.getOrThrow(first).phoneRequests?.map((request) => request.requestId),
+          [id],
+        );
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect(
     "queries status, forwards expectedReviewDigest on requests, and fetches review summaries over the trusted desktop pipe",
     () =>
       Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-handoff-on-" });
         const statusBus = yield* PubSub.unbounded<DesktopHandoffStatusReport>();
         const reviewBus = yield* PubSub.unbounded<DesktopHandoffReviewReport>();
         let channel: string | undefined;
@@ -146,9 +206,19 @@ describe("DesktopHandoffService", () => {
           queryDesktopHandoffStatus: (queryId, open, edit) => {
             channel = open?.channel;
             return PubSub.publish(statusBus, {
-              ...(edit?.version === "kept" && edit.prompt === "Change the sidebar"
-                ? { chat: { threadId: "mac-chat" } }
+              ...(edit?.input.action === "edit" &&
+              edit.input.version === "kept" &&
+              edit.input.prompt === "Change the sidebar"
+                ? {
+                    phoneResult: {
+                      ...edit.input,
+                      state: "working" as const,
+                      messageId: "m",
+                      threadId: "mac-chat",
+                    },
+                  }
                 : {}),
+              requests,
               opened: open?.version === "kept",
               version: 1,
               type: "desktopHandoffStatus",
@@ -199,36 +269,31 @@ describe("DesktopHandoffService", () => {
             }),
         });
 
-        const baseConfig = yield* ServerConfig.ServerConfig.pipe(
-          Effect.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
-        );
-        const configLayer = Layer.succeed(ServerConfig.ServerConfig, {
-          ...baseConfig,
-          mode: "desktop",
-          desktopHandoff: true,
-          desktopTelemetryControlFd: 5,
-        });
-
-        const service = yield* DesktopHandoffService.make().pipe(
-          Effect.provide(
-            Layer.mergeAll(
-              NodeCrypto.layer,
-              Layer.succeed(HostProcess.Platform, "darwin"),
-              configLayer,
-              receiverLayer,
-            ),
-          ),
-        );
+        const service = yield* makeEnabledService(receiverLayer);
 
         assert.isTrue(service.available);
         const status = yield* service.getStatus;
         assert.equal(status.hostName, "Steve's MacBook Pro");
         assert.equal(status.packages[0]?.id, "figcraft");
 
+        const pushed = yield* Stream.runHead(service.subscribe("paired"));
+        assert.deepEqual(
+          Option.getOrThrow(pushed).phoneRequests?.map((r) => r.requestId),
+          ["paired"],
+        );
+        assert.isUndefined(status.phoneRequests);
         const edit = { id: "t3", version: "kept", prompt: "Change the sidebar" } as const;
-        assert.deepStrictEqual(yield* service.editApp(edit), { threadId: "mac-chat" });
+        assert.deepStrictEqual(yield* service.editApp(edit, "paired"), { threadId: "mac-chat" });
+        const mobile = yield* service.phoneRequest(
+          { ...edit, action: "edit", requestId: "p" },
+          "paired",
+        );
+        assert.equal(mobile.messageId, "m");
+        assert.equal(mobile.state, "working");
         assert.isTrue(
-          Exit.isFailure(yield* Effect.exit(service.editApp({ ...edit, version: "stale" }))),
+          Exit.isFailure(
+            yield* Effect.exit(service.editApp({ ...edit, version: "stale" }, "paired")),
+          ),
         );
         const { launchId } = yield* service.openApp({ id: "t3", version: "kept" }, "paired");
         assert.equal(channel, phoneChannel("paired", launchId));

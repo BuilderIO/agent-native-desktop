@@ -163,6 +163,8 @@ export function PortraitBottomChatBar(props: {
   readonly companionKey: string;
   readonly appName: string;
   readonly editOnMac?: boolean;
+  readonly editPlaceholder?: string;
+  readonly statusLabel?: string;
   readonly height?: number;
   readonly running?: boolean;
   readonly stopAction?: ReactNode;
@@ -272,9 +274,11 @@ export function PortraitBottomChatBar(props: {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
-                  props.editOnMac
-                    ? gt`Edit ${{ app: props.appName }} on Mac…`
-                    : gt`Open chat about ${{ name: props.appName }}`
+                  props.editPlaceholder
+                    ? props.editPlaceholder
+                    : props.editOnMac
+                      ? gt`Edit ${{ app: props.appName }}…`
+                      : gt`Open chat about ${{ name: props.appName }}`
                 }
                 accessibilityHint={gt`Tap or swipe up to open the chat drawer`}
                 onPress={() => openDrawer(!props.running)}
@@ -287,7 +291,7 @@ export function PortraitBottomChatBar(props: {
                       className="min-w-0 flex-1 text-sm font-t3-medium text-foreground"
                       numberOfLines={1}
                     >
-                      <T>Working</T>
+                      {props.statusLabel ?? <T>Working</T>}
                     </Text>
                   </>
                 ) : (
@@ -302,9 +306,11 @@ export function PortraitBottomChatBar(props: {
                       className="min-w-0 flex-1 text-sm font-t3-medium text-foreground-muted"
                       numberOfLines={1}
                     >
-                      {props.editOnMac
-                        ? gt`Edit ${{ app: props.appName }} on Mac…`
-                        : gt`Ask about ${{ name: props.appName }}…`}
+                      {props.editPlaceholder
+                        ? props.editPlaceholder
+                        : props.editOnMac
+                          ? gt`Edit ${{ app: props.appName }}…`
+                          : gt`Ask about ${{ name: props.appName }}…`}
                     </Text>
                   </>
                 )}

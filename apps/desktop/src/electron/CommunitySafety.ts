@@ -109,24 +109,31 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     return found;
   }
 
+  async function blockedApps(apps: readonly string[]) {
+    await queue;
+    const installed = (await read()).installed.filter((item) => apps.includes(item.app));
+    if (!installed.length) return new Set<string>();
+    let list: Set<string>;
+    try {
+      list = await revoked();
+    } catch (error) {
+      // Offline reopen trusts only a previously validated list, so known withdrawals still
+      // block. No history, invalid history or a malformed fresh answer never bypasses.
+      if ((error as { invalidRevocations?: unknown }).invalidRevocations) throw error;
+      const known = validRevocations((await read()).lastRevoked);
+      if (!known) throw error;
+      list = new Set(known);
+    }
+    return new Set(
+      installed.filter((origin) => isRevoked(list, origin)).map((origin) => origin.app),
+    );
+  }
+
   return {
     check,
+    blockedApps,
     async assertAllowed(app: string) {
-      await queue;
-      const installed = (await read()).installed.filter((item) => item.app === app);
-      if (!installed.length) return;
-      let list: Set<string>;
-      try {
-        list = await revoked();
-      } catch (error) {
-        // Offline reopen trusts only a previously validated list, so known withdrawals still
-        // block. No history, invalid history or a malformed fresh answer never bypasses.
-        if ((error as { invalidRevocations?: unknown }).invalidRevocations) throw error;
-        const known = validRevocations((await read()).lastRevoked);
-        if (!known) throw error;
-        list = new Set(known);
-      }
-      if (installed.some((origin) => isRevoked(list, origin))) {
+      if ((await blockedApps([app])).has(app)) {
         throw new Error("A mod was blocked. Remove it in Apps & Mods before opening this app.");
       }
     },

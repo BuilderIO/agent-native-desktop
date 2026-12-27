@@ -34,11 +34,14 @@ export function usePreparedSourceChat() {
     const location = router.state.location.href;
     const current = () =>
       router.state.location.href === location && activeEditor() === appId && isCurrent();
-    if (!current()) throw new Error("The active chat changed.");
+    const ensureCurrent = () => {
+      if (!current()) throw new Error("The active chat changed.");
+    };
+    ensureCurrent();
     if (!isAbsolutePath(workspace) || !prompt.trim()) throw new Error("Invalid source request.");
     const key = scopedThreadKey(ref);
     const appState = await liveAppStateForSend(appId, ref.threadId);
-    if (!current()) throw new Error("The active chat changed.");
+    ensureCurrent();
     if (starting.has(key)) throw new Error("A source request is already starting.");
     const view = appViewContextForSend(prompt, null, workspace, new Set(), {
       editor: { id: appId, name: title, source: true, modWorkspace: true },
@@ -79,16 +82,21 @@ export function usePreparedSourceChat() {
       ref.threadId,
       !!request.listing,
     )
-      .then(() => {
-        if (!current()) throw new Error("The active chat changed.");
-        return startBoundSourceTurn(
-          host,
-          request,
-          title,
-          prompt + "\n\n" + view.reference,
-          context,
-          messageId,
-        );
+      .then(async (close) => {
+        try {
+          ensureCurrent();
+          await startBoundSourceTurn(
+            host,
+            request,
+            title,
+            prompt + "\n\n" + view.reference,
+            context,
+            messageId,
+          );
+        } catch (error) {
+          close?.();
+          throw error;
+        }
       })
       .finally(() => starting.delete(key));
     try {

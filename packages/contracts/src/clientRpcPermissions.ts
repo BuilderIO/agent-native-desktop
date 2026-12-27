@@ -33,6 +33,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.customAppsGithubSignIn]: AuthSourceControlWriteScope,
   [WS_METHODS.desktopHandoffOpenApp]: AuthEnvironmentMaintainScope,
   [WS_METHODS.desktopHandoffCloseApp]: AuthEnvironmentMaintainScope,
+  [WS_METHODS.desktopHandoffPhoneRequest]: AuthEnvironmentMaintainScope,
   [WS_METHODS.desktopHandoffEditApp]: AuthEnvironmentMaintainScope,
   [WS_METHODS.desktopHandoffGetReview]: AuthEnvironmentMaintainScope,
   [WS_METHODS.desktopHandoffRequest]: AuthEnvironmentMaintainScope,

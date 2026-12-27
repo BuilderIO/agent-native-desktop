@@ -1,4 +1,4 @@
-import type { EditPhoneApp, PhoneAppChat } from "@t3tools/contracts";
+import type { DesktopHandoffErrorReason, PhoneDispatch, PhoneAppChat } from "@t3tools/contracts";
 import { LAUNCHER_PHONE_EDIT_CHANNEL } from "../channels.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- Locates the state directory beside the launcher cache.
 import { jspaintRelease, jspaintSource } from "@agent-native/shell/jspaintSource";
@@ -34,6 +34,7 @@ import * as DesktopLocalEnvironmentAuth from "../../backend/DesktopLocalEnvironm
 import * as DesktopWebLinks from "../../app/DesktopWebLinks.ts";
 import { createPhotoCutout, photoCutoutExecutable } from "../../electron/PhotoCutout.ts";
 import * as ElectronWindow from "../../electron/ElectronWindow.ts";
+import { holdBackgroundThrottlingOff } from "../../window/backgroundThrottling.ts";
 import * as PreviewManager from "../../preview/Manager.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as Channels from "../channels.ts";
@@ -88,7 +89,17 @@ export interface DesktopLauncherHandoffRuntime {
     ) => Promise<{ readonly url: string; readonly version: string; readonly checkedAt: number }>;
   };
   readonly source?: {
-    readonly editApp?: (input: EditPhoneApp) => Promise<PhoneAppChat | undefined>;
+    readonly editApp?: (
+      input: PhoneDispatch,
+    ) => Promise<
+      | PhoneAppChat
+      | { ready: true }
+      | { readonly errorReason: DesktopHandoffErrorReason; readonly errorDetail?: string }
+      | undefined
+    >;
+    readonly phoneRequests?: ReturnType<
+      typeof import("../../electron/PhoneRequests.ts").createPhoneRequests
+    >;
     readonly phoneApps?: import("../../electron/PhoneApps.ts").PhoneApps;
     /** Apps installed in the Store that a phone could open once customized. */
     readonly installedPhoneApps?: () => ReadonlyArray<{ id: string; name: string }>;
@@ -111,6 +122,8 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
   directory: string,
   origin: string,
   transport?: CommunityTransport,
+  ensureBackgroundMain?: Effect.Effect<Option.Option<Electron.BrowserWindow>>,
+  isQuitting = () => false,
 ) {
   const ipc = yield* DesktopIpc.DesktopIpc;
   let resolveEditorEdition: LauncherPackageHooks["resolveEdition"];
@@ -435,6 +448,40 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     beforeEditorRollback = launcher.beforeEditorRollback;
     reconcileEditorRollback = launcher.reconcileEditorRollback;
     inspectEditorStatus = launcher.inspectEditorStatus;
+    const PHONE_EDIT_UNTHROTTLE_IDLE_MS = 15 * 60_000;
+    let unthrottledContents: Electron.WebContents | null = null;
+    let onUnthrottledDestroyed: (() => void) | null = null;
+    let unthrottleTimer: ReturnType<typeof setTimeout> | null = null;
+    const releasePhoneEditThrottleHold = () => {
+      if (unthrottleTimer) {
+        clearTimeout(unthrottleTimer);
+        unthrottleTimer = null;
+      }
+      if (unthrottledContents) {
+        if (onUnthrottledDestroyed && !unthrottledContents.isDestroyed()) {
+          unthrottledContents.off("destroyed", onUnthrottledDestroyed);
+        }
+        holdBackgroundThrottlingOff(unthrottledContents, "phone-edit", false);
+        unthrottledContents = null;
+        onUnthrottledDestroyed = null;
+      }
+    };
+    const keepPhoneEditUnthrottled = (contents: Electron.WebContents) => {
+      if (contents.isDestroyed()) return;
+      if (unthrottledContents !== contents) {
+        if (unthrottledContents) releasePhoneEditThrottleHold();
+        unthrottledContents = contents;
+        onUnthrottledDestroyed = () => {
+          if (unthrottledContents === contents) releasePhoneEditThrottleHold();
+        };
+        contents.once("destroyed", onUnthrottledDestroyed);
+      }
+      holdBackgroundThrottlingOff(contents, "phone-edit", true);
+      if (unthrottleTimer) clearTimeout(unthrottleTimer);
+      // oxlint-disable-next-line effecttsgo/global-timers -- Releases background throttling hold when Electron phone edits go idle.
+      unthrottleTimer = setTimeout(releasePhoneEditThrottleHold, PHONE_EDIT_UNTHROTTLE_IDLE_MS);
+    };
+    yield* Effect.addFinalizer(() => Effect.sync(releasePhoneEditThrottleHold));
     yield* Effect.addFinalizer(() => Effect.promise(() => launcher.dispose()));
     yield* ipc.handle(
       DesktopIpc.makeIpcMethod({
@@ -454,6 +501,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
               );
             }
             const sender = event?.sender as Electron.WebContents | undefined;
+            if (sender && unthrottledContents === sender) keepPhoneEditUnthrottled(sender);
             const scope = () =>
               editionScope(Electron.webContents.getAllWebContents(), request.id!, sender?.id);
             const command = decodeEditionSwitch(request);
@@ -504,29 +552,136 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
         source: {
           phoneApps: launcher.phoneApps,
           installedPhoneApps: launcher.installedPhoneApps,
-          ...(t3Supported && Option.isSome(electronWindow)
+          phoneRequests: launcher.phoneRequests,
+          ...(Option.isSome(electronWindow)
             ? {
-                editApp: async (input: EditPhoneApp) => {
-                  const main = Option.getOrUndefined(await runPromise(electronWindow.value.main));
-                  if (
-                    !main ||
-                    main.isDestroyed() ||
-                    !main.webContents.mainFrame.url.startsWith(origin + "/")
-                  )
-                    return;
+                editApp: async function editApp(input: PhoneDispatch) {
+                  let main = Option.getOrUndefined(await runPromise(electronWindow.value.main));
+                  if ((!main || main.isDestroyed()) && ensureBackgroundMain) {
+                    main = Option.getOrUndefined(await runPromise(ensureBackgroundMain));
+                  }
+                  if (!main || main.isDestroyed()) {
+                    return {
+                      errorReason: "unavailable" as const,
+                      errorDetail: "Agent Native is not open on this Mac.",
+                    };
+                  }
+                  // Minimized or closed-window background edits must not stall under Chromium throttling.
+                  keepPhoneEditUnthrottled(main.webContents);
+                  const targetWindow = main;
+                  const ready = () =>
+                    !targetWindow.isDestroyed() &&
+                    !targetWindow.webContents.isDestroyed() &&
+                    !targetWindow.webContents.isCrashed() &&
+                    !targetWindow.webContents.isLoadingMainFrame() &&
+                    targetWindow.webContents.mainFrame.url.startsWith(origin + "/");
+                  if (!ready()) {
+                    await new Promise<void>((resolve) => {
+                      const finish = () => {
+                        clearTimeout(timer);
+                        if (!targetWindow.isDestroyed()) {
+                          targetWindow.webContents.off("did-finish-load", onLoad);
+                          targetWindow.off("closed", finish);
+                        }
+                        resolve();
+                      };
+                      const onLoad = () => {
+                        if (ready()) finish();
+                      };
+                      // Repeated crashes can delay the next reload by a full recovery window.
+                      const backoff =
+                        targetWindow.webContents.isCrashed() &&
+                        (input.action === "stop" || input.action === "recover")
+                          ? ElectronWindow.RENDERER_RECOVERY_WINDOW_MS
+                          : 0;
+                      // oxlint-disable-next-line effecttsgo/global-timers -- Bounds wait for a hidden BrowserWindow main frame load.
+                      const timer = setTimeout(finish, backoff + 15_000);
+                      targetWindow.webContents.on("did-finish-load", onLoad);
+                      targetWindow.once("closed", finish);
+                    });
+                  }
+                  if (!ready())
+                    return {
+                      errorReason: "unavailable" as const,
+                      errorDetail: "Agent Native is not open on this Mac.",
+                    };
                   const { MessageChannelMain } = await import("electron");
                   const { port1, port2 } = new MessageChannelMain();
                   const deadline = (await runPromise(Clock.currentTimeMillis)) + 30_000;
                   const timeout = AbortSignal.timeout(30_000);
-                  return new Promise<PhoneAppChat | undefined>((resolve) => {
+                  return new Promise<
+                    | PhoneAppChat
+                    | { ready: true }
+                    | {
+                        readonly errorReason: DesktopHandoffErrorReason;
+                        readonly errorDetail?: string;
+                      }
+                    | undefined
+                  >((resolve) => {
                     const stop = () => resolve(undefined);
                     timeout.addEventListener("abort", stop, { once: true });
-                    port1.once("close", stop);
+                    // The old port can close before Electron announces the lost document.
+                    // For observed turns, let that event or the bounded timeout settle the call.
+                    if (input.action !== "send" && input.action !== "recover")
+                      port1.once("close", stop);
                     port1.once("message", ({ data }) => {
-                      if (typeof data === "string" && data.length && data.length <= 256)
+                      if (typeof data === "string" && data.length && data.length <= 256) {
                         resolve({ threadId: data });
-                      else stop();
+                      } else if (data && typeof data === "object") {
+                        const obj = data as Record<string, unknown>;
+                        if (input.action === "check" && obj.ready === true) {
+                          resolve({ ready: true });
+                          return;
+                        }
+                        if (
+                          typeof obj.threadId === "string" &&
+                          obj.threadId.length > 0 &&
+                          obj.threadId.length <= 256
+                        ) {
+                          resolve({ threadId: obj.threadId });
+                          return;
+                        }
+                        if (typeof obj.errorReason === "string") {
+                          resolve({
+                            errorReason: obj.errorReason as DesktopHandoffErrorReason,
+                            ...(typeof obj.errorDetail === "string"
+                              ? { errorDetail: obj.errorDetail }
+                              : {}),
+                          });
+                          return;
+                        }
+                        stop();
+                      } else {
+                        stop();
+                      }
                     });
+                    if (input.action === "send" || input.action === "recover") {
+                      const contents = main.webContents;
+                      const requests = launcher.phoneRequests;
+                      const { signal } = requests.operation(input.id, input.messageId);
+                      signal.throwIfAborted();
+                      const detach = () => {
+                        contents.off("destroyed", lost);
+                        contents.off("render-process-gone", lost);
+                        contents.off("did-navigate", lost);
+                        signal.removeEventListener("abort", detach);
+                      };
+                      const lost = () => {
+                        detach();
+                        // Transfer ownership before a late close or timeout can fail the new observer.
+                        resolve({ ready: true });
+                        if (isQuitting() || signal.aborted) return;
+                        void requests.rendererLost(input.messageId, editApp).catch(() => {});
+                      };
+                      contents.once("destroyed", lost);
+                      contents.once("render-process-gone", lost);
+                      contents.once("did-navigate", lost);
+                      signal.addEventListener("abort", detach, { once: true });
+                    }
+                    if (!ready()) {
+                      stop();
+                      return;
+                    }
                     port1.start();
                     main.webContents.mainFrame.postMessage(
                       LAUNCHER_PHONE_EDIT_CHANNEL,

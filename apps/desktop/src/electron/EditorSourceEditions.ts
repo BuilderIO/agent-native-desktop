@@ -47,6 +47,8 @@ import { skylineProtectedText } from "@agent-native/shell/skylineSource";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
+import * as NodeFS from "node:fs";
+import type { PhoneCommit } from "./PhoneRequests.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -155,6 +157,7 @@ export class BuildDiskSpaceError extends ReviewedError {
 }
 
 interface Edition {
+  readonly messageId?: string;
   mailCraftHash?: string;
   personal?: boolean;
   id: string;
@@ -1137,7 +1140,7 @@ export function createEditorSourceEditions(
     async function publish(
       old: State | undefined,
       next: State,
-      opts: { readonly deferCleanup?: boolean } = {},
+      opts: { readonly deferCleanup?: boolean; phone?: PhoneCommit | undefined } = {},
     ) {
       // The app may have reopened while a build was running.
       if (old?.saved && old.saved.id !== next.saved?.id) await options.beforeEditionSwitch?.(id);
@@ -1149,6 +1152,8 @@ export function createEditorSourceEditions(
         next.saved.sourceDigest !== unmodifiedSource
       )
         next.saved = { ...next.saved, personal: true };
+      const phone = opts.phone;
+      if (phone && next.saved) next.saved = { ...next.saved, messageId: phone.messageId };
       const stage = NodePath.join(
         paths.appDir,
         `.editions-${NodeCrypto.randomBytes(16).toString("hex")}.tmp`,
@@ -1164,7 +1169,14 @@ export function createEditorSourceEditions(
       await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
       try {
         await unchanged(old);
-        const commitState = () => NodeFSP.rename(stage, paths.stateFile);
+        const commitState = async () => {
+          if (phone && next.saved) {
+            await phone.authorize(old?.saved?.id);
+            // No event may interleave Stop with the atomic pointer change and its receipt.
+            NodeFS.renameSync(stage, paths.stateFile);
+            phone.saved(next.saved.id);
+          } else await NodeFSP.rename(stage, paths.stateFile);
+        };
         if (switchMail) {
           await options.beforeEditionSwitch?.(id);
           await publishDockBundle(next.saved, commitState);
@@ -2408,10 +2420,12 @@ export function createEditorSourceEditions(
       confirm: (plan: EditorSetupPlan) => Promise<boolean>,
       reviewed = false,
       signal?: AbortSignal,
+      phone?: PhoneCommit,
     ) {
       setupAllowed.delete(id);
       await initialize(paths.appDir);
       const state = await read();
+      phone?.check(state?.saved?.id);
       const needsCheckout = !state || !(await checkout(state.active).prepared());
       if (reviewed && state && needsCheckout)
         throw new Error("Repair your local checkout before changing mods.");
@@ -2553,11 +2567,12 @@ export function createEditorSourceEditions(
       }
     }
 
-    async function prepare(signal?: AbortSignal) {
+    async function prepare(signal?: AbortSignal, phone?: PhoneCommit) {
       signal?.throwIfAborted();
       await initialize(paths.appDir);
       signal?.throwIfAborted();
       const state = await read();
+      phone?.check(state?.saved?.id);
       if (state && (await checkout(state.active).prepared())) {
         setupAllowed.delete(id);
         const repo = checkout(state.active);
@@ -3156,9 +3171,11 @@ export function createEditorSourceEditions(
       change: ReviewedChange,
       addition?: AdaptedMod,
       expectedOriginal?: string,
+      phone?: PhoneCommit,
     ) {
       await options.beforeEditionSwitch?.(id);
       const state = await read();
+      phone?.check(state?.saved?.id);
       const trusted = await Promise.all(
         change.patches.map((item) => reviewedPatch(spec, NodeCrypto.hash("sha256", item.patch))),
       );
@@ -3181,6 +3198,7 @@ export function createEditorSourceEditions(
         throw new Error("The reviewed patch or editor version changed.");
       const base = await loadBasePatches(spec, basePatchesDir(id));
       if (state.active.revision === spec.revision && state.active.basePatchDigest !== base.digest) {
+        if (phone) throw new Error("Update this app on your Mac.");
         // Never retarget an agent's reviewed snapshot. Undo and removal belong
         // to the saved checkout, even after the user rolls back an update.
         if (addition && expectedOriginal !== (await checkout(state.active).snapshot()))
@@ -3194,6 +3212,7 @@ export function createEditorSourceEditions(
       const untrack = trackLocalModWork(() => true);
       try {
         const current = await recoverPending(state);
+        phone?.check(current.saved?.id);
         await verify(current.saved);
         const baseTree = await repo.baseTree();
         const saved = current.saved ? await repo.savedTree(current.saved) : baseTree;
@@ -3250,6 +3269,7 @@ export function createEditorSourceEditions(
           change.operation === "install" ||
           change.operation === "update";
         if (
+          phone ||
           !isolate ||
           !(await commitWithEditorDraft(
             current,
@@ -3270,7 +3290,8 @@ export function createEditorSourceEditions(
               : undefined;
           await commitReviewed<Edition, State>(current, repo, resolved.change, {
             verify,
-            publish,
+            publish: (old, next) =>
+              publish(old, next, { phone: next.saved?.id !== old.saved?.id ? phone : undefined }),
             build: (tree, delta) =>
               trackJob(
                 "preview",
@@ -3279,11 +3300,11 @@ export function createEditorSourceEditions(
               ),
             retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
             // The hosted Excalidraw fallback cannot reopen a board stored on the local origin.
-            stockless: isPnpmEditorSource(spec) || !!spec.requiresLocalEdition,
+            stockless: !!phone || isPnpmEditorSource(spec) || !!spec.requiresLocalEdition,
           }).catch(async (error: unknown) => {
             // An agent edit that lands during the live build leaves the mod in the draft
             // beside the edit. Build the mod once more in a private checkout instead.
-            if (!isReviewedDraftChanged(error) || !recovery) throw error;
+            if (phone || !isReviewedDraftChanged(error) || !recovery) throw error;
             const latest = await read();
             const kept =
               latest &&
@@ -3618,9 +3639,10 @@ export function createEditorSourceEditions(
       applyWorkspace?: string,
       chatSave?: ChatSave,
       personal?: State,
+      phone?: PhoneCommit,
     ) {
       await options.beforeEditionSwitch?.(id);
-      if (!personal) await prepare();
+      if (!personal) await prepare(phone?.signal, phone);
       const state = personal ?? (await read());
       if (!state) throw new Error(`Prepare ${spec.name} source before building a preview.`);
       const active = checkout(state.active);
@@ -3660,8 +3682,10 @@ export function createEditorSourceEditions(
       }
       let candidate: Edition | undefined;
       try {
-        candidate = await trackJob("preview", () =>
-          active.build(before, personal ? undefined : latest, adapted),
+        candidate = await trackJob(
+          "preview",
+          () => active.build(before, personal ? undefined : latest, adapted),
+          phone?.signal,
         );
         if (applyWorkspace !== undefined) {
           await verify(candidate);
@@ -3670,7 +3694,7 @@ export function createEditorSourceEditions(
           if (personal) await verify(state.saved);
           if (personal && (await active.stagedFiles()))
             throw new Error("Staged files changed during the build.");
-          await keep(state, personal ? { ...candidate, personal: true } : candidate);
+          await keep(state, personal ? { ...candidate, personal: true } : candidate, phone);
         } else {
           await publish(state, { ...state, preview: candidate });
           previewing.add(id);
@@ -3823,22 +3847,30 @@ export function createEditorSourceEditions(
       showingOriginal.delete(id);
       return status();
     }
-    async function keep(state: State, shown: Edition) {
+    async function keep(state: State, shown: Edition, phone?: PhoneCommit) {
       const active = checkout(state.active);
-      // Recorded before the version is committed: a kept change is never missing from history.
-      const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
-      // A partial write mixed with newer edits must remain private to this workspace.
-      await remember(shown, state.active, state.pendingDraft ? "reviewed" : kind);
+      // A cancelled phone save must not leave an entry or consume the staged marker.
+      const record = async () => {
+        const kind = await history.keeping(shown.id, state.saved?.id).catch(() => "edit" as const);
+        // A partial write mixed with newer edits must remain private to this workspace.
+        await remember(shown, state.active, state.pendingDraft ? "reviewed" : kind);
+      };
+      if (!phone) await record();
       checkpointTitle ??= checkpointTitleForPatch(
         await NodeFSP.readFile(paths.delta(shown), "utf8").catch(() => ""),
       );
-      await publish(state, {
-        active: state.active,
-        ...(state.stock ? { stock: state.stock } : {}),
-        saved: shown,
-        previous: state.saved,
-        skipAutomatic: state.skipAutomatic,
-      });
+      await publish(
+        state,
+        {
+          active: state.active,
+          ...(state.stock ? { stock: state.stock } : {}),
+          saved: shown,
+          previous: state.saved,
+          skipAutomatic: state.skipAutomatic,
+        },
+        { phone },
+      );
+      if (phone) await record();
       await history.unstage().catch(() => undefined);
       await refresh(active.workspace);
     }
@@ -5097,6 +5129,27 @@ export function createEditorSourceEditions(
       ensureOriginal,
       activeDist: (passive = false) =>
         nativeMail && !passive ? serial(id, () => activeDist()) : activeDist(passive),
+      phoneSaved: async () => (await read())?.saved,
+      async phonePlan() {
+        const state = await read();
+        const repo = state && checkout(state.active);
+        const prepared = !!repo && (await repo.prepared());
+        const plan = await tools.ensure(spec, !prepared);
+        if (plan) {
+          // A stock app may have no source folder yet. Check its volume without creating one.
+          let dir = paths.appDir;
+          while (dir !== NodePath.dirname(dir) && !(await exists(dir))) dir = NodePath.dirname(dir);
+          if ((await freeSpace(dir)) < buildStartBytes(spec, true))
+            throw new Error("Free up space on your Mac before setup.");
+        }
+        if (prepared)
+          await repo.assertClean(state?.saved).catch(() => {
+            throw new Error(
+              "Check this app on your Mac. Save or discard unfinished changes there, then try again.",
+            );
+          });
+        return plan;
+      },
       async phoneVersion() {
         return (await read())?.saved?.id;
       },
@@ -5124,10 +5177,11 @@ export function createEditorSourceEditions(
     fn: () => Promise<T>,
     opts?: {
       readonly preemptOriginal?: boolean | undefined;
+      readonly readOnly?: boolean;
       readonly signal?: AbortSignal | undefined;
     },
   ): Promise<T> {
-    if (opts?.preemptOriginal !== false) {
+    if (!opts?.readOnly && opts?.preemptOriginal !== false) {
       const runningOriginal = originalInFlight.get(id);
       if (runningOriginal) {
         originalInFlight.delete(id);
@@ -5137,8 +5191,8 @@ export function createEditorSourceEditions(
     const signal = opts?.signal;
     if (signal?.aborted) return Promise.reject(signal.reason);
     const prev = queues.get(id) ?? Promise.resolve();
-    const sweep = !swept.has(id);
-    swept.add(id);
+    const sweep = !opts?.readOnly && !swept.has(id);
+    if (sweep) swept.add(id);
     const next = prev
       .catch(() => undefined)
       .then(async () => {
@@ -5196,15 +5250,17 @@ export function createEditorSourceEditions(
       id: string,
       confirm: (plan: EditorSetupPlan) => Promise<boolean>,
       signal?: AbortSignal,
-    ) => serial(id, () => appManager(id).ensureTools(confirm, false, signal)),
+      phone?: PhoneCommit,
+    ) => serial(id, () => appManager(id).ensureTools(confirm, false, signal, phone)),
     reviewNeedsTools: (id: string) => serial(id, () => appManager(id).reviewNeedsTools()),
-    prepare: (id: string, signal?: AbortSignal) =>
-      serial(id, () => appManager(id).prepare(signal), { signal }),
+    prepare: (id: string, signal?: AbortSignal, phone?: PhoneCommit) =>
+      serial(id, () => appManager(id).prepare(signal, phone), { signal }),
     ensureReviewed: (
       id: string,
       confirm: (plan: EditorSetupPlan) => Promise<boolean>,
       signal?: AbortSignal,
-    ) => serial(id, () => appManager(id).ensureTools(confirm, true, signal), { signal }),
+      phone?: PhoneCommit,
+    ) => serial(id, () => appManager(id).ensureTools(confirm, true, signal, phone), { signal }),
     adapt: (id: string, request: AdaptationRequest) =>
       serial(id, () => appManager(id).adapt(request)),
     // Listing reads only published state, so it never waits behind a queued build.
@@ -5212,8 +5268,8 @@ export function createEditorSourceEditions(
       appManager(id)
         .batchPatch(digest, listed, earlier)
         .catch(() => serial(id, () => appManager(id).batchPatch(digest, listed, earlier))),
-    applyReviewed: (id: string, change: ReviewedChange) =>
-      serial(id, () => appManager(id).applyReviewed(change)),
+    applyReviewed: (id: string, change: ReviewedChange, phone?: PhoneCommit) =>
+      serial(id, () => appManager(id).applyReviewed(change, undefined, undefined, phone)),
     async reviewedIds() {
       const ids = await Promise.all(
         editorSourceSpecs
@@ -5247,8 +5303,16 @@ export function createEditorSourceEditions(
       buildsStopped = true;
       for (const guard of buildGuards) guard.abort(new Error("Desktop closed during the build."));
     },
-    applyDraft: (id: string, workspace: string, reviewedPatch: string, chatSave?: ChatSave) =>
-      serial(id, () => appManager(id).preview(reviewedPatch, workspace, chatSave)),
+    applyDraft: (
+      id: string,
+      workspace: string,
+      reviewedPatch: string,
+      chatSave?: ChatSave,
+      phone?: PhoneCommit,
+    ) =>
+      serial(id, () =>
+        appManager(id).preview(reviewedPatch, workspace, chatSave, undefined, phone),
+      ),
     rebuild: (id: string) => serial(id, () => appManager(id).rebuild()),
     installBase: (id: string, signal?: AbortSignal, beforePublish?: () => void) =>
       serial(id, () => appManager(id).installBase(signal, beforePublish)),
@@ -5331,6 +5395,8 @@ export function createEditorSourceEditions(
       originalInFlight.set(id, { controller, promise });
       return promise;
     },
+    phoneSaved: (id: string) => appManager(id).phoneSaved(),
+    phonePlan: (id: string) => serial(id, () => appManager(id).phonePlan(), { readOnly: true }),
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),
     canLaunchMailCraft: () => appManager("mailcraft").canLaunchMailCraft(),

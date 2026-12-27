@@ -71,7 +71,8 @@ it("requests consent before downloading tools and never extracts a mismatched re
 
 it("uses only compatible local tools and prompts for missing dependencies separately", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3 local "));
-  const tools = createT3BuildTools(root.path, { PATH: root.path });
+  const managed = NodePath.join(root.path, "managed");
+  const tools = createT3BuildTools(managed, { PATH: root.path });
   const confirm = vi.fn(async () => false);
   const probe = (name: string, version: string) =>
     NodeFSP.writeFile(NodePath.join(root.path, name), `#!/bin/sh\necho "${version}"\n`, {
@@ -88,7 +89,9 @@ it("uses only compatible local tools and prompts for missing dependencies separa
   });
   await probe("git", "git version 2.38.0 (Apple Git)");
   await probe("pnpm", "12.26.0");
+  expect(await tools.ensure(true)).toEqual({ tools: [], downloadBytes: 0, dependencies: true });
   await tools.ensure(false, confirm);
+  await expect(NodeFSP.stat(managed)).rejects.toMatchObject({ code: "ENOENT" });
   expect(confirm).toHaveBeenCalledOnce();
   expect((await tools.command("git")).program).toBe(NodePath.join(root.path, "git"));
   await expect(tools.ensure(true, confirm)).rejects.toThrow("cancelled");

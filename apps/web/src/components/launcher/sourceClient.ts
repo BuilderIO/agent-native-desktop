@@ -142,6 +142,7 @@ type Request = {
   ids?: readonly string[];
   installed?: readonly string[];
   action:
+    | "phoneProgress"
     | "productionBuild"
     | "nativeWindow"
     | "nativeSelection"
@@ -360,6 +361,8 @@ type Request = {
   retryStartup?: boolean;
   reviewedPatch?: string;
   chatSave?: ChatSave;
+  ownerMessageId?: string;
+  progress?: import("@t3tools/contracts").PhoneProgress;
   reviewedUrl?: string;
   mailboxId?: string;
   id?: string;
