@@ -958,7 +958,7 @@ function AuthorScreenshots({
               aria-label={gt`View ${{ name }} screenshot ${{ number: i + 1 }} of ${{ count: list.length }}`}
               className="group relative aspect-[16/10] cursor-zoom-in overflow-hidden rounded-xl bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
             >
-              <img src={src} alt="" loading="lazy" className="size-full object-cover" />
+              <img src={src} alt={label(i)} loading="lazy" className="size-full object-cover" />
               <span className="absolute right-2 bottom-2 rounded-full bg-black/70 p-1.5 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
                 <Maximize2Icon className="size-3.5" />
               </span>
