@@ -159,23 +159,23 @@ function SourceSession({
     if (!visible) return;
     let active = true;
     let timer: number | undefined;
-    let revision = 0;
+    const requests = { latest: 0 };
     async function refresh() {
       window.clearTimeout(timer);
-      const request = ++revision;
+      const request = ++requests.latest;
       // A local operation owns its completion, even across an unmount. A late
       // status reply must not put a finished or rejected build back in progress.
       const session = readSession(appId);
       if (session.busy) return;
       try {
         const status = await source({ action: "editorStatus", id: appId });
-        if (!active || request !== revision || readSession(appId) !== session) return;
+        if (!active || request !== requests.latest || readSession(appId) !== session) return;
         updateSession(appId, { status });
         setCheckedForUpdate(!needsReopen);
         // A build started in another renderer has no local completion callback.
         if (status.building) timer = window.setTimeout(refresh, 2000);
       } catch {
-        if (!active || request !== revision || readSession(appId) !== session) return;
+        if (!active || request !== requests.latest || readSession(appId) !== session) return;
         updateSession(appId, {
           error: gt`Could not read source status. Try again.`,
         });
@@ -515,7 +515,12 @@ function SourceSession({
           importReview: null,
           teamSource: null,
           previewPatch: "",
-          note: action === "editorSave" ? gt`Saved version` : "",
+          note:
+            action === "editorSave"
+              ? gt`Saved version`
+              : reply.dirty
+                ? gt`Your edits changed. Review them again before discarding.`
+                : "",
         });
         if (packaged && action === "editorRollback")
           noteModChanges([{ appId, id: "source-edition", update: true }]);
@@ -691,7 +696,7 @@ function SourceSession({
               </div>
             ) : null}
 
-            {reviewPatch && !status?.inactivePreviewId ? (
+            {reviewPatch ? (
               <>
                 {teamSource?.patch === reviewPatch ? (
                   <TeamSourceLine by={teamSource.by} revision={teamSource.revision} />
@@ -721,6 +726,13 @@ function SourceSession({
                   <p className="font-medium">{gt`Preview`}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  {status.inactivePreviewId && status.prepared && (
+                    <Button
+                      size="compact"
+                      className="flex-1"
+                      onClick={inspect}
+                    >{gt`Review changes`}</Button>
+                  )}
                   {status.previewing && (
                     <Button size="compact" className="flex-1" onClick={() => change("editorSave")}>
                       <CheckIcon />

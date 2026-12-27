@@ -8,6 +8,7 @@ import { render } from "../../../test/render";
 import { ModChatStatus } from "./ModActivity";
 import { GitHubModImport } from "./GitHubModImport";
 
+const tabs = vi.hoisted(() => vi.fn(() => [{ app: { id: "squoosh" } }]));
 const notifyReopen = vi.hoisted(() => vi.fn());
 const reload = vi.hoisted(() => vi.fn(async () => "reopened"));
 vi.mock("./appRestarts", async (original) => ({
@@ -29,7 +30,7 @@ vi.mock("./library", async (original) => ({
   ...(await original<typeof import("./library")>()),
   openEditorMods,
   noteModChanges: notifyReopen,
-  editionTabs: () => [{ app: { id: "squoosh" } }],
+  editionTabs: tabs,
   acquireForMod: async () => true,
   isAppInstalled: () => true,
   syncInstalledSourceApp: async () => {},
@@ -88,6 +89,7 @@ function mount() {
 function reset() {
   source.mockReset();
   reload.mockReset();
+  tabs.mockReset();
   notifyReopen.mockClear();
   openEditorMods.mockClear();
   selectSourceMod.mockClear();
@@ -436,10 +438,33 @@ it.each(["blocked", "declined", "unverified", "failed"])(
     await screen.getByRole("button", { name: "Try again" }).click();
     await expect.element(screen.getByRole("button", { name: "Keep" })).toBeVisible();
     await screen.getByRole("button", { name: "Cancel" }).click();
-    await expect.element(screen.getByText(/Still open with the old version/)).toBeVisible();
+    await expect.element(screen.getByText(/The cancelled mod may still be running/)).toBeVisible();
     expect(notifyReopen).toHaveBeenCalledWith([
       { appId: "squoosh", id: "source-edition", update: true },
     ]);
     await screen.getByRole("button", { name: "Close" }).click();
   },
 );
+
+it("restores an app opened by hand after Try", async () => {
+  reset();
+  source.mockImplementation(async ({ action }) =>
+    action === "modUrlPreview"
+      ? { modUrl: preview() }
+      : action === "modCheck"
+        ? { safety }
+        : action === "editorStageUrl"
+          ? { patch: "-a\n+b\n" }
+          : action === "editorPreview"
+            ? { previewing: true }
+            : {},
+  );
+  await using screen = await mount();
+  await importClicked(screen);
+  tabs.mockReturnValueOnce([]);
+  await screen.getByRole("button", { name: "Try in app" }).click();
+  await expect.element(screen.getByRole("button", { name: "Keep" })).toBeVisible();
+  expect(reload).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+});

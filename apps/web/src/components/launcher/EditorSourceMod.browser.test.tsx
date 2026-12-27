@@ -623,3 +623,28 @@ it("can discard an inactive preview after restart without offering Keep or clear
   await expect.element(button("Discard")).not.toBeInTheDocument();
   expect(onEditionChange).toHaveBeenCalledOnce();
 });
+
+it("lets a person review and rebuild their own changes after a restart", async () => {
+  vi.clearAllMocks();
+  const status = {
+    prepared: true,
+    preview: true,
+    previewing: false,
+    inactivePreviewId: "my-build",
+  };
+  mocks.source.mockImplementation(async ({ action }) =>
+    action === "editorReview"
+      ? { patch: samplePatch }
+      : action === "editorPreview"
+        ? { prepared: true, preview: true, previewing: true, editionId: "rebuilt" }
+        : status,
+  );
+  await using screen = await render(
+    <Surface appId="figcraft" name="FigCraft" visible onEditionChange={vi.fn()} />,
+  );
+  await screen.getByRole("button", { name: "Review changes" }).click();
+  await expect.element(button("Build preview")).toBeEnabled();
+  expect(mocks.source).not.toHaveBeenCalledWith(
+    expect.objectContaining({ action: "editorDiscard" }),
+  );
+});

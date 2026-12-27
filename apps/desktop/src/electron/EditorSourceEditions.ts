@@ -3852,13 +3852,18 @@ export function createEditorSourceEditions(
         throw new Error("The preview changed. Review it again before discarding.");
       }
       const active = checkout(state.active);
+      let dirty = false;
       if (await active.prepared()) {
         const current = await active.snapshot();
+        const saved = await active.savedTree(state.saved);
         const patch = await active.patch(await active.baseTree(), current);
         if (NodeCrypto.hash("sha256", patch) === state.preview.sourceDigest) {
           await verify(state.saved);
-          const target = state.pendingDraft ?? (await active.savedTree(state.saved));
+          const target = state.pendingDraft ?? saved;
           if (target !== current) await active.replace(current, target, state);
+          dirty = target !== saved;
+        } else {
+          dirty = current !== saved;
         }
       }
       await publish(state, {
@@ -3867,8 +3872,8 @@ export function createEditorSourceEditions(
         pendingTree: undefined,
         pendingDraft: undefined,
       });
-      await history.unstage().catch(() => undefined);
-      return status();
+      if (!dirty) await history.unstage().catch(() => undefined);
+      return { ...(await status()), dirty };
     }
 
     async function discard(reviewedPatch?: string) {

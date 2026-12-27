@@ -8728,7 +8728,7 @@ it("recovers an inactive preview after restart and preserves kept mods and newer
       "preview changed",
     );
     const result = await reopened.discardInactivePreview("figcraft", trial.editionId);
-    expect(result).toMatchObject({ preview: false, saved: true });
+    expect(result).toMatchObject({ preview: false, saved: true, dirty: after === "my newer edit" });
     expect(await NodeFSP.readFile(path, "utf8")).toBe(
       after === "my newer edit" ? kept + after : kept,
     );

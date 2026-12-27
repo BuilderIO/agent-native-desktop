@@ -3870,9 +3870,13 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus": {
-          const pending = await safety.pending(id);
+          const edition = await editorEditions.status(id);
+          // The draft name is optional. Install and launch still enforce the safety record.
+          const pending = edition.preview
+            ? await safety.pending(id).catch(() => undefined)
+            : undefined;
           const status = {
-            ...(await editorEditions.status(id)),
+            ...edition,
             ...(pending?.title && { communityDraftTitle: pending.title }),
           };
           // An earlier Desktop could publish the edition without updating its package.
@@ -3961,7 +3965,7 @@ export function createSourceLauncher(
             inactivePreviewId !== undefined
               ? await editorEditions.discardInactivePreview(id, inactivePreviewId)
               : await editorEditions.discard(id, reviewedPatch);
-          await safety.discard(id);
+          if (!("dirty" in discarded && discarded.dirty)) await safety.discard(id);
           return withEditionUrl(discarded);
         }
         case "editorRollback": {

@@ -305,6 +305,7 @@ export async function installImportedMod(
   let reply: Awaited<typeof session.claimed>;
   let trial: string | undefined;
   let displayed = false;
+  let builtTrial = false;
   const t3 = id === "t3";
   const refresh = async (current: () => boolean) => {
     const tabs = editionTabs(id);
@@ -395,6 +396,7 @@ export async function installImportedMod(
         ? { action: "preview", reviewedPatch: patch }
         : { action: "editorPreview", id, reviewedPatch: patch },
     );
+    builtTrial = !!built.previewing && !t3;
     if (!built.previewing || built.setupIssue || signal.aborted) return;
     if (trial && !t3) {
       while (!(await refresh(() => !signal.aborted))) {
@@ -448,14 +450,14 @@ export async function installImportedMod(
         restored = false;
       }
       window.dispatchEvent(new Event("launcher-mods-changed"));
-      const needsReopen = restored && displayed && !(await refresh(() => true));
+      const needsReopen = restored && builtTrial && !(await refresh(() => true));
       if (!restored || needsReopen) {
         outcome = "unverified";
         if (needsReopen) noteModChanges([{ appId: id, id: "source-edition", update: true }]);
         const thread = await session.thread;
         if (thread && !reviews.has(scopedThreadKey(thread))) {
           const problem = needsReopen
-            ? m(msg`Still open with the old version. Save your work, then reload.`)
+            ? m(msg`The cancelled mod may still be running. Save your work, then reopen the app.`)
             : m(msg`Your edits changed. Review them again before discarding.`);
           void confirm(thread, { patch: "", built: false, problem }, new AbortController().signal);
         }
