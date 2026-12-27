@@ -3868,7 +3868,11 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus": {
-          const status = await editorEditions.status(id);
+          const pending = await safety.pending(id);
+          const status = {
+            ...(await editorEditions.status(id)),
+            ...(pending?.title && { communityDraftTitle: pending.title }),
+          };
           // An earlier Desktop could publish the edition without updating its package.
           if (
             web &&

@@ -108,6 +108,7 @@ export type SourceStatus = {
   rollbackUnavailableReason?: string;
   preview: boolean;
   previewing: boolean;
+  communityDraftTitle?: string;
   reopenRequired?: boolean;
   building?: boolean;
   buildAction?: "prepare" | "preview" | "upgrade";

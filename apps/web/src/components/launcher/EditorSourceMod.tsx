@@ -576,7 +576,9 @@ function SourceSession({
             <div className="flex items-center gap-3 pb-1">
               <ModArtwork small id={appId + ":custom-source"} />
               <div className="min-w-0 flex-1">
-                <h3 className="font-semibold tracking-tight">{gt`Custom source mod`}</h3>
+                <h3 className="font-semibold tracking-tight">
+                  {status?.communityDraftTitle || gt`Custom source mod`}
+                </h3>
                 {status?.saved && !status.previewing && !isRunningBuild && !needsReopen ? (
                   status.activeVersion && version && status.activeVersion !== version ? (
                     <p role="status" className="text-xs text-muted-foreground">
