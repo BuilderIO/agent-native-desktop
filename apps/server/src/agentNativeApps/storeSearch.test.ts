@@ -21,6 +21,38 @@ const names = (query: string) => searchStoreApps(query, undefined).map((app) => 
 const ids = (query?: string) => searchStoreApps(query, undefined).map((app) => app.id);
 
 describe("store search", () => {
+  it("excludes OpenWhispr and both transcript tools from search and suggestions", () => {
+    for (const query of ["OpenWhispr", "replace repeated names", "caption reading speed"]) {
+      expect(ids(query)).not.toContain("openwhispr");
+      expect(suggestStoreMods(query, "Audio").some((app) => app.id === "openwhispr")).toBe(false);
+    }
+  });
+
+  it("finds Meetily Community and both meeting copy tools in Audio", () => {
+    expect(ids("Meetily")[0]).toBe("meetily");
+    expect(ids("manual speaker labels")).toContain("meetily");
+    expect(ids("replace misspelled names")).toContain("meetily");
+    expect(searchStoreApps("Meetily", "Audio")[0]?.mods).toEqual([
+      expect.stringMatching(/^Correct transcript:/),
+      expect.stringMatching(/^Label speakers:/),
+    ]);
+    expect(searchStoreApps("Meetily", "Drawing").some((app) => app.id === "meetily")).toBe(false);
+  });
+
+  it("finds Hex by name and by its local transcription and vocabulary tools", () => {
+    expect(ids("Hex")[0]).toBe("hex");
+    expect(ids("speech to text")).toContain("hex");
+    expect(ids("text to speech")).not.toContain("hex");
+    expect(ids("favorite hex colors")).not.toContain("hex");
+    expect(ids("transcribe multiple recordings")[0]).toBe("hex");
+    expect(ids("import names from text")[0]).toBe("hex");
+    expect(searchStoreApps("Hex", "Audio")[0]?.mods).toEqual([
+      expect.stringMatching(/^Batch transcription:/),
+      expect.stringMatching(/^Vocabulary from writing:/),
+    ]);
+    expect(searchStoreApps("Hex", "Drawing").some((app) => app.id === "hex")).toBe(false);
+  });
+
   it("keeps the suggested mod on its own host and respects category filters", () => {
     const results = suggestStoreMods("mic pop finder", undefined);
     expect(results).toHaveLength(1);
@@ -112,6 +144,11 @@ describe("store search", () => {
     for (const { appId, id, name } of rows) {
       const app = storeSearchCatalog.find((entry) => entry.id === appId);
       const key = appId + ":" + id;
+      if (appId === "openwhispr") {
+        expect(app).toBeUndefined();
+        expect(ids(key)).not.toContain(appId);
+        continue;
+      }
       expect(
         app?.mods.filter((mod) => mod.id === id),
         key,

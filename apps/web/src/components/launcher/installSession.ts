@@ -46,7 +46,13 @@ import {
   environmentThreadShells,
 } from "~/state/threads";
 import { waitForAtomValue } from "~/state/waitForAtomValue";
-import { canMakeMod, editors, isAppInstalled, type ContinueInstall } from "./library";
+import {
+  canMakeMod,
+  editors,
+  isAppInstalled,
+  nativeTransferActive,
+  type ContinueInstall,
+} from "./library";
 import { localWebModListings } from "./developerToolsCatalog";
 import { nativeExternalDiscoveryMods, nativeExternalListing } from "./nativeExternalClient";
 import { openModChat } from "./modAppChat";
@@ -1077,22 +1083,27 @@ async function dispatch(
     sent = true;
     let failure = false;
     let stopped = false;
-    const terminal = await waitForAtomValue({
-      registry: appAtomRegistry,
-      atom,
-      signal,
-      timeoutMs: 30 * 60_000,
-      predicate: (detail) => {
-        const run = detail?.projection.runs.find((r) => r.userMessageId === messageId);
-        if (!run) return false;
-        failure = run.status === "failed";
-        stopped = ["cancelled", "interrupted", "rolled_back"].includes(run.status);
-        return ["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(
-          run.status,
-        );
-      },
-    });
-    if (item.phone) return !!terminal && item.claimed && !signal.aborted;
+    // A connected install can legitimately outlast a turn's idle budget. Only the
+    // current request inside the host transfer may extend it, never a consent dialog.
+    let terminal: boolean;
+    do {
+      terminal = await waitForAtomValue({
+        registry: appAtomRegistry,
+        atom,
+        signal,
+        timeoutMs: 30 * 60_000,
+        predicate: (detail) => {
+          const run = detail?.projection.runs.find((r) => r.userMessageId === messageId);
+          if (!run) return false;
+          failure = run.status === "failed";
+          stopped = ["cancelled", "interrupted", "rolled_back"].includes(run.status);
+          return ["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(
+            run.status,
+          );
+        },
+      });
+    } while (!terminal && !signal.aborted && item.claimed && nativeTransferActive(item.signal));
+    if (item.phone) return terminal && item.claimed && !signal.aborted;
     if (stopped || !terminal) {
       if (!terminal && !signal.aborted) {
         item.failureCategory = "timeout";
@@ -1561,6 +1572,11 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     current: () =>
       !signal.aborted &&
       (owner.ref ? threadSelection.current === scopedThreadKey(owner.ref) : current()),
+    // A quick catalog Get keeps its originating page in front while its thread runs.
+    // This may present a download question there, never the installed app.
+    ...(options.catalog && {
+      atCatalogOrigin: () => !signal.aborted && authorized(owner) && current(),
+    }),
     connect: () => connect(owner),
     run(resume?: ContinueInstall, hasVerifiedReceipt?: () => boolean) {
       if (done) return result ?? Promise.resolve(false);

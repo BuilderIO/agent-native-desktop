@@ -146,6 +146,8 @@ type Request = {
     | "productionBuild"
     | "nativeWindow"
     | "nativeSelection"
+    | "meetilyMeeting"
+    | "meetilyCopyRecording"
     | "windowWidth"
     | "cancelOpen"
     | "cancelApproval"
@@ -369,6 +371,7 @@ type Request = {
   enabled?: boolean;
   frames?: string;
   consented?: boolean;
+  repairOnly?: boolean;
   switchId?: string;
   expiresAt?: number;
   cancel?: boolean;
@@ -389,6 +392,8 @@ type Request = {
   blenderParams?: Record<string, unknown>;
   nativeWindowMode?: "side-by-side" | "off";
   nativeProcess?: string;
+  meetingTitle?: string;
+  meetingToken?: string;
   windowWidth?: number;
   appflowyAction?: string;
   appflowyParams?: Record<string, unknown>;
@@ -552,11 +557,13 @@ type Reply = Partial<SourceStatus> & {
   nativeWindowMode?: "side-by-side" | "off";
   nativeSelectedText?: string;
   nativeSelectionPid?: number;
+  meeting?: MeetingPreview;
   windowWidth?: number;
   dbeaver?: DBeaverStatus;
   dbeaverSource?: DBeaverSourceStatus;
   dbeaverResult?: Record<string, unknown>;
   ghosttyPrompt?: string | null;
+  meetilyRepairRequired?: boolean;
   nativeExternal?: NativeExternalAppStatus;
   nativeReload?: NativeReloadStatus;
   capture?: AppViewCaptureReply;
@@ -655,3 +662,5 @@ export async function productionBuild(id: string, command: BuildCommand) {
   if (command === "rebuild") window.dispatchEvent(new Event("launcher-source-updated"));
   return { paused, building, rebuildable };
 }
+
+export type MeetingPreview = { token: string; title: string; count: number };

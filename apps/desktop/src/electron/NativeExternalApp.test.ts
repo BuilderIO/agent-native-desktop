@@ -1,6 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Unit tests exercise temp directories and mocked dmg/codesign runners.
 // oxlint-disable effecttsgo/global-timers -- Helper pipe tests schedule short delays between stdin chunks.
 import * as hexControl from "./HexControl.ts";
+import * as meetilyControl from "./MeetilyControl.ts";
+import * as NodeVM from "node:vm";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -142,6 +144,52 @@ describe("createNativeExternalApps", () => {
     expect((await apps.status("handy")).enabledMods).toEqual([]);
   });
 
+  it("refuses another Hex after Get and reuses only the recorded Store process", async () => {
+    const root = await makeTempDir();
+    const managed = NodePath.join(root, "hex", "Hex.app");
+    const executable = NodePath.join(managed, "Contents", "MacOS", "hex");
+    const runner = makeRunner("hex");
+    const spawn = vi.fn(runner.spawn);
+    const activations: string[][] = [];
+    let count = "1";
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      {
+        ...runner,
+        spawn,
+        execFile: async (file, args) => {
+          if (file === "/bin/ps") return { stdout: "S " + executable + " app", stderr: "" };
+          if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
+          if (args.at(-1) === "anomaly.hex") return { stdout: count, stderr: "" };
+          activations.push(args.slice(-2));
+          return { stdout: "1", stderr: "" };
+        },
+      },
+      {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS,
+        hex: { ...NATIVE_EXTERNAL_APP_MANIFESTS.hex, minDarwinMajor: 0 },
+      },
+    );
+    await createFakeBundle(managed, "hex");
+    expect(await apps.install("hex")).toMatchObject({ source: "managed", running: false });
+    await expect(apps.launch("hex")).rejects.toThrow(/other copy of Hex/);
+    count = "";
+    await expect(apps.launch("hex")).rejects.toThrow();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(activations).toEqual([]);
+    expect(await apps.runningPid("hex")).toBeUndefined();
+
+    count = "0\n";
+    await Promise.all([apps.launch("hex"), apps.launch("hex")]);
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(
+      executable,
+      ["app"],
+      expect.objectContaining({ HOME: apps.profileDir("hex") }),
+    );
+    expect(activations).toEqual([[String(process.pid), executable]]);
+  });
+
   it("confines Hex actions and selection to the exact running Store copy", async () => {
     const root = await makeTempDir();
     const managed = NodePath.join(root, "hex", "Hex.app");
@@ -205,6 +253,249 @@ describe("createNativeExternalApps", () => {
     }
   });
 
+  it("does not replace a model or continue after a download refusal", async () => {
+    const root = await makeTempDir();
+    const { prepareMeetilyModels } =
+      await import("../../../../agent-native/upstream/packages/mods/desktop/MeetilySupport.ts");
+    const verifyMeetilyModels = async (path: string, download: typeof fetch) =>
+      (await prepareMeetilyModels(path)).provision(download);
+    const profile = NodePath.join(root, "profile");
+    await NodeFSP.mkdir(profile, { mode: 0o700 });
+    const refuse = vi.fn(async () => new Response("no", { status: 403 }));
+    await expect(verifyMeetilyModels(profile, refuse)).rejects.toThrow("403");
+    expect(refuse).toHaveBeenCalledOnce();
+    expect(refuse).toHaveBeenCalledWith(
+      "https://huggingface.co/buckets/zackriya/parakeet-tdt-0.6b-v3-onnx-bucket/resolve/encoder-model.int8.onnx",
+      expect.objectContaining({ credentials: "omit", referrerPolicy: "no-referrer" }),
+    );
+    const dir = NodePath.join(
+      profile,
+      "Library/Application Support/com.meetily.ai/models/parakeet/parakeet-tdt-0.6b-v3-int8",
+    );
+    const redirect = vi.fn(async () => Response.redirect("https://unexpected.invalid/model"));
+    await expect(verifyMeetilyModels(profile, redirect)).rejects.toThrow("destination");
+    expect(redirect).toHaveBeenCalledOnce();
+    const broken = vi.fn(async () => new Response("truncated"));
+    await expect(verifyMeetilyModels(profile, broken)).rejects.toThrow("verification failed");
+    expect(await NodeFSP.readdir(dir)).toEqual([]);
+    const saved = NodePath.join(root, "original");
+    await NodeFSP.writeFile(saved, "user content");
+    const file = NodePath.join(dir, "encoder-model.int8.onnx");
+    await NodeFSP.symlink(saved, file);
+    await expect(verifyMeetilyModels(profile, broken)).rejects.toThrow("path changed");
+    expect(broken).toHaveBeenCalledOnce();
+    expect(await NodeFSP.readFile(saved, "utf8")).toBe("user content");
+  });
+
+  it("keeps Meetily managed, protects saved copies and refuses an unprepared launch", async () => {
+    const root = await makeTempDir();
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS.meetily;
+    expect(manifest.systemAppNames).toEqual([]);
+    expect(manifest.verifyGatekeeper).toBe(true);
+    expect(manifest.teamId).toBe("554AZZ38TB");
+    expect(manifest.normalizeVersion?.("0.5.2")).toBeNull();
+    expect(manifest.mods.map((mod) => mod.id)).toEqual(["correct-transcript", "label-speakers"]);
+    const bundle = NodePath.join(root, "meetily", manifest.bundleName);
+    await createFakeBundle(bundle, "meetily");
+    const spawn = vi.fn(() => ({ pid: process.pid }));
+    const start = vi.fn(async () => {});
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      makeRunner("meetily", {
+        spawn,
+        createStoreTool: () => ({ prepare: async () => "stub", start, stop: vi.fn() }),
+      }),
+    );
+    const installed = await apps.install("meetily");
+    expect(installed.verified).toBe(true);
+    const { env, sandboxProfile } = manifest.buildLaunch(installed.profileDir, {
+      HOME: "/personal",
+    });
+    expect(env.HOME).toBe(installed.profileDir);
+    expect(env.CFFIXED_USER_HOME).toBe(installed.profileDir);
+    expect(sandboxProfile).toContain("(deny network-outbound");
+    expect(sandboxProfile).not.toContain("/personal");
+    expect(sandboxProfile).toContain("(deny user-preference*)");
+    expect(sandboxProfile).not.toContain('(subpath "/Library/Apple');
+    for (const name of ["MobileDevice", "DeviceInterface"]) {
+      expect(sandboxProfile).toContain(
+        `(literal "/Library/Apple/System/Library/PrivateFrameworks/${name}.framework/Versions/A/${name}")`,
+      );
+    }
+    const { MeetilyModelsRequired } = await import("./NativeExternalApp.ts");
+    await expect(apps.launch("meetily")).rejects.toBeInstanceOf(MeetilyModelsRequired);
+    await expect(apps.meeting({ action: "inspect" })).rejects.toThrow("verified Meetily");
+    await expect(apps.setMod("meetily", "unknown", true)).rejects.toThrow("Unknown");
+    const file = NodePath.join(installed.profileDir, "Documents", "notes.txt");
+    await NodeFSP.writeFile(file, "private fixture", { flag: "wx" });
+    for (const order of [manifest.mods, [...manifest.mods].reverse()]) {
+      for (const tool of order) await apps.setMod("meetily", tool.id, true);
+      const again = await apps.setMod("meetily", order[0]!.id, true);
+      expect(again.enabledMods).toHaveLength(2);
+      const one = await apps.setMod("meetily", order[0]!.id, false);
+      expect(one.enabledMods).toEqual([order[1]!.id]);
+      await apps.setMod("meetily", order[1]!.id, false);
+      expect((await apps.status("meetily")).enabledMods).toEqual([]);
+    }
+    expect(start).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+    await apps.remove("meetily");
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("private fixture");
+  });
+
+  it.each(["meetily", "openwhispr"] as const)(
+    "reopens only the recorded %s process and requires a visible window",
+    async (id) => {
+      const root = await makeTempDir();
+      const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+      const managed = NodePath.join(root, id, manifest.bundleName);
+      const executable = NodePath.join(managed, "Contents/MacOS", manifest.executableName);
+      await createFakeBundle(managed, id);
+      const runtime = NodePath.join(root, id, "runtime");
+      await NodeFSP.mkdir(runtime);
+      const marker = NodePath.join(runtime, "launched.json");
+      const record = {
+        pid: process.pid,
+        appPath: managed,
+        source: "managed",
+        started: "123456789.1",
+      };
+      await NodeFSP.writeFile(marker, JSON.stringify(record));
+      const data = NodePath.join(root, id, "profile", "data");
+      const command = id === "openwhispr" ? executable + " --user-data-dir=" + data : executable;
+      let started = record.started;
+      let visible = true;
+      let replaced = false;
+      let onDelay = () => {};
+      let onSend = () => {};
+      const target = { descriptorType: 0x6b706964 };
+      const address = vi.fn(() => target);
+      const send = vi.fn(() => onSend());
+      const event = vi.fn(() => ({ sendEventWithOptionsTimeoutError: send }));
+      const guest = {
+        executableURL: { path: executable },
+        bundleURL: { path: managed },
+        bundleIdentifier: manifest.bundleId,
+        activateWithOptions: vi.fn(() => true),
+        isEqual: (other: unknown): boolean => other === guest,
+      };
+      const window = {
+        kCGWindowOwnerPID: process.pid,
+        kCGWindowLayer: 0,
+        kCGWindowAlpha: 1,
+        kCGWindowBounds: { Width: 960, Height: 640 },
+      };
+      const identity = (value: unknown) => value;
+      const runner = makeRunner(id);
+      const spawn = vi.fn(runner.spawn);
+      const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
+        if (file === "/bin/ps") {
+          const stdout = args.includes("lstart=")
+            ? started
+            : args.includes("command=")
+              ? command
+              : "S " + command;
+          return { stdout, stderr: "" };
+        }
+        if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
+        // Exercise the actual JXA branches with AppKit and the window list stubbed.
+        expect(args.slice(4)).toEqual([
+          String(process.pid),
+          executable,
+          managed,
+          manifest.bundleId,
+        ]);
+        const stdout: string = NodeVM.runInNewContext(args[3] + "\nrun(argv)", {
+          argv: args.slice(4),
+          delay: () => onDelay(),
+          ObjC: {
+            import: identity,
+            unwrap: identity,
+            castRefToObject: identity,
+            deepUnwrap: identity,
+          },
+          $: {
+            NSRunningApplication: {
+              runningApplicationWithProcessIdentifier: (pid: number) =>
+                pid === process.pid && !replaced ? guest : null,
+            },
+            NSAppleEventDescriptor: {
+              descriptorWithProcessIdentifier: address,
+              appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID: event,
+            },
+            CGWindowListCopyWindowInfo: () => [
+              { ...window, kCGWindowOwnerPID: process.pid + 1 },
+              { ...window, kCGWindowLayer: 3 },
+              { ...window, kCGWindowAlpha: 0 },
+              ...(visible ? [window] : []),
+            ],
+          },
+        });
+        return { stdout, stderr: "" };
+      });
+      const apps = createNativeExternalApps(
+        root,
+        true,
+        { ...runner, spawn, execFile },
+        { ...NATIVE_EXTERNAL_APP_MANIFESTS, [id]: { ...manifest, minDarwinMajor: 0 } },
+      );
+      const stamp = vi
+        .spyOn(meetilyControl, "meetingStart")
+        .mockImplementation(async () => started);
+      try {
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(guest.activateWithOptions).toHaveBeenCalledOnce();
+        expect(send).not.toHaveBeenCalled();
+
+        visible = false;
+        onDelay = () => {
+          visible = true;
+        };
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(send).not.toHaveBeenCalled();
+
+        visible = false;
+        onDelay = () => {};
+        onSend = () => {
+          onDelay = () => {
+            visible = true;
+          };
+        };
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(address).toHaveBeenCalledExactlyOnceWith(process.pid);
+        expect(event).toHaveBeenCalledExactlyOnceWith(0x61657674, 0x72617070, target, -1, 0);
+        expect(send).toHaveBeenCalledExactlyOnceWith(0x11, 1, null);
+
+        visible = false;
+        onDelay = () => {};
+        onSend = () => {};
+        await expect(apps.launch(id)).rejects.toThrow(/could not show/i);
+        expect(send).toHaveBeenCalledTimes(2);
+
+        onDelay = () => {
+          replaced = true;
+        };
+        await expect(apps.launch(id)).rejects.toThrow(/changed/i);
+        expect(send).toHaveBeenCalledTimes(2);
+
+        replaced = false;
+        onDelay = () => {};
+        onSend = () => {
+          visible = true;
+          started = "123456790.2";
+        };
+        await expect(apps.launch(id)).rejects.toThrow(/closed or changed/i);
+        expect(send).toHaveBeenCalledTimes(3);
+        expect(spawn).not.toHaveBeenCalled();
+        expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
+        expect(JSON.parse(await NodeFSP.readFile(marker, "utf8"))).toEqual(record);
+      } finally {
+        stamp.mockRestore();
+      }
+    },
+  );
+
   it("keeps Hex controls and CLI discovery separate from any personal install", async () => {
     const root = await makeTempDir();
     const profile = NodePath.join(root, "hex", "profile");
@@ -238,6 +529,190 @@ describe("createNativeExternalApps", () => {
     await expect(apps.launch("zed")).rejects.toThrow(/Apple silicon/i);
     await expect(apps.setMod("zed", "quiet-defaults", true)).rejects.toThrow(/Apple silicon/i);
     await expect(apps.prepareEdit("zed")).rejects.toThrow(/Apple silicon/i);
+  });
+
+  it("binds OpenWhispr file tools only to the verified Launch Services instance", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const managed = NodePath.join(root, id, manifest.bundleName);
+    const helpers = new Map<string, { start: () => Promise<void>; stop: () => void }>();
+    const runner = makeRunner(id, {
+      createStoreTool: (_bundle, _profile, slug) => {
+        const helper = {
+          prepare: async () => "/test/store-tools",
+          start: vi.fn(async () => {}),
+          stop: vi.fn(),
+        };
+        helpers.set(slug, helper);
+        return helper;
+      },
+    });
+    let command = "";
+    let started = "initial start";
+    let copies = 1;
+    let notarized = false;
+    const open = vi.fn();
+    expect(manifest.minDarwinMajor).toBe(21);
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      {
+        ...runner,
+        spawn: () => {
+          throw new Error("Expected Launch Services.");
+        },
+        async execFile(file, args) {
+          if (file === "/bin/ps") {
+            const output = args.includes("lstart=")
+              ? started
+              : args.includes("command=")
+                ? command
+                : "S    " + command;
+            return { stdout: output, stderr: "" };
+          }
+          if (file === "/usr/bin/osascript")
+            return {
+              stdout: String(args.at(-1) === managed ? process.pid : copies),
+              stderr: "",
+            };
+          if (file === "/usr/bin/open") {
+            open(args);
+            command = [
+              NodePath.join(managed, "Contents/MacOS/OpenWhispr"),
+              ...args.slice(args.indexOf("--args") + 1),
+            ].join(" ");
+          }
+          if (args.includes("--check-notarization") && !notarized) throw new Error("unnotarized");
+          return runner.execFile(file, args);
+        },
+      },
+      {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS,
+        openwhispr: { ...manifest, minDarwinMajor: 0 },
+      },
+    );
+    await createFakeBundle(managed, id, "1.12.9");
+    expect((await apps.status(id)).installed).toBe(false);
+    await createFakeBundle(managed, id);
+    await expect(apps.launch(id)).rejects.toThrow(/verify/);
+    notarized = true;
+    await expect(apps.launch(id)).rejects.toThrow(/other copy/);
+    expect(open).not.toHaveBeenCalled();
+    copies = 0;
+    const profile = apps.profileDir(id);
+    const data = NodePath.join(profile, "data");
+    await NodeFSP.mkdir(data, { recursive: true });
+    const preferences = NodePath.join(data, "Preferences");
+    const originalPreferences = JSON.stringify({ example: "keep me" });
+    await NodeFSP.writeFile(preferences, originalPreferences);
+    await apps.launch(id);
+    const launchArgs: readonly string[] = open.mock.calls[0]![0];
+    const separator = launchArgs.indexOf("--args");
+    const disabled = launchArgs.indexOf("DISABLE_UPDATE_CHECK=1");
+    expect(disabled).toBeGreaterThan(0);
+    expect(disabled).toBeLessThan(separator);
+    expect(launchArgs[disabled - 1]).toBe("--env");
+    expect(launchArgs.filter((arg) => arg.startsWith("DISABLE_UPDATE_CHECK="))).toEqual([
+      "DISABLE_UPDATE_CHECK=1",
+    ]);
+    expect(await NodeFSP.readFile(preferences, "utf8")).toBe(originalPreferences);
+    const home = NodePath.join(profile, "home");
+    expect(open).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        "-n",
+        "-a",
+        managed,
+        "--env",
+        "HOME=" + home,
+        "CFFIXED_USER_HOME=" + home,
+        "TMPDIR=" + NodePath.join(profile, "tmp") + NodePath.sep,
+        "--user-data-dir=" + NodePath.join(profile, "data"),
+      ]),
+    );
+    expect(await apps.runningPid(id)).toBe(process.pid);
+    for (const order of [
+      ["caption-check", "transcript-corrections"],
+      ["transcript-corrections", "caption-check"],
+    ] as const) {
+      for (const slug of order) {
+        await apps.setMod(id, slug, true);
+        expect(helpers.get(slug)?.start).toHaveBeenCalledWith(process.pid, managed);
+      }
+      for (const slug of order) {
+        await apps.setMod(id, slug, false);
+        expect(helpers.get(slug)?.stop).toHaveBeenCalled();
+      }
+    }
+    await expect(apps.remove(id)).rejects.toThrow(/Quit/);
+    const original = command;
+    command += "-other";
+    expect(await apps.runningPid(id)).toBeUndefined();
+    command = original;
+    started = "replacement start";
+    expect(await apps.runningPid(id)).toBeUndefined();
+  });
+
+  it.each(["meetily", "openwhispr"] as const)(
+    "cancels an active %s installer before publishing",
+    async (id) => {
+      const root = await makeTempDir();
+      const controller = new AbortController();
+      const publish = vi.fn();
+      const fetchImpl = vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+        expect(init?.signal).toBeDefined();
+        return new Response(
+          new ReadableStream({
+            pull(stream) {
+              stream.enqueue(new Uint8Array(100));
+              controller.abort();
+            },
+          }),
+        );
+      });
+      const apps = createNativeExternalApps(root, true, makeRunner(id, { fetchImpl }), {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS,
+        [id]: { ...NATIVE_EXTERNAL_APP_MANIFESTS[id], minDarwinMajor: 0 },
+      });
+      await expect(
+        apps.install(id, id === "meetily", controller.signal, publish),
+      ).rejects.toMatchObject({ name: "AbortError" });
+      expect(fetchImpl).toHaveBeenCalledOnce();
+      expect(publish).not.toHaveBeenCalled();
+      expect(
+        (await NodeFSP.readdir(NodePath.join(root, id))).filter((name) =>
+          name.startsWith(".install-"),
+        ),
+      ).toEqual([]);
+      expect((await apps.status(id)).installed).toBe(false);
+    },
+  );
+
+  it("checks disk space before downloading the Meetily installer", async () => {
+    const root = await makeTempDir();
+    const fetchImpl = vi.fn(async () => new Response());
+    const apps = createNativeExternalApps(root, true, makeRunner("meetily", { fetchImpl }), {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      meetily: {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS.meetily,
+        maxDownloadBytes: Number.MAX_SAFE_INTEGER,
+      },
+    });
+    await expect(apps.install("meetily", true)).rejects.toThrow("Not enough space");
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("never reinstalls an absent app through model repair", async () => {
+    const fetchImpl = vi.fn(async () => new Response());
+    const apps = createNativeExternalApps(
+      await makeTempDir(),
+      true,
+      makeRunner("meetily", { fetchImpl }),
+    );
+    await expect(apps.install("meetily", true, undefined, undefined, true)).rejects.toThrow(
+      "Reinstall Meetily",
+    );
+    expect(fetchImpl).not.toHaveBeenCalled();
   });
 
   it("rejects SHA-256 mismatch, oversized installers and invalid Apple Developer ID signatures", async () => {

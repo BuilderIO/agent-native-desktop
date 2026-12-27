@@ -333,6 +333,32 @@ it("resolves distinct native mod artwork for compact rows and catalog entries", 
   }
 });
 
+it("keeps enabled OpenWhispr tools manageable without offering new installs", async () => {
+  source.mockReset().mockResolvedValue({
+    nativeExternal: {
+      id: "openwhispr",
+      installed: true,
+      supported: true,
+      enabledMods: ["transcript-corrections"],
+      mods: [
+        { id: "transcript-corrections", enabled: true },
+        { id: "caption-check", enabled: false },
+      ],
+    },
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="openwhispr" appName="OpenWhispr" />
+    </GTProvider>,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Manage Fix transcript terms" }))
+    .toBeEnabled();
+  await expect
+    .element(screen.getByRole("button", { name: "Get Check captions" }))
+    .not.toBeInTheDocument();
+});
+
 it("shows native app mods with their pictures and independent toggles", async () => {
   await page.viewport(1200, 900);
   for (const [appId, appName, expectedMods] of [
@@ -358,6 +384,14 @@ it("shows native app mods with their pictures and independent toggles", async ()
       ],
     ],
     ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],
+    [
+      "hex",
+      "Hex",
+      [
+        ["batch-transcription", "Batch transcription"],
+        ["document-vocabulary", "Vocabulary from writing"],
+      ],
+    ],
     ["helio", "Helio", [["arpeggio-patterns", "Arpeggio patterns"]]],
   ] as const) {
     source.mockReset();
@@ -395,7 +429,7 @@ it("shows native app mods with their pictures and independent toggles", async ()
     );
 
     // Tiles show the screenshot and the app icon. Rows show the mod icon.
-    const tiles = expectedMods.length < 2 ? 0 : 2;
+    const tiles = appId === "zen" || appId === "audacity" ? 2 : 0;
     expect(screen.container.querySelectorAll("[data-mod-card]")).toHaveLength(tiles);
     for (const [index, [modId, modName]] of expectedMods.entries()) {
       const card = screen.getByRole("article", { name: modName, exact: true }).element();

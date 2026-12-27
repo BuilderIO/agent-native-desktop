@@ -152,12 +152,57 @@ const rollbackHint =
   "Undo prompt edits restores the previous isolated profile after confirmation and keeps starter mods.";
 
 /* oxlint-disable t3code/no-untranslated-copy -- Instructions sent only to the agent. */
+// These are Desktop tools. Their verified switch is distinct from a guest loading a setting.
+const toolControls: Readonly<Record<string, string>> = {
+  "openwhispr:transcript-corrections": "Open text… and Save corrected copy…",
+  "openwhispr:caption-check": "Open SRT… and Save WebVTT…",
+  "meetily:correct-transcript": "Replace or Replace all in a transcript copy",
+  "meetily:label-speakers": "Label selection in a transcript copy",
+  "hex:batch-transcription": "Choose recordings…",
+  "hex:document-vocabulary": "Find terms",
+};
+
+const openWhisprGuidance =
+  "In OpenWhispr, choose local Audio Upload and a downloaded model, then Upload a local file. Open Note, choose Transcript, then Share and export plain text or subtitles locally. SRT times can be inaccurate. Check captions preserves supplied times. Only use files the user explicitly provides. Never read other notes or profiles, record, sync or share online.";
+
+const meetilyGuidance =
+  "Only use text explicitly attached from the active Meetily transcript. The user can read or rename that meeting under Mods. Never inspect the meeting database, recording files, other windows or a personal profile. Do not start recording or send content.";
+
+function toolReadback(appId: string, status: NativeExternalAppStatus | null) {
+  if (
+    (appId !== "hex" && appId !== "meetily" && appId !== "openwhispr") ||
+    !status ||
+    status.id !== appId ||
+    !managedNativeApp(status) ||
+    !status.version ||
+    status.version !== status.pinnedVersion ||
+    !status.appPath ||
+    !status.profileDir ||
+    !Array.isArray(status.enabledMods)
+  )
+    return null;
+  const switches = status.mods.flatMap((mod) => {
+    const control = toolControls[appId + ":" + mod.id];
+    if (!control || status.enabledMods.includes(mod.id) !== mod.enabled) return [];
+    const state = mod.enabled ? "on" : "off";
+    return [`${mod.name} is ${state}. When on, use ${control}.`];
+  });
+  if (!switches.length) return null;
+  if (appId === "openwhispr")
+    return `Verified installed version ${status.version}. With OpenWhispr in front, use the macOS menu bar. ${switches.join(" ")} Report switch state only. Do not claim a tool has opened or a file was processed. Save to a new file. ${openWhisprGuidance}`;
+  if (appId === "meetily")
+    return `Verified installed version ${status.version}. With a Meetily transcript in front, use the tool icons in the macOS menu bar. ${switches.join(" ")} These are verified Apps & Mods switches. Do not claim to have seen or used the controls. Save local copy writes a separate file. Undo restores the working copy only. ${meetilyGuidance}`;
+  return `Verified installed version ${status.version}. With Hex in front, use its tool icons in the macOS menu bar. ${switches.join(" ")} Report these verified Apps & Mods switches independently of guest runtime (enabled). Do not claim to have seen or used the controls.`;
+}
+
 function nativeNextStep(
   appId: string,
   running: boolean | null,
   manual: boolean,
   pending: boolean | null,
 ) {
+  if (appId === "openwhispr") return openWhisprGuidance;
+  if (appId === "meetily") return meetilyGuidance;
   if (appId === "ghostty")
     return "Press ⌘⇧, in Ghostty when open to reload saved settings. Never quit, relaunch or send commands.";
   if (manual) return "Apply saved changes manually in the app.";
@@ -197,6 +242,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
   ]);
   const nativeStatus = process && "mods" in process ? process : null;
   const managed = !!process && "source" in process && managedNativeApp(process);
+  const tools = toolReadback(appId, nativeStatus);
   const running = process?.running ?? null;
   const manual = manualNativeReload(appId, reload);
   const changesPending =
@@ -324,7 +370,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
           autoReload: manual ? false : (reload?.autoReload ?? null),
           canRollbackEdit: nativeStatus?.canRollbackEdit ?? null,
           nextStep:
-            nativeNextStep(appId, running, manual, changesPending) +
+            (tools ?? nativeNextStep(appId, running, manual, changesPending)) +
             (nativeStatus?.canRollbackEdit ? " " + rollbackHint : ""),
         },
       }),
@@ -445,6 +491,25 @@ async function setMods(
   if (queued.length && context.installReviewed(queued) === false)
     return result("unavailable", "This installation is no longer pending.", current);
   const after = await snapshot(appId, context.threadId);
+  if (done.length && done.every((id) => toolControls[appId + ":" + id])) {
+    const fresh = after?.native;
+    const readback = toolReadback(appId, fresh ?? null);
+    if (
+      !readback ||
+      !fresh ||
+      !done.every(
+        (id) =>
+          fresh.enabledMods.includes(id) === install &&
+          fresh.mods.some((mod) => mod.id === id && mod.enabled === install),
+      )
+    )
+      return result(
+        "failed",
+        "Could not verify the requested switches. Check app_get_state before retrying.",
+        after,
+      );
+    if (done.length === ids.length) return result("ok", readback, after);
+  }
   if (
     !install &&
     done.some((id) => after?.mods.some((mod) => mod.id === id && (mod.configured ?? mod.enabled)))
