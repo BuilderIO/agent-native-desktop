@@ -2097,6 +2097,29 @@ describe("a create target across a mid-turn reload", () => {
     expect(sent).toHaveLength(1);
   });
 
+  scenario("keeps the target while the same board takes a click or hides and returns", async () => {
+    const { first, token } = await sendPrompt();
+    first.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
+    first.port!.postMessage({ type: "canvas", target: null }, []);
+    await settle(first, "hidden");
+    expect(await create(token)).toEqual({ applied: false, reason: "frame-hidden" });
+    expect(sent).toEqual([]);
+    first.port!.postMessage({ type: "canvas", target, fingerprint: "2:1a2b" }, []);
+    await settle(first, "back");
+    expect(await create(token)).toEqual({ applied: true });
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toHaveLength(1);
+  });
+
+  scenario("revokes the target when another board returns after hiding", async () => {
+    const { first, token } = await sendPrompt();
+    first.port!.postMessage({ type: "canvas", target: null }, []);
+    first.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
+    await settle(first, "replaced");
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toEqual([]);
+  });
+
   scenario("does not move to another thread", async () => {
     const { first, token } = await sendPrompt();
     first.stop();
