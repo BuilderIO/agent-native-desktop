@@ -20,6 +20,16 @@ export function MailCraftSurface({
   const app = editors.find((item) => item.id === "mailcraft")!;
   const { getting, cancelEditorGet } = useLibrary();
   const building = getting.includes(app.id);
+  const [failed, setFailed] = useState(false);
+  function getForMac() {
+    setFailed(false);
+    void acquire(app, {
+      action: "get",
+      direct: true,
+      current: () => true,
+      reportIssue: () => setFailed(true),
+    });
+  }
   const [ready, setReady] = useState<{ previous: boolean }>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Recheck the installed bundle after Get finishes or is cancelled.
   useEffect(() => {
@@ -49,8 +59,14 @@ export function MailCraftSurface({
           />
         ) : ready ? (
           <NativeEdition visible={visible} besideBrowser hasPrevious={ready.previous} />
+        ) : failed ? (
+          <>
+            <p role="alert">{gt`Could not install the Mac app`}</p>
+            <Button onClick={getForMac}>{gt`Try again`}</Button>
+            <Button variant="ghost" onClick={() => setFailed(false)}>{gt`Dismiss`}</Button>
+          </>
         ) : (
-          <Button onClick={() => void acquire(app, "get")}>{gt`Get MailCraft for Mac`}</Button>
+          <Button onClick={getForMac}>{gt`Get MailCraft for Mac`}</Button>
         )}
       </div>
       <div className="relative min-h-0 flex-1">

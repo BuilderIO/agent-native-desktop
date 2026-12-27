@@ -16,6 +16,7 @@ export function nativeMailCraftSpec(spec: RustTrunkEditorSourceSpec): EditorSour
   return {
     ...spec,
     build: "mailcraft-mac",
+    baseOnlyPaths: ["apps/mailcraft/Cargo.toml"],
     webDir: "apps/mailcraft/src",
     editableRoots: ["apps/mailcraft/src/", "crates/"],
     requiresLocalEdition: true,

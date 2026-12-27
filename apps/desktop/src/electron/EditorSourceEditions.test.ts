@@ -8406,6 +8406,7 @@ it("verifies the native MailCraft edition separately from its retained browser e
   const upstream = editorSourceById("mailcraft");
   if (upstream?.kind !== "rust-trunk") throw new Error("Missing MailCraft source");
   const profile = NodePath.join(tmp.path, "profile");
+  expect(validEditorPatch(nativeMailCraftSpec(upstream), mailCraftSourcePatch)).toBe(false);
   const browser = NodePath.join(profile, "mailcraft", "editions.json");
   await NodeFSP.mkdir(NodePath.dirname(browser), { recursive: true });
   await NodeFSP.writeFile(browser, "retained browser edition");
@@ -8423,7 +8424,15 @@ it("verifies the native MailCraft edition separately from its retained browser e
       PATH: await makeFakeTools(NodePath.join(tmp.path, "bin"), NodePath.join(tmp.path, "sysroot")),
     },
     freeBytes: async () => 64e9,
-    buildCommand: async ({ distDir }) => {
+    buildCommand: async ({ distDir, workspace }) => {
+      // Linux and dev builds already provide sha2. The Mac release must declare it too.
+      const manifest = await NodeFSP.readFile(
+        NodePath.join(workspace, "apps/mailcraft/Cargo.toml"),
+        "utf8",
+      );
+      expect(manifest).toContain(
+        `[target.'cfg(target_os = "macos")'.dependencies]\nsha2 = { workspace = true }`,
+      );
       const file = NodePath.join(distDir, "MailCraft.app/Contents/MacOS/MailCraft");
       await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
       await NodeFSP.writeFile(file, compiled);

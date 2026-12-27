@@ -2,7 +2,15 @@
 // Keep mail under the settings root that the upstream removal command checks.
 // Opened attachments and Keychain entries must not overlap the official app.
 // The private validation command reads a browser export without opening a window.
-export const mailCraftSourcePatch = `diff --git a/apps/mailcraft/src/main.rs b/apps/mailcraft/src/main.rs
+export const mailCraftSourcePatch = `diff --git a/apps/mailcraft/Cargo.toml b/apps/mailcraft/Cargo.toml
+index faf5560..4aad705 100644
+--- a/apps/mailcraft/Cargo.toml
++++ b/apps/mailcraft/Cargo.toml
+@@ -89,2 +89,3 @@ winresource = "0.1.34"
+ [target.'cfg(target_os = "macos")'.dependencies]
++sha2 = { workspace = true }
+ # Finder double-click, Open With, Dock drops and \`open -a MailCraft note.eml\` arrive as a
+diff --git a/apps/mailcraft/src/main.rs b/apps/mailcraft/src/main.rs
 index dfbfd43..1bcdc08 100644
 --- a/apps/mailcraft/src/main.rs
 +++ b/apps/mailcraft/src/main.rs

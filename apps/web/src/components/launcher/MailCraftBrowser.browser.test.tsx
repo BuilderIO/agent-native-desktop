@@ -3,11 +3,13 @@ import { page } from "vite-plus/test/browser";
 import { act, render, stubGlobal } from "../../../test/render";
 import "~/index.css";
 
-it("keeps the protected browser frame mounted when the Mac build finishes", async () => {
+it("keeps the protected browser frame mounted through Mac build failure, dismissal, retry and success", async () => {
   const build = Promise.withResolvers<void>();
   let installed = false;
+  let attempts = 0;
   const source = vi.fn(async ({ action }: { action: string }) => {
     if (action === "editorInstall") {
+      if (++attempts <= 2) throw new Error("private compiler diagnostic");
       await build.promise;
       installed = true;
     }
@@ -28,6 +30,15 @@ it("keeps the protected browser frame mounted when the Mac build finishes", asyn
   const original = frame();
   expect(original?.src).toBe(url);
   await page.getByRole("button", { name: "Get MailCraft for Mac" }).click();
+  expect(frame()).toBe(original);
+  const failure = page.getByRole("alert");
+  await expect.element(failure).toHaveTextContent("Could not install the Mac app");
+  expect(screen.container.textContent).not.toContain("private compiler diagnostic");
+  await page.getByRole("button", { name: "Dismiss" }).click();
+  await page.getByRole("button", { name: "Get MailCraft for Mac" }).click();
+  await expect.element(failure).toBeVisible();
+  await page.getByRole("button", { name: "Try again" }).click();
+  await expect.element(failure).not.toBeInTheDocument();
   expect(frame()).toBe(original);
   await act(async () => build.resolve());
   await expect.element(page.getByRole("button", { name: "Open MailCraft for Mac" })).toBeVisible();
