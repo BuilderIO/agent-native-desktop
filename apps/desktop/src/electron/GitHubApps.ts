@@ -25,13 +25,36 @@ function connectError(code: GitHubConnectCode, message: string, connect: string)
   return Object.assign(new Error(`${message} ${connect}`), { code, connect });
 }
 
+export interface GitHubRevocationCheckResult {
+  readonly skipped: boolean;
+  readonly usedCache: boolean;
+}
+
+export interface GitHubRevocationSkipContext {
+  readonly repo: string;
+  readonly revision: string;
+  readonly action: "import" | "update";
+  readonly usedCache: boolean;
+}
+
+interface GitHubRevocationSkipOptions {
+  readonly confirmSkippedRevocationCheck?: (
+    context: GitHubRevocationSkipContext,
+  ) => Promise<boolean>;
+}
+
 export interface GitHubAppsOptions {
   // Tests point this at local bare repositories. Production always reads github.com over https.
   remote?: (repo: string, authenticated: boolean) => string;
   // A path to use, or null for "not installed". Defaults to searching the usual install folders.
   gh?: string | null;
   // Aborts revoked community app revisions before fetching or materializing untrusted source.
-  checkRevoked?: (revision: string, options?: { readonly failClosed?: boolean }) => Promise<void>;
+  checkRevoked?: (
+    revision: string,
+    options?: { readonly failClosed?: boolean },
+  ) => Promise<GitHubRevocationCheckResult | void>;
+  // Confirms continuing a direct public web import or update when the withdrawal list could not be refreshed.
+  confirmSkippedRevocationCheck?: (context: GitHubRevocationSkipContext) => Promise<boolean>;
 }
 
 export function parseRepo(input: string) {
@@ -631,8 +654,28 @@ export function createGitHubApps(
     );
   }
 
+  async function confirmSkippedRevocation(
+    context: GitHubRevocationSkipContext,
+    callOptions?: GitHubRevocationSkipOptions,
+  ) {
+    const confirm =
+      callOptions?.confirmSkippedRevocationCheck ?? options.confirmSkippedRevocationCheck;
+    if (!confirm)
+      throw new Error("Could not check for blocked apps. Check your connection and try again.");
+    if (!(await confirm(context)))
+      throw new Error(
+        context.action === "import"
+          ? "Could not check for blocked apps. Import cancelled."
+          : "Could not check for blocked apps. Update cancelled.",
+      );
+  }
+
   return {
-    async importRepo(repoInput: string, revision?: string) {
+    async importRepo(
+      repoInput: string,
+      revision?: string,
+      callOptions?: GitHubRevocationSkipOptions,
+    ) {
       const repo = parseRepo(repoInput);
       if (revision !== undefined && !commit.test(revision))
         throw new Error("Pin the install to the full 40-character commit.");
@@ -648,9 +691,21 @@ export function createGitHubApps(
         );
         if (revision !== undefined && sha !== revision)
           throw new Error("GitHub returned a different revision than the one requested.");
-        if (!isPrivate && options.checkRevoked && sha !== revision)
-          await options.checkRevoked(sha, { failClosed: false });
+        const revocationCheck =
+          !isPrivate && options.checkRevoked && sha !== revision
+            ? await options.checkRevoked(sha, { failClosed: false })
+            : undefined;
         const source = await prepareSource(gitDir, sha, stage, !isPrivate);
+        if (revocationCheck?.skipped)
+          await confirmSkippedRevocation(
+            {
+              repo,
+              revision: sha,
+              action: "import",
+              usedCache: revocationCheck.usedCache,
+            },
+            callOptions,
+          );
 
         let created: { id: string; workspace: string } | undefined;
         let staticApp = false;
@@ -745,7 +800,7 @@ export function createGitHubApps(
     // Stages the update without advancing the kept revision. Only source/ changes (the old copy moves to
     // source-previous/); app.json, public/ and every saved edition stay untouched, so Preview, Save,
     // Discard and Roll back keep working on the user's edits. Calling it again resumes the same update.
-    prepareUpdate: (id: string) =>
+    prepareUpdate: (id: string, callOptions?: GitHubRevocationSkipOptions) =>
       locked(id, async () => {
         const workspace = await apps.workspace(id);
         const dir = NodePath.dirname(workspace);
@@ -771,9 +826,21 @@ export function createGitHubApps(
             await apps.setGithub(id, { ...meta, update: undefined, retryUpdate: undefined });
             throw new Error("This app is already up to date.");
           }
-          if (!meta.isPrivate && options.checkRevoked)
-            await options.checkRevoked(target, { failClosed: false });
+          const revocationCheck =
+            !meta.isPrivate && options.checkRevoked
+              ? await options.checkRevoked(target, { failClosed: false })
+              : undefined;
           await prepareSource(gitDir, target, stage);
+          if (revocationCheck?.skipped)
+            await confirmSkippedRevocation(
+              {
+                repo: meta.repo,
+                revision: target,
+                action: "update",
+                usedCache: revocationCheck.usedCache,
+              },
+              callOptions,
+            );
           const patch = await git(
             [
               "--git-dir",

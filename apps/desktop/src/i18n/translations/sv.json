@@ -355,5 +355,8 @@
     ["repo"],
     ". Fortsätt bara om du litar på både appen och modden. Installationen kan lägga till paket och köra appen på datorn."
   ],
-  "37ae56b8d455fd5f": "Installationen kan lägga till paket och köra appen på datorn."
+  "37ae56b8d455fd5f": "Installationen kan lägga till paket och köra appen på datorn.",
+  "8c07620cb9b63c81": "Fortsätta utan den senaste säkerhetskontrollen?",
+  "3c254ecc5803d302": "Vi kontrollerade en sparad lista över blockerade appar. Nya blockeringar kan saknas. Fortsätt bara om du litar på källan.",
+  "bc766e3da52d186f": "Vi kunde inte kontrollera om appen har blockerats. Fortsätt bara om du litar på källan."
 }

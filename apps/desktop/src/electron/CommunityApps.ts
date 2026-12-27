@@ -6,7 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { scanModText } from "@t3tools/shared/modPrivacy";
 import { exportManifest, isPng, manifestFile } from "./CommunityManifest.ts";
-import type { createGitHubApps } from "./GitHubApps.ts";
+import type { createGitHubApps, GitHubRevocationCheckResult } from "./GitHubApps.ts";
 import type { createLocalApps } from "./LocalApps.ts";
 
 export const communityCaps = {
@@ -105,9 +105,13 @@ export interface CommunityDeps {
   transport?: CommunityTransport;
   run?: CommandRunner;
   tmp?: () => Promise<string>;
+  /** App data folder where the last validated public app withdrawal list is cached atomically. */
+  cacheDir?: string;
 }
 
 const listPath = "/_agent-native/community-apps";
+const revocationCacheName = "community-app-revocations.json";
+const maxRevocationCacheBytes = 4 * 1024 * 1024;
 const dataUrl = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/;
 const repoName = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 const revisionName = /^[a-f0-9]{40}$/;
@@ -504,7 +508,73 @@ export function createCommunityApps(
   }
 
   const revocationFailed = "Could not check for blocked apps. Check your connection and try again.";
+  const cacheFile = deps.cacheDir ? NodePath.join(deps.cacheDir, revocationCacheName) : undefined;
   let lastRevoked: Set<string> | undefined;
+  let cacheQueue: Promise<unknown> = Promise.resolve();
+
+  const parseRevocationList = (value: unknown): Set<string> | undefined => {
+    const items = (value as { revoked?: unknown } | null)?.revoked;
+    if (
+      !Array.isArray(items) ||
+      !items.every((entry) => typeof entry === "string" && revocationToken.test(entry))
+    )
+      return undefined;
+    return new Set(items.map((entry) => entry.toLowerCase()));
+  };
+
+  function persistRevocations(blocked: ReadonlySet<string>): Promise<void> {
+    if (!cacheFile) return Promise.resolve();
+    const payload = JSON.stringify({ revoked: [...blocked] });
+    const next = cacheQueue.then(async () => {
+      const dir = NodePath.dirname(cacheFile);
+      await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+      if (!(await NodeFSP.lstat(dir)).isDirectory()) return;
+      const temp = NodePath.join(dir, `.${revocationCacheName}.${NodeCrypto.randomUUID()}.tmp`);
+      try {
+        await NodeFSP.writeFile(temp, payload, { flag: "wx", mode: 0o600 });
+        await NodeFSP.rename(temp, cacheFile);
+      } catch (error) {
+        await NodeFSP.rm(temp, { force: true }).catch(() => {});
+        throw error;
+      }
+    });
+    cacheQueue = next.catch(() => {});
+    return next;
+  }
+
+  async function readCachedRevocations(): Promise<Set<string> | undefined> {
+    if (!cacheFile) return undefined;
+    await cacheQueue;
+    const info = await NodeFSP.lstat(cacheFile).catch(() => undefined);
+    if (!info?.isFile() || info.nlink !== 1 || info.size > maxRevocationCacheBytes)
+      return undefined;
+    let handle: NodeFSP.FileHandle;
+    try {
+      handle = await NodeFSP.open(
+        cacheFile,
+        (NodeFSP.constants?.O_RDONLY ?? 0) | O_NOFOLLOW | (NodeFSP.constants?.O_NONBLOCK ?? 0),
+      );
+    } catch {
+      return undefined;
+    }
+    try {
+      const opened = await handle.stat();
+      if (
+        !opened.isFile() ||
+        opened.ino !== info.ino ||
+        opened.dev !== info.dev ||
+        opened.size !== info.size
+      )
+        return undefined;
+      const bytes = await handle.readFile();
+      if (bytes.length > maxRevocationCacheBytes) return undefined;
+      return parseRevocationList(JSON.parse(bytes.toString("utf8")));
+    } catch {
+      return undefined;
+    } finally {
+      await handle.close();
+    }
+  }
 
   async function revocations(): Promise<Set<string>> {
     let body: unknown;
@@ -513,21 +583,18 @@ export function createCommunityApps(
     } catch {
       throw new CommunityAppsError("unavailable", [revocationFailed]);
     }
-    const items = (body as { revoked?: unknown } | null)?.revoked;
-    if (
-      !Array.isArray(items) ||
-      !items.every((entry) => typeof entry === "string" && revocationToken.test(entry))
-    )
-      throw new CommunityAppsError("unavailable", [revocationFailed]);
-    const blocked = new Set(items.map((entry) => entry.toLowerCase()));
+    const blocked = parseRevocationList(body);
+    if (!blocked) throw new CommunityAppsError("unavailable", [revocationFailed]);
     lastRevoked = blocked;
+    // Best effort: the fresh list still gates this operation when the cache write fails.
+    await persistRevocations(blocked).catch(() => {});
     return blocked;
   }
 
   async function checkRevoked(
     revision: string,
     options: { readonly failClosed?: boolean } = {},
-  ): Promise<void> {
+  ): Promise<GitHubRevocationCheckResult> {
     if (!revocationToken.test(revision))
       throw new CommunityAppsError("invalid", ["Pin the install to the full 40-character commit."]);
     const normalized = revision.toLowerCase();
@@ -541,10 +608,12 @@ export function createCommunityApps(
         error.code !== "unavailable"
       )
         throw error;
-      if (lastRevoked?.has(normalized)) throw new CommunityAppsError("revoked");
-      return;
+      const known = lastRevoked ?? (await readCachedRevocations());
+      if (known?.has(normalized)) throw new CommunityAppsError("revoked");
+      return { skipped: true, usedCache: known !== undefined };
     }
     if (blocked.has(normalized)) throw new CommunityAppsError("revoked");
+    return { skipped: false, usedCache: false };
   }
 
   async function verifyPin(repo: string, revision: string): Promise<void> {

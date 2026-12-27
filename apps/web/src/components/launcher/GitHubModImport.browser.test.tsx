@@ -429,9 +429,18 @@ it.each([true, false])(
     await expect
       .element(screen.getByText(/Community code can change any part of the app/))
       .toBeVisible();
-    await screen.getByRole("button", { name: "Details" }).click();
+    const details = screen.getByRole("button", { name: "Details" });
+    const heading = screen.getByText("Found in the changes:");
+    const finding = screen.getByText(/changes startup, dependencies/);
+    await expect.element(heading).not.toBeInTheDocument();
+    await expect.element(finding).not.toBeInTheDocument();
+    await details.click();
     await expect.element(screen.getByText("server/main.ts")).toBeVisible();
-    await expect.element(screen.getByText(/changes startup, dependencies/)).toBeVisible();
+    await expect.element(heading).toBeVisible();
+    await expect.element(finding).toBeVisible();
+    await details.click();
+    await expect.element(heading).not.toBeInTheDocument();
+    await expect.element(finding).not.toBeInTheDocument();
     await expect
       .element(screen.getByRole("link", { name: /upstream\/other-editor/ }))
       .toHaveAttribute(

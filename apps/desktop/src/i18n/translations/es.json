@@ -355,5 +355,8 @@
     ["repo"],
     ". Continúa solo si confías en la app y en el mod. La configuración puede instalar paquetes y ejecutar la app en tu equipo."
   ],
-  "37ae56b8d455fd5f": "La configuración puede instalar paquetes y ejecutar la app en tu equipo."
+  "37ae56b8d455fd5f": "La configuración puede instalar paquetes y ejecutar la app en tu equipo.",
+  "8c07620cb9b63c81": "¿Continuar sin la última comprobación de seguridad?",
+  "3c254ecc5803d302": "Consultamos una lista guardada de apps bloqueadas. Es posible que falten bloqueos recientes. Continúa solo si confías en esta fuente.",
+  "bc766e3da52d186f": "No pudimos comprobar si se ha bloqueado esta app. Continúa solo si confías en esta fuente."
 }

@@ -354,5 +354,8 @@
     ["repo"],
     ". Continue somente se confiar no app e no mod. A configuração pode instalar pacotes e executar o app no computador."
   ],
-  "37ae56b8d455fd5f": "A configuração pode instalar pacotes e executar o app no computador."
+  "37ae56b8d455fd5f": "A configuração pode instalar pacotes e executar o app no computador.",
+  "8c07620cb9b63c81": "Continuar sem a verificação de segurança mais recente?",
+  "3c254ecc5803d302": "Consultamos uma lista salva de apps bloqueados. Bloqueios recentes podem não aparecer. Continue apenas se confiar nessa fonte.",
+  "bc766e3da52d186f": "Não foi possível verificar se este app foi bloqueado. Continue apenas se confiar nessa fonte."
 }

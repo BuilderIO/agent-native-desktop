@@ -10,6 +10,8 @@ import {
   AN_MOD_CLI_PACKAGE,
   awaitConfirmWithSignal,
   execCliProcess,
+  cliError,
+  cliShutdown,
   type CliExec,
 } from "./CommunityAppCli.ts";
 import type { CommunityModOrigin } from "./CommunitySafety.ts";
@@ -97,29 +99,6 @@ const plain = (value: unknown, max: number) =>
   typeof value === "string" && value.trim() !== "" && value.length <= max && !unsafeText.test(value)
     ? value.trim()
     : undefined;
-
-/** The text an error from the CLI shows. Only its own `error` field, short and without control characters. */
-function cliError(error: unknown) {
-  const out = (error as { stdout?: unknown } | null)?.stdout;
-  try {
-    const message = (JSON.parse(typeof out === "string" ? out : "") as { error?: unknown }).error;
-    if (typeof message === "string" && message.trim()) {
-      const text = message
-        .replace(/[\p{Cc}\p{Bidi_Control}]+/gu, " ")
-        .trim()
-        .slice(0, 300);
-      return /expect-patch/.test(text)
-        ? "The an-mod command line tool does not support this yet. Try again after it updates."
-        : text;
-    }
-  } catch {
-    // Not JSON: fall through to the general message.
-  }
-  const code = (error as NodeJS.ErrnoException | null)?.code;
-  return code === "ENOENT"
-    ? "Install Node.js 22.18 or newer, then try again."
-    : "Could not prepare this app. Check that Node.js 22.18 or newer, Git and a network connection are available.";
-}
 
 function describe(manifestBytes: Buffer, patchBytes: Buffer) {
   const manifest = parseJson(manifestBytes) as Record<string, unknown> | null;
@@ -397,7 +376,7 @@ export function createFullSourceImports(deps: FullSourceDeps) {
     },
 
     dispose() {
-      for (const controller of controllers) controller.abort();
+      for (const controller of controllers) controller.abort(cliShutdown);
       controllers.clear();
       staged.clear();
     },

@@ -54,11 +54,12 @@ export interface CommunityAppCliDeps {
 
 const runLimitMs = 30 * 60_000;
 const defaultKillGraceMs = 2_000;
+export const cliShutdown = Symbol("launcher disposed");
 
 /**
  * Runs a CLI command (such as `npx an-mod@^0.2.7`) in its own POSIX process group so aborting
  * `signal` or hitting `timeout` tears down `npx` together with its child build/git processes.
- * Stderr is dropped so verbose builds cannot exhaust `maxBuffer`.
+ * Keep only a bounded tail of npm diagnostics. Never display raw stderr.
  */
 export const execCliProcess: CliExec = (file, args, options) => {
   if (options.signal?.aborted) return Promise.reject(createAbortError(options.signal.reason));
@@ -66,12 +67,17 @@ export const execCliProcess: CliExec = (file, args, options) => {
     const isPosix = HostProcess.Platform.defaultValue() !== "win32";
     const child = NodeChildProcess.spawn(file, [...args], {
       cwd: options.cwd,
-      env: options.env,
-      stdio: ["ignore", "pipe", "ignore"],
+      env: { ...options.env, AN_MOD_SUPERVISED: "1" },
+      stdio: ["ignore", "pipe", "pipe"],
       detached: isPosix,
       windowsHide: true,
     });
     const chunks: Buffer[] = [];
+    let diagnostics = "";
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => {
+      diagnostics = (diagnostics + chunk).slice(-8192);
+    });
     let size = 0;
     let exited = false;
     let settled = false;
@@ -96,10 +102,9 @@ export const execCliProcess: CliExec = (file, args, options) => {
       fn();
     };
 
-    // Only signal the process group while the leader is still alive and unreaped so the kernel
-    // cannot recycle its PGID before SIGKILL.
+    // npx may exit on SIGTERM while a descendant keeps running. Kill the
+    // group again as soon as the leader exits, before settling cancellation.
     const signalGroup = (sig: NodeJS.Signals) => {
-      if (exited || child.exitCode !== null || child.signalCode !== null) return;
       const pid = child.pid;
       if (isPosix && pid && pid > 1) {
         try {
@@ -109,6 +114,7 @@ export const execCliProcess: CliExec = (file, args, options) => {
           if ((error as NodeJS.ErrnoException).code === "ESRCH") return;
         }
       }
+      if (exited) return;
       try {
         child.kill(sig);
       } catch {
@@ -121,8 +127,11 @@ export const execCliProcess: CliExec = (file, args, options) => {
       else timedOut = true;
       if (terminating || exited) return;
       terminating = true;
+      // Quitting Desktop can stop the event loop before a grace timer fires.
+      if (options.signal?.reason === cliShutdown) return signalGroup("SIGKILL");
       signalGroup("SIGTERM");
       killTimer = setTimeout(() => {
+        killTimer = undefined;
         signalGroup("SIGKILL");
       }, defaultKillGraceMs);
       killTimer.unref();
@@ -151,9 +160,11 @@ export const execCliProcess: CliExec = (file, args, options) => {
       if (killTimer) {
         clearTimeout(killTimer);
         killTimer = undefined;
+        signalGroup("SIGKILL");
       }
       if (aborted || timedOut) {
         child.stdout.destroy();
+        child.stderr.destroy();
         settle(() =>
           reject(
             aborted
@@ -172,6 +183,8 @@ export const execCliProcess: CliExec = (file, args, options) => {
           return reject(Object.assign(new Error(`${file} timed out`), { code: "ETIMEDOUT" }));
         const stdout = Buffer.concat(chunks).toString("utf8");
         if (code === 0 && size <= options.maxBuffer) resolve({ stdout });
+        else if (/No matching version found for (?:@agent-native\/mod|an-mod)@/i.test(diagnostics))
+          reject(Object.assign(new Error("Installer version unavailable"), { code: "ETARGET" }));
         else reject(Object.assign(new Error(`an-mod exited with ${code}`), { stdout }));
       });
     });
@@ -212,15 +225,22 @@ export function communityAppTrustNote(owner: string) {
   return `Only install if you trust @${owner}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`;
 }
 
-function cliError(error: unknown) {
+/** The text an error from the CLI shows. Only its own `error` field, short and without control characters. */
+export function cliError(error: unknown) {
+  if ((error as NodeJS.ErrnoException | null)?.code === "ETARGET")
+    return "This install needs an-mod 0.2.7 or a compatible update. That version is unavailable from npm. Try again later.";
   const out = (error as { stdout?: unknown } | null)?.stdout;
   try {
     const message = (JSON.parse(typeof out === "string" ? out : "") as { error?: unknown }).error;
-    if (typeof message === "string" && message.trim())
-      return message
+    if (typeof message === "string" && message.trim()) {
+      const text = message
         .replace(/[\p{Cc}\p{Bidi_Control}]+/gu, " ")
         .trim()
         .slice(0, 300);
+      return /expect-patch/.test(text)
+        ? "The an-mod command line tool does not support this yet. Try again after it updates."
+        : text;
+    }
   } catch {
     // Not JSON: fall through to the general message.
   }
@@ -365,7 +385,7 @@ export function createCommunityAppCli(deps: CommunityAppCliDeps) {
     },
 
     dispose() {
-      for (const controller of controllers) controller.abort();
+      for (const controller of controllers) controller.abort(cliShutdown);
       controllers.clear();
     },
   };

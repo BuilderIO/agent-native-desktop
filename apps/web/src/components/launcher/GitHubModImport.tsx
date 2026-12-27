@@ -48,6 +48,7 @@ type Reviewed = {
   source: { repo: string; url: string };
   app: string;
   label?: ReactNode;
+  notes?: readonly string[];
 };
 
 const reviewed = (preview: GitHubModPreview): Reviewed => ({ ...preview, app: preview.mod.app });
@@ -134,6 +135,18 @@ function Preview({ preview }: { preview: Reviewed }) {
                 </li>
               ))}
             </ul>
+            {preview.notes && preview.notes.length > 0 && (
+              <>
+                <p className="pt-1 font-medium">{gt`Found in the changes:`}</p>
+                <ul className="list-disc space-y-0.5 pl-4">
+                  {preview.notes.map((note) => (
+                    <li key={note} className="wrap-anywhere">
+                      {note}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
           </div>
         </CollapsiblePanel>
       </Collapsible>
@@ -260,23 +273,7 @@ export function ModImportDialog({ initialUrl, close }: { initialUrl: string; clo
         <DialogPanel>
           <div className="space-y-4">
             {full ? (
-              <>
-                <Preview preview={reviewedFull(full)} />
-                {full.notes.length > 0 && (
-                  <p className="text-xs font-medium text-muted-foreground">
-                    {gt`Found in the changes:`}
-                  </p>
-                )}
-                {full.notes.length > 0 && (
-                  <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
-                    {full.notes.map((note) => (
-                      <li key={note} className="wrap-anywhere">
-                        {note}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </>
+              <Preview preview={reviewedFull(full)} />
             ) : found ? (
               <>
                 <Preview preview={reviewed(found.preview)} />

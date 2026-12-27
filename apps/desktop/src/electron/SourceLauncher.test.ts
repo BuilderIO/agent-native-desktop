@@ -3279,6 +3279,30 @@ it("sends a mod for an app the editor cannot take to the full-source review", as
     const body = name ? hosted[name] : undefined;
     return body === undefined ? new Response("", { status: 404 }) : new Response(body);
   });
+  {
+    using _windows = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("win32");
+    const windowsLauncher = createSourceLauncher(
+      NodePath.join(tmp.path, "windows"),
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      async () => ({ status: 200, json: { revoked: [] } }),
+      undefined,
+      editorOpts,
+    );
+    try {
+      await expect(
+        windowsLauncher.handle(
+          { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
+          windowOwner(),
+        ),
+      ).rejects.toThrow("This mod targets an app that is not supported.");
+    } finally {
+      await windowsLauncher.dispose();
+    }
+  }
   const linked = createSourceLauncher(
     NodePath.join(tmp.path, "linked"),
     "t3code://app",

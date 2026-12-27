@@ -498,7 +498,10 @@ it("allows best-effort direct checks during Dispatch outages while keeping liste
   await expect(community.checkRevoked(revision, { failClosed: false })).rejects.toMatchObject({
     code: "revoked",
   });
-  await expect(community.checkRevoked(clean, { failClosed: false })).resolves.toBeUndefined();
+  await expect(community.checkRevoked(clean, { failClosed: false })).resolves.toEqual({
+    skipped: false,
+    usedCache: false,
+  });
 
   for (const outage of ["503", "offline", "malformed"] as const) {
     mode = outage;
@@ -506,7 +509,10 @@ it("allows best-effort direct checks during Dispatch outages while keeping liste
     await expect(community.verifyPin("acme/studio", clean)).rejects.toMatchObject({
       code: "unavailable",
     });
-    await expect(community.checkRevoked(clean, { failClosed: false })).resolves.toBeUndefined();
+    await expect(community.checkRevoked(clean, { failClosed: false })).resolves.toEqual({
+      skipped: true,
+      usedCache: true,
+    });
     await expect(community.checkRevoked(revision, { failClosed: false })).rejects.toMatchObject({
       code: "revoked",
     });
@@ -517,5 +523,104 @@ it("allows best-effort direct checks during Dispatch outages while keeping liste
 
   const disconnected = createCommunityApps(apps, noGitHub);
   await expect(disconnected.checkRevoked(clean)).rejects.toMatchObject({ code: "unavailable" });
-  await expect(disconnected.checkRevoked(clean, { failClosed: false })).resolves.toBeUndefined();
+  await expect(disconnected.checkRevoked(clean, { failClosed: false })).resolves.toEqual({
+    skipped: true,
+    usedCache: false,
+  });
+});
+
+it("persists the last valid public app withdrawal list atomically across restart while keeping strict checks fail-closed", async () => {
+  await using root = await temp();
+  const { apps } = await setup(root.path);
+  const cacheDir = join(root.path, "app-data");
+  const cacheFile = join(cacheDir, "community-app-revocations.json");
+  const clean = "b".repeat(40);
+  const nextRevoked = "c".repeat(40);
+
+  let mode: "first" | "second" | "503" | "offline" | "malformed" = "first";
+  const transport = async (request: CommunityRequest) => {
+    if (request.path !== "/_agent-native/community-apps/revocations")
+      return { status: 200, json: {} };
+    if (mode === "offline") throw new Error("Dispatch offline");
+    if (mode === "503") return { status: 503, json: {} };
+    if (mode === "malformed") return { status: 200, json: { revoked: ["bad"] } };
+    return {
+      status: 200,
+      json: { revoked: [mode === "first" ? revision.toUpperCase() : nextRevoked] },
+    };
+  };
+
+  const first = createCommunityApps(apps, noGitHub, { transport, cacheDir });
+  await expect(first.checkRevoked(clean, { failClosed: false })).resolves.toEqual({
+    skipped: false,
+    usedCache: false,
+  });
+  expect(JSON.parse(await NodeFSP.readFile(cacheFile, "utf8"))).toEqual({
+    revoked: [revision],
+  });
+  expect(await NodeFSP.readdir(cacheDir)).toEqual(["community-app-revocations.json"]);
+
+  for (const outage of ["503", "offline", "malformed"] as const) {
+    mode = outage;
+    const restarted = createCommunityApps(apps, noGitHub, { transport, cacheDir });
+    await expect(restarted.checkRevoked(clean)).rejects.toMatchObject({ code: "unavailable" });
+    await expect(restarted.verifyPin("acme/studio", clean)).rejects.toMatchObject({
+      code: "unavailable",
+    });
+    await expect(restarted.checkRevoked(revision, { failClosed: false })).rejects.toMatchObject({
+      code: "revoked",
+    });
+    await expect(restarted.checkRevoked(clean, { failClosed: false })).resolves.toEqual({
+      skipped: true,
+      usedCache: true,
+    });
+  }
+  expect(JSON.parse(await NodeFSP.readFile(cacheFile, "utf8"))).toEqual({
+    revoked: [revision],
+  });
+
+  const disconnected = createCommunityApps(apps, noGitHub, { cacheDir });
+  await expect(disconnected.checkRevoked(revision, { failClosed: false })).rejects.toMatchObject({
+    code: "revoked",
+  });
+  await expect(disconnected.checkRevoked(clean, { failClosed: false })).resolves.toEqual({
+    skipped: true,
+    usedCache: true,
+  });
+
+  mode = "second";
+  const refreshed = createCommunityApps(apps, noGitHub, { transport, cacheDir });
+  await expect(refreshed.checkRevoked(nextRevoked, { failClosed: false })).rejects.toMatchObject({
+    code: "revoked",
+  });
+  expect(await NodeFSP.readdir(cacheDir)).toEqual(["community-app-revocations.json"]);
+  mode = "offline";
+  const afterRefresh = createCommunityApps(apps, noGitHub, { transport, cacheDir });
+  await expect(afterRefresh.checkRevoked(nextRevoked, { failClosed: false })).rejects.toMatchObject(
+    { code: "revoked" },
+  );
+  await expect(afterRefresh.checkRevoked(revision, { failClosed: false })).resolves.toEqual({
+    skipped: true,
+    usedCache: true,
+  });
+
+  for (const bad of ["{corrupt", JSON.stringify({ revoked: ["not-a-sha"] })]) {
+    await NodeFSP.writeFile(cacheFile, bad);
+    const corrupted = createCommunityApps(apps, noGitHub, { transport, cacheDir });
+    await expect(corrupted.checkRevoked(clean)).rejects.toMatchObject({ code: "unavailable" });
+    await expect(corrupted.checkRevoked(clean, { failClosed: false })).resolves.toEqual({
+      skipped: true,
+      usedCache: false,
+    });
+  }
+
+  const target = join(root.path, "other.json");
+  await NodeFSP.writeFile(target, JSON.stringify({ revoked: [revision] }));
+  await NodeFSP.rm(cacheFile);
+  await NodeFSP.symlink(target, cacheFile);
+  const linked = createCommunityApps(apps, noGitHub, { transport, cacheDir });
+  await expect(linked.checkRevoked(revision, { failClosed: false })).resolves.toEqual({
+    skipped: true,
+    usedCache: false,
+  });
 });

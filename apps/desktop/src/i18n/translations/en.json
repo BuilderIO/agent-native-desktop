@@ -350,5 +350,8 @@
     ["repo"],
     ". Continue only if you trust the app and the mod. Setup can install packages and run the app on your computer."
   ],
-  "37ae56b8d455fd5f": "Setup can install packages and run the app on your computer."
+  "37ae56b8d455fd5f": "Setup can install packages and run the app on your computer.",
+  "8c07620cb9b63c81": "Continue without the latest safety check?",
+  "3c254ecc5803d302": "We checked a saved list of blocked apps. Recent removals may be missing. Continue only if you trust this source.",
+  "bc766e3da52d186f": "We couldn’t check whether this app has been blocked. Continue only if you trust this source."
 }

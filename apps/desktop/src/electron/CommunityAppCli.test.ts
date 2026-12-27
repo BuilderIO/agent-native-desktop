@@ -6,6 +6,8 @@ import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import {
   AN_MOD_CLI_PACKAGE,
+  cliError,
+  execCliProcess,
   communityAppTrustNote,
   createCommunityAppCli,
 } from "./CommunityAppCli.ts";
@@ -176,7 +178,7 @@ it("returns cancelled without spawning CLI when confirmation is declined, and co
   });
 });
 
-it("aborts an in-flight npx process group cleanly when signal aborts", async () => {
+it.each(["cancel", "quit"])("stops the npx process group on %s", async (action) => {
   await using dir = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "community-cli-abort-"),
   );
@@ -190,7 +192,7 @@ it("aborts an in-flight npx process group cleanly when signal aborts", async () 
   await NodeFSP.mkdir(bin);
   await NodeFSP.writeFile(
     NodePath.join(bin, "npx"),
-    `#!/bin/sh\n/usr/bin/nc -d 127.0.0.1 ${addr.port} &\nwait "$!"\n`,
+    `#!/bin/sh\n(trap '' TERM; exec /usr/bin/nc -d 127.0.0.1 ${addr.port}) &\nwait "$!"\n`,
     { mode: 0o755 },
   );
   const controller = new AbortController();
@@ -212,7 +214,22 @@ it("aborts an in-flight npx process group cleanly when signal aborts", async () 
   // the launcher would leave this connection open after cancellation.
   const socket = await connected;
   const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
-  controller.abort();
+  if (action === "quit") cli.dispose();
+  else controller.abort();
   await expect(running).resolves.toEqual({ outcome: "cancelled", revision: sha });
   await closed;
+});
+
+it("explains an unavailable installer without exposing npm diagnostics", async () => {
+  const result = execCliProcess(
+    process.execPath,
+    [
+      "-e",
+      'console.error("npm error code ETARGET\\nnpm error notarget No matching version found for an-mod@^0.2.7. Private details"); process.exitCode = 1;',
+    ],
+    { cwd: NodeOS.tmpdir(), env: {}, timeout: 5000, maxBuffer: 1024 },
+  );
+  await expect(result.catch(cliError)).resolves.toBe(
+    "This install needs an-mod 0.2.7 or a compatible update. That version is unavailable from npm. Try again later.",
+  );
 });

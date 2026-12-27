@@ -88,7 +88,7 @@ import {
 import { createCommunityAppCli } from "./CommunityAppCli.ts";
 import { cliEnvironment, createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
-import { checkListing, createGitHubApps } from "./GitHubApps.ts";
+import { checkListing, createGitHubApps, type GitHubRevocationSkipContext } from "./GitHubApps.ts";
 import { createLiveSourceMods, sourceModRows } from "./LiveSourceMods.ts";
 import {
   communityAppListingPrompt,
@@ -815,15 +815,24 @@ export function createSourceLauncher(
 ) {
   const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
-  const checkRevoked = (sha: string, options?: { readonly failClosed?: boolean }): Promise<void> =>
+  const checkRevoked = (sha: string, options?: { readonly failClosed?: boolean }) =>
     community.checkRevoked(sha, options);
+  const checkRevokedStrict = async (sha: string): Promise<void> => {
+    await community.checkRevoked(sha);
+  };
   const github = createGitHubApps(NodePath.join(root, "projects"), apps, { checkRevoked });
-  const communityAppCli = createCommunityAppCli({ checkRevoked, env: cliEnvironment });
+  const communityAppCli = createCommunityAppCli({
+    checkRevoked: checkRevokedStrict,
+    env: cliEnvironment,
+  });
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
   const safety = createCommunitySafety(root, transport);
   const fullSource = createFullSourceImports({ checkRevoked: safety.checkRevoked });
   const drafts = privateAppDrafts(NodePath.join(root, "app-review-receipts"), apps, transport);
-  const community = createCommunityApps(apps, github, transport ? { transport } : {});
+  const community = createCommunityApps(apps, github, {
+    ...(transport ? { transport } : {}),
+    cacheDir: root,
+  });
   const cli = createCliApps();
   const usage = createAppUsage(root);
   const check = () => void github.checkUpdates(usage.recent).catch(() => {});
@@ -1816,7 +1825,7 @@ export function createSourceLauncher(
     try {
       return { modUrl: await inEditor() };
     } catch (error) {
-      if (!(error instanceof UnsupportedModError)) throw error;
+      if (windows || !(error instanceof UnsupportedModError)) throw error;
       // A package the full-source route cannot read either keeps the first, more specific, answer.
       return {
         fullSource: await full().catch((reason) => {
@@ -3329,7 +3338,7 @@ export function createSourceLauncher(
       );
     }
     if (action === "modFullSourceRun") {
-      if (!owner || owner.isDestroyed() || !reviewedDigest)
+      if (windows || !owner || owner.isDestroyed() || !reviewedDigest)
         throw new Error("Review this mod again.");
       const result = await fullSource.run(
         reviewedDigest,
@@ -3492,16 +3501,49 @@ export function createSourceLauncher(
       return {};
     }
     if (action === "communityList") return { listings: await community.list() };
+    async function confirmSkippedRevocationCheck(context: GitHubRevocationSkipContext) {
+      const { m } = await import("../i18n/messages.ts");
+      if (disposed || !owner || owner.isDestroyed() || transferSignal?.aborted) return false;
+      const approved = await showSetupDialog(
+        {
+          type: "warning",
+          message: m(msg("Continue without the latest safety check?")),
+          detail: [
+            context.repo + "@" + context.revision.slice(0, 12),
+            context.usedCache
+              ? m(
+                  msg(
+                    "We checked a saved list of blocked apps. Recent removals may be missing. Continue only if you trust this source.",
+                  ),
+                )
+              : m(
+                  msg(
+                    "We couldn’t check whether this app has been blocked. Continue only if you trust this source.",
+                  ),
+                ),
+          ].join("\n\n"),
+          buttons: [m(msg("Continue")), m(msg("Cancel"))],
+          defaultId: 1,
+          cancelId: 1,
+        },
+        owner,
+        transferSignal,
+      );
+      return approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted;
+    }
     if (action === "githubImport") {
       if (!repo) throw new Error("Choose a GitHub repository.");
       try {
-        const imported = await github.importRepo(repo, revision);
+        const imported = await github.importRepo(repo, revision, {
+          confirmSkippedRevocationCheck,
+        });
         transferSignal?.throwIfAborted();
         return imported;
       } catch (error) {
         if (
           !(error instanceof Error) ||
           !("code" in error) ||
+          windows ||
           error.code !== "native-app" ||
           !("revision" in error) ||
           typeof error.revision !== "string" ||
@@ -3547,7 +3589,8 @@ export function createSourceLauncher(
     if (action === "githubUpdate" || action === "githubStatus" || action.startsWith("community")) {
       if (!id) throw new Error("Choose a saved app.");
       if (action === "githubStatus") return { github: await github.metadata(id) };
-      if (action === "githubUpdate") return github.prepareUpdate(id);
+      if (action === "githubUpdate")
+        return github.prepareUpdate(id, { confirmSkippedRevocationCheck });
       await apps.open(id);
       const imported = await github.metadata(id);
       if (imported?.isPrivate) throw new Error("Private apps cannot be listed.");
