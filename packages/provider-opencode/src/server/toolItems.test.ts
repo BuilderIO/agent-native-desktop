@@ -4,6 +4,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   MAX_TOOL_OUTPUT_IMAGES,
   MAX_TOOL_OUTPUT_IMAGE_BASE64_LENGTH,
+  reportsAppChange,
   toolOutputImages,
 } from "@t3tools/shared/toolOutput";
 
@@ -250,5 +251,79 @@ describe("openCodeToolTurnItem", () => {
         { fileName: "/repo/src/two.ts", line: 1, preview: "export const second = 2;" },
       ],
     });
+  });
+});
+
+describe("openCodeToolOutput into reportsAppChange", () => {
+  const receipt = { appId: "calendar", label: "Moved lunch" };
+
+  it.each([
+    {
+      name: "a single JSON result with applied true",
+      text: JSON.stringify({ applied: true }),
+      expected: true,
+    },
+    {
+      name: "a single JSON result with a receipt",
+      text: JSON.stringify({ status: "ok", receipt }),
+      expected: true,
+    },
+    { name: "plain prose", text: "Moved lunch to 3 pm.", expected: false },
+    {
+      name: "an applied false result",
+      text: JSON.stringify({ applied: false }),
+      expected: false,
+    },
+    {
+      name: "two JSON results in a row",
+      text: `${JSON.stringify({ applied: true })}\n${JSON.stringify({ applied: true })}`,
+      expected: false,
+    },
+    {
+      name: "an error result",
+      text: JSON.stringify({ status: "error", applied: true }),
+      expected: false,
+    },
+    {
+      name: "a result waiting for approval",
+      text: JSON.stringify({ status: "needs_approval", receipt }),
+      expected: false,
+    },
+  ])(
+    "reads $name stored as text as an app change only when it reports one",
+    ({ text, expected }) => {
+      expect(reportsAppChange(openCodeToolOutput(text))).toBe(expected);
+    },
+  );
+
+  it("keeps a change reported only in metadata out of the stored output", () => {
+    const item = openCodeToolTurnItem(
+      {
+        id: TurnItemId.make("app-call-item"),
+        threadId: ThreadId.make("thread"),
+        runId: null,
+        nodeId: null,
+        providerThreadId: null,
+        providerTurnId: null,
+        nativeItemRef: null,
+        parentItemId: null,
+        ordinal: 0,
+        status: "completed",
+        title: "t3-code-c26f2f1fb6fbbcc2_agent_native_app_call",
+        startedAt: null,
+        completedAt: null,
+        updatedAt: DateTime.makeUnsafe("2026-11-04T00:00:00Z"),
+      },
+      {
+        name: "t3-code-c26f2f1fb6fbbcc2_agent_native_app_call",
+        input: {},
+        output: "Done.",
+        completedMetadata: { applied: true, receipt },
+      },
+    );
+    expect(item.type).toBe("dynamic_tool");
+    const output = item.type === "dynamic_tool" ? item.output : undefined;
+    expect(output).toBe("Done.");
+    expect(reportsAppChange(output)).toBe(false);
   });
 });
