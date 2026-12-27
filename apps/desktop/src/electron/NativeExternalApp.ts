@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Native desktop app verification and isolated launch run inside Electron main.
 // oxlint-disable effecttsgo/global-date -- Imperative Electron install and launch record timestamps.
 // oxlint-disable effecttsgo/global-timers -- Launch startup liveness check uses a short bounded grace timer.
-import { nativeToolListings } from "@t3tools/shared/storeModListings";
+import { hexToolListings } from "@t3tools/shared/storeModListings";
 import { BRUNO_NATIVE_MANIFEST } from "./BrunoSupport.ts";
 import { createStoreTool } from "./StoreTool.ts";
 import * as NodeChildProcess from "node:child_process";
@@ -2308,9 +2308,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   helio: HELIO_NATIVE_MANIFEST,
   hex: {
     ...HEX_NATIVE_MANIFEST,
-    mods: nativeToolListings
-      .filter((mod) => mod.appId === "hex")
-      .map(({ id, name, summary }) => ({ id, name, summary, menuBar: true })),
+    mods: hexToolListings.map(({ id, name, summary }) => ({ id, name, summary, menuBar: true })),
   },
   ...NATIVE_BROWSER_MANIFESTS,
 };
