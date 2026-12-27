@@ -453,6 +453,40 @@ export const showContextMenu = DesktopIpc.makeIpcMethod({
   }),
 });
 
+export const openPrintPreview = DesktopIpc.makeIpcMethod({
+  channel: IpcChannels.OPEN_PRINT_PREVIEW_CHANNEL,
+  payload: Schema.Uint8Array,
+  result: Schema.Boolean,
+  handler: Effect.fn("desktop.ipc.window.openPrintPreview")(function* (pdf) {
+    if (
+      pdf.byteLength > 256 * 1024 * 1024 ||
+      new TextDecoder().decode(pdf.subarray(0, 5)) !== "%PDF-"
+    )
+      return false;
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    return yield* Effect.gen(function* () {
+      const directory = yield* fs.makeTempDirectory({ prefix: "print-" });
+      const file = path.join(directory, "Print.pdf");
+      const remove = fs.remove(directory, { recursive: true, force: true }).pipe(Effect.ignore);
+      yield* fs.writeFile(file, pdf, { mode: 0o600 }).pipe(Effect.onError(() => remove));
+      const opened = yield* Effect.promise(() =>
+        Electron.shell.openPath(file).then(
+          (error) => !error,
+          () => false,
+        ),
+      );
+      if (!opened) {
+        yield* remove;
+        return false;
+      }
+      // Give the external viewer time to read the file without holding Desktop open.
+      yield* Effect.sleep("1 hour").pipe(Effect.ensuring(remove), Effect.forkDetach);
+      return true;
+    }).pipe(Effect.orElseSucceed(() => false));
+  }),
+});
+
 export const openExternal = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.OPEN_EXTERNAL_CHANNEL,
   payload: Schema.String,

@@ -12,11 +12,13 @@ import * as Stream from "effect/Stream";
 import { vi } from "vite-plus/test";
 import type * as Electron from "electron";
 
-const { focusedWebContents, ownerWindow } = vi.hoisted(() => ({
+const { focusedWebContents, ownerWindow, openPath } = vi.hoisted(() => ({
   focusedWebContents: vi.fn(),
   ownerWindow: vi.fn(),
+  openPath: vi.fn<(path: string) => Promise<string>>(),
 }));
 vi.mock("electron", () => ({
+  shell: { openPath },
   webContents: { getFocusedWebContents: focusedWebContents },
   BrowserWindow: { fromWebContents: ownerWindow },
 }));
@@ -39,6 +41,7 @@ import {
   pickFolder,
   probeRemoteEditors,
   readMedia,
+  openPrintPreview,
   syncHtmlFullscreen,
   toLocalBackendPath,
 } from "./window.ts";
@@ -342,6 +345,19 @@ describe("installRelayTelemetryEnabled", () => {
     }),
   );
 });
+
+it.effect("rejects invalid previews and cleans up when the PDF viewer fails to open", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    assert.isFalse(yield* openPrintPreview.handler(new Uint8Array()));
+    assert.strictEqual(openPath.mock.calls.length, 0);
+    openPath.mockResolvedValueOnce("No viewer");
+    assert.isFalse(yield* openPrintPreview.handler(new TextEncoder().encode("%PDF-1.7")));
+    const file = openPath.mock.calls[0]![0];
+    assert.isTrue(file.endsWith("Print.pdf"));
+    assert.isFalse(yield* fs.exists(file));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
 
 describe("readMedia", () => {
   it.effect("reads http(s) media only for the main window", () =>

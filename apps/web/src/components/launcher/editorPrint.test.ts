@@ -1,6 +1,5 @@
 import { expect, it, vi } from "vite-plus/test";
 import {
-  buildPrintDocumentHtml,
   connectEditorPrint,
   createPrintCoordinator,
   isPrintableEditor,
@@ -39,12 +38,10 @@ function createTestNotifier() {
   const progressUpdates: string[] = [];
   const confirms: Array<{ title: string; description: string }> = [];
   let cancelCallback: (() => void) | undefined;
-  let dialogOpenCancelCallback: (() => void) | undefined;
   let confirmPrintCallback: (() => boolean) | undefined;
   let confirmDismissCallback: (() => void) | undefined;
   let progressOpened = 0;
   let progressClosed = 0;
-  let dialogOpenShown = 0;
   let confirmOpened = 0;
   let confirmUpdated = 0;
   let confirmClosed = 0;
@@ -64,11 +61,6 @@ function createTestNotifier() {
           progressClosed++;
         },
       };
-    },
-    showDialogOpen: (onCancel) => {
-      dialogOpenShown++;
-      dialogOpenCancelCallback = onCancel;
-      return { close: () => {} };
     },
     offerPrintConfirm: (title, description, onPrint, onDismiss) => {
       confirmOpened++;
@@ -95,13 +87,11 @@ function createTestNotifier() {
     progressUpdates,
     confirms,
     triggerCancel: () => cancelCallback?.(),
-    triggerDialogOpenCancel: () => dialogOpenCancelCallback?.(),
     triggerConfirmPrint: () => confirmPrintCallback?.() ?? false,
     triggerConfirmDismiss: () => confirmDismissCallback?.(),
     counts: () => ({
       progressOpened,
       progressClosed,
-      dialogOpenShown,
       confirmOpened,
       confirmUpdated,
       confirmClosed,
@@ -113,11 +103,11 @@ async function flushMicrotasks() {
   for (let index = 0; index < 20; index++) await Promise.resolve();
 }
 
-it("leaves host print input tracking off at startup", () => {
+it("tracks input at startup for editor print gestures", () => {
   const host = new EventTarget() as Window;
   using listen = vi.spyOn(host, "addEventListener");
   const stop = startDesktopPrintInputMonitor(host);
-  expect(listen).not.toHaveBeenCalled();
+  expect(listen).toHaveBeenCalledTimes(3);
   stop();
 });
 
@@ -275,52 +265,6 @@ it("validates print payloads strictly by editor, magic bytes, and bounds", () =>
   ).toEqual({ ok: false, reason: "too-large", jobId: 4 });
 });
 
-it("keeps every page's own size and orientation for mixed portrait, landscape, and A4 sheets", () => {
-  const html = buildPrintDocumentHtml(
-    'Q4 <script>alert(1)</script> "Report"',
-    { widthPt: 612, heightPt: 792 },
-    [
-      { widthPt: 612, heightPt: 792, turned: false, url: "blob:t3code://app/1" },
-      { widthPt: 792, heightPt: 612, turned: false, url: "blob:t3code://app/2" },
-      { widthPt: 595.28, heightPt: 841.89, turned: false, url: "blob:t3code://app/3" },
-    ],
-  );
-  expect(html).toContain(
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'">`,
-  );
-  expect(html).not.toContain("<script>");
-  expect(html).toContain(
-    "<title>Q4 &lt;script&gt;alert(1)&lt;/script&gt; &quot;Report&quot;</title>",
-  );
-  expect(html).toContain("@page{size:612pt 792pt;margin:0}");
-  // Landscape Letter gets its own landscape @page rule instead of rotating sideways onto portrait.
-  expect(html).toContain("@page s0{size:792pt 612pt;margin:0}");
-  expect(html).toContain(
-    '<div class="s0"><img alt="" style="width:792pt;height:612pt" src="blob:t3code://app/2"></div>',
-  );
-  expect(html).not.toContain('class="turned"');
-  // A4 gets its own @page rule.
-  expect(html).toContain("@page s1{size:595.28pt 841.89pt;margin:0}");
-  expect(html).toContain(
-    '<div class="s1"><img alt="" style="width:595.28pt;height:841.89pt" src="blob:t3code://app/3"></div>',
-  );
-
-  // Explicit PdfCraft turned sheets still preserve rotation.
-  const explicitTurned = buildPrintDocumentHtml("PdfCraft", { widthPt: 612, heightPt: 792 }, [
-    { widthPt: 792, heightPt: 612, turned: true, url: "blob:t3code://app/turned" },
-  ]);
-  expect(explicitTurned).toContain(
-    '<div class="turned"><img alt="" src="blob:t3code://app/turned"></div>',
-  );
-
-  // Non-blob URLs are rejected.
-  expect(() =>
-    buildPrintDocumentHtml("Bad", { widthPt: 612, heightPt: 792 }, [
-      { widthPt: 612, heightPt: 792, turned: false, url: "https://evil.example/a.png" },
-    ]),
-  ).toThrow();
-});
-
 it("enforces the 8M per-page pixel limit over 72 DPI for huge pages and caps whole-job pixels", () => {
   const [letterDpi, giantDpi] = planPdfPrintDpi([
     { widthPt: 612, heightPt: 792 },
@@ -387,85 +331,6 @@ it("uses an isolated PDF worker, cancels and destroys it on per-page timeout", a
   } finally {
     vi.useRealTimers();
   }
-});
-
-it("does not replace a running print when print() returns early and keeps pages alive until afterprint", async () => {
-  const coordinator = createPrintCoordinator();
-  const events: string[] = [];
-  const attributes = new Map<string, string>();
-  let createdCount = 0;
-  const revoked: string[] = [];
-  using _create = vi
-    .spyOn(URL, "createObjectURL")
-    .mockImplementation(() => `blob:t3code://app/sheet-${++createdCount}`);
-  using _revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => {
-    revoked.push(url);
-  });
-
-  const makeFakeDoc = () => {
-    const contentWindow = Object.assign(new EventTarget(), {
-      focus: () => events.push("focus"),
-      print: () => {
-        events.push("print");
-        contentWindow.dispatchEvent(new Event("beforeprint"));
-      },
-    }) as unknown as Window;
-    const fakeImg = {
-      decode: async () => {
-        events.push("decode");
-      },
-    };
-    const fakeFrame = Object.assign(new EventTarget(), {
-      srcdoc: "",
-      tabIndex: 0,
-      contentWindow,
-      contentDocument: { images: [fakeImg] },
-      setAttribute: (name: string, value: string) => attributes.set(name, value),
-      remove: () => events.push("remove"),
-    });
-    const fakeDoc = {
-      body: {
-        appendChild: () => {
-          queueMicrotask(() => fakeFrame.dispatchEvent(new Event("load")));
-        },
-      },
-      createElement: () => fakeFrame,
-    } as unknown as Document;
-    return { fakeDoc, contentWindow };
-  };
-
-  const first = makeFakeDoc();
-  const firstPromise = printSheetsInHost(
-    first.fakeDoc,
-    "Quarterly <Report>",
-    { widthPt: 612, heightPt: 792 },
-    [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
-    { coordinator },
-  );
-  await flushMicrotasks();
-
-  // print() fired beforeprint without afterprint yet: frame stays live and a second print is refused.
-  expect(attributes.get("sandbox")).toBe("allow-same-origin allow-modals");
-  expect(events).toEqual(["decode", "focus", "print"]);
-  expect(revoked).toEqual([]);
-
-  const second = makeFakeDoc();
-  await expect(
-    printSheetsInHost(
-      second.fakeDoc,
-      "Second",
-      { widthPt: 612, heightPt: 792 },
-      [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
-      { coordinator },
-    ),
-  ).rejects.toMatchObject({ reason: "busy" });
-
-  // Once afterprint arrives, cleanup removes the frame and releases printing.
-  first.contentWindow.dispatchEvent(new Event("afterprint"));
-  await firstPromise;
-  expect(events).toEqual(["decode", "focus", "print", "remove"]);
-  expect(revoked).toEqual(["blob:t3code://app/sheet-1"]);
-  expect(coordinator.activePrint).toBeUndefined();
 });
 
 it("shows plain notices on errors, blocks unprompted print loops, and enforces burst limits", async () => {
@@ -724,6 +589,11 @@ it("shows progress with Cancel, frees printing when an app closes, and handles s
     deferred = Promise.withResolvers();
     sendFrom(wcGuest, wcOrigin, 3);
     await flushMicrotasks();
+    const preparing = coordinator.activeController;
+    expect(preparing?.signal.aborted).toBe(false);
+    host.dispatchEvent(new Event("pagehide"));
+    expect(preparing?.signal.aborted).toBe(true);
+    expect(coordinator.activeController).toBeUndefined();
     wcHandle.disconnect();
     await flushMicrotasks();
 
@@ -923,65 +793,6 @@ it("rebinds Cancel to the resumed job after switching away and returning to a re
   expect(guestMessages).toContainEqual({ channel: "artcraft:print:done", jobId: 1 });
 
   handle.disconnect();
-});
-
-it("does not open the print window if the tab becomes hidden while the host frame loads", async () => {
-  const coordinator = createPrintCoordinator();
-  const events: string[] = [];
-  const revoked: string[] = [];
-  let visible = true;
-  const decodeDeferred = Promise.withResolvers<void>();
-
-  using _create = vi
-    .spyOn(URL, "createObjectURL")
-    .mockImplementation(() => "blob:t3code://app/sheet-bg");
-  using _revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => {
-    revoked.push(url);
-  });
-
-  const contentWindow = Object.assign(new EventTarget(), {
-    focus: () => events.push("focus"),
-    print: () => events.push("print"),
-  }) as unknown as Window;
-  const fakeImg = {
-    decode: async () => {
-      events.push("decode-start");
-      await decodeDeferred.promise;
-    },
-  };
-  const fakeFrame = Object.assign(new EventTarget(), {
-    srcdoc: "",
-    tabIndex: 0,
-    contentWindow,
-    contentDocument: { images: [fakeImg] },
-    setAttribute: () => {},
-    remove: () => events.push("remove"),
-  });
-  const fakeDoc = {
-    body: {
-      appendChild: () => {
-        queueMicrotask(() => fakeFrame.dispatchEvent(new Event("load")));
-      },
-    },
-    createElement: () => fakeFrame,
-  } as unknown as Document;
-
-  const promise = printSheetsInHost(
-    fakeDoc,
-    "Hidden Print",
-    { widthPt: 612, heightPt: 792 },
-    [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
-    { coordinator, isVisible: () => visible },
-  );
-  const rejection = expect(promise).rejects.toMatchObject({ reason: "tab-switched" });
-  await flushMicrotasks();
-  visible = false;
-  decodeDeferred.resolve();
-  await rejection;
-
-  expect(events).toEqual(["decode-start", "remove"]);
-  expect(revoked).toEqual(["blob:t3code://app/sheet-bg"]);
-  expect(coordinator.activePrint).toBeUndefined();
 });
 
 it("allows immediate deliberate reprints across apps once the previous print has finished", async () => {
@@ -1255,87 +1066,6 @@ it("allows exactly one direct print per click, clears gestures on hide, and prev
 
   handle.disconnect();
   otherHandle.disconnect();
-});
-
-it("releases immediately when print() emits neither beforeprint nor afterprint, and keeps Cancel when only afterprint is missing", async () => {
-  const coordinator = createPrintCoordinator();
-  const revoked: string[] = [];
-  let createdCount = 0;
-  using _create = vi
-    .spyOn(URL, "createObjectURL")
-    .mockImplementation(() => `blob:t3code://app/sheet-${++createdCount}`);
-  using _revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation((url) => {
-    revoked.push(url);
-  });
-
-  const makeFakeDoc = (fireBeforePrint: boolean) => {
-    let removed = false;
-    const contentWindow = Object.assign(new EventTarget(), {
-      focus: vi.fn(),
-      print: () => {
-        if (fireBeforePrint) contentWindow.dispatchEvent(new Event("beforeprint"));
-      },
-    }) as unknown as Window;
-    const fakeFrame = Object.assign(new EventTarget(), {
-      srcdoc: "",
-      tabIndex: 0,
-      contentWindow,
-      contentDocument: { images: [] },
-      setAttribute: () => {},
-      remove: () => {
-        removed = true;
-      },
-    });
-    const fakeDoc = {
-      body: {
-        appendChild: () => {
-          queueMicrotask(() => fakeFrame.dispatchEvent(new Event("load")));
-        },
-      },
-      createElement: () => fakeFrame,
-    } as unknown as Document;
-    return { fakeDoc, isRemoved: () => removed };
-  };
-
-  // Neither beforeprint nor afterprint: releases at once with print-not-started.
-  const noStart = makeFakeDoc(false);
-  await expect(
-    printSheetsInHost(
-      noStart.fakeDoc,
-      "NoStart",
-      { widthPt: 612, heightPt: 792 },
-      [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
-      { coordinator },
-    ),
-  ).rejects.toMatchObject({ reason: "print-not-started" });
-  expect(noStart.isRemoved()).toBe(true);
-  expect(coordinator.activePrint).toBeUndefined();
-
-  // Only beforeprint fires (afterprint missing): pages stay alive until Cancel aborts and releases.
-  const missingAfter = makeFakeDoc(true);
-  const controller = new AbortController();
-  const onWaitingForAfterPrint = vi.fn();
-  const pending = printSheetsInHost(
-    missingAfter.fakeDoc,
-    "OpenDialog",
-    { widthPt: 612, heightPt: 792 },
-    [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
-    {
-      coordinator,
-      signal: controller.signal,
-      onWaitingForAfterPrint,
-    },
-  );
-  await flushMicrotasks();
-  expect(onWaitingForAfterPrint).toHaveBeenCalledTimes(1);
-  expect(missingAfter.isRemoved()).toBe(false);
-  expect(coordinator.activePrint).toBeDefined();
-
-  controller.abort();
-  await pending;
-  expect(missingAfter.isRemoved()).toBe(true);
-  expect(coordinator.activePrint).toBeUndefined();
-  expect(revoked).toEqual(["blob:t3code://app/sheet-1", "blob:t3code://app/sheet-2"]);
 });
 
 it("limits error notices on guest floods and shows no notices for a hidden app", async () => {
@@ -2735,91 +2465,71 @@ it("provides localized print strings in every non-English translation file", asy
   }
 });
 
-it("dismisses Preparing and lets the host paint before window.print() blocks the thread", async () => {
-  const coordinator = createPrintCoordinator();
-  const events: string[] = [];
-  const rafQueue: Array<FrameRequestCallback> = [];
-  let nextRafId = 0;
-  let createdCount = 0;
-  using _create = vi
-    .spyOn(URL, "createObjectURL")
-    .mockImplementation(() => `blob:t3code://app/paint-${++createdCount}`);
-  using _revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
-
-  const makePaintDoc = () => {
-    const contentWindow = Object.assign(new EventTarget(), {
-      focus: () => events.push("focus"),
-      print: () => {
-        events.push("print");
-        contentWindow.dispatchEvent(new Event("beforeprint"));
-        contentWindow.dispatchEvent(new Event("afterprint"));
-      },
-    }) as unknown as Window;
-    const fakeFrame = Object.assign(new EventTarget(), {
-      srcdoc: "",
-      tabIndex: 0,
-      contentWindow,
-      contentDocument: { images: [] },
-      setAttribute: () => {},
-      remove: () => events.push("remove"),
-    });
-    const fakeDoc = {
-      defaultView: {
-        requestAnimationFrame: (cb: FrameRequestCallback) => {
-          events.push("raf");
-          rafQueue.push(cb);
-          return ++nextRafId;
-        },
-        cancelAnimationFrame: () => {},
-      },
-      body: {
-        appendChild: () => {
-          queueMicrotask(() => fakeFrame.dispatchEvent(new Event("load")));
-        },
-      },
-      createElement: () => fakeFrame,
-    } as unknown as Document;
-    return fakeDoc;
-  };
-
-  const job = printSheetsInHost(
-    makePaintDoc(),
-    "MixedDoc",
-    { widthPt: 612, heightPt: 792 },
-    [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
-    {
-      coordinator,
-      onBeforePrintDialog: () => events.push("close-preparing"),
-    },
+it("preserves mixed page sizes and rotated sheets in the viewer PDF", async () => {
+  const { encodePrintPdf } = await import("./editorPrintPdf");
+  const { PDFDocument } = await import("pdf-lib");
+  const png = new Uint8Array(
+    Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aZkAAAAASUVORK5CYII=",
+      "base64",
+    ),
   );
-  await flushMicrotasks();
-
-  // Preparing closed and first rAF queued; print() must NOT have fired yet.
-  expect(events).toEqual(["close-preparing", "raf"]);
-  rafQueue.shift()!(16);
-  expect(events).toEqual(["close-preparing", "raf", "raf"]);
-  rafQueue.shift()!(32);
-  await job;
-  expect(events).toEqual(["close-preparing", "raf", "raf", "focus", "print", "remove"]);
-
-  // Switching tabs during the paint frames aborts cleanly without opening the print dialog.
-  events.length = 0;
-  let visible = true;
-  const switched = printSheetsInHost(
-    makePaintDoc(),
-    "Switched",
-    { widthPt: 612, heightPt: 792 },
-    [{ widthPt: 612, heightPt: 792, turned: false, png: letterPng }],
-    {
-      coordinator,
-      isVisible: () => visible,
-      onBeforePrintDialog: () => events.push("close-preparing"),
-    },
-  );
-  await flushMicrotasks();
-  visible = false;
-  rafQueue.shift()!(48);
-  rafQueue.shift()!(64);
-  await expect(switched).rejects.toMatchObject({ reason: "tab-switched" });
-  expect(events).not.toContain("print");
+  const paper = { widthPt: 612, heightPt: 792 };
+  const landscape = { widthPt: 792, heightPt: 612 };
+  const bytes = await encodePrintPdf({
+    title: "Sample",
+    paper,
+    sheets: [
+      { ...landscape, png, turned: false },
+      { ...landscape, png, turned: true },
+    ],
+  });
+  const pdf = await PDFDocument.load(bytes);
+  expect(pdf.getPages().map((page) => page.getSize())).toEqual([
+    { width: 792, height: 612 },
+    { width: 612, height: 792 },
+  ]);
 });
+
+it.each(["open", "cancel", "hidden", "failed"] as const)(
+  "handles %s during PDF handoff",
+  async (action) => {
+    const controller = new AbortController();
+    const terminate = vi.fn();
+    const openPrintPreview = vi.fn(async () => action !== "failed");
+    const doc = { defaultView: { desktopBridge: { openPrintPreview } } } as unknown as Document;
+    let complete!: () => void;
+    class TestWorker {
+      terminate = terminate;
+      onmessage?: (event: { data: Uint8Array }) => void;
+      postMessage() {
+        complete = () => this.onmessage?.({ data: new Uint8Array([1]) });
+      }
+    }
+    vi.stubGlobal("Worker", TestWorker);
+    try {
+      const job = printSheetsInHost(doc, "Sample", { widthPt: 612, heightPt: 792 }, [], {
+        signal: controller.signal,
+        isVisible: () => action !== "hidden",
+      });
+      if (action === "cancel") controller.abort();
+      complete();
+      if (action === "open") await job;
+      else
+        await expect(job).rejects.toMatchObject({
+          reason:
+            action === "failed"
+              ? "print-not-started"
+              : action === "hidden"
+                ? "tab-switched"
+                : "cancelled",
+        });
+      expect(terminate).toHaveBeenCalledOnce();
+      expect(openPrintPreview).toHaveBeenCalledTimes(
+        action === "open" || action === "failed" ? 1 : 0,
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
