@@ -850,6 +850,27 @@ it.each([
   expect(start).not.toHaveBeenCalled();
 });
 
+it("treats cancelling the offline check as a declined import without showing an error", async () => {
+  const start = setup();
+  const onSettled = vi.fn();
+  const close = vi.fn();
+  source.mockResolvedValueOnce({ cancelled: true });
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ChatGitHubImport
+        signal={new AbortController().signal}
+        repo="example/studio"
+        onSettled={onSettled}
+        close={close}
+      />
+    </GTProvider>,
+  );
+  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(onSettled.mock.calls).toEqual([[{ status: "declined" }]]);
+  expect(page.getByRole("alert").query()).toBeNull();
+  expect(start).not.toHaveBeenCalled();
+});
+
 it("reports a provider-neutral connection prompt for a chat import without an account", async () => {
   setup(null);
   const onSettled = vi.fn();

@@ -1262,7 +1262,7 @@ it("blocks cached withdrawals across restart and confirms skipped checks for dir
         return false;
       },
     }),
-  ).rejects.toThrow("Import cancelled");
+  ).rejects.toMatchObject({ name: "AbortError" });
   expect(importPrompts).toEqual([
     { repo: "acme/public", revision: cleanNext, action: "import", usedCache: true },
   ]);
@@ -1288,7 +1288,7 @@ it("blocks cached withdrawals across restart and confirms skipped checks for dir
         return false;
       },
     }),
-  ).rejects.toThrow("Update cancelled");
+  ).rejects.toMatchObject({ name: "AbortError" });
   expect(updatePrompts).toEqual([
     { repo: "acme/public", revision: cleanNext, action: "update", usedCache: true },
   ]);
@@ -1303,6 +1303,19 @@ it("blocks cached withdrawals across restart and confirms skipped checks for dir
   expect(updatedOffline.prompt).toContain(cleanNext);
   expect((await afterSecondCache.hub.metadata(initial.id))?.pending).toBe(cleanNext);
 
+  // A saved update must not bypass a later withdrawal or a declined offline prompt.
+  await expect(
+    afterSecondCache.hub.prepareUpdate(initial.id, {
+      confirmSkippedRevocationCheck: async () => false,
+    }),
+  ).rejects.toMatchObject({ name: "AbortError" });
+  online = true;
+  revoked.push(cleanNext);
+  await expect(afterSecondCache.hub.prepareUpdate(initial.id)).rejects.toThrow("blocked");
+  expect((await afterSecondCache.hub.metadata(initial.id))?.pending).toBe(cleanNext);
+  revoked.pop();
+  online = false;
+
   // Cold offline direct import with no prior cache reports usedCache: false.
   const cold = launch({ cacheDir: join(root.path, "empty-cache") });
   const coldPrompts: GitHubRevocationSkipContext[] = [];
@@ -1313,7 +1326,7 @@ it("blocks cached withdrawals across restart and confirms skipped checks for dir
         return false;
       },
     }),
-  ).rejects.toThrow("Import cancelled");
+  ).rejects.toMatchObject({ name: "AbortError" });
   expect(coldPrompts).toEqual([
     { repo: "acme/public", revision: cleanNext, action: "import", usedCache: false },
   ]);

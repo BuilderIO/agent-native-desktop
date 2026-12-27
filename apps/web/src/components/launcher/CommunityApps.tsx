@@ -101,7 +101,7 @@ function Listing({ app, detail }: { app: CommunityListing; detail?: boolean }) {
 type ShowInstaller = (app: (typeof editors)[number]) => void;
 type CatalogRepo = { repo: string; name: string };
 type Task = { action: "githubImport"; app?: CommunityListing; catalog?: CatalogRepo };
-type ChatImportResult = { status: "opened" | "failed"; detail?: string };
+type ChatImportResult = { status: "opened" | "declined" | "failed"; detail?: string };
 function githubRepo(url: string) {
   const repo = url
     .trim()
@@ -244,12 +244,12 @@ function AgentSetup({
         signal,
       );
       if (signal?.aborted) return;
+      if (result.cancelled || result.communityAppCliRun?.outcome === "cancelled") {
+        cancelImport();
+        return;
+      }
       if (result.communityAppCliRun) {
         const native = result.communityAppCliRun;
-        if (native.outcome === "cancelled") {
-          close();
-          return;
-        }
         onSettled?.({ status: "opened", detail: JSON.stringify(native) });
         close();
         return;
@@ -282,6 +282,10 @@ function AgentSetup({
       if (!signal?.aborted) fail(formatLauncherError(e, gt`Could not start the agent.`));
     }
   }
+  function cancelImport() {
+    onSettled?.({ status: "declined" });
+    close();
+  }
   const started = useRef<AbortSignal | undefined>(undefined);
   const autoStart = useEffectEvent(() => {
     if (!valid) onSettled?.({ status: "failed", detail: urlError });
@@ -298,7 +302,7 @@ function AgentSetup({
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) close();
+        if (!open && !busy) cancelImport();
       }}
     >
       <DialogPopup showCloseButton={!busy}>
@@ -401,7 +405,7 @@ function AgentSetup({
           )}
         </DialogPanel>
         <DialogFooter>
-          <Button variant="ghost" disabled={busy} onClick={close}>
+          <Button variant="ghost" disabled={busy} onClick={cancelImport}>
             {gt`Cancel`}
           </Button>
           {managed ? (
@@ -455,10 +459,7 @@ export function ChatGitHubImport({
       initialUrl={repo}
       signal={signal}
       onSettled={onSettled}
-      close={() => {
-        onSettled({ status: "failed" });
-        close();
-      }}
+      close={close}
     />
   );
 }
@@ -660,6 +661,7 @@ export function AppPublishing({
           )
             return { status: "unavailable", message: githubMessages.changed };
           const staged = await source({ action: "githubUpdate", id });
+          if (staged.cancelled) return { status: "declined", message: gt`Cancelled` };
           const { github: after } = await source({ action: "githubStatus", id });
           const expected = github?.pending ?? github?.update;
           if (

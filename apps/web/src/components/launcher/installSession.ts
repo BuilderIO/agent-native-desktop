@@ -323,6 +323,7 @@ export async function importForInstall(thread: ScopedThreadRef, repo: string) {
     detail = formatLauncherError(error, "") || undefined;
     return null;
   });
+  if (result?.cancelled) return { status: "declined" as const };
   const native = result?.communityAppCliRun;
   if (native) {
     if (

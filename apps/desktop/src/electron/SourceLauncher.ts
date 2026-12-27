@@ -1817,6 +1817,12 @@ export function createSourceLauncher(
   }
   // Opened ZIPs stay in memory, so what the person previewed is exactly what gets staged.
   const openedMods = new Map<string, GitHubModPreview>();
+  async function unavailableOnWindows(): Promise<never> {
+    const { m } = await import("../i18n/messages.ts");
+    throw new Error(
+      m(msg("Installing full apps and mods from source isn’t available on Windows yet.")),
+    );
+  }
   // An app or a file the in-editor route cannot take goes to the full-source route instead.
   async function previewOrFullSource<T extends GitHubModPreview>(
     inEditor: () => Promise<T>,
@@ -1825,7 +1831,8 @@ export function createSourceLauncher(
     try {
       return { modUrl: await inEditor() };
     } catch (error) {
-      if (windows || !(error instanceof UnsupportedModError)) throw error;
+      if (!(error instanceof UnsupportedModError)) throw error;
+      if (windows) return unavailableOnWindows();
       // A package the full-source route cannot read either keeps the first, more specific, answer.
       return {
         fullSource: await full().catch((reason) => {
@@ -3338,7 +3345,8 @@ export function createSourceLauncher(
       );
     }
     if (action === "modFullSourceRun") {
-      if (windows || !owner || owner.isDestroyed() || !reviewedDigest)
+      if (windows) return unavailableOnWindows();
+      if (!owner || owner.isDestroyed() || !reviewedDigest)
         throw new Error("Review this mod again.");
       const result = await fullSource.run(
         reviewedDigest,
@@ -3540,10 +3548,11 @@ export function createSourceLauncher(
         transferSignal?.throwIfAborted();
         return imported;
       } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError")
+          return { cancelled: true };
         if (
           !(error instanceof Error) ||
           !("code" in error) ||
-          windows ||
           error.code !== "native-app" ||
           !("revision" in error) ||
           typeof error.revision !== "string" ||
@@ -3552,6 +3561,7 @@ export function createSourceLauncher(
         )
           throw error;
         transferSignal?.throwIfAborted();
+        if (windows) return unavailableOnWindows();
         const result = await communityAppCli.install(repo, {
           ...(transferSignal && { signal: transferSignal }),
           revision: error.revision,
@@ -3590,7 +3600,13 @@ export function createSourceLauncher(
       if (!id) throw new Error("Choose a saved app.");
       if (action === "githubStatus") return { github: await github.metadata(id) };
       if (action === "githubUpdate")
-        return github.prepareUpdate(id, { confirmSkippedRevocationCheck });
+        return github
+          .prepareUpdate(id, { confirmSkippedRevocationCheck })
+          .catch((error: unknown) => {
+            if (error instanceof DOMException && error.name === "AbortError")
+              return { cancelled: true };
+            throw error;
+          });
       await apps.open(id);
       const imported = await github.metadata(id);
       if (imported?.isPrivate) throw new Error("Private apps cannot be listed.");

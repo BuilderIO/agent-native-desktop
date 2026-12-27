@@ -3298,7 +3298,13 @@ it("sends a mod for an app the editor cannot take to the full-source review", as
           { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
           windowOwner(),
         ),
-      ).rejects.toThrow("This mod targets an app that is not supported.");
+      ).rejects.toThrow("isn’t available on Windows yet");
+      await expect(
+        windowsLauncher.handle(
+          { action: "modFullSourceRun", requestId: "test-windows", reviewedDigest: "a".repeat(64) },
+          windowOwner(),
+        ),
+      ).rejects.toThrow("isn’t available on Windows yet");
     } finally {
       await windowsLauncher.dispose();
     }

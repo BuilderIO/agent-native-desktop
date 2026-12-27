@@ -171,7 +171,7 @@ export function WorkspaceAppAutomation({
     cancelIfPending: () => void;
     signal: AbortSignal;
     repo: string;
-    settle: (result: { status: "opened" | "failed"; detail?: string }) => void;
+    settle: (result: { status: "opened" | "declined" | "failed"; detail?: string }) => void;
   } | null>(null);
   const [modImport, setModImport] = useState<{
     requestId: string;

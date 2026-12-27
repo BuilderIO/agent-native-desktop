@@ -662,12 +662,7 @@ export function createGitHubApps(
       callOptions?.confirmSkippedRevocationCheck ?? options.confirmSkippedRevocationCheck;
     if (!confirm)
       throw new Error("Could not check for blocked apps. Check your connection and try again.");
-    if (!(await confirm(context)))
-      throw new Error(
-        context.action === "import"
-          ? "Could not check for blocked apps. Import cancelled."
-          : "Could not check for blocked apps. Update cancelled.",
-      );
+    if (!(await confirm(context))) throw new DOMException("Cancelled", "AbortError");
   }
 
   return {
@@ -810,7 +805,17 @@ export function createGitHubApps(
           throw new Error(
             "This install is pinned to a verified revision. Install a newer reviewed revision.",
           );
+        const checkUpdate = async (revision: string) => {
+          if (meta.isPrivate || !options.checkRevoked) return;
+          const result = await options.checkRevoked(revision, { failClosed: false });
+          if (result?.skipped)
+            await confirmSkippedRevocation(
+              { repo: meta.repo, revision, action: "update", usedCache: result.usedCache },
+              callOptions,
+            );
+        };
         if (meta.pending) {
+          await checkUpdate(meta.pending);
           await installImportSkill(workspace);
           return { id, workspace, prompt: updatePrompt(meta, meta.pending) };
         }
@@ -826,21 +831,8 @@ export function createGitHubApps(
             await apps.setGithub(id, { ...meta, update: undefined, retryUpdate: undefined });
             throw new Error("This app is already up to date.");
           }
-          const revocationCheck =
-            !meta.isPrivate && options.checkRevoked
-              ? await options.checkRevoked(target, { failClosed: false })
-              : undefined;
+          await checkUpdate(target);
           await prepareSource(gitDir, target, stage);
-          if (revocationCheck?.skipped)
-            await confirmSkippedRevocation(
-              {
-                repo: meta.repo,
-                revision: target,
-                action: "update",
-                usedCache: revocationCheck.usedCache,
-              },
-              callOptions,
-            );
           const patch = await git(
             [
               "--git-dir",
