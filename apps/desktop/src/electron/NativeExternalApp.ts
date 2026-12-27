@@ -3594,8 +3594,8 @@ function createSingleNativeExternalApp(
       await NodeFSP.mkdir(profileDir, { recursive: true, mode: 0o700 });
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
 
-      // Handy forwards GUI launches to the first copy, even in another profile.
-      if (manifest.id === "handy") {
+      // Only the recorded process above is safe to activate. Never hand off to another profile.
+      if (manifest.id === "handy" || manifest.id === "hex") {
         const { stdout } = await runner.execFile("/usr/bin/osascript", [
           "-l",
           "JavaScript",
@@ -3607,7 +3607,7 @@ function run([id]) {
           manifest.bundleId,
         ]);
         if (stdout.trim() !== "0") {
-          throw new Error("Quit the other copy of Handy before opening this one.");
+          throw new Error(`Quit the other copy of ${manifest.name} before opening this one.`);
         }
       }
 

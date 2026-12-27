@@ -142,6 +142,52 @@ describe("createNativeExternalApps", () => {
     expect((await apps.status("handy")).enabledMods).toEqual([]);
   });
 
+  it("refuses another Hex after Get and reuses only the recorded Store process", async () => {
+    const root = await makeTempDir();
+    const managed = NodePath.join(root, "hex", "Hex.app");
+    const executable = NodePath.join(managed, "Contents", "MacOS", "hex");
+    const runner = makeRunner("hex");
+    const spawn = vi.fn(runner.spawn);
+    const activations: string[][] = [];
+    let count = "1";
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      {
+        ...runner,
+        spawn,
+        execFile: async (file, args) => {
+          if (file === "/bin/ps") return { stdout: "S " + executable + " app", stderr: "" };
+          if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
+          if (args.at(-1) === "anomaly.hex") return { stdout: count, stderr: "" };
+          activations.push(args.slice(-2));
+          return { stdout: "1", stderr: "" };
+        },
+      },
+      {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS,
+        hex: { ...NATIVE_EXTERNAL_APP_MANIFESTS.hex, minDarwinMajor: 0 },
+      },
+    );
+    await createFakeBundle(managed, "hex");
+    expect(await apps.install("hex")).toMatchObject({ source: "managed", running: false });
+    await expect(apps.launch("hex")).rejects.toThrow(/other copy of Hex/);
+    count = "";
+    await expect(apps.launch("hex")).rejects.toThrow();
+    expect(spawn).not.toHaveBeenCalled();
+    expect(activations).toEqual([]);
+    expect(await apps.runningPid("hex")).toBeUndefined();
+
+    count = "0\n";
+    await Promise.all([apps.launch("hex"), apps.launch("hex")]);
+    expect(spawn).toHaveBeenCalledExactlyOnceWith(
+      executable,
+      ["app"],
+      expect.objectContaining({ HOME: apps.profileDir("hex") }),
+    );
+    expect(activations).toEqual([[String(process.pid), executable]]);
+  });
+
   it("confines Hex actions and selection to the exact running Store copy", async () => {
     const root = await makeTempDir();
     const managed = NodePath.join(root, "hex", "Hex.app");

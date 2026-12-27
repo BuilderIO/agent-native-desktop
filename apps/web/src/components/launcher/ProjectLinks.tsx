@@ -71,6 +71,7 @@ const websites = new Map([
   ["bruno", "https://github.com/usebruno/bruno"],
   ["rustyfiles", "https://github.com/gelenmedya/rustyfiles"],
   ["musescore", "https://musescore.org/"],
+  ["hex", "https://anoma.ly/hex"],
   ["helio", "https://helio.fm/"],
   ["audacity", "https://www.audacityteam.org/"],
   ["mixxx", "https://mixxx.org/"],

@@ -1,4 +1,12 @@
 {
+  "d4452411d9b4979e": "Hex se abre en una ventana aparte con su propio perfil. Para dictar, descarga un modelo de voz en Hex y concede los permisos de Micrófono y Accesibilidad en macOS.",
+  "74486bab5f553a5e": "Dictado sin conexión · Chip de Apple, macOS 15+",
+  "751cecfc67c52086": "Hex escribe lo que dices donde está el cursor mediante un modelo de voz que descargas en tu Mac. Mantén pulsado el atajo para dictar y suéltalo para insertar el texto.",
+  "1a4c69b69c4e3f6b": "Dicta sin conexión tras descargar un modelo de voz",
+  "0a0a379b67dd9b5b": "Busca un dictado anterior en History",
+  "38fa5d4327bb5867": "Combina varias grabaciones en un archivo de texto con Transcripción por lotes",
+  "f238133619ac4c1f": "Añade nombres y siglas de un texto de ejemplo con Vocabulario a partir de textos",
+  "9cd3a9591ed486f8": "Requiere un Mac con chip de Apple y macOS 15 o posterior. Esta integración independiente utiliza la versión oficial de Hex bajo la licencia MIT.",
   "4898fb0ed20c763e": "Handy convierte la voz en texto en tu Mac. Descarga un modelo de voz una sola vez y podrás dictar sin conexión o transcribir un archivo de audio. Las herramientas opcionales trabajan con una copia de la transcripción JSON de Handy.",
   "a3713a8c4441bb71": "Dicta en el campo de texto activo con un atajo de teclado",
   "427097f5f64dc6b0": "Transcribe grabaciones en tu Mac sin enviar audio a un servidor",
