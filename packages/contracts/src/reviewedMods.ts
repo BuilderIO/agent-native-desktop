@@ -16,6 +16,7 @@ export type ReviewedFailureCause = typeof ReviewedFailureCause.Type;
 export const ReviewedFailure = Schema.Struct({
   kind: Schema.Literals([
     "blocked-preview",
+    "mailcraft-running",
     "operation-unavailable",
     "stale-revision",
     "deletion-prevented",

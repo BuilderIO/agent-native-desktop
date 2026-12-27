@@ -1215,3 +1215,32 @@ it("keeps sidebar cancellation in Stopping until a chat-directed recovery settle
   expect(getRow(item, getQueueSnapshot()).phase).toBe("cancelled");
   expect(modJobStore.latestInstall(item)?.status).toBe("cancelled");
 });
+
+it("submits a fresh Get after an unknown failure was offered to repair", async () => {
+  const { enqueueGet, observeGets, markGetSubmitted } = await import("./reviewedGetQueue");
+  const { rows, options } = burst("retry-unknown");
+  const first = rows[0]!;
+  const failed: ReviewedMod = {
+    ...first,
+    phase: "failed",
+    canAdapt: true,
+    needsSetup: true,
+    selection: [first.id],
+    failure: { kind: "unknown" },
+    attempt: { id: "old", requestedId: first.id, operation: "install", phase: "failed" },
+  };
+  rows[0] = failed;
+  const install = vi.fn(async () => {
+    markGetSubmitted(first.id, "new");
+    rows[0] = {
+      ...first,
+      installed: true,
+      phase: "installed",
+      attempt: { id: "new", requestedId: first.id, operation: "install", phase: "committed" },
+    };
+    observeGets({ busy: false, canRetry: false, items: rows });
+  });
+  await enqueueGet({ ...options(failed), install });
+  expect(install).toHaveBeenCalledOnce();
+  expect(rows[0]?.attempt?.id).toBe("new");
+});

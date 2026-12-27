@@ -20,7 +20,7 @@ import { MenuItem, MenuSeparator, MenuSub, MenuSubPopup, MenuSubTrigger } from "
 import { toastManager } from "../ui/toast";
 import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
 import { useMacShortcutMenu } from "../appPane/useMacAppMenu";
-import { formatLauncherError } from "./launcherError";
+import { formatLauncherError, mailCraftBlocked, mailCraftQuitMessage } from "./launcherError";
 import { artcraftIcons } from "./icons";
 import { canLaunch, editors, isNativeApp, t3App } from "./library";
 import { ExcalidrawEditionMenu } from "./excalidrawEditionControls";
@@ -69,6 +69,17 @@ export function ManagedAppMenu({
   );
   const sync = listed && canSync(listed) ? <SyncMenu app={listed} /> : null;
   const sections = [
+    [
+      "browser",
+      open &&
+        listed?.id === "mailcraft" &&
+        isNativeApp(listed) &&
+        localStorage.getItem("mailcraft.hasBrowserMailbox") === "true" && (
+          <MenuItem
+            onClick={() => window.dispatchEvent(new Event("mailcraft-browser-mailbox"))}
+          >{gt`Browser mailbox`}</MenuItem>
+        ),
+    ],
     ["sync", sync],
     ["store", storeActions],
     ["editing", editing?.items],
@@ -228,11 +239,12 @@ function BuildActions({
               ? gt`Automatic rebuilds paused`
               : gt`Automatic rebuilds resumed`,
       });
-    } catch {
+    } catch (error) {
       toastManager.add({
         type: "error",
-        title:
-          command === "rebuild"
+        title: mailCraftBlocked(appId, error)
+          ? mailCraftQuitMessage()
+          : command === "rebuild"
             ? gt`Could not rebuild. Finish setup and save your changes, then try again.`
             : gt`Could not change automatic rebuilds`,
       });

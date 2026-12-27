@@ -3,6 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import { cleanSelectedText } from "./NativeSelectedText.ts";
 import { createNativeModHelper } from "./NativeModHelper.ts";
 
 async function resolveTool() {
@@ -24,9 +25,15 @@ async function resolveTool() {
     "native/StoreTools",
   );
   await NodeUtil.promisify(NodeChildProcess.execFile)("/usr/bin/swiftc", [
-    ...["main", "Bruno", "CompareEdits", "CompareFolders", "ReviewChanges", "DiagramReview"].map(
-      (file) => NodePath.join(root, file + ".swift"),
-    ),
+    ...[
+      "main",
+      "Bruno",
+      "CompareEdits",
+      "CompareFolders",
+      "ReviewChanges",
+      "DiagramReview",
+      "Hex",
+    ].map((file) => NodePath.join(root, file + ".swift")),
     "-o",
     binary,
   ]);
@@ -35,14 +42,24 @@ async function resolveTool() {
 
 let tool: Promise<string> | undefined;
 
+function prepare() {
+  tool ??= resolveTool().catch((cause: unknown) => {
+    tool = undefined;
+    throw cause;
+  });
+  return tool;
+}
+
+export async function readHexSelection(pid: number, appPath: string) {
+  const { stdout } = await NodeUtil.promisify(NodeChildProcess.execFile)(
+    await prepare(),
+    ["--hex-selection", String(pid), appPath],
+    { timeout: 2500, maxBuffer: 8192 },
+  );
+  return cleanSelectedText(stdout).trim();
+}
+
 export function createStoreTool(bundleId: string, profileDir: string, modId: string) {
-  function prepare() {
-    tool ??= resolveTool().catch((cause: unknown) => {
-      tool = undefined;
-      throw cause;
-    });
-    return tool;
-  }
   return {
     prepare,
     ...createNativeModHelper(

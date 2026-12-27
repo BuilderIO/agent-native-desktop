@@ -1,4 +1,5 @@
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { mailCraftQuitMessage, mailCraftBlocked } from "./launcherError";
 import { source, hasSource } from "./sourceClient";
 import type { AppManageRequest, AppManageResult } from "@t3tools/contracts/agentNativeApps";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -101,6 +102,8 @@ export async function applyEditorUpdate(
     if (signal.aborted || changes.dirty !== false)
       return { status: "busy", message: editionMessages.edited };
     const reply = await source({ action: "editorUpgrade", id });
+    if (id === "mailcraft" && reply.setupError === mailCraftQuitMessage())
+      return { status: "failed", message: reply.setupError };
     if (reply.setupIssue === "cancelled")
       return { status: "declined", message: editionMessages.declined };
     const after = await source({ action: "editorStatus", id });
@@ -124,6 +127,7 @@ export async function applyEditorUpdate(
       version: after.activeVersion,
     };
   } catch (cause) {
+    if (mailCraftBlocked(id, cause)) return { status: "failed", message: mailCraftQuitMessage() };
     return {
       status: "failed",
       message:

@@ -11,7 +11,7 @@ import {
   isPersonalAppRequest,
   type AppRecentRequest,
   type AppControlRequest,
-  type AppSetting,
+  AppSetting,
   AppControlResult,
   type DBeaverScriptRequest,
   type AppAcquireResult,
@@ -1934,6 +1934,8 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
   return result;
 });
 
+const isAppSetting = Schema.is(AppSetting);
+
 const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (change: AppSetting) {
   const failure = openFailure({ name: "App settings", url: "side chat" });
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
@@ -1966,7 +1968,7 @@ const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (chan
       return unavailable;
   }
   const turn = yield* appTurn({ caller, threads }, scope, "setting");
-  if (turn?.target.appId !== change.app) return unavailable;
+  if (turn?.target.appId !== change.app || !isAppSetting(change)) return unavailable;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const answer = yield* broker
     .invoke<unknown>({
@@ -1977,7 +1979,15 @@ const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (chan
       updateCurrentTab: false,
     })
     .pipe(Effect.mapError(failure));
-  return asRecord(answer)?.applied === true
+  const applied = asRecord(answer)?.applied === true;
+  // A stop can invalidate the final ownership check after the CLI has written the setting.
+  if (!applied && change.app === "hex")
+    return {
+      status: "unavailable" as const,
+      message:
+        "Could not verify Hex sound effects. If the turn stopped after the write, the setting may have changed. Do not retry, claim success or change files or permissions.",
+    };
+  return applied
     ? {
         status: "ok" as const,
         message: `Verified ${change.app} ${change.setting} at ${change.value}.`,

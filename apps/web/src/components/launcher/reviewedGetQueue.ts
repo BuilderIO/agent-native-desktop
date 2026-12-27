@@ -641,6 +641,12 @@ function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string |
   entry.connectAI();
 }
 
+// An unknown failure can offer repair on the original attempt. A new Get
+// should try the installer again, even when that offer is still on the card.
+function requiresAdaptation(row: ReviewedMod) {
+  return row.canAdapt && !(row.phase === "failed" && row.failure?.kind === "unknown");
+}
+
 export function enqueueGet(input: GetInput) {
   const { item, host } = input;
   const { id, appId } = item;
@@ -731,7 +737,7 @@ export function enqueueGet(input: GetInput) {
   if (
     !prior &&
     !previousAttempt &&
-    !item.canAdapt &&
+    !requiresAdaptation(item) &&
     (item.canBatch || (appId === "excalidraw" && item.setupGB))
   )
     entry.submitted = Promise.withResolvers<void>();
@@ -801,7 +807,7 @@ export function enqueueGet(input: GetInput) {
     if (
       !session &&
       !input.update?.thread &&
-      item.canAdapt &&
+      requiresAdaptation(item) &&
       !prior &&
       !connected(host, null, input.provider)
     )
@@ -839,7 +845,7 @@ export function enqueueGet(input: GetInput) {
       throw new Error("The selection changed.");
     if (current.installed && !input.update) return;
     let row = current;
-    if (!input.update && !current.canAdapt && !prior && !previousAttempt) {
+    if (!input.update && !requiresAdaptation(current) && !prior && !previousAttempt) {
       row = await submitNative(input, entry, current);
       if (row.id !== id || row.appId !== appId) throw new Error("The selection changed.");
       if (row.installed) {
@@ -1023,6 +1029,14 @@ export function enqueueGet(input: GetInput) {
     })
     .catch(async (error: unknown) => {
       if (!session || signal.aborted || entries.get(id) !== entry) throw error;
+      if (entry.hostFailure?.kind === "mailcraft-running") {
+        const reply = await session.claimed;
+        reply?.(
+          "failed",
+          "Ask the user to quit MailCraft so it can save their work, then retry. Do not repair or close the app.",
+        );
+        throw error;
+      }
       // Missing acknowledgements and stale catalog revisions never authorize a
       // second write. Reconcile against the host before asking for a diagnosis.
       if (

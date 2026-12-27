@@ -1,4 +1,4 @@
-import { nativeToolListings } from "@t3tools/shared/storeModListings";
+import { handyToolListings, nativeToolListings } from "@t3tools/shared/storeModListings";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -17,6 +17,8 @@ export type NativeExternalAppId =
   | "rustyfiles"
   | "musescore"
   | "helio"
+  | "handy"
+  | "hex"
   | "audacity"
   | "mixxx";
 
@@ -101,6 +103,17 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     ],
   },
   {
+    id: "hex",
+    name: "Hex",
+    version: "3.9.1",
+    source: "https://github.com/anomalyco/hex",
+    website: "https://anoma.ly/hex",
+    summary: msg("Offline dictation · Apple silicon, macOS 15+"),
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: nativeToolListings.filter((mod) => mod.appId === "hex"),
+  },
+  {
     id: "helio",
     name: "Helio",
     version: "3.18",
@@ -147,6 +160,17 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         summary: msg("Soften harsh S and SH sounds in a voice recording."),
       },
     ],
+  },
+  {
+    id: "handy",
+    name: "Handy",
+    version: "0.10.3",
+    source: "https://github.com/cjpais/Handy",
+    website: "https://handy.computer/",
+    summary: msg("Dictate into any text field with speech recognition on your Mac."),
+    category: msg("Audio"),
+    storeEnabled: false,
+    mods: handyToolListings,
   },
   {
     id: "mixxx",

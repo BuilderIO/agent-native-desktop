@@ -24,6 +24,7 @@ import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { Button } from "../ui/button";
 import { MenuItem } from "../ui/menu";
 import { Popover, PopoverPopup } from "../ui/popover";
+import { mailCraftBlocked, mailCraftQuitMessage } from "./launcherError";
 import { toastManager } from "../ui/toast";
 import { switchEdition } from "./editionSwitch";
 import { noteModChanges, setEditor } from "./library";
@@ -147,7 +148,11 @@ export function CheckpointHistoryHost({
     let receipt: Awaited<ReturnType<CheckpointHistory["restore"]>> | undefined;
     let saved: string | undefined;
     if (entry) {
-      receipt = await history.restore(entry.id).catch(() => undefined);
+      receipt = await history.restore(entry.id).catch((error: unknown) => {
+        if (!mailCraftBlocked(appId, error)) return;
+        setFailure(mailCraftQuitMessage());
+        return "declined" as const;
+      });
       if (receipt === "declined") {
         setBusy(null);
         return;

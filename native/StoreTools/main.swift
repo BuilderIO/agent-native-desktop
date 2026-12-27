@@ -26,6 +26,15 @@ final class StoreTool: NSObject, NSApplicationDelegate {
             title = "Compare edits"
             symbol = "rectangle.lefthalf.filled"
             openTool = CompareEdits().show
+        case "anomaly.hex":
+            guard let mode = HexWorkflow(rawValue: args[5]), let executable = host.executableURL else { return nil }
+            let profile = URL(fileURLWithPath: args[4], isDirectory: true)
+            guard profile.deletingLastPathComponent().appendingPathComponent("Hex.app").resolvingSymlinksInPath().path
+                == host.bundleURL?.resolvingSymlinksInPath().path else { return nil }
+            title = mode.title
+            symbol = mode.symbol
+            let client = HexClient(pid: pid, executable: executable, profile: profile)
+            openTool = HexPanel(mode, client: client).show
         case "com.usebruno.app":
             guard let check = BrunoCheck(rawValue: args[5]) else { return nil }
             title = check.title
@@ -83,6 +92,13 @@ final class StoreTool: NSObject, NSApplicationDelegate {
         guard !host.isTerminated else { exit(0) }
         openTool()
     }
+}
+
+if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--hex-selection",
+   let pid = pid_t(CommandLine.arguments[2]) {
+    let text = selectedHexText(pid, path: CommandLine.arguments[3])
+    FileHandle.standardOutput.write(Data(text.utf8))
+    exit(0)
 }
 
 MainActor.assumeIsolated {

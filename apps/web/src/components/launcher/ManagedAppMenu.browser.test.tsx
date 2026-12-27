@@ -35,7 +35,8 @@ vi.mock("./backgroundAction", async (original) => ({
 vi.mock("../ui/toast", () => ({ toastManager: { add: mocks.toast } }));
 vi.mock("./sourceClient", () => ({
   hasT3: true,
-  supportsProductionBuild: (id: string) => ["t3", "figcraft", "excalidraw"].includes(id),
+  supportsProductionBuild: (id: string) =>
+    ["t3", "figcraft", "excalidraw", "mailcraft"].includes(id),
   productionBuild: mocks.build,
   hasT3Shortcut: true,
   subscribeToT3Window: () => () => {},
@@ -431,4 +432,15 @@ it("offers no Mac app shortcut for T3, which has its own Mac app", async () => {
   await using _view = await setup("t3");
   await page.getByRole("button", { name: "App options" }).click();
   expect(mocks.call).not.toHaveBeenCalledWith(expect.objectContaining({ action: "macAppStatus" }));
+});
+
+it("reports a running MailCraft when rebuilding", async () => {
+  await using _view = await setup("mailcraft");
+  await page.getByRole("button", { name: "App options" }).click();
+  await expect.element(item("Rebuild")).toBeVisible();
+  const title = "Quit MailCraft first so it can save your work.";
+  mocks.build.mockRejectedValueOnce(new Error(title));
+  await item("Rebuild").click();
+  await menuClosed();
+  expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title }));
 });

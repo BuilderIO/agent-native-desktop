@@ -333,7 +333,7 @@ it.each(["k", "i", "p"])("takes Cmd+%s once from an embedded guest only", (key) 
 });
 
 it.each(PRINT_EDITORS)(
-  "routes Cmd+P, Cmd+K and Cmd+I to the command palette inside the %s editor",
+  "leaves Cmd+P to the editor and routes Cmd+K and Cmd+I to the command palette inside the %s editor",
   (editorId) => {
     const mainFrame = { origin: "t3code://app", url: "t3code://app/" };
     const editorFrame = {
@@ -362,12 +362,11 @@ it.each(PRINT_EDITORS)(
         isComposing: false,
         isAutoRepeat: false,
       });
-      expect(paletteEvent.preventDefault).toHaveBeenCalledOnce();
+      expect(paletteEvent.preventDefault).toHaveBeenCalledTimes(key === "p" ? 0 : 1);
     }
-    expect(host.send).toHaveBeenCalledTimes(3);
+    expect(host.send).toHaveBeenCalledTimes(2);
     expect(host.send).toHaveBeenNthCalledWith(1, MENU_ACTION_CHANNEL, "commandPalette.toggle");
     expect(host.send).toHaveBeenNthCalledWith(2, MENU_ACTION_CHANNEL, "commandPalette.toggle");
-    expect(host.send).toHaveBeenNthCalledWith(3, MENU_ACTION_CHANNEL, "commandPalette.toggle");
   },
 );
 

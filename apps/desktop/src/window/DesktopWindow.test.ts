@@ -1641,6 +1641,23 @@ describe("DesktopWindow", () => {
           ["https://github.com/GoogleChromeLabs/squoosh", "https://github.com/login"],
         );
         assert.deepEqual(openedExternalUrls, ["https://example.com/docs"]);
+
+        // Frame events can arrive after either side of the window has been destroyed.
+        const loaded = fakeWindow.webContentsListeners.get("did-frame-finish-load");
+        if (!loaded) return yield* Effect.die("did-frame-finish-load was not registered");
+        const attach = fakeWindow.webContentsListeners.get("did-attach-webview");
+        if (!attach) return yield* Effect.die("did-attach-webview was not registered");
+        const guest = { isDestroyed: () => false, on: vi.fn() };
+        for (const destroyed of [true, false]) {
+          fakeWindow.isDestroyed.mockReturnValue(destroyed);
+          vi.mocked(fakeWindow.window.webContents.isDestroyed).mockReturnValue(!destroyed);
+          loaded({}, false, 1, 2);
+          attach({}, guest);
+          assert.isEmpty(guest.on.mock.calls);
+          assert.equal(navigate("https://example.com/late"), 0);
+          assert.equal(popup("https://example.com/late", app).action, "deny");
+        }
+        assert.lengthOf(vi.mocked(fakeWindow.window.webContents.send).mock.calls, 2);
       }).pipe(Effect.provide(layer));
     }),
   );

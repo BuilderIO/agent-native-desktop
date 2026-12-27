@@ -1,8 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Native desktop app verification and isolated launch run inside Electron main.
 // oxlint-disable effecttsgo/global-date -- Imperative Electron install and launch record timestamps.
 // oxlint-disable effecttsgo/global-timers -- Launch startup liveness check uses a short bounded grace timer.
+import { hexToolListings } from "@t3tools/shared/storeModListings";
 import { BRUNO_NATIVE_MANIFEST } from "./BrunoSupport.ts";
-import { createStoreTool } from "./StoreTool.ts";
+import { HANDY_NATIVE_MANIFEST } from "./HandySupport.ts";
+import { createStoreTool, readHexSelection } from "./StoreTool.ts";
+import { hexCommand, sameHexProcess, setHexSounds } from "./HexControl.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -27,6 +30,7 @@ import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
 import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
+import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
 import { MIXXX_NATIVE_MANIFEST } from "./MixxxSupport.ts";
 import { MUSESCORE_NATIVE_MANIFEST } from "./MuseScoreSupport.ts";
@@ -2304,6 +2308,11 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   mixxx: MIXXX_NATIVE_MANIFEST,
   musescore: MUSESCORE_NATIVE_MANIFEST,
   helio: HELIO_NATIVE_MANIFEST,
+  handy: HANDY_NATIVE_MANIFEST,
+  hex: {
+    ...HEX_NATIVE_MANIFEST,
+    mods: hexToolListings.map(({ id, name, summary }) => ({ id, name, summary, menuBar: true })),
+  },
   ...NATIVE_BROWSER_MANIFESTS,
 };
 
@@ -2747,7 +2756,15 @@ function createSingleNativeExternalApp(
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
         return null;
       }
-      if (manifest.id === "musescore" || manifest.id === "helio") {
+      if (manifest.id === "handy") {
+        const executable = NodePath.join(managedAppPath, "Contents/MacOS", manifest.executableName);
+        if (
+          parsed.source !== "managed" ||
+          parsed.appPath !== managedAppPath ||
+          line.slice(firstToken.length).trimStart() !== executable
+        )
+          return null;
+      } else if (manifest.id === "musescore" || manifest.id === "helio" || manifest.id === "hex") {
         const executable = NodePath.join(
           managedAppPath,
           "Contents",
@@ -2758,7 +2775,9 @@ function createSingleNativeExternalApp(
         if (
           parsed.source !== "managed" ||
           parsed.appPath !== managedAppPath ||
-          (command !== executable && !command.startsWith(executable + " "))
+          (manifest.id === "hex"
+            ? command !== executable + " app"
+            : command !== executable && !command.startsWith(executable + " "))
         ) {
           return null;
         }
@@ -2776,6 +2795,20 @@ function createSingleNativeExternalApp(
     } catch {
       return null;
     }
+  }
+
+  async function hexTarget() {
+    if (!supported || manifest.id !== "hex" || busy) return null;
+    const launch = await readRunningLaunch();
+    if (!launch || launch.source !== "managed") return null;
+    const installed = await detectInstall();
+    if (installed?.source !== "managed" || installed.appPath !== launch.appPath) return null;
+    const run = await hexCommand(launch.appPath, profileDir);
+    const current = async () =>
+      !busy &&
+      (await sameHexProcess(run, launch.pid)) &&
+      (await readRunningLaunch())?.pid === launch.pid;
+    return (await current()) ? { ...launch, run, current } : null;
   }
 
   async function hasBackup(): Promise<boolean> {
@@ -3522,7 +3555,9 @@ function createSingleNativeExternalApp(
           `Quit the running isolated ${manifest.name} instance before launching with opt-in local WebExtensions.`,
         );
       }
-      const isolatedProfile = ["ghostty", "zed", "zen", "brave", "bruno"].includes(manifest.id);
+      const isolatedProfile = ["ghostty", "zed", "zen", "brave", "bruno", "hex", "handy"].includes(
+        manifest.id,
+      );
       if (
         running &&
         (running.source === "managed" || isolatedProfile) &&
@@ -3559,6 +3594,23 @@ function createSingleNativeExternalApp(
       await NodeFSP.mkdir(profileDir, { recursive: true, mode: 0o700 });
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
 
+      // Only the recorded process above is safe to activate. Never hand off to another profile.
+      if (manifest.id === "handy" || manifest.id === "hex") {
+        const { stdout } = await runner.execFile("/usr/bin/osascript", [
+          "-l",
+          "JavaScript",
+          "-e",
+          `ObjC.import("AppKit");
+function run([id]) {
+  return String($.NSRunningApplication.runningApplicationsWithBundleIdentifier(id).count);
+}`,
+          manifest.bundleId,
+        ]);
+        if (stdout.trim() !== "0") {
+          throw new Error(`Quit the other copy of ${manifest.name} before opening this one.`);
+        }
+      }
+
       const { args, env, sandboxProfile } = manifest.buildLaunch(
         profileDir,
         manifest.id === "zed"
@@ -3587,7 +3639,13 @@ function createSingleNativeExternalApp(
       }
       if (startup.kind === "exited") {
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
-        if (manifest.id === "ghostty" || startup.code !== 0 || startup.signal !== null) {
+        if (
+          manifest.id === "ghostty" ||
+          manifest.id === "handy" ||
+          manifest.id === "hex" ||
+          startup.code !== 0 ||
+          startup.signal !== null
+        ) {
           const reason =
             startup.signal !== null
               ? `signal ${startup.signal}`
@@ -3679,6 +3737,7 @@ function createSingleNativeExternalApp(
     remove,
     profileDir,
     readRunningLaunch,
+    hexTarget,
     /** Changes when a mod or an editable profile file changes, which a running instance has not loaded. */
     reloadFingerprint: async () => {
       const parts = (await readState()).enabledMods.filter((id) => !menuTools.has(id)).sort();
@@ -3731,6 +3790,30 @@ export function createNativeExternalApps(
     remove: (id: NativeExternalAppId) => resolve(id).remove(),
     profileDir: (id: NativeExternalAppId) => resolve(id).profileDir,
     runningPid: async (id: NativeExternalAppId) => (await resolve(id).readRunningLaunch())?.pid,
+    async setHexSounds(value: boolean, verifyTurn: () => Promise<boolean>) {
+      try {
+        const target = await resolve("hex").hexTarget();
+        if (!target) return false;
+        return await setHexSounds(
+          target.run,
+          value,
+          async () =>
+            (await target.current()) && (await verifyTurn()) && isProcessAlive(target.pid),
+        );
+      } catch {
+        return false;
+      }
+    },
+    async hexSelection(read = readHexSelection) {
+      try {
+        const target = await resolve("hex").hexTarget();
+        if (!target) return null;
+        const text = await read(target.pid, target.appPath);
+        return text && (await target.current()) ? { text, pid: target.pid } : null;
+      } catch {
+        return null;
+      }
+    },
     async ghosttySelection(read = readGhosttySelection) {
       const ghostty = resolve("ghostty");
       const running = supported && (await ghostty.readRunningLaunch());

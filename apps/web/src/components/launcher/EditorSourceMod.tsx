@@ -22,7 +22,11 @@ import { ReviewedProgress } from "./ReviewedProgress";
 import { ModIntent, type IntentDetails } from "../customApps/ModTransfer";
 import { ModCode } from "./T3ModCard";
 import { TeamSourceLine } from "./TeamMods";
-import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
+import {
+  formatLauncherError,
+  mailCraftQuitMessage,
+  unsupportedSourceChange,
+} from "./launcherError";
 import { editors, noteModChanges, setEditor, showModsDrawer } from "./library";
 import { formatElapsed } from "./getProgress";
 import { source, type SourceStatus } from "./sourceClient";
@@ -249,12 +253,17 @@ function SourceSession({
           ? detail
           : "";
       const message =
+        (appId === "mailcraft" &&
+          detail === mailCraftQuitMessage() &&
+          detail + " " + gt`Try again.`) ||
         unsupportedSourceChange(detail, gt) ||
         actionableDetail ||
         failure ||
         gt`Couldn’t finish this step. Try again or review your changes.`;
       updateSession(appId, { error: message });
-      if (kind === "upgrade") {
+      if (appId === "mailcraft" && detail === mailCraftQuitMessage()) {
+        toastManager.add({ type: "error", title: detail });
+      } else if (kind === "upgrade") {
         toastManager.add({
           type: "error",
           title: gt`${{ name }} update stopped`,

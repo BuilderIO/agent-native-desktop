@@ -86,7 +86,39 @@ if (process.isMainFrame && process.argv.includes(`--launcher-url=${location.orig
     macToolsSupported: process.platform === "darwin" && ["arm64", "x64"].includes(process.arch),
     // oxlint-disable-next-line t3code/no-global-process-runtime -- The sandboxed renderer needs the Immich platform capability.
     immichSupported: supportsImmich(process.platform, process.arch),
-    source: async (request: unknown, onPreparing?: () => void) => {
+    source: async (request: unknown, onPreparing?: () => void, verifyTarget?: () => boolean) => {
+      if (
+        request &&
+        typeof request === "object" &&
+        "action" in request &&
+        request.action === "setAppSetting" &&
+        "id" in request &&
+        request.id === "hex"
+      ) {
+        if (typeof verifyTarget !== "function" || !verifyTarget()) return { applied: false };
+        const requestId = `${performance.timeOrigin}:${++prepareSequence}`;
+        const verify = (event: Electron.IpcRendererEvent, id: unknown) => {
+          if (id !== requestId) return;
+          const port = event.ports[0];
+          if (!port) return;
+          try {
+            port.postMessage(verifyTarget() === true);
+          } catch {
+            // A closed or replaced renderer must not authorize the pending change.
+          } finally {
+            port.close();
+          }
+        };
+        ipcRenderer.on(IpcChannels.LAUNCHER_SETTING_TARGET_CHANNEL, verify);
+        try {
+          return await invokeLauncher(IpcChannels.LAUNCHER_SOURCE_CHANNEL, {
+            ...request,
+            requestId,
+          });
+        } finally {
+          ipcRenderer.removeListener(IpcChannels.LAUNCHER_SETTING_TARGET_CHANNEL, verify);
+        }
+      }
       if (
         typeof onPreparing !== "function" ||
         !request ||
@@ -639,6 +671,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   cancelProviderAuthCallback: (url: string) =>
     ipcRenderer.invoke(IpcChannels.CANCEL_PROVIDER_AUTH_CALLBACK_CHANNEL, url),
   startFileDrag: (input) => ipcRenderer.invoke(IpcChannels.START_FILE_DRAG_CHANNEL, input),
+  stagePrintPreview: (pdf) => ipcRenderer.invoke(IpcChannels.STAGE_PRINT_PREVIEW_CHANNEL, pdf),
+  finishPrintPreview: (id, open) =>
+    ipcRenderer.invoke(IpcChannels.FINISH_PRINT_PREVIEW_CHANNEL, { id, open }),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL_CHANNEL, url),
   readMedia: (url: string) => ipcRenderer.invoke(IpcChannels.READ_MEDIA_CHANNEL, url),
   ...(clientPlatform === "linux" && (process.env.WSL_DISTRO_NAME || process.env.WSL_INTEROP)

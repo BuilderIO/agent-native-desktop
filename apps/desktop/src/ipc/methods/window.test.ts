@@ -1,3 +1,5 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import * as TestClock from "effect/testing/TestClock";
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import type { ManagedPolicyLimits } from "@t3tools/contracts/managedPolicy";
@@ -12,11 +14,13 @@ import * as Stream from "effect/Stream";
 import { vi } from "vite-plus/test";
 import type * as Electron from "electron";
 
-const { focusedWebContents, ownerWindow } = vi.hoisted(() => ({
+const { focusedWebContents, ownerWindow, openPath } = vi.hoisted(() => ({
   focusedWebContents: vi.fn(),
   ownerWindow: vi.fn(),
+  openPath: vi.fn<(path: string) => Promise<string>>(),
 }));
 vi.mock("electron", () => ({
+  shell: { openPath },
   webContents: { getFocusedWebContents: focusedWebContents },
   BrowserWindow: { fromWebContents: ownerWindow },
 }));
@@ -39,6 +43,7 @@ import {
   pickFolder,
   probeRemoteEditors,
   readMedia,
+  makePrintPreviews,
   syncHtmlFullscreen,
   toLocalBackendPath,
 } from "./window.ts";
@@ -345,6 +350,39 @@ describe("installRelayTelemetryEnabled", () => {
     }),
   );
 });
+
+it.effect("discards cancelled previews, removes failed opens and cleans up on quit", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const stateDir = yield* fs.makeTempDirectoryScoped();
+    const root = path.join(stateDir, "print-previews");
+    const pdf = new TextEncoder().encode("%PDF-1.7");
+    yield* fs.makeDirectory(root);
+    const stale = path.join(root, "Print-12345678-1234-4321-8321-012345678901.pdf");
+    yield* fs.writeFile(stale, pdf);
+    yield* fs.utimes(stale, 1, 1);
+    yield* TestClock.adjust("2 days");
+    yield* Effect.gen(function* () {
+      const { stage, finish } = yield* makePrintPreviews(stateDir);
+      assert.isFalse(yield* fs.exists(stale));
+      assert.isNull(yield* stage.handler(new Uint8Array()));
+      const cancelled = yield* stage.handler(pdf);
+      assert.isFalse(yield* finish.handler({ id: cancelled!, open: false }));
+      assert.isFalse(yield* finish.handler({ id: cancelled!, open: true }));
+      assert.strictEqual(openPath.mock.calls.length, 0);
+      openPath.mockResolvedValueOnce("No viewer");
+      const failed = yield* stage.handler(pdf);
+      assert.isFalse(yield* finish.handler({ id: failed!, open: true }));
+      assert.deepStrictEqual(yield* fs.readDirectory(root), []);
+      openPath.mockResolvedValueOnce("");
+      const opened = yield* stage.handler(pdf);
+      assert.isTrue(yield* finish.handler({ id: opened!, open: true }));
+      assert.strictEqual((yield* fs.readDirectory(root)).length, 1);
+    }).pipe(Effect.scoped);
+    assert.deepStrictEqual(yield* fs.readDirectory(root), []);
+  }).pipe(Effect.scoped, Effect.provide(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))),
+);
 
 describe("readMedia", () => {
   it.effect("reads http(s) media only for the main window", () =>

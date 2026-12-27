@@ -1,3 +1,4 @@
+import * as SecureRandom from "effect/crypto/SecureRandom";
 import { currentAppUrlOverrides } from "@agent-native/shell/appProfile";
 import { EDITORS, EditorId, REMOTE_CAPABLE_EDITOR_IDS } from "@t3tools/contracts/editor";
 import {
@@ -6,6 +7,7 @@ import {
   DesktopAppBrandingSchema,
   DesktopEnvironmentBootstrapSchema,
   DesktopMediaReadSchema,
+  MAX_PRINT_PREVIEW_BYTES,
   DesktopThemeSchema,
   PickedThemeFileSchema,
   PickFolderOptionsSchema,
@@ -19,6 +21,7 @@ import { PROJECT_FAVICON_EXTENSIONS } from "@t3tools/shared/projectFavicon";
 import { resolveEditorCommand } from "@t3tools/shared/editor";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { isRelayTracingEnabled } from "@t3tools/shared/otelEnvironment";
+import * as Clock from "effect/Clock";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Effect from "effect/Effect";
@@ -457,6 +460,88 @@ export const showContextMenu = DesktopIpc.makeIpcMethod({
     });
     return Option.getOrNull(selectedItemId);
   }),
+});
+
+export const makePrintPreviews = Effect.fn("desktop.ipc.window.makePrintPreviews")(function* (
+  stateDir: string,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const random = yield* SecureRandom.SecureRandom;
+  const root = path.join(stateDir, "print-previews");
+  const pending = new Map<string, string>();
+  const owned = new Set<string>();
+  const remove = (file: string) =>
+    fs.remove(file, { force: true }).pipe(
+      Effect.tap(() =>
+        Effect.sync(() => {
+          owned.delete(file);
+        }),
+      ),
+      Effect.ignore,
+    );
+  yield* Effect.addFinalizer(() => Effect.forEach([...owned], remove, { discard: true }));
+
+  // Retry crash leftovers and files locked by an external viewer on the next launch.
+  const now = yield* Clock.currentTimeMillis;
+  const files = yield* fs.readDirectory(root).pipe(Effect.orElseSucceed(() => [] as string[]));
+  for (const name of files) {
+    if (!/^Print-[a-f0-9-]{36}\.pdf$/.test(name)) continue;
+    const file = path.join(root, name);
+    const stat = yield* fs.stat(file).pipe(Effect.option);
+    if (
+      Option.isSome(stat) &&
+      stat.value.type === "File" &&
+      Option.isSome(stat.value.mtime) &&
+      now - stat.value.mtime.value.getTime() > 86_400_000
+    )
+      yield* remove(file);
+  }
+
+  const stage = DesktopIpc.makeIpcMethod({
+    channel: IpcChannels.STAGE_PRINT_PREVIEW_CHANNEL,
+    payload: Schema.Uint8Array,
+    result: Schema.NullOr(Schema.String),
+    handler: Effect.fn("desktop.ipc.window.stagePrintPreview")(function* (pdf) {
+      if (
+        pdf.byteLength > MAX_PRINT_PREVIEW_BYTES ||
+        new TextDecoder().decode(pdf.subarray(0, 5)) !== "%PDF-"
+      )
+        return null;
+      const id = yield* random.uuidV4();
+      const file = path.join(root, "Print-" + id + ".pdf");
+      return yield* Effect.gen(function* () {
+        yield* fs.makeDirectory(root, { recursive: true, mode: 0o700 });
+        owned.add(file);
+        yield* fs
+          .writeFile(file, pdf, { mode: 0o600, flag: "wx" })
+          .pipe(Effect.onError(() => remove(file)));
+        pending.set(id, file);
+        return id;
+      }).pipe(Effect.orElseSucceed(() => null));
+    }),
+  });
+  const finish = DesktopIpc.makeIpcMethod({
+    channel: IpcChannels.FINISH_PRINT_PREVIEW_CHANNEL,
+    payload: Schema.Struct({ id: Schema.String, open: Schema.Boolean }),
+    result: Schema.Boolean,
+    handler: Effect.fn("desktop.ipc.window.finishPrintPreview")(function* ({ id, open }) {
+      const file = pending.get(id);
+      if (!file) return false;
+      pending.delete(id);
+      const opened =
+        open &&
+        (yield* Effect.promise(() =>
+          Electron.shell.openPath(file).then(
+            (error) => !error,
+            () => false,
+          ),
+        ));
+      if (!opened) yield* remove(file);
+      return opened;
+    }),
+  });
+  return { stage, finish };
 });
 
 export const openExternal = DesktopIpc.makeIpcMethod({

@@ -1,4 +1,4 @@
-import { hostPrintingEnabled } from "@agent-native/shell/editorSources";
+import { MAX_PRINT_PREVIEW_BYTES } from "@t3tools/contracts/ipc";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { toastManager } from "../ui/toast";
@@ -28,8 +28,6 @@ const MAX_TITLE_CHARS = 120;
 
 const PDF_OPEN_TIMEOUT_MS = 15_000;
 const PDF_PAGE_TIMEOUT_MS = 10_000;
-const PRINT_FRAME_TIMEOUT_MS = 15_000;
-const PRINT_PAINT_SETTLE_MS = 100;
 const PENDING_CONFIRM_TIMEOUT_MS = 60_000;
 const CONFIRM_CLICK_GUARD_MS = 500;
 const CHROMIUM_ACTIVATION_MS = 5_000;
@@ -295,22 +293,6 @@ export function parsePrintMessage(editorId: string, data: unknown): ParsedPrintM
   return { ok: false, reason: "damaged", jobId };
 }
 
-function pt(value: number): string {
-  return `${Math.round(value * 1000) / 1000}pt`;
-}
-
-function sameSize(a: PrintPaper, b: PrintPaper): boolean {
-  return Math.abs(a.widthPt - b.widthPt) <= 0.5 && Math.abs(a.heightPt - b.heightPt) <= 0.5;
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll("&", "&amp;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;");
-}
-
 export function planPdfPrintDpi(sheets: readonly PrintPaper[]): number[] {
   const count = Math.max(1, sheets.length);
   const base = count <= 100 ? 300 : count <= 300 ? 200 : 150;
@@ -321,59 +303,6 @@ export function planPdfPrintDpi(sheets: readonly PrintPaper[]): number[] {
     const cap = Math.sqrt(perPagePixelCap / squareInches);
     return Number.isFinite(cap) && cap > 0 ? Math.min(base, cap) : base;
   });
-}
-
-export function buildPrintDocumentHtml(
-  title: string,
-  paper: PrintPaper,
-  sheets: readonly {
-    readonly widthPt: number;
-    readonly heightPt: number;
-    readonly turned: boolean;
-    readonly url: string;
-  }[],
-): string {
-  const pw = pt(paper.widthPt);
-  const ph = pt(paper.heightPt);
-  let css =
-    `html,body{margin:0;padding:0;background:#fff}@page{size:${pw} ${ph};margin:0}` +
-    `div{position:relative;overflow:hidden;margin:0;padding:0;width:${pw};height:${ph};break-after:page;page-break-after:always}` +
-    `div:last-child{break-after:auto;page-break-after:auto}` +
-    `img{display:block;position:absolute;left:0;top:0;margin:0;padding:0;border:0}` +
-    `.turned img{width:${ph};height:${pw};transform-origin:0 0;transform:translate(0,${ph}) rotate(-90deg)}`;
-
-  const others: PrintPaper[] = [];
-  let body = "";
-  for (const sheet of sheets) {
-    if (!sheet.url.startsWith("blob:")) {
-      throw new Error("Print sheet image must be a host-created blob URL.");
-    }
-    const src = escapeHtml(sheet.url);
-    const size = { widthPt: sheet.widthPt, heightPt: sheet.heightPt };
-    if (sheet.turned) {
-      body += `<div class="turned"><img alt="" src="${src}"></div>`;
-    } else if (sameSize(size, paper)) {
-      body += `<div><img alt="" style="width:${pw};height:${ph}" src="${src}"></div>`;
-    } else {
-      let index = others.findIndex((other) => sameSize(other, size));
-      if (index === -1) {
-        index = others.length;
-        others.push(size);
-        const w = pt(sheet.widthPt);
-        const h = pt(sheet.heightPt);
-        css += `@page s${index}{size:${w} ${h};margin:0}div.s${index}{page:s${index};width:${w};height:${h}}`;
-      }
-      const w = pt(sheet.widthPt);
-      const h = pt(sheet.heightPt);
-      body += `<div class="s${index}"><img alt="" style="width:${w};height:${h}" src="${src}"></div>`;
-    }
-  }
-
-  return (
-    `<!doctype html><html><head><meta charset="utf-8">` +
-    `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src blob:; style-src 'unsafe-inline'">` +
-    `<title>${escapeHtml(title)}</title><style>${css}</style></head><body>${body}</body></html>`
-  );
 }
 
 function raceTimeoutAndAbort<T>(
@@ -592,10 +521,6 @@ export async function renderPdfToPrintSheets(
   }
 }
 
-interface ActivePrint {
-  readonly cleanup: () => void;
-}
-
 interface PrintBurstEntry {
   readonly at: number;
 }
@@ -628,7 +553,6 @@ interface QueuedConfirmEntry {
 
 export interface PrintCoordinator {
   activeController: AbortController | undefined;
-  activePrint: ActivePrint | undefined;
   lastHostInputAt: number;
   activationConsumedAt: number | undefined;
   pendingConfirm: PendingConfirmSlot | undefined;
@@ -644,7 +568,6 @@ export interface PrintCoordinator {
 export function createPrintCoordinator(): PrintCoordinator {
   return {
     activeController: undefined,
-    activePrint: undefined,
     lastHostInputAt: Number.NEGATIVE_INFINITY,
     activationConsumedAt: undefined,
     pendingConfirm: undefined,
@@ -706,7 +629,7 @@ export function startDesktopPrintInputMonitor(
   coordinator: PrintCoordinator = defaultCoordinator,
   now: () => number = Date.now,
 ): () => void {
-  if (!hostPrintingEnabled || !host) return () => {};
+  if (!host) return () => {};
   return trackHostInput(coordinator, host, now);
 }
 
@@ -718,53 +641,10 @@ function drainConfirmQueue(coordinator: PrintCoordinator) {
   }
 }
 
-/** Let the host renderer paint toast dismissal before a modal window.print() freezes the main thread. */
-function waitForHostPaint(doc: Document, signal?: AbortSignal): Promise<void> {
-  const view = doc.defaultView;
-  const raf = view?.requestAnimationFrame;
-  if (typeof raf !== "function") return Promise.resolve();
-  if (signal?.aborted) return Promise.reject(makePrintFailure("cancelled"));
-  return new Promise<void>((resolve, reject) => {
-    let firstId = 0;
-    let secondId = 0;
-    let settled = false;
-    const cancelRaf = view?.cancelAnimationFrame;
-    const cleanupWait = () => {
-      clearTimeout(fallbackTimer);
-      signal?.removeEventListener("abort", onAbort);
-      if (typeof cancelRaf === "function") {
-        if (firstId) cancelRaf.call(view, firstId);
-        if (secondId) cancelRaf.call(view, secondId);
-      }
-    };
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      cleanupWait();
-      resolve();
-    };
-    const onAbort = () => {
-      if (settled) return;
-      settled = true;
-      cleanupWait();
-      reject(makePrintFailure("cancelled"));
-    };
-    const fallbackTimer = setTimeout(finish, PRINT_PAINT_SETTLE_MS);
-    signal?.addEventListener("abort", onAbort, { once: true });
-    firstId = raf.call(view, () => {
-      if (settled) return;
-      secondId = raf.call(view, finish);
-    });
-  });
-}
-
 export interface PrintSheetsOptions {
   readonly signal?: AbortSignal;
-  readonly frameTimeoutMs?: number;
-  readonly coordinator?: PrintCoordinator;
   readonly isVisible?: () => boolean;
   readonly onBeforePrintDialog?: () => void;
-  readonly onWaitingForAfterPrint?: () => void;
 }
 
 export async function printSheetsInHost(
@@ -774,132 +654,47 @@ export async function printSheetsInHost(
   sheets: readonly PrintableSheet[],
   options?: PrintSheetsOptions,
 ): Promise<void> {
-  const coordinator = options?.coordinator ?? defaultCoordinator;
-  if (coordinator.activePrint) throw makePrintFailure("busy");
-  const body = doc.body;
-  if (!body) throw makePrintFailure("print-failed", "No host document body.");
-
+  const bridge = doc.defaultView?.desktopBridge;
+  if (!bridge?.stagePrintPreview || !bridge.finishPrintPreview)
+    throw makePrintFailure("print-not-started");
   const signal = options?.signal;
-  const frameTimeoutMs = options?.frameTimeoutMs ?? PRINT_FRAME_TIMEOUT_MS;
-
-  const urls = sheets.map((sheet) =>
-    URL.createObjectURL(new Blob([sheet.png], { type: "image/png" })),
-  );
-  // oxlint-disable-next-line react/iframe-missing-sandbox -- Sandbox is set immediately below (allow-same-origin allow-modals, no scripts).
-  const frame = doc.createElement("iframe");
-  frame.setAttribute("sandbox", "allow-same-origin allow-modals");
-  frame.setAttribute(
-    "style",
-    "position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;pointer-events:none",
-  );
-  frame.setAttribute("aria-hidden", "true");
-  frame.tabIndex = -1;
-
-  let cleaned = false;
-  const cleanup = () => {
-    if (cleaned) return;
-    cleaned = true;
-    frame.remove();
-    for (const url of urls) URL.revokeObjectURL(url);
-    if (coordinator.activePrint?.cleanup === cleanup) coordinator.activePrint = undefined;
+  if (signal?.aborted) throw makePrintFailure("cancelled");
+  // Electron's modal print panel can block both Quit and Cancel. Let the PDF viewer own it.
+  const worker = new Worker(new URL("./editorPrint.worker.ts", import.meta.url), {
+    type: "module",
+  });
+  const ready = Promise.withResolvers<Uint8Array>();
+  worker.onmessage = (event: MessageEvent<Uint8Array | null>) => {
+    if (event.data) ready.resolve(event.data);
+    else ready.reject(makePrintFailure("print-failed"));
   };
-  coordinator.activePrint = { cleanup };
-
+  worker.onerror = worker.onmessageerror = () => ready.reject(makePrintFailure("print-failed"));
+  let pdf: Uint8Array;
   try {
-    const html = buildPrintDocumentHtml(
-      title,
-      paper,
-      sheets.map((sheet, index) => ({
-        widthPt: sheet.widthPt,
-        heightPt: sheet.heightPt,
-        turned: sheet.turned,
-        url: urls[index]!,
-      })),
-    );
-    const loaded = new Promise<void>((resolve, reject) => {
-      frame.addEventListener("load", () => resolve(), { once: true });
-      frame.addEventListener("error", () => reject(makePrintFailure("print-failed")), {
-        once: true,
-      });
-    });
-    frame.srcdoc = html;
-    body.appendChild(frame);
-    await raceTimeoutAndAbort(loaded, frameTimeoutMs, signal, cleanup);
-
-    const contentWindow = frame.contentWindow;
-    const contentDoc = frame.contentDocument;
-    if (!contentWindow || !contentDoc) throw makePrintFailure("print-failed");
-
-    for (const img of Array.from(contentDoc.images)) {
-      if (typeof img.decode === "function") {
-        await raceTimeoutAndAbort(img.decode(), frameTimeoutMs, signal, cleanup);
-      }
-    }
-
-    if (signal?.aborted) throw makePrintFailure("cancelled");
-    if (options?.isVisible && !options.isVisible()) throw makePrintFailure("tab-switched");
-
-    let sawBeforePrint = false;
-    let sawAfterPrint = false;
-    let notifiedBeforeDialog = false;
-    const notifyBeforeDialog = () => {
-      if (notifiedBeforeDialog) return;
-      notifiedBeforeDialog = true;
-      options?.onBeforePrintDialog?.();
-    };
-    const finished = Promise.withResolvers<void>();
-    const onBeforePrint = () => {
-      sawBeforePrint = true;
-      notifyBeforeDialog();
-    };
-    const detach = () => {
-      contentWindow.removeEventListener("beforeprint", onBeforePrint);
-      contentWindow.removeEventListener("afterprint", onAfterPrint);
-      signal?.removeEventListener("abort", finishPrint);
-    };
-    const finishPrint = () => {
-      detach();
-      cleanup();
-      finished.resolve();
-    };
-    const onAfterPrint = () => {
-      sawAfterPrint = true;
-      finishPrint();
-    };
-    contentWindow.addEventListener("beforeprint", onBeforePrint, { once: true });
-    contentWindow.addEventListener("afterprint", onAfterPrint, { once: true });
-    signal?.addEventListener("abort", finishPrint, { once: true });
-
-    notifyBeforeDialog();
-    await waitForHostPaint(doc, signal);
-    if (signal?.aborted) {
-      detach();
-      throw makePrintFailure("cancelled");
-    }
-    if (options?.isVisible && !options.isVisible()) {
-      detach();
-      throw makePrintFailure("tab-switched");
-    }
-    contentWindow.focus();
-    contentWindow.print();
-
-    if (sawAfterPrint || cleaned) {
-      detach();
-      return;
-    }
-
-    if (!sawBeforePrint) {
-      detach();
-      cleanup();
-      throw makePrintFailure("print-not-started");
-    }
-
-    options?.onWaitingForAfterPrint?.();
-    await finished.promise;
-  } catch (error) {
-    cleanup();
-    throw error;
+    worker.postMessage({ title, paper, sheets }, []);
+    pdf = await raceTimeoutAndAbort(ready.promise, 60_000, signal, () => {});
+  } finally {
+    worker.terminate();
   }
+  if (signal?.aborted) throw makePrintFailure("cancelled");
+  if (options?.isVisible && !options.isVisible()) throw makePrintFailure("tab-switched");
+  if (pdf.byteLength > MAX_PRINT_PREVIEW_BYTES) throw makePrintFailure("too-large");
+  const finish = bridge.finishPrintPreview;
+  const staging = bridge.stagePrintPreview(pdf);
+  const discard = () => {
+    void staging.then((id) => (id ? finish(id, false) : false)).catch(() => {});
+  };
+  const id = await raceTimeoutAndAbort(staging, 15_000, signal, discard);
+  if (!id) throw makePrintFailure("print-not-started");
+  if (signal?.aborted || (options?.isVisible && !options.isVisible())) {
+    discard();
+    throw makePrintFailure(signal?.aborted ? "cancelled" : "tab-switched");
+  }
+  // Only commit the launch after the file is ready and the job is still current.
+  const opening = finish(id, true);
+  options?.onBeforePrintDialog?.();
+  const opened = await raceTimeoutAndAbort(opening, 15_000, signal, () => {});
+  if (!opened) throw makePrintFailure("print-not-started");
 }
 
 function failureNotice(reason: PrintFailureReason): {
@@ -1001,9 +796,6 @@ export interface PrintNotifier {
     readonly update: (description: string) => void;
     readonly close: () => void;
   };
-  readonly showDialogOpen: (onCancel: () => void) => {
-    readonly close: () => void;
-  };
   readonly offerPrintConfirm: (
     title: string,
     description: string,
@@ -1051,40 +843,6 @@ const defaultNotifier: PrintNotifier = {
         if (closed) return;
         toastManager.update(id, { description });
       },
-      close: () => {
-        if (closed) return;
-        closed = true;
-        toastManager.close(id);
-      },
-    };
-  },
-  showDialogOpen: (onCancel) => {
-    const cancelLabel = m(msg({ context: "verb, cancels a print job" })`Cancel`);
-    let closed = false;
-    const handleClose = () => {
-      if (closed) return;
-      closed = true;
-      onCancel();
-    };
-    const id = toastManager.add({
-      type: "info",
-      title: m(msg("Print dialog is open")),
-      description: m(msg("Finish printing, or cancel if the dialog already closed.")),
-      timeout: 0,
-      onClose: handleClose,
-      actionProps: {
-        children: cancelLabel,
-        onClick: () => {
-          if (closed) return;
-          toastManager.close(id);
-        },
-      },
-      data: {
-        onClose: handleClose,
-        instantDismiss: true,
-      },
-    });
-    return {
       close: () => {
         if (closed) return;
         closed = true;
@@ -1518,7 +1276,7 @@ export function connectEditorPrint(
       const noticeTitle = m(msg`Print "${{ title: docTitle }}" from ${{ app: appName }}?`);
       const noticeDescription = expiredSlowExport
         ? m(msg("Preparing took over a minute. Click Print to continue."))
-        : m(msg("Click Print to open the print dialog."));
+        : m(msg("Click Print to open a PDF, then choose Print in your PDF viewer."));
 
       const handleConfirmClick = () => {
         const slot = coordinator.pendingConfirm;
@@ -1628,14 +1386,11 @@ export function connectEditorPrint(
     confirmedFromNotice = false,
   ) => {
     let handedOffToHidden = false;
-    let dialogOpenNotice: { readonly close: () => void } | undefined;
     syncLastRealFocus();
     let focusBeforeDialog: Element | null = lastRealFocus ?? initialFocusTarget;
-    let cancelledFromToast = false;
     try {
       await printSheets(host.document, title, paper, sheets, {
         signal: controller.signal,
-        coordinator,
         isVisible,
         onBeforePrintDialog: () => {
           const current = host.document?.activeElement ?? null;
@@ -1644,14 +1399,6 @@ export function connectEditorPrint(
             lastRealFocus = current;
           }
           progress.close();
-        },
-        onWaitingForAfterPrint: () => {
-          dialogOpenNotice = notifier.showDialogOpen(() => {
-            cancelledFromToast = true;
-            refundBurstEntry(burstEntry);
-            releaseJobLock(controller);
-            controller.abort();
-          });
         },
       });
     } catch (error) {
@@ -1677,15 +1424,11 @@ export function connectEditorPrint(
         isPrintJobFailure(error) && error.reason !== "cancelled" ? error.reason : "print-failed";
       recordFailure(title, reason);
     } finally {
-      dialogOpenNotice?.close();
       if (!handedOffToHidden) {
         progress.close();
         releaseJobLock(controller);
         notifyGuestDone(jobId);
-        restoreFocusTarget(
-          cancelledFromToast ? lastRealFocus : focusBeforeDialog,
-          cancelledFromToast || confirmedFromNotice,
-        );
+        restoreFocusTarget(focusBeforeDialog, confirmedFromNotice);
       }
     }
   };
@@ -1695,7 +1438,7 @@ export function connectEditorPrint(
     request: PrintRequest,
     opts: { readonly confirmed: boolean },
   ) => {
-    if (coordinator.activeController || coordinator.activePrint) {
+    if (coordinator.activeController) {
       notifyGuestDone(jobId);
       showFailure("busy");
       return;
@@ -1819,7 +1562,7 @@ export function connectEditorPrint(
         waiting.title,
         false,
         () => {
-          if (coordinator.activeController || coordinator.activePrint) {
+          if (coordinator.activeController) {
             refundBurstEntry(waiting.burstEntry);
             notifyGuestDone(waiting.jobId);
             showFailure("busy");
@@ -1914,7 +1657,7 @@ export function connectEditorPrint(
       return;
     }
 
-    if (coordinator.activeController || coordinator.activePrint) {
+    if (coordinator.activeController) {
       notifyGuestDone(parsed.jobId);
       showFailure("busy");
       return;
@@ -1950,6 +1693,14 @@ export function connectEditorPrint(
     });
   };
 
+  const cancelPreparation = () => {
+    const controller = currentJobController;
+    if (controller) {
+      releaseJobLock(controller);
+      controller.abort();
+    }
+  };
+  host.addEventListener("pagehide", cancelPreparation);
   host.addEventListener("focusin", onHostFocusIn, { capture: true, passive: true });
   host.addEventListener("blur", onHostBlur, { passive: true });
   host.addEventListener("message", onMessage);
@@ -1967,11 +1718,8 @@ export function connectEditorPrint(
       missedPrintNote = undefined;
       clearOwnConfirm(true);
       clearPendingHidden(true);
-      const controller = currentJobController;
-      if (controller) {
-        releaseJobLock(controller);
-        controller.abort();
-      }
+      host.removeEventListener("pagehide", cancelPreparation);
+      cancelPreparation();
     },
   };
 }
