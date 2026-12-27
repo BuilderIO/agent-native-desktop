@@ -149,8 +149,11 @@
 }
 /* Always takes its space, so Get stays put when the chat link appears. */
 .modActions [data-mod-chat] {
+  display: grid;
   flex-shrink: 0;
+  place-items: center;
   width: 28px;
+  height: 28px;
 }
 .previewLink {
   display: inline-flex;
