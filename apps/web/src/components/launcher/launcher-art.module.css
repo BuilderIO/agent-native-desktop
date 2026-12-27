@@ -41,6 +41,7 @@
   }
 }
 
+/* One neutral surface behind the picture and the text, as on the website. */
 .tile {
   position: relative;
   isolation: isolate;
@@ -48,49 +49,50 @@
   flex: 1;
   flex-direction: column;
   width: 100%;
+  background: color-mix(in srgb, var(--foreground) 5%, var(--background));
+  border: 1px solid var(--border);
+  border-radius: 14px;
 }
 .picture {
   position: relative;
   flex-shrink: 0;
-  border-radius: 14px 14px 0 0;
-}
-/* Reserve a 16:10 frame in the gradient so media can't push neighboring titles apart. */
-.picture:not(.hero *) {
-  position: absolute;
-  inset: 0 0 auto;
   aspect-ratio: 16 / 10;
+  border-radius: 13px 13px 0 0;
 }
-.picture:not(.hero *) + .cover {
-  padding-top: calc(62.5% + 22px);
-  border-radius: 14px;
-}
-.picture:not(.hero *) > :first-child {
+/* Pictures start at the tile's top edge and span it. Wide ones leave their spare height above the
+   text, so the names in a row line up. Tall ones lose their bottom edge. */
+.media {
   position: absolute;
   inset: 0;
-  height: 100%;
+  display: grid;
+  align-items: start;
+  overflow: hidden;
+  border-radius: inherit;
 }
-.picture:not(.hero *) :is(img, video) {
-  object-fit: contain;
-  object-position: top;
-}
-.picture:not(.hero *) video {
-  background: transparent;
+.media > * {
+  border-radius: 0;
 }
 .cover {
   display: flex;
   flex: 1;
   flex-direction: column;
   align-items: flex-start;
+  gap: 14px;
   min-width: 0;
-  padding: 22px 20px 18px;
-  background-image: linear-gradient(#f7f5f94d, #f7f5f94d), var(--promo-day);
-  border-radius: 0 0 14px 14px;
+  padding: 20px;
 }
-.cover:first-child {
-  border-radius: 14px;
+.heading {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
 }
-:global(.dark) .cover {
-  background-image: linear-gradient(#eae8f140, #eae8f140), var(--promo-night);
+/* Mods sit in pairs, so their names line up even when one description is longer. */
+.tile[data-mod] .heading {
+  align-self: stretch;
+  align-items: flex-start;
 }
 .feature {
   display: flex;
@@ -123,80 +125,96 @@
 .coverName {
   font-weight: 700;
   letter-spacing: -0.035em;
-  font-size: clamp(18px, 4.6cqw, 28px);
+  font-size: clamp(18px, 3.6cqw, 22px);
   line-height: 1.12;
 }
 .coverPitch {
-  margin-block: 0.5em 14px;
+  margin-top: 0.4em;
   font-size: 15px;
-  font-weight: 450;
+  color: color-mix(in srgb, var(--foreground) 72%, transparent);
   line-height: 1.35;
   text-wrap: pretty;
-}
-.previewLink {
-  margin-top: auto;
 }
 .action,
 .modActions {
   position: relative;
   z-index: 20;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   max-width: 100%;
-}
-.action {
-  height: 30px;
 }
 .modActions {
   gap: 6px;
 }
-.previewLink,
-.action > button,
-.action [data-store-action] {
+/* Always takes its space, so Get stays put when the chat link appears. */
+.modActions [data-mod-chat] {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
+.previewLink {
   display: inline-flex;
+  flex-shrink: 0;
   align-items: center;
-  border: 0;
-  background: #ffffffeb;
-  color: var(--promo-ink);
+  height: 28px;
+  padding: 0 14px;
+  background: var(--foreground);
   border-radius: 999px;
-  height: 30px;
-  padding: 0 15px;
+  color: var(--background);
   font-size: 13px;
   font-weight: 600;
 }
-.action > button:hover,
-.action [data-store-action]:hover {
-  background: white;
+@container (width >= 480px) {
+  .cover {
+    flex-flow: row wrap;
+    align-items: center;
+  }
+  /* Mods can have several actions. Ones that don't fit beside the name move below it. */
+  .heading {
+    flex: 1 1 14rem;
+  }
+  .modActions [data-mod-chat] {
+    order: -1;
+  }
 }
 /* Featured shows one app at a time, so the picture sits beside the text when there is room. */
 .hero {
   grid-auto-columns: 100%;
 }
-.hero > article {
-  align-items: center;
-}
 @container (width >= 480px) {
   .hero .tile {
     flex-direction: row-reverse;
-    gap: 12px;
+    padding: 12px;
   }
   .hero .picture {
     align-self: center;
     width: 62%;
+    border-radius: 8px;
   }
-  .hero .picture,
-  .hero .cover {
-    border-radius: 14px;
+  .hero .media {
+    align-items: safe center;
   }
-  .hero .cover {
+  .hero .tile .cover {
+    flex-flow: column;
+    align-items: flex-start;
     justify-content: center;
     padding: clamp(16px, 3cqw, 40px);
   }
-  .hero .feature {
+  .hero .heading {
     flex: none;
   }
   .hero .coverName {
     font-size: clamp(20px, 3.4cqw, 40px);
+  }
+}
+/* At mid widths the icon sits above the title so long names keep the full text width. */
+@container (480px <= width < 720px) {
+  .hero .heading {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 .appBadge {
@@ -215,30 +233,17 @@
   height: 100%;
   object-fit: contain;
 }
-.picture .appBadge {
-  bottom: -12px;
+.modIcon {
+  position: relative;
+  flex-shrink: 0;
+}
+.modIcon .appBadge {
+  bottom: -4px;
   left: auto;
-  inset-inline-start: 16px;
-  height: 36px;
+  inset-inline-end: -4px;
+  height: 20px;
   transform: none;
 }
 .orcaIcon {
   background: linear-gradient(135deg, #4085fc, #0b152b);
-}
-.tile[data-mod] .cover {
-  --contrast-muted-foreground: currentColor;
-  --contrast-foreground: currentColor;
-  --secondary: #ffffffeb;
-  --contrast-secondary-foreground: var(--promo-ink);
-  --background: #ffffffeb;
-  --border: #0002;
-}
-/* Store Get uses foreground for the pill and background for its label. */
-.modActions [data-store-action="get"] {
-  --contrast-foreground: var(--secondary);
-  --background: var(--contrast-secondary-foreground);
-}
-.modActions [data-store-action="open"] {
-  background: var(--secondary);
-  color: var(--contrast-secondary-foreground);
 }

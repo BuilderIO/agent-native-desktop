@@ -16,8 +16,8 @@ import { isExternalNativeApp } from "./nativeExternalClient";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { acquire, reserveInstallFailure, showSetupPage, useLibrary } from "./library";
+import { nativeInstallRefusalMessage } from "./launcherError";
 import { source } from "./sourceClient";
-import { handyMessage } from "./launcherError";
 
 export function AppGet({
   app,
@@ -147,8 +147,16 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
       failInline(app.name, () => getCatalogApp(app, router, showSetup));
       return;
     }
-    const refusal = outcome === "handyRunning" || outcome === "handyPersonal" ? outcome : undefined;
-    const failureMessage = refusal ? handyMessage(refusal) : installFailureText(app.name, outcome);
+    const refusal =
+      outcome === "handyRunning" ||
+      outcome === "handyPersonal" ||
+      outcome === "openWhisprRunning" ||
+      outcome === "openWhisprNewer"
+        ? outcome
+        : undefined;
+    const failureMessage = refusal
+      ? nativeInstallRefusalMessage(refusal)
+      : installFailureText(app.name, outcome);
     if (setup) {
       const failed =
         outcome &&

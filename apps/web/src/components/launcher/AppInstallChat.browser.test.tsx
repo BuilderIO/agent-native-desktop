@@ -1125,15 +1125,24 @@ it("uses a connected Pi provider after Browse the Store without another sign-in"
 });
 
 it.each([
-  "Quit Handy first, then try again in Agent-Native.",
-  "Handy is already installed outside Agent-Native. Use that copy to keep your login settings unchanged.",
-])("shows the Handy Get refusal without AI repair: %s", async (reason) => {
+  ["Handy", "Quit Handy first, then try again in Agent-Native."],
+  [
+    "Handy",
+    "Handy is already installed outside Agent-Native. Use that copy to keep your login settings unchanged.",
+  ],
+  [
+    "OpenWhispr",
+    "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+  ],
+  ["OpenWhispr", "This profile needs a newer version of OpenWhispr. Both tools are off."],
+])("shows the %s Get refusal without AI repair: %s", async (name, reason) => {
+  const id = name.toLowerCase();
   using _agent = setupAgent();
   connected = false;
   source.mockImplementation(async ({ action }) => {
     if (action === "nativeExternalInstall")
       throw new Error("Error invoking remote method 'desktop:launcher-source': Error: " + reason);
-    return { nativeExternal: { id: "handy", installed: false, running: false, mods: [] } };
+    return { nativeExternal: { id, installed: false, running: false, mods: [] } };
   });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -1143,13 +1152,16 @@ it.each([
     </GTProvider>,
   );
   try {
-    await screen.getByRole("searchbox", { name: "Search" }).fill("Handy");
-    await screen.getByRole("button", { name: "Get Handy", exact: true }).first().click();
+    await screen.getByRole("searchbox", { name: "Search" }).fill(name);
+    await screen
+      .getByRole("button", { name: `Get ${name}`, exact: true })
+      .first()
+      .click();
     await expect.element(screen.getByText(reason, { exact: true })).toBeVisible();
     expect(screen.getByRole("button", { name: "Connect AI", exact: true }).query()).toBeNull();
     expect(readConnectAi()).toBeNull();
     expect(sendTurn).not.toHaveBeenCalled();
-    expect(isAppInstalled("handy")).toBe(false);
+    expect(isAppInstalled(id)).toBe(false);
   } finally {
     clearError();
   }

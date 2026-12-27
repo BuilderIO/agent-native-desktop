@@ -84,10 +84,12 @@ type Runtime = {
 };
 import {
   formatLauncherError,
-  handyMessage,
-  handyRefusal,
   mailCraftBlocked,
   mailCraftQuitMessage,
+  nativeInstallRefusal,
+  nativeInstallRefusalMessage,
+  openWhisprRemovalBlocked,
+  uninstallQuitMessage,
 } from "./launcherError";
 export { formatLauncherError };
 
@@ -2636,7 +2638,7 @@ export async function acquire(
 ) {
   if (typeof input !== "string" && "install" in input) {
     const { install } = input;
-    let failureReason: "spaceFailed" | "downloadFailed" | ReturnType<typeof handyRefusal>;
+    let failureReason: "spaceFailed" | "downloadFailed" | ReturnType<typeof nativeInstallRefusal>;
     const done = await runStoreInstall(
       app.id,
       install,
@@ -2654,7 +2656,7 @@ export async function acquire(
         if (result.status === "failed") {
           if (result.detail === installHints.space) failureReason = "spaceFailed";
           else if (result.detail === installHints.download) failureReason = "downloadFailed";
-          else failureReason = handyRefusal(app.id, result.detail);
+          else failureReason = nativeInstallRefusal(app.id, result.detail);
         }
         return result;
       },
@@ -3261,10 +3263,10 @@ export async function acquire(
         issue = installSummary;
         repairable = false;
       }
-      const refusal = handyRefusal(app.id, detail);
+      const refusal = nativeInstallRefusal(app.id, detail);
       if (refusal) {
         issue = detail;
-        installSummary = handyMessage(refusal);
+        installSummary = nativeInstallRefusalMessage(refusal);
         repairable = false;
       }
       if (nativeMailCraft(app.id) && detail === mailCraftQuitMessage()) {
@@ -3283,8 +3285,8 @@ export async function acquire(
     }
     if (!stillHere()) return "superseded" as const;
     const rawReason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
-    const blocked = handyRefusal(app.id, rawReason);
-    const reason = blocked ? handyMessage(blocked) : rawReason;
+    const blocked = nativeInstallRefusal(app.id, rawReason);
+    const reason = blocked ? nativeInstallRefusalMessage(blocked) : rawReason;
     patch({
       error:
         app.id === t3App.id &&
@@ -3852,9 +3854,12 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
     if (receipt) trackAppRemoved(app.id);
     return true;
   } catch (error) {
-    const busy = handyRefusal(app.id, formatLauncherError(error, "")) === "handyRunning";
-    if (busy || mailCraftBlocked(app.id, error)) {
-      patch({ busy: null, error: busy ? handyMessage("handyRunning") : mailCraftQuitMessage() });
+    if (
+      nativeInstallRefusal(app.id, formatLauncherError(error, "")) === "handyRunning" ||
+      mailCraftBlocked(app.id, error) ||
+      openWhisprRemovalBlocked(app.id, error)
+    ) {
+      patch({ busy: null, error: uninstallQuitMessage(app.id) });
       return "busy" as const;
     }
     patch({

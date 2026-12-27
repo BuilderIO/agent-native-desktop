@@ -410,36 +410,50 @@ it.each([
   },
 );
 
-it("keeps Handy installed without AI recovery when it is running", async () => {
-  const reason = "Quit Handy first, then try again in Agent-Native.";
-  vi.clearAllMocks();
-  const target = editors.find((entry) => entry.id === "handy")!;
-  rememberNativeInstall(target.id, "0.10.3");
-  const receipt = removalReceipt(target.id);
-  source.mockImplementation(async ({ action }) => {
-    if (action === "nativeExternalRemove")
-      throw new Error("Error invoking remote method 'desktop:launcher-source': Error: " + reason);
-    return { nativeExternal: { id: target.id, installed: true, mods: [] } };
-  });
-  await using _screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <ToastProvider>
-        <ConfirmDialogHost />
-      </ToastProvider>
-    </GTProvider>,
-  );
-  try {
-    const done = uninstallApp(target);
-    const dialog = page.getByRole("alertdialog");
-    await expect.element(dialog).toBeVisible();
-    await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
-    expect(await done).toBe("busy");
-    await expect.element(page.getByText(reason, { exact: true })).toBeVisible();
-    expect(removalReceipt(target.id)).toBe(receipt);
-    expect(handoff).not.toHaveBeenCalled();
-    expect(open).not.toHaveBeenCalled();
-  } finally {
-    source.mockResolvedValue({ nativeExternal: { id: target.id, installed: false, mods: [] } });
-    await removeEditor(target);
-  }
-});
+const quitHandy = "Quit Handy first, then try again in Agent-Native.";
+const quitOpenWhispr =
+  "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.";
+it.each([
+  ["handy", "0.10.3", quitHandy, quitHandy],
+  ["openwhispr", "1.12.8", quitOpenWhispr, quitOpenWhispr],
+  [
+    "openwhispr",
+    "1.12.8",
+    "Quit the running isolated OpenWhispr instance before removing it.",
+    quitOpenWhispr,
+  ],
+])(
+  "keeps %s installed without AI recovery when busy (%s): %s",
+  async (id, version, reason, message) => {
+    vi.clearAllMocks();
+    const target = editors.find((entry) => entry.id === id)!;
+    rememberNativeInstall(target.id, version);
+    const receipt = removalReceipt(target.id);
+    source.mockImplementation(async ({ action }) => {
+      if (action === "nativeExternalRemove")
+        throw new Error("Error invoking remote method 'desktop:launcher-source': Error: " + reason);
+      return { nativeExternal: { id: target.id, installed: true, mods: [] } };
+    });
+    await using _screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <ToastProvider>
+          <ConfirmDialogHost />
+        </ToastProvider>
+      </GTProvider>,
+    );
+    try {
+      const done = uninstallApp(target);
+      const dialog = page.getByRole("alertdialog");
+      await expect.element(dialog).toBeVisible();
+      await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
+      expect(await done).toBe("busy");
+      await expect.element(page.getByText(message, { exact: true })).toBeVisible();
+      expect(removalReceipt(target.id)).toBe(receipt);
+      expect(handoff).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      source.mockResolvedValue({ nativeExternal: { id: target.id, installed: false, mods: [] } });
+      await removeEditor(target);
+    }
+  },
+);

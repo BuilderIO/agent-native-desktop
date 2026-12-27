@@ -68,6 +68,7 @@ const collections = [
       "hex",
       "handy",
       "meetily",
+      "openwhispr",
       "helio",
       "audacity",
       "hyperframes",

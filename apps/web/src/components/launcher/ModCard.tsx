@@ -1,4 +1,3 @@
-import type { StorePalette } from "./storePalette";
 import { cn } from "~/lib/utils";
 import { ModChatLink } from "./ModChatLink";
 import { StoreTitle } from "./StoreTitle";
@@ -60,7 +59,6 @@ type ModCardProps = {
   // Blocks Get and Manage only. People can still read a mod while the installer is busy.
   actionsDisabled?: boolean | undefined;
   promoId?: string | undefined;
-  palette?: StorePalette | undefined;
   detailOnly?: boolean;
   error?: string | undefined;
   feedback?: ReactNode;
@@ -220,7 +218,7 @@ export function ModCard(props: ModCardProps) {
   const chat = viewProgress ? (
     <ModChatLink
       progress={"pending" in props && !!props.pending}
-      showLabel={tile || detail}
+      showLabel={detail}
       onClick={() => void viewProgress()}
     />
   ) : null;
@@ -400,14 +398,14 @@ export function ModCard(props: ModCardProps) {
           pitch={pitch || summary}
           image={images[0]}
           video={video}
+          icon={icon}
           badge={badge}
-          palette={props.palette}
           onSelect={showDetails}
           triggerRef={restoreTrigger}
           action={
             <>
               {action}
-              {chat}
+              {"viewProgress" in props && <span data-mod-chat="">{chat}</span>}
               {!chat && setupNote && (
                 <span role="status" className="min-w-0 truncate text-xs font-medium">
                   {setupNote}

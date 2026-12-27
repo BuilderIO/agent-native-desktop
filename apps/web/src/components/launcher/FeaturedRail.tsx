@@ -1,5 +1,4 @@
 import { shuffled } from "@agent-native/shell/storeShuffle";
-import { storePalettes, type StorePalette } from "./storePalette";
 import { StoreVideo, type StoreClip } from "./StoreVideo";
 import { ModAppLabel } from "./ModListing";
 import { StoreTitle } from "./StoreTitle";
@@ -199,7 +198,7 @@ export function DiscoverGrid({ children, label }: { children: ReactNode; label: 
     </div>
   );
 }
-// The one promo tile for apps and mods. Color sits behind the text only.
+// The one promo tile for apps and mods.
 export function StoreTile({
   id,
   mod = false,
@@ -211,7 +210,7 @@ export function StoreTile({
   badge,
   cta,
   ctaVisible = false,
-  palette: assigned,
+  icon,
   onSelect,
   triggerRef,
   action,
@@ -226,13 +225,12 @@ export function StoreTile({
   readonly badge?: ReactNode;
   readonly cta?: ReactNode;
   readonly ctaVisible?: boolean;
-  readonly palette?: StorePalette | undefined;
+  readonly icon?: ReactNode;
   readonly onSelect: (trigger: HTMLElement) => void;
   readonly triggerRef?: Ref<HTMLButtonElement> | undefined;
   readonly action?: ReactNode;
 }) {
   const dom = useId();
-  const palette = assigned ?? storePalettes([id])[0]!;
   return (
     <div
       className={cn(styles.tile, video && "group")}
@@ -240,36 +238,47 @@ export function StoreTile({
     >
       {image && (
         <div className={styles.picture}>
-          <TilePicture src={image} video={video} />
-          {badge}
+          <div className={styles.media}>
+            <TilePicture src={image} video={video} />
+          </div>
         </div>
       )}
-      <div className={styles.cover} data-palette={palette.family} style={palette.style}>
-        <button
-          type="button"
-          ref={triggerRef}
-          className={styles.feature}
-          aria-labelledby={cta ? `${dom}-name ${dom}-action` : `${dom}-name`}
-          aria-describedby={`${dom}-pitch`}
-          onClick={(event) => onSelect(event.currentTarget)}
-        >
-          <StoreTitle id={`${dom}-name`} className={styles.coverName}>
-            {name}
-          </StoreTitle>
-          {app && (
-            <span className="mt-1 text-xs">
-              <ModAppLabel app={app} />
+      <div className={styles.cover}>
+        <div className={styles.heading}>
+          {badge ? (
+            <span className={styles.modIcon}>
+              {icon}
+              {badge}
             </span>
+          ) : (
+            icon
           )}
-          <StoreTitle id={`${dom}-pitch`} className={styles.coverPitch}>
-            {pitch}
-          </StoreTitle>
-          {cta && (
-            <span id={`${dom}-action`} className={ctaVisible ? styles.previewLink : "sr-only"}>
-              {cta}
-            </span>
-          )}
-        </button>
+          <button
+            type="button"
+            ref={triggerRef}
+            className={styles.feature}
+            aria-labelledby={cta ? `${dom}-name ${dom}-action` : `${dom}-name`}
+            aria-describedby={`${dom}-pitch`}
+            onClick={(event) => onSelect(event.currentTarget)}
+          >
+            <StoreTitle id={`${dom}-name`} className={styles.coverName}>
+              {name}
+            </StoreTitle>
+            {app && (
+              <span className="mt-1 text-xs">
+                <ModAppLabel app={app} />
+              </span>
+            )}
+            <StoreTitle id={`${dom}-pitch`} className={styles.coverPitch}>
+              {pitch}
+            </StoreTitle>
+          </button>
+        </div>
+        {cta && (
+          <span id={`${dom}-action`} className={ctaVisible ? styles.previewLink : "sr-only"}>
+            {cta}
+          </span>
+        )}
         {action ? <div className={mod ? styles.modActions : styles.action}>{action}</div> : null}
       </div>
     </div>

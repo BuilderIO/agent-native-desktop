@@ -134,7 +134,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://openwhispr.com/",
     summary: msg("Dictate or transcribe audio files locally on an Apple silicon Mac."),
     category: msg("Audio"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: nativeToolListings.filter((mod) => mod.appId === "openwhispr"),
   },
   {
