@@ -1,4 +1,8 @@
 {
+  "708a436043e9f8aa": "Transcription par lot",
+  "2e26e7ab519edbc7": "Transcrivez plusieurs enregistrements en local et regroupez-les dans un seul fichier texte.",
+  "066a9b64dcd675c4": "Vocabulaire tiré de vos textes",
+  "7fd547dc0c4d7909": "Repérez les noms et les sigles dans le texte collé, puis ajoutez ceux de votre choix à Hex.",
   "2b56a5d7f20ad88d": [
     ["appName"],
     " met plus longtemps que d'habitude à démarrer. Il s'ouvrira dès qu'il sera prêt."
@@ -23141,9 +23145,10 @@
   "ca1c64de5c5d98e6": "Merge shades",
   "922399674234f147": "Preview similar fills on the canvas, then merge them in one undoable step.",
   "32a538a282f7b066": "Trace branch",
+  "a62e08aca4ef0291": "Repérez les nœuds inaccessibles depuis le nœud choisi sans modifier le code source DOT.",
   "10f6d397609bca43": "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",
   "adc68b7b9be8ecf4": "Shortest route",
-  "36b4f3f40f6cd5f4": "Faites un clic droit sur un nœud de départ, cliquez sur une destination et voyez l'itinéraire avec le moins d'arêtes mis en surbrillance.",
+  "0134f54a2607201e": "Affichez le chemin qui comporte le moins d’arêtes entre deux nœuds.",
   "f498980f2a6c7b9c": "Create patch",
   "cf4cb498d387f9f5": "Comparez deux versions de votre JSON et copiez ou téléchargez les modifications sous forme de patch.",
   "e07700886547edc1": "Find outliers",

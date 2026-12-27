@@ -24,9 +24,15 @@ async function resolveTool() {
     "native/StoreTools",
   );
   await NodeUtil.promisify(NodeChildProcess.execFile)("/usr/bin/swiftc", [
-    ...["main", "Bruno", "CompareEdits", "CompareFolders", "ReviewChanges", "DiagramReview"].map(
-      (file) => NodePath.join(root, file + ".swift"),
-    ),
+    ...[
+      "main",
+      "Bruno",
+      "CompareEdits",
+      "CompareFolders",
+      "ReviewChanges",
+      "DiagramReview",
+      "Hex",
+    ].map((file) => NodePath.join(root, file + ".swift")),
     "-o",
     binary,
   ]);

@@ -1,4 +1,8 @@
 {
+  "708a436043e9f8aa": "一括文字起こし",
+  "2e26e7ab519edbc7": "複数の録音をローカルで文字起こしし、1 つのテキストファイルにまとめて保存します。",
+  "066a9b64dcd675c4": "文章から単語を登録",
+  "7fd547dc0c4d7909": "貼り付けた文章から名前や略語を見つけ、選んだものを Hex に追加します。",
   "2b56a5d7f20ad88d": [
     ["appName"],
     "は通常より起動に時間がかかっています。準備ができ次第、自動的に開きます。"
@@ -21997,9 +22001,10 @@
   "ca1c64de5c5d98e6": "Merge shades",
   "922399674234f147": "Preview similar fills on the canvas, then merge them in one undoable step.",
   "32a538a282f7b066": "Trace branch",
+  "a62e08aca4ef0291": "DOT ソースを書き換えずに、選択したノードから到達できないノードを確認できます。",
   "10f6d397609bca43": "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",
   "adc68b7b9be8ecf4": "Shortest route",
-  "36b4f3f40f6cd5f4": "開始ノードを右クリックし、目的地をクリックすると、辺の数が最も少ない経路が強調表示されます。",
+  "0134f54a2607201e": "2 つのノード間で辺の数が最も少ない経路を表示します。",
   "f498980f2a6c7b9c": "Create patch",
   "cf4cb498d387f9f5": "2つのバージョンの JSON を比較し、変更点をパッチとしてコピーまたはダウンロードします。",
   "e07700886547edc1": "Find outliers",

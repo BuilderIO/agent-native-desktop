@@ -1,4 +1,8 @@
 {
+  "708a436043e9f8aa": "일괄 받아쓰기",
+  "2e26e7ab519edbc7": "기기에서 여러 녹음을 텍스트로 변환하고 하나의 텍스트 파일로 저장하세요.",
+  "066a9b64dcd675c4": "글에서 단어 추출",
+  "7fd547dc0c4d7909": "붙여넣은 글에서 이름과 약어를 찾고 원하는 항목을 Hex에 추가하세요.",
   "2b56a5d7f20ad88d": [
     ["appName"],
     "의 시작이 평소보다 오래 걸리고 있습니다. 준비가 되면 자동으로 열립니다."
@@ -21857,9 +21861,10 @@
   "ca1c64de5c5d98e6": "Merge shades",
   "922399674234f147": "Preview similar fills on the canvas, then merge them in one undoable step.",
   "32a538a282f7b066": "Trace branch",
+  "a62e08aca4ef0291": "DOT 소스를 수정하지 않고 선택한 노드에서 도달할 수 없는 노드를 확인하세요.",
   "10f6d397609bca43": "Right-click any rendered node to dim unreachable nodes without rewriting your DOT source. Press Escape to clear.",
   "adc68b7b9be8ecf4": "Shortest route",
-  "36b4f3f40f6cd5f4": "시작 노드를 오른쪽 클릭하고 목적지를 클릭하면 간선 수가 가장 적은 경로가 강조 표시됩니다.",
+  "0134f54a2607201e": "두 노드 사이에서 간선 수가 가장 적은 경로를 확인하세요.",
   "f498980f2a6c7b9c": "Create patch",
   "cf4cb498d387f9f5": "두 버전의 JSON을 비교하고 변경 사항을 패치로 복사하거나 다운로드합니다.",
   "e07700886547edc1": "Find outliers",
