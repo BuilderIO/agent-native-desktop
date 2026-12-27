@@ -82,7 +82,13 @@ type Runtime = {
   rollback?(id: string, expectedVersion: string, expectedSha256?: string): Promise<Edition>;
   remove(id: string): Promise<void>;
 };
-import { formatLauncherError, mailCraftBlocked, mailCraftQuitMessage } from "./launcherError";
+import {
+  formatLauncherError,
+  handyMessage,
+  handyRefusal,
+  mailCraftBlocked,
+  mailCraftQuitMessage,
+} from "./launcherError";
 export { formatLauncherError };
 
 const runtime = (globalThis as typeof globalThis & { launcherPackages?: Runtime }).launcherPackages;
@@ -2630,7 +2636,7 @@ export async function acquire(
 ) {
   if (typeof input !== "string" && "install" in input) {
     const { install } = input;
-    let failureReason: "spaceFailed" | "downloadFailed" | undefined;
+    let failureReason: "spaceFailed" | "downloadFailed" | ReturnType<typeof handyRefusal>;
     const done = await runStoreInstall(
       app.id,
       install,
@@ -2648,6 +2654,7 @@ export async function acquire(
         if (result.status === "failed") {
           if (result.detail === installHints.space) failureReason = "spaceFailed";
           else if (result.detail === installHints.download) failureReason = "downloadFailed";
+          else failureReason = handyRefusal(app.id, result.detail);
         }
         return result;
       },
@@ -3254,6 +3261,12 @@ export async function acquire(
         issue = installSummary;
         repairable = false;
       }
+      const refusal = handyRefusal(app.id, detail);
+      if (refusal) {
+        issue = detail;
+        installSummary = handyMessage(refusal);
+        repairable = false;
+      }
       if (nativeMailCraft(app.id) && detail === mailCraftQuitMessage()) {
         installSummary = issue = detail;
         repairable = false;
@@ -3269,7 +3282,9 @@ export async function acquire(
       });
     }
     if (!stillHere()) return "superseded" as const;
-    const reason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
+    const rawReason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
+    const blocked = handyRefusal(app.id, rawReason);
+    const reason = blocked ? handyMessage(blocked) : rawReason;
     patch({
       error:
         app.id === t3App.id &&
@@ -3837,8 +3852,9 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
     if (receipt) trackAppRemoved(app.id);
     return true;
   } catch (error) {
-    if (mailCraftBlocked(app.id, error)) {
-      patch({ busy: null, error: mailCraftQuitMessage() });
+    const busy = handyRefusal(app.id, formatLauncherError(error, "")) === "handyRunning";
+    if (busy || mailCraftBlocked(app.id, error)) {
+      patch({ busy: null, error: busy ? handyMessage("handyRunning") : mailCraftQuitMessage() });
       return "busy" as const;
     }
     patch({

@@ -32,6 +32,7 @@ async function resolveTool() {
       "CompareFolders",
       "ReviewChanges",
       "DiagramReview",
+      "Handy",
       "Hex",
       "NativeGuestWindow",
       "Meetily",

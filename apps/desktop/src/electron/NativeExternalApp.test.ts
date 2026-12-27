@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Unit tests exercise temp directories and mocked dmg/codesign runners.
 // oxlint-disable effecttsgo/global-timers -- Helper pipe tests schedule short delays between stdin chunks.
+import * as storeTool from "./StoreTool.ts";
 import * as hexControl from "./HexControl.ts";
 import * as meetilyControl from "./MeetilyControl.ts";
 import * as NodeVM from "node:vm";
@@ -115,22 +116,41 @@ describe("createNativeExternalApps", () => {
     const root = await makeTempDir();
     const app = NodePath.join(root, "handy", "Handy.app");
     const system = NodePath.join(root, "system", "Handy.app");
+    using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
+    let owner = "running";
     const base = makeRunner("handy");
+    const fetchImpl = vi.fn(base.fetchImpl);
     const spawn = vi.fn(base.spawn);
     const apps = createNativeExternalApps(root, true, {
       ...base,
       spawn,
+      fetchImpl,
       systemSearchPaths: { handy: [system] },
       execFile: async (file, args) =>
-        file === "/usr/bin/osascript" ? { stdout: "1", stderr: "" } : base.execFile(file, args),
+        file === "tool" ? { stdout: owner, stderr: "" } : base.execFile(file, args),
     });
     await createFakeBundle(system, "handy");
     expect((await apps.status("handy")).installed).toBe(false);
+    owner = "personal";
+    await expect(apps.install("handy")).rejects.toThrow(/already installed outside/);
+    expect(fetchImpl).not.toHaveBeenCalled();
     await createFakeBundle(app, "handy", "0.10.4");
     expect((await apps.status("handy")).installed).toBe(false);
     await createFakeBundle(app, "handy");
     expect((await apps.status("handy")).source).toBe("managed");
-    await expect(apps.launch("handy")).rejects.toThrow(/other copy of Handy/);
+    await expect(apps.install("handy")).rejects.toThrow(/already installed outside/);
+    await expect(apps.launch("handy")).rejects.toThrow(/already installed outside/);
+    for (owner of ["running", process.pid + ":1798000000.000001"]) {
+      await expect(apps.launch("handy")).rejects.toThrow(/Quit Handy first/);
+      await expect(apps.install("handy")).rejects.toThrow(/Quit Handy first/);
+      await expect(apps.remove("handy")).rejects.toThrow(/Quit Handy first/);
+      await expect(apps.setMod("handy", "spoken-formatting", true)).rejects.toThrow(
+        /Quit Handy first/,
+      );
+    }
+    owner = "";
+    await expect(apps.launch("handy")).rejects.toThrow(/verify the Handy process/);
+    owner = "idle";
     expect(spawn).not.toHaveBeenCalled();
     await apps.setMod("handy", "spoken-formatting", true);
     await apps.setMod("handy", "voice-snippets", true);
@@ -142,6 +162,50 @@ describe("createNativeExternalApps", () => {
     expect((await apps.status("handy")).enabledMods).toEqual(["voice-snippets"]);
     await apps.setMod("handy", "voice-snippets", false);
     expect((await apps.status("handy")).enabledMods).toEqual([]);
+  });
+
+  it("binds Handy to the exact Launch Services result and rejects PID reuse", async () => {
+    using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
+    const root = await makeTempDir();
+    const app = NodePath.join(root, "handy", "Handy.app");
+    await createFakeBundle(app, "handy");
+    const runner = makeRunner("handy");
+    const requests: string[][] = [];
+    let current = "idle";
+    const key = process.pid + ":1798000000.123456";
+    const apps = createNativeExternalApps(root, true, {
+      ...runner,
+      execFile: async (file, args) => {
+        if (file === "/bin/ps")
+          return { stdout: "S " + NodePath.join(app, "Contents/MacOS/handy"), stderr: "" };
+        if (file !== "tool") return runner.execFile(file, args);
+        if (args[0] === "--handy-open" || args[0] === "--handy-show") requests.push([...args]);
+        if (args[0] === "--handy-open") current = key;
+        return { stdout: current, stderr: "" };
+      },
+    });
+    expect((await apps.launch("handy")).running).toBe(true);
+    await apps.launch("handy");
+    expect(requests).toEqual([
+      [
+        "--handy-open",
+        app,
+        "PATH=/usr/bin:/bin:/usr/sbin:/sbin",
+        "HOME=" + NodePath.join(apps.profileDir("handy"), "home"),
+        "CFFIXED_USER_HOME=" + NodePath.join(apps.profileDir("handy"), "home"),
+        "HANDY_DISABLE_UPDATER=1",
+        "HF_HOME=" + NodePath.join(apps.profileDir("handy"), "models"),
+        "TMPDIR=" + NodePath.join(apps.profileDir("handy"), "tmp") + NodePath.sep,
+      ],
+      ["--handy-show", app, key],
+    ]);
+    current = process.pid + ":1798000000.123457";
+    expect((await apps.status("handy")).running).toBe(false);
+    await expect(apps.launch("handy")).rejects.toThrow(/Quit Handy first/);
+    expect(requests).toHaveLength(2);
+    current = "idle";
+    await apps.remove("handy");
+    expect((await apps.status("handy")).installed).toBe(false);
   });
 
   it("refuses another Hex after Get and reuses only the recorded Store process", async () => {

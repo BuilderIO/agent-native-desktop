@@ -1124,6 +1124,37 @@ it("uses a connected Pi provider after Browse the Store without another sign-in"
   }
 });
 
+it.each([
+  "Quit Handy first, then try again in Agent-Native.",
+  "Handy is already installed outside Agent-Native. Use that copy to keep your login settings unchanged.",
+])("shows the Handy Get refusal without AI repair: %s", async (reason) => {
+  using _agent = setupAgent();
+  connected = false;
+  source.mockImplementation(async ({ action }) => {
+    if (action === "nativeExternalInstall")
+      throw new Error("Error invoking remote method 'desktop:launcher-source': Error: " + reason);
+    return { nativeExternal: { id: "handy", installed: false, running: false, mods: [] } };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <LauncherHome entries={[]} initialPage="home" onOpenApp={vi.fn()} onOpenMods={vi.fn()} />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  try {
+    await screen.getByRole("searchbox", { name: "Search" }).fill("Handy");
+    await screen.getByRole("button", { name: "Get Handy", exact: true }).first().click();
+    await expect.element(screen.getByText(reason, { exact: true })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Connect AI", exact: true }).query()).toBeNull();
+    expect(readConnectAi()).toBeNull();
+    expect(sendTurn).not.toHaveBeenCalled();
+    expect(isAppInstalled("handy")).toBe(false);
+  } finally {
+    clearError();
+  }
+});
+
 it("offers Retry when the GridCraft release is unavailable", async () => {
   using _agent = setupAgent();
   connected = false;

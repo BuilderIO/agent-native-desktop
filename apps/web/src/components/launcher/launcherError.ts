@@ -10,6 +10,27 @@ export function mailCraftBlocked(id: string, error: unknown) {
   return id === "mailcraft" && formatLauncherError(error, "") === mailCraftQuitMessage();
 }
 
+export function handyRefusal(id: string, detail: string | undefined) {
+  if (id !== "handy") return;
+  if (detail === "Quit Handy first, then try again in Agent-Native.")
+    return "handyRunning" as const;
+  if (
+    detail ===
+    "Handy is already installed outside Agent-Native. Use that copy to keep your login settings unchanged."
+  )
+    return "handyPersonal" as const;
+}
+
+export function handyMessage(reason: NonNullable<ReturnType<typeof handyRefusal>>) {
+  return reason === "handyRunning"
+    ? m(msg("Quit Handy first, then try again in Agent-Native."))
+    : m(
+        msg(
+          "Handy is already installed outside Agent-Native. Use that copy to keep your login settings unchanged.",
+        ),
+      );
+}
+
 const launcherErrorPrefix =
   /^(?:Error invoking remote method 'desktop:launcher-[^']+':\s*|(?:LauncherPackageError|Error):\s*)+/;
 

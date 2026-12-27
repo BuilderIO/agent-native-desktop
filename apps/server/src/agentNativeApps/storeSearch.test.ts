@@ -39,6 +39,16 @@ describe("store search", () => {
     expect(searchStoreApps("Meetily", "Drawing").some((app) => app.id === "meetily")).toBe(false);
   });
 
+  it("finds Handy and the tools for editing a copy of a transcript", () => {
+    expect(ids("Handy")[0]).toBe("handy");
+    expect(ids("Handy spoken formatting")[0]).toBe("handy");
+    expect(ids("Handy voice snippets")[0]).toBe("handy");
+    expect(searchStoreApps("Handy", "Audio")[0]?.mods).toEqual([
+      expect.stringMatching(/^Spoken formatting:/),
+      expect.stringMatching(/^Voice snippets:/),
+    ]);
+  });
+
   it("finds Hex by name and by its local transcription and vocabulary tools", () => {
     expect(ids("Hex")[0]).toBe("hex");
     expect(ids("speech to text")).toContain("hex");

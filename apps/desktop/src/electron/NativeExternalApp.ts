@@ -9,7 +9,7 @@ import {
   OPENWHISPR_NATIVE_MANIFEST,
   openWhisprStart,
 } from "./OpenWhisprSupport.ts";
-import { HANDY_NATIVE_MANIFEST } from "./HandySupport.ts";
+import { HANDY_NATIVE_MANIFEST, handyQuit, handySession } from "./HandySupport.ts";
 import { createStoreTool, readHexSelection } from "./StoreTool.ts";
 import { hexCommand, sameHexProcess, setHexSounds } from "./HexControl.ts";
 import * as NodeChildProcess from "node:child_process";
@@ -2773,6 +2773,21 @@ function createSingleNativeExternalApp(
     );
   }
 
+  // Read the launch receipt before checking the live process. Never infer
+  // ownership from the bundle path, which a login item can start independently.
+  async function checkHandy(staged?: string) {
+    const recorded = await readRecordedLaunch();
+    const current = await handySession(
+      runner,
+      managedAppPath,
+      "check",
+      ...(staged ? [staged] : []),
+    );
+    if (current?.pid !== recorded?.pid || current?.started !== recorded?.started)
+      throw new Error(handyQuit);
+    return recorded;
+  }
+
   async function readRecordedLaunch(): Promise<{
     readonly pid: number;
     readonly started?: string | undefined;
@@ -2831,7 +2846,16 @@ function createSingleNativeExternalApp(
           parsed.started !== (await openWhisprStart(runner, parsed.pid, managedAppPath, profileDir))
         )
           return null;
-      } else if (manifest.id === "handy" || manifest.id === "meetily") {
+      } else if (manifest.id === "handy") {
+        if (
+          parsed.source !== "managed" ||
+          parsed.appPath !== managedAppPath ||
+          typeof parsed.started !== "string"
+        )
+          return null;
+        const live = await handySession(runner, managedAppPath, "status");
+        if (live?.pid !== parsed.pid || live.started !== parsed.started) return null;
+      } else if (manifest.id === "meetily") {
         const executable = NodePath.join(managedAppPath, "Contents/MacOS", manifest.executableName);
         if (
           parsed.source !== "managed" ||
@@ -3027,6 +3051,10 @@ function createSingleNativeExternalApp(
       const existing = await detectInstall();
       if (repairOnly && (!existing || manifest.id !== "meetily" || !withModels))
         throw new Error("Reinstall Meetily before repairing its models.");
+      if (manifest.id === "handy" && (await checkHandy())) {
+        if (!existing) throw new Error(handyQuit);
+        return statusImpl();
+      }
       const needsModels = manifest.id === "meetily" && withModels;
       if (existing) {
         if ((manifest.guardWhileRunning || needsModels) && (await readRunningLaunch())) {
@@ -3107,6 +3135,7 @@ function createSingleNativeExternalApp(
           () => true,
           () => false,
         );
+        if (manifest.id === "handy" && (await checkHandy(stagedApp))) throw new Error(handyQuit);
         signal?.throwIfAborted();
         beforePublish?.();
         if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
@@ -3177,6 +3206,7 @@ function createSingleNativeExternalApp(
     }
     return serialize(async () => {
       const state = await readState();
+      if (manifest.id === "handy" && enabled) await checkHandy();
       const nextMods = enabled
         ? [...new Set([...state.enabledMods, modId])]
         : state.enabledMods.filter((id) => id !== modId);
@@ -3682,7 +3712,11 @@ function createSingleNativeExternalApp(
 
       // Check running state before syncing profile so live browser writes never race a running
       // instance, and a second Open on a system browser never spawns a duplicate profile run.
-      const running = await readRunningLaunch();
+      const running = manifest.id === "handy" ? await checkHandy() : await readRunningLaunch();
+      if (running && manifest.id === "handy") {
+        await handySession(runner, managedAppPath, "show", running.pid + ":" + running.started);
+        return statusImpl();
+      }
       if (
         running &&
         resolvedOptions.localExtensionDirs &&
@@ -3768,12 +3802,7 @@ function createSingleNativeExternalApp(
             message: "Meetily needs verified Parakeet and Qwen models in its private profile.",
           });
       }
-      if (
-        manifest.id === "handy" ||
-        manifest.id === "hex" ||
-        manifest.id === "meetily" ||
-        manifest.id === "openwhispr"
-      ) {
+      if (manifest.id === "hex" || manifest.id === "meetily" || manifest.id === "openwhispr") {
         const { stdout } = await runner.execFile("/usr/bin/osascript", [
           "-l",
           "JavaScript",
@@ -3805,6 +3834,19 @@ function run([id]) {
         resolvedOptions,
         synced.enabledMods,
       );
+      if (manifest.id === "handy") {
+        if (detected.source !== "managed" || detected.appPath !== managedAppPath)
+          throw new Error("Open the managed copy of Handy.");
+        const guest = await handySession(
+          runner,
+          managedAppPath,
+          "open",
+          ...Object.entries(env).map(([key, value]) => key + "=" + value),
+        );
+        if (!guest) throw new Error("Could not open Handy.");
+        await recordLaunch(guest.pid, detected, synced.enabledMods, guest.started);
+        return statusImpl();
+      }
       const child =
         sandboxProfile === undefined
           ? runner.spawn(detected.execPath, args, env)
@@ -3827,7 +3869,6 @@ function run([id]) {
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
         if (
           manifest.id === "ghostty" ||
-          manifest.id === "handy" ||
           manifest.id === "hex" ||
           manifest.id === "meetily" ||
           startup.code !== 0 ||
@@ -3852,6 +3893,8 @@ function run([id]) {
 
   async function remove(): Promise<NativeExternalAppStatus> {
     return serialize(async () => {
+      if (manifest.id === "handy" && (await handySession(runner, managedAppPath, "remove")))
+        throw new Error(handyQuit);
       if (manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(`Quit the running isolated ${manifest.name} instance before removing it.`);
       }

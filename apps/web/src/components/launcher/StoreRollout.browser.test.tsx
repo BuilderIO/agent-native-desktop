@@ -328,6 +328,7 @@ it.each([
   { id: "ghostty", name: "Ghostty", kind: "native", version: "1.4.0" },
   { id: "meetily", name: "Meetily Community", kind: "native", version: "0.5.1" },
   { id: "hex", name: "Hex", kind: "native", version: "3.9.1" },
+  { id: "handy", name: "Handy", kind: "native", version: "0.10.3" },
   { id: "univer", name: "Univer Sheets", kind: "localBuild", version: "1.6.3" },
   { id: "drawdb", name: "drawDB", kind: "localWeb", version: "8eb1a425b59b" },
   { id: "stackedit", name: "StackEdit", kind: "localWeb", version: "f4f33d3882d2" },

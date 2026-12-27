@@ -3,6 +3,7 @@ import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { ToastProvider } from "../ui/toast";
 import { page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
@@ -408,3 +409,37 @@ it.each([
     }
   },
 );
+
+it("keeps Handy installed without AI recovery when it is running", async () => {
+  const reason = "Quit Handy first, then try again in Agent-Native.";
+  vi.clearAllMocks();
+  const target = editors.find((entry) => entry.id === "handy")!;
+  rememberNativeInstall(target.id, "0.10.3");
+  const receipt = removalReceipt(target.id);
+  source.mockImplementation(async ({ action }) => {
+    if (action === "nativeExternalRemove")
+      throw new Error("Error invoking remote method 'desktop:launcher-source': Error: " + reason);
+    return { nativeExternal: { id: target.id, installed: true, mods: [] } };
+  });
+  await using _screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ToastProvider>
+        <ConfirmDialogHost />
+      </ToastProvider>
+    </GTProvider>,
+  );
+  try {
+    const done = uninstallApp(target);
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog).toBeVisible();
+    await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
+    expect(await done).toBe("busy");
+    await expect.element(page.getByText(reason, { exact: true })).toBeVisible();
+    expect(removalReceipt(target.id)).toBe(receipt);
+    expect(handoff).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+  } finally {
+    source.mockResolvedValue({ nativeExternal: { id: target.id, installed: false, mods: [] } });
+    await removeEditor(target);
+  }
+});

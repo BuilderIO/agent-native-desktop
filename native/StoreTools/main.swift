@@ -120,6 +120,10 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--hex-selectio
 
 MainActor.assumeIsolated {
     let args = CommandLine.arguments
+    if args.count >= 3 && args[1].hasPrefix("--handy-") {
+        print(HandySession.run(args))
+        exit(0)
+    }
     if args.count == 4 && args[1] == "--meetily-start" {
         guard let pid = pid_t(args[2]), pid > 0 else { exit(2) }
         for _ in 0..<30 {

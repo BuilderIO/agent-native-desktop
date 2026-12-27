@@ -158,6 +158,8 @@ const toolControls: Readonly<Record<string, string>> = {
   "openwhispr:caption-check": "Open SRT… and Save WebVTT…",
   "meetily:correct-transcript": "Replace or Replace all in a transcript copy",
   "meetily:label-speakers": "Label selection in a transcript copy",
+  "handy:spoken-formatting": "Format selection",
+  "handy:voice-snippets": "Save phrase and Expand selection",
   "hex:batch-transcription": "Choose recordings…",
   "hex:document-vocabulary": "Find terms",
 };
@@ -165,12 +167,15 @@ const toolControls: Readonly<Record<string, string>> = {
 const openWhisprGuidance =
   "In OpenWhispr, choose local Audio Upload and a downloaded model, then Upload a local file. Open Note, choose Transcript, then Share and export plain text or subtitles locally. SRT times can be inaccurate. Check captions preserves supplied times. Only use files the user explicitly provides. Never read other notes or profiles, record, sync or share online.";
 
+const handyGuidance =
+  "In Handy’s panel, paste a transcript from History and choose Edit a copy, or choose Handy JSON. Select the words to edit. Never read History, the clipboard or other apps on the user’s behalf.";
+
 const meetilyGuidance =
   "Only use text explicitly attached from the active Meetily transcript. The user can read or rename that meeting under Mods. Never inspect the meeting database, recording files, other windows or a personal profile. Do not start recording or send content.";
 
 function toolReadback(appId: string, status: NativeExternalAppStatus | null) {
   if (
-    (appId !== "hex" && appId !== "meetily" && appId !== "openwhispr") ||
+    (appId !== "hex" && appId !== "handy" && appId !== "meetily" && appId !== "openwhispr") ||
     !status ||
     status.id !== appId ||
     !managedNativeApp(status) ||
@@ -188,6 +193,8 @@ function toolReadback(appId: string, status: NativeExternalAppStatus | null) {
     return [`${mod.name} is ${state}. When on, use ${control}.`];
   });
   if (!switches.length) return null;
+  if (appId === "handy")
+    return `Verified installed version ${status.version}. ${handyGuidance} ${switches.join(" ")} Report only the verified switches. Do not claim to have processed any text.`;
   if (appId === "openwhispr")
     return `Verified installed version ${status.version}. With OpenWhispr in front, use the macOS menu bar. ${switches.join(" ")} Report switch state only. Do not claim a tool has opened or a file was processed. Save to a new file. ${openWhisprGuidance}`;
   if (appId === "meetily")
@@ -202,6 +209,7 @@ function nativeNextStep(
   pending: boolean | null,
 ) {
   if (appId === "openwhispr") return openWhisprGuidance;
+  if (appId === "handy") return handyGuidance;
   if (appId === "meetily") return meetilyGuidance;
   if (appId === "ghostty")
     return "Press ⌘⇧, in Ghostty when open to reload saved settings. Never quit, relaunch or send commands.";
