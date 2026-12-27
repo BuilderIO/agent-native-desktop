@@ -159,27 +159,33 @@ function SourceSession({
     if (!visible) return;
     let active = true;
     let timer: number | undefined;
+    let revision = 0;
     async function refresh() {
+      window.clearTimeout(timer);
+      const request = ++revision;
       // A local operation owns its completion, even across an unmount. A late
       // status reply must not put a finished or rejected build back in progress.
       const session = readSession(appId);
       if (session.busy) return;
       try {
         const status = await source({ action: "editorStatus", id: appId });
-        if (!active || readSession(appId) !== session) return;
+        if (!active || request !== revision || readSession(appId) !== session) return;
         updateSession(appId, { status });
         setCheckedForUpdate(!needsReopen);
         // A build started in another renderer has no local completion callback.
         if (status.building) timer = window.setTimeout(refresh, 2000);
       } catch {
-        if (!active || readSession(appId) !== session) return;
+        if (!active || request !== revision || readSession(appId) !== session) return;
         updateSession(appId, {
           error: gt`Could not read source status. Try again.`,
         });
       }
     }
+    const changed = () => void refresh();
+    window.addEventListener("launcher-mods-changed", changed);
     void refresh();
     return () => {
+      window.removeEventListener("launcher-mods-changed", changed);
       active = false;
       window.clearTimeout(timer);
     };
