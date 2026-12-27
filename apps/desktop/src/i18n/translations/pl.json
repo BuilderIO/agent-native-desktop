@@ -279,6 +279,20 @@
   "ca9a878d9b5b286f": "Użyć kopii tej skrzynki zamiast obecnej?",
   "40d33eaafd005d27": "Obecna skrzynka pozostanie na tym Macu.",
   "9a4bf5d87cee109b": "Użyj kopii",
+  "6c4839735caddbd8": ["Pobrać kod źródłowy „", ["title"], "”?"],
+  "3c444a014b6744ca": [
+    "Zainstaluj tylko wtedy, gdy ufasz @",
+    ["account"],
+    ". Ten kod nie został niezależnie zweryfikowany. Kod społeczności może zmienić dowolną część aplikacji. Może odczytywać Twoje pliki, uruchamiać polecenia lub wysyłać dane przez internet."
+  ],
+  "db7af60c99ab5b4a": "Zainstaluj tylko wtedy, gdy ufasz osobie, która udostępniła ten plik. Ten kod nie został niezależnie zweryfikowany. Może odczytywać Twoje pliki, uruchamiać polecenia lub wysyłać dane przez internet.",
+  "4c6cb8843e2bf3cd": [
+    "Pobiera ",
+    ["repo"],
+    " do nowego folderu. Twoje pozostałe aplikacje pozostają bez zmian."
+  ],
+  "3cdc82d6554f7846": "Kontynuuj",
+  "6cc2f8bec5d5ada7": ["Zainstalować „", ["name"], "” z GitHuba?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",
   "90299b5abb6fab51": ["Remove ", ["mods"], " from ", ["name"], " with an-mod?"],

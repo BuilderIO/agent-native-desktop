@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it } from "vite-plus/test";
 import {
+  communityAppListingPrompt,
   communityCaps,
   createCommunityApps,
   type CommandRunner,
@@ -50,13 +51,16 @@ async function tree(folder: string, prefix = ""): Promise<string[]> {
   return found.sort();
 }
 
-function fakes(options: { failPush?: number; failPost?: number } = {}) {
+function fakes(
+  options: { failPush?: number; failPost?: number; status?: "approved" | "pending" } = {},
+) {
   const calls: string[] = [];
   const pushed: string[][] = [];
   const manifests: string[] = [];
   const requests: CommunityRequest[] = [];
   let pushFailures = options.failPush ?? 0;
   let postFailures = options.failPost ?? 0;
+  const status = options.status ?? "approved";
   const run: CommandRunner = async (file, args, cwd) => {
     const line = `${file} ${args.join(" ")}`;
     calls.push(line);
@@ -74,7 +78,7 @@ function fakes(options: { failPush?: number; failPost?: number } = {}) {
     requests.push(request);
     if (request.method === "POST" && postFailures-- > 0) return { status: 503, json: {} };
     return request.method === "POST"
-      ? { status: 200, json: { status: "pending" } }
+      ? { status: 200, json: { status } }
       : { status: 200, json: { apps: [] } };
   };
   return { calls, pushed, manifests, requests, run, transport };
@@ -213,7 +217,8 @@ it("pushes only the saved snapshot and listing files, never the working tree", a
   await community.preview(id);
   expect(await community.publish(id, "planner")).toEqual({
     repo: "steve/planner",
-    status: "pending",
+    revision,
+    status: "approved",
   });
   expect(fake.pushed).toEqual([
     [
@@ -256,7 +261,11 @@ it("links an imported public repo directly with no upstream push", async () => {
     fake,
   );
   await community.preview(id);
-  expect(await community.publish(id)).toEqual({ repo: "owner/imported", status: "pending" });
+  expect(await community.publish(id)).toEqual({
+    repo: "owner/imported",
+    revision,
+    status: "approved",
+  });
   expect(fake.calls).toEqual([]);
   expect(fake.requests[0]).toMatchObject({ body: { repo: "owner/imported", revision } });
 });
@@ -272,7 +281,8 @@ it("retries a failed push and a failed submission without recreating or rebuildi
   await NodeFSP.writeFile(join(workspace, "tile-1.png"), image(64));
   await expect(community.publish(id, "planner")).resolves.toEqual({
     repo: "steve/planner",
-    status: "pending",
+    revision,
+    status: "approved",
   });
   expect(fake.calls.filter((call) => call === "gh repo create planner --public")).toHaveLength(1);
   expect(fake.calls.filter((call) => call.includes(" push "))).toHaveLength(2);
@@ -312,7 +322,11 @@ it("recovers an interrupted submission after restart only for the exact public u
   await expect(retry.publish(id)).rejects.toMatchObject({ code: "private" });
   expect(fake.requests).toHaveLength(1);
   visibility = "public";
-  await expect(retry.publish(id)).resolves.toEqual({ repo: "steve/planner", status: "pending" });
+  await expect(retry.publish(id)).resolves.toEqual({
+    repo: "steve/planner",
+    revision,
+    status: "approved",
+  });
   expect(fake.requests[1]?.body).toEqual(fake.requests[0]?.body);
   expect(fake.calls.filter((call) => call.includes(" push "))).toHaveLength(1);
 });
@@ -363,7 +377,7 @@ it("requires the approved preview and refuses a changed workspace or unsaved app
   expect(fake.calls).toEqual([]);
 });
 
-it("lists public apps and drops malformed or oversize entries", async () => {
+it("lists public apps including fallback entries without manifest or artwork, while dropping malformed ones", async () => {
   await using root = await temp();
   const { apps } = await setup(root.path);
   const url = `data:image/png;base64,${image().toString("base64")}`;
@@ -378,17 +392,89 @@ it("lists public apps and drops malformed or oversize entries", async () => {
     tiles: [url, url],
     recipe: "r",
   };
+  const bare = {
+    id: "2",
+    repo: "acme/plain-app",
+    revision,
+  };
   const transport = async () => ({
     status: 200,
     json: {
       apps: [
         good,
+        bare,
         { ...good, repo: "../x" },
         { ...good, icon: "data:image/png;base64,!" },
         { ...good, recipe: "x".repeat(16385) },
+        { ...good, revision: "short" },
       ],
     },
   });
   const community = createCommunityApps(apps, noGitHub, { transport });
-  expect(await community.list()).toEqual([good]);
+  expect(await community.list()).toEqual([
+    good,
+    {
+      id: "2",
+      repo: "acme/plain-app",
+      revision,
+      stars: 0,
+      name: "plain-app",
+      description: "",
+      icon: "",
+      tiles: [],
+      recipe: "",
+    },
+  ]);
+});
+
+it("reports listings, aborts revoked app revisions, and verifies pins fail-closed", async () => {
+  await using root = await temp();
+  const { apps } = await setup(root.path);
+  const requests: CommunityRequest[] = [];
+  let revocationsPayload: unknown = { revoked: [revision.toUpperCase()] };
+  const community = createCommunityApps(apps, noGitHub, {
+    transport: async (request) => {
+      requests.push(request);
+      if (request.path === "/_agent-native/community-apps/revocations")
+        return { status: 200, json: revocationsPayload };
+      if (request.path === "/_agent-native/community-apps/report")
+        return { status: 200, json: { ok: true } };
+      return { status: 200, json: {} };
+    },
+  });
+
+  await expect(community.verifyPin("acme/studio", revision)).rejects.toMatchObject({
+    code: "revoked",
+  });
+  await expect(community.verifyPin("acme/studio", "b".repeat(40))).resolves.toBeUndefined();
+  await expect(community.verifyPin("../evil", "b".repeat(40))).rejects.toMatchObject({
+    code: "invalid",
+  });
+  await expect(community.verifyPin("acme/studio", "abc123")).rejects.toMatchObject({
+    code: "invalid",
+  });
+
+  revocationsPayload = { revoked: ["not-a-sha"] };
+  await expect(community.checkRevoked("b".repeat(40))).rejects.toMatchObject({
+    code: "unavailable",
+  });
+
+  await community.report("app-1", revision, "  Broken links  ");
+  expect(requests.at(-1)).toEqual({
+    method: "POST",
+    path: "/_agent-native/community-apps/report",
+    body: { id: "app-1", revision, reason: "Broken links" },
+    headers: { "X-Agent-Native-CSRF": "1", "Content-Type": "application/json" },
+  });
+  await expect(community.report("app-1", "bad", "reason")).rejects.toMatchObject({
+    code: "invalid",
+  });
+  await expect(community.report("app-1", revision, "   ")).rejects.toMatchObject({
+    code: "invalid",
+  });
+
+  expect(communityAppListingPrompt).toContain("Do not push, deploy or change the app.");
+  expect(communityAppListingPrompt).toContain("32px");
+  expect(communityAppListingPrompt).toContain("synthetic data");
+  expect(communityAppListingPrompt).toContain("card size");
 });

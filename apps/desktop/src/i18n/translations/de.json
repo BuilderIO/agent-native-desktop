@@ -283,6 +283,20 @@
   "ca9a878d9b5b286f": "Stattdessen eine Kopie dieses Postfachs verwenden?",
   "40d33eaafd005d27": "Dein aktuelles Postfach bleibt auf diesem Mac erhalten.",
   "9a4bf5d87cee109b": "Kopie verwenden",
+  "6c4839735caddbd8": ["Quellcode von „", ["title"], "“ abrufen?"],
+  "3c444a014b6744ca": [
+    "Installiere dies nur, wenn du @",
+    ["account"],
+    " vertraust. Dieser Code wurde nicht unabhängig geprüft. Community-Code kann jeden Teil der App ändern. Er könnte deine Dateien lesen, Befehle ausführen oder Daten über das Internet senden."
+  ],
+  "db7af60c99ab5b4a": "Installiere dies nur, wenn du der Person vertraust, die diese Datei geteilt hat. Dieser Code wurde nicht unabhängig geprüft. Er könnte deine Dateien lesen, Befehle ausführen oder Daten über das Internet senden.",
+  "4c6cb8843e2bf3cd": [
+    "Damit wird ",
+    ["repo"],
+    " in einen neuen Ordner heruntergeladen. Deine anderen Apps bleiben unverändert."
+  ],
+  "3cdc82d6554f7846": "Weiter",
+  "6cc2f8bec5d5ada7": ["„", ["name"], "“ von GitHub installieren?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",
   "90299b5abb6fab51": ["Remove ", ["mods"], " from ", ["name"], " with an-mod?"],

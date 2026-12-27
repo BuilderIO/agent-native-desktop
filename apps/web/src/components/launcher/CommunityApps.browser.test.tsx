@@ -174,7 +174,7 @@ function setup(
         proposalDigest: "b".repeat(64),
       };
     if (action === "communityPublish")
-      return { submission: { repo: listing.repo, status: "pending" } };
+      return { submission: { repo: listing.repo, revision: listing.revision, status: "approved" } };
     if (action === "githubImport")
       return { id: "studio", workspace: "/local/studio", prompt: "Build the local app." };
     return { apps: [] };
@@ -659,7 +659,9 @@ it.each(["empty", "populated"])(
     await expect
       .element(
         state === "empty"
-          ? section.getByText(/Import a GitHub repo/)
+          ? section.getByText(
+              "Import a GitHub repo or create an app, then publish it to Apps & Mods from My Apps.",
+            )
           : section.getByRole("button", { name: "Get Studio" }),
       )
       .toBeVisible();
@@ -677,12 +679,97 @@ it.each(["empty", "populated"])(
     }
   },
 );
+it("renders fallback artwork for listings without manifest or screenshots, links @owner, shows trust note, and reports", async () => {
+  setup();
+  const bareListing = {
+    id: "plain-1",
+    repo: "alice/plain-app",
+    revision: "c".repeat(40),
+    stars: 42,
+    name: "Plain App",
+    description: "",
+    icon: "",
+    tiles: [],
+    recipe: "",
+  };
+  source.mockImplementation(async ({ action }) => {
+    if (action === "communityList") return { listings: [listing, bareListing] };
+    if (action === "communityReport") return {};
+    if (action === "githubImport")
+      return { id: "plain-1", workspace: "/local/plain-1", prompt: "Build the local app." };
+    return { apps: [] };
+  });
+  await page.viewport(1120, 780);
+  await using screen = await render(<Store />);
+  const section = screen.getByRole("region", { name: "Community apps" });
+  const ownerLink = section.getByRole("link", { name: "@alice", exact: true });
+  await expect.element(ownerLink).toHaveAttribute("href", "https://github.com/alice");
+  const repoLink = section.getByRole("link", { name: /alice\/plain-app/ });
+  await expect
+    .element(repoLink)
+    .toHaveAttribute("href", "https://github.com/alice/plain-app/tree/" + bareListing.revision);
+  const plainCard = section.getByRole("article").nth(1);
+  const fallbackImg = plainCard.element().querySelector("img");
+  expect(fallbackImg?.getAttribute("src")).toMatch(/^data:image\/svg\+xml,/);
+  expect(
+    plainCard.element().querySelectorAll('[role="group"][aria-label="Screenshots"]'),
+  ).toHaveLength(0);
+
+  // Report sends POST payload with id, revision, and reason.
+  await plainCard.getByRole("button", { name: "Report", exact: true }).click();
+  const report = page.getByRole("dialog", { name: "What is wrong with this app?" });
+  await expect.element(report).toBeVisible();
+  await report.getByRole("textbox", { name: "What is wrong with this app?" }).fill("Broken build");
+  await report.getByRole("button", { name: "Send report", exact: true }).click();
+  await expect.element(plainCard.getByRole("status")).toHaveTextContent("Report sent.");
+  expect(source).toHaveBeenCalledWith({
+    action: "communityReport",
+    id: "plain-1",
+    revision: bareListing.revision,
+    reason: "Broken build",
+  });
+
+  // Compact trust note with external @owner link and info popover appears before any code runs on Get.
+  await section.getByRole("button", { name: "Get Plain App", exact: true }).click();
+  const dialog = page.getByRole("dialog");
+  await expect
+    .element(
+      dialog.getByText(
+        "Only install if you trust @alice. This code hasn’t been independently reviewed.",
+      ),
+    )
+    .toBeVisible();
+  const noteOwnerLinks = dialog.getByRole("link", { name: "@alice", exact: true }).all();
+  expect(noteOwnerLinks.length).toBeGreaterThanOrEqual(2);
+  for (const link of noteOwnerLinks) {
+    expect(link.element().getAttribute("href")).toBe("https://github.com/alice");
+    expect(link.element().getAttribute("target")).toBe("_blank");
+  }
+  await dialog.getByRole("button", { name: "About community code", exact: true }).click();
+  await expect
+    .element(
+      page.getByText(
+        "Community code can change any part of the app. It could read your files, run commands or send data over the internet.",
+      ),
+    )
+    .toBeVisible();
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "githubImport" }));
+  await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
+});
+
 it("installs the reviewed revision from Community", async () => {
   setup();
   await using screen = await render(<Store />);
   try {
     const section = screen.getByRole("region", { name: "Community apps" });
     await section.getByRole("button", { name: "Get Studio", exact: true }).click();
+    await expect
+      .element(
+        page.getByText(
+          "Only install if you trust @example. This code hasn’t been independently reviewed.",
+        ),
+      )
+      .toBeVisible();
     await page.getByRole("button", { name: "Import", exact: true }).click();
     await vi.waitFor(() =>
       expect(source).toHaveBeenCalledWith({
@@ -764,7 +851,7 @@ it("reports a provider-neutral connection prompt for a chat import without an ac
   expect(onSettled).toHaveBeenCalledWith({ status: "failed", detail: "Connect AI to continue" });
 });
 
-it("submits only on explicit confirmation and shows pending review", async () => {
+it("publishes only on explicit confirmation and shows automatic public listing status approved", async () => {
   setup();
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -784,7 +871,8 @@ it("submits only on explicit confirmation and shows pending review", async () =>
   await submit.click();
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Try again later.");
   await submit.click();
-  await expect.element(page.getByText("Submitted for review")).toBeVisible();
+  await expect.element(page.getByText("Published")).toBeVisible();
+  await expect.element(page.getByText("Public on GitHub. Listed in Apps & Mods.")).toBeVisible();
   await expect.element(screen.getByRole("button", { name: "Withdraw" })).not.toBeInTheDocument();
 });
 
@@ -1204,7 +1292,9 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
       destination: { ...destination, repo: "example/studio" },
       receipt: { id: "one", status: "approved" },
     })
-    .mockResolvedValueOnce({ submission: { repo: "example/studio", status: "pending" } });
+    .mockResolvedValueOnce({
+      submission: { repo: "example/studio", revision: listing.revision, status: "approved" },
+    });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <AppListingPane id="studio" close={vi.fn()} />
@@ -1245,7 +1335,9 @@ it("keeps local drafts private until approval and a separate explicit GitHub act
   );
   await expect
     .element(screen.getByRole("link", { name: /View source on GitHub/ }))
-    .toHaveAttribute("href", "https://github.com/example/studio");
+    .toHaveAttribute("href", "https://github.com/example/studio/tree/" + listing.revision);
+  await expect.element(screen.getByText("Published")).toBeVisible();
+  await expect.element(screen.getByText("Public on GitHub. Listed in Apps & Mods.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Check review status" }).query()).toBeNull();
   expect(screen.getByRole("button", { name: "Publish on GitHub" }).query()).toBeNull();
 });

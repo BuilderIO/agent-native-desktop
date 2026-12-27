@@ -30,6 +30,8 @@ export interface GitHubAppsOptions {
   remote?: (repo: string, authenticated: boolean) => string;
   // A path to use, or null for "not installed". Defaults to searching the usual install folders.
   gh?: string | null;
+  // Aborts revoked community app revisions before fetching or materializing untrusted source.
+  checkRevoked?: (revision: string) => Promise<void>;
 }
 
 export function parseRepo(input: string) {
@@ -201,7 +203,7 @@ Inspect \`source/\` read-only first (README, \`package.json\`, workspace config,
 ## 4. Deliverables
 
 - \`app.json\` (\`{"name":"..."}\` plus optional \`capabilities\`) and \`public/index.html\` with locally bundled assets under \`public/\`.
-- \`app.yaml\` (16 KiB max), \`icon.png\`, \`tile-1.png\`, \`tile-2.png\` (PNG, 512 KiB max each, from real artwork or screenshots), and \`listing.json\` (\`{"name":"...","description":"..."}\`, 80 and 500 chars max).
+- \`app.yaml\` (16 KiB max), \`icon.png\` (actual art from upstream when available and license-compatible, or a clear original icon legible at 32px), \`tile-1.png\`, \`tile-2.png\` (two real PNG screenshots of the running saved app with synthetic data, verified at card size ~280-320px wide, <= 512 KiB each, metadata stripped), and \`listing.json\` (\`{"name":"...","description":"..."}\`, 80 and 500 chars max, 2-3 specific sentences).
 - Do not deploy, publish, or push.
 `;
 
@@ -537,9 +539,14 @@ export function createGitHubApps(
     return inspectTree(destination);
   }
 
-  async function prepareSource(gitDir: string, sha: string, stage: string) {
+  async function prepareSource(gitDir: string, sha: string, stage: string, publicImport = false) {
     const source = join(stage, "source");
     const { desktopOnly } = await materialize(gitDir, sha, source, stage);
+    if (desktopOnly && publicImport)
+      throw Object.assign(new Error("This project appears to require a native desktop app."), {
+        code: "native-app",
+        revision: sha,
+      });
     if (desktopOnly)
       throw new Error(
         "This project appears to require a native desktop app. Use the project's installer or choose a repository that builds a static web app.",
@@ -629,6 +636,7 @@ export function createGitHubApps(
       const repo = parseRepo(repoInput);
       if (revision !== undefined && !commit.test(revision))
         throw new Error("Pin the install to the full 40-character commit.");
+      if (revision !== undefined && options.checkRevoked) await options.checkRevoked(revision);
       return withStage(async (stage) => {
         // Only the final rename makes the draft visible to list(), with its exact Git revision.
         const drafts = createLocalApps(stage);
@@ -637,7 +645,10 @@ export function createGitHubApps(
         const { value: sha, isPrivate } = await access(repo, undefined, (url, env) =>
           fetchCommit(gitDir, url, env, revision ?? "HEAD"),
         );
-        const source = await prepareSource(gitDir, sha, stage);
+        if (revision !== undefined && sha !== revision)
+          throw new Error("GitHub returned a different revision than the one requested.");
+        if (options.checkRevoked && sha !== revision) await options.checkRevoked(sha);
+        const source = await prepareSource(gitDir, sha, stage, !isPrivate);
 
         let created: { id: string; workspace: string } | undefined;
         let staticApp = false;
@@ -758,6 +769,7 @@ export function createGitHubApps(
             await apps.setGithub(id, { ...meta, update: undefined, retryUpdate: undefined });
             throw new Error("This app is already up to date.");
           }
+          if (options.checkRevoked) await options.checkRevoked(target);
           await prepareSource(gitDir, target, stage);
           const patch = await git(
             [

@@ -375,3 +375,55 @@ it("carries the AI verdict to the built step without sending the same patch twic
   );
   expect(checker.calls).toEqual(["mod-check"]);
 });
+
+it("reviews a whole-app change, warns about the author, and leaves running to Desktop", async () => {
+  reset();
+  const review = {
+    reviewId: "f".repeat(32),
+    repo: "upstream/other-editor",
+    app: "other-editor",
+    title: "Server change",
+    summary: "Changes the server.",
+    author: "example",
+    files: ["server/main.ts", "package.json"],
+    notes: ["package.json: changes startup, dependencies or build settings"],
+    source: { repo: "someone/other-editor", url: "https://github.com/someone/other-editor" },
+  };
+  source.mockImplementation(async ({ action }) =>
+    action === "modUrlPreview"
+      ? { fullSource: review }
+      : action === "modFullSourceRun"
+        ? { fullSourceRun: { outcome: "source", folder: "/Users/me/Agent Native Source/x" } }
+        : {},
+  );
+  await using screen = await mount();
+  await screen.getByRole("button", { name: "Import mod" }).click();
+  await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
+  await screen.getByRole("button", { name: "Preview" }).click();
+  await expect.element(screen.getByText("Server change")).toBeVisible();
+  await expect
+    .element(screen.getByRole("link", { name: "@someone" }))
+    .toHaveAttribute("href", "https://github.com/someone");
+  await expect
+    .element(screen.getByText(/This code hasn’t been independently reviewed/))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "About community code" }).hover();
+  await expect
+    .element(screen.getByText(/Community code can change any part of the app/))
+    .toBeVisible();
+  await screen.getByRole("button", { name: "Details" }).click();
+  await expect.element(screen.getByText("server/main.ts")).toBeVisible();
+  await expect.element(screen.getByText(/changes startup, dependencies/)).toBeVisible();
+  await expect
+    .element(screen.getByRole("button", { name: "Get", exact: true }))
+    .not.toBeInTheDocument();
+  await screen.getByRole("button", { name: "Get source" }).click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "modFullSourceRun",
+      reviewedDigest: review.reviewId,
+    }),
+  );
+  // The editor's own install path is never used for it.
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorStageUrl" }));
+});

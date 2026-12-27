@@ -815,8 +815,11 @@ function listingStatus(
   if (checked.receipt?.repo)
     return result(
       "ok",
-      "Submitted for review. Do not resubmit. Repository: https://github.com/" +
-        checked.receipt.repo,
+      checked.receipt.status === "approved"
+        ? "Published and listed in Apps & Mods. Repository: https://github.com/" +
+            checked.receipt.repo
+        : "Submitted for review. Do not resubmit. Repository: https://github.com/" +
+            checked.receipt.repo,
       current,
     );
   if (checked.receipt && checked.receipt.status !== "withdrawn")
@@ -862,7 +865,7 @@ async function publishApp(threadKey: string, confirmation?: string) {
     listingStatus(checked, workspace) ??
     result(
       "ok",
-      "Opened the app listing. Ask the person to inspect the files and destination. Only they can submit it for review. Do not upload or publish.",
+      "Opened the app listing. Ask the person to inspect the files and destination. Only they can publish it. Do not upload or publish.",
       null,
       { workspace },
     )

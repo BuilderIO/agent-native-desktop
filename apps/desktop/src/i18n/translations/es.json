@@ -283,6 +283,20 @@
   "ca9a878d9b5b286f": "¿Usar una copia de este buzón en su lugar?",
   "40d33eaafd005d27": "Tu buzón actual se conservará en este Mac.",
   "9a4bf5d87cee109b": "Usar copia",
+  "6c4839735caddbd8": ["¿Obtener el código fuente de «", ["title"], "»?"],
+  "3c444a014b6744ca": [
+    "Instálalo solo si confías en @",
+    ["account"],
+    ". Este código no ha sido revisado de forma independiente. El código de la comunidad puede modificar cualquier parte de la app. Podría leer tus archivos, ejecutar comandos o enviar datos por internet."
+  ],
+  "db7af60c99ab5b4a": "Instálalo solo si confías en la persona que compartió este archivo. Este código no ha sido revisado de forma independiente. Podría leer tus archivos, ejecutar comandos o enviar datos por internet.",
+  "4c6cb8843e2bf3cd": [
+    "Descarga ",
+    ["repo"],
+    " en una carpeta nueva. Tus otras apps permanecen igual."
+  ],
+  "3cdc82d6554f7846": "Continuar",
+  "6cc2f8bec5d5ada7": ["¿Instalar «", ["name"], "» desde GitHub?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",
   "90299b5abb6fab51": ["Remove ", ["mods"], " from ", ["name"], " with an-mod?"],

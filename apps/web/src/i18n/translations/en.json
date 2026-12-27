@@ -23840,7 +23840,7 @@
   "61e7024334925439": ["View ", ["name"], " in Apps & Mods"],
   "fbecd088fa73cff9": "Import",
   "561e544a5c1c9511": "Community apps",
-  "66bb6c44a87acb88": "Import a GitHub repo or create an app, then submit it for review from My Apps.",
+  "6c2d63cd6f3111a4": "Import a GitHub repo or create an app, then publish it to Apps & Mods from My Apps.",
   "6d6b56d4ddbbc1bf": "Update from GitHub",
   "06bbde7d06a9f469": "Publish app",
   "c0bb0d767546a9b3": "Connect another account",
@@ -23851,6 +23851,21 @@
   "8362772927167437": "Open the app and choose Import mod to preview your download.",
   "f5d3461c08771992": "Could not download this mod. Reopen Apps & Mods and try again.",
   "c12c39b23cff1324": "Download mod",
+  "f55fbc4609512eb0": "About community code",
+  "874052b0956dd86b": "Community code can change any part of the app. It could read your files, run commands or send data over the internet.",
+  "0d63e71a531e7250": [
+    "Only install if you trust",
+    " ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". This code hasn’t been independently reviewed."
+  ],
   "d4e63a8bc5b97821": "Could not set up source editing. Try again.",
   "ada48762d58309c8": [
     "Source folder: ",
@@ -24053,11 +24068,17 @@
     ]
   ],
   "4b7096b5f36ce18a": "Could not read this mod.",
+  "f317888a3f9126d4": ["The source of ", ["title"], " is ready"],
+  "20bb56515f5e334a": "It is a folder of files, not an installed app.",
+  "4ae9ae2d4f3d11bb": "Could not get this source.",
   "43d8b354860333f6": "Import mod from GitHub",
+  "db7af60c99ab5b4a": "Only install if you trust the person who shared this file. This code hasn’t been independently reviewed. It could read your files, run commands or send data over the internet.",
   "2692baac76b6f33d": "Not listed in Apps & Mods. Only install mods from people you trust.",
   "675b49627ef68c20": "Paste a link to a mod’s repository, folder or mod.json.",
+  "510a50ca6cc3202a": "Found in the changes:",
   "c6fe16f84053cd32": "GitHub mod URL",
   "186c8308fda6a36a": "Public repositories only. Branch and folder links work too.",
+  "3b9aa0170d6a5930": "Get source",
   "f31d61f09bc3ba8f": "Choose ZIP",
   "2e09c024155e2e42": "Import mod",
   "e1d323f465b66a91": [
@@ -24639,6 +24660,7 @@
   "81c10201e46da67a": "Sketch a flowchart by hand.",
   "2e83914e9e3343ea": "Turn text into a flowchart.",
   "310483454e2e98d1": "Related apps",
+  "eafbcd21f7ea505f": "What is wrong with this app?",
   "f36014610e68a4ab": "Report sent.",
   "4ad9c747ac74f6b6": "Report",
   "c051f836d899482c": "What is wrong with this mod?",
@@ -24955,6 +24977,16 @@
   "017e17ea286baf3e": "Deck created with a title, story and closing slide",
   "5be341a5ed063ce3": "Add speaker notes to every slide",
   "1a09d37b6c57349e": "Notes added to all five slides",
+  "cbda553b075aadfb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " install"],
+        "other": [["formatted"], " installs"]
+      }
+    ]
+  ],
   "c2b328e7aec2e510": "Could not save the listing.",
   "9a21d711ed059243": "Mod ZIP",
   "bf91110437f69e4b": ["Exported ", ["name"]],
@@ -24967,9 +24999,9 @@
   "5544f9fe30e42d03": "Publication failed. Try again.",
   "46c3e0b48baa3769": "Check review status",
   "032587b272c05884": "Publishing makes your mod public on GitHub and lists it in Apps & Mods after basic checks.",
-  "55875ce8248ecef3": "Your app files and listing go public on GitHub before review. They stay public if you withdraw.",
-  "6dae30dde4d28e73": "Only your listing and public GitHub link go to reviewers.",
-  "8e211bd66321c33e": "Only reviewers receive your app files, listing and screenshots. Publishing makes them public on GitHub.",
+  "a235a29cf7a32346": "Your app files and listing go public on GitHub and are listed in Apps & Mods. They stay public if you withdraw.",
+  "1718ed9f8ec77e3c": "Your listing and public GitHub link are listed in Apps & Mods after basic checks.",
+  "1c2cb319ef8897c5": "Only reviewers receive your app files, listing and screenshots. Publishing makes them public on GitHub and lists them in Apps & Mods.",
   "f88b7cfde6563aae": "Listing",
   "cf39e31e00f6a3d7": "View files",
   "1f44e4fb7f529cb1": "Close listing",
@@ -24992,6 +25024,7 @@
   "19203a78fbc7587a": "Publish on GitHub",
   "1b51b0d5fb00f898": "Submit for review",
   "3e6ce6429f0a4a7a": "Basic checks complete. Install now with Apps & Mods → Import mod.",
+  "e3d0ead115bb543e": "Public on GitHub. Listed in Apps & Mods.",
   "1ffe657e7e9cdd79": "Public on GitHub. Awaiting approval.",
   "4811486e62d1f20a": "Copy GitHub link",
   "e3dd7349bbddbd48": "Package files",

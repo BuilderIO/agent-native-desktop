@@ -286,6 +286,20 @@
   "ca9a878d9b5b286f": "Utiliser plutôt une copie de cette boîte ?",
   "40d33eaafd005d27": "Votre boîte actuelle sera conservée sur ce Mac.",
   "9a4bf5d87cee109b": "Utiliser la copie",
+  "6c4839735caddbd8": ["Obtenir le code source de « ", ["title"], " » ?"],
+  "3c444a014b6744ca": [
+    "Installez-le uniquement si vous faites confiance à @",
+    ["account"],
+    ". Ce code n’a pas fait l’objet d’un examen indépendant. Le code de la communauté peut modifier n’importe quelle partie de l’app. Il pourrait lire vos fichiers, exécuter des commandes ou envoyer des données sur Internet."
+  ],
+  "db7af60c99ab5b4a": "Installez-le uniquement si vous faites confiance à la personne qui a partagé ce fichier. Ce code n’a pas fait l’objet d’un examen indépendant. Il pourrait lire vos fichiers, exécuter des commandes ou envoyer des données sur Internet.",
+  "4c6cb8843e2bf3cd": [
+    "Cela télécharge ",
+    ["repo"],
+    " dans un nouveau dossier. Vos autres apps restent intactes."
+  ],
+  "3cdc82d6554f7846": "Continuer",
+  "6cc2f8bec5d5ada7": ["Installer « ", ["name"], " » depuis GitHub ?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",
   "90299b5abb6fab51": ["Remove ", ["mods"], " from ", ["name"], " with an-mod?"],

@@ -404,6 +404,9 @@ it("sends a confirmed publish event only after the Store accepted it, never for 
     { event: "desktop.publish_mod.completed" },
   ]);
   expect(
+    await attempt(app, { submission: { repo: "acme/notes", status: "approved" } }, "completed", 2),
+  ).toEqual([{ event: "desktop.publish_app.completed" }]);
+  expect(
     await attempt(app, { submission: { repo: "acme/notes", status: "pending" } }, "completed", 2),
   ).toEqual([{ event: "desktop.publish_app.completed" }]);
 

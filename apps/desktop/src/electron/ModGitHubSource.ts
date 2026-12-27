@@ -44,6 +44,15 @@ export interface GitHubModPreview {
   readonly source: { readonly repo: string; readonly url: string };
 }
 
+/** A valid package for an app, or files, the in-editor route cannot take. */
+// oxlint-disable-next-line effecttsgo/extends-native-error -- thrown across the Electron IPC boundary outside an Effect runtime.
+export class UnsupportedModError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsupportedModError";
+  }
+}
+
 const invalidUrl =
   "Enter a GitHub link like https://github.com/owner/repo, or a link to a mod folder or mod.json.";
 const owners = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
@@ -142,7 +151,7 @@ export function parseModUrl(input: string): GitHubModLocation {
   throw new Error(invalidUrl);
 }
 
-type Fetcher = typeof fetch;
+export type Fetcher = typeof fetch;
 
 async function readCapped(response: Response, limit: number) {
   const length = Number(response.headers.get("content-length") ?? 0);
@@ -164,7 +173,7 @@ async function readCapped(response: Response, limit: number) {
   return Buffer.concat(chunks);
 }
 
-function rawUrl(owner: string, repo: string, ref: string, path: string) {
+export function rawUrl(owner: string, repo: string, ref: string, path: string) {
   const encoded = [owner, repo, ...ref.split("/"), ...path.split("/").filter(Boolean)]
     .map(encodeURIComponent)
     .join("/");
@@ -172,7 +181,7 @@ function rawUrl(owner: string, repo: string, ref: string, path: string) {
 }
 
 /** Reads one file. Missing is `undefined`; everything else that fails is an error. */
-async function fetchFile(fetcher: Fetcher, url: string, limit: number) {
+export async function fetchFile(fetcher: Fetcher, url: string, limit: number) {
   const response = await fetcher(url, {
     redirect: "error",
     signal: AbortSignal.timeout(timeoutMs),
@@ -195,7 +204,7 @@ const mimeFor = (path: string) =>
         ? "image/png"
         : "image/jpeg";
 
-function parseJson(bytes: Buffer) {
+export function parseJson(bytes: Buffer) {
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
   } catch {
@@ -240,7 +249,7 @@ function portablePackage(manifest: Record<string, unknown>, patch: Buffer) {
     target.subdir !== "." ||
     source.toLowerCase() !== "https://github.com/" + target.repo.toLowerCase()
   )
-    throw new Error("This mod targets an app that is not supported.");
+    throw new UnsupportedModError("This mod targets an app that is not supported.");
   return {
     value: {
       version: 1,
@@ -260,7 +269,7 @@ function portablePackage(manifest: Record<string, unknown>, patch: Buffer) {
 }
 
 /** Accepts only the ZIP `an-mod share` writes. */
-function readModZip(bytes: Buffer): Map<string, Buffer> {
+export function readModZip(bytes: Buffer): Map<string, Buffer> {
   if (bytes.length > maxZip) throw new Error("Choose a mod ZIP made by an-mod share.");
   try {
     return new Map(Object.entries(unzip(bytes)));
@@ -350,12 +359,13 @@ function toPreview(parts: PackageParts, source: GitHubModPreview["source"]): Git
   try {
     mod = validateSourceModPackage(parts.value);
   } catch {
-    throw new Error(
+    throw new UnsupportedModError(
       "This mod is not valid for Agent Native, or it targets an app that is not supported.",
     );
   }
   const files = extractPatchFiles(mod.app, mod.patch);
-  if (!files) throw new Error("This mod changes files outside the app's source folders.");
+  if (!files)
+    throw new UnsupportedModError("This mod changes files outside the app's source folders.");
   const author = parts.author ?? mod.author;
   return {
     digest: NodeCrypto.hash("sha256", JSON.stringify(mod)),

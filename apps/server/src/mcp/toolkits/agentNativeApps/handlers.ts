@@ -1640,6 +1640,46 @@ const acquireApp = (input: Omit<typeof AppAcquireRequest.Type, "operation">) =>
 const importGithubApp = (input: Omit<typeof AppImportRequest.Type, "operation">) =>
   launcherRequest({ ...input, operation: "importGithubApp" });
 
+const decodeModImportAnswer = Schema.decodeUnknownOption(
+  Schema.Struct({ status: Schema.Literals(["opened", "unavailable"]) }),
+);
+
+/** Stages the launcher's own review. Nothing is fetched or run until the person confirms in it. */
+const importModLink = Effect.fn("AgentNativeApps.importModLink")(function* (link: string) {
+  const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
+    Effect.mapError(openFailure({ name: "Launcher", url: "side chat" })),
+  );
+  const { limits } = yield* loadCaller();
+  if (limits.interactionMode !== "default")
+    return yield* new OrchestratorMcpFailure({
+      code: "capability_denied",
+      message: "Importing mods is unavailable in plan mode.",
+    });
+  const answer = yield* PreviewAutomationBroker.PreviewAutomationBroker.pipe(
+    Effect.flatMap((broker) =>
+      broker.invoke<unknown>({
+        scope,
+        operation: "workspaceApp",
+        input: { operation: "importModLink", link },
+        timeoutMs: 30_000,
+        updateCurrentTab: false,
+      }),
+    ),
+    Effect.map((raw) => decodeModImportAnswer(raw)),
+    Effect.orElseSucceed(() => Option.none<{ status: "opened" | "unavailable" }>()),
+  );
+  return Option.getOrUndefined(answer)?.status === "opened"
+    ? {
+        status: "opened" as const,
+        message:
+          "The import review is open in this chat. The user reads the warning and chooses. Do not say the mod is installed or running.",
+      }
+    : {
+        status: "unavailable" as const,
+        message: "The import review could not be shown. Tell the user it did not open.",
+      };
+});
+
 const decodeGithubSearchAnswer = Schema.decodeUnknownOption(AppGithubSearchAnswer);
 
 /**
@@ -2060,6 +2100,7 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
   ),
   agent_native_tabs: McpToolAccess.actsAsCaller(chatTabs),
   agent_native_app_import_github: McpToolAccess.actsAsCaller(importGithubApp),
+  agent_native_app_import_mod: McpToolAccess.actsAsCaller(({ link }) => importModLink(link)),
   agent_native_app_verify_import: McpToolAccess.actsAsCaller(verifyImportApp),
   agent_native_app_open_recent: McpToolAccess.actsAsCaller(openRecentApp),
   agent_native_manage_app: McpToolAccess.actsAsCaller(manageApp),

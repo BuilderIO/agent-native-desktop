@@ -272,13 +272,21 @@ export function storeDestination(request: StoreRequest) {
   };
 }
 
+export function officialAppSlug(id: string | undefined) {
+  return id ? apps.get(id) : undefined;
+}
+
+export function officialModSlug(id: string | undefined) {
+  return id ? mods.get(id) : undefined;
+}
+
 export function appLink(id: string | undefined) {
-  const slug = id && apps.get(id);
+  const slug = officialAppSlug(id);
   return slug ? site + "store/" + slug + "/" : undefined;
 }
 
 export function modLink(id: string | undefined) {
-  const slug = id && mods.get(id);
+  const slug = officialModSlug(id);
   return slug ? site + "?tab=mods&mod=" + slug : undefined;
 }
 

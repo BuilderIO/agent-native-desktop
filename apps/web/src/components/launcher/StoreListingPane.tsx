@@ -281,10 +281,10 @@ function Listing({ id, workspace, close, preparing }: Props) {
   const notice = listing
     ? gt`Publishing makes your mod public on GitHub and lists it in Apps & Mods after basic checks.`
     : createRepo
-      ? gt`Your app files and listing go public on GitHub before review. They stay public if you withdraw.`
+      ? gt`Your app files and listing go public on GitHub and are listed in Apps & Mods. They stay public if you withdraw.`
       : app?.repo
-        ? gt`Only your listing and public GitHub link go to reviewers.`
-        : gt`Only reviewers receive your app files, listing and screenshots. Publishing makes them public on GitHub.`;
+        ? gt`Your listing and public GitHub link are listed in Apps & Mods after basic checks.`
+        : gt`Only reviewers receive your app files, listing and screenshots. Publishing makes them public on GitHub and lists them in Apps & Mods.`;
   return (
     <section
       aria-label={gt`Listing`}
@@ -523,6 +523,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                 repo={repo}
                 revision={receipt.revision}
                 path={publishedPath}
+                status={state}
                 isMod={isMod}
                 onExportZip={isMod && workspace ? () => void exportZip() : undefined}
                 exporting={operation === "export"}
@@ -593,6 +594,7 @@ function PublishedLink({
   repo,
   revision,
   path,
+  status,
   isMod,
   onExportZip,
   exporting,
@@ -600,6 +602,7 @@ function PublishedLink({
   repo: string;
   revision: string | undefined;
   path?: string | undefined;
+  status?: ReviewReceipt["status"] | undefined;
   isMod: boolean;
   onExportZip?: (() => void) | undefined;
   exporting?: boolean | undefined;
@@ -633,7 +636,9 @@ function PublishedLink({
         <p>
           {isMod
             ? gt`Basic checks complete. Install now with Apps & Mods → Import mod.`
-            : gt`Public on GitHub. Awaiting approval.`}
+            : status === "approved"
+              ? gt`Public on GitHub. Listed in Apps & Mods.`
+              : gt`Public on GitHub. Awaiting approval.`}
         </p>
       </div>
       <div className="ms-auto flex flex-wrap items-center gap-2">

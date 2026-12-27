@@ -1,6 +1,9 @@
+import { StoreInstallCount, communityInstallItem } from "./StoreInstallCount";
+import { ReportListing } from "./ReportListing";
 import { AppGetProgress, usePendingAppInstall } from "./AppGetProgress";
 import { useStoreGet } from "./storeGet";
 import { rankStore } from "@t3tools/shared/storeSearch";
+import { modIcon } from "./ModArtwork";
 import { ScreenshotGallery } from "./StoreGallery";
 import { useStoreDirectory } from "./StoreDirectory";
 import { CommunitySkeleton } from "./StoreSkeleton";
@@ -30,9 +33,10 @@ import {
   DialogFooter,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { TrustNote, repoOwner } from "./CommunityTrust";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
 import { canGet, editors, startLocalApp } from "./library";
-import { source, type AppListing, type CommunityListing } from "./sourceClient";
+import { source, type CommunityListing } from "./sourceClient";
 import { formatLauncherError } from "./launcherError";
 import { recordStarPromptFriction } from "../GitHubStarPrompt";
 import { sessionForThread, startAppInstall } from "./installSession";
@@ -45,30 +49,51 @@ import {
 } from "~/onboarding/simpleOnboarding.logic";
 
 const isPlatform = Schema.is(DesktopAppActivationPlatform);
-function Listing({ app }: { app: AppListing }) {
+function Listing({ app, detail }: { app: CommunityListing; detail?: boolean }) {
+  const owner = app.repo ? repoOwner(app.repo) : undefined;
+  const iconSrc = app.icon || modIcon("community-app:" + (app.repo || app.name));
+  const tiles = Array.isArray(app.tiles) ? app.tiles.filter(Boolean) : [];
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-3">
-        <img alt="" src={app.icon} className="size-12 rounded-xl object-cover" />
+        <img alt="" src={iconSrc} className="size-12 shrink-0 rounded-xl object-cover" />
         <div className="min-w-0">
           <div className="font-semibold wrap-anywhere">{app.name}</div>
           {app.repo && (
-            <a
-              className="inline-flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground wrap-anywhere"
-              href={"https://github.com/" + app.repo + "/tree/" + app.revision}
-              target="_blank"
-              rel="noreferrer"
-            >
-              {app.repo}
-              <ArrowUpRightIcon className="size-3" />
-            </a>
+            <div className="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
+              {owner && (
+                <a
+                  className="hover:text-foreground hover:underline wrap-anywhere"
+                  href={"https://github.com/" + owner}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  @{owner}
+                </a>
+              )}
+              {owner && <span aria-hidden="true">·</span>}
+              <a
+                className="inline-flex items-center gap-1 hover:text-foreground hover:underline wrap-anywhere"
+                href={
+                  "https://github.com/" + app.repo + (app.revision ? "/tree/" + app.revision : "")
+                }
+                target="_blank"
+                rel="noreferrer"
+              >
+                {app.repo}
+                <ArrowUpRightIcon className="size-3 shrink-0" />
+              </a>
+              {detail && <StoreInstallCount kind="app" item={communityInstallItem(app.id)} />}
+            </div>
           )}
         </div>
       </div>
-      <ScreenshotGallery name={app.name} images={app.tiles} variant="app" />
-      <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
-        {app.description}
-      </p>
+      {tiles.length > 0 && <ScreenshotGallery name={app.name} images={tiles} variant="app" />}
+      {app.description && (
+        <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
+          {app.description}
+        </p>
+      )}
     </div>
   );
 }
@@ -216,6 +241,16 @@ function AgentSetup({
         ...(app ? { revision: app.revision } : {}),
       });
       if (signal?.aborted) return;
+      if (result.communityAppCliRun) {
+        const native = result.communityAppCliRun;
+        if (native.outcome === "cancelled") {
+          close();
+          return;
+        }
+        onSettled?.({ status: "opened", detail: JSON.stringify(native) });
+        close();
+        return;
+      }
       const { workspace, prompt, name: importedName } = result;
       const id = result.id;
       if (!workspace || !prompt || !id) {
@@ -272,9 +307,30 @@ function AgentSetup({
         </DialogHeader>
         <DialogPanel>
           {app ? (
-            <Listing app={app} />
+            <Listing app={app} detail />
           ) : catalog ? (
-            <p className="text-sm text-muted-foreground wrap-anywhere">{catalog.repo}</p>
+            <div className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+              {repoOwner(catalog.repo) && (
+                <a
+                  className="hover:text-foreground hover:underline wrap-anywhere"
+                  href={"https://github.com/" + repoOwner(catalog.repo)}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  @{repoOwner(catalog.repo)}
+                </a>
+              )}
+              {repoOwner(catalog.repo) && <span aria-hidden="true">·</span>}
+              <a
+                className="inline-flex items-center gap-1 hover:text-foreground hover:underline wrap-anywhere"
+                href={"https://github.com/" + catalog.repo}
+                target="_blank"
+                rel="noreferrer"
+              >
+                <span>{catalog.repo}</span>
+                <ArrowUpRightIcon className="size-3.5 shrink-0" />
+              </a>
+            </div>
           ) : (
             <div className="space-y-2">
               <Input
@@ -303,6 +359,7 @@ function AgentSetup({
               )}
             </div>
           )}
+          {!managed && valid && <TrustNote repo={repo} />}
           {managed ? (
             <p className="text-sm">
               {gt`Use the dedicated ${{ name: managed.name }} installer to get its supported runtime and updates.`}
@@ -509,19 +566,22 @@ export function CommunityApps({
           <CommunitySkeleton />
         ) : !rows?.length ? (
           <p className="text-sm text-muted-foreground">
-            {gt`Import a GitHub repo or create an app, then submit it for review from My Apps.`}
+            {gt`Import a GitHub repo or create an app, then publish it to Apps & Mods from My Apps.`}
           </p>
         ) : (
           <div className="grid gap-5 @3xl:grid-cols-2">
             {rows.map((app) => (
               <article key={app.id} className="space-y-3 rounded-xl border p-4">
                 <Listing app={app} />
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
                   <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                     <StarIcon className="size-3" />
                     {app.stars.toLocaleString()}
                   </span>
-                  <GitHubGet repo={app.repo} name={app.name} app={app} />
+                  <ReportListing id={app.id} revision={app.revision} />
+                  <div className="ms-auto">
+                    <GitHubGet repo={app.repo} name={app.name} app={app} />
+                  </div>
                 </div>
               </article>
             ))}

@@ -70,24 +70,40 @@ export async function submitPublication(request: Submission, trigger: HTMLElemen
             ? "Only publish the approved version on GitHub and in Apps & Mods."
             : "Run basic checks, publish the reviewed mod to the author's agent-native-mods GitHub repository and verify the listing in Apps & Mods."
           : request.action === "communityPublish"
-            ? "Submit only the listing for the existing public repository for review. Do not push."
+            ? "Publish only the listing for the existing public repository to Apps & Mods. Do not push."
             : "Private review only. Do not publish.",
         "Use only this tool. Never send files yourself. Report the verified result and next step briefly. On failure stop, without retrying the submission.",
       ].join(" "),
     (key, messageId, current) => {
       async function apply(): Promise<AppControlResult> {
         const result = await source(request);
+        const submission =
+          request.action === "communityPublish"
+            ? (result.submission as
+                | { repo?: string; revision?: string; status?: "approved" | "pending" }
+                | undefined)
+            : undefined;
         if (
-          request.action === "communityPublish" &&
-          result.submission?.repo &&
-          result.submission.repo === request.repo &&
-          result.submission.status === "pending"
+          submission?.repo &&
+          submission.repo === request.repo &&
+          (submission.status === "approved" || submission.status === "pending")
         ) {
-          receipt = { id: result.submission.repo, status: "pending", repo: result.submission.repo };
+          receipt = {
+            id: submission.repo,
+            status: submission.status,
+            repo: submission.repo,
+            ...(submission.revision ? { revision: submission.revision } : {}),
+          };
           trackPublishCompleted("app");
+          const repoUrl = submission.revision
+            ? "https://github.com/" + receipt.repo + "/tree/" + submission.revision
+            : "https://github.com/" + receipt.repo;
           return {
             status: "ok",
-            message: "Submitted for review. Repository: https://github.com/" + receipt.repo,
+            message:
+              submission.status === "approved"
+                ? "Published and listed in Apps & Mods. Repository: " + repoUrl
+                : "Submitted for review. Repository: " + repoUrl,
           };
         }
         const verified = request.action === "communityPublish" ? undefined : result.receipt;

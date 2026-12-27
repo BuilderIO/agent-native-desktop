@@ -122,9 +122,13 @@ it("remembers a public import submission after restart without sending local fil
   const review = privateAppDrafts(root.path, apps, transport);
   const { digest } = await review.snapshot("app", imported);
   await review.verify("app", imported, digest);
-  await review.published(digest, imported.repo, true);
+  await review.published(digest, imported.repo, true, "approved", imported.revision);
   const reopened = privateAppDrafts(root.path, apps, transport);
-  expect(await reopened.status(digest)).toMatchObject({ repo: imported.repo, status: "pending" });
+  expect(await reopened.status(digest)).toMatchObject({
+    repo: imported.repo,
+    revision: imported.revision,
+    status: "approved",
+  });
   await expect(reopened.verify("app", imported, digest)).rejects.toThrow("already submitted");
   await expect(
     reopened.verify("app", { ...imported, tiles: ["new", "b"] }, digest),

@@ -1,5 +1,6 @@
 import type { AppControlRequest, AppControlResult, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
+import { trackDesktopEvent } from "../../lib/analytics";
 import { trackModInstall } from "./modInstallProgress";
 import {
   claimInstallMod,
@@ -167,6 +168,18 @@ export function startModInstall(
         );
       else if (outcome === "installed") reply("ok", "The selected mod was installed and verified.");
       else reply("failed", "The installation could not be verified. Do not report success.");
+      if (
+        options.nativeMod &&
+        !signal.aborted &&
+        (outcome === "installed" || outcome === "reload")
+      ) {
+        trackDesktopEvent("desktop.mod.install_finished", {
+          appId,
+          modId: `${appId}:${modId}`,
+          modKind: "native",
+          outcome: "succeeded",
+        });
+      }
       handle.finish(outcome);
     },
   };

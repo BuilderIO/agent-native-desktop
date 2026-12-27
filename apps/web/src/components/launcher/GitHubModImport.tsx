@@ -15,6 +15,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
+import { TrustNote } from "./CommunityTrust";
 import { installTarget, reviewTarget } from "./CommunityMods";
 import { GetProgressText, useGetStage } from "./getProgress";
 import { formatLauncherError } from "./launcherError";
@@ -24,7 +25,8 @@ import { editors } from "./library";
 import { ModAppLabel } from "./ModListing";
 import { Spinner } from "../ui/spinner";
 import { StoreTitle } from "./StoreTitle";
-import { source, type GitHubModPreview } from "./sourceClient";
+import { toastManager } from "../ui/toast";
+import { source, type FullSourceReview, type GitHubModPreview } from "./sourceClient";
 
 const modLink = /^(?:https:\/\/(?:www\.)?(?:github\.com|raw\.githubusercontent\.com)\/|github:)/i;
 const looksLikeModLink = (text: string) => modLink.test(text.trim());
@@ -36,11 +38,32 @@ function unsupportedNote(preview: GitHubModPreview, gt: ReturnType<typeof useGT>
     : gt`This mod is for an app that isn’t available on this computer.`;
 }
 
-function Preview({ preview }: { preview: GitHubModPreview }) {
+type Reviewed = {
+  digest: string;
+  title: string;
+  summary: string;
+  icon?: string | undefined;
+  author?: string | undefined;
+  files: readonly string[];
+  source: { repo: string; url: string };
+  app: string;
+  /** Shown when the app is not one of ours. */
+  label?: string;
+};
+
+const reviewed = (preview: GitHubModPreview): Reviewed => ({ ...preview, app: preview.mod.app });
+const reviewedFull = (review: FullSourceReview): Reviewed => ({
+  ...review,
+  digest: review.reviewId,
+  label: review.repo,
+});
+
+/** What a stranger's whole-app change is read with, here and again before it runs. */
+function Preview({ preview }: { preview: Reviewed }) {
   const gt = useGT();
   const [open, setOpen] = useState(false);
-  const app = editors.find((entry) => entry.id === preview.mod.app);
-  const progress = useGetStage(preview.mod.app);
+  const app = editors.find((entry) => entry.id === preview.app);
+  const progress = useGetStage(preview.app);
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-3.5">
@@ -54,8 +77,10 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
             {preview.title}
           </StoreTitle>
           <div className="mt-1 text-xs leading-4 text-muted-foreground">
-            {app && <ModAppLabel app={app.name} />}
-            {preview.author ? (app ? " · " : "") + gt`by ${{ author: preview.author }}` : null}
+            {app ? <ModAppLabel app={app.name} /> : preview.label}
+            {preview.author
+              ? (app || preview.label ? " · " : "") + gt`by ${{ author: preview.author }}`
+              : null}
           </div>
         </div>
       </div>
@@ -106,7 +131,8 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
   );
 }
 
-function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => void }) {
+/** The import review, opened from the Store or from a chat. */
+export function ModImportDialog({ initialUrl, close }: { initialUrl: string; close: () => void }) {
   const gt = useGT();
   const router = useRouter();
   const hint = useId();
@@ -114,14 +140,16 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
   const [busy, setBusy] = useState<"preview" | "install">();
   const [error, setError] = useState("");
   const [found, setFound] = useState<{ link: string; preview: GitHubModPreview }>();
+  const [full, setFull] = useState<FullSourceReview>();
 
   async function chooseZip() {
     if (busy) return;
     setBusy("preview");
     setError("");
     try {
-      const { modUrl } = await source({ action: "modFilePreview" });
+      const { modUrl, fullSource } = await source({ action: "modFilePreview" });
       if (modUrl) setFound({ link: "file:" + modUrl.digest, preview: modUrl });
+      else if (fullSource) setFull(fullSource);
     } catch (e) {
       setError(formatLauncherError(e, gt`Could not read this mod.`));
     }
@@ -134,13 +162,40 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
     setBusy("preview");
     setError("");
     try {
-      const { modUrl } = await source({ action: "modUrlPreview", modUrl: link });
+      const { modUrl, fullSource } = await source({ action: "modUrlPreview", modUrl: link });
       if (modUrl) setFound({ link, preview: modUrl });
+      else if (fullSource) setFull(fullSource);
       else setError(gt`Could not read this mod.`);
     } catch (e) {
       setError(formatLauncherError(e, gt`Could not read this mod.`));
     }
     setBusy(undefined);
+  }
+
+  // Desktop keeps the reviewed package pinned and asks before anything runs. The work can take
+  // minutes, so the dialog may be closed meanwhile and the result arrives as a message.
+  function getSource(review: FullSourceReview) {
+    if (busy) return;
+    setBusy("install");
+    setError("");
+    void source({ action: "modFullSourceRun", reviewedDigest: review.reviewId })
+      .then(({ fullSourceRun }) => {
+        if (fullSourceRun?.outcome === "cancelled") return setBusy(undefined);
+        if (fullSourceRun?.outcome === "source")
+          toastManager.add({
+            type: "success",
+            title: gt`The source of ${{ title: review.title }} is ready`,
+            description: gt`It is a folder of files, not an installed app.`,
+          });
+        close();
+      })
+      .catch((e: unknown) => {
+        setBusy(undefined);
+        toastManager.add({
+          type: "error",
+          title: formatLauncherError(e, gt`Could not get this source.`),
+        });
+      });
   }
 
   function install() {
@@ -154,13 +209,21 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
     <Dialog
       open
       onOpenChange={(open) => {
-        if (!open && !busy) close();
+        if (!open && (!busy || full)) close();
       }}
     >
-      <DialogPopup showCloseButton={!busy}>
+      <DialogPopup showCloseButton={!busy || !!full}>
         <DialogHeader>
           <DialogTitle>{gt`Import mod from GitHub`}</DialogTitle>
-          {found && !installTarget(found.preview) ? (
+          {full ? (
+            <DialogDescription>
+              {full.source.repo ? (
+                <TrustNote repo={full.source.repo} />
+              ) : (
+                gt`Only install if you trust the person who shared this file. This code hasn’t been independently reviewed. It could read your files, run commands or send data over the internet.`
+              )}
+            </DialogDescription>
+          ) : found && !installTarget(found.preview) ? (
             <p role="alert" className="text-sm text-destructive">
               {unsupportedNote(found.preview, gt)}
             </p>
@@ -174,9 +237,27 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
         </DialogHeader>
         <DialogPanel>
           <div className="space-y-4">
-            {found ? (
+            {full ? (
               <>
-                <Preview preview={found.preview} />
+                <Preview preview={reviewedFull(full)} />
+                {full.notes.length > 0 && (
+                  <p className="text-xs font-medium text-muted-foreground">
+                    {gt`Found in the changes:`}
+                  </p>
+                )}
+                {full.notes.length > 0 && (
+                  <ul className="list-disc space-y-0.5 pl-4 text-xs text-muted-foreground">
+                    {full.notes.map((note) => (
+                      <li key={note} className="wrap-anywhere">
+                        {note}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </>
+            ) : found ? (
+              <>
+                <Preview preview={reviewed(found.preview)} />
                 {installTarget(found.preview) && !reviewTarget(found.preview) && (
                   <p className="text-xs leading-5 text-muted-foreground">
                     {unsupportedNote(found.preview, gt)}
@@ -213,7 +294,16 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
           </div>
         </DialogPanel>
         <DialogFooter>
-          {found ? (
+          {full ? (
+            <>
+              <Button variant="ghost" disabled={!!busy} onClick={() => setFull(undefined)}>
+                {gt`Back`}
+              </Button>
+              <Button disabled={!!busy} onClick={() => getSource(full)}>
+                {busy === "install" ? gt`Preparing…` : gt`Get source`}
+              </Button>
+            </>
+          ) : found ? (
             <>
               <Button variant="ghost" disabled={!!busy} onClick={() => setFound(undefined)}>
                 {gt`Back`}
@@ -267,7 +357,7 @@ export function GitHubModImport({
         {label ?? gt`Import mod`}
       </Button>
       {open && (
-        <ImportDialog
+        <ModImportDialog
           initialUrl={search && looksLikeModLink(search) ? search.trim() : ""}
           close={() => setOpen(false)}
         />

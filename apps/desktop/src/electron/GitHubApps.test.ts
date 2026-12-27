@@ -209,7 +209,7 @@ it("imports a public repo as untrusted source beside the app guide and never run
   expect(await local.list()).toMatchObject([{ id: result.id, name: "tool", draft: true }]);
 });
 
-it("rejects desktop builds with only embedded controls before creating or replacing a workspace", async () => {
+it("routes native imports to their pinned source and protects existing workspaces on update", async () => {
   await using root = await temp();
   const repo = await fixture(
     root.path,
@@ -222,7 +222,10 @@ it("rejects desktop builds with only embedded controls before creating or replac
   );
   const { hub, local, projects } = setup(root.path);
   const url = "https://github.com/Ardour/ardour.git";
-  await expect(hub.importRepo(url)).rejects.toThrow(/desktop.*static web app/i);
+  await expect(hub.importRepo(url)).rejects.toMatchObject({
+    code: "native-app",
+    revision: repo.first,
+  });
   expect(await local.list()).toEqual([]);
   expect(await NodeFSP.readdir(projects)).toEqual([]);
 
@@ -1021,4 +1024,33 @@ it("reads back what a local public export writes", async () => {
     "tile-2.png",
   ]);
   expect(read?.skipped).toEqual([]);
+});
+
+it("aborts revoked pinned commits before fetching and revoked HEAD or update targets before materializing", async () => {
+  await using root = await temp();
+  const repo = await fixture(root.path, { "index.html": "<h1>v1</h1>" });
+  const local = createLocalApps(join(root.path, "projects"), origin);
+  const blocked = new Set<string>([repo.first]);
+  const remote = vi.fn((name: string) => join(root.path, "hub", `${name}.git`));
+  const hub = createGitHubApps(join(root.path, "projects"), local, {
+    remote,
+    gh: null,
+    checkRevoked: async (sha) => {
+      if (blocked.has(sha))
+        throw new Error("This app revision was blocked and can’t be installed.");
+    },
+  });
+
+  await expect(hub.importRepo("acme/tool", repo.first)).rejects.toThrow("blocked");
+  expect(remote).not.toHaveBeenCalled();
+
+  await expect(hub.importRepo("acme/tool")).rejects.toThrow("blocked");
+  expect(await local.list()).toEqual([]);
+
+  blocked.clear();
+  const imported = await hub.importRepo("acme/tool");
+  const second = await repo.commit({ "index.html": "<h1>v2</h1>" });
+  blocked.add(second);
+  await expect(hub.prepareUpdate(imported.id)).rejects.toThrow("blocked");
+  expect((await hub.metadata(imported.id))?.pending).toBeUndefined();
 });
