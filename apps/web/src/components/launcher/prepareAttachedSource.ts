@@ -57,6 +57,12 @@ const decisions = new Map<
   }
 >();
 
+export function isAppChatFolder(worktreePath: string | null, root: string) {
+  if (!worktreePath) return true;
+  const child = workspaceRelativeFilePath(worktreePath, root);
+  return !!child && child !== "." && !child.includes("/");
+}
+
 function attachedAppTurn(
   ref: ScopedThreadRef,
   appId: string,
@@ -81,11 +87,10 @@ function attachedAppTurn(
       (chat.runtimeMode !== "auto" && chat.runtimeMode !== "full-access")
     )
       return null;
-    if (chat.worktreePath) {
-      if (operation !== "setAppSetting") return null;
+    if (operation === "prepareSource" || chat.worktreePath) {
       const project = readProject({ environmentId: ref.environmentId, projectId: chat.projectId });
-      const child = workspaceRelativeFilePath(chat.worktreePath, project?.workspaceRoot);
-      if (!project?.isScratch || !child || child === "." || child.includes("/")) return null;
+      if (!project?.isScratch || !isAppChatFolder(chat.worktreePath, project.workspaceRoot))
+        return null;
     }
     return chat;
   };

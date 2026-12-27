@@ -86,7 +86,11 @@ it.each([
       });
       expect(projected).toContain("agent_native_prepare_source");
       const input = { ...request(id, id + turn), runId: RunId.make("run:" + turn) };
-      state.shell.mockReturnValue({ ...shell, runtime: { activeRunId: input.runId } });
+      state.shell.mockReturnValue({
+        ...shell,
+        worktreePath: id === "excalidraw" ? "/chat/drawing" : null,
+        runtime: { activeRunId: input.runId },
+      });
       expect(await prepareAttachedSource(ref, input, visible)).toEqual({ workspace });
       expect(await prepareAttachedSource(ref, input, visible)).toEqual({ workspace });
       expect(latestSourceTurn(id, workspace, ref.threadId)?.messageId).toBe(input.messageId);

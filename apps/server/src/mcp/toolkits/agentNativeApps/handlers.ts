@@ -1216,6 +1216,21 @@ const unsupportedSource = {
     "This app does not support source editing in Desktop. Changing permissions cannot enable it. Leave files and settings unchanged. Only suggest a matching built-in setting or available mod if verified.",
 };
 
+// New app chats store their scratch folder in the same field as a Git worktree.
+const isScratchChat = Effect.fn("AgentNativeApps.isScratchChat")(function* (
+  caller: NonNullable<Caller["caller"]>,
+) {
+  const folders = yield* ManagedProjectFolders;
+  if (!(yield* folders.isScratchProject(caller.projectId))) return false;
+  if (!caller.worktreePath) return true;
+  const root = yield* folders.scratchRoot;
+  return (
+    Option.isSome(root) &&
+    NodePath.dirname(caller.worktreePath) === root.value &&
+    NodePath.resolve(caller.worktreePath) === caller.worktreePath
+  );
+});
+
 // A provider session can span several apps. Resolve the active user turn each
 // time, never a previously observed pane or a target supplied by the model.
 const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
@@ -1230,15 +1245,9 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
   const unavailable = {
     prepared: false,
     message:
-      "No eligible editor is attached to this turn. Stop without changing files or permissions.",
+      "Stop without changing files or permissions. Ask the person to open the app, start a new chat beside it outside any project, and send the request again.",
   };
-  if (
-    !caller?.activeRunId ||
-    caller.worktreePath ||
-    caller.linkOrigin ||
-    caller.delegatedFrom ||
-    scope.thread.subagent
-  )
+  if (!caller?.activeRunId || caller.linkOrigin || caller.delegatedFrom || scope.thread.subagent)
     return unavailable;
   if (
     limits.interactionMode !== "default" ||
@@ -1264,7 +1273,7 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
     recordModIdeaGap(target.runId, caller.id, target.appId);
     return unsupportedSource;
   }
-  if (turn.sourceEditor !== "attached") return unavailable;
+  if (turn.sourceEditor !== "attached" || !(yield* isScratchChat(caller))) return unavailable;
   const { runId } = target;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const result = asRecord(
@@ -1316,6 +1325,7 @@ const prepareSource = Effect.fn("AgentNativeApps.prepareSource")(function* (
   if (
     current?.activeRunId !== runId ||
     current.projectId !== caller.projectId ||
+    current.worktreePath !== caller.worktreePath ||
     current.interactionMode !== "default" ||
     current.deletedAt ||
     current.runtimeMode !== caller.runtimeMode
@@ -1953,17 +1963,7 @@ const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (chan
     isRuntimeModeAbove("auto", scope.runtimeModeCeiling)
   )
     return unavailable;
-  // A new app chat gets its own managed scratch directory in the worktree field.
-  if (caller.worktreePath) {
-    const folders = yield* ManagedProjectFolders;
-    const root = yield* folders.scratchRoot;
-    if (
-      Option.isNone(root) ||
-      NodePath.dirname(caller.worktreePath) !== root.value ||
-      !(yield* folders.isScratchProject(caller.projectId))
-    )
-      return unavailable;
-  }
+  if (caller.worktreePath && !(yield* isScratchChat(caller))) return unavailable;
   const turn = yield* appTurn({ caller, threads }, scope, "setting");
   if (turn?.target.appId !== change.app || !isAppSetting(change)) return unavailable;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
