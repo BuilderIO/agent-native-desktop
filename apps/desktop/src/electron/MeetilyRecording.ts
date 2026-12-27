@@ -6,12 +6,20 @@ import * as NodePath from "node:path";
 
 const maxBytes = 2_000_000_000;
 
+const isoMedia = (b: Buffer) => b.toString("latin1", 4, 8) === "ftyp";
+
 const media = {
   wav: (b) => b.toString("latin1", 0, 4) === "RIFF" && b.toString("latin1", 8, 12) === "WAVE",
   mp3: (b) => b.toString("latin1", 0, 3) === "ID3" || (b.readUInt16BE() & 0xffe0) === 0xffe0,
   flac: (b) => b.toString("latin1", 0, 4) === "fLaC",
   ogg: (b) => b.toString("latin1", 0, 4) === "OggS",
-  mp4: (b) => b.toString("latin1", 4, 8) === "ftyp",
+  mp4: isoMedia,
+  m4a: isoMedia,
+  // Raw AAC can start with an ADTS frame (with or without CRC), ADIF or an ID3 tag.
+  aac: (b) =>
+    (b.readUInt16BE() & 0xfff6) === 0xfff0 ||
+    b.toString("latin1", 0, 4) === "ADIF" ||
+    b.toString("latin1", 0, 3) === "ID3",
   mkv: (b) => b.readUInt32BE() === 0x1a45dfa3,
   webm: (b) => b.readUInt32BE() === 0x1a45dfa3,
   wma: (b) => b.toString("hex", 0, 16) === "3026b2758e66cf11a6d900aa0062ce6c",

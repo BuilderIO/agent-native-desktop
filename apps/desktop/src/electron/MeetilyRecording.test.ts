@@ -110,3 +110,32 @@ it("fails closed on source replacement, reveal failure or a redirected Documents
   expect(await NodeFSP.readdir(downloads)).toEqual(["Lantern.WAV"]);
   expect(reveal).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["M4A", "00000020667479704d344120000000004d34412069736f6d"],
+  ["aac", "fff15080021ffc000000000000000000"],
+  ["AAC", "fff85080021ffc000000000000000000"],
+  ["aac", "41444946000000000000000000000000"],
+  ["aac", "49443304000000000000fff15080021ffc"],
+] as const)("offers and copies a matching .%s recording (case %#)", async (ext, header) => {
+  await using dir = await temp();
+  const { input, downloads, reveal } = await fixture(dir.path);
+  const path = NodePath.join(downloads, "Voice Memo." + ext);
+  const bytes = Buffer.from(header, "hex");
+  await NodeFSP.writeFile(path, bytes);
+  const pick = async (extensions: string[]) => {
+    expect(extensions).toEqual(expect.arrayContaining(["m4a", "aac"]));
+    return path;
+  };
+  expect(await copyMeetilyRecording({ ...input, pick })).toEqual({
+    applied: true,
+    cancelled: false,
+  });
+  const copy = reveal.mock.calls[0]![0];
+  expect(NodePath.extname(copy)).toBe("." + ext.toLowerCase());
+  expect(await NodeFSP.readFile(copy)).toEqual(bytes);
+  expect(await NodeFSP.readFile(path)).toEqual(bytes);
+  await NodeFSP.writeFile(path, wav);
+  expect((await copyMeetilyRecording({ ...input, pick })).applied).toBe(false);
+  expect(reveal).toHaveBeenCalledOnce();
+});

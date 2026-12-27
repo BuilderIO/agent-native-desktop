@@ -2660,7 +2660,7 @@ export async function acquire(
   const continuing = !!chatRequest?.signal;
   const signal = chatRequest?.signal ?? prerequisite;
   if (signal?.aborted) return "declined" as const;
-  const parallel = action === "get" || !!prerequisite;
+  let parallel = action === "get" || !!prerequisite;
   if ((!continuing && appBusy(app.id)) || (!parallel && session.busy)) return "busy" as const;
   if (!canLaunch(app) || (action === "get" && !canGet(app))) return;
   const foreground = !prerequisite && (typeof input === "string" || input.current());
@@ -2945,20 +2945,45 @@ export async function acquire(
           { variant: "default" },
         );
         if (approved !== true || !stillHere()) return "declined" as const;
-        setGetStage(app.id, "downloading");
-        const repaired = await cancellableGet(
-          {
-            action: "nativeExternalInstall",
-            id: app.id,
-            consented: true,
-            repairOnly: true,
-          },
-          signal,
-        );
-        if (repaired.setupIssue === "cancelled" || signal?.aborted) return "declined" as const;
-        if (!stillHere()) return "superseded" as const;
-        if (repaired.nativeExternal?.id !== app.id || !repaired.nativeExternal.installed)
-          throw new Error(m(msg`Could not install ${{ name: app.name }}. Try again.`));
+        // A repair starts as Open. Once approved it belongs to this app alone,
+        // just like Get, so other apps can open while the host drains a cancellation.
+        const controller = signal ? undefined : new AbortController();
+        const cancel = () => controller?.abort();
+        const repairSignal = signal ?? controller?.signal;
+        if (controller) {
+          parallel = true;
+          patch({
+            busy: null,
+            getting: [...session.getting, app.id],
+            cancelEditorGet: new Map(session.cancelEditorGet).set(app.id, cancel),
+          });
+        }
+        try {
+          setGetStage(app.id, "downloading");
+          const repaired = await cancellableGet(
+            {
+              action: "nativeExternalInstall",
+              id: app.id,
+              consented: true,
+              repairOnly: true,
+            },
+            repairSignal,
+          );
+          if (repaired.setupIssue === "cancelled" || repairSignal?.aborted)
+            return "declined" as const;
+          if (!stillHere()) return "superseded" as const;
+          if (repaired.nativeExternal?.id !== app.id || !repaired.nativeExternal.installed)
+            throw new Error(m(msg`Could not install ${{ name: app.name }}. Try again.`));
+        } catch (cause) {
+          if (repairSignal?.aborted) return "declined" as const;
+          throw cause;
+        } finally {
+          if (session.cancelEditorGet.get(app.id) === cancel) {
+            const cancelEditorGet = new Map(session.cancelEditorGet);
+            cancelEditorGet.delete(app.id);
+            patch({ cancelEditorGet });
+          }
+        }
         setGetStage(app.id, "opening");
         launched = await source({ action: "nativeExternalLaunch", id: app.id });
       }

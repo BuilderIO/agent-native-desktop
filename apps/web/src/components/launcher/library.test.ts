@@ -2921,3 +2921,41 @@ it.each([true, false])(
     }
   },
 );
+
+it("keeps an approved Meetily repair cancellable without blocking another Open", async () => {
+  setup();
+  const transfer = Promise.withResolvers<{ nativeExternal: { id: string; installed: boolean } }>();
+  const source = vi.fn(async ({ action, id }: { action: string; id?: string }) => {
+    if (action === "nativeExternalInstall") return transfer.promise;
+    if (id === "meetily") return { meetilyRepairRequired: true };
+    return { nativeExternal: { id, installed: true, version: "3.9.1" } };
+  });
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  vi.doMock("~/confirmDialog", () => ({ requestConfirmDialog: async () => true }));
+  try {
+    const library = await import("./library");
+    const meetily = library.editors.find((app) => app.id === "meetily")!;
+    const hex = library.editors.find((app) => app.id === "hex")!;
+    const repair = library.acquire(meetily, "open");
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith(expect.objectContaining({ repairOnly: true })),
+    );
+    expect(await library.acquire(meetily, "storeOpen")).toBe("busy");
+    await library.acquire(hex, "open");
+    expect(source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id: "hex" });
+    transfer.resolve({ nativeExternal: { id: "meetily", installed: true } });
+    expect(await repair).toBe("superseded");
+    expect(source.mock.calls.filter(([req]) => req.id === "meetily")).toHaveLength(2);
+  } finally {
+    vi.doUnmock("~/confirmDialog");
+  }
+});
+
+it("rejects chat Get for OpenWhispr before contacting the installer", async () => {
+  setup();
+  const source = vi.fn();
+  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  const library = await import("./library");
+  expect(await library.acquireById("openwhispr", "get")).toEqual({ status: "unavailable" });
+  expect(source).not.toHaveBeenCalled();
+});

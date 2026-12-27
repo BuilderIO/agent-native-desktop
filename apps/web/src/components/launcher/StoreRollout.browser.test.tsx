@@ -143,7 +143,6 @@ it.each([
   { id: "drawio", name: "draw.io Desktop", kind: "native", version: "32.8.8" },
   { id: "zed", name: "Zed", kind: "native", version: "1.33.0" },
   { id: "ghostty", name: "Ghostty", kind: "native", version: "1.4.0" },
-  { id: "openwhispr", name: "OpenWhispr", kind: "native", version: "1.12.8" },
   { id: "meetily", name: "Meetily Community", kind: "native", version: "0.5.1" },
   { id: "hex", name: "Hex", kind: "native", version: "3.9.1" },
   { id: "univer", name: "Univer Sheets", kind: "localBuild", version: "1.6.3" },
@@ -208,7 +207,7 @@ it.each([
           action: "nativeExternalInstall",
           id,
           ...(id === "meetily" ? { consented: true } : {}),
-          ...(id === "meetily" || id === "openwhispr" ? { requestId: expect.any(String) } : {}),
+          ...(id === "meetily" ? { requestId: expect.any(String) } : {}),
         }),
       );
       if (id === "meetily") {
@@ -224,6 +223,39 @@ it.each([
       await expect
         .element(screen.getByRole("button", { name: `Open ${name}`, exact: true }).first())
         .toBeVisible();
+      if (id === "meetily") {
+        confirmDownload.mockResolvedValueOnce(true);
+        const transfer = Promise.withResolvers<{ setupIssue: string }>();
+        source.mockClear();
+        source.mockImplementation(async (request: { action: string; id?: string }) => {
+          if (request.action === "nativeExternalLaunch" && request.id === id)
+            return { meetilyRepairRequired: true };
+          if (request.action === "nativeExternalInstall" && request.id === id)
+            return transfer.promise;
+          if (request.action === "cancelOpen") transfer.resolve({ setupIssue: "cancelled" });
+          return { apps: [] };
+        });
+        const open = screen.getByRole("button", { name: `Open ${name}`, exact: true }).first();
+        await open.click();
+        const cancel = screen.getByRole("button", { name: `Cancel ${name}`, exact: true }).first();
+        await expect.element(cancel).toBeVisible();
+        const repair = source.mock.calls.find(
+          ([req]) => req.action === "nativeExternalInstall",
+        )?.[0];
+        expect(repair).toEqual({
+          action: "nativeExternalInstall",
+          id,
+          consented: true,
+          repairOnly: true,
+          requestId: expect.any(String),
+        });
+        await cancel.click();
+        await expect.element(open).toBeVisible();
+        expect(source).toHaveBeenCalledWith({ action: "cancelOpen", requestId: repair.requestId });
+        expect(
+          source.mock.calls.filter(([req]) => req.action === "nativeExternalLaunch"),
+        ).toHaveLength(1);
+      }
     } else if (kind === "localBuild") {
       await vi.waitFor(() => expect(activeEditor()).toBe(id));
       expect(source).toHaveBeenCalledWith({
@@ -308,4 +340,17 @@ it.each([
     requestStoreDetail(null);
     source.mockResolvedValue({ apps: [] });
   }
+});
+
+it("keeps OpenWhispr out of Store search", async () => {
+  await using screen = await renderStore();
+  const search = screen.getByRole("searchbox", { name: "Search" });
+  await search.fill("Meetily");
+  const get = screen.getByRole("button", { name: "Get Meetily Community", exact: true }).first();
+  await expect.element(get).toBeVisible();
+  await search.fill("OpenWhispr");
+  await expect.element(get).not.toBeInTheDocument();
+  await expect
+    .element(screen.getByRole("button", { name: "Get OpenWhispr" }))
+    .not.toBeInTheDocument();
 });

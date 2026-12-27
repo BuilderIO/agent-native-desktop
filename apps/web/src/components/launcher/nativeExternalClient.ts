@@ -134,7 +134,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://openwhispr.com/",
     summary: msg("Dictate or transcribe audio files locally on an Apple silicon Mac."),
     category: msg("Audio"),
-    storeEnabled: true,
+    storeEnabled: false,
     mods: nativeToolListings.filter((mod) => mod.appId === "openwhispr"),
   },
   {
@@ -653,5 +653,6 @@ export function isRetiredNativeMod(appId: string, modId: string): boolean {
 
 /** Mods a new user can find and Get. Use `nativeExternalListing` to manage what is installed. */
 export function nativeExternalDiscoveryMods(id: string): readonly NativeExternalModCopy[] {
+  if (!isExternalNativeStoreEnabled(id)) return [];
   return (listingById.get(id)?.mods ?? []).filter((mod) => !isRetiredNativeMod(id, mod.id));
 }
