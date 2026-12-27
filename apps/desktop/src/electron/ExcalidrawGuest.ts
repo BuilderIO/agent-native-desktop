@@ -9,7 +9,10 @@ function installDrawing(origin: string, url: string) {
   let port: MessagePort | undefined;
   let target: string | null = null;
   // The unspent target and the exact drawing it was minted for.
-  let issued: { target: string; elements: unknown; root: unknown } | undefined;
+  let issued: { target: string; elements: unknown; revision: string; root: unknown } | undefined;
+  // Dragging, nudging and typing change elements in place, so the array alone doesn't show them.
+  const revisionOf = (elements?: SceneElement[]) =>
+    elements?.map((item) => `${item.id}:${item.version}:${item.versionNonce}`).join() ?? "";
   let visible = false;
   const board = () => document.querySelector<HTMLElement>(".excalidraw");
   const available = () =>
@@ -21,11 +24,18 @@ function installDrawing(origin: string, url: string) {
     if (available()) {
       const elements = readScene?.();
       const root = board();
-      // A click, a key or a return to the same drawing keeps its target. Excalidraw replaces the
-      // array for every edit and every opened file, so those still mint a new one.
-      if (!issued || !elements || issued.elements !== elements || issued.root !== root)
+      const revision = revisionOf(elements);
+      // A click, a key or a return to the same drawing keeps its target. An edit or an opened
+      // file replaces the array or changes an element's version, so those mint a new one.
+      if (
+        !issued ||
+        !elements ||
+        issued.elements !== elements ||
+        issued.revision !== revision ||
+        issued.root !== root
+      )
         // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Serialized guest code runs in an isolated browser frame without Effect.
-        issued = { target: crypto.randomUUID(), elements, root };
+        issued = { target: crypto.randomUUID(), elements, revision, root };
       target = issued.target;
     } else target = null;
     anchors = target && readScene ? uniqueAnchors(readScene()) : undefined;
@@ -821,10 +831,22 @@ function installDrawing(origin: string, url: string) {
     // Both editions replace the scene array on load, even for files with identical IDs.
     if (typeof editor.scene?.getNonDeletedElements === "function") {
       let elements = editor.scene.getNonDeletedElements();
+      let settling = false;
+      // Announce a new target once a drag, nudge or keystroke is over, not on every step of it.
+      const settle = () => {
+        if (sceneApi?.moving()) return void window.setTimeout(settle, 100);
+        settling = false;
+        if (target && issued?.revision !== revisionOf(readScene?.())) refresh();
+      };
       editor.scene.onUpdate?.(() => {
         previewReady();
         const next = editor.scene.getNonDeletedElements();
-        if (next === elements) return;
+        if (next === elements) {
+          if (settling || !target || issued?.revision === revisionOf(readScene?.())) return;
+          settling = true;
+          window.setTimeout(settle, 100);
+          return;
+        }
         elements = next;
         if (target) refresh();
       });
@@ -1418,6 +1440,9 @@ function installDrawing(origin: string, url: string) {
       if (!target || data.target !== target || !(Date.now() < data.expires))
         return result(false, "guest-stale-target");
       if (!available()) return result(false, "guest-unavailable");
+      // An in-place edit since the target was announced.
+      if (readScene && issued?.revision !== revisionOf(readScene()))
+        return result(false, "guest-stale-target");
       if (pending || creatingCodeWindow) return result(false, "guest-pending");
       const pinned = data.placement && anchors?.get(data.placement.anchor);
       if (data.placement && (!batchTag || !pinned)) return result(false, "guest-no-anchor");

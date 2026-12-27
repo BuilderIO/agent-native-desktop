@@ -2121,6 +2121,18 @@ describe("a create target across a mid-turn reload", () => {
     expect(sent).toHaveLength(1);
   });
 
+  scenario("does not move from a hidden board to its replacement", async () => {
+    const { first, token } = await sendPrompt();
+    first.port!.postMessage({ type: "canvas", target: null }, []);
+    await settle(first, "hidden");
+    first.stop();
+    const second = mount();
+    second.port!.postMessage({ type: "canvas", target: other, fingerprint: "2:1a2b" }, []);
+    await settle(second, "m8");
+    expect(await create(token)).toEqual({ applied: false, reason: "grant-revoked" });
+    expect(sent).toEqual([]);
+  });
+
   scenario("revokes the target when another board returns after hiding", async () => {
     const { first, token } = await sendPrompt();
     first.port!.postMessage({ type: "canvas", target: null }, []);

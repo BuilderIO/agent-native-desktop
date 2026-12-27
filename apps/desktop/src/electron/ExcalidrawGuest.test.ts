@@ -231,6 +231,7 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
     ] as const) {
       expect(send(side)).toBe(true);
       expect(scene.pop()).toMatchObject({ x, y });
+      reshow();
     }
     // A fresh target can arrive while a placed paste still waits for its frames.
     frames.held = true;
@@ -241,10 +242,12 @@ it.each([url, "t3code-dev://excalidraw.artcraft.invalid/"])(
     flush();
     expect(outcome()).toEqual({ type: "editResult", id: "request", ok: true });
     expect(scene.pop()).toMatchObject({ x: 402, y: 770 });
+    reshow();
     // Native consumption isn't success when the editor snaps off axis.
     snap = 10;
     expect(send("below")).toBe(false);
     expect(scene.pop()).toMatchObject({ x: 412, y: 770 });
+    reshow();
     // Same array and object. No callback or trusted input rotated the token.
     arrow.y += 10;
     expect(send("below")).toBe(false);
@@ -392,6 +395,51 @@ it("keeps the target while the same drawing takes input or hides and returns, un
   send(next);
   expect(outcome()).toMatchObject({ ok: true });
   expect(target()).not.toBe(next);
+});
+
+it("ends the target when an element changes in place, as a nudge or drag does", () => {
+  const box = { id: "box", type: "rectangle", x: 20, y: 20, width: 90, height: 40, version: 1 };
+  const scene = [box];
+  let notify = () => {};
+  const { win, canvas, editor, target, send, outcome, reshow } = drawingGuest(
+    {
+      getNonDeletedElements: () => scene,
+      onUpdate(callback: () => void) {
+        notify = callback;
+      },
+    },
+    () => {},
+    url,
+    { updateScene: () => {} },
+  );
+  canvas.addEventListener("paste", (event) => event.preventDefault());
+  const timers: (() => void)[] = [];
+  Object.assign(win, { setTimeout: (callback: () => void) => timers.push(callback) });
+  const nudge = () => {
+    box.x += 5;
+    box.version++;
+    notify();
+  };
+  const asked = target();
+  notify();
+  expect(timers).toHaveLength(0);
+  editor.state.selectedElementsAreBeingDragged = true;
+  nudge();
+  nudge();
+  expect(timers).toHaveLength(1);
+  send(asked);
+  expect(outcome()).toMatchObject({ ok: false, reason: "guest-stale-target" });
+  timers.shift()!();
+  expect(target()).toBe(asked);
+  editor.state.selectedElementsAreBeingDragged = false;
+  timers.shift()!();
+  const next = target();
+  expect(next).not.toBe(asked);
+  nudge();
+  reshow();
+  expect(target()).not.toBe(next);
+  send(target());
+  expect(outcome()).toMatchObject({ ok: true });
 });
 
 it("rotates the target when a measure replaces the scene array with identical content", () => {
