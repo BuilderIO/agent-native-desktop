@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import * as Clock from "effect/Clock";
 // oxlint-disable effecttsgo/node-builtin-import -- SQLite's exclusive lock and the filesystem snapshot must share one lifetime.
 import * as NodeChildProcess from "node:child_process";
@@ -46,7 +47,7 @@ const lockScript = `
  process.send(JSON.stringify(result));
 `;
 
-async function lockedCopy(file: string, dest: string, signal: AbortSignal) {
+async function lockedCopy(file: string, dest: string, signal: AbortSignal, reserve: number) {
   const child = NodeChildProcess.spawn(process.execPath, ["-e", lockScript, file], {
     stdio: ["ignore", "ignore", "ignore", "ipc"],
     signal,
@@ -64,8 +65,8 @@ async function lockedCopy(file: string, dest: string, signal: AbortSignal) {
     });
     const source = await NodeFS.promises.stat(file, { bigint: true });
     const walBytes = await bytes(file + "-wal");
-    await copyFile(file, dest, signal);
-    if (walBytes) await copyFile(file + "-wal", dest + "-wal", signal);
+    await copyBackupFile(file, dest, signal, reserve);
+    if (walBytes) await copyBackupFile(file + "-wal", dest + "-wal", signal, reserve);
     const result = {
       identity: String(source.dev) + ":" + String(source.ino),
       dbBytes: Number(source.size),
@@ -82,16 +83,33 @@ async function lockedCopy(file: string, dest: string, signal: AbortSignal) {
   }
 }
 
-async function copyFile(source: string, destination: string, signal: AbortSignal) {
-  signal.throwIfAborted();
+function macClone(source: string, destination: string, signal: AbortSignal) {
   // oxlint-disable-next-line t3code/no-global-process-runtime -- cp -c uses clonefile on APFS.
-  if (process.platform === "darwin") {
-    await new Promise<void>((resolve, reject) =>
-      NodeChildProcess.execFile("/bin/cp", ["-c", source, destination], { signal }, (error) =>
-        error ? reject(error) : resolve(),
-      ),
-    );
-  } else {
+  if (NodeOS.platform() !== "darwin") return undefined;
+  return new Promise<boolean>((resolve) =>
+    NodeChildProcess.execFile("/bin/cp", ["-c", source, destination], { signal }, (error) =>
+      resolve(!error),
+    ),
+  );
+}
+export async function copyBackupFile(
+  source: string,
+  destination: string,
+  signal: AbortSignal,
+  reserve: number,
+  clone = macClone,
+) {
+  signal.throwIfAborted();
+  const copied = await clone(source, destination, signal);
+  if (copied === false) {
+    signal.throwIfAborted();
+    // cp may have left a partial file. Only retry if a full copy fits.
+    await NodeFS.promises.rm(destination, { force: true });
+    if ((await available(NodePath.dirname(destination))) < (await bytes(source)) + reserve)
+      throw new Error(spaceError);
+  }
+  if (!copied) {
+    signal.throwIfAborted();
     await NodeStreamPromises.pipeline(
       NodeFS.createReadStream(source),
       NodeFS.createWriteStream(destination, { flags: "wx", mode: 0o600 }),
@@ -142,23 +160,47 @@ async function available(directory: string) {
   return stats.bavail * stats.bsize;
 }
 
-// Never recursively delete a directory that could contain unrelated files.
-async function discardStaging(dir: string) {
+class BackupFolderError extends Schema.TaggedError<BackupFolderError>()("BackupFolderError", {
+  dir: Schema.String,
+}) {
+  override get message() {
+    return "Move this backup folder to a safe location, then reopen Agent-Native: " + this.dir;
+  }
+}
+
+const isBackupFolderError = Schema.is(BackupFolderError);
+const ownedFiles = new Set(["database", "database-wal", "database-shm", "snapshot.json"]);
+const metadata = new Set([".DS_Store", ".localized", "Icon\r", "Thumbs.db", "desktop.ini"]);
+
+// Validate before changing the published name. Never recursively delete user files.
+async function backupEntries(dir: string) {
   const info = await NodeFS.promises.lstat(dir).catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
     return undefined;
   });
-  if (!info) return;
-  if (!info.isDirectory()) throw new Error("Unexpected backup location.");
-  const entries = await NodeFS.promises.readdir(dir);
-  if (
-    entries.some(
-      (name) =>
-        !["database", "database-wal", "database-shm", "snapshot.json", ".DS_Store"].includes(name),
+  if (!info) return undefined;
+  if (!info.isDirectory()) throw new BackupFolderError({ dir });
+  const entries = await NodeFS.promises.readdir(dir, { withFileTypes: true });
+  for (const entry of entries) {
+    const name = entry.name;
+    if (
+      !entry.isFile() ||
+      !(
+        ownedFiles.has(name) ||
+        metadata.has(name) ||
+        (name.startsWith("._") && ownedFiles.has(name.slice(2)))
+      )
     )
-  )
-    throw new Error("Unexpected files in backup.");
-  for (const entry of entries) await NodeFS.promises.unlink(NodePath.join(dir, entry));
+      throw new BackupFolderError({ dir });
+  }
+  return entries;
+}
+
+async function discardStaging(dir: string, signal?: AbortSignal) {
+  const entries = await backupEntries(dir);
+  if (!entries) return;
+  signal?.throwIfAborted();
+  for (const entry of entries) await NodeFS.promises.unlink(NodePath.join(dir, entry.name));
   await NodeFS.promises.rmdir(dir);
 }
 
@@ -184,34 +226,38 @@ async function snapshot(
       if (error.code !== "ENOENT") throw error;
       return undefined;
     });
+  signal.throwIfAborted();
+  let displaced = false;
   if (saved !== undefined) {
     const prior = JSON.parse(saved);
     if (!Number.isSafeInteger(prior.target))
       throw new Error("A different database owns the saved copy.");
     if (latest < prior.target && prior.identity === identity) {
       if (latest < target) {
-        await verify(NodePath.join(backup, "database"), prior);
         if ((await available(directory)) < reserve) throw new Error(spaceError);
+        signal.throwIfAborted();
+        await verify(NodePath.join(backup, "database"), prior);
       }
       return;
     }
     if (latest >= target && (latest < prior.target || now - prior.created < week)) return;
-    await discardStaging(staging);
+    await backupEntries(backup);
+    await discardStaging(staging, signal);
+    signal.throwIfAborted();
     if (latest < prior.target) {
-      // A restore can replace the inode. Preserve the displaced backup separately:
-      // a matching schema alone does not prove the chats belong to this profile.
-      await NodeFS.promises.rename(backup, backup + ".previous-" + String(now));
-      await syncDirectory(directory);
+      // Keep an unrelated database's original until its replacement has passed verification.
+      displaced = true;
     } else {
       await NodeFS.promises.rename(backup, staging);
       await syncDirectory(directory);
       await discardStaging(staging);
     }
   } else if (latest < target && NodeFS.existsSync(backup)) {
-    throw new Error("Move the incomplete backup folder aside before retrying: " + backup);
+    throw new BackupFolderError({ dir: backup });
   }
   if (latest >= target) return;
-  await discardStaging(staging);
+  await discardStaging(staging, signal);
+  signal.throwIfAborted();
   const free = await available(directory);
   if (
     free < reserve ||
@@ -221,9 +267,11 @@ async function snapshot(
   ) {
     throw new Error(spaceError);
   }
+  signal.throwIfAborted();
   await NodeFS.promises.mkdir(staging, { mode: 0o700 });
   try {
-    const info = await lockedCopy(file, NodePath.join(staging, "database"), signal);
+    signal.throwIfAborted();
+    const info = await lockedCopy(file, NodePath.join(staging, "database"), signal, reserve);
     if ((await available(directory)) < reserve) throw new Error(spaceError);
     const meta = NodePath.join(staging, manifest);
     await NodeFS.promises.writeFile(meta, JSON.stringify({ ...info, target, created: now }), {
@@ -233,6 +281,13 @@ async function snapshot(
     await syncFile(meta);
     await syncDirectory(staging);
     signal.throwIfAborted();
+    if (displaced) {
+      // Never delete another profile's recovery copy. mkdtemp handles clock collisions.
+      const archive = await NodeFS.promises.mkdtemp(backup + ".previous-");
+      await NodeFS.promises.rename(backup, NodePath.join(archive, "saved"));
+      await syncDirectory(archive);
+      await syncDirectory(directory);
+    }
     await NodeFS.promises.rename(staging, backup);
     await syncDirectory(directory);
   } catch (cause) {
@@ -266,12 +321,18 @@ export const protectDesktopUpgrade = Effect.fn("protectDesktopUpgrade")(function
   });
   if (!file) return;
   const rows = recordedMigrations(file);
-  if (!rows || "message" in rows)
+  if (!rows || "message" in rows) {
+    const free = yield* Effect.promise(() =>
+      available(NodePath.dirname(file)).catch(() => undefined),
+    );
+    if (free !== undefined && free < 1024 ** 3)
+      return yield* new Migrator.MigrationError({ kind: "Failed", message: spaceError });
     return yield* new Migrator.MigrationError({
       kind: "Failed",
       message:
         "Cannot read the chat database. Quit other copies of Agent-Native and retry. If the database is damaged, keep it and its -wal and -shm files together and restore a complete backup in a clean folder.",
     });
+  }
   const history = checkMigrationHistory(rows);
   if ("reason" in history)
     return yield* new Migrator.MigrationError({ kind: "BadState", message: history.reason });
@@ -280,19 +341,18 @@ export const protectDesktopUpgrade = Effect.fn("protectDesktopUpgrade")(function
   const protect = Effect.callback<void, Migrator.MigrationError>((resume, signal) => {
     const pending = snapshot(file, history.latest, target, now, signal).then(
       () => resume(Effect.void),
-      (cause) =>
+      (cause: unknown) =>
         resume(
           Effect.fail(
             new Migrator.MigrationError({
               kind: "Failed",
               cause,
-              message:
-                cause instanceof Error && cause.message.startsWith("Move the incomplete")
-                  ? cause.message
-                  : cause instanceof Error &&
-                      (cause.message === spaceError || ("code" in cause && cause.code === "ENOSPC"))
-                    ? spaceError
-                    : "Could not back up your chats. Close other copies of Agent-Native, check disk space and folder permissions, then reopen the app.",
+              message: isBackupFolderError(cause)
+                ? cause.message
+                : cause instanceof Error &&
+                    (cause.message === spaceError || ("code" in cause && cause.code === "ENOSPC"))
+                  ? spaceError
+                  : "Could not back up your chats. Close other copies of Agent-Native, check disk space and folder permissions, then reopen the app.",
             }),
           ),
         ),

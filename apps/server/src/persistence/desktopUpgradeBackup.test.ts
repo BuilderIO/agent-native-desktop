@@ -11,7 +11,7 @@ import * as Fiber from "effect/Fiber";
 import { afterEach, expect, vi } from "vite-plus/test";
 import { it } from "@effect/vitest";
 import * as TestClock from "effect/testing/TestClock";
-import { protectDesktopUpgrade } from "./desktopUpgradeBackup.ts";
+import { protectDesktopUpgrade, copyBackupFile } from "./desktopUpgradeBackup.ts";
 
 const dirs: string[] = [];
 afterEach(() => {
@@ -198,5 +198,84 @@ it.effect("waits for interrupted staging to be cleaned before releasing ownershi
     expect(NodeFS.existsSync(backup + ".partial")).toBe(false);
     yield* run();
     expect(NodeFS.existsSync(backup)).toBe(true);
+  }),
+);
+
+it.effect("leaves an occupied backup in place and handles filesystem metadata", () =>
+  Effect.gen(function* () {
+    const { file, backup, run } = fixture();
+    yield* run();
+    const db = new NodeSqlite.DatabaseSync(file);
+    db.exec("INSERT INTO effect_sql_migrations VALUES(2,'second'),(3,'third')");
+    db.close();
+    const note = NodePath.join(backup, "notes.txt");
+    for (const name of ["._database", "Thumbs.db", "notes.txt"])
+      NodeFS.writeFileSync(NodePath.join(backup, name), "keep");
+    yield* TestClock.adjust("8 days");
+    yield* run();
+    expect(NodeFS.readFileSync(note, "utf8")).toBe("keep");
+    expect((yield* Effect.flip(protectDesktopUpgrade(file, 4))).message).toContain(backup);
+    expect(NodeFS.existsSync(backup + ".partial")).toBe(false);
+    NodeFS.unlinkSync(note);
+    yield* protectDesktopUpgrade(file, 4);
+    expect(NodeFS.existsSync(backup)).toBe(true);
+  }),
+);
+
+it.effect("keeps the published backup on a full disk through retries and repeated restores", () =>
+  Effect.gen(function* () {
+    const { file, backup, saved, run } = fixture();
+    yield* run();
+    const original = NodeFS.statSync(saved).ino;
+    const spy = vi
+      .spyOn(NodeFS.promises, "statfs")
+      .mockResolvedValue({ ...NodeFS.statfsSync(file), bavail: 0 });
+    expect((yield* Effect.flip(run())).message).toMatch(/Free up space/);
+    NodeFS.renameSync(file, file + ".first");
+    NodeFS.copyFileSync(saved, file);
+    expect((yield* Effect.flip(run())).message).toMatch(/Free up space/);
+    expect(NodeFS.statSync(saved).ino).toBe(original);
+    spy.mockRestore();
+    yield* run();
+    NodeFS.renameSync(file, file + ".second");
+    NodeFS.copyFileSync(saved, file);
+    yield* run();
+    expect(rows(saved)).toEqual(["before"]);
+    expect(NodeFS.existsSync(backup + ".partial")).toBe(false);
+  }),
+);
+
+it("replaces a failed partial clone with a full copy", async () => {
+  const { file, dir } = fixture();
+  const dest = NodePath.join(dir, "copy");
+  await copyBackupFile(file, dest, new AbortController().signal, 0, async () => {
+    await NodeFS.promises.writeFile(dest, "partial");
+    return false;
+  });
+  expect(NodeFS.readFileSync(dest)).toEqual(NodeFS.readFileSync(file));
+});
+
+it.effect("cancelling during the manifest read leaves the completed backup in place", () =>
+  Effect.gen(function* () {
+    const { file, saved, backup, run } = fixture();
+    yield* run();
+    const db = new NodeSqlite.DatabaseSync(file);
+    db.exec("INSERT INTO effect_sql_migrations VALUES (2,'second'),(3,'last')");
+    db.close();
+    const manifest = NodeFS.readFileSync(NodePath.join(backup, "snapshot.json"), "utf8");
+    const reading = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    vi.spyOn(NodeFS.promises, "readFile").mockImplementationOnce(async () => {
+      reading.resolve();
+      await release.promise;
+      return manifest;
+    });
+    const task = yield* protectDesktopUpgrade(file, 4).pipe(Effect.forkChild);
+    yield* Effect.promise(() => reading.promise);
+    const stop = yield* Fiber.interrupt(task).pipe(Effect.forkChild({ startImmediately: true }));
+    release.resolve();
+    yield* Fiber.join(stop);
+    expect(rows(saved)).toEqual(["before"]);
+    expect(NodeFS.existsSync(backup + ".partial")).toBe(false);
   }),
 );
