@@ -196,16 +196,23 @@ describe("createNativeExternalApps", () => {
     const runner = makeRunner("handy", { fetchImpl });
     const manifest = NATIVE_EXTERNAL_APP_MANIFESTS.handy;
     let removes = 0;
+    let owner = "idle";
     const apps = createNativeExternalApps(
       root,
       true,
       {
         ...runner,
         execFile: async (file, args) => {
+          if (file === "/bin/ps")
+            return {
+              stdout: owner === "idle" ? "" : "S " + NodePath.join(app, "Contents/MacOS/handy"),
+              stderr: "",
+            };
           if (file !== "tool") return runner.execFile(file, args);
           if (args[0] === "--handy-remove" && ++removes === 2)
             return { stdout: "running", stderr: "" };
-          return { stdout: "idle", stderr: "" };
+          if (args[0] === "--handy-open") owner = process.pid + ":1798000000.123456";
+          return { stdout: owner, stderr: "" };
         },
       },
       {
@@ -232,11 +239,14 @@ describe("createNativeExternalApps", () => {
     expect(await NodeFSP.readFile(history, "utf8")).toBe("original");
     await NodeFSP.rename(data, data + ".prior");
     await NodeFSP.mkdir(data);
+    await NodeFSP.writeFile(NodePath.join(data, ".DS_Store"), "metadata");
     const receipt = NodePath.join(root, "handy", "handy-library");
     await NodeFSP.mkdir(NodePath.dirname(receipt), { recursive: true });
     await NodeFSP.writeFile(receipt, "");
     await createFakeBundle(app, "handy", "0.10.2");
-    expect((await apps.install("handy")).installed).toBe(true);
+    expect(await apps.launch("handy")).toMatchObject({ version: "0.10.3", running: true });
+    owner = "idle";
+    expect((await apps.status("handy")).version).toBe("0.10.3");
     expect(await NodeFSP.readFile(receipt, "utf8")).toBe("0.10.3");
     expect(fetchImpl).toHaveBeenCalledOnce();
     await NodeFSP.writeFile(history, "kept");
@@ -263,7 +273,7 @@ describe("createNativeExternalApps", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(calls);
     await apps.remove("handy");
     expect(await NodeFSP.readFile(receipt, "utf8")).toBe("0.10.4");
-    await expect(apps.install("handy")).rejects.toThrow(/Handy has changed/);
+    await expect(apps.install("handy")).rejects.toThrow(/newer Handy used/);
     expect(fetchImpl).toHaveBeenCalledTimes(calls);
   });
 
@@ -318,10 +328,11 @@ describe("createNativeExternalApps", () => {
       await NodeFSP.mkdir(old, { recursive: true });
       const data = NodePath.join(old, "saved");
       await NodeFSP.writeFile(data, "private");
-      await expect(apps.install("handy")).rejects.toThrow(/separate Handy library/);
+      await expect(apps.install("handy")).rejects.toThrow(/move native-apps\/handy\/profile/);
       expect(fetchImpl).not.toHaveBeenCalled();
       await createFakeBundle(NodePath.join(root, "handy", "Handy.app"), "handy");
-      await expect(apps.launch("handy")).rejects.toThrow(/separate Handy library/);
+      expect((await apps.status("handy")).earlierLibrary).not.toBe(true);
+      await expect(apps.launch("handy")).rejects.toThrow(/move native-apps\/handy\/profile/);
       await apps.remove("handy");
       expect(await NodeFSP.readFile(data, "utf8")).toBe("private");
     },
@@ -699,10 +710,20 @@ describe("createNativeExternalApps", () => {
         onDelay = () => {
           replaced = true;
         };
-        await expect(apps.launch(id)).rejects.toThrow(/changed/i);
+        // JXA throws during the identity check. Node includes the full command in
+        // this error, so expose only the app name even when the command fails.
+        await expect(apps.launch(id)).rejects.toThrow(
+          new Error(`Could not show the running ${manifest.name} window.`),
+        );
         expect(send).toHaveBeenCalledTimes(2);
 
         replaced = false;
+        onDelay = () => {
+          throw new Error("Command failed: /usr/bin/osascript " + executable);
+        };
+        await expect(apps.launch(id)).rejects.toThrow(
+          new Error(`Could not show the running ${manifest.name} window.`),
+        );
         onDelay = () => {};
         onSend = () => {
           visible = true;

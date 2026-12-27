@@ -35,6 +35,7 @@ function scope(app: Listing) {
     if (app.id === "musescore") return "musescore";
     if (app.id === "hex") return "hex";
     if (app.id === "openwhispr") return "openwhispr";
+    if (app.id === "anarlog") return "anarlog";
     if (app.id === "meetily") return "meetily";
     if (app.id === "helio") return "helio";
     if (app.id === "audacity") return "audacity";
@@ -108,6 +109,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
           " " +
           gt`Both copies of OpenWhispr share Keychain items. Erasing local data in either copy can make saved API keys and sign-in unavailable in both.`
         );
+      case "anarlog":
+        return gt`Choose Apple Speech and upload a recording. For summaries, select Apple Intelligence in Settings. Export Markdown to Anarlog’s Downloads folder to use the menu bar tools.`;
       case "meetily":
         return gt`Meetily Community needs an Apple silicon Mac. Get downloads the app (48.1 MB) and five model files from Hugging Face (3.41 GB). Uninstall keeps your meetings, recordings and models. You can import audio without microphone access. Allow Accessibility to attach text, edit the meeting title or use transcript tools.`;
       case "helio":

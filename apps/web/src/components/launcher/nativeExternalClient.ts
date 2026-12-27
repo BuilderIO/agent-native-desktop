@@ -21,6 +21,7 @@ export type NativeExternalAppId =
   | "hex"
   | "meetily"
   | "openwhispr"
+  | "anarlog"
   | "audacity"
   | "mixxx";
 
@@ -126,6 +127,20 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Audio"),
     storeEnabled: true,
     mods: nativeToolListings.filter((mod) => mod.appId === "meetily"),
+  },
+  {
+    id: "anarlog",
+    name: "Anarlog",
+    version: "2.0.22",
+    source: "https://github.com/fastrepl/anarlog",
+    website: "https://anarlog.so/",
+    summary: msg(
+      "Apple Speech transcription on macOS 26+. Summaries need Apple Intelligence on this Mac.",
+    ),
+    category: msg("Audio"),
+    // Finder and URL launches bypass --profile and the network sandbox.
+    storeEnabled: false,
+    mods: nativeToolListings.filter((mod) => mod.appId === "anarlog"),
   },
   {
     id: "openwhispr",

@@ -1125,6 +1125,14 @@ it("uses a connected Pi provider after Browse the Store without another sign-in"
 });
 
 it.each([
+  [
+    "Handy",
+    "Quit Handy and move native-apps/handy/profile to a safe place to keep your earlier files. Then try again.",
+  ],
+  [
+    "Handy",
+    "A newer Handy used this library. Update Agent-Native or install the latest Handy from its publisher.",
+  ],
   ["Handy", "Handy has changed. Keep your current version and update Agent-Native."],
   ["Handy", "Quit Handy first, then try again in Agent-Native."],
   [

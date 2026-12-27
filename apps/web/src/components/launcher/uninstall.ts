@@ -176,6 +176,8 @@ async function confirmUninstall(
   async function uninstallEditor(target: ArtcraftApp, approved?: Details) {
     const appId = target.id;
     const attached = approved?.ids ?? approved?.names;
+    // Keep the error local to this request while recovery checks for a connected agent.
+    let failure = m(msg("Could not remove this app."));
     const remove = async (signal?: AbortSignal): Promise<RemovalStatus> => {
       if (!receipt || removalReceipt(appId) !== receipt || signal?.aborted) return "declined";
       if (hasPendingGets(appId)) return "busy";
@@ -203,9 +205,11 @@ async function confirmUninstall(
       const verify = attached?.length
         ? async () => (await uninstallDetails(target))?.names?.length === 0
         : undefined;
-      const removed = await removeEditor(target, verify);
+      const removed = await removeEditor(target, verify, (message) => {
+        failure = message;
+      });
       if (removed === "busy") {
-        toastManager.add({ type: "error", title: uninstallQuitMessage(appId) });
+        toastManager.add({ type: "error", title: uninstallQuitMessage(target) });
         return "busy";
       }
       if (!removed || removalReceipt(appId)) return "failed";
@@ -213,9 +217,12 @@ async function confirmUninstall(
       return "ok";
     };
     // A chat request already has an agent. Only a failed menu action needs a recovery chat.
-    return currentChat
-      ? remove().catch(() => "failed" as const)
-      : removeWithRecovery({ appId }, remove);
+    if (currentChat) return remove().catch(() => "failed" as const);
+    const outcome = await removeWithRecovery({ appId }, remove);
+    if (outcome === "failed" || outcome === "unavailable") {
+      toastManager.add({ type: "error", title: failure });
+    }
+    return outcome;
   }
 
   if ("appId" in app || opensWebsite(app) || app.id === t3App.id) {

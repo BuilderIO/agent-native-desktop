@@ -63,6 +63,8 @@ NodeChildProcess.execFileSync(
       "DiagramReview",
       "Handy",
       "Hex",
+      "MeetingReview",
+      "MeetingReviewPanel",
       "Meetily",
       "OpenWhispr",
       "NativeGuestWindow",

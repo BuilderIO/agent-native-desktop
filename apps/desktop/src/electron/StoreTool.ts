@@ -34,6 +34,8 @@ async function resolveTool() {
       "DiagramReview",
       "Handy",
       "Hex",
+      "MeetingReview",
+      "MeetingReviewPanel",
       "NativeGuestWindow",
       "Meetily",
       "OpenWhispr",

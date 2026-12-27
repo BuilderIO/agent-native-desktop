@@ -48,6 +48,8 @@ export const HANDY_NATIVE_MANIFEST: NativeExternalManifest = {
 };
 
 export const handyChanged = "Handy has changed. Keep your current version and update Agent-Native.";
+const earlier =
+  "Quit Handy and move native-apps/handy/profile to a safe place to keep your earlier files. Then try again.";
 const conflict =
   "Agent-Native found a separate Handy library. Use the copy that created it to keep your history and settings.";
 
@@ -57,12 +59,10 @@ export async function checkHandyLibrary(profile: string, home: string) {
     const root = await libraryEntry(base);
     if (root && !root.isDirectory()) throw new Error(conflict);
     const saved = await readLibraryClaim(NodePath.join(base, "handy-library"));
-    if (
-      (await accountLibrary(home, release.bundleId, !!saved)) &&
-      (saved || !(await hasHandyData(profile)))
-    )
-      return saved;
+    if (!saved && (await hasHandyData(profile))) throw new Error(earlier);
+    if (await accountLibrary(home, release.bundleId, !!saved)) return saved;
   } catch (cause) {
+    if (cause instanceof Error && cause.message === earlier) throw cause;
     throw new Error(conflict, { cause });
   }
   throw new Error(conflict);
@@ -76,8 +76,14 @@ export async function hasHandyData(profile: string) {
   if (!root) return false;
   if (!root.isDirectory()) return true;
   for (const entry of await NodeFSP.readdir(profile, { withFileTypes: true })) {
+    if (entry.isFile() && entry.name === ".DS_Store") continue;
     if (!entry.isDirectory() || !["home", "models", "tmp"].includes(entry.name)) return true;
-    if ((await NodeFSP.readdir(NodePath.join(profile, entry.name))).length > 0) return true;
+    if (
+      (await NodeFSP.readdir(NodePath.join(profile, entry.name))).some(
+        (name) => name !== ".DS_Store",
+      )
+    )
+      return true;
   }
   return false;
 }
