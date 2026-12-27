@@ -2138,6 +2138,7 @@ async function acquireCatalogApp(
   visible: () => boolean,
   signal?: AbortSignal,
   direct = false,
+  atCatalogOrigin?: () => boolean,
 ) {
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
     return { status: "unavailable" as const };
@@ -2167,6 +2168,7 @@ async function acquireCatalogApp(
     current: visible,
     signal,
     direct,
+    atCatalogOrigin,
     reportIssue: (message, canRepair = false) => {
       issue = message;
       repairable = canRepair;
@@ -2597,6 +2599,7 @@ export async function acquire(
         action: "get" | "open";
         reportIssue: (message: string, repairable?: boolean) => void;
         direct?: boolean;
+        atCatalogOrigin?: (() => boolean) | undefined;
         current: () => boolean;
         signal?: AbortSignal | undefined;
       },
@@ -2620,6 +2623,7 @@ export async function acquire(
           visible,
           install.signal,
           "direct" in install,
+          "direct" in install ? undefined : install.atCatalogOrigin,
         );
         if (result.status === "failed") {
           if (result.detail === installHints.space) failureReason = "spaceFailed";
@@ -2842,7 +2846,30 @@ export async function acquire(
         return;
       }
       if (action === "get") {
-        const installed = await source({ action: "nativeExternalInstall", id: app.id });
+        if (app.id === "meetily") {
+          const { requestConfirmDialog } = await import("~/confirmDialog");
+          // Thread visibility controls launching and focus. The unchanged catalog
+          // route can also host this question for its own active, authorized Get.
+          const canConfirm = () =>
+            !signal?.aborted &&
+            selection === requestedFrom &&
+            (stillHere() || chatRequest?.atCatalogOrigin?.() === true);
+          if (!canConfirm()) return "declined" as const;
+          const approved = await requestConfirmDialog(
+            m(
+              msg(
+                "Download Meetily Community 0.5.1 (48.1 MB) from Zackriya Solutions and five local model files (3.41 GB) from Hugging Face? Parakeet transcribes recordings and Qwen generates summaries on this Mac.",
+              ),
+            ),
+            { variant: "default" },
+          );
+          if (approved !== true || !canConfirm()) return "declined" as const;
+        }
+        const installed = await source({
+          action: "nativeExternalInstall",
+          id: app.id,
+          ...(app.id === "meetily" ? { consented: true } : {}),
+        });
         if (signal?.aborted) return "declined" as const;
         if (!installed.nativeExternal?.installed || installed.nativeExternal.id !== app.id) {
           throw new Error(m(msg`Could not install ${{ name: app.name }}. Try again.`));

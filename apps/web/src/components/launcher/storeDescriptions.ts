@@ -577,6 +577,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   hex: msg(
     "Hex types what you say at the cursor using a speech model you download to your Mac. Hold your shortcut to dictate, then release it to insert the text.",
   ),
+  meetily: msg(
+    "Import a recording for a timestamped transcript and an optional local summary. Check names and task assignments against the recording.",
+  ),
   musescore: msg(
     "MuseScore Studio is a free, open-source music notation and engraving suite built as an alternative to Sibelius, Finale and Dorico. Write full orchestral scores, lead sheets and guitar tablature with live playback inside an isolated Apple silicon profile.",
   ),
@@ -760,6 +763,12 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   ),
   "storybook-viewport-bar": msg(
     "Choose a phone, tablet or full-width view and check the story for sideways overflow.",
+  ),
+  "meetily-correct-transcript": msg(
+    "With the meeting open, choose Correct transcript in the menu bar. Enter a name and its replacement, then use Replace or Replace all. Save local copy creates a separate file. Undo changes the working copy only.",
+  ),
+  "meetily-label-speakers": msg(
+    "Choose Label speakers in the menu bar. Enter a speaker’s name, select their words in one paragraph and use Label selection. Save local copy keeps the original meeting unchanged.",
   ),
   "musescore-find-parallels": msg(
     "Analyze two selected monophonic parts at shared note attacks to spot parallel 5ths, parallel octaves and parallel unisons without writing colors or text into your score. Open Plugins > Find parallels to step through each suspect pair with Previous and Next using MuseScore's native note selection. Turn it off anytime to remove the QML plugin cleanly.",
@@ -1353,6 +1362,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Combine several recordings into one text file with Batch transcription"),
     msg("Add names and acronyms from a sample of text with Vocabulary from writing"),
   ],
+  meetily: [
+    msg("Import an audio file without microphone access"),
+    msg("Request a summary on your Mac and review the assignments"),
+    msg("Correct one or all occurrences of a name in a transcript copy"),
+    msg("Label a speaker’s words without changing the original transcript"),
+  ],
   musescore: [
     msg("Engrave orchestral scores, lead sheets, chord symbols and guitar tablature"),
     msg("Edit with palettes for clefs, key signatures, dynamics and articulations"),
@@ -1474,6 +1489,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   hex: msg(
     "Requires an Apple silicon Mac with macOS 15 or later. This independent integration uses the official Hex release under the MIT license.",
+  ),
+  meetily: msg(
+    "Requires an Apple silicon Mac. Get downloads the official Community app (48.1 MB) and five model files (3.41 GB) from Hugging Face. Close other copies of Meetily first. Transcript tools require Accessibility access.",
   ),
   musescore: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary or MuseHub installer. Not endorsed by Muse Group.",

@@ -154,13 +154,18 @@ const rollbackHint =
 /* oxlint-disable t3code/no-untranslated-copy -- Instructions sent only to the agent. */
 // These are Desktop tools. Their verified switch is distinct from a guest loading a setting.
 const toolControls: Readonly<Record<string, string>> = {
+  "meetily:correct-transcript": "Replace or Replace all in a transcript copy",
+  "meetily:label-speakers": "Label selection in a transcript copy",
   "hex:batch-transcription": "Choose recordings…",
   "hex:document-vocabulary": "Find terms",
 };
 
+const meetilyGuidance =
+  "Only use text explicitly attached from the active Meetily transcript. The user can read or rename that meeting under Mods. Never inspect the meeting database, recording files, other windows or a personal profile. Do not start recording or send content.";
+
 function toolReadback(appId: string, status: NativeExternalAppStatus | null) {
   if (
-    appId !== "hex" ||
+    (appId !== "hex" && appId !== "meetily") ||
     !status ||
     status.id !== appId ||
     !managedNativeApp(status) ||
@@ -178,6 +183,8 @@ function toolReadback(appId: string, status: NativeExternalAppStatus | null) {
     return [`${mod.name} is ${state}. When on, use ${control}.`];
   });
   if (!switches.length) return null;
+  if (appId === "meetily")
+    return `Verified installed version ${status.version}. With a Meetily transcript in front, use the tool icons in the macOS menu bar. ${switches.join(" ")} These are verified Apps & Mods switches. Do not claim to have seen or used the controls. Save local copy writes a separate file. Undo restores the working copy only. ${meetilyGuidance}`;
   return `Verified installed version ${status.version}. With Hex in front, use its tool icons in the macOS menu bar. ${switches.join(" ")} Report these verified Apps & Mods switches independently of guest runtime (enabled). Do not claim to have seen or used the controls.`;
 }
 
@@ -187,6 +194,7 @@ function nativeNextStep(
   manual: boolean,
   pending: boolean | null,
 ) {
+  if (appId === "meetily") return meetilyGuidance;
   if (appId === "ghostty")
     return "Press ⌘⇧, in Ghostty when open to reload saved settings. Never quit, relaunch or send commands.";
   if (manual) return "Apply saved changes manually in the app.";

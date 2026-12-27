@@ -30,6 +30,12 @@ vi.mock("./sourceClient", () => ({
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
 vi.unstubAllGlobals();
 
+const confirmDownload = vi.hoisted(() => vi.fn());
+vi.mock("~/confirmDialog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/confirmDialog")>()),
+  requestConfirmDialog: confirmDownload,
+}));
+
 const renderStore = () =>
   render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -137,6 +143,7 @@ it.each([
   { id: "drawio", name: "draw.io Desktop", kind: "native", version: "32.8.8" },
   { id: "zed", name: "Zed", kind: "native", version: "1.33.0" },
   { id: "ghostty", name: "Ghostty", kind: "native", version: "1.4.0" },
+  { id: "meetily", name: "Meetily Community", kind: "native", version: "0.5.1" },
   { id: "hex", name: "Hex", kind: "native", version: "3.9.1" },
   { id: "univer", name: "Univer Sheets", kind: "localBuild", version: "1.6.3" },
   { id: "drawdb", name: "drawDB", kind: "localWeb", version: "8eb1a425b59b" },
@@ -175,6 +182,7 @@ it.each([
     return { apps: [] };
   });
   const app = editors.find((entry) => entry.id === id)!;
+  if (id === "meetily") confirmDownload.mockReset().mockResolvedValueOnce(true);
   try {
     await using screen = await renderStore();
     await screen.getByRole("searchbox", { name: "Search" }).fill(name);
@@ -195,8 +203,19 @@ it.each([
     }
     if (kind === "native") {
       await vi.waitFor(() =>
-        expect(source).toHaveBeenCalledWith({ action: "nativeExternalInstall", id }),
+        expect(source).toHaveBeenCalledWith({
+          action: "nativeExternalInstall",
+          id,
+          ...(id === "meetily" ? { consented: true } : {}),
+        }),
       );
+      if (id === "meetily") {
+        expect(confirmDownload).toHaveBeenCalledOnce();
+        expect(confirmDownload).toHaveBeenCalledWith(
+          expect.stringMatching(/Meetily Community.*48\.1 MB.*five.*3\.41 GB.*Hugging Face/),
+          { variant: "default" },
+        );
+      }
       await vi.waitFor(() =>
         expect(source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id }),
       );

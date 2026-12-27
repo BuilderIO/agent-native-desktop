@@ -37,6 +37,22 @@ it("matches all enabled native app and mod IDs to the desktop installer", async 
       manifests[id]?.mods.map((mod) => mod.id).sort(),
     );
   }
+  expect(manifests.meetily).toMatchObject({
+    version: "0.5.1",
+    sourceUrl: "https://github.com/Zackriya-Solutions/meetily",
+    teamId: "554AZZ38TB",
+    verifyGatekeeper: true,
+  });
+  expect(nativeExternalListing("meetily")).toMatchObject({
+    name: "Meetily Community",
+    version: manifests.meetily?.version,
+    source: manifests.meetily?.sourceUrl,
+    storeEnabled: true,
+  });
+  expect(nativeExternalDiscoveryMods("meetily").map((mod) => mod.id)).toEqual([
+    "correct-transcript",
+    "label-speakers",
+  ]);
   expect(manifests.hex).toMatchObject({
     version: "3.9.1",
     sourceUrl: "https://github.com/anomalyco/hex",

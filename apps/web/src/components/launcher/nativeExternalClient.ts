@@ -19,6 +19,7 @@ export type NativeExternalAppId =
   | "helio"
   | "handy"
   | "hex"
+  | "meetily"
   | "audacity"
   | "mixxx";
 
@@ -112,6 +113,17 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Audio"),
     storeEnabled: true,
     mods: nativeToolListings.filter((mod) => mod.appId === "hex"),
+  },
+  {
+    id: "meetily",
+    name: "Meetily Community",
+    version: "0.5.1",
+    source: "https://github.com/Zackriya-Solutions/meetily",
+    website: "https://meetily.ai/",
+    summary: msg("Local transcripts · Apple silicon"),
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: nativeToolListings.filter((mod) => mod.appId === "meetily"),
   },
   {
     id: "helio",

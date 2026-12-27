@@ -17,6 +17,12 @@ final class StoreTool: NSObject, NSApplicationDelegate {
               host.bundleIdentifier == args[3], !host.isTerminated else { return nil }
         self.host = host
         switch args[3] {
+        case "com.meetily.ai":
+            guard ["correct-transcript", "label-speakers"].contains(args[5]) else { return nil }
+            let panel = TranscriptPanel(host, profile: args[4], corrections: args[5] == "correct-transcript")
+            title = panel.title
+            symbol = panel.symbol
+            openTool = panel.show
         case "com.jgraph.drawio.desktop":
             guard let mode = DiagramReview.Mode(rawValue: args[5]) else { return nil }
             title = mode.title
@@ -102,6 +108,25 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--hex-selectio
 }
 
 MainActor.assumeIsolated {
+    let args = CommandLine.arguments
+    if args.count == 4 && args[1] == "--meetily-start" {
+        guard let pid = pid_t(args[2]), pid > 0 else { exit(2) }
+        for _ in 0..<30 {
+            if let host = NSRunningApplication(processIdentifier:pid), !host.isTerminated,
+               host.bundleIdentifier == "com.meetily.ai",
+               host.bundleURL?.resolvingSymlinksInPath().path == URL(fileURLWithPath:args[3]).resolvingSymlinksInPath().path,
+               let started = NativeGuestWindow.start(pid) {
+                print(started)
+                exit(0)
+            }
+            RunLoop.current.run(until:Date(timeIntervalSinceNow:0.1))
+        }
+        exit(2)
+    }
+    if args.count > 1 && args[1] == "--meetily-control" {
+        do { try MeetilyControl.run(args) } catch { exit(2) }
+        exit(0)
+    }
     let app = NSApplication.shared
     // The host process can be alive before Launch Services registers its bundle.
     var candidate = StoreTool(CommandLine.arguments)

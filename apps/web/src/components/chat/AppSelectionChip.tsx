@@ -52,8 +52,15 @@ export function AppSelectionChip({
   useLayoutEffect(() => (visible ? bindSelectedItem(scope, visible) : undefined), [scope, visible]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Release private text when its owning composer leaves the screen.
   useLayoutEffect(() => {
-    if ((native === "ghostty" || native === "hex") && key)
-      return () => publishHighlightedText(key, native, native === "hex" ? "Hex" : "Ghostty", "");
+    if (!native || !key) return;
+    const name = selectionName(native);
+    if (!name) return;
+    const clear = () => publishHighlightedText(key, native, name, "");
+    if (native === "meetily") window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("blur", clear);
+      clear();
+    };
   }, [native, key]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Recheck an explicit attachment when returning from the guest.
   useLayoutEffect(() => {
@@ -113,8 +120,20 @@ export function AppSelectionChip({
   );
 }
 
+function selectionName(id: string) {
+  switch (id) {
+    case "ghostty":
+    case "hex":
+    case "meetily":
+      return nativeExternalListing(id)?.name;
+    default:
+      return undefined;
+  }
+}
+
 function NativeChatTarget({ scope, id }: { scope: string; id: string }) {
   const gt = useGT();
+  const name = selectionName(id);
   const [state, setState] = useState<"idle" | "reading" | "empty" | "denied">("idle");
   const mounted = useRef(false);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A delayed IPC reply must never attach to a later composer.
@@ -125,6 +144,7 @@ function NativeChatTarget({ scope, id }: { scope: string; id: string }) {
     };
   }, []);
   const attach = async () => {
+    if (!name || externalChatApp(scope) !== id) return;
     setState("reading");
     const granted = await nativeAccessibility.granted().catch(() => false);
     if (!mounted.current || externalChatApp(scope) !== id) return;
@@ -146,22 +166,33 @@ function NativeChatTarget({ scope, id }: { scope: string; id: string }) {
         setState("empty");
       return;
     }
-    publishHighlightedText(`native:${id}:${scope}`, id, "Ghostty", reply.nativeSelectedText);
+    publishHighlightedText(`native:${id}:${scope}`, id, name, reply.nativeSelectedText);
   };
   return (
     <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <span>{nativeExternalListing(id)?.name}</span>
-      {(id === "ghostty" || id === "hex") && (
+      {name && (
         <Button
           variant="ghost"
           size="xs"
-          aria-label={id === "hex" ? gt`Attach Hex selection` : gt`Attach Ghostty selection`}
+          aria-label={
+            id === "meetily"
+              ? gt`Attach Meetily Community selection`
+              : id === "hex"
+                ? gt`Attach Hex selection`
+                : gt`Attach Ghostty selection`
+          }
           disabled={state === "reading"}
           onClick={() => void attach()}
         >
           <TextCursorIcon aria-hidden="true" className="size-3.5" />
           {gt`Attach selection`}
         </Button>
+      )}
+      {id === "meetily" && state === "reading" && (
+        <span role="status">
+          {gt`Switch to the selected Meetily passage within eight seconds, then return here.`}
+        </span>
       )}
       {state === "empty" && <span role="status">{gt`No selected text available`}</span>}
       {state === "denied" && (

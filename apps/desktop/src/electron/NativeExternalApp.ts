@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Native desktop app verification and isolated launch run inside Electron main.
 // oxlint-disable effecttsgo/global-date -- Imperative Electron install and launch record timestamps.
 // oxlint-disable effecttsgo/global-timers -- Launch startup liveness check uses a short bounded grace timer.
-import { hexToolListings } from "@t3tools/shared/storeModListings";
+import { hexToolListings, meetilyToolListings } from "@t3tools/shared/storeModListings";
 import { BRUNO_NATIVE_MANIFEST } from "./BrunoSupport.ts";
 import { HANDY_NATIVE_MANIFEST } from "./HandySupport.ts";
 import { createStoreTool, readHexSelection } from "./StoreTool.ts";
@@ -32,6 +32,11 @@ import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
 import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
+import {
+  meetilyManifest,
+  verifyMeetilyModels,
+} from "../../../../agent-native/upstream/packages/mods/desktop/MeetilySupport.ts";
+import { controlMeeting, meetingStart, type MeetingCommand } from "./MeetilyControl.ts";
 import { MIXXX_NATIVE_MANIFEST } from "./MixxxSupport.ts";
 import { MUSESCORE_NATIVE_MANIFEST } from "./MuseScoreSupport.ts";
 import {
@@ -2313,6 +2318,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
     ...HEX_NATIVE_MANIFEST,
     mods: hexToolListings.map(({ id, name, summary }) => ({ id, name, summary, menuBar: true })),
   },
+  meetily: meetilyManifest(meetilyToolListings),
   ...NATIVE_BROWSER_MANIFESTS,
 };
 
@@ -2725,6 +2731,7 @@ function createSingleNativeExternalApp(
     try {
       const parsed = JSON.parse(await NodeFSP.readFile(launchedFilePath, "utf8")) as {
         pid?: unknown;
+        started?: unknown;
         source?: unknown;
         appPath?: unknown;
       };
@@ -2756,7 +2763,16 @@ function createSingleNativeExternalApp(
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
         return null;
       }
-      if (manifest.id === "handy") {
+      if (
+        manifest.id === "meetily" &&
+        (parsed.source !== "managed" ||
+          parsed.appPath !== managedAppPath ||
+          typeof parsed.started !== "string" ||
+          !parsed.started ||
+          parsed.started !== (await meetingStart(parsed.pid, managedAppPath)))
+      )
+        return null;
+      if (manifest.id === "handy" || manifest.id === "meetily") {
         const executable = NodePath.join(managedAppPath, "Contents/MacOS", manifest.executableName);
         if (
           parsed.source !== "managed" ||
@@ -2910,7 +2926,16 @@ function createSingleNativeExternalApp(
     }
   }
 
-  async function install(): Promise<NativeExternalAppStatus> {
+  async function install(withModels = false): Promise<NativeExternalAppStatus> {
+    async function provisionModels() {
+      if (manifest.id !== "meetily" || !withModels) return;
+      runner.onStage?.(manifest.id, "downloading");
+      try {
+        await verifyMeetilyModels(profileDir, runner.fetchImpl);
+      } finally {
+        runner.onStage?.(manifest.id, null);
+      }
+    }
     if (!supported) {
       if (platformSupported && manifest.minDarwinMajor) {
         const minimum =
@@ -2929,6 +2954,7 @@ function createSingleNativeExternalApp(
           return statusImpl();
         }
         const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+        await provisionModels();
         await writeState({
           ...synced,
           source: existing.source,
@@ -2974,6 +3000,13 @@ function createSingleNativeExternalApp(
           throw new Error(`Downloaded ${manifest.name} failed Apple Developer ID verification.`);
         }
 
+        if (manifest.id === "meetily" && withModels) {
+          const staged = await readAppMetadata(stagedApp, manifest.executableName);
+          if (staged?.version !== manifest.version || staged.bundleId !== manifest.bundleId)
+            throw new Error("Unexpected Meetily release.");
+          await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+          await provisionModels();
+        }
         const backup = `${managedAppPath}.prev-${NodeCrypto.randomUUID()}`;
         const hadPrev = await NodeFSP.stat(managedAppPath).then(
           () => true,
@@ -3487,7 +3520,12 @@ function createSingleNativeExternalApp(
   ) {
     await atomicWriteFile(
       launchedFilePath,
-      JSON.stringify({ pid, source: detected.source, appPath: detected.appPath }),
+      JSON.stringify({
+        pid,
+        source: detected.source,
+        appPath: detected.appPath,
+        ...(manifest.id === "meetily" ? { started: await meetingStart(pid, managedAppPath) } : {}),
+      }),
     );
     await attachLaunchTools(pid, detected.appPath, mods);
   }
@@ -3555,9 +3593,16 @@ function createSingleNativeExternalApp(
           `Quit the running isolated ${manifest.name} instance before launching with opt-in local WebExtensions.`,
         );
       }
-      const isolatedProfile = ["ghostty", "zed", "zen", "brave", "bruno", "hex", "handy"].includes(
-        manifest.id,
-      );
+      const isolatedProfile = [
+        "ghostty",
+        "zed",
+        "zen",
+        "brave",
+        "bruno",
+        "hex",
+        "handy",
+        "meetily",
+      ].includes(manifest.id);
       if (
         running &&
         (running.source === "managed" || isolatedProfile) &&
@@ -3595,7 +3640,14 @@ function createSingleNativeExternalApp(
       await NodeFSP.mkdir(runtimeDir, { recursive: true, mode: 0o700 });
 
       // Only the recorded process above is safe to activate. Never hand off to another profile.
-      if (manifest.id === "handy" || manifest.id === "hex") {
+      if (manifest.id === "meetily") {
+        await verifyMeetilyModels(profileDir).catch(() => {
+          throw new Error(
+            "Meetily needs verified Parakeet and Qwen models in its private profile.",
+          );
+        });
+      }
+      if (manifest.id === "handy" || manifest.id === "hex" || manifest.id === "meetily") {
         const { stdout } = await runner.execFile("/usr/bin/osascript", [
           "-l",
           "JavaScript",
@@ -3643,6 +3695,7 @@ function run([id]) {
           manifest.id === "ghostty" ||
           manifest.id === "handy" ||
           manifest.id === "hex" ||
+          manifest.id === "meetily" ||
           startup.code !== 0 ||
           startup.signal !== null
         ) {
@@ -3738,6 +3791,26 @@ function run([id]) {
     profileDir,
     readRunningLaunch,
     hexTarget,
+    async meeting(command: MeetingCommand) {
+      return serialize(async () => {
+        const guest = await readRunningLaunch();
+        if (
+          manifest.id !== "meetily" ||
+          !supported ||
+          !guest ||
+          guest.source !== "managed" ||
+          guest.appPath !== managedAppPath ||
+          !(await detectInstall())?.verified
+        ) {
+          throw new Error("Open the verified Meetily app from this workspace.");
+        }
+        const started = await meetingStart(guest.pid, managedAppPath);
+        if ((await readRunningLaunch())?.pid !== guest.pid) throw new Error("Meetily changed.");
+        const result = await controlMeeting(guest.pid, managedAppPath, started, command);
+        if ((await readRunningLaunch())?.pid !== guest.pid) throw new Error("Meetily closed.");
+        return result;
+      });
+    },
     /** Changes when a mod or an editable profile file changes, which a running instance has not loaded. */
     reloadFingerprint: async () => {
       const parts = (await readState()).enabledMods.filter((id) => !menuTools.has(id)).sort();
@@ -3779,7 +3852,7 @@ export function createNativeExternalApps(
 
   return {
     status: (id: NativeExternalAppId) => resolve(id).status(),
-    install: (id: NativeExternalAppId) => resolve(id).install(),
+    install: (id: NativeExternalAppId, withModels = false) => resolve(id).install(withModels),
     launch: (id: NativeExternalAppId, options?: NativeExternalLaunchOptions) =>
       resolve(id).launch(options),
     setMod: (id: NativeExternalAppId, modId: string, enabled: boolean) =>
@@ -3790,6 +3863,7 @@ export function createNativeExternalApps(
     remove: (id: NativeExternalAppId) => resolve(id).remove(),
     profileDir: (id: NativeExternalAppId) => resolve(id).profileDir,
     runningPid: async (id: NativeExternalAppId) => (await resolve(id).readRunningLaunch())?.pid,
+    meeting: (command: MeetingCommand) => resolve("meetily").meeting(command),
     async setHexSounds(value: boolean, verifyTurn: () => Promise<boolean>) {
       try {
         const target = await resolve("hex").hexTarget();

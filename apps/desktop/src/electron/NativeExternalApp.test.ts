@@ -251,6 +251,94 @@ describe("createNativeExternalApps", () => {
     }
   });
 
+  it("does not replace a model or continue after a download refusal", async () => {
+    const root = await makeTempDir();
+    const { verifyMeetilyModels } =
+      await import("../../../../agent-native/upstream/packages/mods/desktop/MeetilySupport.ts");
+    const profile = NodePath.join(root, "profile");
+    await NodeFSP.mkdir(profile, { mode: 0o700 });
+    const refuse = vi.fn(async () => new Response("no", { status: 403 }));
+    await expect(verifyMeetilyModels(profile, refuse)).rejects.toThrow("403");
+    expect(refuse).toHaveBeenCalledOnce();
+    expect(refuse).toHaveBeenCalledWith(
+      "https://huggingface.co/buckets/zackriya/parakeet-tdt-0.6b-v3-onnx-bucket/resolve/encoder-model.int8.onnx",
+      expect.objectContaining({ credentials: "omit", referrerPolicy: "no-referrer" }),
+    );
+    const dir = NodePath.join(
+      profile,
+      "Library/Application Support/com.meetily.ai/models/parakeet/parakeet-tdt-0.6b-v3-int8",
+    );
+    const redirect = vi.fn(async () => Response.redirect("https://unexpected.invalid/model"));
+    await expect(verifyMeetilyModels(profile, redirect)).rejects.toThrow("destination");
+    expect(redirect).toHaveBeenCalledOnce();
+    const broken = vi.fn(async () => new Response("truncated"));
+    await expect(verifyMeetilyModels(profile, broken)).rejects.toThrow("verification failed");
+    expect(await NodeFSP.readdir(dir)).toEqual([]);
+    const saved = NodePath.join(root, "original");
+    await NodeFSP.writeFile(saved, "user content");
+    const file = NodePath.join(dir, "encoder-model.int8.onnx");
+    await NodeFSP.symlink(saved, file);
+    await expect(verifyMeetilyModels(profile, broken)).rejects.toThrow("path changed");
+    expect(broken).toHaveBeenCalledOnce();
+    expect(await NodeFSP.readFile(saved, "utf8")).toBe("user content");
+  });
+
+  it("keeps Meetily managed, protects saved copies and refuses an unprepared launch", async () => {
+    const root = await makeTempDir();
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS.meetily;
+    expect(manifest.systemAppNames).toEqual([]);
+    expect(manifest.verifyGatekeeper).toBe(true);
+    expect(manifest.teamId).toBe("554AZZ38TB");
+    expect(manifest.normalizeVersion?.("0.5.2")).toBeNull();
+    expect(manifest.mods.map((mod) => mod.id)).toEqual(["correct-transcript", "label-speakers"]);
+    const bundle = NodePath.join(root, "meetily", manifest.bundleName);
+    await createFakeBundle(bundle, "meetily");
+    const spawn = vi.fn(() => ({ pid: process.pid }));
+    const start = vi.fn(async () => {});
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      makeRunner("meetily", {
+        spawn,
+        createStoreTool: () => ({ prepare: async () => "stub", start, stop: vi.fn() }),
+      }),
+    );
+    const installed = await apps.install("meetily");
+    expect(installed.verified).toBe(true);
+    const { env, sandboxProfile } = manifest.buildLaunch(installed.profileDir, {
+      HOME: "/personal",
+    });
+    expect(env.HOME).toBe(installed.profileDir);
+    expect(env.CFFIXED_USER_HOME).toBe(installed.profileDir);
+    expect(sandboxProfile).toContain("(deny network-outbound");
+    expect(sandboxProfile).not.toContain("/personal");
+    expect(sandboxProfile).toContain("(deny user-preference*)");
+    expect(sandboxProfile).not.toContain('(subpath "/Library/Apple');
+    for (const name of ["MobileDevice", "DeviceInterface"]) {
+      expect(sandboxProfile).toContain(
+        `(literal "/Library/Apple/System/Library/PrivateFrameworks/${name}.framework/Versions/A/${name}")`,
+      );
+    }
+    await expect(apps.launch("meetily")).rejects.toThrow("verified Parakeet");
+    await expect(apps.meeting({ action: "inspect" })).rejects.toThrow("verified Meetily");
+    await expect(apps.setMod("meetily", "unknown", true)).rejects.toThrow("Unknown");
+    const file = NodePath.join(installed.profileDir, "Documents", "notes.txt");
+    await NodeFSP.writeFile(file, "private fixture", { flag: "wx" });
+    for (const order of [manifest.mods, [...manifest.mods].reverse()]) {
+      for (const tool of order) await apps.setMod("meetily", tool.id, true);
+      const again = await apps.setMod("meetily", order[0]!.id, true);
+      expect(again.enabledMods).toHaveLength(2);
+      const one = await apps.setMod("meetily", order[0]!.id, false);
+      expect(one.enabledMods).toEqual([order[1]!.id]);
+      await apps.setMod("meetily", order[1]!.id, false);
+      expect((await apps.status("meetily")).enabledMods).toEqual([]);
+    }
+    expect(start).not.toHaveBeenCalled();
+    expect(spawn).not.toHaveBeenCalled();
+    await apps.remove("meetily");
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("private fixture");
+  });
+
   it("keeps Hex controls and CLI discovery separate from any personal install", async () => {
     const root = await makeTempDir();
     const profile = NodePath.join(root, "hex", "profile");

@@ -1535,6 +1535,11 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     current: () =>
       !signal.aborted &&
       (owner.ref ? threadSelection.current === scopedThreadKey(owner.ref) : current()),
+    // A quick catalog Get keeps its originating page in front while its thread runs.
+    // This may present a download question there, never the installed app.
+    ...(options.catalog && {
+      atCatalogOrigin: () => !signal.aborted && authorized(owner) && current(),
+    }),
     connect: () => connect(owner),
     run(resume?: ContinueInstall, hasVerifiedReceipt?: () => boolean) {
       if (done) return result ?? Promise.resolve(false);

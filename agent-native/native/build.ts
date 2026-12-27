@@ -62,6 +62,8 @@ NodeChildProcess.execFileSync(
       "ReviewChanges",
       "DiagramReview",
       "Hex",
+      "Meetily",
+      "NativeGuestWindow",
     ].map((name) => NodePath.join(root, "native/StoreTools", name + ".swift")),
     "-O",
     "-o",

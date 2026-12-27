@@ -21,6 +21,17 @@ const names = (query: string) => searchStoreApps(query, undefined).map((app) => 
 const ids = (query?: string) => searchStoreApps(query, undefined).map((app) => app.id);
 
 describe("store search", () => {
+  it("finds Meetily Community and both meeting copy tools in Audio", () => {
+    expect(ids("Meetily")[0]).toBe("meetily");
+    expect(ids("manual speaker labels")).toContain("meetily");
+    expect(ids("replace misspelled names")).toContain("meetily");
+    expect(searchStoreApps("Meetily", "Audio")[0]?.mods).toEqual([
+      expect.stringMatching(/^Correct transcript:/),
+      expect.stringMatching(/^Label speakers:/),
+    ]);
+    expect(searchStoreApps("Meetily", "Drawing").some((app) => app.id === "meetily")).toBe(false);
+  });
+
   it("finds Hex by name and by its local transcription and vocabulary tools", () => {
     expect(ids("Hex")[0]).toBe("hex");
     expect(ids("speech to text")).toContain("hex");

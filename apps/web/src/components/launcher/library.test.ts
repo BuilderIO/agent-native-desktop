@@ -2792,3 +2792,55 @@ it("leaves the browser edition on hosts without Mac tools", async () => {
   expect(library.isNativeApp(app)).toBe(false);
   expect(app.web?.version).toBe("0.19.0");
 });
+
+it.each(["confirm", "cancel", "abort", "left", "missing", "stale"] as const)(
+  "anchors Meetily consent to the connected catalog Get without opening its background thread (%s)",
+  async (scenario) => {
+    const { saved } = setup();
+    const signal = new AbortController();
+    let origin = scenario !== "stale";
+    const confirm = vi.fn(() => {
+      if (scenario === "missing") return undefined;
+      if (scenario === "left") origin = false;
+      if (scenario === "abort") signal.abort();
+      return Promise.resolve(scenario !== "cancel");
+    });
+    const source = vi.fn(async () => ({
+      nativeExternal: { id: "meetily", installed: true, version: "0.5.1" },
+    }));
+    vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+    vi.doMock("~/confirmDialog", () => ({ requestConfirmDialog: confirm }));
+    try {
+      const library = await import("./library");
+      const app = library.editors.find((item) => item.id === "meetily")!;
+      const result = await library.acquire(app, {
+        current: () => origin,
+        install: {
+          signal: signal.signal,
+          current: () => false,
+          atCatalogOrigin: () => origin,
+          cancel: () => signal.abort(),
+          finish: vi.fn(),
+          run: async (resume: import("./library").ContinueInstall, verified: () => boolean) => {
+            await resume(() => false);
+            return verified();
+          },
+        } as never,
+      });
+      expect(confirm).toHaveBeenCalledTimes(scenario === "stale" ? 0 : 1);
+      if (scenario !== "confirm") {
+        expect(source).not.toHaveBeenCalled();
+        expect(result).toBe("declined");
+        return;
+      }
+      expect(result).toBeUndefined();
+      expect(source.mock.calls).toEqual([
+        [{ action: "nativeExternalInstall", id: "meetily", consented: true }],
+      ]);
+      expect(saved().installed.meetily.version).toBe("0.5.1");
+      expect(library.activeEditor()).not.toBe("meetily");
+    } finally {
+      vi.doUnmock("~/confirmDialog");
+    }
+  },
+);
