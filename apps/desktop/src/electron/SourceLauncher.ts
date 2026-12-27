@@ -898,7 +898,7 @@ export function createSourceLauncher(
         id,
         {
           // A terminal can hold the user's sessions, so Desktop never asks it to quit.
-          canQuit: id !== "ghostty" && id !== "meetily",
+          canQuit: id !== "ghostty" && id !== "meetily" && id !== "anarlog",
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
@@ -4059,7 +4059,7 @@ export function createSourceLauncher(
         : { meeting: { token: result.token, title: result.title, count: result.count } };
     }
     if (action === "nativeSelection") {
-      if (id === "openwhispr") return { nativeSelectedText: "" };
+      if (id === "openwhispr" || id === "anarlog") return { nativeSelectedText: "" };
       if (id === "hex") {
         const focused = () =>
           !!owner && !owner.isDestroyed() && owner.getType() === "window" && owner.isFocused();

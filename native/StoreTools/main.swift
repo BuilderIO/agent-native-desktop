@@ -28,6 +28,17 @@ final class StoreTool: NSObject, NSApplicationDelegate {
             title = mode.title
             symbol = mode.symbol
             openTool = OpenWhisprPanel(mode, host).show
+        case "com.hyprnote.stable":
+            let profile = URL(fileURLWithPath: args[4], isDirectory: true)
+            guard let mode = MeetingReview(rawValue: args[5]),
+                  profile.lastPathComponent == "profile",
+                  MeetingReview.isCanonical(profile),
+                  profile.deletingLastPathComponent().appendingPathComponent("Anarlog.app").path == host.bundleURL?.path,
+                  host.executableURL?.path == host.bundleURL?.appendingPathComponent("Contents/MacOS/anarlog").path,
+                  NSRunningApplication.runningApplications(withBundleIdentifier: args[3]).count == 1 else { return nil }
+            title = mode.title
+            symbol = mode.symbol
+            openTool = MeetingReviewPanel(mode, profile: profile, host: host).show
         case "com.meetily.ai":
             guard ["correct-transcript", "label-speakers"].contains(args[5]) else { return nil }
             let panel = TranscriptPanel(host, profile: args[4], corrections: args[5] == "correct-transcript")
@@ -120,6 +131,41 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--hex-selectio
 
 MainActor.assumeIsolated {
     let args = CommandLine.arguments
+    if args.count == 5 && args[1] == "--anarlog-start" {
+        guard let pid = pid_t(args[2]), pid > 0,
+              let birth = NativeGuestWindow.start(pid) else { exit(2) }
+        let bundle = URL(fileURLWithPath: args[3], isDirectory: true)
+        let binary = bundle.appendingPathComponent("Contents/MacOS/anarlog")
+        let profile = bundle.deletingLastPathComponent().appendingPathComponent("profile")
+        guard args[4] == profile.path,
+              MeetingReview.isCanonical(profile),
+              MeetingReview.isCanonical(bundle) else { exit(2) }
+        for _ in 0..<120 {
+            guard NativeGuestWindow.start(pid) == birth else { exit(2) }
+            if let host = NSRunningApplication(processIdentifier: pid), !host.isTerminated,
+               host.bundleIdentifier == "com.hyprnote.stable",
+               host.bundleURL?.path == bundle.path, host.executableURL?.path == binary.path,
+               NSRunningApplication.runningApplications(withBundleIdentifier: "com.hyprnote.stable").count == 1 {
+                let ps = Process()
+                let pipe = Pipe()
+                ps.executableURL = URL(fileURLWithPath: "/bin/ps")
+                ps.arguments = ["-ww", "-p", String(pid), "-o", "command="]
+                ps.standardOutput = pipe
+                do { try ps.run() } catch { exit(2) }
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                ps.waitUntilExit()
+                guard ps.terminationStatus == 0,
+                      String(data: data, encoding: .utf8) == binary.path + " --profile " + profile.path + "\n",
+                      !host.isTerminated, NativeGuestWindow.start(pid) == birth else { exit(2) }
+                print(birth)
+                exit(0)
+            }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+        }
+        guard NativeGuestWindow.start(pid) == birth else { exit(2) }
+        print("pending " + birth)
+        exit(0)
+    }
     if args.count == 4 && args[1] == "--meetily-start" {
         guard let pid = pid_t(args[2]), pid > 0 else { exit(2) }
         for _ in 0..<30 {

@@ -1,4 +1,10 @@
 {
+  "aa271ffc785f9f2d": "Transcription avec Apple Speech sur macOS 26 ou version ultérieure. Les résumés nécessitent Apple Intelligence sur ce Mac.",
+  "3134b167a7000f11": "Choisissez Apple Speech et importez un enregistrement. Pour les résumés, sélectionnez Apple Intelligence dans les réglages. Exportez le fichier Markdown dans le dossier Téléchargements d’Anarlog pour utiliser les outils de la barre des menus.",
+  "a4036e7638103887": "Vérifier les détails du résumé",
+  "c30d1158aa2b749d": "Comparez les noms, les dates et les montants aux passages correspondants de la transcription.",
+  "742b7e50bb279c18": "Repérer les notes omises",
+  "06e8aeb885c455e3": "Identifiez les lignes de votre mémo qui ont peu de points communs avec le résumé.",
   "95c4c927c320b49e": "Ouvrez Meetily depuis cette fenêtre et choisissez un enregistrement local de 2 Go maximum. Vérifiez l’espace disponible et réessayez.",
   "a4181cda112f8a6c": "Dans Meetily, activez « Import Audio & Retranscribe » dans « Settings > Beta ». Faites glisser la copie sélectionnée du Finder vers Meetily et choisissez « Import ». Vous pouvez ensuite supprimer la copie.",
   "722c9430c827e785": "Meetily ne peut pas lire les enregistrements dans Téléchargements ou sur le Bureau. Ouvrez Meetily, choisissez « Copier l’enregistrement dans Meetily », puis importez la copie dans Meetily.",

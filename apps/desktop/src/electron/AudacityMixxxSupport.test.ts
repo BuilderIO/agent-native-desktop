@@ -27,7 +27,10 @@ const cases = [
   },
 ];
 
-async function fixture(manifest: NativeExternalManifest) {
+async function fixture(
+  manifest: NativeExternalManifest,
+  download?: NativeExternalRunner["fetchImpl"],
+) {
   const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "music studio-"));
   const { id, bundleName, executableName, bundleId, version, teamId } = manifest;
   const app = NodePath.join(root, id, bundleName);
@@ -57,9 +60,12 @@ async function fixture(manifest: NativeExternalManifest) {
     {
       execFile,
       spawn,
-      fetchImpl: async () => {
-        throw new Error("Unexpected network request");
-      },
+      storeToolPath: async () => "/test/store-tools",
+      fetchImpl:
+        download ??
+        (async () => {
+          throw new Error("Unexpected network request");
+        }),
     },
     { ...NATIVE_EXTERNAL_APP_MANIFESTS, [id]: { ...manifest, minDarwinMajor: 0 } },
   );
@@ -201,4 +207,143 @@ describe.each(cases)("$manifest.name Store launch", ({ manifest, mod, extra, fil
       await NodeFSP.rm(root, { recursive: true, force: true });
     }
   });
+});
+
+it("refuses to open or remove Anarlog while a different copy is running", async () => {
+  const { apps, root, executable, execFile, spawn } = await fixture(
+    NATIVE_EXTERNAL_APP_MANIFESTS.anarlog,
+  );
+  try {
+    const installed = await apps.install("anarlog");
+    expect(installed.mods.map((mod) => mod.id)).toEqual([
+      "check-summary-details",
+      "find-missed-notes",
+    ]);
+    expect(installed.enabledMods).toEqual([]);
+    const run = execFile.getMockImplementation()!;
+    execFile.mockImplementation((file, args) =>
+      file === "/usr/bin/osascript" && args.includes("com.hyprnote.stable")
+        ? Promise.resolve({ stdout: "1\n", stderr: "" })
+        : run(file, args),
+    );
+    await expect(apps.launch("anarlog")).rejects.toThrow(/Quit the other copy/);
+    await expect(apps.remove("anarlog")).rejects.toThrow(/Quit the other copy/);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(await NodeFSP.readFile(executable, "utf8")).toBe("inert");
+  } finally {
+    await NodeFSP.rm(root, { recursive: true, force: true });
+  }
+});
+
+it("reopens only the recorded Anarlog process and refuses a missing window", async () => {
+  const manifest = NATIVE_EXTERNAL_APP_MANIFESTS.anarlog;
+  const { apps, root, profile, executable, execFile, spawn } = await fixture(manifest);
+  try {
+    const installed = await apps.install("anarlog");
+    const run = execFile.getMockImplementation()!;
+    let windows = "1";
+    let registration = "pending 1700000000.123456";
+    execFile.mockImplementation(async (file, args) => {
+      if (file === "/test/store-tools") return { stdout: registration, stderr: "" };
+      if (file === "/bin/ps") return { stdout: `S ${executable} --profile ${profile}`, stderr: "" };
+      if (file === "/usr/bin/osascript")
+        return { stdout: args.length === 5 ? "0" : windows, stderr: "" };
+      return run(file, args);
+    });
+    await expect(apps.launch("anarlog")).rejects.toThrow(/still starting/);
+    expect(spawn).toHaveBeenCalledWith(
+      "/usr/bin/sandbox-exec",
+      ["-p", expect.any(String), executable, "--profile", profile],
+      expect.objectContaining({ HOME: profile }),
+    );
+    registration = "1700000000.123456";
+    expect((await apps.launch("anarlog")).running).toBe(true);
+    expect(execFile).toHaveBeenCalledWith("/usr/bin/osascript", [
+      "-l",
+      "JavaScript",
+      "-e",
+      expect.stringContaining("descriptorWithProcessIdentifier"),
+      String(process.pid),
+      executable,
+      installed.appPath,
+      manifest.bundleId,
+    ]);
+    windows = "0";
+    await expect(apps.launch("anarlog")).rejects.toThrow(/Could not show/);
+    registration = "1700000000.123457";
+    expect((await apps.status("anarlog")).running).toBe(false);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
+  } finally {
+    await NodeFSP.rm(root, { recursive: true, force: true });
+  }
+});
+
+it("checks the Anarlog bundle again just before removal, even without a registered app", async () => {
+  const { apps, root, executable, execFile } = await fixture(NATIVE_EXTERNAL_APP_MANIFESTS.anarlog);
+  try {
+    await apps.install("anarlog");
+    const run = execFile.getMockImplementation()!;
+    const paths = ["", "/bin/ps", executable, "/bin/ps", "/bin/ps"];
+    execFile.mockImplementation(async (file, args) => {
+      if (file === "/usr/bin/osascript") return { stdout: "0", stderr: "" };
+      if (file === "/bin/ps" && args.includes("comm="))
+        return { stdout: paths.shift() ?? "", stderr: "" };
+      return run(file, args);
+    });
+    await expect(apps.remove("anarlog")).rejects.toThrow(/Could not check/);
+    await expect(apps.remove("anarlog")).rejects.toThrow(/Quit Anarlog/);
+    expect(await NodeFSP.readFile(executable, "utf8")).toBe("inert");
+    await apps.remove("anarlog");
+    expect(paths).toEqual([]);
+    await expect(NodeFSP.stat(executable)).rejects.toMatchObject({ code: "ENOENT" });
+  } finally {
+    await NodeFSP.rm(root, { recursive: true, force: true });
+  }
+});
+
+it("does not expose private paths when Anarlog registration fails", async () => {
+  const { apps, root, execFile } = await fixture(NATIVE_EXTERNAL_APP_MANIFESTS.anarlog);
+  try {
+    await apps.install("anarlog");
+    const run = execFile.getMockImplementation()!;
+    execFile.mockImplementation(async (file, args) => {
+      if (file === "/test/store-tools") throw new Error("Command failed: " + args.join(" "));
+      if (file === "/usr/bin/osascript") return { stdout: "0", stderr: "" };
+      return run(file, args);
+    });
+    await expect(apps.launch("anarlog")).rejects.toThrow(
+      /^Could not verify the managed Anarlog process\.$/,
+    );
+  } finally {
+    await NodeFSP.rm(root, { recursive: true, force: true });
+  }
+});
+
+it("preserves the original bundle if Anarlog starts during reinstall", async () => {
+  const { apps, root, executable, execFile } = await fixture(
+    {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS.anarlog,
+      sha256: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    },
+    async () => new Response(""),
+  );
+  try {
+    await NodeFSP.unlink(NodePath.resolve(executable, "../../Info.plist"));
+    const run = execFile.getMockImplementation()!;
+    let mountedCopy = false;
+    execFile.mockImplementation(async (file, args) => {
+      if (file === "/usr/bin/ditto") {
+        await NodeFSP.mkdir(args[args.length - 1]!);
+        mountedCopy = true;
+      }
+      if (file === "/usr/bin/osascript") return { stdout: mountedCopy ? "1" : "0", stderr: "" };
+      return run(file, args);
+    });
+    await expect(apps.install("anarlog")).rejects.toThrow(/Quit the other copy.*reinstalling/);
+    expect(mountedCopy).toBe(true);
+    expect(await NodeFSP.readFile(executable, "utf8")).toBe("inert");
+  } finally {
+    await NodeFSP.rm(root, { recursive: true, force: true });
+  }
 });

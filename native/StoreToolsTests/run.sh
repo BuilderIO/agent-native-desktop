@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")"
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
-for tool in Bruno CompareEdits CompareFolders ReviewChanges DiagramReview Meetily; do
+for tool in Bruno CompareEdits CompareFolders ReviewChanges DiagramReview MeetingReview Meetily; do
   set --
   if [ "$tool" = Meetily ]; then set -- ../StoreTools/NativeGuestWindow.swift; fi
   swiftc "$@" "../StoreTools/$tool.swift" "$tool/main.swift" -o "$out/$tool"

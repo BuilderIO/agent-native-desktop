@@ -1,4 +1,10 @@
 {
+  "aa271ffc785f9f2d": "Transcripción con Apple Speech en macOS 26 o posterior. Los resúmenes requieren Apple Intelligence en este Mac.",
+  "3134b167a7000f11": "Elige Apple Speech y carga una grabación. Para obtener resúmenes, selecciona Apple Intelligence en Ajustes. Exporta el archivo Markdown a la carpeta Descargas de Anarlog para usar las herramientas de la barra de menús.",
+  "a4036e7638103887": "Revisar detalles del resumen",
+  "c30d1158aa2b749d": "Compara nombres, fechas e importes con las líneas correspondientes de la transcripción.",
+  "742b7e50bb279c18": "Buscar notas omitidas",
+  "06e8aeb885c455e3": "Consulta qué líneas de tu nota apenas coinciden con el resumen.",
   "95c4c927c320b49e": "Abre Meetily desde esta ventana y elige una grabación local de hasta 2 GB. Comprueba el espacio disponible y vuelve a intentarlo.",
   "a4181cda112f8a6c": "En Meetily, activa «Import Audio & Retranscribe» en «Settings > Beta». Arrastra la copia seleccionada desde el Finder a Meetily y elige «Import». Después puedes eliminar la copia.",
   "722c9430c827e785": "Meetily no puede leer grabaciones de Descargas ni del Escritorio. Abre Meetily, elige «Copiar grabación a Meetily» y luego importa la copia en Meetily.",

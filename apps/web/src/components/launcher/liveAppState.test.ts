@@ -56,6 +56,7 @@ vi.mock("./library", () => ({
     { id: "photocraft", name: "PhotoCraft" },
     { id: "t3", name: "T3" },
     { id: "ghostty", name: "Ghostty" },
+    { id: "anarlog", name: "Anarlog" },
     { id: "meetily", name: "Meetily Community" },
     { id: "openwhispr", name: "OpenWhispr" },
     { id: "hex", name: "Hex" },
@@ -494,17 +495,18 @@ function nativeFixture(app = "zed") {
 }
 
 it.each([
-  ["correct-transcript", "Correct transcript", "Label speakers"],
-  ["label-speakers", "Label speakers", "Correct transcript"],
-] as const)("verifies the Meetily %s switch without claiming a live edit", async (id, on, off) => {
-  const app = "meetily";
+  ["meetily", "0.5.1", "correct-transcript", "Correct transcript", "Label speakers"],
+  ["meetily", "0.5.1", "label-speakers", "Label speakers", "Correct transcript"],
+  ["anarlog", "2.0.22", "check-summary-details", "Check summary details", "Find missed notes"],
+  ["anarlog", "2.0.22", "find-missed-notes", "Find missed notes", "Check summary details"],
+] as const)("verifies %s %s %s without claiming a live edit", async (app, version, id, on, off) => {
   const { nativeExternalListing } = await import("./nativeExternalClient");
   const listing = nativeExternalListing(app);
   nativeFixture(app);
   const saved = (enabled: boolean) => ({
     ...host.native,
-    version: "0.5.1",
-    pinnedVersion: "0.5.1",
+    version,
+    pinnedVersion: version,
     appPath: "/private/test.app",
     profileDir: "/private/profile",
     editableWorkspace: "",
@@ -521,12 +523,13 @@ it.each([
   expect(result.status).toBe("ok");
   expect(result.state?.installedMods).toMatchObject([{ id, configured: true, enabled: null }]);
   for (const text of [
-    "0.5.1",
+    version,
     on + " is on",
     off + " is off",
     "macOS menu bar",
-    "Replace or Replace all",
-    "Label selection",
+    ...(app === "anarlog"
+      ? ["Summary and Transcript", "Memo and Summary", "Mark reviewed"]
+      : ["Replace or Replace all", "Label selection"]),
   ])
     expect(result.message).toContain(text);
   expect(result.message.match(/explicitly attached/g)).toHaveLength(1);

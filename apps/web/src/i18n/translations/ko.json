@@ -1,4 +1,10 @@
 {
+  "aa271ffc785f9f2d": "macOS 26 이상에서 Apple Speech로 전사합니다. 요약하려면 이 Mac에서 Apple Intelligence를 사용할 수 있어야 합니다.",
+  "3134b167a7000f11": "Apple Speech를 선택하고 녹음 파일을 불러오세요. 요약하려면 설정에서 Apple Intelligence를 선택하세요. 메뉴 막대 도구를 사용하려면 Anarlog의 다운로드 폴더에 Markdown 형식으로 내보내세요.",
+  "a4036e7638103887": "요약 세부 정보 확인",
+  "c30d1158aa2b749d": "이름, 날짜, 금액을 전사문의 관련 내용과 비교하세요.",
+  "742b7e50bb279c18": "누락된 메모 찾기",
+  "06e8aeb885c455e3": "메모에서 요약과 거의 일치하지 않는 줄을 확인하세요.",
   "95c4c927c320b49e": "이 창에서 Meetily를 열고 이 Mac에 저장된 2 GB 이하의 녹음 파일을 선택하세요. 여유 공간을 확인하고 다시 시도하세요.",
   "a4181cda112f8a6c": "Meetily의 ‘Settings > Beta’에서 ‘Import Audio & Retranscribe’를 켜세요. Finder에서 선택된 복사본을 Meetily로 드래그한 다음 ‘Import’를 선택하세요. 가져오기가 끝나면 복사본을 삭제할 수 있습니다.",
   "722c9430c827e785": "Meetily는 다운로드 폴더나 데스크탑에 있는 녹음을 읽을 수 없습니다. Meetily를 열고 “녹음 파일을 Meetily로 복사”를 선택한 다음 Meetily에서 복사본을 가져오세요.",

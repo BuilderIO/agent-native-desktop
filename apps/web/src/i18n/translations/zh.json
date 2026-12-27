@@ -1,4 +1,10 @@
 {
+  "aa271ffc785f9f2d": "在 macOS 26 或更高版本上使用 Apple Speech 转写。生成摘要需要在这台 Mac 上使用 Apple 智能。",
+  "3134b167a7000f11": "选择 Apple Speech 并导入录音。如需生成摘要，请在设置中选择 Apple 智能。将 Markdown 文件导出到 Anarlog 的下载文件夹，即可使用菜单栏工具。",
+  "a4036e7638103887": "核对摘要细节",
+  "c30d1158aa2b749d": "将姓名、日期和金额与转写文本中的相关内容进行比较。",
+  "742b7e50bb279c18": "查找遗漏的笔记",
+  "06e8aeb885c455e3": "查看备忘录中哪些行与摘要几乎没有共同内容。",
   "95c4c927c320b49e": "请从此窗口打开 Meetily，然后选择不超过 2 GB 的本地录音。请检查可用空间后重试。",
   "a4181cda112f8a6c": "在 Meetily 的“Settings > Beta”中启用“Import Audio & Retranscribe”。将访达中选中的副本拖到 Meetily，然后选择“Import”。导入后即可删除副本。",
   "722c9430c827e785": "Meetily 无法读取“下载”文件夹或桌面上的录音。请打开 Meetily，选择“将录音拷贝到 Meetily”，然后在 Meetily 中导入副本。",

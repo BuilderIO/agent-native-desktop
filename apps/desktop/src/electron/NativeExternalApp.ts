@@ -2,7 +2,11 @@
 // oxlint-disable effecttsgo/global-date -- Imperative Electron install and launch record timestamps.
 // oxlint-disable effecttsgo/global-timers -- Launch startup liveness check uses a short bounded grace timer.
 import * as Schema from "effect/Schema";
-import { hexToolListings, meetilyToolListings } from "@t3tools/shared/storeModListings";
+import {
+  anarlogToolListings,
+  hexToolListings,
+  meetilyToolListings,
+} from "@t3tools/shared/storeModListings";
 import { BRUNO_NATIVE_MANIFEST } from "./BrunoSupport.ts";
 import {
   launchOpenWhispr,
@@ -10,7 +14,7 @@ import {
   openWhisprStart,
 } from "./OpenWhisprSupport.ts";
 import { HANDY_NATIVE_MANIFEST } from "./HandySupport.ts";
-import { createStoreTool, readHexSelection } from "./StoreTool.ts";
+import { createStoreTool, readHexSelection, storeToolPath } from "./StoreTool.ts";
 import { hexCommand, sameHexProcess, setHexSounds } from "./HexControl.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -36,6 +40,7 @@ import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
 import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
+import { ANARLOG_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/AnarlogSupport.ts";
 import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
 import {
@@ -125,6 +130,7 @@ export interface NativeExternalSpawnedProcess {
 }
 
 export interface NativeExternalRunner {
+  readonly storeToolPath?: typeof storeToolPath;
   readonly createStoreTool?: typeof createStoreTool;
   readonly ghosttyTabs?: ReturnType<typeof createGhosttyToggleTabs>;
   readonly ghosttyHud?: GhosttyHudController;
@@ -2351,6 +2357,15 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   rustyfiles: RUSTYFILES_NATIVE_MANIFEST,
   ...NATIVE_CODE_EDITOR_MANIFESTS,
   audacity: AUDACITY_NATIVE_MANIFEST,
+  anarlog: {
+    ...ANARLOG_NATIVE_MANIFEST,
+    mods: anarlogToolListings.map(({ id, name, summary }) => ({
+      id,
+      name,
+      summary,
+      menuBar: true,
+    })),
+  },
   mixxx: MIXXX_NATIVE_MANIFEST,
   musescore: MUSESCORE_NATIVE_MANIFEST,
   helio: HELIO_NATIVE_MANIFEST,
@@ -2414,7 +2429,7 @@ async function verifyCodeSignature(
       }
       await verify();
     });
-    if (manifest.id === "openwhispr") {
+    if (manifest.id === "openwhispr" || manifest.id === "anarlog") {
       await runner.execFile("/usr/bin/codesign", [
         "--verify",
         "--check-notarization",
@@ -2773,6 +2788,49 @@ function createSingleNativeExternalApp(
     );
   }
 
+  async function anarlogStart(pid: number) {
+    try {
+      const tool = await (runner.storeToolPath ?? storeToolPath)();
+      const { stdout } = await runner.execFile(tool, [
+        "--anarlog-start",
+        String(pid),
+        managedAppPath,
+        profileDir,
+      ]);
+      const match = /^(pending )?([0-9]{9,12}[.][0-9]{6})$/.exec(stdout.trim());
+      if (match?.[2]) return { started: match[2], pending: Boolean(match[1]) };
+    } catch {
+      // The helper error contains the full command, including the private home.
+    }
+    throw new Error("Could not verify the managed Anarlog process.");
+  }
+
+  async function requireClosed(action = "opening this one") {
+    const { stdout } = await runner.execFile("/usr/bin/osascript", [
+      "-l",
+      "JavaScript",
+      "-e",
+      `ObjC.import("AppKit");
+function run([id]) {
+  return String($.NSRunningApplication.runningApplicationsWithBundleIdentifier(id).count);
+}`,
+      manifest.bundleId,
+    ]);
+    if (stdout.trim() !== "0")
+      throw new Error(`Quit the other copy of ${manifest.name} before ${action}.`);
+  }
+
+  async function requireAnarlogClosed(action: "removing" | "reinstalling") {
+    await requireClosed(action + " this one");
+    // Launch Services can miss an unregistered executable or a helper in the bundle.
+    // Read executable paths only. Do not inspect command arguments or log the list.
+    const { stdout, stderr } = await runner.execFile("/bin/ps", ["-axww", "-o", "comm="]);
+    if (!stdout.trim() || stderr.trim())
+      throw new Error("Could not check whether Anarlog is running.");
+    if (stdout.split("\n").some((path) => path.trimStart().startsWith(managedAppPath + "/")))
+      throw new Error(`Quit Anarlog before ${action} it.`);
+  }
+
   async function readRecordedLaunch(): Promise<{
     readonly pid: number;
     readonly started?: string | undefined;
@@ -2831,6 +2889,17 @@ function createSingleNativeExternalApp(
           parsed.started !== (await openWhisprStart(runner, parsed.pid, managedAppPath, profileDir))
         )
           return null;
+      } else if (manifest.id === "anarlog") {
+        const executable = NodePath.join(managedAppPath, "Contents/MacOS", manifest.executableName);
+        if (
+          parsed.source !== "managed" ||
+          parsed.appPath !== managedAppPath ||
+          typeof parsed.started !== "string" ||
+          line.slice(firstToken.length).trimStart() !== `${executable} --profile ${profileDir}`
+        )
+          return null;
+        const owner = await anarlogStart(parsed.pid);
+        if (owner.pending || parsed.started !== owner.started) return null;
       } else if (manifest.id === "handy" || manifest.id === "meetily") {
         const executable = NodePath.join(managedAppPath, "Contents/MacOS", manifest.executableName);
         if (
@@ -3107,6 +3176,7 @@ function createSingleNativeExternalApp(
           () => true,
           () => false,
         );
+        if (hadPrev && manifest.id === "anarlog") await requireAnarlogClosed("reinstalling");
         signal?.throwIfAborted();
         beforePublish?.();
         if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
@@ -3616,6 +3686,7 @@ function createSingleNativeExternalApp(
     mods: readonly string[],
     started?: string,
   ) {
+    const anarlog = manifest.id === "anarlog" ? await anarlogStart(pid) : undefined;
     await atomicWriteFile(
       launchedFilePath,
       JSON.stringify({
@@ -3624,8 +3695,12 @@ function createSingleNativeExternalApp(
         appPath: detected.appPath,
         ...(started ? { started } : {}),
         ...(manifest.id === "meetily" ? { started: await meetingStart(pid, managedAppPath) } : {}),
+        ...(anarlog ? { started: anarlog.started } : {}),
       }),
     );
+    // Retain only our child's PID and kernel birth for the next Open. A pending
+    // launch must pass every path, argument and identity check before attachment.
+    if (anarlog?.pending) throw new Error("Anarlog is still starting. Try Open again.");
     await attachLaunchTools(pid, detected.appPath, mods);
   }
 
@@ -3702,6 +3777,7 @@ function createSingleNativeExternalApp(
         "handy",
         "meetily",
         "openwhispr",
+        "anarlog",
       ].includes(manifest.id);
       if (
         running &&
@@ -3712,7 +3788,8 @@ function createSingleNativeExternalApp(
         await attachLaunchTools(running.pid, running.appPath, currentState.enabledMods);
         // A bare Launch Services retry can race process exit and reopen the personal profile.
         if (isolatedProfile) {
-          const tray = manifest.id === "meetily" || manifest.id === "openwhispr";
+          const tray =
+            manifest.id === "meetily" || manifest.id === "openwhispr" || manifest.id === "anarlog";
           const verifyTrayProcess = async () => {
             const current = await readRecordedLaunch();
             if (
@@ -3769,24 +3846,13 @@ function createSingleNativeExternalApp(
           });
       }
       if (
+        manifest.id === "anarlog" ||
         manifest.id === "handy" ||
         manifest.id === "hex" ||
         manifest.id === "meetily" ||
         manifest.id === "openwhispr"
       ) {
-        const { stdout } = await runner.execFile("/usr/bin/osascript", [
-          "-l",
-          "JavaScript",
-          "-e",
-          `ObjC.import("AppKit");
-function run([id]) {
-  return String($.NSRunningApplication.runningApplicationsWithBundleIdentifier(id).count);
-}`,
-          manifest.bundleId,
-        ]);
-        if (stdout.trim() !== "0") {
-          throw new Error(`Quit the other copy of ${manifest.name} before opening this one.`);
-        }
+        await requireClosed();
       }
 
       if (manifest.id === "openwhispr") {
@@ -3797,6 +3863,11 @@ function run([id]) {
         return statusImpl();
       }
 
+      if (
+        manifest.id === "anarlog" &&
+        (detected.source !== "managed" || detected.appPath !== managedAppPath)
+      )
+        throw new Error("Open the managed copy of Anarlog.");
       const { args, env, sandboxProfile } = manifest.buildLaunch(
         profileDir,
         manifest.id === "zed"
@@ -3805,6 +3876,8 @@ function run([id]) {
         resolvedOptions,
         synced.enabledMods,
       );
+      if (manifest.id === "anarlog" && !sandboxProfile)
+        throw new Error("Anarlog requires its isolated profile.");
       const child =
         sandboxProfile === undefined
           ? runner.spawn(detected.execPath, args, env)
@@ -3827,6 +3900,7 @@ function run([id]) {
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
         if (
           manifest.id === "ghostty" ||
+          manifest.id === "anarlog" ||
           manifest.id === "handy" ||
           manifest.id === "hex" ||
           manifest.id === "meetily" ||
@@ -3855,6 +3929,7 @@ function run([id]) {
       if (manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(`Quit the running isolated ${manifest.name} instance before removing it.`);
       }
+      if (manifest.id === "anarlog") await requireAnarlogClosed("removing");
       const state = await readState();
       ghosttyTabs?.stop();
       ghosttyHud?.stop();
@@ -3900,6 +3975,7 @@ function run([id]) {
       // Preserve profileDir so user workspaces, extensions and personal overrides survive removal.
       await NodeFSP.rm(backupDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
+      if (manifest.id === "anarlog") await requireAnarlogClosed("removing");
       await NodeFSP.rm(managedAppPath, { recursive: true, force: true }).catch(() => {});
       signatureCache.clear();
       if (cleanupErrors.length > 0) {

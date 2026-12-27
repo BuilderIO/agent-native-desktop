@@ -90,8 +90,9 @@ const catalog = createStoreCatalog({
   t3Name: T3_APP_NAME,
 });
 
-// The shared catalog contains OpenWhispr, but Desktop cannot yet isolate login launches.
-const listed = (app: BaseStoreApp) => app.id !== "openwhispr";
+// The shared catalog can include apps before their login behavior is ready for Desktop.
+const listed = (app: BaseStoreApp) =>
+  app.id !== "openwhispr" && app.id !== "handy" && app.id !== "anarlog";
 export const storeSearchCatalog = catalog.storeSearchCatalog.filter(listed);
 export const searchStoreApps: typeof catalog.searchStoreApps = (query, category) =>
   catalog.searchStoreApps(query, category).filter(listed);
