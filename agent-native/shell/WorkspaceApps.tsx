@@ -1035,7 +1035,10 @@ export function useWorkspaceAppHistory(entry: ShellAppEntry): WorkspaceAppHistor
 function openLauncherFrame(): HTMLIFrameElement | undefined {
   return Array.from(
     document.querySelectorAll<HTMLIFrameElement>("iframe[data-launcher-app-frame]:not([inert])"),
-  ).find((candidate) => candidate.closest("[inert]") == null && candidate.checkVisibility());
+  ).find(
+    (candidate) =>
+      candidate.closest("[inert]") == null && candidate.checkVisibility({ opacityProperty: true }),
+  );
 }
 
 const FLUSH_TIMEOUT_MS = 1_000;

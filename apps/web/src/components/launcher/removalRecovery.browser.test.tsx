@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { ToastProvider } from "../ui/toast";
-import { page } from "vite-plus/test/browser";
+import { commands, page } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import {
   editors,
@@ -16,6 +16,7 @@ import {
   removeEditor,
   restoreEditorTab,
 } from "./library";
+import { EditorFrame } from "./FigcraftTabs";
 import { uninstallApp } from "./uninstall";
 import { removeNativeMod } from "./removalRecovery";
 import { manageInstalledApp, type runBackgroundAction } from "./backgroundAction";
@@ -63,6 +64,7 @@ vi.mock("./backgroundAction", async (original) => ({
 }));
 vi.mock("./reviewedGetQueue", () => ({
   hasPendingGets: () => false,
+  subscribeToGets: () => () => {},
   forgetAppGets: forget,
 }));
 vi.unstubAllGlobals();
@@ -137,19 +139,23 @@ it.each([
     try {
       await screen.getByRole("button", { name: "Remove FigCraft" }).click();
       const dialog = page.getByRole("alertdialog");
-      await dialog.getByText("1 installed mod").click();
-      await expect.element(dialog.getByText("Align layers")).toBeVisible();
-      await expect.element(dialog.getByText("Paste Table")).not.toBeInTheDocument();
+      if (outcome !== "dirty") {
+        await dialog.getByText("1 installed mod").click();
+        await expect.element(dialog.getByText("Align layers")).toBeVisible();
+        await expect.element(dialog.getByText("Paste Table")).not.toBeInTheDocument();
+      }
       if (outcome === "stale") window.addEventListener(FLUSH_EDITORS_EVENT, failedFlush);
       if (outcome === "edited") {
         const frame = screen.container.querySelector("iframe")!;
         frame.dataset.unsavedChanges = "true";
         frame.contentDocument!.body.textContent = "Unsaved drawing";
       }
-      await dialog
-        .getByRole("button", { name: outcome === "deny" ? "Cancel" : "Uninstall" })
-        .click();
+      if (outcome !== "dirty")
+        await dialog
+          .getByRole("button", { name: outcome === "deny" ? "Cancel" : "Uninstall" })
+          .click();
       await finished.promise;
+      expect(dialog.elements()).toHaveLength(0);
       if (outcome === "edited") {
         const frame = screen.container.querySelector("iframe")!;
         expect(frame.contentDocument!.body.textContent).toBe("Unsaved drawing");
@@ -174,6 +180,103 @@ it.each([
     }
   },
 );
+
+// Answers from its drawing loop, which Chromium pauses while the pane is hidden.
+const drawingGuest = `<!doctype html><script>
+  let dirty = false;
+  let stopped = false;
+  addEventListener("message", ({ data }) => {
+    if (data === "edit") dirty = true;
+    if (data === "stop") stopped = true;
+    if (stopped || (data?.action !== "sync" && typeof data?.syncId !== "number")) return;
+    const { channel, syncId } = data;
+    const documents = [{ id: 1, name: "Drawing", dirty, active: true }];
+    requestAnimationFrame(() => parent.postMessage({ channel, syncId, dirty, documents }, "*"));
+  });
+</script>`;
+
+it.each([
+  ["photocraft", "clean"],
+  ["figcraft", "clean"],
+  ["photocraft", "edit"],
+  ["photocraft", "stop"],
+] as const)("asks a hidden %s before uninstalling (%s)", async (id, state) => {
+  vi.clearAllMocks();
+  const target = editors.find((entry) => entry.id === id)!;
+  const url = `${location.protocol}//${id}.artcraft.invalid/`;
+  const served = id === "figcraft" ? `${url}?control` : url;
+  await commands.routeCrossSiteHtml(served, drawingGuest);
+  rememberNativeInstall(id, "1");
+  let installed = true;
+  source.mockImplementation(async ({ action }) =>
+    action === "reviewedList"
+      ? {
+          reviewedStatus: { items: [{ appId: id, id: "one", name: "Align layers", installed }] },
+        }
+      : {},
+  );
+  remove.mockImplementation(async () => {
+    installed = false;
+  });
+  const view = (visible: boolean) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ToastProvider>
+        <section className={visible ? "relative h-64" : "relative h-64 hidden"}>
+          <EditorFrame
+            editorId={id}
+            name={target.name}
+            url={url}
+            unified={id === "figcraft"}
+            appearance={undefined}
+            visible={visible}
+          />
+        </section>
+      </ToastProvider>
+    </GTProvider>
+  );
+  try {
+    await using screen = await render(view(true));
+    const frame = screen.container.querySelector("iframe")!;
+    const flush = async () => {
+      const pending: Promise<boolean>[] = [];
+      window.dispatchEvent(new CustomEvent(FLUSH_EDITORS_EVENT, { detail: { pending } }));
+      await Promise.all(pending);
+    };
+    await vi.waitFor(
+      async () => {
+        await flush();
+        expect(frame.dataset.unsavedChanges).toBe("false");
+      },
+      { timeout: 5000 },
+    );
+    await screen.rerender(view(false));
+    if (state !== "clean") frame.contentWindow!.postMessage(state, "*");
+    const done = uninstallApp(target);
+    if (state === "edit") {
+      await expect
+        .element(
+          page.getByText(
+            `You have unsaved changes in ${target.name}. Save them before uninstalling.`,
+          ),
+        )
+        .toBeVisible();
+      expect(await done).toBe("declined");
+      expect(remove).not.toHaveBeenCalled();
+      return;
+    }
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog).toBeVisible();
+    expect(dialog.element().textContent.includes("couldn't check")).toBe(state === "stop");
+    expect(frame.checkVisibility()).toBe(false);
+    await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
+    expect(await done).toBe("ok");
+    expect(remove).toHaveBeenCalledExactlyOnceWith(id);
+  } finally {
+    remove.mockResolvedValue(undefined);
+    if (isAppInstalled(id)) await removeEditor(target);
+    await commands.unrouteCrossSiteHtml(served);
+  }
+});
 
 const chatRef = { environmentId: EnvironmentId.make("local"), threadId: ThreadId.make("chat") };
 const uninstall = {
@@ -240,9 +343,11 @@ it.each([
   try {
     const result = manageInstalledApp(chatRef, uninstall, () => visible);
     const dialog = page.getByRole("alertdialog");
-    await expect.element(dialog.getByText("Uninstall FigCraft?")).toBeVisible();
-    await dialog.getByText("1 installed mod").click();
-    await expect.element(dialog.getByText("Align layers")).toBeVisible();
+    if (outcome !== "dirty") {
+      await expect.element(dialog.getByText("Uninstall FigCraft?")).toBeVisible();
+      await dialog.getByText("1 installed mod").click();
+      await expect.element(dialog.getByText("Align layers")).toBeVisible();
+    }
     expect(remove).not.toHaveBeenCalled();
     if (outcome === "confirmed") {
       const duplicate = await manageInstalledApp(chatRef, uninstall, () => true);
@@ -253,9 +358,10 @@ it.each([
     if (outcome === "stopped") chat.stopping = true;
     if (outcome === "superseded") chat.run.id = "later";
     if (outcome === "replaced") rememberNativeInstall(app.id, "1");
-    await dialog
-      .getByRole("button", { name: outcome === "declined" ? "Cancel" : "Uninstall" })
-      .click();
+    if (outcome !== "dirty")
+      await dialog
+        .getByRole("button", { name: outcome === "declined" ? "Cancel" : "Uninstall" })
+        .click();
     const receipt = await result;
     const success = outcome === "confirmed";
     expect(receipt.status).toBe(success ? "ok" : outcome === "failed" ? "failed" : "declined");
