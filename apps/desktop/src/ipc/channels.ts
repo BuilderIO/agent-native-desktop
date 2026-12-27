@@ -221,7 +221,6 @@ export const LAUNCHER_STATUS_CHANNEL = "desktop:launcher-status";
 export const LAUNCHER_ROLLBACK_CHANNEL = "desktop:launcher-rollback";
 export const LAUNCHER_REMOVE_CHANNEL = "desktop:launcher-remove";
 export const LAUNCHER_SOURCE_PREPARING_CHANNEL = "desktop:launcher-source-preparing";
-export const LAUNCHER_SETTING_TARGET_CHANNEL = "desktop:launcher-setting-target";
 export const LAUNCHER_SOURCE_CHANNEL = "desktop:launcher-source";
 export const CODE_SERVER_EDIT_CHANNEL = "desktop:code-server-edit";
 export const LAUNCHER_TAB_STOPPED_CHANNEL = "desktop:launcher-tab-stopped";

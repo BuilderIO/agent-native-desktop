@@ -15,8 +15,6 @@ import {
   TextCursorIcon,
   XIcon,
 } from "lucide-react";
-import { useLauncherThreads } from "~/launcherThreadTabs";
-import { attachHexSelection, hexSelectionCurrent } from "../launcher/hexSelection";
 import { externalChatApp } from "../launcher/liveAppState";
 import { nativeAccessibility, nativeExternalListing } from "../launcher/nativeExternalClient";
 import { source } from "../launcher/sourceClient";
@@ -34,9 +32,7 @@ export function AppSelectionChip({
   launcher: boolean;
 }) {
   const { active, panel, modsBesideChat, styleWorkspace } = useLibrary();
-  const native = useSyncExternalStore(useLauncherThreads.subscribe, () =>
-    launcher && !workspaceKey ? externalChatApp(scope) : null,
-  );
+  const native = launcher && !workspaceKey ? externalChatApp(scope) : null;
   const key = native
     ? `native:${native}:${scope}`
     : launcher && active && isChatShown({ panel, modsBesideChat })
@@ -52,24 +48,9 @@ export function AppSelectionChip({
   useLayoutEffect(() => (visible ? bindSelectedItem(scope, visible) : undefined), [scope, visible]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Release private text when its owning composer leaves the screen.
   useLayoutEffect(() => {
-    if ((native === "ghostty" || native === "hex") && key)
-      return () => publishHighlightedText(key, native, native === "hex" ? "Hex" : "Ghostty", "");
+    if (native === "ghostty" && key)
+      return () => publishHighlightedText(key, native, "Ghostty", "");
   }, [native, key]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Recheck an explicit attachment when returning from the guest.
-  useLayoutEffect(() => {
-    if (native !== "hex" || !visible) return;
-    let active = true;
-    const verify = async () => {
-      const current = await hexSelectionCurrent(scope, visible);
-      if (active && !current && currentAppSelection(visible.key, scope) === visible)
-        publishHighlightedText(visible.key, "hex", "Hex", "");
-    };
-    window.addEventListener("focus", verify);
-    return () => {
-      active = false;
-      window.removeEventListener("focus", verify);
-    };
-  }, [native, scope, visible]);
   if (!visible)
     return native && key ? <NativeChatTarget key={key} scope={scope} id={native} /> : null;
   const highlighted = visible.kind === "text" && visible.id === "highlight";
@@ -138,24 +119,16 @@ function NativeChatTarget({ scope, id }: { scope: string; id: string }) {
       setState("empty");
       return;
     }
-    if (id === "hex") {
-      if (
-        !reply.nativeSelectionPid ||
-        !attachHexSelection(scope, reply.nativeSelectedText, reply.nativeSelectionPid)
-      )
-        setState("empty");
-      return;
-    }
     publishHighlightedText(`native:${id}:${scope}`, id, "Ghostty", reply.nativeSelectedText);
   };
   return (
     <div className="mb-2 flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
       <span>{nativeExternalListing(id)?.name}</span>
-      {(id === "ghostty" || id === "hex") && (
+      {id === "ghostty" && (
         <Button
           variant="ghost"
           size="xs"
-          aria-label={id === "hex" ? gt`Attach Hex selection` : gt`Attach Ghostty selection`}
+          aria-label={gt`Attach Ghostty selection`}
           disabled={state === "reading"}
           onClick={() => void attach()}
         >

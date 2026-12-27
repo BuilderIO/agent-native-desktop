@@ -1,6 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Unit tests exercise temp directories and mocked dmg/codesign runners.
 // oxlint-disable effecttsgo/global-timers -- Helper pipe tests schedule short delays between stdin chunks.
-import * as hexControl from "./HexControl.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -109,102 +108,6 @@ describe("NativeExternalApp manifests", () => {
 });
 
 describe("createNativeExternalApps", () => {
-  it("keeps Handy on its signed managed copy and refuses a handoff to another profile", async () => {
-    const root = await makeTempDir();
-    const app = NodePath.join(root, "handy", "Handy.app");
-    const system = NodePath.join(root, "system", "Handy.app");
-    const base = makeRunner("handy");
-    const spawn = vi.fn(base.spawn);
-    const apps = createNativeExternalApps(root, true, {
-      ...base,
-      spawn,
-      systemSearchPaths: { handy: [system] },
-      execFile: async (file, args) =>
-        file === "/usr/bin/osascript" ? { stdout: "1", stderr: "" } : base.execFile(file, args),
-    });
-    await createFakeBundle(system, "handy");
-    expect((await apps.status("handy")).installed).toBe(false);
-    await createFakeBundle(app, "handy", "0.10.4");
-    expect((await apps.status("handy")).installed).toBe(false);
-    await createFakeBundle(app, "handy");
-    expect((await apps.status("handy")).source).toBe("managed");
-    await expect(apps.launch("handy")).rejects.toThrow(/other copy of Handy/);
-    expect(spawn).not.toHaveBeenCalled();
-    await apps.setMod("handy", "spoken-formatting", true);
-    await apps.setMod("handy", "voice-snippets", true);
-    expect((await apps.status("handy")).enabledMods).toEqual([
-      "spoken-formatting",
-      "voice-snippets",
-    ]);
-    await apps.setMod("handy", "spoken-formatting", false);
-    expect((await apps.status("handy")).enabledMods).toEqual(["voice-snippets"]);
-    await apps.setMod("handy", "voice-snippets", false);
-    expect((await apps.status("handy")).enabledMods).toEqual([]);
-  });
-
-  it("confines Hex actions and selection to the exact running Store copy", async () => {
-    const root = await makeTempDir();
-    const managed = NodePath.join(root, "hex", "Hex.app");
-    const executable = NodePath.join(managed, "Contents", "MacOS", "hex");
-    await createFakeBundle(managed, "hex");
-    let command = executable + " app";
-    const runner = makeRunner("hex");
-    const apps = createNativeExternalApps(
-      root,
-      true,
-      {
-        ...runner,
-        execFile: (file, args) =>
-          file === "/bin/ps"
-            ? Promise.resolve({ stdout: "S " + command, stderr: "" })
-            : runner.execFile(file, args),
-      },
-      {
-        ...NATIVE_EXTERNAL_APP_MANIFESTS,
-        hex: { ...NATIVE_EXTERNAL_APP_MANIFESTS.hex, minDarwinMajor: 0 },
-      },
-    );
-    const profile = apps.profileDir("hex");
-    const runtime = NodePath.join(root, "hex", "runtime");
-    await NodeFSP.mkdir(NodePath.join(profile, "support"), { recursive: true });
-    await NodeFSP.mkdir(runtime, { recursive: true });
-    const marker = NodePath.join(runtime, "launched.json");
-    const record = { pid: process.pid, appPath: managed, source: "managed" };
-    const run = vi.fn(async (args: string[]) => {
-      if (args[0] === "status") return { pid: process.pid, app_version: "3.9.1" };
-      return { settings: [{ key: "sound_effects", value: true }] };
-    });
-    const prepare = vi.spyOn(hexControl, "hexCommand").mockResolvedValue(run);
-    const verify = vi.fn(async () => false);
-    const selection = vi.fn(async () => "Synthetic");
-    try {
-      expect(await apps.hexSelection(selection)).toBeNull();
-      expect(await apps.setHexSounds(false, verify)).toBe(false);
-      await NodeFSP.writeFile(marker, JSON.stringify(record));
-      command = "/Applications/Hex.app/Contents/MacOS/hex app";
-      expect(await apps.setHexSounds(false, verify)).toBe(false);
-      expect(await apps.hexSelection(selection)).toBeNull();
-      expect(prepare).not.toHaveBeenCalled();
-      command = executable + " app";
-      expect(await apps.hexSelection(selection)).toEqual({ text: "Synthetic", pid: process.pid });
-      expect(prepare).toHaveBeenCalledWith(managed, profile);
-      expect(selection).toHaveBeenCalledExactlyOnceWith(process.pid, managed);
-      expect(await apps.setHexSounds(false, verify)).toBe(false);
-      expect(verify).toHaveBeenCalledOnce();
-      expect(run.mock.calls.some(([args]) => args[1] === "set")).toBe(false);
-      expect(
-        await apps.hexSelection(async () => {
-          await NodeFSP.unlink(marker);
-          return "Stale";
-        }),
-      ).toBeNull();
-      expect(await apps.setHexSounds(false, verify)).toBe(false);
-      expect(verify).toHaveBeenCalledOnce();
-    } finally {
-      prepare.mockRestore();
-    }
-  });
-
   it("keeps Hex controls and CLI discovery separate from any personal install", async () => {
     const root = await makeTempDir();
     const profile = NodePath.join(root, "hex", "profile");

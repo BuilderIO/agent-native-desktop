@@ -1,4 +1,4 @@
-import { handyToolListings, nativeToolListings } from "@t3tools/shared/storeModListings";
+import { nativeToolListings } from "@t3tools/shared/storeModListings";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -17,7 +17,6 @@ export type NativeExternalAppId =
   | "rustyfiles"
   | "musescore"
   | "helio"
-  | "handy"
   | "hex"
   | "audacity"
   | "mixxx";
@@ -149,17 +148,6 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         summary: msg("Soften harsh S and SH sounds in a voice recording."),
       },
     ],
-  },
-  {
-    id: "handy",
-    name: "Handy",
-    version: "0.10.3",
-    source: "https://github.com/cjpais/Handy",
-    website: "https://handy.computer/",
-    summary: msg("Dictate into any text field with speech recognition on your Mac."),
-    category: msg("Audio"),
-    storeEnabled: false,
-    mods: handyToolListings,
   },
   {
     id: "mixxx",

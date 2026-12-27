@@ -94,13 +94,6 @@ final class StoreTool: NSObject, NSApplicationDelegate {
     }
 }
 
-if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--hex-selection",
-   let pid = pid_t(CommandLine.arguments[2]) {
-    let text = selectedHexText(pid, path: CommandLine.arguments[3])
-    FileHandle.standardOutput.write(Data(text.utf8))
-    exit(0)
-}
-
 MainActor.assumeIsolated {
     let app = NSApplication.shared
     // The host process can be alive before Launch Services registers its bundle.

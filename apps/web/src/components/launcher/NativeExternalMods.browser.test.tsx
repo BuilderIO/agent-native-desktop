@@ -2,9 +2,8 @@ import "../../../test/storeAgent";
 import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { page, userEvent } from "vite-plus/test/browser";
-import { render, type Screen } from "../../../test/render";
-import { HandyTranscriptTools } from "./HandyTranscriptTools";
+import { page } from "vite-plus/test/browser";
+import { render } from "../../../test/render";
 import { isAppInstalled } from "./library";
 import { modIcon } from "./ModArtwork";
 import { nativeExternalCatalog, nativeExternalListing } from "./nativeExternalClient";
@@ -605,112 +604,4 @@ it("reconciles a lost rollback reply only with the same persisted edit and uncha
   expect(openPromptChat).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "View restore chat" }).click();
   expect(recovery.openBackgroundAction).toHaveBeenCalledOnce();
-});
-
-const handy = {
-  supported: true,
-  installed: true,
-  verified: true,
-  source: "managed",
-  running: false,
-  editableWorkspace: "",
-  canRollbackEdit: false,
-  id: "handy",
-  teamId: "UWFLB4GC25",
-  appPath: "/profile/Handy.app",
-  profileDir: "/profile/handy",
-  version: "0.10.3",
-  pinnedVersion: "0.10.3",
-  enabledMods: ["spoken-formatting", "voice-snippets"],
-  mods: [],
-} as const;
-const original = "One. New paragraph. Two. Sign off.";
-const edited = "One.\n\nTwo. Sign off.";
-
-async function editedHandyCopy(screen: Screen) {
-  source.mockReset().mockResolvedValue({ nativeExternal: handy });
-  const json = JSON.stringify({
-    model: "small",
-    audio_secs: 4,
-    load_ms: 1,
-    transcribe_ms: [12],
-    text: original,
-  });
-  const input = screen.container.querySelector<HTMLInputElement>('input[type="file"]')!;
-  await userEvent.upload(input, new File([json], "handy.json", { type: "application/json" }));
-  const text = screen.getByLabelText("Transcript text");
-  await expect.element(text).toHaveValue(original);
-  const button = (name: string) => screen.getByRole("button", { name, exact: true });
-  await screen.getByLabelText("Spoken phrase").fill("Sign off");
-  await screen.getByLabelText("Replacement text").fill("Thanks!");
-  await button("Save phrase").click();
-  const select = (start: number) => {
-    const field = text.element() as HTMLTextAreaElement;
-    field.focus();
-    field.setSelectionRange(start, field.value.length);
-    document.dispatchEvent(new Event("selectionchange"));
-  };
-  select(0);
-  await button("Format selection").click();
-  await button("Apply to copy").click();
-  await expect.element(text).toHaveValue(edited);
-  return { text, input, button, select };
-}
-
-it("keeps the Handy copy, undo and phrases through failed status checks and retries the same edit", async () => {
-  await using screen = await render(<HandyTranscriptTools status={handy} />);
-  const { text, button, select } = await editedHandyCopy(screen);
-  select(edited.indexOf("Sign"));
-  await button("Expand selection").click();
-  await expect.element(screen.getByText("Thanks!")).toBeVisible();
-  source
-    .mockResolvedValueOnce({ nativeExternal: null })
-    .mockRejectedValueOnce(new Error("offline"));
-  await button("Apply to copy").click();
-  await expect.element(button("Try again")).toBeVisible();
-  await expect.element(text).toHaveValue(edited);
-  await expect.element(button("Undo")).toBeEnabled();
-  await expect.element(screen.getByText("Sign off")).toBeVisible();
-  await button("Try again").click();
-  await button("Try again").click();
-  await expect.element(text).toHaveValue("One.\n\nTwo. Thanks!");
-  await button("Undo").click();
-  await expect.element(text).toHaveValue(edited);
-  await button("Undo").click();
-  await expect.element(text).toHaveValue(original);
-  for (const [request] of source.mock.calls)
-    expect(request).toEqual({ action: "nativeExternalStatus", id: "handy" });
-});
-
-it("keeps Handy edits across tool toggles and discards a disabled tool’s pending preview", async () => {
-  await using screen = await render(<HandyTranscriptTools status={handy} />);
-  const { text, button, select } = await editedHandyCopy(screen);
-  select(edited.indexOf("Sign"));
-  await button("Expand selection").click();
-  await expect.element(button("Apply to copy")).toBeEnabled();
-  for (const tool of handy.enabledMods) {
-    await screen.rerender(<HandyTranscriptTools status={{ ...handy, enabledMods: [tool] }} />);
-    await expect.element(text).toHaveValue(edited);
-    expect(button("Apply to copy").query()).toBeNull();
-    await expect.element(button("Undo")).toBeEnabled();
-  }
-  await expect.element(screen.getByText("Sign off")).toBeVisible();
-  await button("Undo").click();
-  await expect.element(text).toHaveValue(original);
-});
-
-it("keeps Handy work on invalid replacement but clears it on a confirmed profile change", async () => {
-  await using screen = await render(<HandyTranscriptTools status={handy} />);
-  const { text, input, button, select } = await editedHandyCopy(screen);
-  await userEvent.upload(input, new File(["{}"], "invalid.json", { type: "application/json" }));
-  await expect.element(screen.getByText(/Choose a Handy transcript/)).toBeVisible();
-  await expect.element(text).toHaveValue(edited);
-  await expect.element(button("Undo")).toBeEnabled();
-  source.mockResolvedValueOnce({ nativeExternal: { ...handy, profileDir: "/another" } });
-  select(edited.indexOf("Sign"));
-  await button("Expand selection").click();
-  await expect.element(screen.getByText(/Handy changed/)).toBeVisible();
-  expect(text.query()).toBeNull();
-  expect(screen.getByText("Sign off").query()).toBeNull();
-  expect(button("Try again").query()).toBeNull();
 });
