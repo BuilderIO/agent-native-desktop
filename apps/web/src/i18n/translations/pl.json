@@ -26498,10 +26498,11 @@
   "c261d30042487456": "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
   "0ca683ca34fa8ebd": "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
   "e5430252cb838b08": "View chat",
-  "81e791a9e7737e45": [
-    "Ten mod przygotowano do innej wersji. ",
+  "4acff82272f1d21b": "Ten mod koliduje z Twoją kopią. Połącz się z Claude, aby rozwiązać konflikt.",
+  "d3346ca2b6d72011": [
+    "Ten mod koliduje z Twoją kopią. ",
     ["name"],
-    " może go dostosować. Mod i Twoja bieżąca kopia tych plików są wysyłane na Twoje konto ",
+    " może go dostosować. Mod i bieżące kopie tych plików zostaną wysłane na Twoje konto ",
     ["name"],
     ":\n",
     ["files"]

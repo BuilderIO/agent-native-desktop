@@ -70,20 +70,22 @@ function confirm(
 ) {
   signal.throwIfAborted();
   const key = scopedThreadKey(thread);
-  return new Promise<boolean>((resolve) => {
+  return new Promise<Review | undefined>((resolve) => {
     const cancel = () => decide(false);
     function decide(approved: boolean) {
-      if (reviews.get(key)?.decide !== decide) return;
+      const current = reviews.get(key);
+      if (current?.decide !== decide) return;
       reviews.delete(key);
       signal.removeEventListener("abort", cancel);
-      resolve(approved);
+      resolve(approved ? current : undefined);
       changed();
     }
     reviews.get(key)?.decide(false);
+    const { community } = review;
     reviews.set(key, { ...review, key, decide });
     signal.addEventListener("abort", cancel, { once: true });
     changed();
-    if (review.community && alreadyAllowed(review.community)) review.community.runCheck();
+    if (!review.built && community && alreadyAllowed(community)) community.runCheck();
   });
 }
 const alreadyAllowed = ({ ai, checker, app }: Community) =>
@@ -193,7 +195,12 @@ export function ModInstallReview({ thread }: { thread: ScopedThreadRef }) {
               <Checks community={community} />
             </>
           )}
-          {community && built && <p>{gt`Try the change in the app, then keep or cancel it.`}</p>}
+          {community && built && (
+            <>
+              <p>{gt`Try the change in the app, then keep or cancel it.`}</p>
+              {typeof community.ai === "object" && <Checks community={community} />}
+            </>
+          )}
           <ModCode patch={review.patch} />
           {!community && !built && (
             <p>{gt`Preview builds and runs this code locally. Only build changes you trust.`}</p>
@@ -204,7 +211,7 @@ export function ModInstallReview({ thread }: { thread: ScopedThreadRef }) {
         {!problem && !blocked && (
           <Button
             size="sm"
-            disabled={community?.ai === "checking" && !built}
+            disabled={community?.ai === "checking"}
             onClick={() => review.decide(true)}
           >
             {built
@@ -234,9 +241,16 @@ const reason = (error: unknown) =>
 type Stage = Parameters<typeof source>[0];
 
 /**
- * A change made for another version is tried as it is first. If Git cannot apply it, a model with
- * no tools, network or credentials rewrites it from the mod and the files it edits, and nothing else.
+ * A community change is tried as it is first, whatever version it was made for. If Git cannot
+ * apply it - another version, or edits already in the app that it overlaps - a model with no
+ * tools, network or credentials rewrites it from the mod and the files it edits, and nothing else.
+ * The conflict shapes are the transaction's own: a failed Git process alone is not a conflict.
  */
+const applyConflict = (error: unknown) =>
+  /does not apply|patch failed|applied patch .* with conflicts|^U .+|already exists in (?:the )?index|does not exist in (?:the )?index|does not match index|conflicts with the other changes/im.test(
+    reason(error),
+  );
+
 async function stageFitted(
   stage: Stage,
   mod: SourceMod,
@@ -245,9 +259,13 @@ async function stageFitted(
   try {
     return await source(stage);
   } catch (error) {
-    if (!/does not apply|patch (?:does not apply|failed)/i.test(reason(error))) throw error;
+    if (!applyConflict(error)) throw error;
     const checker = modChecker();
-    if (!checker) throw error;
+    if (!checker)
+      throw new Error(
+        m(msg`This mod conflicts with your copy. Connect Claude to help resolve the conflict.`),
+        { cause: error },
+      );
     const { name } = checker;
     const { fitSource } = await source({ ...stage, action: "modFitSource", id: mod.app });
     if (!fitSource) throw error;
@@ -255,7 +273,7 @@ async function stageFitted(
     const files = fitSource.files.map((file) => file.path).join("\n");
     const agreed = await requestConfirmDialog(
       m(
-        msg`This mod was made for another version. ${{ name }} can adapt it. The mod and your current copy of these files are sent to your ${{ name }} account:\n${{ files }}`,
+        msg`This mod conflicts with your copy. ${{ name }} can adapt it. The mod and your current copy of these files are sent to your ${{ name }} account:\n${{ files }}`,
       ),
       { confirmLabel: m(msg`Send and adapt`) },
     );
@@ -266,7 +284,7 @@ async function stageFitted(
     );
     if (!fitPatch) throw error;
     signal.throwIfAborted();
-    return source({ ...stage, fitPatch });
+    return source({ ...stage, fit: true, fitPatch });
   }
 }
 
@@ -310,7 +328,11 @@ export async function installImportedMod(
         : t3
           ? { action: "apply", mod }
           : { action: "editorStageCommunity", id, reviewedDigest: digest };
-    const staged = fit ? await stageFitted({ ...stage, fit }, mod, signal) : await source(stage);
+    // Every community mod is tried plain first, so a clean same-version stage asks for no
+    // adaptation consent. Only a genuine apply conflict reaches the fit path in stageFitted.
+    const staged = community
+      ? await stageFitted(fit ? { ...stage, fit } : stage, mod, signal)
+      : await source(stage);
     if (staged.setupIssue === "cancelled") {
       outcome = "cancelled";
       return;
@@ -344,7 +366,8 @@ export async function installImportedMod(
         runCheck: () => void runCheck(key, signal),
       };
     }
-    if (!(await confirm(thread, { patch, built: false, community: details }, signal))) {
+    const approved = await confirm(thread, { patch, built: false, community: details }, signal);
+    if (!approved) {
       outcome = "cancelled";
       return;
     }
@@ -355,7 +378,7 @@ export async function installImportedMod(
         : { action: "editorPreview", id, reviewedPatch: patch },
     );
     if (!built.previewing || built.setupIssue || signal.aborted) return;
-    if (!(await confirm(thread, { patch, built: true, community: details }, signal))) {
+    if (!(await confirm(thread, { patch, built: true, community: approved.community }, signal))) {
       outcome = "cancelled";
       return;
     }

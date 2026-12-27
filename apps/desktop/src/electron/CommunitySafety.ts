@@ -21,6 +21,8 @@ interface Ledger {
   /** A community change that is in an app's draft and not yet kept. */
   pending: Record<string, CommunityModOrigin>;
   installed: (CommunityModOrigin & { app: string })[];
+  /** The last revocation list that passed validation. Reopen may trust it offline; installs never do. */
+  lastRevoked?: string[];
 }
 export type CommunityInspection = ReturnType<typeof inspectModPatch>;
 
@@ -33,7 +35,11 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
   async function read(): Promise<Ledger> {
     try {
       const value = JSON.parse(await NodeFSP.readFile(file, "utf8")) as Partial<Ledger>;
-      return { pending: value.pending ?? {}, installed: value.installed ?? [] };
+      return {
+        pending: value.pending ?? {},
+        installed: value.installed ?? [],
+        ...(value.lastRevoked !== undefined && { lastRevoked: value.lastRevoked }),
+      };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return { pending: {}, installed: [] };
       // An unreadable ledger must not silently drop what has to be rechecked.
@@ -63,20 +69,23 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     if (result.status < 200 || result.status >= 300) throw new Error("Request failed.");
     return result.json;
   }
+  const failed = "Could not check for blocked mods. Check your connection and try again.";
+  const validRevocations = (value: unknown): string[] | undefined =>
+    Array.isArray(value) &&
+    value.every((item) => typeof item === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(item))
+      ? value
+      : undefined;
   async function revoked() {
-    const failed = "Could not check for blocked mods. Check your connection and try again.";
     const value = await request("GET", reviewPath + "/revocations").catch((error: unknown) => {
       throw new Error(failed, { cause: error });
     });
-    const list = (value as { revoked?: unknown } | null)?.revoked;
-    if (
-      !Array.isArray(list) ||
-      !list.every(
-        (item) => typeof item === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(item),
-      )
-    )
-      throw new Error(failed);
-    return new Set(list.filter((item): item is string => typeof item === "string"));
+    const tokens = validRevocations((value as { revoked?: unknown } | null)?.revoked);
+    // A reachable but malformed answer fails closed. It is never masked by the cached list,
+    // which only an unreachable check may fall back to, and only when reopening an app.
+    if (!tokens) throw Object.assign(new Error(failed), { invalidRevocations: true });
+    // Best effort: the fresh list still gates this operation when the cache write fails.
+    await update((ledger) => void (ledger.lastRevoked = tokens)).catch(() => {});
+    return new Set(tokens);
   }
   const isRevoked = (
     list: Set<string>,
@@ -106,7 +115,17 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
       await queue;
       const installed = (await read()).installed.filter((item) => item.app === app);
       if (!installed.length) return;
-      const list = await revoked();
+      let list: Set<string>;
+      try {
+        list = await revoked();
+      } catch (error) {
+        // Offline reopen trusts only a previously validated list, so known withdrawals still
+        // block. No history, invalid history or a malformed fresh answer never bypasses.
+        if ((error as { invalidRevocations?: unknown }).invalidRevocations) throw error;
+        const known = validRevocations((await read()).lastRevoked);
+        if (!known) throw error;
+        list = new Set(known);
+      }
       if (installed.some((origin) => isRevoked(list, origin))) {
         throw new Error("A mod was blocked. Remove it in Apps & Mods before opening this app.");
       }

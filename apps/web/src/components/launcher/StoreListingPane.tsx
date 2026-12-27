@@ -1,7 +1,7 @@
 import { SharedModArtwork } from "./ModArtwork";
 import { Tabs } from "@base-ui/react/tabs";
 import { useGT } from "gt-react";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { IconBrandGithub } from "@tabler/icons-react";
 import {
   CheckIcon,
@@ -32,7 +32,7 @@ import {
 } from "../ui/dialog";
 import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
-import { ModPatchReview, ModPatchSummary } from "./ModPatchReview";
+import { BoundedFileView, ModPatchReview, ModPatchSummary, isLargePatch } from "./ModPatchReview";
 import { Input } from "../ui/input";
 import { submitPublication } from "./publication";
 import { editors, useLibrary } from "./library";
@@ -409,22 +409,12 @@ function Listing({ id, workspace, close, preparing }: Props) {
                   <section aria-label={gt`Changes included`} className="space-y-2 border-t pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <h3 className="font-medium text-foreground">{gt`Changes included`}</h3>
-                      {!isLargePatch(draft.entry.mod.patch) && (
-                        <ModPatchSummary patch={draft.entry.mod.patch} />
-                      )}
+                      <ModPatchSummary patch={draft.entry.mod.patch} />
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {gt`Check the files for private details before sharing.`}
                     </p>
-                    {isLargePatch(draft.entry.mod.patch) ? (
-                      <BoundedFileView
-                        name="changes.patch"
-                        text={draft.entry.mod.patch}
-                        kind="patch"
-                      />
-                    ) : (
-                      <ModPatchReview patch={draft.entry.mod.patch} />
-                    )}
+                    <ModPatchReview patch={draft.entry.mod.patch} />
                   </section>
                 </>
               ) : app ? (
@@ -752,19 +742,10 @@ function ListingFiles({ draft, receipt }: { draft: Draft; receipt: ReviewReceipt
               />
             </Tabs.Panel>
             <Tabs.Panel value="changes.patch" className="pt-3">
-              {isLargePatch(patchText) ? (
-                <BoundedFileView
-                  key={"changes.patch:" + patchText.length}
-                  name="changes.patch"
-                  text={patchText}
-                  kind="patch"
-                />
-              ) : (
-                <div className="space-y-1.5">
-                  <h3 className="text-sm font-medium">changes.patch</h3>
-                  <ModPatchReview patch={patchText} />
-                </div>
-              )}
+              <div className="space-y-1.5">
+                {!isLargePatch(patchText) && <h3 className="text-sm font-medium">changes.patch</h3>}
+                <ModPatchReview patch={patchText} />
+              </div>
             </Tabs.Panel>
             <Tabs.Panel value="README.md" className="pt-3">
               <BoundedFileView
@@ -788,129 +769,6 @@ function ListingFiles({ draft, receipt }: { draft: Draft; receipt: ReviewReceipt
 
 // Package files can reach 2 MiB (changes.patch). Render a bounded window of
 // lines and grow it on request instead of mounting every line at once.
-const FILE_PAGE_LINES = 250;
-const COLORED_PATCH_MAX_LINES = 2000;
-const COLORED_PATCH_MAX_CHARS = 256 * 1024;
-
-function countLines(text: string) {
-  let count = 1;
-  for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) count++;
-  return count;
-}
-
-function isLargePatch(text: string) {
-  return text.length > COLORED_PATCH_MAX_CHARS || countLines(text) > COLORED_PATCH_MAX_LINES;
-}
-
-function formatFileSize(bytes: number) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function jsonLine(line: string): ReactNode {
-  const parts: ReactNode[] = [];
-  const pattern =
-    /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g;
-  let at = 0;
-  let match: RegExpExecArray | null;
-  let key = 0;
-  while ((match = pattern.exec(line))) {
-    if (match.index > at) parts.push(line.slice(at, match.index));
-    const [whole, string, colon, number, literal] = match;
-    if (string !== undefined)
-      parts.push(
-        <span
-          key={key++}
-          className={colon ? "font-medium text-foreground" : "text-info-foreground"}
-        >
-          {string}
-        </span>,
-      );
-    else if (number !== undefined)
-      parts.push(
-        <span key={key++} className="text-warning-foreground">
-          {number}
-        </span>,
-      );
-    else if (literal !== undefined)
-      parts.push(
-        <span key={key++} className="text-warning-foreground">
-          {literal}
-        </span>,
-      );
-    if (colon) parts.push(colon);
-    at = match.index + whole.length;
-  }
-  if (at < line.length) parts.push(line.slice(at));
-  return parts.length ? parts : " ";
-}
-
-function patchLineClass(line: string) {
-  if (line.startsWith("@@")) return "bg-muted/60 text-info-foreground";
-  if (line.startsWith("diff --git") || line.startsWith("---") || line.startsWith("+++"))
-    return "font-semibold text-foreground";
-  if (line.startsWith("+")) return "bg-diff-addition/10 text-diff-addition-foreground";
-  if (line.startsWith("-")) return "bg-diff-deletion/10 text-diff-deletion-foreground";
-  return "";
-}
-
-function BoundedFileView({
-  name,
-  text,
-  kind,
-}: {
-  name: string;
-  text: string;
-  kind: "json" | "patch" | "readme" | "plain";
-}) {
-  const gt = useGT();
-  const [shown, setShown] = useState(FILE_PAGE_LINES);
-  const lines = text.split("\n");
-  const bytes = new Blob([text]).size;
-  const visible = lines.slice(0, shown);
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <h3 className="text-sm font-medium">{name}</h3>
-        <span className="text-xs text-muted-foreground tabular-nums">
-          {gt`Showing ${{ shown: visible.length }} of ${{ total: lines.length }} lines`} ·{" "}
-          {formatFileSize(bytes)}
-        </span>
-      </div>
-      <pre
-        tabIndex={0}
-        aria-label={name}
-        className="max-h-[45vh] overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
-      >
-        {visible.map((line, index) => (
-          <div
-            key={name + ":" + (index + 1)}
-            className={
-              kind === "patch"
-                ? patchLineClass(line)
-                : kind === "readme" && /^#{1,6}\s/.test(line)
-                  ? "font-semibold text-foreground"
-                  : undefined
-            }
-          >
-            {kind === "json" ? jsonLine(line) : line || " "}
-          </div>
-        ))}
-      </pre>
-      {shown < lines.length && (
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setShown((current) => Math.min(lines.length, current + FILE_PAGE_LINES))}
-        >
-          {gt`Show more lines`}
-        </Button>
-      )}
-    </div>
-  );
-}
-
 function AuthorScreenshots({
   name,
   images,

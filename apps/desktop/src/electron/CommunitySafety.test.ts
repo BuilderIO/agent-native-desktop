@@ -36,3 +36,45 @@ it("blocks the original, fitted bytes and Git revision across restart until that
   await reopened.rolledBack("t3", "inbox");
   await expect(launch().assertAllowed("t3")).resolves.toBeUndefined();
 });
+
+it("reopens offline from the last validated revocations, installs never do, and there is no bypass without valid history", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-ledger-"));
+  const origin = { title: "Inbox", sha: patchSha("upstream") };
+  let mode: "empty" | "revoked" | "down" | "invalid" = "down";
+  const client = createCommunitySafety(root.path, async () => {
+    if (mode === "down") throw new Error("offline");
+    return {
+      status: 200,
+      json: { revoked: mode === "revoked" ? [origin.sha] : mode === "invalid" ? ["bogus"] : [] },
+    };
+  });
+  await client.begin("t3", origin);
+  await client.keep("t3", "inbox");
+  // No successful check yet, so offline reopen fails closed.
+  await expect(client.assertAllowed("t3")).rejects.toThrow("Could not check");
+  mode = "empty";
+  await expect(client.assertAllowed("t3")).resolves.toBeUndefined();
+  mode = "down";
+  await expect(client.assertAllowed("t3")).resolves.toBeUndefined();
+  // Installs always require the fresh check, even with a clean cached list.
+  await expect(client.check("patch", origin)).rejects.toThrow("Could not check");
+  mode = "revoked";
+  await expect(client.assertAllowed("t3")).rejects.toThrow("blocked");
+  // The withdrawal is now known, so offline reopen still honors it.
+  mode = "down";
+  await expect(client.assertAllowed("t3")).rejects.toThrow("blocked");
+  // A malformed fresh answer fails closed instead of falling back to the cache.
+  mode = "invalid";
+  await expect(client.assertAllowed("t3")).rejects.toThrow("Could not check");
+  // Corrupted history is no history: offline reopen must not bypass.
+  const file = NodePath.join(root.path, "community-mods.json");
+  const ledger = JSON.parse(await NodeFSP.readFile(file, "utf8")) as { lastRevoked: string[] };
+  ledger.lastRevoked = ["bogus"];
+  await NodeFSP.writeFile(file, JSON.stringify(ledger));
+  mode = "down";
+  await expect(
+    createCommunitySafety(root.path, async () => {
+      throw new Error("offline");
+    }).assertAllowed("t3"),
+  ).rejects.toThrow("Could not check");
+});

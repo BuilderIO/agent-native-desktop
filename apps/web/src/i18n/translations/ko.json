@@ -23665,10 +23665,11 @@
   "c261d30042487456": "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
   "0ca683ca34fa8ebd": "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
   "e5430252cb838b08": "View chat",
-  "81e791a9e7737e45": [
-    "이 모드는 다른 버전용으로 만들어졌습니다. ",
+  "4acff82272f1d21b": "이 모드가 현재 사본과 충돌합니다. Claude에 연결해 충돌을 해결하세요.",
+  "d3346ca2b6d72011": [
+    "이 모드가 현재 사본과 충돌합니다. ",
     ["name"],
-    "이(가) 조정할 수 있습니다. 모드와 이 파일들의 현재 사본은 내 ",
+    "에서 모드를 조정할 수 있습니다. 모드와 다음 파일의 현재 사본이 내 ",
     ["name"],
     " 계정으로 전송됩니다:\n",
     ["files"]

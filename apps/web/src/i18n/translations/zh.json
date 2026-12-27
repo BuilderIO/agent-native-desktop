@@ -23284,12 +23284,13 @@
   "c261d30042487456": "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
   "0ca683ca34fa8ebd": "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
   "e5430252cb838b08": "View chat",
-  "81e791a9e7737e45": [
-    "此模组为另一个版本制作。",
+  "4acff82272f1d21b": "此模组与你的副本冲突。连接 Claude 来帮助解决冲突。",
+  "d3346ca2b6d72011": [
+    "此模组与你的副本冲突。",
     ["name"],
-    " 可以适配它。模组和这些文件的当前副本将发送到你的 ",
+    " 可以调整模组。模组和以下文件的当前副本将发送到你的 ",
     ["name"],
-    " 账户：\n",
+    " 帐户：\n",
     ["files"]
   ],
   "0e4c8e0c29314ae1": "发送并适配",

@@ -26333,10 +26333,11 @@
   "c261d30042487456": "Right-click a start node and pick a destination to highlight the fewest directed edges between them. Press Escape to clear.",
   "0ca683ca34fa8ebd": "Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON.",
   "e5430252cb838b08": "View chat",
-  "81e791a9e7737e45": [
-    "Этот мод создан для другой версии. ",
+  "4acff82272f1d21b": "Этот мод конфликтует с вашей копией. Подключите Claude, чтобы разрешить конфликт.",
+  "d3346ca2b6d72011": [
+    "Этот мод конфликтует с вашей копией. ",
     ["name"],
-    " может адаптировать его. Мод и ваша текущая копия этих файлов отправляются в вашу учётную запись ",
+    " может его адаптировать. Мод и текущие копии этих файлов будут отправлены в ваш аккаунт ",
     ["name"],
     ":\n",
     ["files"]
