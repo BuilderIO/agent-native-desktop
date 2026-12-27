@@ -333,6 +333,32 @@ it("resolves distinct native mod artwork for compact rows and catalog entries", 
   }
 });
 
+it("keeps enabled OpenWhispr tools manageable without offering new installs", async () => {
+  source.mockReset().mockResolvedValue({
+    nativeExternal: {
+      id: "openwhispr",
+      installed: true,
+      supported: true,
+      enabledMods: ["transcript-corrections"],
+      mods: [
+        { id: "transcript-corrections", enabled: true },
+        { id: "caption-check", enabled: false },
+      ],
+    },
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="openwhispr" appName="OpenWhispr" />
+    </GTProvider>,
+  );
+  await expect
+    .element(screen.getByRole("button", { name: "Manage Fix transcript terms" }))
+    .toBeEnabled();
+  await expect
+    .element(screen.getByRole("button", { name: "Get Check captions" }))
+    .not.toBeInTheDocument();
+});
+
 it("shows native app mods with their pictures and independent toggles", async () => {
   await page.viewport(1200, 900);
   for (const [appId, appName, expectedMods] of [
@@ -358,14 +384,6 @@ it("shows native app mods with their pictures and independent toggles", async ()
       ],
     ],
     ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],
-    [
-      "openwhispr",
-      "OpenWhispr",
-      [
-        ["transcript-corrections", "Fix transcript terms"],
-        ["caption-check", "Check captions"],
-      ],
-    ],
     [
       "hex",
       "Hex",
