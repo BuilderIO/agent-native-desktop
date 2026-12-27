@@ -694,6 +694,8 @@ describe("PrecisionShadowReview eligibility and marker", () => {
   it.each([
     "agent_native_app_call",
     "mcp__t3-code__agent_native_app_call",
+    "mcp__t3_code__agent_native_app_call",
+    " mcp__t3-code__agent_native_app_call ",
     "t3-code__agent_native_app_call",
     "t3-code.agent_native_app_call",
     "t3-code_agent_native_app_call",
@@ -733,6 +735,7 @@ describe("PrecisionShadowReview eligibility and marker", () => {
     { name: "an install", toolName: "t3-code-c26f2f1fb6fbbcc2_app_install_mod" },
     { name: "a mod tool", toolName: "t3-code_agent_native_apply_source" },
     { name: "a mod removal", toolName: "mcp__t3-code__app_remove_mod" },
+    { name: "a mod removal under Pi's alias", toolName: "mcp__t3_code__app_remove_mod" },
     { name: "a publish", toolName: "t3-code_app_open_publish_mod" },
     { name: "a publish of an app", toolName: "t3-code-c26f2f1fb6fbbcc2_app_open_publish_app" },
   ])("excludes a run with $name beside a file edit", ({ toolName }) => {
@@ -754,6 +757,7 @@ describe("PrecisionShadowReview eligibility and marker", () => {
     "t3-code-c26f2f1fb6fbbcc22_agent_native_app_call",
     "t3-code-g26f2f1fb6fbbcc2_agent_native_app_call",
     "mcp__t3-code.agent_native_app_call",
+    "t3_code_agent_native_app_call",
     "mcp__t3-code-c26f2f1fb6fbbcc2_agent_native_app_call",
     "t3-code__agent_native_app_call_extra",
   ])("does not take a foreign or malformed name for ours: %s", (toolName) => {
