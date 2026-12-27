@@ -15,6 +15,7 @@ import {
   TextCursorIcon,
   XIcon,
 } from "lucide-react";
+import { useLauncherThreads } from "~/launcherThreadTabs";
 import { attachHexSelection, hexSelectionCurrent } from "../launcher/hexSelection";
 import { externalChatApp } from "../launcher/liveAppState";
 import { nativeAccessibility, nativeExternalListing } from "../launcher/nativeExternalClient";
@@ -33,7 +34,9 @@ export function AppSelectionChip({
   launcher: boolean;
 }) {
   const { active, panel, modsBesideChat, styleWorkspace } = useLibrary();
-  const native = launcher && !workspaceKey ? externalChatApp(scope) : null;
+  const native = useSyncExternalStore(useLauncherThreads.subscribe, () =>
+    launcher && !workspaceKey ? externalChatApp(scope) : null,
+  );
   const key = native
     ? `native:${native}:${scope}`
     : launcher && active && isChatShown({ panel, modsBesideChat })
