@@ -141,14 +141,34 @@ private func unlinkedExecutable(_ pid: pid_t) -> String? {
         sysctl(&mib, 3, buffer.baseAddress, &size, nil, 0)
     }
     guard result == 0 else {
-        if errno == ESRCH { return nil }
+        let failure = errno
+        if failure == ESRCH { return nil }
+        if failure == EINVAL {
+            // KERN_PROCARGS2 can return EINVAL if the process just exited.
+            // Skip it only when a fresh kernel lookup confirms it is gone.
+            var retry = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+            if proc_pidpath(pid, &retry, UInt32(retry.count)) <= 0, errno == ESRCH { return nil }
+        }
         exit(2)
     }
     guard size > start, size <= bytes.count,
           let end = bytes[start..<size].firstIndex(of: 0),
           let path = String(bytes: bytes[start..<end], encoding: .utf8),
-          path.hasPrefix("/") else { exit(2) }
-    return path
+          !path.isEmpty, !path.hasSuffix("/") else { exit(2) }
+
+    // The kernel saves the original exec spelling. Only the parent survives
+    // an unlink, and a relative path belongs to the launcher's original cwd.
+    let name = (path as NSString).lastPathComponent
+    if path.hasPrefix("/"), let parent = Darwin.realpath((path as NSString).deletingLastPathComponent, nil) {
+        defer { free(parent) }
+        return String(cString: parent) + "/" + name
+    }
+    // Fail closed for the pinned app and both of its bundled helpers.
+    if path.lowercased().contains("anarlog.app/") ||
+        ["anarlog", "anarlog-cli", "char-chrome-native-host"].contains(name.lowercased()) {
+        exit(2)
+    }
+    return nil
 }
 
 MainActor.assumeIsolated {
