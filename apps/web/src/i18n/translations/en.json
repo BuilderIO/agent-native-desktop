@@ -1,4 +1,9 @@
 {
+  "94e157fe32cd2e05": "Turn a meeting recording into a transcript and a summary on your Mac. Export the summary, transcript and memo together as Markdown to use both review tools.",
+  "df1eec220dd9c9ec": "Transcribe a recording with Apple Speech",
+  "c37fdd1b7d96d5d9": "Summarize meetings on your Mac with Apple Intelligence",
+  "ef8bebcdc178ca9c": "Check names, dates and amounts against the transcript",
+  "c14aa4da883f600d": "Find notes in your memo that the summary may have missed",
   "aa271ffc785f9f2d": "Apple Speech transcription on macOS 26+. Summaries need Apple Intelligence on this Mac.",
   "3134b167a7000f11": "Choose Apple Speech and upload a recording. For summaries, select Apple Intelligence in Settings. Export Markdown to Anarlog’s Downloads folder to use the menu bar tools.",
   "a4036e7638103887": "Check summary details",

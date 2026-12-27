@@ -1,4 +1,9 @@
 {
+  "94e157fe32cd2e05": "在 Mac 上转写会议录音并生成摘要。将摘要、转写文本和备忘录一起导出为一个 Markdown 文件，即可使用两种核对工具。",
+  "df1eec220dd9c9ec": "使用 Apple Speech 转写录音",
+  "c37fdd1b7d96d5d9": "在 Mac 上使用 Apple 智能生成会议摘要",
+  "ef8bebcdc178ca9c": "对照转写文本核对姓名、日期和金额",
+  "c14aa4da883f600d": "查找备忘录中可能被摘要遗漏的内容",
   "aa271ffc785f9f2d": "在 macOS 26 或更高版本上使用 Apple Speech 转写。生成摘要需要在这台 Mac 上使用 Apple 智能。",
   "3134b167a7000f11": "选择 Apple Speech 并导入录音。如需生成摘要，请在设置中选择 Apple 智能。将 Markdown 文件导出到 Anarlog 的下载文件夹，即可使用菜单栏工具。",
   "a4036e7638103887": "核对摘要细节",

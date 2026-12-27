@@ -1,4 +1,9 @@
 {
+  "94e157fe32cd2e05": "Utwórz transkrypcję i podsumowanie nagrania spotkania na Macu. Aby skorzystać z obu narzędzi do weryfikacji, wyeksportuj podsumowanie, transkrypcję i notatkę do jednego pliku Markdown.",
+  "df1eec220dd9c9ec": "Utwórz transkrypcję nagrania za pomocą Apple Speech",
+  "c37fdd1b7d96d5d9": "Podsumuj spotkania na Macu za pomocą Apple Intelligence",
+  "ef8bebcdc178ca9c": "Porównaj nazwiska, daty i kwoty z transkrypcją",
+  "c14aa4da883f600d": "Znajdź fragmenty notatki, które mogły zostać pominięte w podsumowaniu",
   "aa271ffc785f9f2d": "Transkrypcja z Apple Speech w macOS 26 lub nowszym. Podsumowania wymagają Apple Intelligence na tym Macu.",
   "3134b167a7000f11": "Wybierz Apple Speech i wczytaj nagranie. Aby tworzyć podsumowania, wybierz Apple Intelligence w ustawieniach. Wyeksportuj plik Markdown do folderu Pobrane aplikacji Anarlog, aby używać narzędzi na pasku menu.",
   "a4036e7638103887": "Sprawdź szczegóły podsumowania",
