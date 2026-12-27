@@ -29,6 +29,7 @@ import { closePendingModBatch } from "../launcher/installSession";
 import { editorForSend } from "../launcher/editorBridge";
 import { nativeExternalListing } from "../launcher/nativeExternalClient";
 import { externalChatApp, launcherAppStateForSend } from "../launcher/liveAppState";
+import { hexSelectionCurrent } from "../launcher/hexSelection";
 import { selectedItemForSend } from "../../lib/selectedItem";
 import {
   appTagsToPlainText,
@@ -1829,6 +1830,32 @@ export function useComposerSend(input: ComposerSendInput) {
         setDockedDraftHeroThreadKey((currentThreadKey) =>
           currentThreadKey === activeThreadKey ? null : currentThreadKey,
         );
+        return;
+      }
+    }
+    // Resolve the live selection before consuming any pending request or clearing this draft.
+    if (sendingSelection?.key === "native:hex:" + routeThreadKey && !openingAnotherApp) {
+      const current =
+        native === "hex" &&
+        externalChatApp(routeThreadKey) === native &&
+        (await hexSelectionCurrent(routeThreadKey, sendingSelection));
+      if (
+        !current ||
+        !isCurrentRouteThread() ||
+        externalChatApp(routeThreadKey) !== "hex" ||
+        selectedItemForSend(routeThreadKey) !== sendingSelection ||
+        draftChangedDuringPreparation()
+      ) {
+        sendInFlightRef.current = false;
+        setDockedDraftHeroThreadKey((key) => (key === activeThreadKey ? null : key));
+        if (isCurrentRouteThread()) {
+          if (!current && selectedItemForSend(routeThreadKey) === sendingSelection)
+            publishHighlightedText(sendingSelection.key, "hex", "Hex", "");
+          setThreadError(
+            threadIdForSend,
+            m(msg("Hex selection or draft changed. Review your message before sending.")),
+          );
+        }
         return;
       }
     }

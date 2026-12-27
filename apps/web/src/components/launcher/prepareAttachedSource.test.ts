@@ -279,6 +279,47 @@ it("finishes a long setup after the person looks at another window or chat", asy
   });
 });
 
+it("keeps a Hex setting bound to the same visible turn through readback", async () => {
+  const input = {
+    operation: "setAppSetting",
+    runId,
+    change: { app: "hex", setting: "soundEffects", value: false },
+  } as const;
+  let shown = true;
+  const request = () => setVisibleAppSetting(ref, input, () => shown);
+  open("plannotator");
+  expect(await request()).toBe(false);
+  expect(state.source).not.toHaveBeenCalled();
+  open("hex");
+  const pending = Promise.withResolvers<{ applied: boolean }>();
+  state.source.mockReturnValueOnce(pending.promise);
+  const result = request();
+  expect(state.source).toHaveBeenCalledWith(
+    { action: "setAppSetting", id: "hex", change: input.change },
+    undefined,
+    expect.any(Function),
+  );
+  const verify = state.source.mock.calls[0]![2] as () => boolean;
+  expect(verify()).toBe(true);
+  shown = false;
+  expect(verify()).toBe(false);
+  shown = true;
+  state.shell.mockReturnValueOnce({ ...shell, source: { latestRunStopRequested: true } });
+  expect(verify()).toBe(false);
+  state.shell.mockReturnValueOnce({ ...shell, runtime: { activeRunId: "other" } });
+  expect(verify()).toBe(false);
+  open("plannotator");
+  expect(verify()).toBe(false);
+  open("hex");
+  expect(verify()).toBe(false);
+  pending.resolve({ applied: false });
+  expect(await result).toBe(false);
+  open("hex");
+  state.source.mockResolvedValueOnce({ applied: false }).mockResolvedValueOnce({ applied: true });
+  expect(await request()).toBe(false);
+  expect(await request()).toBe(true);
+});
+
 it("only changes a setting for this run's visible local app tab", async () => {
   const input = {
     operation: "setAppSetting",

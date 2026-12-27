@@ -16,6 +16,7 @@ import rustyfiles from "./icons/hosted/rustyfiles.svg";
 import zen from "./icons/hosted/zen.png";
 import ghostty from "./icons/hosted/ghostty.png";
 import graphviz from "./icons/hosted/graphviz.svg";
+import handy from "./icons/hosted/handy.png";
 import helio from "./icons/hosted/helio.png";
 import hyperframes from "./icons/hosted/hyperframes.svg";
 import immich from "./icons/hosted/immich.svg";
@@ -83,6 +84,7 @@ const artwork = new Map([
   ["bruno", bruno],
   ["rustyfiles", rustyfiles],
   ["musescore", musescore],
+  ["handy", handy],
   ["helio", helio],
   ["audacity", audacity],
   ["mixxx", mixxx],

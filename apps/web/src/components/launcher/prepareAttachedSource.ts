@@ -64,6 +64,7 @@ const decisions = new Map<
 
 function validSourceTurn(
   ref: ScopedThreadRef,
+  appId: string,
   runId: AppSettingRequest["runId"],
   operation: "setAppSetting" | "prepareSource",
 ) {
@@ -73,6 +74,7 @@ function validSourceTurn(
     appAtomRegistry.get(localEnvironmentIdAtom) !== ref.environmentId ||
     !readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope) ||
     chat?.runtime?.activeRunId !== runId ||
+    (appId === "hex" && chat.source?.latestRunStopRequested) ||
     chat.linkOrigin ||
     chat.delegatedFrom ||
     chat.interactionMode !== "default" ||
@@ -103,7 +105,7 @@ function attachedAppTurn(
       (tab?.active !== "editor:" + appId || useLauncherThreads.getState().get(key) !== tab)
     )
       return null;
-    return validSourceTurn(ref, runId, operation);
+    return validSourceTurn(ref, appId, runId, operation);
   };
 }
 
@@ -116,7 +118,10 @@ export async function setVisibleAppSetting(
   const attached = attachedAppTurn(ref, change.app, runId, input.operation);
   const current = () => visible() && activeEditorChat() === change.app && !!attached();
   if (!current()) return false;
-  const result = await source({ action: "setAppSetting", change });
+  const result =
+    change.app === "hex"
+      ? await source({ action: "setAppSetting", id: "hex", change }, undefined, current)
+      : await source({ action: "setAppSetting", change });
   return result.applied === true && current();
 }
 

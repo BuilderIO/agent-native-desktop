@@ -939,10 +939,16 @@ export type AppControlResult = typeof AppControlResult.Type;
 
 /** Only app-owned controls with a readback. No arbitrary preference paths or values. */
 export const AppSetting = Schema.Struct({
-  app: Schema.Literal("plannotator"),
-  setting: Schema.Literal("textSize"),
-  value: Schema.Literals([13, 15, 17, 19, 21]),
-});
+  app: Schema.Literals(["plannotator", "hex"]),
+  setting: Schema.Literals(["textSize", "soundEffects"]),
+  value: Schema.Union([Schema.Literals([13, 15, 17, 19, 21]), Schema.Boolean]),
+}).check(
+  Schema.makeFilter(({ app, setting, value }) =>
+    app === "hex"
+      ? setting === "soundEffects" && typeof value === "boolean"
+      : setting === "textSize" && typeof value === "number",
+  ),
+);
 export type AppSetting = typeof AppSetting.Type;
 export const AppSettingRequest = Schema.Struct({
   operation: Schema.Literal("setAppSetting"),
