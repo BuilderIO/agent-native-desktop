@@ -2454,7 +2454,7 @@ function launchWithDirectoryTeam(root: string, service: TeamModService) {
       true,
       undefined,
       undefined,
-      undefined,
+      async () => ({ status: 200, json: { revoked: [] } }),
       () => service,
     );
   } finally {
@@ -2581,7 +2581,7 @@ it("installs only the current team revision through the private review path and 
     expect(desktop.apply).not.toHaveBeenCalled();
     // Applying goes through the same review path as a private file import.
     desktop.diff.mockResolvedValueOnce("").mockResolvedValueOnce("normalized Git diff");
-    await b.handle({ action: "apply", mod: (installed as { item: SourceMod }).item });
+    await b.handle({ action: "apply", mod: (installed as { item: SourceMod }).item }, owner);
     expect(desktop.apply).toHaveBeenCalledExactlyOnceWith(v1.patch, true);
 
     // After a cold reopen of B, the author updates. Only the new revision lists and installs.
@@ -3106,7 +3106,7 @@ it("stages the selected Store revision for review without a file and refuses sta
       true,
       undefined,
       undefined,
-      async () => ({ status: 200, json: { mods: withdrawn ? [] : directory } }),
+      async () => ({ status: 200, json: { mods: withdrawn ? [] : directory, revoked: [] } }),
       undefined,
       { ...editorOpts, basePatchesDir },
     );
@@ -3191,6 +3191,7 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
     patch,
   };
   let body = JSON.stringify(hosted);
+  const revoked: string[] = [];
   vi.stubGlobal("fetch", async (url: string) =>
     url === "https://raw.githubusercontent.com/example/linked/HEAD/mod.t3mod.json"
       ? new Response(body)
@@ -3203,7 +3204,7 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
     true,
     undefined,
     undefined,
-    undefined,
+    async () => ({ status: 200, json: { revoked } }),
     undefined,
     editorOpts,
   );
@@ -3228,6 +3229,9 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
       linked.handle(request, { isDestroyed: () => true } as Electron.WebContents),
     ).rejects.toThrow("Review the mod");
     await expect(linked.handle(request, owner)).resolves.toMatchObject({ patch: hosted.patch });
+    // A blocked patch is refused before the draft changes, whatever the person approved.
+    revoked.push(NodeCrypto.hash("sha256", hosted.patch));
+    await expect(linked.handle(request, owner)).rejects.toThrow("was blocked");
   } finally {
     vi.unstubAllGlobals();
     await linked.dispose();
@@ -3248,7 +3252,7 @@ it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoo
         true,
         undefined,
         undefined,
-        undefined,
+        async () => ({ status: 200, json: { revoked: [] } }),
         () => {
           throw new Error("An explicit preview must never contact live Team.");
         },
@@ -3363,18 +3367,24 @@ it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoo
     const draftB = 'export const LABEL = "Bob Local Draft";\n';
     await NodeFSP.writeFile(fileB, draftB);
     await expect(
-      b.handle({ action: "editorStageTeam", id: "squoosh", teamEnv: "env", teamKey: key1 }),
+      b.handle(
+        { action: "editorStageTeam", id: "squoosh", teamEnv: "env", teamKey: key1 },
+        windowOwner(),
+      ),
     ).rejects.toThrow("Discard or keep your Squoosh draft");
     expect(await NodeFSP.readFile(fileB, "utf8")).toBe(draftB);
 
     // Clear draft -> stage team mod -> carries intent/checks, never marked reviewed -> preview -> keep.
     await NodeFSP.writeFile(fileB, stockB);
-    const staged = (await b.handle({
-      action: "editorStageTeam",
-      id: "squoosh",
-      teamEnv: "env",
-      teamKey: key1,
-    })) as { item: { goal?: string; acceptanceChecks?: string[] }; patch: string; source: string };
+    const staged = (await b.handle(
+      {
+        action: "editorStageTeam",
+        id: "squoosh",
+        teamEnv: "env",
+        teamKey: key1,
+      },
+      windowOwner(),
+    )) as { item: { goal?: string; acceptanceChecks?: string[] }; patch: string; source: string };
     expect(staged.source).toBe("team");
     expect(staged.item.goal).toBe("Fit narrow panes cleanly.");
     expect(staged.item.acceptanceChecks).toEqual(["Header shows Team Squoosh V1"]);
@@ -3444,7 +3454,10 @@ it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoo
     expect((sub2 as { team: { submitted: { revision: number } } }).team.submitted.revision).toBe(2);
 
     await expect(
-      b.handle({ action: "editorStageTeam", id: "squoosh", teamEnv: "env", teamKey: key1 }),
+      b.handle(
+        { action: "editorStageTeam", id: "squoosh", teamEnv: "env", teamKey: key1 },
+        windowOwner(),
+      ),
     ).rejects.toThrow("not-found");
     const update = {
       action: "editorStageTeam",
@@ -3453,10 +3466,12 @@ it("shares, discovers, stages, keeps, rolls back, updates, and withdraws a Squoo
       teamKey: key2,
     } as const;
     await NodeFSP.writeFile(fileB, draftB);
-    await expect(b.handle(update)).rejects.toThrow("Discard or keep your Squoosh draft");
+    await expect(b.handle(update, windowOwner())).rejects.toThrow(
+      "Discard or keep your Squoosh draft",
+    );
     expect(await NodeFSP.readFile(fileB, "utf8")).toBe(draftB);
     await NodeFSP.writeFile(fileB, keptB);
-    const next = (await b.handle(update)) as { patch: string };
+    const next = (await b.handle(update, windowOwner())) as { patch: string };
     expect(next.patch).toContain('-export const LABEL = "Team Squoosh V1"');
     expect(next.patch).toContain('+export const LABEL = "Team Squoosh V2"');
     await b.handle({ action: "editorPreview", id: "squoosh", reviewedPatch: next.patch });
@@ -3489,7 +3504,7 @@ it("resumes a failed team revision rename before reviewing a later release and r
         true,
         undefined,
         undefined,
-        undefined,
+        async () => ({ status: 200, json: { revoked: [] } }),
         undefined,
         editorOpts,
       );
@@ -3535,7 +3550,10 @@ it("resumes a failed team revision rename before reviewing a later release and r
       return submitted.key;
     };
     const stage = (launcher: typeof recipient, teamKey: string) =>
-      launcher.handle({ action: "editorStageTeam", id: "squoosh", teamKey }) as Promise<{
+      launcher.handle(
+        { action: "editorStageTeam", id: "squoosh", teamKey },
+        windowOwner(),
+      ) as Promise<{
         patch: string;
       }>;
     const keep = async (teamKey: string) => {
@@ -3910,7 +3928,7 @@ it("rechecks a public T3 revision after setup and before staging the reviewed pa
       true,
       undefined,
       undefined,
-      async () => ({ status: 200, json: { mods } }),
+      async () => ({ status: 200, json: { mods, revoked: [] } }),
     );
   let app = launch();
   try {

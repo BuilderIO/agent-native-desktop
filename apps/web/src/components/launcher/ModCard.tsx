@@ -54,6 +54,7 @@ type ModCardProps = {
   appId?: string;
   // Store cards say which app the mod changes. Sidebars inside that app leave it out.
   appName?: string | undefined;
+  creator?: string | undefined;
   grouped?: boolean;
   requiresApp?: string | undefined;
   // Blocks Get and Manage only. People can still read a mod while the installer is busy.
@@ -269,6 +270,7 @@ export function ModCard(props: ModCardProps) {
             {app && (
               <p className="text-sm text-muted-foreground">
                 <ModAppLabel app={app} />
+                {props.creator && " · @" + props.creator}
               </p>
             )}
           </div>
@@ -425,6 +427,7 @@ export function ModCard(props: ModCardProps) {
         summary={props.installedStatus ? undefined : pitch || summary}
         setupNote={setupNote}
         app={app}
+        creator={props.creator}
         icon={icon}
         action={
           props.installedStatus ||

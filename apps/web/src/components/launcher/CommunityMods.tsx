@@ -16,6 +16,8 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { canLaunch, editors, showModListing } from "./library";
 import { StoreListingPane } from "./StoreListingPane";
+import { ReportMod } from "./ReportMod";
+import { RevokedMods } from "./RevokedMods";
 import { source, type PublishedMod } from "./sourceClient";
 
 export function ReviewMod({ id, workspace }: { id: string; workspace: string }) {
@@ -28,6 +30,11 @@ export function reviewTarget({ mod }: Pick<PublishedMod, "mod">) {
   return editors.find((app) => app.id === id && canLaunch(app));
 }
 
+/** An app a community mod can be added to. Another version is adapted and tried before it is kept. */
+export function installTarget({ mod }: Pick<PublishedMod, "mod">) {
+  return editors.find((app) => app.id === mod.app && canLaunch(app));
+}
+
 export function CommunityMods({ query, active = "all" }: { query: string; active?: string }) {
   const gt = useGT();
   const router = useRouter();
@@ -36,12 +43,12 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
   const [preparing, setPreparing] = useState<ReadonlySet<string>>(() => new Set());
   const [feedback, setFeedback] = useState<{ digest: string; text: string } | null>(null);
   const matches = rankStore(
-    mods.filter((m) => (active === "all" || m.mod.app === active) && (!query || reviewTarget(m))),
+    mods.filter((m) => (active === "all" || m.mod.app === active) && (!query || installTarget(m))),
     query,
     (m) => ({
       name: m.listing.title,
       modFor: m.mod.app,
-      text: m.mod.app + " " + m.listing.summary,
+      text: m.mod.app + " " + m.listing.summary + " " + m.repo,
     }),
   );
   function start(m: PublishedMod) {
@@ -60,13 +67,20 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
   const target = matches.find((item) => request?.id === "community:" + item.digest);
   useStoreGet(
     target && "community:" + target.digest,
-    target && !preparing.has(target.digest) && reviewTarget(target)
+    target?.installable && !preparing.has(target.digest) && reviewTarget(target)
       ? () => start(target)
       : undefined,
   );
-  if (!matches.length && !failure) return query && !data ? <ModRowsSkeleton /> : null;
+  if (!matches.length && !failure)
+    return (
+      <>
+        <RevokedMods />
+        {query && !data ? <ModRowsSkeleton /> : null}
+      </>
+    );
   return (
     <section className="space-y-3">
+      <RevokedMods />
       <h2 className="text-lg font-semibold">{gt`Community mods`}</h2>
       {failure}
       <div className="grid gap-4 @3xl:grid-cols-2">
@@ -75,6 +89,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
             <ModCard
               name={m.listing.title}
               appName={editors.find((app) => app.id === m.mod.app)?.name}
+              creator={m.repo.split("/")[0]}
               summary={m.listing.summary}
               fallbackGallery={
                 <ScreenshotGallery name={m.listing.title} images={m.listing.screenshots} />
@@ -92,28 +107,49 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
               action={
                 preparing.has(m.digest) ? (
                   <ReviewedProgress label={gt`Preparing…`} name={m.listing.title} />
+                ) : m.installable && reviewTarget(m) ? (
+                  <StoreActionButton
+                    installed={false}
+                    aria-label={gt`Get ${{ name: m.listing.title }}`}
+                    onClick={() => start(m)}
+                  >
+                    {gt`Get`}
+                  </StoreActionButton>
                 ) : (
-                  reviewTarget(m) && (
-                    <StoreActionButton
-                      installed={false}
-                      aria-label={gt`Get ${{ name: m.listing.title }}`}
+                  installTarget(m) && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      aria-label={gt`Try ${{ name: m.listing.title }} in app`}
                       onClick={() => start(m)}
                     >
-                      {gt`Get`}
-                    </StoreActionButton>
+                      {gt`Try in app`}
+                    </Button>
                   )
                 )
               }
             >
               <a
                 className="block text-xs text-muted-foreground hover:text-foreground wrap-anywhere"
-                href={"https://github.com/" + m.repo + "/tree/" + m.revision}
+                href={
+                  "https://github.com/" +
+                  m.repo +
+                  "/tree/" +
+                  m.revision +
+                  (m.path ? "/" + m.path : "")
+                }
                 target="_blank"
                 rel="noreferrer"
               >
-                {gt`View source on GitHub`} · {m.repo}
+                {gt`View source on GitHub`} ↗
               </a>
+              {installTarget(m) && !(m.installable && reviewTarget(m)) && (
+                <p className="text-xs text-muted-foreground">
+                  {gt`Not tested on your version yet. You check it before keeping it.`}
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
+                <ReportMod repo={m.repo} revision={m.revision} />
                 <Button
                   disabled={preparing.has(m.digest)}
                   variant="outline"

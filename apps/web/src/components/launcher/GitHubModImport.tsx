@@ -15,7 +15,7 @@ import {
   DialogTitle,
 } from "../ui/dialog";
 import { Input } from "../ui/input";
-import { reviewTarget } from "./CommunityMods";
+import { installTarget, reviewTarget } from "./CommunityMods";
 import { GetProgressText, useGetStage } from "./getProgress";
 import { formatLauncherError } from "./launcherError";
 import { useRouter } from "@tanstack/react-router";
@@ -32,7 +32,7 @@ const looksLikeModLink = (text: string) => modLink.test(text.trim());
 function unsupportedNote(preview: GitHubModPreview, gt: ReturnType<typeof useGT>) {
   const app = editors.find((entry) => entry.id === preview.mod.app);
   return app
-    ? gt`This mod was made for a different version of ${{ app: app.name }}, so it can’t be installed yet.`
+    ? gt`Not tested on your version of ${{ app: app.name }}. You check it before keeping it.`
     : gt`This mod is for an app that isn’t available on this computer.`;
 }
 
@@ -68,16 +68,20 @@ function Preview({ preview }: { preview: GitHubModPreview }) {
       )}
       <Collapsible open={open} onOpenChange={setOpen}>
         <div className="flex items-center justify-between gap-3 border-t pt-3 text-xs text-muted-foreground">
-          <a
-            className="inline-flex min-w-0 items-center gap-1.5 hover:text-foreground"
-            href={preview.source.url}
-            target="_blank"
-            rel="noreferrer"
-          >
-            <IconBrandGithub aria-hidden="true" className="size-3.5 shrink-0" />
-            <span className="truncate">{preview.source.repo}</span>
-            <ArrowUpRightIcon className="size-3 shrink-0" />
-          </a>
+          {preview.source.url ? (
+            <a
+              className="inline-flex min-w-0 items-center gap-1.5 hover:text-foreground"
+              href={preview.source.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              <IconBrandGithub aria-hidden="true" className="size-3.5 shrink-0" />
+              <span className="truncate">{preview.source.repo}</span>
+              <ArrowUpRightIcon className="size-3 shrink-0" />
+            </a>
+          ) : (
+            <span>{gt`From a ZIP`}</span>
+          )}
           <CollapsibleTrigger className="group/details -me-2 inline-flex shrink-0 items-center gap-1 rounded-md px-2 py-1 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70">
             {gt`Details`}
             <ChevronRightIcon className="size-3.5 group-data-panel-open/details:rotate-90" />
@@ -111,6 +115,19 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
   const [error, setError] = useState("");
   const [found, setFound] = useState<{ link: string; preview: GitHubModPreview }>();
 
+  async function chooseZip() {
+    if (busy) return;
+    setBusy("preview");
+    setError("");
+    try {
+      const { modUrl } = await source({ action: "modFilePreview" });
+      if (modUrl) setFound({ link: "file:" + modUrl.digest, preview: modUrl });
+    } catch (e) {
+      setError(formatLauncherError(e, gt`Could not read this mod.`));
+    }
+    setBusy(undefined);
+  }
+
   async function resolve() {
     const link = url.trim();
     if (!link || busy) return;
@@ -127,7 +144,7 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
   }
 
   function install() {
-    if (!found || busy || !reviewTarget(found.preview)) return;
+    if (!found || busy || !installTarget(found.preview)) return;
     setBusy("install");
     void installImportedMod(found.preview, router, found.link);
     close();
@@ -143,7 +160,7 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
       <DialogPopup showCloseButton={!busy}>
         <DialogHeader>
           <DialogTitle>{gt`Import mod from GitHub`}</DialogTitle>
-          {found && !reviewTarget(found.preview) ? (
+          {found && !installTarget(found.preview) ? (
             <p role="alert" className="text-sm text-destructive">
               {unsupportedNote(found.preview, gt)}
             </p>
@@ -158,7 +175,14 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
         <DialogPanel>
           <div className="space-y-4">
             {found ? (
-              <Preview preview={found.preview} />
+              <>
+                <Preview preview={found.preview} />
+                {installTarget(found.preview) && !reviewTarget(found.preview) && (
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {unsupportedNote(found.preview, gt)}
+                  </p>
+                )}
+              </>
             ) : (
               <div className="space-y-2">
                 <Input
@@ -195,14 +219,17 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
                 {gt`Back`}
               </Button>
               <Button
-                disabled={!!busy || !reviewTarget(found.preview)}
+                disabled={!!busy || !installTarget(found.preview)}
                 onClick={() => void install()}
               >
-                {busy === "install" ? gt`Installing…` : gt`Install`}
+                {busy === "install" ? gt`Preparing…` : gt`Try in app`}
               </Button>
             </>
           ) : (
             <>
+              <Button variant="outline" disabled={!!busy} onClick={() => void chooseZip()}>
+                {gt`Choose ZIP`}
+              </Button>
               <Button variant="ghost" disabled={!!busy} onClick={close}>
                 {gt`Cancel`}
               </Button>

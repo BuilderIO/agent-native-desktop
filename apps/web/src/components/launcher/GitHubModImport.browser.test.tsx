@@ -29,6 +29,12 @@ vi.mock("./library", async (original) => ({
 }));
 
 const link = "https://github.com/example/compact";
+// What the desktop's basic checks report for the staged patch in these tests.
+const safety = {
+  warnings: ["Uses eval()"],
+  hosts: ["example.com"],
+  files: ["src/client/lazy-app/Compress/index.tsx"],
+};
 function preview(base = editorSourceById("squoosh")!.revision, app = "squoosh") {
   return {
     digest: "d".repeat(64),
@@ -67,11 +73,17 @@ it("previews a GitHub mod, then stages exactly what was previewed", async () => 
   source.mockImplementation(async ({ action }) =>
     action === "modUrlPreview"
       ? { modUrl: preview() }
-      : action === "editorPreview"
-        ? { previewing: true }
-        : action === "editorSave"
-          ? { saved: true, previewing: false }
-          : { patch: "-a\n+b\n" },
+      : action === "modCheck"
+        ? { safety }
+        : action === "editorStageUrl"
+          ? { patch: "-a\n+b\n" }
+          : action === "editorPreview"
+            ? { previewing: true }
+            : action === "editorReview"
+              ? { patch: "-a\n+b\n" }
+              : action === "editorSave"
+                ? { saved: true, previewing: false }
+                : {},
   );
   await using screen = await mount();
   await screen.getByRole("button", { name: "Import mod" }).click();
@@ -89,9 +101,9 @@ it("previews a GitHub mod, then stages exactly what was previewed", async () => 
   await expect
     .element(screen.getByRole("link", { name: /example\/compact/ }))
     .toHaveAttribute("href", link + "/tree/main");
-  await screen.getByRole("button", { name: "Install" }).click();
+  await screen.getByRole("button", { name: "Try in app" }).click();
   await vi.waitFor(() =>
-    expect(source).toHaveBeenLastCalledWith({
+    expect(source).toHaveBeenCalledWith({
       action: "editorStageUrl",
       id: "squoosh",
       modUrl: link,
@@ -99,15 +111,33 @@ it("previews a GitHub mod, then stages exactly what was previewed", async () => 
     }),
   );
   expect(openEditorMods).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: "Build preview" }).click();
-  expect(source).toHaveBeenLastCalledWith({
-    action: "editorPreview",
+  // The staged stranger patch is checked in chat before anything builds.
+  await expect
+    .element(screen.getByText("Only continue if you trust Example.", { exact: false }))
+    .toBeVisible();
+  await expect.element(screen.getByText("Basic checks found things to know:")).toBeVisible();
+  await expect.element(screen.getByText("Uses eval()")).toBeVisible();
+  await expect.element(screen.getByText("Connects to example.com")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Try without AI check" })).toBeVisible();
+  expect(source).toHaveBeenCalledWith({
+    action: "modCheck",
     id: "squoosh",
     reviewedPatch: "-a\n+b\n",
   });
+  await screen.getByRole("button", { name: "Try without AI check" }).click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "editorPreview",
+      id: "squoosh",
+      reviewedPatch: "-a\n+b\n",
+    }),
+  );
+  await expect
+    .element(screen.getByText("Try the change in the app, then keep or cancel it."))
+    .toBeVisible();
   await screen.getByRole("button", { name: "Keep" }).click();
   await vi.waitFor(() =>
-    expect(source).toHaveBeenLastCalledWith({ action: "editorSave", id: "squoosh" }),
+    expect(source).toHaveBeenCalledWith({ action: "editorSave", id: "squoosh" }),
   );
   await expect.element(screen.getByRole("dialog")).not.toBeInTheDocument();
 });
@@ -127,38 +157,78 @@ it("shows why a link cannot be read and lets the person fix it", async () => {
   await expect.element(screen.getByRole("textbox", { name: "GitHub mod URL" })).toBeEnabled();
 });
 
-it("refuses to install a mod written for another version of its app", async () => {
+it("tries a mod written for another version after basic checks, without building on Cancel", async () => {
   reset();
-  source.mockResolvedValue({ modUrl: preview("f".repeat(40)) });
+  source.mockImplementation(async ({ action }) =>
+    action === "modUrlPreview"
+      ? { modUrl: preview("f".repeat(40)) }
+      : action === "modCheck"
+        ? { safety: { warnings: [], hosts: [], files: safety.files } }
+        : action === "editorStageUrl"
+          ? { patch: "-a\n+b\n" }
+          : {},
+  );
   await using screen = await mount();
   await screen.getByRole("button", { name: "Import mod" }).click();
   await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
   await screen.getByRole("button", { name: "Preview" }).click();
   await expect
-    .element(screen.getByRole("alert"))
-    .toHaveTextContent(
-      "This mod was made for a different version of Squoosh, so it can’t be installed yet.",
-    );
-  await expect.element(screen.getByText(/Not listed in Apps & Mods/)).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("button", { name: "Install" })).toBeDisabled();
-  await screen.getByRole("button", { name: "Back" }).click();
-  await expect.element(screen.getByRole("textbox", { name: "GitHub mod URL" })).toBeEnabled();
+    .element(
+      screen.getByText("Not tested on your version of Squoosh. You check it before keeping it."),
+    )
+    .toBeVisible();
+  await expect
+    .element(
+      screen.getByText(/Not listed in Apps & Mods\. Only install mods from people you trust/),
+    )
+    .toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Try in app" })).toBeEnabled();
+  await screen.getByRole("button", { name: "Try in app" }).click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "editorStageUrl",
+      id: "squoosh",
+      modUrl: link,
+      reviewedDigest: "d".repeat(64),
+      fit: true,
+    }),
+  );
+  await expect.element(screen.getByText("Basic checks found nothing blocked.")).toBeVisible();
+  await screen.getByRole("button", { name: "Cancel" }).click();
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorPreview" }));
 });
 
 it("uses the selected T3 bytes and never builds them without consent", async () => {
   reset();
   const item = preview(t3Guest.revision, "t3");
-  source.mockResolvedValueOnce({ modUrl: item }).mockResolvedValue({ patch: item.mod.patch });
+  source.mockImplementation(async ({ action }) =>
+    action === "modUrlPreview"
+      ? { modUrl: item }
+      : action === "modCheck"
+        ? { safety }
+        : action === "apply"
+          ? { patch: item.mod.patch }
+          : {},
+  );
   await using screen = await mount();
   await screen.getByRole("button", { name: "Import mod" }).click();
   await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
   await screen.getByRole("button", { name: "Preview" }).click();
-  await screen.getByRole("button", { name: "Install" }).click();
-  await vi.waitFor(() => expect(source).toHaveBeenCalledWith({ action: "apply", mod: item.mod }));
+  await screen.getByRole("button", { name: "Try in app" }).click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "apply",
+      id: "t3",
+      modUrl: link,
+      reviewedDigest: "d".repeat(64),
+    }),
+  );
+  await expect.element(screen.getByText("Basic checks found things to know:")).toBeVisible();
   await screen.getByRole("button", { name: "Cancel" }).click();
   expect(openEditorMods).not.toHaveBeenCalled();
   expect(selectSourceMod).not.toHaveBeenCalled();
-  expect(source).toHaveBeenCalledTimes(2);
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "preview" }));
+  expect(source).toHaveBeenCalledTimes(3);
 });
 
 it("names the app by its display name and never shows a raw app id", async () => {
@@ -169,6 +239,7 @@ it("names the app by its display name and never shows a raw app id", async () =>
   await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
   await screen.getByRole("button", { name: "Preview" }).click();
   await expect.element(screen.getByText(/isn’t available on this computer/)).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: "Try in app" })).toBeDisabled();
   expect(document.body.textContent).not.toContain("madeupapp");
   expect(document.body.textContent).toContain("by Example");
   await screen.getByRole("button", { name: "Back" }).click();

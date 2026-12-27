@@ -61,7 +61,7 @@ export function usePreparedSourceChat() {
               (request.listing === "refine"
                 ? " Refine the current listing in .agent-native-proposal/. Preserve the selected patch and entries. Change only requested details or promo images."
                 : " Prepare a listing in .agent-native-proposal/ for just the saved change requested in this chat. Ask if the scope is ambiguous. Suggest a name, emoji and two privacy-safe promo images.") +
-              " Show only the selected change in representative screenshots with synthetic data, never a live dashboard. Do not change the app, commit, submit, upload or publish. Only the user can send this listing for private review."
+              " Show only the selected change in representative screenshots with synthetic data, never a live dashboard. Do not change the app, commit, submit, upload or publish. Only the user can export a ZIP or publish this listing."
             : view.record.payload.note) +
           " Work only inside the prepared source folder " +
           JSON.stringify(workspace) +

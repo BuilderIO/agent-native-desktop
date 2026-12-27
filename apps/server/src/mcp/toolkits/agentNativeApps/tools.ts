@@ -705,7 +705,7 @@ const AppRebuildTool = appTool(
 const AppPublishModTool = appTool(
   "app_open_publish_mod",
   "Check or publish a mod",
-  "Review a saved mod in Desktop. To submit privately or publish, pass only the confirmation from this turn's Desktop button.",
+  "Review a saved mod in Desktop. To publish, pass only the confirmation from this turn's Desktop button.",
   {
     app: LauncherApp,
     confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),

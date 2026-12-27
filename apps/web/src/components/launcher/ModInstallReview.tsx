@@ -1,10 +1,26 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { msg, useGT } from "gt-react";
 import { useSyncExternalStore } from "react";
+import { t3Guest } from "@agent-native/shell/t3Guest";
+import { editorSourceById } from "@agent-native/shell/editorSources";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { m } from "~/i18n/messages";
 import { Button } from "../ui/button";
+import { Spinner } from "../ui/spinner";
 import { ModCode } from "./T3ModCard";
+import { ReportMod } from "./ReportMod";
+import {
+  askChecker,
+  giveCheckConsent,
+  hasCheckConsent,
+  modChecker,
+  parseFit,
+  parseVerdict,
+  type Checker,
+  type ModVerdict,
+} from "./communityCheck";
 import {
   acquireForMod,
   editors,
@@ -15,58 +31,243 @@ import {
 import { startModInstall } from "./modInstall";
 import { source, type GitHubModPreview, type PublishedMod, type SourceMod } from "./sourceClient";
 
+/** What the person is told about a stranger's change before it builds or runs. */
+type Community = {
+  app: string;
+  author?: string | undefined;
+  powerful: boolean;
+  report?: { repo: string; revision: string } | undefined;
+  warnings: readonly string[];
+  hosts: readonly string[];
+  files: readonly string[];
+  checker?: Checker | undefined;
+  /** "consent": nothing has been sent. "unchecked": the check did not finish. */
+  ai: "consent" | "checking" | "unchecked" | "unavailable" | ModVerdict;
+  runCheck: () => void;
+};
 type Review = {
   key: string;
   patch: string;
   built: boolean;
+  community?: Community | undefined;
+  problem?: string | undefined;
   decide: (approved: boolean) => void;
 };
-const reviews = new Set<Review>();
+const reviews = new Map<string, Review>();
 const listeners = new Set<() => void>();
 function subscribe(listener: () => void) {
   listeners.add(listener);
   return () => void listeners.delete(listener);
 }
+function changed() {
+  for (const listener of listeners) listener();
+}
 
-function confirm(thread: ScopedThreadRef, patch: string, built: boolean, signal: AbortSignal) {
+function confirm(
+  thread: ScopedThreadRef,
+  review: Pick<Review, "patch" | "built" | "community" | "problem">,
+  signal: AbortSignal,
+) {
   signal.throwIfAborted();
+  const key = scopedThreadKey(thread);
   return new Promise<boolean>((resolve) => {
     const cancel = () => decide(false);
     function decide(approved: boolean) {
-      if (!reviews.delete(review)) return;
+      if (reviews.get(key)?.decide !== decide) return;
+      reviews.delete(key);
       signal.removeEventListener("abort", cancel);
       resolve(approved);
-      for (const listener of listeners) listener();
+      changed();
     }
-    const review = { key: scopedThreadKey(thread), patch, built, decide };
-    reviews.add(review);
+    reviews.get(key)?.decide(false);
+    reviews.set(key, { ...review, key, decide });
     signal.addEventListener("abort", cancel, { once: true });
-    for (const listener of listeners) listener();
+    changed();
+    if (review.community && alreadyAllowed(review.community)) review.community.runCheck();
   });
+}
+const alreadyAllowed = ({ ai, checker, app }: Community) =>
+  ai === "consent" && !!checker && hasCheckConsent(checker, app);
+
+/** Runs the separate AI check for the card that shows this exact patch. */
+async function runCheck(key: string, signal: AbortSignal) {
+  const review = reviews.get(key);
+  const community = review?.community;
+  if (!review || !community?.checker || community.ai === "checking") return;
+  const set = (ai: Community["ai"]) => {
+    const current = reviews.get(key);
+    if (current?.decide !== review.decide || !current.community) return;
+    reviews.set(key, { ...current, community: { ...current.community, ai } });
+    changed();
+  };
+  giveCheckConsent(community.checker, community.app);
+  set("checking");
+  try {
+    const text = await askChecker(community.checker, "mod-check", review.patch, signal);
+    set(parseVerdict(text) ?? "unchecked");
+  } catch {
+    set("unchecked");
+  }
+}
+
+function Checks({ community }: { community: Community }) {
+  const gt = useGT();
+  const { ai, checker } = community;
+  const name = checker?.name ?? "";
+  return (
+    <div className="space-y-1 rounded-lg border border-border/60 bg-muted/20 p-2.5 text-xs">
+      <p>
+        {community.warnings.length
+          ? gt`Basic checks found things to know:`
+          : gt`Basic checks found nothing blocked.`}
+      </p>
+      {community.warnings.map((warning) => (
+        <p key={warning} className="text-warning-foreground wrap-anywhere">
+          {warning}
+        </p>
+      ))}
+      {community.hosts.length > 0 && (
+        <p className="wrap-anywhere">{gt`Connects to ${{ hosts: community.hosts.join(", ") }}`}</p>
+      )}
+      {typeof ai === "object" ? (
+        <div role="status" className={ai.verdict === "block" ? "text-destructive" : undefined}>
+          <p className="wrap-anywhere">
+            {ai.verdict === "block"
+              ? gt`${{ name }} found a serious problem: ${{ summary: ai.summary }}`
+              : gt`${{ name }} checked it: ${{ summary: ai.summary }}`}
+          </p>
+          {ai.concerns.map((concern) => (
+            <p key={concern} className="wrap-anywhere">
+              {concern}
+            </p>
+          ))}
+        </div>
+      ) : ai === "checking" ? (
+        <p role="status" className="flex items-center gap-2 text-muted-foreground">
+          <Spinner size="xs" aria-hidden />
+          {gt`${{ name }} is checking the code…`}
+        </p>
+      ) : ai === "unavailable" ? (
+        <p>{gt`No AI check was run. Connect Claude to add one.`}</p>
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="status" className="min-w-0 flex-1 text-muted-foreground">
+            {ai === "unchecked"
+              ? gt`Unchecked. ${{ name }} did not finish the check.`
+              : gt`${{ name }} can check this. Your app’s code changes are sent to your ${{ name }} account and count toward its usage.`}
+          </p>
+          <Button size="xs" variant="outline" onClick={community.runCheck}>
+            {ai === "unchecked" ? gt`Try again` : gt`Check with ${{ name }}`}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
 }
 
 export function ModInstallReview({ thread }: { thread: ScopedThreadRef }) {
   const gt = useGT();
-  const review = useSyncExternalStore(subscribe, () =>
-    [...reviews].find((item) => item.key === scopedThreadKey(thread)),
-  );
+  const review = useSyncExternalStore(subscribe, () => reviews.get(scopedThreadKey(thread)));
   if (!review) return null;
+  const { community, built, problem } = review;
+  const blocked = typeof community?.ai === "object" && community.ai.verdict === "block";
+  const unchecked = !!community && typeof community.ai !== "object";
   return (
-    <div className="max-h-64 space-y-2 overflow-auto border-b border-border px-4 py-2 text-sm">
-      <ModCode patch={review.patch} />
-      {!review.built && (
-        <p>{gt`Preview builds and runs this code locally. Only build changes you trust.`}</p>
+    <div className="max-h-80 space-y-2 overflow-auto border-b border-border px-4 py-2 text-sm">
+      {problem ? (
+        <p role="alert" className="text-destructive wrap-anywhere">
+          {problem}
+        </p>
+      ) : (
+        <>
+          {community && !built && (
+            <>
+              <p>
+                {community.powerful
+                  ? gt`This code can use the app’s access to your chats, files and agent tools.`
+                  : gt`This code runs inside the app on your Mac.`}{" "}
+                {community.author
+                  ? gt`Only continue if you trust ${{ author: community.author }}.`
+                  : gt`Only continue if you trust its author.`}
+              </p>
+              <Checks community={community} />
+            </>
+          )}
+          {community && built && <p>{gt`Try the change in the app, then keep or cancel it.`}</p>}
+          <ModCode patch={review.patch} />
+          {!community && !built && (
+            <p>{gt`Preview builds and runs this code locally. Only build changes you trust.`}</p>
+          )}
+        </>
       )}
-      <div className="flex gap-2">
-        <Button size="sm" onClick={() => review.decide(true)}>
-          {review.built ? gt`Keep` : gt`Build preview`}
-        </Button>
+      <div className="flex flex-wrap items-center gap-2">
+        {!problem && !blocked && (
+          <Button
+            size="sm"
+            disabled={community?.ai === "checking" && !built}
+            onClick={() => review.decide(true)}
+          >
+            {built
+              ? gt`Keep`
+              : !community
+                ? gt`Build preview`
+                : unchecked
+                  ? gt`Try without AI check`
+                  : gt`Try in app`}
+          </Button>
+        )}
         <Button size="sm" variant="outline" onClick={() => review.decide(false)}>
-          {gt`Cancel`}
+          {problem ? gt`Close` : gt`Cancel`}
         </Button>
+        {community?.report && <ReportMod {...community.report} />}
       </div>
     </div>
   );
+}
+
+const reason = (error: unknown) =>
+  (error instanceof Error ? error.message : "").replace(
+    /^Error invoking remote method '.*?': (?:Error: )?/,
+    "",
+  );
+
+type Stage = Parameters<typeof source>[0];
+
+/**
+ * A change made for another version is tried as it is first. If Git cannot apply it, a model with
+ * no tools, network or credentials rewrites it from the mod and the files it edits, and nothing else.
+ */
+async function stageFitted(
+  stage: Stage,
+  mod: SourceMod,
+  signal: AbortSignal,
+): ReturnType<typeof source> {
+  try {
+    return await source(stage);
+  } catch (error) {
+    if (!/does not apply|patch (?:does not apply|failed)/i.test(reason(error))) throw error;
+    const checker = modChecker();
+    if (!checker) throw error;
+    const { name } = checker;
+    const { fitSource } = await source({ ...stage, action: "modFitSource", id: mod.app });
+    if (!fitSource) throw error;
+    // These files can hold the person's own edits, so each adaptation asks, naming them.
+    const files = fitSource.files.map((file) => file.path).join("\n");
+    const agreed = await requestConfirmDialog(
+      m(
+        msg`This mod was made for another version. ${{ name }} can adapt it. The mod and your current copy of these files are sent to your ${{ name }} account:\n${{ files }}`,
+      ),
+      { confirmLabel: m(msg`Send and adapt`) },
+    );
+    if (!agreed) throw error;
+    signal.throwIfAborted();
+    const fitPatch = parseFit(
+      await askChecker(checker, "mod-fit", JSON.stringify(fitSource), signal),
+    );
+    if (!fitPatch) throw error;
+    signal.throwIfAborted();
+    return source({ ...stage, fitPatch });
+  }
 }
 
 // Neither the model nor a directory refresh can substitute another patch for
@@ -82,23 +283,34 @@ export async function installImportedMod(
   const session = startModInstall(id, "import:" + digest, name, router);
   const { signal } = session;
   let outcome: Parameters<typeof session.finish>[0] = "unverified";
+  let reply: Awaited<typeof session.claimed>;
   try {
-    const reply = await session.claimed;
+    reply = await session.claimed;
     if (!reply || signal.aborted) return;
     const thread = await session.thread;
     if (!thread || signal.aborted) return;
     const app = editors.find((candidate) => candidate.id === id);
     if (!app || !(await acquireForMod(app, signal, { authorized: true })) || signal.aborted) return;
     const t3 = id === "t3";
-    const staged = await source(
-      t3
-        ? !("listing" in entry)
+    // Listed and linked mods are a stranger's code. Team and built-in mods carry no listing or source.
+    const listed = "listing" in entry ? entry : undefined;
+    const linked = "source" in entry ? entry : undefined;
+    const community = !!(listed || linked);
+    const pin = t3 ? t3Guest.revision : editorSourceById(id)?.revision;
+    const fit = community && pin !== mod.base;
+    const stage: Stage = linked
+      ? {
+          action: t3 ? "apply" : "editorStageUrl",
+          id,
+          modUrl: link ?? linked.source.url,
+          reviewedDigest: digest,
+        }
+      : listed
+        ? { action: t3 ? "apply" : "editorStageCommunity", id, reviewedDigest: digest }
+        : t3
           ? { action: "apply", mod }
-          : { action: "apply", reviewedDigest: digest }
-        : link
-          ? { action: "editorStageUrl", id, modUrl: link, reviewedDigest: digest }
-          : { action: "editorStageCommunity", id, reviewedDigest: digest },
-    );
+          : { action: "editorStageCommunity", id, reviewedDigest: digest };
+    const staged = fit ? await stageFitted({ ...stage, fit }, mod, signal) : await source(stage);
     if (staged.setupIssue === "cancelled") {
       outcome = "cancelled";
       return;
@@ -114,7 +326,25 @@ export async function installImportedMod(
       "ok",
       "The changes are staged for human code review in this chat. Do not build, save, or report an installation.",
     );
-    if (!(await confirm(thread, patch, false, signal))) {
+    let details: Community | undefined;
+    if (community) {
+      const { safety } = await source({ action: "modCheck", id, reviewedPatch: patch });
+      if (!safety) return;
+      const checker = modChecker();
+      const key = scopedThreadKey(thread);
+      const repo = listed?.repo;
+      details = {
+        app: id,
+        author: linked?.author ?? repo?.split("/")[0],
+        powerful: t3 || !!editorSourceById(id),
+        ...(listed && { report: { repo: listed.repo, revision: listed.revision } }),
+        ...safety,
+        checker,
+        ai: checker ? "consent" : "unavailable",
+        runCheck: () => void runCheck(key, signal),
+      };
+    }
+    if (!(await confirm(thread, { patch, built: false, community: details }, signal))) {
       outcome = "cancelled";
       return;
     }
@@ -125,7 +355,7 @@ export async function installImportedMod(
         : { action: "editorPreview", id, reviewedPatch: patch },
     );
     if (!built.previewing || built.setupIssue || signal.aborted) return;
-    if (!(await confirm(thread, patch, true, signal))) {
+    if (!(await confirm(thread, { patch, built: true, community: details }, signal))) {
       outcome = "cancelled";
       return;
     }
@@ -138,8 +368,15 @@ export async function installImportedMod(
       outcome = kept.reopenRequired || (!t3 && editionTabs(id).length) ? "reload" : "installed";
       window.dispatchEvent(new Event("launcher-mods-changed"));
     }
-  } catch {
+  } catch (error) {
     // A replaced draft or failed build is not a receipt. The session owns the outcome.
+    const why = reason(error);
+    if (why && !signal.aborted) {
+      reply?.("failed", why);
+      const thread = await session.thread;
+      if (thread)
+        void confirm(thread, { patch: "", built: false, problem: why }, signal).catch(() => {});
+    }
   } finally {
     session.finish(signal.aborted ? "cancelled" : outcome);
   }

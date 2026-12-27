@@ -714,8 +714,8 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
     result(
       "ok",
       visibleChatEditor() === appId
-        ? "Opened the mod listing for review. Only the person can submit it."
-        : `The listing is ready. Tell the person to open ${displayName}'s chat and choose Review mod listing; only they can submit it.`,
+        ? "Opened the mod listing for review. Only the person can export a ZIP or publish it."
+        : `The listing is ready. Tell the person to open ${displayName}'s chat and choose Review mod listing; only they can export a ZIP or publish it.`,
       current,
       { workspace },
     )
@@ -731,7 +731,7 @@ function listingStatus(
     const service = checked.signInRequired === "store" ? "Agent Native" : "GitHub CLI";
     return result(
       "ok",
-      `The listing is ready locally. Tell the person to sign in to ${service} and refresh the listing. No confirmation button is available. Do not sign in, submit or publish for them.`,
+      `The listing is ready locally. Tell the person to sign in to ${service} and refresh the listing to publish on GitHub (Export ZIP works locally). No confirmation button is available. Do not sign in, submit or publish for them.`,
       current,
       { workspace },
     );
@@ -739,14 +739,18 @@ function listingStatus(
   if (checked.receiptError)
     return result(
       "ok",
-      "The listing is ready locally. Review status is unavailable. Tell the person to refresh the listing. No submission is available.",
+      "The listing is ready locally. Publication status is unavailable. Tell the person to refresh the listing (Export ZIP still works locally). No public submission is available.",
       current,
       { workspace },
     );
   if (checked.receipt?.repo && checked.receipt.revision)
     return result(
       "ok",
-      "Verified https://github.com/" + checked.receipt.repo + "/tree/" + checked.receipt.revision,
+      "Verified https://github.com/" +
+        checked.receipt.repo +
+        "/tree/" +
+        checked.receipt.revision +
+        (checked.receipt.path ? "/" + checked.receipt.path : ""),
       current,
     );
   if (checked.receipt?.repo)
@@ -759,7 +763,7 @@ function listingStatus(
   if (checked.receipt && checked.receipt.status !== "withdrawn")
     return result(
       "ok",
-      "Review status: " +
+      "Listing status: " +
         checked.receipt.status +
         ". Do not resubmit or publish. Only the person can authorize a public release.",
       current,

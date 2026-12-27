@@ -920,7 +920,7 @@ it("opens the mod listing only once this chat's change has one", async () => {
   host.visible = "figcraft";
   expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
     status: "ok",
-    message: expect.stringContaining("Only the person can submit it"),
+    message: expect.stringContaining("Only the person can export a ZIP or publish it"),
   });
   expect(host.showListing).toHaveBeenCalledWith("/managed/figcraft", "message:edit", "figcraft");
   expect(host.source).toHaveBeenCalledWith(
