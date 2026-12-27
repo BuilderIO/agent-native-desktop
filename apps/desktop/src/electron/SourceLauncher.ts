@@ -168,6 +168,7 @@ import { msg } from "gt-i18n";
 import { CheckpointConflictError } from "./Checkpoints.ts";
 
 const isReviewedCommand = Schema.is(Schema.Literals(reviewedCommands));
+const isMeetilyModelsRequired = Schema.is(MeetilyModelsRequired);
 
 // A version that no longer fits is an answer the History list shows, not a failure.
 const isCheckpointConflict = Schema.is(CheckpointConflictError);
@@ -3003,7 +3004,7 @@ export function createSourceLauncher(
         try {
           nativeExternal = await nativeExternalApps.launch(id);
         } catch (error) {
-          if (id === "meetily" && error instanceof MeetilyModelsRequired)
+          if (id === "meetily" && isMeetilyModelsRequired(error))
             return { meetilyRepairRequired: true };
           throw error;
         }
