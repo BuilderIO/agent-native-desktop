@@ -8,6 +8,11 @@ import { render } from "../../../test/render";
 import { ModChatStatus } from "./ModActivity";
 import { GitHubModImport } from "./GitHubModImport";
 
+const reload = vi.hoisted(() => vi.fn(async () => "reopened"));
+vi.mock("./appRestarts", async (original) => ({
+  ...(await original<typeof import("./appRestarts")>()),
+  reloadApp: reload,
+}));
 const { source } = vi.hoisted(() => ({ source: vi.fn() }));
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
@@ -22,6 +27,7 @@ const { openEditorMods, selectSourceMod } = vi.hoisted(() => ({
 vi.mock("./library", async (original) => ({
   ...(await original<typeof import("./library")>()),
   openEditorMods,
+  editionTabs: () => [{ app: { id: "squoosh" } }],
   acquireForMod: async () => true,
   isAppInstalled: () => true,
   syncInstalledSourceApp: async () => {},
@@ -79,6 +85,7 @@ function mount() {
 
 function reset() {
   source.mockReset();
+  reload.mockClear();
   openEditorMods.mockClear();
   selectSourceMod.mockClear();
   checker.enabled = false;
@@ -86,7 +93,7 @@ function reset() {
   confirmConsent.mockClear();
 }
 
-it("previews a GitHub mod, then stages exactly what was previewed", async () => {
+it.each(["Keep", "Cancel"])("shows the staged mod in the open app before %s", async (choice) => {
   reset();
   source.mockImplementation(async ({ action }) =>
     action === "modUrlPreview"
@@ -153,6 +160,18 @@ it("previews a GitHub mod, then stages exactly what was previewed", async () => 
   await expect
     .element(screen.getByText("Try the change in the app, then keep or cancel it."))
     .toBeVisible();
+  expect(reload).toHaveBeenCalledWith("squoosh", expect.any(Function));
+  if (choice === "Cancel") {
+    await screen.getByRole("button", { name: "Cancel" }).click();
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+    expect(source).toHaveBeenCalledWith({
+      action: "editorDiscard",
+      id: "squoosh",
+      reviewedPatch: "-a\n+b\n",
+    });
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorSave" }));
+    return;
+  }
   await screen.getByRole("button", { name: "Keep" }).click();
   await vi.waitFor(() =>
     expect(source).toHaveBeenCalledWith({ action: "editorSave", id: "squoosh" }),
@@ -213,6 +232,13 @@ it("tries a mod written for another version after basic checks, without building
   );
   await expect.element(screen.getByText("Basic checks found nothing blocked.")).toBeVisible();
   await screen.getByRole("button", { name: "Cancel" }).click();
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "editorDiscard",
+      id: "squoosh",
+      reviewedPatch: "-a\n+b\n",
+    }),
+  );
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorPreview" }));
 });
 

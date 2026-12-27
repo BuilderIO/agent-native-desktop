@@ -1,3 +1,4 @@
+import { reloadApp } from "./appRestarts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -302,6 +303,14 @@ export async function installImportedMod(
   const { signal } = session;
   let outcome: Parameters<typeof session.finish>[0] = "unverified";
   let reply: Awaited<typeof session.claimed>;
+  let trial: string | undefined;
+  let displayed = false;
+  const refresh = async (current: () => boolean) => {
+    for (const tab of editionTabs(id)) {
+      if ((await reloadApp(tab.app.id, current)) !== "reopened") return false;
+    }
+    return true;
+  };
   try {
     reply = await session.claimed;
     if (!reply || signal.aborted) return;
@@ -343,6 +352,9 @@ export async function installImportedMod(
       return;
     }
     const patch = staged.patch;
+    // stageImported starts from a clean saved tree. The host compares the full
+    // patch atomically on discard so subsequent edits cannot be overwritten.
+    if (!t3 && community && patch && !staged.setupIssue) trial = patch;
     if (!patch || staged.setupIssue || signal.aborted) return;
     reply(
       "ok",
@@ -378,12 +390,20 @@ export async function installImportedMod(
         : { action: "editorPreview", id, reviewedPatch: patch },
     );
     if (!built.previewing || built.setupIssue || signal.aborted) return;
+    if (trial) {
+      displayed = true;
+      if (!(await refresh(() => !signal.aborted))) {
+        outcome = "cancelled";
+        return;
+      }
+    }
     if (!(await confirm(thread, { patch, built: true, community: approved.community }, signal))) {
       outcome = "cancelled";
       return;
     }
     const live = await source(t3 ? { action: "review" } : { action: "editorReview", id });
     if (live.patch !== patch || signal.aborted) return;
+    trial = undefined;
     const kept = await source(t3 ? { action: "save" } : { action: "editorSave", id });
     if (kept.saved && !kept.previewing && !kept.setupIssue) {
       if (!t3) await syncInstalledSourceApp(id);
@@ -401,6 +421,18 @@ export async function installImportedMod(
         void confirm(thread, { patch: "", built: false, problem: why }, signal).catch(() => {});
     }
   } finally {
+    if (trial && (signal.aborted || outcome === "cancelled")) {
+      try {
+        const discarded = await source({ action: "editorDiscard", id, reviewedPatch: trial });
+        if (!discarded.setupIssue && !discarded.previewing) {
+          window.dispatchEvent(new Event("launcher-mods-changed"));
+          if (displayed) await refresh(() => true);
+        }
+      } catch {
+        // A changed draft belongs to the user. Keep it available in Custom mods.
+        window.dispatchEvent(new Event("launcher-mods-changed"));
+      }
+    }
     session.finish(signal.aborted ? "cancelled" : outcome);
   }
 }
