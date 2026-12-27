@@ -1064,7 +1064,7 @@ export function createSourceLauncher(
       }): Promise<boolean | void>;
       sessionToken?(): symbol | undefined;
       unsavedTarget?(): UnsavedViewTarget | undefined;
-      checkUnsaved?(): Promise<boolean>;
+      checkUnsaved?(): Promise<boolean | undefined>;
     }
   >([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
