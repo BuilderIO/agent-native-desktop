@@ -516,6 +516,7 @@ type Reply = Partial<SourceStatus> & {
   nativeReady?: boolean;
   mailcraftRunning?: boolean;
   mailcraftPrevious?: boolean;
+  mailcraftHasMail?: boolean;
   mailcraftCopies?: readonly { id: string; date: number }[];
   editionUrl?: string;
   css?: string;

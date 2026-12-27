@@ -961,6 +961,7 @@ export function createSourceLauncher(
     ? createEditorSourceEditions(NodePath.join(root, "editor-source"), {
         basePatchesDir: editorModsDir,
         servingEdition: packages?.servingEdition,
+        keepUnfinishedOnRemove: true,
       })
     : undefined;
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
@@ -2773,7 +2774,7 @@ export function createSourceLauncher(
       if (pid) tileNativeApp(owner, pid, nativeExternalTile);
       return {
         mailcraftRunning: !!pid,
-        mailcraftPrevious: (await mailcraft.listMailboxes()).length > 0,
+        ...(await mailcraft.mailboxStatus()),
       };
     }
     if (action === "appflowyLaunch") {
@@ -3542,7 +3543,7 @@ export function createSourceLauncher(
         if (mailcraft && id === "mailcraft")
           return {
             ...reply,
-            mailcraftPrevious: (await mailcraft.listMailboxes()).length > 0,
+            ...(await mailcraft.mailboxStatus()),
             // Open can restore a missing Dock bundle. A status probe must not replace it.
             nativeReady:
               action === "editorStatus"
@@ -4379,13 +4380,10 @@ export function createSourceLauncher(
       }
       await installer.removeApp(id, async () => {
         const spec = editorSourceById(id);
-        if (id === "mailcraft" && browserMail) {
-          // Check the running Mac edition before removing even the old browser build.
-          await mailcraft?.requireClosed();
-          await browserMail.remove(id);
-        }
+        // A refused Mac uninstall must leave the browser build and its mods intact.
+        if (id === "mailcraft" && browserMail) await editorEditions.remove(id);
         if (spec) await stockDownloads.remove(spec);
-        await editorEditions.remove(id);
+        await packageEditions(id).remove(id);
         await styles.remove(id);
       });
     },

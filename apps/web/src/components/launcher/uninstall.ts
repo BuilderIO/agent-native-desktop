@@ -138,9 +138,7 @@ async function uninstallDetails(app: ArtcraftApp): Promise<Details | undefined> 
   const status = catalog?.reviewedStatus;
   const items = status?.items?.filter((item) => item.appId === id);
   return {
-    ...(id === "mailcraft" &&
-      hasMacTools &&
-      typeof editor?.saved === "boolean" && { macMail: editor.saved }),
+    ...(id === "mailcraft" && { macMail: editor?.mailcraftHasMail !== false }),
     ids: items?.filter((item) => item.installed).map((item) => item.id),
     names:
       !status?.error &&
@@ -184,7 +182,12 @@ async function confirmUninstall(
       const current = await uninstallDetails(target);
       // Never delete Mac mail after a browser-only confirmation if the install changed
       // or its status could not be verified.
-      if (appId === "mailcraft" && hasMacTools && !approved?.macMail && current?.macMail !== false)
+      if (
+        appId === "mailcraft" &&
+        hasMacTools &&
+        approved?.macMail === false &&
+        current?.macMail !== false
+      )
         return "declined";
       if (current?.unsaved || (await unsavedEditor(appId))) return "declined";
       const mods = current?.ids ?? current?.names;
@@ -242,7 +245,7 @@ async function confirmUninstall(
       app.id === "mailcraft"
         ? [
             m(msg("This removes MailCraft and its mods. Your browser mailbox and chats stay.")),
-            ...(details?.macMail
+            ...(hasMacTools && details?.macMail !== false
               ? [
                   m(
                     msg(

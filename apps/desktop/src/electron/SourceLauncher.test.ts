@@ -5160,7 +5160,57 @@ it("serves a saved browser MailCraft mod independently of the Mac edition", asyn
     );
     expect(await app.handle({ action: "editorStatus", id: "mailcraft" })).toMatchObject({
       nativeReady: false,
+      mailcraftHasMail: false,
     });
+    // Restore can remove the last Mac build without removing its current mailbox.
+    const folder = NodePath.join(root.path, "mailcraft/MailCraft/mailboxes/default");
+    await NodeFSP.mkdir(folder, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(folder, "mailbox.mailcraft"), "{}");
+    expect(await app.handle({ action: "editorStatus", id: "mailcraft" })).toMatchObject({
+      saved: false,
+      mailcraftHasMail: true,
+      mailcraftPrevious: false,
+    });
+  } finally {
+    await app.dispose();
+  }
+});
+
+it("leaves the browser build alone when Mac MailCraft removal is refused", async () => {
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "mail-remove-"),
+  );
+  await damagedEdition(root.path, "mailcraft-mac");
+  const browser = NodePath.join(root.path, "editor-source/mailcraft/.uninstall-abc123");
+  await NodeFSP.mkdir(browser, { recursive: true });
+  const app = createSourceLauncher(root.path);
+  try {
+    await expect(app.beforeEditorRemove("mailcraft")).rejects.toThrow();
+    expect(await NodeFSP.readdir(browser)).toEqual([]);
+  } finally {
+    await app.dispose();
+  }
+});
+
+it("keeps unfinished browser MailCraft work outside the active installation", async () => {
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "mail-remove-"),
+  );
+  const { dir } = await damagedEdition(root.path, "mailcraft");
+  await NodeFSP.mkdir(NodePath.join(dir, "workspace"));
+  await NodeFSP.writeFile(NodePath.join(dir, "workspace/edit"), "unfinished");
+  const app = createSourceLauncher(root.path);
+  try {
+    await app.beforeEditorRemove("mailcraft");
+    const source = NodePath.dirname(dir);
+    const entries = await NodeFSP.readdir(source);
+    expect(entries).not.toContain("mailcraft");
+    const kept = entries.find((name) => name.startsWith(".kept-mailcraft-"));
+    expect(await NodeFSP.readFile(NodePath.join(source, kept!, "workspace/edit"), "utf8")).toBe(
+      "unfinished",
+    );
   } finally {
     await app.dispose();
   }

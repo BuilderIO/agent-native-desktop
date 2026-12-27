@@ -263,6 +263,13 @@ export function createMailCraftApp(
         m(msg("Quit MailCraft first so it can save your work.")),
       );
   }
+  async function mailboxStatus() {
+    const { copies, current } = await selection(mailboxes);
+    return {
+      mailcraftHasMail: copies.length > 0,
+      mailcraftPrevious: copies.some((copy) => copy.id !== current),
+    };
+  }
   async function listMailboxes() {
     const { copies, current } = await selection(mailboxes);
     return copies.filter((copy) => copy.id !== current);
@@ -371,5 +378,5 @@ export function createMailCraftApp(
       starting = false;
     }
   }
-  return { launch, requireClosed, running, listMailboxes };
+  return { launch, requireClosed, running, listMailboxes, mailboxStatus };
 }

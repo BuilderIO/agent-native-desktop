@@ -244,6 +244,7 @@ export interface EditorPackageStatusInfo {
 }
 
 export interface EditorSourceEditionsOptions {
+  readonly keepUnfinishedOnRemove?: boolean;
   readonly servingEdition?: ((id: string, editionId: string) => boolean) | undefined;
   readonly beforeEditionSwitch?: (id: string) => Promise<void>;
   readonly onFallback?: (name: string) => void;
@@ -4516,12 +4517,7 @@ export function createEditorSourceEditions(
       );
     }
 
-    async function remove() {
-      await options.beforeEditionSwitch?.(id);
-      if (!(await exists(root))) return;
-      await checkDirectory(root);
-      if (!(await exists(paths.appDir))) return;
-      await checkDirectory(paths.appDir);
+    async function planRemoval() {
       const state = await read();
       // Once the pointer moves, retry can finish deleting the detached files
       // without requiring the partially removed checkout to work.
@@ -4533,7 +4529,13 @@ export function createEditorSourceEditions(
               force: true,
             });
         }
-        if (!(await NodeFSP.readdir(paths.appDir)).length) await NodeFSP.rmdir(paths.appDir);
+        const remaining = await NodeFSP.readdir(paths.appDir);
+        if (!remaining.length) await NodeFSP.rmdir(paths.appDir);
+        else if (
+          options.keepUnfinishedOnRemove &&
+          remaining.some((name) => /^workspace(?:-[a-zA-Z0-9]{6})?$/.test(name))
+        )
+          throw new Error("Missing editor installation record.");
         return;
       }
       if (state.preview || state.pendingTree)
@@ -4555,6 +4557,28 @@ export function createEditorSourceEditions(
         entries.some((entry) => entry.kind === "edit") ||
         (state.saved && state.saved.sourceDigest !== unmodifiedSource && !entries.length);
       await unchanged(state);
+      return { state, preserve };
+    }
+
+    async function remove() {
+      await options.beforeEditionSwitch?.(id);
+      if (!(await exists(root))) return;
+      await checkDirectory(root);
+      if (!(await exists(paths.appDir))) return;
+      await checkDirectory(paths.appDir);
+      let plan;
+      try {
+        plan = await planRemoval();
+      } catch (error) {
+        // The old browser editor has no remaining UI to finish or discard a draft.
+        if (!options.keepUnfinishedOnRemove) throw error;
+        const kept = await NodeFSP.mkdtemp(NodePath.join(root, `.kept-${id}-`));
+        await NodeFSP.rename(paths.appDir, kept);
+        savedAppsChanged();
+        return;
+      }
+      if (!plan) return;
+      const { state, preserve } = plan;
       // Keep personal source and its Git history out of both the active
       // inventory and the workspace path reused by a subsequent Get.
       const retained = preserve
