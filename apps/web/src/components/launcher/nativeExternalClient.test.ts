@@ -47,10 +47,9 @@ it("matches all enabled native app and mod IDs to the desktop installer", async 
     name: "OpenWhispr",
     version: manifests.openwhispr?.version,
     source: manifests.openwhispr?.sourceUrl,
-    storeEnabled: false,
+    storeEnabled: true,
   });
-  expect(nativeExternalDiscoveryMods("openwhispr")).toEqual([]);
-  expect(nativeExternalListing("openwhispr")?.mods.map((mod) => mod.id)).toEqual([
+  expect(nativeExternalDiscoveryMods("openwhispr").map((mod) => mod.id)).toEqual([
     "transcript-corrections",
     "caption-check",
   ]);

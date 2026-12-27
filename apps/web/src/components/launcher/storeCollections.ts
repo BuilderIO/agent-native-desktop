@@ -67,6 +67,7 @@ const collections = [
       "musescore",
       "hex",
       "meetily",
+      "openwhispr",
       "helio",
       "audacity",
       "hyperframes",

@@ -18,7 +18,7 @@ import { FLUSH_EDITORS_EVENT, protectedEditors } from "@agent-native/shell/unsav
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { msg, part, plural, type GT } from "gt-react";
 import { m } from "~/i18n/messages";
-import { mailCraftQuitMessage } from "./launcherError";
+import { uninstallQuitMessage } from "./launcherError";
 import { toastManager } from "../ui/toast";
 import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { hasLocalWebMods } from "./LocalWebMods";
@@ -205,7 +205,7 @@ async function confirmUninstall(
         : undefined;
       const removed = await removeEditor(target, verify);
       if (removed === "busy") {
-        toastManager.add({ type: "error", title: mailCraftQuitMessage() });
+        toastManager.add({ type: "error", title: uninstallQuitMessage(appId) });
         return "busy";
       }
       if (!removed || removalReceipt(appId)) return "failed";

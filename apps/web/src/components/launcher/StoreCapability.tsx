@@ -98,7 +98,15 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "hex":
         return gt`Hex opens in a separate window with its own profile. The first time you open Hex, it automatically downloads about 733 MB of speech model files. Dictation requires Microphone and Accessibility access in macOS.`;
       case "openwhispr":
-        return gt`OpenWhispr needs an Apple silicon Mac with macOS 12 or later. Get downloads the app (376 MB). Setup requires Microphone access, even for file imports. For local transcription, download a speech model in OpenWhispr (about 556 MB for Ribbon 1).`;
+        return (
+          gt`OpenWhispr needs an Apple silicon Mac with macOS 12 or later. Get downloads the app (376 MB). Setup requires Microphone access, even for file imports. For local transcription, download a speech model in OpenWhispr (about 556 MB for Ribbon 1).` +
+          " " +
+          gt`Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.` +
+          " " +
+          gt`OpenWhispr’s update button can’t install updates here. Update Agent-Native instead.` +
+          " " +
+          gt`Both copies of OpenWhispr share Keychain items. Erasing local data in either copy can make saved API keys and sign-in unavailable in both.`
+        );
       case "meetily":
         return gt`Meetily Community needs an Apple silicon Mac. Get downloads the app (48.1 MB) and five model files from Hugging Face (3.41 GB). Uninstall keeps your meetings, recordings and models. You can import audio without microphone access. Allow Accessibility to attach text, edit the meeting title or use transcript tools.`;
       case "helio":
