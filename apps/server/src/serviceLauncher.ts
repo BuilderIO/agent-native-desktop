@@ -391,7 +391,7 @@ export async function readServiceEnvironment(
 }
 
 // Opened read-write: Windows refuses to flush a handle without write access.
-async function syncFile(filePath: string): Promise<void> {
+export async function syncFile(filePath: string): Promise<void> {
   const handle = await NodeFSP.open(filePath, "r+");
   try {
     await handle.sync();
@@ -401,7 +401,7 @@ async function syncFile(filePath: string): Promise<void> {
 }
 
 // Fsync makes renames durable; Windows returns EPERM and NTFS journals them itself.
-async function syncDirectory(directory: string): Promise<void> {
+export async function syncDirectory(directory: string): Promise<void> {
   const handle = await NodeFSP.open(directory, "r");
   try {
     await handle.sync();
@@ -464,7 +464,7 @@ async function statDatabaseFiles(dbPath: string): Promise<ReadonlyArray<NodeFS.S
 }
 
 // cp -c silently copies across volumes; require one device matching the APFS system volume's filesystem type.
-async function backupCanClone(dbPath: string, backupRoot: string): Promise<boolean> {
+export async function backupCanClone(dbPath: string, backupRoot: string): Promise<boolean> {
   // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launcher has no Effect runtime.
   const platform = process.platform;
   if (platform === "darwin") {
@@ -561,6 +561,16 @@ async function copyWithoutOpening(source: string, destination: string): Promise<
   // oxlint-disable-next-line t3code/no-global-process-runtime -- Standalone launcher has no Effect runtime.
   if (process.platform === "win32") return NodeFSP.copyFile(source, destination);
   if (!(await runCp([source, destination]))) throw new Error(`cp ${source} failed.`);
+}
+
+// Opening and closing another descriptor in this process would drop SQLite's POSIX locks.
+export async function copyLockedDatabaseFile(
+  source: string,
+  destination: string,
+  signal?: AbortSignal,
+) {
+  await copyDatabaseFile(source, destination, signal, copyWithoutOpening);
+  await syncFile(destination);
 }
 
 // Copies the main file while the server runs; an open read transaction stops SQLite resetting the WAL,
@@ -710,13 +720,11 @@ async function backupDatabaseOnce(
         const source = `${dbPath}${suffix}`;
         if (suffix !== "" && !(await pathExists(source))) continue;
         const destination = databaseBackupFile(stagingDir, suffix);
-        await copyDatabaseFile(
-          source,
-          destination,
-          signal,
-          snapshot === undefined ? undefined : copyWithoutOpening,
-        );
-        await syncFile(destination);
+        if (snapshot) await copyLockedDatabaseFile(source, destination, signal);
+        else {
+          await copyDatabaseFile(source, destination, signal);
+          await syncFile(destination);
+        }
       }
     } finally {
       snapshot?.close();
