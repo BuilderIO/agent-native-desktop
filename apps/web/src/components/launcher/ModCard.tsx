@@ -218,7 +218,7 @@ export function ModCard(props: ModCardProps) {
   const chat = viewProgress ? (
     <ModChatLink
       progress={"pending" in props && !!props.pending}
-      showLabel={tile || detail}
+      showLabel={detail}
       onClick={() => void viewProgress()}
     />
   ) : null;
@@ -398,13 +398,14 @@ export function ModCard(props: ModCardProps) {
           pitch={pitch || summary}
           image={images[0]}
           video={video}
+          icon={icon}
           badge={badge}
           onSelect={showDetails}
           triggerRef={restoreTrigger}
           action={
             <>
               {action}
-              {chat}
+              {"viewProgress" in props && <span data-mod-chat="">{chat}</span>}
               {!chat && setupNote && (
                 <span role="status" className="min-w-0 truncate text-xs font-medium">
                   {setupNote}

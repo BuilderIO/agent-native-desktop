@@ -241,13 +241,20 @@ it("reopens only the recorded Anarlog process and refuses a missing window", asy
   try {
     const installed = await apps.install("anarlog");
     const run = execFile.getMockImplementation()!;
-    let windows = "1";
+    let windows: string | undefined = "1";
     let registration = "pending 1700000000.123456";
     execFile.mockImplementation(async (file, args) => {
-      if (file === "/test/store-tools") return { stdout: registration, stderr: "" };
+      if (file === "/test/store-tools") {
+        if (args[0] === "--anarlog-in-use")
+          return { stdout: spawn.mock.calls.length ? "1" : "0", stderr: "" };
+        return { stdout: registration, stderr: "" };
+      }
       if (file === "/bin/ps") return { stdout: `S ${executable} --profile ${profile}`, stderr: "" };
-      if (file === "/usr/bin/osascript")
-        return { stdout: args.length === 5 ? "0" : windows, stderr: "" };
+      if (file === "/usr/bin/osascript") {
+        if (args.length === 5) return { stdout: "0", stderr: "" };
+        if (windows === undefined) throw new Error("Command failed: " + args.join(" "));
+        return { stdout: windows, stderr: "" };
+      }
       return run(file, args);
     });
     await expect(apps.launch("anarlog")).rejects.toThrow(/still starting/);
@@ -256,6 +263,15 @@ it("reopens only the recorded Anarlog process and refuses a missing window", asy
       ["-p", expect.any(String), executable, "--profile", profile],
       expect.objectContaining({ HOME: profile }),
     );
+    // Even before registration, a second Open must not reuse the same library in a new process.
+    await expect(apps.launch("anarlog")).rejects.toThrow(/still starting/);
+    expect(spawn).toHaveBeenCalledTimes(1);
+    expect(execFile).toHaveBeenCalledWith("/test/store-tools", [
+      "--anarlog-status",
+      String(process.pid),
+      installed.appPath,
+      profile,
+    ]);
     registration = "1700000000.123456";
     expect((await apps.launch("anarlog")).running).toBe(true);
     expect(execFile).toHaveBeenCalledWith("/usr/bin/osascript", [
@@ -270,6 +286,10 @@ it("reopens only the recorded Anarlog process and refuses a missing window", asy
     ]);
     windows = "0";
     await expect(apps.launch("anarlog")).rejects.toThrow(/Could not show/);
+    windows = undefined;
+    await expect(apps.launch("anarlog")).rejects.toThrow(
+      /^Could not show the running Anarlog window\.$/,
+    );
     registration = "1700000000.123457";
     expect((await apps.status("anarlog")).running).toBe(false);
     expect(spawn).toHaveBeenCalledTimes(1);
@@ -284,18 +304,18 @@ it("checks the Anarlog bundle again just before removal, even without a register
   try {
     await apps.install("anarlog");
     const run = execFile.getMockImplementation()!;
-    const paths = ["", "/bin/ps", executable, "/bin/ps", "/bin/ps"];
+    const usage = ["", "0", "1", "0", "0"];
     execFile.mockImplementation(async (file, args) => {
       if (file === "/usr/bin/osascript") return { stdout: "0", stderr: "" };
-      if (file === "/bin/ps" && args.includes("comm="))
-        return { stdout: paths.shift() ?? "", stderr: "" };
+      if (file === "/test/store-tools" && args[0] === "--anarlog-in-use")
+        return { stdout: usage.shift() ?? "", stderr: "" };
       return run(file, args);
     });
     await expect(apps.remove("anarlog")).rejects.toThrow(/Could not check/);
     await expect(apps.remove("anarlog")).rejects.toThrow(/Quit Anarlog/);
     expect(await NodeFSP.readFile(executable, "utf8")).toBe("inert");
     await apps.remove("anarlog");
-    expect(paths).toEqual([]);
+    expect(usage).toEqual([]);
     await expect(NodeFSP.stat(executable)).rejects.toMatchObject({ code: "ENOENT" });
   } finally {
     await NodeFSP.rm(root, { recursive: true, force: true });
@@ -308,12 +328,14 @@ it("does not expose private paths when Anarlog registration fails", async () => 
     await apps.install("anarlog");
     const run = execFile.getMockImplementation()!;
     execFile.mockImplementation(async (file, args) => {
+      if (file === "/test/store-tools" && args[0] === "--anarlog-in-use")
+        return { stdout: "0", stderr: "" };
       if (file === "/test/store-tools") throw new Error("Command failed: " + args.join(" "));
       if (file === "/usr/bin/osascript") return { stdout: "0", stderr: "" };
       return run(file, args);
     });
     await expect(apps.launch("anarlog")).rejects.toThrow(
-      /^Could not verify the managed Anarlog process\.$/,
+      /^Could not verify Anarlog\. Open Anarlog from Agent-Native\.$/,
     );
   } finally {
     await NodeFSP.rm(root, { recursive: true, force: true });

@@ -91,8 +91,7 @@ const catalog = createStoreCatalog({
 });
 
 // The shared catalog can include apps before their login behavior is ready for Desktop.
-const listed = (app: BaseStoreApp) =>
-  app.id !== "openwhispr" && app.id !== "handy" && app.id !== "anarlog";
+const listed = (app: BaseStoreApp) => app.id !== "handy" && app.id !== "anarlog";
 export const storeSearchCatalog = catalog.storeSearchCatalog.filter(listed);
 export const searchStoreApps: typeof catalog.searchStoreApps = (query, category) =>
   catalog.searchStoreApps(query, category).filter(listed);

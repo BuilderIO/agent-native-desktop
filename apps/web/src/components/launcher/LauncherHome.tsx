@@ -1560,6 +1560,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       <PromoCard
         key={mod.key}
         mod
+        icon={<ModArtwork id={mod.id} small />}
         badge={modAppBadge(mod.appId)}
         id={mod.id}
         name={mod.name}

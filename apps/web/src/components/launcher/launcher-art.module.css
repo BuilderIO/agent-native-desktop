@@ -59,12 +59,13 @@
   aspect-ratio: 16 / 10;
   border-radius: 13px 13px 0 0;
 }
-/* Media spans the frame. Wide shapes rest on the text and tall ones lose their bottom edge. */
+/* Pictures start at the tile's top edge and span it. Wide ones leave their spare height above the
+   text, so the names in a row line up. Tall ones lose their bottom edge. */
 .media {
   position: absolute;
   inset: 0;
   display: grid;
-  align-items: safe end;
+  align-items: start;
   overflow: hidden;
   border-radius: inherit;
 }
@@ -88,8 +89,9 @@
   width: 100%;
   min-width: 0;
 }
-/* Mod pictures carry an app badge on their lower edge, and mods can have several actions. */
+/* Mods sit in pairs, so their names line up even when one description is longer. */
 .tile[data-mod] .heading {
+  align-self: stretch;
   align-items: flex-start;
 }
 .feature {
@@ -145,6 +147,14 @@
 .modActions {
   gap: 6px;
 }
+/* Always takes its space, so Get stays put when the chat link appears. */
+.modActions [data-mod-chat] {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+}
 .previewLink {
   display: inline-flex;
   flex-shrink: 0;
@@ -158,9 +168,16 @@
   font-weight: 600;
 }
 @container (width >= 480px) {
-  .tile[data-art] .cover {
-    flex-direction: row;
+  .cover {
+    flex-flow: row wrap;
     align-items: center;
+  }
+  /* Mods can have several actions. Ones that don't fit beside the name move below it. */
+  .heading {
+    flex: 1 1 14rem;
+  }
+  .modActions [data-mod-chat] {
+    order: -1;
   }
 }
 /* Featured shows one app at a time, so the picture sits beside the text when there is room. */
@@ -181,7 +198,7 @@
     align-items: safe center;
   }
   .hero .tile .cover {
-    flex-direction: column;
+    flex-flow: column;
     align-items: flex-start;
     justify-content: center;
     padding: clamp(16px, 3cqw, 40px);
@@ -216,11 +233,15 @@
   height: 100%;
   object-fit: contain;
 }
-.picture .appBadge {
-  bottom: -12px;
+.modIcon {
+  position: relative;
+  flex-shrink: 0;
+}
+.modIcon .appBadge {
+  bottom: -4px;
   left: auto;
-  inset-inline-start: 16px;
-  height: 36px;
+  inset-inline-end: -4px;
+  height: 20px;
   transform: none;
 }
 .orcaIcon {

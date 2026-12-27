@@ -241,12 +241,18 @@ export function StoreTile({
           <div className={styles.media}>
             <TilePicture src={image} video={video} />
           </div>
-          {badge}
         </div>
       )}
       <div className={styles.cover}>
         <div className={styles.heading}>
-          {icon}
+          {badge ? (
+            <span className={styles.modIcon}>
+              {icon}
+              {badge}
+            </span>
+          ) : (
+            icon
+          )}
           <button
             type="button"
             ref={triggerRef}

@@ -2950,12 +2950,3 @@ it("keeps an approved Meetily repair cancellable without blocking another Open",
     vi.doUnmock("~/confirmDialog");
   }
 });
-
-it("rejects chat Get for OpenWhispr before contacting the installer", async () => {
-  setup();
-  const source = vi.fn();
-  vi.stubGlobal("launcherPackages", { source, t3Supported: true });
-  const library = await import("./library");
-  expect(await library.acquireById("openwhispr", "get")).toEqual({ status: "unavailable" });
-  expect(source).not.toHaveBeenCalled();
-});

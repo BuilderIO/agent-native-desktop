@@ -131,7 +131,40 @@ if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--hex-selectio
 
 MainActor.assumeIsolated {
     let args = CommandLine.arguments
-    if args.count == 5 && args[1] == "--anarlog-start" {
+    if args.count == 3 && args[1] == "--anarlog-in-use" {
+        // The private bundle belongs to this user. Return only whether it is busy,
+        // never other processes' paths. Reject incomplete snapshots.
+        let bundle = URL(fileURLWithPath: args[2], isDirectory: true)
+        guard bundle.lastPathComponent == "Anarlog.app" else { exit(2) }
+        guard let actual = Darwin.realpath(bundle.path, nil) else {
+            if errno == ENOENT { print("0"); exit(0) }
+            exit(2)
+        }
+        let prefix = String(cString: actual) + "/"
+        free(actual)
+        let kind = UInt32(PROC_UID_ONLY)
+        let stride = MemoryLayout<pid_t>.stride
+        let bytes = proc_listpids(kind, getuid(), nil, 0)
+        guard bytes > 0 else { exit(2) }
+        var pids = [pid_t](repeating: 0, count: Int(bytes) / stride + 64)
+        let capacity = Int32(pids.count * stride)
+        let used = proc_listpids(kind, getuid(), &pids, capacity)
+        guard used > 0, used < capacity, Int(used) % stride == 0 else { exit(2) }
+        var path = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        for pid in pids.prefix(Int(used) / stride) {
+            guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else {
+                if errno == ESRCH { continue }
+                exit(2)
+            }
+            if String(cString: path).hasPrefix(prefix) {
+                print("1")
+                exit(0)
+            }
+        }
+        print("0")
+        exit(0)
+    }
+    if args.count == 5 && (args[1] == "--anarlog-start" || args[1] == "--anarlog-status") {
         guard let pid = pid_t(args[2]), pid > 0,
               let birth = NativeGuestWindow.start(pid) else { exit(2) }
         let bundle = URL(fileURLWithPath: args[3], isDirectory: true)
@@ -140,7 +173,9 @@ MainActor.assumeIsolated {
         guard args[4] == profile.path,
               MeetingReview.isCanonical(profile),
               MeetingReview.isCanonical(bundle) else { exit(2) }
-        for _ in 0..<120 {
+        // Wait for registration only on initial launch, never on a status read.
+        let attempts = args[1] == "--anarlog-start" ? 120 : 1
+        for attempt in 0..<attempts {
             guard NativeGuestWindow.start(pid) == birth else { exit(2) }
             if let host = NSRunningApplication(processIdentifier: pid), !host.isTerminated,
                host.bundleIdentifier == "com.hyprnote.stable",
@@ -160,7 +195,9 @@ MainActor.assumeIsolated {
                 print(birth)
                 exit(0)
             }
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+            if attempt + 1 < attempts {
+                RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+            }
         }
         guard NativeGuestWindow.start(pid) == birth else { exit(2) }
         print("pending " + birth)

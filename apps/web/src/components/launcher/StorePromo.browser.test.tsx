@@ -341,7 +341,10 @@ it("spans every tile with its picture on one neutral surface", async () => {
     const style = getComputedStyle(tile);
     expect(style.backgroundImage, id).toBe("none");
     surfaces.add(style.backgroundColor);
-    expect(image.getBoundingClientRect().width, id).toBeCloseTo(tile.clientWidth, 0);
+    const picture = image.getBoundingClientRect();
+    expect(picture.width, id).toBeCloseTo(tile.clientWidth, 0);
+    // No strip above a wide picture.
+    expect(picture.top - tile.getBoundingClientRect().top, id).toBeCloseTo(1, 0);
   }
   expect(surfaces.size).toBe(1);
 });
@@ -484,12 +487,15 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   const popular = screen.getByRole("region", { name: "Popular mods" });
   await expect.element(popular).toBeVisible();
   const tile = popular.element().querySelector('[data-mod="zen-agent-split-view"]')!;
-  const [photo, icon] = tile.querySelectorAll("img");
-  await Promise.all([photo!.decode(), icon!.decode()]);
-  const bounds = photo!.getBoundingClientRect();
+  // The app's icon sits on the corner of the mod's own icon, beside the name.
+  const [photo, art, icon] = tile.querySelectorAll("img");
+  await Promise.all([photo!.decode(), art!.decode(), icon!.decode()]);
+  const bounds = art!.getBoundingClientRect();
   const badge = icon!.getBoundingClientRect();
+  expect(bounds.top).toBeGreaterThan(photo!.getBoundingClientRect().bottom);
   expect(badge.width).toBeCloseTo(badge.height, 0);
-  expect(badge.left - bounds.left).toBeCloseTo(16, 0);
+  expect(badge.right).toBeGreaterThan(bounds.right);
+  expect(badge.left).toBeLessThan(bounds.right);
   expect(badge.bottom).toBeGreaterThan(bounds.bottom);
   expect(badge.top).toBeLessThan(bounds.bottom);
   await expect
