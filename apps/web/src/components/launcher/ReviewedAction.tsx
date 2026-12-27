@@ -59,12 +59,15 @@ function undoUnavailable(item: ReviewedMod) {
 }
 
 function repairChat(item: ReviewedMod) {
-  return item.installChat || item.phase === "cancelled"
+  return item.installChat ||
+    item.phase === "cancelled" ||
+    item.failure?.kind === "mailcraft-running"
     ? undefined
     : (item.adaptationChat ?? savedRepair(item));
 }
 
 function savedUpdate(item: ReviewedMod) {
+  if (item.failure?.kind === "mailcraft-running") return;
   if (!item.installed || item.operation !== "update" || item.phase !== "failed") return;
   const target = { appId: item.appId, modId: item.id, action: "update" as const };
   return hasBackgroundAction(target) ? target : undefined;
@@ -262,7 +265,7 @@ function primaryAction(
   if (item.canAdapt && !item.installed && !item.connectAI)
     return { label: gt`Get`, adapt: true, run: () => void controller.install([id]) };
   if (undoUnavailable(item)) return { label: "" };
-  if (item.installChat && !item.installed)
+  if (item.installChat && !item.installed && item.failure?.kind !== "mailcraft-running")
     return { label: gt`Get`, run: () => void controller.install([id]) };
   if (
     phase === "failed" ||

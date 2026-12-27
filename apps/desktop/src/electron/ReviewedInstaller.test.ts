@@ -1446,3 +1446,28 @@ it("names a mod by its patch, which can change under the same id", async () => {
   expect(await job.patchDigest("editor", "editor:missing")).toBeUndefined();
   await job.close();
 });
+
+it.each(["reviewedInstall", "reviewedRemove", "reviewedUpdate"] as const)(
+  "%s reports a running MailCraft without repair and accepts a fresh attempt after quit",
+  async (action) => {
+    const job = action === "reviewedInstall" ? fixture() : updateFixture();
+    const message = "Quit MailCraft first so it can save your work.";
+    job.prepare.mockRejectedValueOnce(new ReviewedError("mailcraft-running", message));
+    await job.handle(action, ["editor:c"], undefined, true);
+    await job.idle("editor");
+    const row = job.status().reviewedStatus.items[2]!;
+    expect(row).toMatchObject({
+      phase: "failed",
+      failure: { kind: "mailcraft-running" },
+      error: message,
+      canAdapt: false,
+      canDiagnose: false,
+    });
+    expect(job.apply).not.toHaveBeenCalled();
+    await job.handle(action, ["editor:c"], undefined, true);
+    await job.idle("editor");
+    expect(job.apply).toHaveBeenCalledOnce();
+    expect(job.status().reviewedStatus.items[2]?.attempt?.id).not.toBe(row.attempt?.id);
+    await job.close();
+  },
+);
