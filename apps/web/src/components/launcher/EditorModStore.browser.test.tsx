@@ -15,7 +15,7 @@ import { modJobStore } from "./modJobs";
 import { runBackgroundAction } from "./backgroundAction";
 import { EditorModStore } from "./EditorModStore";
 import { EditorSourceMod } from "./EditorSourceMod";
-import { editors } from "./library";
+import { acquire, closeEditor, editors, liveTab } from "./library";
 import { ReviewedCard } from "./AppDetailMods";
 import { SidebarModCard, sidebarListing } from "./SidebarModCard";
 import { T3ModCard } from "./T3ModCard";
@@ -673,6 +673,41 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
     expect.objectContaining({ appId: "excalidraw", action: "update", modId: "source-edition" }),
   );
   expect(writes()).toEqual([{ action: "editorUpgrade", id: "excalidraw" }]);
+});
+
+it("offers Reopen after updating an open SolidCraft without remounting its document", async () => {
+  const app = editors.find((entry) => entry.id === "solidcraft")!;
+  const reload = vi.fn();
+  const status = {
+    prepared: true,
+    saved: true,
+    version: "0.62.0",
+    activeVersion: "0.61.0",
+    updatePending: true,
+  };
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "editorStatus") return { ...status };
+    if (action === "editorCheckpoints") return { dirty: false };
+    if (action === "editorUpgrade") {
+      status.activeVersion = status.version;
+      status.updatePending = false;
+      return { ...status };
+    }
+    return { reviewedStatus: { busy: false, canRetry: false, items: [] } };
+  });
+  await acquire({ ...app, url: "about:blank" }, "open");
+  try {
+    await using screen = await render(<Drawer id={app.id} onEditionChange={reload} />);
+    await button("Update SolidCraft").click();
+    await expect
+      .element(screen.getByText("Updates applied. Reopen SolidCraft to use them."))
+      .toBeVisible();
+    await expect.element(button("Reopen")).toBeEnabled();
+    expect(liveTab(app.id)?.pendingMods).toContain("source-edition");
+    expect(reload).not.toHaveBeenCalled();
+  } finally {
+    closeEditor(app.id);
+  }
 });
 
 it("shows both installed mods and one preview notice without exposing either update path", async () => {

@@ -433,8 +433,11 @@ export const recoverEditedCreationAfterDelivery = Effect.fn("ThreadOutbox.recove
         kept.attachments.filter((attachment) => !existingAttachmentIds.has(attachment.id)),
         { restore: true },
       );
+      const draftPick = getComposerDraftSnapshot(draftKey).modelSelection;
       updateComposerDraftSettings(draftKey, {
-        ...(kept.modelSelection !== undefined ? { modelSelection: kept.modelSelection } : {}),
+        ...(kept.modelSelection !== undefined && draftPick === undefined
+          ? { modelSelection: kept.modelSelection }
+          : {}),
         ...(kept.runtimeMode !== undefined ? { runtimeMode: kept.runtimeMode } : {}),
         ...(kept.interactionMode !== undefined ? { interactionMode: kept.interactionMode } : {}),
       });
@@ -540,8 +543,13 @@ export const restoreRejectedQueuedMessage = Effect.fn("ThreadOutbox.restoreRejec
         ),
       );
       if (editing()) return yield* withdraw(getComposerDraftSnapshot(draftKey));
+      const draftPick = getComposerDraftSnapshot(draftKey).modelSelection;
       updateComposerDraftSettings(draftKey, {
-        ...(queuedMessage.modelSelection ? { modelSelection: queuedMessage.modelSelection } : {}),
+        ...(queuedMessage.modelSelection &&
+        originalDraft.modelSelection === undefined &&
+        draftPick === undefined
+          ? { modelSelection: queuedMessage.modelSelection }
+          : {}),
         ...(queuedMessage.runtimeMode ? { runtimeMode: queuedMessage.runtimeMode } : {}),
         ...(queuedMessage.interactionMode
           ? { interactionMode: queuedMessage.interactionMode }

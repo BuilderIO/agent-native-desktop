@@ -9,7 +9,8 @@ import {
   LAUNCHER_SOURCE_PREPARING_CHANNEL,
   LAUNCHER_T3_UPDATE_CHANNEL,
 } from "../ipc/channels.ts";
-import type { LauncherPackageUpgrade, LauncherTransfer } from "./LauncherPackages.ts";
+import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import type { LauncherPackageUpgrade, createLauncherPackages } from "./LauncherPackages.ts";
 import { createPresentonRuntime, preparePresenton } from "./PresentonRuntime.ts";
 import { createOpenDesignRuntime } from "./OpenDesignRuntime.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
@@ -758,7 +759,10 @@ export function createSourceLauncher(
     const { shell } = await import("electron");
     await shell.openExternal(url);
   },
-  ensurePackage?: (id: string, transfer: LauncherTransfer) => Promise<{ version: string }>,
+  packages?: Pick<
+    ReturnType<typeof createLauncherPackages>,
+    "ensure" | "rollback" | "installedVersion" | "holdPage" | "servingEdition"
+  >,
   transport?: CommunityTransport,
   teamServiceFor?: (environmentId: string | undefined) => TeamModService | undefined,
   editorEditionsOptions?: EditorSourceEditionsOptions,
@@ -954,6 +958,7 @@ export function createSourceLauncher(
   const browserMail = mailcraft
     ? createEditorSourceEditions(NodePath.join(root, "editor-source"), {
         basePatchesDir: editorModsDir,
+        servingEdition: packages?.servingEdition,
       })
     : undefined;
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
@@ -977,9 +982,12 @@ export function createSourceLauncher(
       return dir && NodeFS.existsSync(NodePath.join(dir, "index.html")) ? { dir } : undefined;
     },
     onFallback: reportFallback,
+    servingEdition: packages?.servingEdition,
     onStage: reportGetStage,
     ...editorEditionsOptions,
   });
+  const packageEditions = (id: string) =>
+    id === "mailcraft" && browserMail ? browserMail : editorEditions;
   const openDesign = createOpenDesignRuntime(NodePath.join(root, "opendesign"));
   function runtimeHandler(id: string, dist: string) {
     if (id !== "opendesign" && id !== "presenton") return undefined;
@@ -1612,9 +1620,8 @@ export function createSourceLauncher(
       );
     });
     const packageCheck = async () => {
-      if ((mailcraft && appId === "mailcraft") || spec.kind !== "rust-trunk" || !ensurePackage)
-        return;
-      const installed = await ensurePackage(appId, { signal });
+      if ((mailcraft && appId === "mailcraft") || spec.kind !== "rust-trunk" || !packages) return;
+      const installed = await packages.ensure(appId, "manual", { signal });
       if (operation !== "remove" && operation !== "undo" && installed.version !== spec.version)
         throw new Error("Update this editor before installing mods.");
     };
@@ -2021,11 +2028,11 @@ export function createSourceLauncher(
         id &&
         !(mailcraft && id === "mailcraft") &&
         editorSourceById(id)?.kind === "rust-trunk" &&
-        ensurePackage
+        packages
       ) {
         return withLocalModWork(() =>
           gets.start(id, requestId, owner, async (signal, publish) => {
-            const installed = await ensurePackage(id, {
+            const installed = await packages.ensure(id, "manual", {
               signal,
               beforeApply: async () => publish(),
             });
@@ -3505,6 +3512,10 @@ export function createSourceLauncher(
           return { setupIssue: "failed" as const, ...(setupError ? { setupError } : {}) };
         }
       }
+      const web =
+        mailcraft && id === "mailcraft"
+          ? undefined
+          : artcraftCatalog.find((app) => app.id === id)?.web;
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
         if (mailcraft && id === "mailcraft")
@@ -3522,8 +3533,22 @@ export function createSourceLauncher(
         };
       }
       switch (action) {
-        case "editorStatus":
-          return withEditionUrl(await editorEditions.status(id));
+        case "editorStatus": {
+          const status = await editorEditions.status(id);
+          // An earlier Desktop could publish the edition without updating its package.
+          if (
+            web &&
+            packages &&
+            status.saved &&
+            !status.updatePending &&
+            status.activeVersion === web.version
+          ) {
+            const installed = await packages.installedVersion(id);
+            if (installed && installed !== web.version)
+              return withEditionUrl({ ...status, updatePending: true });
+          }
+          return withEditionUrl(status);
+        }
         case "editorStock": {
           // Fetches the release build pinned for this app. A kept edition stays in use.
           const spec = editorSourceById(id!);
@@ -3583,8 +3608,17 @@ export function createSourceLauncher(
           return withEditionUrl(await editorEditions.save(id));
         case "editorDiscard":
           return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
-        case "editorRollback":
+        case "editorRollback": {
+          if (web && packages) {
+            packages.holdPage(id);
+            const previous = await editorEditions.rollbackVersion(id);
+            if (previous && previous !== (await packages.installedVersion(id))) {
+              await packages.rollback(id, previous);
+              return withEditionUrl(await editorEditions.status(id));
+            }
+          }
           return withEditionUrl(await editorEditions.rollback(id));
+        }
         case "editorEnsureOriginal":
           await editorEditions.ensureOriginal(id);
           return {};
@@ -3688,6 +3722,18 @@ export function createSourceLauncher(
         case "editorUpgrade": {
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
+          if (web && packages) {
+            const installed = await packages.ensure(id, "now");
+            const status = await editorEditions.status(id);
+            if (
+              status.updatePending ||
+              status.activeVersion !== installed.version ||
+              status.viewingOriginal ||
+              (status.saved && (await editorEditions.activeDist(id))?.version !== installed.version)
+            )
+              throw new Error("Could not verify the updated edition.");
+            return withEditionUrl(status);
+          }
           await editorEditions.upgrade(id, false);
           return withEditionUrl(await editorEditions.status(id));
         }
@@ -4319,14 +4365,23 @@ export function createSourceLauncher(
       if (current.previewing) {
         throw new Error("Keep or discard your active source preview before updating this editor.");
       }
-      if (context.from.version === context.to.version) return;
+      if (
+        context.from.version === context.to.version &&
+        (context.automatic || !current.updatePending)
+      )
+        return;
       if (current.version !== context.to.version) {
         throw new Error(
           `Source editing is pinned to ${current.version}; wait for matching source metadata before upgrading to ${context.to.version}.`,
         );
       }
       // Do not advance the package past an edition whose automatic replay is paused.
-      if (current.saved && current.updatePending && (await builds.paused(context.id)))
+      if (
+        context.automatic &&
+        current.saved &&
+        current.updatePending &&
+        (await builds.paused(context.id))
+      )
         throw new Error("Resume automatic builds or update the saved edition in Mods first.");
       await editorEditions.upgrade(context.id, context.automatic);
     },
@@ -4348,9 +4403,10 @@ export function createSourceLauncher(
       readonly from: { readonly version: string; readonly sha256: string };
       readonly to: { readonly version: string; readonly sha256: string };
     }): Promise<"completed" | "reverted"> {
-      if (!editorEditions.supported(context.id))
+      const editions = packageEditions(context.id);
+      if (!editions.supported(context.id))
         throw new Error("This editor is unavailable. Try restoring it again later.");
-      return editorEditions.reconcilePackageRollback(context.id, {
+      return editions.reconcilePackageRollback(context.id, {
         fromVersion: context.from.version,
         toVersion: context.to.version,
       });
@@ -4360,20 +4416,21 @@ export function createSourceLauncher(
       readonly version: string;
       readonly previousVersion?: string;
     }) {
-      if (!editorEditions.supported(context.id)) return undefined;
-      return editorEditions.inspectPackageStatus(context.id, {
+      const editions = packageEditions(context.id);
+      if (!editions.supported(context.id)) return undefined;
+      return editions.inspectPackageStatus(context.id, {
         version: context.version,
         ...(context.previousVersion ? { previousVersion: context.previousVersion } : {}),
       });
     },
     async editorEdition(id: string, packageVersion?: string) {
       if (isolatedEditions.has(id)) return undefined;
-      const editions = id === "mailcraft" && browserMail ? browserMail : editorEditions;
+      const editions = packageEditions(id);
       if (editions.supported(id)) {
         const active = await editions.activeDist(id);
         if (active) {
           if (packageVersion && active.version && active.version !== packageVersion) {
-            reportFallback(id);
+            reportFallback(editorSourceById(id)?.name ?? id);
             return undefined;
           }
           return {
