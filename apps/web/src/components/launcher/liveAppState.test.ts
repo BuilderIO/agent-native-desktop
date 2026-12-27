@@ -56,7 +56,6 @@ vi.mock("./library", () => ({
     { id: "photocraft", name: "PhotoCraft" },
     { id: "t3", name: "T3" },
     { id: "ghostty", name: "Ghostty" },
-    { id: "handy", name: "Handy" },
     { id: "hex", name: "Hex" },
     ...["zed", "dbeaver", "appflowy", "mailspring"].map((id) => ({ id, name: id })),
     { id: "zen", name: "Zen" },
@@ -492,27 +491,11 @@ function nativeFixture(app = "zed") {
   return { status, reload };
 }
 
-it.each([
-  {
-    app: "handy",
-    version: "0.10.3",
-    id: "spoken-formatting",
-    name: "Spoken formatting",
-    other: "Voice snippets",
-    location: "Choose Handy JSON",
-    controls: ["Format selection", "Expand selection"],
-  },
-  {
-    app: "hex",
-    version: "3.9.1",
-    id: "batch-transcription",
-    name: "Batch transcription",
-    other: "Vocabulary from writing",
-    location: "macOS menu bar",
-    controls: ["Choose recordings…", "Find terms"],
-  },
-])("verifies $app switches separately from its running guest", async (fixture) => {
-  const { app, version, id, name, other, location, controls } = fixture;
+it("verifies Hex switches separately from the running guest", async () => {
+  const app = "hex";
+  const id = "batch-transcription";
+  const version = "3.9.1";
+  const location = "macOS menu bar";
   const { nativeExternalListing } = await import("./nativeExternalClient");
   const listing = nativeExternalListing(app);
   expect(listing?.version).toBe(version);
@@ -536,7 +519,14 @@ it.each([
   const reply = await appControl({ action: "installMod", app, mods: [id] }, context);
   expect(reply.status).toBe("ok");
   expect(host.setMod).toHaveBeenCalledWith(app, id, true);
-  for (const part of [version, name + " is on", other + " is off", location, ...controls])
+  for (const part of [
+    version,
+    "Batch transcription is on",
+    "Vocabulary from writing is off",
+    location,
+    "Choose recordings…",
+    "Find terms",
+  ])
     expect(reply.message).toContain(part);
   expect(reply.state?.native?.nextStep).toBe(reply.message);
   expect(reply.state?.installedMods).toMatchObject([{ id, configured: true, enabled: null }]);

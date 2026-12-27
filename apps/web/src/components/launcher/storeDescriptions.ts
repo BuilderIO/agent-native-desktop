@@ -581,7 +581,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "MuseScore Studio is a free, open-source music notation and engraving suite built as an alternative to Sibelius, Finale and Dorico. Write full orchestral scores, lead sheets and guitar tablature with live playback inside an isolated Apple silicon profile.",
   ),
   handy: msg(
-    "Download a speech model once to dictate offline or transcribe audio files on your Mac with Handy. Its optional tools let you edit a copy of a Handy JSON transcript.",
+    "Handy turns speech into text on your Mac. Download a speech model once, then dictate offline or transcribe an audio file. The optional tools work on a copy of a Handy JSON transcript.",
   ),
   helio: msg(
     "Helio is a free, open-source linear music sequencer and piano roll alternative to FL Studio and Logic Pro for sketching melodies and harmonic arrangements. Organize multi-track MIDI ideas with real-time scale highlighting and built-in versioning inside an isolated Apple silicon profile.",

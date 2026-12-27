@@ -154,14 +154,13 @@ const rollbackHint =
 /* oxlint-disable t3code/no-untranslated-copy -- Instructions sent only to the agent. */
 // These are Desktop tools. Their verified switch is distinct from a guest loading a setting.
 const toolControls: Readonly<Record<string, string>> = {
-  "handy:spoken-formatting": "Choose Handy JSON → select a passage → Format selection",
-  "handy:voice-snippets": "Choose Handy JSON → Save phrase → select it → Expand selection",
   "hex:batch-transcription": "Choose recordings…",
   "hex:document-vocabulary": "Find terms",
 };
 
 function toolReadback(appId: string, status: NativeExternalAppStatus | null) {
   if (
+    appId !== "hex" ||
     !status ||
     status.id !== appId ||
     !managedNativeApp(status) ||
@@ -179,11 +178,7 @@ function toolReadback(appId: string, status: NativeExternalAppStatus | null) {
     return [`${mod.name} is ${state}. When on, use ${control}.`];
   });
   if (!switches.length) return null;
-  const location =
-    appId === "handy"
-      ? "Go to Apps & Mods → Handy → Handy transcript"
-      : "With the managed app in front, use its tool icons in the macOS menu bar";
-  return `Verified installed version ${status.version}. ${location}. ${switches.join(" ")} Report these verified Apps & Mods switches independently of guest runtime (enabled). Do not claim to have seen or used the controls.`;
+  return `Verified installed version ${status.version}. With Hex in front, use its tool icons in the macOS menu bar. ${switches.join(" ")} Report these verified Apps & Mods switches independently of guest runtime (enabled). Do not claim to have seen or used the controls.`;
 }
 
 function nativeNextStep(

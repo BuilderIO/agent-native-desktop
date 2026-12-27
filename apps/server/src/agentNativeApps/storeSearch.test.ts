@@ -23,6 +23,9 @@ const ids = (query?: string) => searchStoreApps(query, undefined).map((app) => a
 describe("store search", () => {
   it("finds Hex by name and by its local transcription and vocabulary tools", () => {
     expect(ids("Hex")[0]).toBe("hex");
+    expect(ids("speech to text")).toContain("hex");
+    expect(ids("text to speech")).not.toContain("hex");
+    expect(ids("favorite hex colors")).not.toContain("hex");
     expect(ids("transcribe multiple recordings")[0]).toBe("hex");
     expect(ids("import names from text")[0]).toBe("hex");
     expect(searchStoreApps("Hex", "Audio")[0]?.mods).toEqual([
@@ -102,9 +105,6 @@ describe("store search", () => {
     ["OpenDesign check tap targets", "opendesign"],
     ["find repeats", "wordcraft"],
     ["check acronyms", "wordcraft"],
-    ["Handy offline dictation", "handy"],
-    ["Handy spoken formatting", "handy"],
-    ["Handy voice snippets", "handy"],
   ])("ranks %s first for the intended task", (query, id) => {
     expect(ids(query)[0]).toBe(id);
   });

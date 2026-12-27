@@ -1972,7 +1972,6 @@ it("publishes only a real AppFlowy edition, retries and opens it again after res
 it.each([
   ["zen", "1.26b"],
   ["brave", "1.101.66"],
-  ["handy", "0.10.3"],
   ["zed", "1.33.0"],
   ["ghostty", "1.4.0"],
   ["lapce", "0.4.6"],

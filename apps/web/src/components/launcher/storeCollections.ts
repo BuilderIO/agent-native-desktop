@@ -68,7 +68,6 @@ const collections = [
       "hex",
       "helio",
       "audacity",
-      "handy",
       "hyperframes",
       "pireel",
       "filmcraft",
