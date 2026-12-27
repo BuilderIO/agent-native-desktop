@@ -24,6 +24,11 @@ MainActor.assumeIsolated {
     let trashed = home.appendingPathComponent(".Trash/Handy.app")
     try! files.createDirectory(at: trashed, withIntermediateDirectories: true)
     precondition(!blocked([trashed]))
+    for parent in ["managed/.install-ABC123", "managed/.install-other", "other/.install-ABC123"] {
+        let prior = root.appendingPathComponent(parent + "/Handy.app")
+        try! files.createDirectory(at: prior, withIntermediateDirectories: true)
+        precondition(blocked([prior]) == (parent != "managed/.install-ABC123"))
+    }
     try! files.removeItem(at: personal)
     precondition(!blocked([personal])) // stale Launch Services entry
     for url in [applications.appendingPathComponent("Handy.app"),

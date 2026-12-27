@@ -151,7 +151,7 @@ describe("createNativeExternalApps", () => {
     owner = "personal";
     await expect(apps.install("handy")).rejects.toThrow(/already installed outside/);
     expect(fetchImpl).not.toHaveBeenCalled();
-    await createFakeBundle(app, "handy", "0.10.4");
+    await createFakeBundle(app, "handy", "0.10.4-beta");
     expect((await apps.status("handy")).installed).toBe(false);
     owner = "idle";
     await expect(apps.install("handy")).rejects.toThrow(/Handy has changed/);
@@ -231,26 +231,74 @@ describe("createNativeExternalApps", () => {
     expect(fetchImpl).not.toHaveBeenCalled();
     expect(await NodeFSP.readFile(history, "utf8")).toBe("original");
     await NodeFSP.rename(data, data + ".prior");
+    await NodeFSP.mkdir(data);
+    const receipt = NodePath.join(root, "handy", "handy-library");
+    await NodeFSP.mkdir(NodePath.dirname(receipt), { recursive: true });
+    await NodeFSP.writeFile(receipt, "");
+    await createFakeBundle(app, "handy", "0.10.2");
     expect((await apps.install("handy")).installed).toBe(true);
+    expect(await NodeFSP.readFile(receipt, "utf8")).toBe("0.10.3");
+    expect(fetchImpl).toHaveBeenCalledOnce();
     await NodeFSP.writeFile(history, "kept");
     await expect(apps.remove("handy")).rejects.toThrow(/Quit Handy first/);
     expect(NodeFS.existsSync(app)).toBe(true);
     expect((await apps.remove("handy")).installed).toBe(false);
     expect((await apps.install("handy")).installed).toBe(true);
     expect(await NodeFSP.readFile(history, "utf8")).toBe("kept");
-    const receipt = NodePath.join(root, "handy", "handy-library");
-    const proof = await NodeFSP.readFile(receipt);
-    await createFakeBundle(app, "handy", "0.10.4");
-    await apps.remove("handy");
-    expect(NodeFS.existsSync(receipt)).toBe(false);
-    await expect(apps.install("handy")).rejects.toThrow(/separate Handy library/);
-    await NodeFSP.writeFile(receipt, proof);
-    await apps.install("handy");
     await NodeFSP.rename(data, data + ".kept");
     await NodeFSP.rename(data + ".prior", data);
-    await expect(apps.launch("handy")).rejects.toThrow(/separate Handy library/);
-    await expect(apps.install("handy")).rejects.toThrow(/separate Handy library/);
+    const privateFolder = NodePath.join(apps.profileDir("handy"), "home");
+    await NodeFSP.mkdir(privateFolder, { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(privateFolder, "older"), "untouched");
+    expect((await apps.install("handy")).installed).toBe(true);
     expect(await NodeFSP.readFile(history, "utf8")).toBe("original");
+    expect(await NodeFSP.readFile(NodePath.join(privateFolder, "older"), "utf8")).toBe("untouched");
+    expect(await apps.status("handy")).toMatchObject({ earlierLibrary: true });
+    await apps.remove("handy");
+    await NodeFSP.rename(data, data + ".backup");
+    expect((await apps.install("handy")).installed).toBe(true);
+    await createFakeBundle(app, "handy", "0.10.4");
+    const calls = fetchImpl.mock.calls.length;
+    expect((await apps.install("handy")).version).toBe("0.10.4");
+    expect(fetchImpl).toHaveBeenCalledTimes(calls);
+    await apps.remove("handy");
+    expect(await NodeFSP.readFile(receipt, "utf8")).toBe("0.10.4");
+    await expect(apps.install("handy")).rejects.toThrow(/Handy has changed/);
+    expect(fetchImpl).toHaveBeenCalledTimes(calls);
+  });
+
+  it("never replaces a Handy update that arrived during Get", async () => {
+    using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
+    const root = await makeTempDir();
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS.handy;
+    const app = NodePath.join(root, "handy", manifest.bundleName);
+    const payload = "synthetic";
+    await createFakeBundle(app, "handy", "0.10.2");
+    const runner = makeRunner("handy", {
+      fetchImpl: async () => {
+        await createFakeBundle(app, "handy", "0.10.5");
+        return new Response(payload);
+      },
+    });
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      {
+        ...runner,
+        execFile: async (file, args) =>
+          file === "tool" ? { stdout: "idle", stderr: "" } : runner.execFile(file, args),
+      },
+      {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS,
+        handy: {
+          ...manifest,
+          maxDownloadBytes: payload.length,
+          sha256: NodeCrypto.createHash("sha256").update(payload).digest("hex"),
+        },
+      },
+    );
+    await expect(apps.install("handy")).rejects.toThrow(/Handy has changed/);
+    expect((await apps.status("handy")).version).toBe("0.10.5");
   });
 
   it.each(["home", "models", "tmp"])(

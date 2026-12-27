@@ -14,6 +14,8 @@ import {
 import {
   HANDY_NATIVE_MANIFEST,
   checkHandyLibrary,
+  handyChanged,
+  hasHandyData,
   handyQuit,
   handySession,
 } from "./HandySupport.ts";
@@ -2709,7 +2711,8 @@ function createSingleNativeExternalApp(
   async function verifyCached(appPath: string, mtimeMs: number) {
     // An external updater can replace signed resources without changing executable mtime.
     // Checking an existing OpenWhispr bundle must never "repair" its metadata.
-    if (manifest.id === "openwhispr") return verifyCodeSignature(appPath, manifest, runner);
+    if (manifest.id === "openwhispr" || manifest.id === "handy")
+      return verifyCodeSignature(appPath, manifest, runner);
     const cached = signatureCache.get(appPath);
     if (cached && cached.mtimeMs === mtimeMs) return cached;
     const result = await verifyCodeSignature(
@@ -2724,7 +2727,7 @@ function createSingleNativeExternalApp(
     return entry;
   }
 
-  async function detectInstall(onUnverified?: () => void) {
+  async function detectInstall(onUnverified?: () => void, includeOlder = false) {
     if (manifest.id === "openwhispr" || manifest.id === "handy") {
       const contents = NodePath.join(managedAppPath, "Contents");
       for (const dir of [base, managedAppPath, contents, NodePath.join(contents, "MacOS")]) {
@@ -2741,9 +2744,14 @@ function createSingleNativeExternalApp(
       const normalizedVersion = manifest.normalizeVersion
         ? manifest.normalizeVersion(meta.version)
         : meta.version;
-      if (!isVersionAtLeast(normalizedVersion, manifest.minCompatibleVersion)) continue;
+      if (
+        !normalizedVersion ||
+        (!(includeOlder && manifest.id === "handy") &&
+          !isVersionAtLeast(normalizedVersion, manifest.minCompatibleVersion))
+      )
+        continue;
       const sig = await verifyCached(candidate.path, meta.mtimeMs);
-      if (manifest.id === "openwhispr" && sig.verified) {
+      if ((manifest.id === "openwhispr" || manifest.id === "handy") && sig.verified) {
         const after = await readAppMetadata(candidate.path, manifest.executableName);
         if (
           !after ||
@@ -2802,8 +2810,23 @@ function createSingleNativeExternalApp(
 
   // Read the launch receipt before checking the live process. Never infer
   // ownership from the bundle path, which a login item can start independently.
-  const handyLibrary = (claim = false) =>
-    checkHandyLibrary(profileDir, runner.accountHome ?? NodeOS.userInfo().homedir, claim);
+  const handyLibrary = () =>
+    checkHandyLibrary(profileDir, runner.accountHome ?? NodeOS.userInfo().homedir);
+
+  async function protectHandy(version: string, save: boolean) {
+    const saved = await handyLibrary();
+    const previous = (await readState()).version;
+    for (const floor of [saved, previous]) {
+      if (floor && !isVersionAtLeast(version, floor)) throw new Error(handyChanged);
+    }
+    if (save && saved !== version) {
+      await atomicWriteFile(NodePath.join(base, "handy-library"), version).catch(
+        (cause: unknown) => {
+          throw new Error(handyChanged, { cause });
+        },
+      );
+    }
+  }
 
   async function checkHandy(staged?: string) {
     const recorded = await readRecordedLaunch();
@@ -3016,13 +3039,20 @@ function createSingleNativeExternalApp(
     await protectOpenWhisprProfile(detected?.version ?? null);
   }
 
-  async function statusImpl(): Promise<NativeExternalAppStatus & { hasProfileChanges: boolean }> {
+  async function statusImpl(): Promise<
+    NativeExternalAppStatus & { hasProfileChanges: boolean; earlierLibrary?: boolean }
+  > {
     const [state, detected, running, backupExists] = await Promise.all([
       readState(),
       supported ? detectInstall() : Promise.resolve(null),
       supported ? readRunningLaunch() : Promise.resolve(null),
       hasBackup(),
     ]);
+    if (manifest.id === "handy" && detected?.version && detected.version !== manifest.version) {
+      const saved = await handyLibrary().catch(() => null);
+      if (saved && saved !== detected.version && isVersionAtLeast(detected.version, saved))
+        await protectHandy(detected.version, true);
+    }
     const compatible =
       manifest.id !== "openwhispr" || (await enforceOpenWhisprToolVersion(detected?.version));
     const enabledMods = compatible ? state.enabledMods : [];
@@ -3042,6 +3072,9 @@ function createSingleNativeExternalApp(
       profileDir,
       editableWorkspace: manifest.editPrompt ? editableWorkspace : "",
       canRollbackEdit,
+      ...(manifest.id === "handy" &&
+        detected &&
+        (await hasHandyData(profileDir).catch(() => false)) && { earlierLibrary: true }),
       hasProfileChanges: canRollbackEdit && (await profileChanged().catch(() => false)),
       ...(state.profileEditId && { profileEditId: state.profileEditId }),
       ...(state.restoredEditId && { restoredEditId: state.restoredEditId }),
@@ -3131,7 +3164,12 @@ function createSingleNativeExternalApp(
     return serialize(async () => {
       signal?.throwIfAborted();
       const state = await readState();
-      const existing = await detectInstall();
+      const installed = await detectInstall(undefined, true);
+      const upgrade =
+        manifest.id === "handy" &&
+        installed &&
+        !isVersionAtLeast(installed.version, manifest.version);
+      const existing = upgrade ? null : installed;
       if (manifest.id === "openwhispr")
         await checkOpenWhisprInstall(existing, await readRunningLaunch());
       if (repairOnly && (!existing || manifest.id !== "meetily" || !withModels))
@@ -3140,12 +3178,10 @@ function createSingleNativeExternalApp(
         if (!existing) throw new Error(handyQuit);
         return statusImpl();
       }
-      // Finder can let the publisher replace the installed bundle. Never
-      // downgrade an app that no longer matches our signed version.
       if (manifest.id === "handy") {
-        if (!existing && (await inspectDirectoryRoot(managedAppPath, "Handy")) !== "missing")
-          throw new Error("Handy has changed. Keep your current version and update Agent-Native.");
-        if (existing) await handyLibrary(true);
+        if (!installed && (await inspectDirectoryRoot(managedAppPath, "Handy")) !== "missing")
+          throw new Error(handyChanged);
+        await protectHandy(existing?.version ?? manifest.version, !!existing);
       }
       const needsModels = manifest.id === "meetily" && withModels;
       if (existing) {
@@ -3169,7 +3205,7 @@ function createSingleNativeExternalApp(
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
       if (needsModels) await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
       const models = needsModels ? await prepareMeetilyModels(profileDir, signal) : undefined;
-      if (manifest.id === "meetily" || manifest.id === "openwhispr") {
+      if (manifest.id === "meetily" || manifest.id === "openwhispr" || manifest.id === "handy") {
         const free = await NodeFSP.statfs(base);
         // Allow room for the mounted image, expanded application and all missing models.
         const required = manifest.maxDownloadBytes * 4 + (models?.requiredBytes ?? 0);
@@ -3240,11 +3276,16 @@ function createSingleNativeExternalApp(
         signal?.throwIfAborted();
         beforePublish?.();
         if (manifest.id === "handy") {
-          if (hadPrev || (await inspectDirectoryRoot(managedAppPath, "Handy")) !== "missing")
-            throw new Error(
-              "Handy has changed. Keep your current version and update Agent-Native.",
-            );
-          await handyLibrary(true);
+          const staged = await readAppMetadata(stagedApp, manifest.executableName);
+          if (staged?.version !== manifest.version || staged.bundleId !== manifest.bundleId)
+            throw new Error(handyChanged);
+          // A Finder update or a second install can finish during the download.
+          if (upgrade) {
+            if (!hadPrev || (await detectInstall(undefined, true))?.version !== installed?.version)
+              throw new Error(handyChanged);
+          } else if (hadPrev || (await inspectDirectoryRoot(managedAppPath, "Handy")) !== "missing")
+            throw new Error(handyChanged);
+          await protectHandy(manifest.version, true);
         }
         if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
         try {
@@ -3362,7 +3403,7 @@ function createSingleNativeExternalApp(
         if (!enabled) menuTool.stop();
         return statusImpl();
       }
-      if (manifest.guardWhileRunning && (await readRunningLaunch())) {
+      if (manifest.id !== "handy" && manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(
           `Quit the running isolated ${manifest.name} instance before changing layout settings.`,
         );
@@ -3559,7 +3600,7 @@ function createSingleNativeExternalApp(
       throw new Error(`${manifest.name} customization requires an Apple silicon Mac.`);
     }
     return serialize(async () => {
-      if (manifest.guardWhileRunning && (await readRunningLaunch())) {
+      if (manifest.id !== "handy" && manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(
           `Quit the running isolated ${manifest.name} instance before undoing layout edits.`,
         );
@@ -3841,6 +3882,11 @@ function createSingleNativeExternalApp(
             : null;
       if (manifest.id === "openwhispr") await checkOpenWhisprInstall(detected, running);
       if (!detected) {
+        if (
+          manifest.id === "handy" &&
+          (await inspectDirectoryRoot(managedAppPath, "Handy")) !== "missing"
+        )
+          throw new Error(handyChanged);
         throw new Error(
           unverified
             ? `Could not verify ${manifest.name}. Try again or reinstall it.`
@@ -3974,7 +4020,7 @@ function run([id]) {
       if (manifest.id === "handy") {
         if (detected.source !== "managed" || detected.appPath !== managedAppPath)
           throw new Error("Open the managed copy of Handy.");
-        await handyLibrary(true);
+        await protectHandy(detected.version ?? manifest.version, true);
         const guest = await handySession(
           runner,
           managedAppPath,
@@ -4104,14 +4150,12 @@ function run([id]) {
         await checkOpenWhisprOwner(runner, undefined, managedAppPath);
       await NodeFSP.rm(backupDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
-      // A Finder update may have changed the library format. Losing the
-      // ownership receipt is safer than reinstalling an older version over it.
-      if (
-        manifest.id === "handy" &&
-        (await inspectDirectoryRoot(managedAppPath, "Handy")) === "dir" &&
-        !(await detectInstall())
-      ) {
-        await NodeFSP.rm(NodePath.join(base, "handy-library"), { force: true });
+      // Keep the version floor and both data locations through removal.
+      if (manifest.id === "handy") {
+        const seen = (await detectInstall(undefined, true))?.version;
+        const saved = await handyLibrary().catch(() => null);
+        if (seen && saved && seen !== saved && isVersionAtLeast(seen, saved))
+          await atomicWriteFile(NodePath.join(base, "handy-library"), seen);
       }
       if (manifest.id === "handy" && (await handySession(runner, managedAppPath, "remove")))
         throw new Error(handyQuit);

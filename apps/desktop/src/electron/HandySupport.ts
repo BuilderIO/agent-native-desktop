@@ -1,6 +1,12 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Check for earlier Handy libraries without opening their contents.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import {
+  stableGuestVersion,
+  accountLibrary,
+  libraryEntry,
+  readLibraryClaim,
+} from "./NativeLibrary.ts";
 import source from "../../../../agent-native/upstream/mods/handy/source.json" with { type: "json" };
 import { storeToolPath } from "./StoreTool.ts";
 import type { NativeExternalManifest, NativeExternalRunner } from "./NativeExternalApp.ts";
@@ -13,7 +19,7 @@ export const HANDY_NATIVE_MANIFEST: NativeExternalManifest = {
   name: source.name,
   version: release.shortVersion,
   minCompatibleVersion: release.shortVersion,
-  normalizeVersion: (version) => (version === release.shortVersion ? version : null),
+  normalizeVersion: stableGuestVersion,
   urls: [release.url],
   maxDownloadBytes: release.bytes,
   sourceUrl: source.upstream.repository,
@@ -41,56 +47,28 @@ export const HANDY_NATIVE_MANIFEST: NativeExternalManifest = {
   buildLaunch: () => ({ args: [], env: { HANDY_DISABLE_UPDATER: "1" } }),
 };
 
+export const handyChanged = "Handy has changed. Keep your current version and update Agent-Native.";
 const conflict =
   "Agent-Native found a separate Handy library. Use the copy that created it to keep your history and settings.";
 
-async function entry(path: string) {
-  return NodeFSP.lstat(path, { bigint: true }).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") return null;
-    throw error;
-  });
+export async function checkHandyLibrary(profile: string, home: string) {
+  const base = NodePath.dirname(profile);
+  try {
+    const root = await libraryEntry(base);
+    if (root && !root.isDirectory()) throw new Error(conflict);
+    const saved = await readLibraryClaim(NodePath.join(base, "handy-library"));
+    if (
+      (await accountLibrary(home, release.bundleId, !!saved)) &&
+      (saved || !(await hasHandyData(profile)))
+    )
+      return saved;
+  } catch (cause) {
+    throw new Error(conflict, { cause });
+  }
+  throw new Error(conflict);
 }
 
-// A deleted publisher app can leave a complete library behind. Reserve a new
-// directory exclusively, then bind this installation to that directory, not
-// merely its name. The receipt survives removal alongside the private profile.
-export async function checkHandyLibrary(profile: string, home: string, claim = false) {
-  if (await hasHandyData(profile).catch(() => true)) throw new Error(conflict);
-  const base = NodePath.dirname(profile);
-  const support = NodePath.join(home, "Library", "Application Support");
-  const library = NodePath.join(support, release.bundleId);
-  const receipt = NodePath.join(base, "handy-library");
-  for (const parent of [base, NodePath.dirname(support), support]) {
-    const info = await entry(parent);
-    if (info && !info.isDirectory()) throw new Error(conflict);
-  }
-  const folder = await entry(library);
-  const saved = await entry(receipt);
-  if (saved) {
-    if (
-      !folder?.isDirectory() ||
-      !saved.isFile() ||
-      saved.nlink !== 1n ||
-      saved.size > 100n ||
-      (await NodeFSP.readFile(receipt, "utf8")) !== folder.ino + ":" + folder.birthtimeNs
-    )
-      throw new Error(conflict);
-    return;
-  }
-  if (folder) throw new Error(conflict);
-  if (!claim) return;
-  await NodeFSP.mkdir(support, { recursive: true });
-  await NodeFSP.mkdir(library, { mode: 0o700 }).catch((cause: unknown) => {
-    throw new Error(conflict, { cause });
-  });
-  const created = await entry(library);
-  if (!created?.isDirectory()) throw new Error(conflict);
-  await NodeFSP.writeFile(receipt, created.ino + ":" + created.birthtimeNs, {
-    flag: "wx",
-    mode: 0o600,
-  });
-}
-async function hasHandyData(profile: string) {
+export async function hasHandyData(profile: string) {
   const root = await NodeFSP.lstat(profile).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -114,11 +92,11 @@ export async function handySession(
   action: "status" | "check" | "show" | "open" | "remove",
   ...args: string[]
 ) {
-  const { stdout } = await runner.execFile(await storeToolPath(), [
-    "--handy-" + action,
-    appPath,
-    ...args,
-  ]);
+  const { stdout } = await storeToolPath()
+    .then((tool) => runner.execFile(tool, ["--handy-" + action, appPath, ...args]))
+    .catch((cause: unknown) => {
+      throw new Error("Could not verify the Handy process.", { cause });
+    });
   const result = stdout.trim();
   if (result === "personal") throw new Error(handyPersonal);
   if (result === "running") throw new Error(handyQuit);

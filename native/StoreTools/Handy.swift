@@ -19,6 +19,11 @@ enum HandySession {
         return (registered + local).contains { file in
             let path = file.resolvingSymlinksInPath().path
             if path == canonical || path == staging || path.hasPrefix(trash) { return false }
+            // Launch Services can remember a verified copy staged by a crashed Get.
+            let parent = URL(fileURLWithPath: path).deletingLastPathComponent()
+            if parent.deletingLastPathComponent().path == managed.deletingLastPathComponent().resolvingSymlinksInPath().path,
+               parent.lastPathComponent.range(of: #"^\.install-[A-Za-z0-9]{6}$"#, options: .regularExpression) != nil,
+               file.lastPathComponent == managed.lastPathComponent { return false }
             var info = stat()
             return lstat(file.path, &info) == 0 || errno != ENOENT
         }
