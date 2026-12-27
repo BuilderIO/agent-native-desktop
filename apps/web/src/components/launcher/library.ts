@@ -82,7 +82,7 @@ type Runtime = {
   rollback?(id: string, expectedVersion: string, expectedSha256?: string): Promise<Edition>;
   remove(id: string): Promise<void>;
 };
-import { formatLauncherError } from "./launcherError";
+import { formatLauncherError, mailCraftQuitMessage } from "./launcherError";
 export { formatLauncherError };
 
 const runtime = (globalThis as typeof globalThis & { launcherPackages?: Runtime }).launcherPackages;
@@ -3143,6 +3143,10 @@ export async function acquire(
           msg("AppFlowy needs full Xcode with the macOS SDK. Open Xcode and finish its setup."),
         );
         issue = installSummary;
+        repairable = false;
+      }
+      if (nativeMailCraft(app.id) && detail === mailCraftQuitMessage()) {
+        installSummary = issue = detail;
         repairable = false;
       }
       if (chatRequest) {

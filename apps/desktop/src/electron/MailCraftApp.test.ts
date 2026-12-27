@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Exercise launch and transfer in an isolated profile.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -118,6 +119,38 @@ it("keeps one credential service across rebuilds and separates profiles", () => 
   expect(mailCraftService("/profiles/two")).not.toBe(service);
 });
 
+it("leaves the Dock copy intact if MailCraft opens during staging", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "dock-"));
+  const dist = NodePath.join(dir.path, "candidate");
+  const file = NodePath.join(dir.path, mailCraftBinary);
+  await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
+  await NodeFSP.writeFile(file, "old");
+  await NodeFSP.cp(NodePath.join(dir.path, "MailCraft.app"), NodePath.join(dist, "MailCraft.app"), {
+    recursive: true,
+  });
+  await NodeFSP.writeFile(NodePath.join(dist, mailCraftBinary), "new");
+  const abandoned = await NodeFSP.mkdtemp(NodePath.join(dir.path, ".publish-"));
+  const stages = async () =>
+    (await NodeFSP.readdir(dir.path)).filter((name) => name.startsWith(".publish-"));
+  const commit = vi.fn(async () => {});
+  const requireClosed = async () => {
+    const [stage] = await stages();
+    expect(stage).not.toBe(NodePath.basename(abandoned));
+    expect(
+      await NodeFSP.readFile(NodePath.join(dir.path, stage!, "new/MacOS/MailCraft"), "utf8"),
+    ).toBe("new");
+    expect(await NodeFSP.readFile(file, "utf8")).toBe("old");
+    throw new Error("Quit MailCraft first.");
+  };
+  const publish = (hash: string) =>
+    publishMailCraft(dir.path, { dist, hash }, requireClosed, commit);
+  await expect(publish(NodeCrypto.hash("sha256", "old"))).rejects.toThrow("staged MailCraft");
+  await expect(publish(NodeCrypto.hash("sha256", "new"))).rejects.toThrow("Quit MailCraft");
+  expect(commit).not.toHaveBeenCalled();
+  expect(await stages()).toEqual([]);
+  expect(await NodeFSP.readFile(file, "utf8")).toBe("old");
+});
+
 it("restores the previous Dock target if the receipt cannot commit", async () => {
   await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "dock-"));
   const file = NodePath.join(dir.path, mailCraftBinary);
@@ -127,9 +160,14 @@ it("restores the previous Dock target if the receipt cannot commit", async () =>
     await NodeFSP.writeFile(path, path === file ? "old" : "new");
   }
   await expect(
-    publishMailCraft(dir.path, dist, async () => {
-      throw new Error("disk full");
-    }),
+    publishMailCraft(
+      dir.path,
+      { dist, hash: NodeCrypto.hash("sha256", "new") },
+      () => undefined,
+      async () => {
+        throw new Error("disk full");
+      },
+    ),
   ).rejects.toThrow("disk full");
   expect(await NodeFSP.readFile(file, "utf8")).toBe("old");
 });

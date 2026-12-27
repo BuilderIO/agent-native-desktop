@@ -4,6 +4,7 @@ import { Button } from "../ui/button";
 import { EditorFrame } from "./FigcraftTabs";
 import { AppGetProgress } from "./AppGetProgress";
 import { acquire, editors, useLibrary, browserMailbox } from "./library";
+import { formatLauncherError, mailCraftQuitMessage } from "./launcherError";
 import { source } from "./sourceClient";
 
 const dismissed = "mailcraft.browserMailbox.dismissed";
@@ -20,14 +21,17 @@ export function MailCraftSurface({
   const app = editors.find((item) => item.id === "mailcraft")!;
   const { getting, cancelEditorGet } = useLibrary();
   const building = getting.includes(app.id);
-  const [failed, setFailed] = useState(false);
+  const [failure, setFailure] = useState("");
   function getForMac() {
-    setFailed(false);
+    setFailure("");
     void acquire(app, {
       action: "get",
       direct: true,
       current: () => true,
-      reportIssue: () => setFailed(true),
+      reportIssue: (message) =>
+        setFailure(
+          message === mailCraftQuitMessage() ? message : gt`Could not install the Mac app`,
+        ),
     });
   }
   const [ready, setReady] = useState<{ previous: boolean }>();
@@ -59,11 +63,11 @@ export function MailCraftSurface({
           />
         ) : ready ? (
           <NativeEdition visible={visible} besideBrowser hasPrevious={ready.previous} />
-        ) : failed ? (
+        ) : failure ? (
           <>
-            <p role="alert">{gt`Could not install the Mac app`}</p>
+            <p role="alert">{failure}</p>
             <Button onClick={getForMac}>{gt`Try again`}</Button>
-            <Button variant="ghost" onClick={() => setFailed(false)}>{gt`Dismiss`}</Button>
+            <Button variant="ghost" onClick={() => setFailure("")}>{gt`Dismiss`}</Button>
           </>
         ) : (
           <Button onClick={getForMac}>{gt`Get MailCraft for Mac`}</Button>
@@ -148,7 +152,7 @@ function NativeEdition({
         }
       }
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : gt`Could not open MailCraft.`);
+      setError(formatLauncherError(cause, gt`Could not open MailCraft.`));
     }
     setBusy(false);
   }
@@ -161,7 +165,7 @@ function NativeEdition({
       void source({ action: "mailcraftLaunch" })
         .then((result) => setPrevious(!!result.mailcraftPrevious))
         .catch((cause: unknown) =>
-          setError(cause instanceof Error ? cause.message : gt`Could not open MailCraft.`),
+          setError(formatLauncherError(cause, gt`Could not open MailCraft.`)),
         );
   }, [visible, present, transfer, gt]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The native window can close while this tab stays mounted.
@@ -179,6 +183,7 @@ function NativeEdition({
       window.removeEventListener("mailcraft-browser-mailbox", showBrowser);
     };
   });
+  const retry = error === mailCraftQuitMessage();
   const history = copies.length ? (
     <div className="flex max-h-48 flex-col gap-1 overflow-y-auto">
       {copies.map(({ id, date }, index) => (
@@ -211,7 +216,7 @@ function NativeEdition({
           </T>
         </p>
         <Button disabled={busy} onClick={() => void open("native")}>
-          <T>Open MailCraft for Mac</T>
+          {retry ? gt`Try again` : <T>Open MailCraft for Mac</T>}
         </Button>
         <Button disabled={busy} variant="outline" onClick={() => void open("choose")}>
           <T>Choose saved copy</T>
@@ -254,7 +259,7 @@ function NativeEdition({
       ) : (
         <>
           <Button disabled={busy} onClick={() => void open("native")}>
-            <T>Open MailCraft</T>
+            {retry ? gt`Try again` : <T>Open MailCraft</T>}
           </Button>
           {present && (
             <Button variant="ghost" disabled={busy} onClick={() => void open("browser")}>

@@ -72,21 +72,34 @@ export async function bundleMailCraft(
 // and keep the previous one until the edition receipt has committed.
 export async function publishMailCraft(
   dir: string,
-  dist: string | undefined,
+  candidate: { dist: string; hash: string | undefined } | undefined,
+  requireClosed: () => Promise<void> | undefined,
   commit: () => Promise<void>,
 ) {
   const app = NodePath.join(dir, "MailCraft.app");
   const contents = NodePath.join(app, "Contents");
+  // Publishes and repairs share the edition queue. Only abandoned stages remain here.
+  for (const entry of await NodeFSP.readdir(dir, { withFileTypes: true })) {
+    if (entry.isDirectory() && /^\.publish-[a-zA-Z0-9]{6}$/.test(entry.name))
+      await NodeFSP.rm(NodePath.join(dir, entry.name), { recursive: true, force: true });
+  }
   const stage = await NodeFSP.mkdtemp(NodePath.join(dir, ".publish-"));
   const next = NodePath.join(stage, "new");
   const old = NodePath.join(stage, "old");
   let moved = false;
   try {
-    if (dist) {
-      await NodeFSP.cp(NodePath.join(dist, "MailCraft.app", "Contents"), next, { recursive: true });
+    if (candidate) {
+      await NodeFSP.cp(NodePath.join(candidate.dist, "MailCraft.app", "Contents"), next, {
+        recursive: true,
+      });
+      const binary = await NodeFSP.readFile(NodePath.join(next, "MacOS", "MailCraft"));
+      if (NodeCrypto.hash("sha256", binary) !== candidate.hash)
+        throw new Error("The staged MailCraft executable has changed.");
       await NodeFSP.mkdir(app, { recursive: true });
       if (!(await NodeFSP.lstat(app)).isDirectory()) throw new Error("Invalid MailCraft bundle.");
     }
+    // The Dock can launch the old copy while the new one is being staged.
+    await requireClosed();
     try {
       await NodeFSP.rename(contents, old);
       moved = true;
@@ -94,10 +107,10 @@ export async function publishMailCraft(
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
     try {
-      if (dist) await NodeFSP.rename(next, contents);
+      if (candidate) await NodeFSP.rename(next, contents);
       await commit();
     } catch (error) {
-      if (dist) await NodeFSP.rm(contents, { recursive: true, force: true });
+      if (candidate) await NodeFSP.rm(contents, { recursive: true, force: true });
       if (moved) await NodeFSP.rename(old, contents);
       throw error;
     }

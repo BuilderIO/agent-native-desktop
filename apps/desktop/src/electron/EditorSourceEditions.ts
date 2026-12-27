@@ -1166,7 +1166,7 @@ export function createEditorSourceEditions(
         const commitState = () => NodeFSP.rename(stage, paths.stateFile);
         if (switchMail) {
           await options.beforeEditionSwitch?.(id);
-          await publishMailCraft(paths.appDir, next.saved && paths.dist(next.saved), commitState);
+          await publishDockBundle(next.saved, commitState);
         } else await commitState();
       } catch (error) {
         await NodeFSP.rm(stage, { force: true });
@@ -3672,6 +3672,15 @@ export function createEditorSourceEditions(
       }
     }
 
+    function publishDockBundle(saved: Edition | undefined, commit: () => Promise<void>) {
+      return publishMailCraft(
+        paths.appDir,
+        saved && { dist: paths.dist(saved), hash: saved.mailCraftHash },
+        () => options.beforeEditionSwitch?.(id),
+        commit,
+      );
+    }
+
     async function verifiedMailCraft(saved: Edition) {
       if (!saved.mailCraftHash) return false;
       const files = new Map<string, string>();
@@ -3700,7 +3709,7 @@ export function createEditorSourceEditions(
       await options.beforeEditionSwitch?.(id);
       await unchanged(state);
       beforePublish?.();
-      await publishMailCraft(paths.appDir, paths.dist(saved), async () => {
+      await publishDockBundle(saved, async () => {
         await unchanged(state);
         if (!(await matches())) throw new Error("The restored MailCraft executable has changed.");
       });
