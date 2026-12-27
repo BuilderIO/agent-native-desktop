@@ -144,6 +144,20 @@ describe("searchSettings", () => {
     }
   });
 
+  it("opens Launch at login under All environments, on the Mac app only", () => {
+    const item = SETTINGS_SEARCH_ITEMS.find(({ id }) => id === "launch-at-login");
+    expect(item).toMatchObject({
+      to: "/settings/maintenance",
+      desktopOnly: true,
+      macOnly: true,
+    });
+    expect(
+      isSettingsSearchScopeAvailable(getSettingsSearchTargetScope("launch-at-login")!.scope, "all"),
+    ).toBe(true);
+    // This test runs outside the desktop app.
+    expect(searchSettings("launch at login").map(({ id }) => id)).not.toContain("launch-at-login");
+  });
+
   it("finds settings by the section heading they sit under", () => {
     const ids = (query: string) => searchSettings(query).map((item) => item.id);
     expect(ids("creation")).toEqual(

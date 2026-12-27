@@ -10579,7 +10579,10 @@
   "7ecfc36e54bf413d": "Essa mensagem já começou. Sua edição voltou para o editor de mensagens.",
   "0bb45e49433354bd": "Essa mensagem já começou, então a edição foi descartada.",
   "463fcb12d9b63828": "Não foi possível aplicar a seleção de modelo",
-  "7e29ccd5cb6fa639": ["A escolha de modelo não foi salva. ", ["detail"]],
+  "f6c3d08c5e325650": [
+    "O chat ainda não mudou para este modelo. Sua próxima mensagem ainda o usará. ",
+    ["detail"]
+  ],
   "9d0c24b338fe5036": [
     [
       "term",
@@ -10908,6 +10911,7 @@
   "c10c63f28bc019af": "Não foi possível restaurar as mensagens da fila.",
   "25ea9413fd563724": "Falha ao parear com o ambiente.",
   "ba2b444c4aebc6ec": "Esta conexão não pode atualizar o branch da thread.",
+  "9ca0517b3d405c5b": "O servidor deste ambiente ainda não suporta o modelo escolhido para este chat. Atualize o servidor para usar o modelo que você escolheu para este chat.",
   "9ca21d8f7622f31a": "Os anexos não estão prontos",
   "e8e508394f9ae7ab": "Aguarde os envios terminarem ou tente novamente os que falharam.",
   "7f900c33fec31cf9": [

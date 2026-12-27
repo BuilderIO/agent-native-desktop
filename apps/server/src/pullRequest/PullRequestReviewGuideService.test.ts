@@ -11,6 +11,7 @@ import * as Queue from "effect/Queue";
 import * as Tracer from "effect/Tracer";
 import {
   ProjectId,
+  DEFAULT_SERVER_SETTINGS,
   SourceControlProviderKind,
   TextGenerationError,
   type PullRequestActivity,
@@ -186,6 +187,7 @@ const makeService = (input: {
   readonly identity?: RepositoryIdentity;
   readonly locator?: RepositoryIdentity["locator"];
   readonly worktreesDirectory?: string;
+  readonly noWriter?: boolean;
   readonly gitDriver?: GitVcsDriver.GitVcsDriver["Service"];
 }) =>
   Effect.gen(function* () {
@@ -247,6 +249,9 @@ const makeService = (input: {
       Layer.provide(
         ServerSettings.layerTest({
           reviewGuidesEnabled: true,
+          reviewGuideModelSelection: input.noWriter
+            ? null
+            : DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
           ...(input.worktreesDirectory === undefined
             ? {}
             : { worktreesDirectory: input.worktreesDirectory }),
@@ -299,6 +304,27 @@ const watchRuns = Effect.gen(function* () {
 });
 
 it.layer(layerBase, { excludeTestServices: true })("PullRequestReviewGuideService", (it) => {
+  it.effect("keeps the pull request readable without a model for its review guide", () =>
+    Effect.gen(function* () {
+      const repositories = yield* makeRepositories;
+      const service = yield* makeService({
+        ...repositories,
+        stored: yield* Deferred.make<void>(),
+        noWriter: true,
+        generate: () => Effect.die("No guide request expected"),
+      });
+      const runs = yield* watchRuns;
+      yield* runs.generate(service, reference);
+      const result = yield* runs.settled(service, reference);
+      assert.equal(result.currentHeadSha, repositories.headSha);
+      assert.isNull(result.guide);
+      assert.deepInclude(result.run, {
+        _tag: "Failed",
+        detail: "Turn on “Review guide model” in Settings to generate a guide.",
+      });
+    }),
+  );
+
   it.effect("refuses to write a guide for a head that is not a commit hash", () =>
     Effect.gen(function* () {
       const repositories = yield* makeRepositories;
@@ -420,7 +446,13 @@ it.layer(layerBase, { excludeTestServices: true })("PullRequestReviewGuideServic
         ...repositories,
         stored,
         worktreesDirectory,
-        generate: (input) => Deferred.succeed(checkout, input.cwd).pipe(Effect.as({ stops: [] })),
+        generate: (input) => {
+          assert.deepEqual(
+            input.modelSelection,
+            DEFAULT_SERVER_SETTINGS.textGenerationModelSelection,
+          );
+          return Deferred.succeed(checkout, input.cwd).pipe(Effect.as({ stops: [] }));
+        },
       });
       yield* service.generate(reference);
       const cwd = yield* Deferred.await(checkout);

@@ -71,6 +71,7 @@ const descriptor = {
     sideChats: true,
     freshContext: true,
     worktreeLaunchWithoutBaseRef: true,
+    worktreeLaunchDefaultBaseRef: true,
     fileAttachments: { maxUploadBytes: 10_000_000 },
     threadStop: true,
   },
@@ -641,16 +642,27 @@ export function installFakeEnvironment(
     readonly providers?: ReadonlyArray<unknown>;
     readonly settings?: Record<string, unknown>;
     readonly scratchWorkspaceRoot?: string;
+    readonly voiceTranscription?: boolean;
   },
 ): Disposable {
   threads = fixtures;
+  const config = makeServerConfig(
+    options?.providers ?? [CODEX_PROVIDER],
+    fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
+    options?.settings,
+    options?.scratchWorkspaceRoot,
+  );
+  const { environment } = config;
   baseServerConfig = {
-    ...makeServerConfig(
-      options?.providers ?? [CODEX_PROVIDER],
-      fixtures.some((thread) => (thread.issues?.length ?? 0) > 0),
-      options?.settings,
-      options?.scratchWorkspaceRoot,
-    ),
+    ...config,
+    ...(options?.voiceTranscription
+      ? {
+          environment: {
+            ...environment,
+            capabilities: { ...environment.capabilities, voiceTranscription: true },
+          },
+        }
+      : {}),
     keybindings: options?.keybindings ?? DEFAULT_RESOLVED_KEYBINDINGS,
     ...(options?.useScratchProject ? { scratchWorkspaceRoot: project.workspaceRoot } : {}),
   };
@@ -714,6 +726,21 @@ export function setFakeProviders(
     ...(providerInstances === undefined
       ? {}
       : { settings: { ...baseServerConfig.settings, providerInstances } }),
+  };
+  pushServerConfigSnapshot();
+}
+
+/** Changes what the server says it supports, as an older server does. */
+export function setFakeCapabilities(
+  capabilities: Partial<ServerConfig["environment"]["capabilities"]>,
+): void {
+  const { environment } = baseServerConfig;
+  baseServerConfig = {
+    ...baseServerConfig,
+    environment: {
+      ...environment,
+      capabilities: { ...environment.capabilities, ...capabilities },
+    },
   };
   pushServerConfigSnapshot();
 }

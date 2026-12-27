@@ -740,8 +740,9 @@ it("serves staticSite local web apps over a private socket, injects enabled mods
     entry: "site/index.html",
     entrySha256,
   };
+  const { pageFix: _, ...stock } = svgedit;
   const staticManifest: LocalWebManifest = {
-    ...svgedit,
+    ...stock,
     release: { arm64: staticRelease, x64: staticRelease },
     staticSite: { root: "site" },
     run: {

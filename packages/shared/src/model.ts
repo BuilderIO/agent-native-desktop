@@ -3,6 +3,7 @@ import {
   MODEL_SLUG_ALIASES_BY_PROVIDER,
   ModelCapabilities,
   type ModelSelection,
+  type ServerProvider,
   ProviderDriverKind,
   ProviderInstanceId,
   type ProviderOptionDescriptor,
@@ -102,6 +103,34 @@ function canonicalModelSelectionOptions(
     // Stable sort: readers use the first entry for an id, so same-id order must survive.
     ([leftId], [rightId]) => (leftId < rightId ? -1 : leftId > rightId ? 1 : 0),
   );
+}
+
+type ChatModelCatalog = Pick<ServerProvider, "instanceId" | "driver" | "models">;
+
+// Only an advertised slug can reconcile different names. Never use display names or defaults.
+function chatModelSlug(name: string, provider: ChatModelCatalog) {
+  const driverSlug = normalizeModelSlug(name, provider.driver);
+  const matches = provider.models.filter(
+    (entry) =>
+      entry.slug === name ||
+      entry.aliases?.includes(name) ||
+      (!entry.isCustom && entry.slug === driverSlug),
+  );
+  return matches.length === 1 ? matches[0]?.slug : undefined;
+}
+
+export function resolveChatTextModel(
+  saved: ModelSelection | null,
+  picked: ModelSelection | null | undefined,
+  provider?: ChatModelCatalog,
+): ModelSelection | null {
+  if (picked === undefined) return saved;
+  if (!saved || !picked) return picked;
+  if (picked.instanceId !== saved.instanceId) return null;
+  if (picked.model === saved.model) return picked;
+  if (provider?.instanceId !== saved.instanceId) return null;
+  const slug = chatModelSlug(saved.model, provider);
+  return slug && slug === chatModelSlug(picked.model, provider) ? { ...picked, model: slug } : null;
 }
 
 export function modelSelectionsEqual(left: ModelSelection, right: ModelSelection): boolean {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { ProviderInstanceId, type ModelCapabilities } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId, type ModelCapabilities } from "@t3tools/contracts";
 
 import {
   applyClaudePromptEffortPrefix,
@@ -9,9 +9,45 @@ import {
   getProviderOptionDescriptors,
   readCustomModelEntries,
   modelSelectionsEqual,
+  resolveChatTextModel,
   pickModelSelection,
   withImplicitFastModeDefault,
 } from "./model.ts";
+
+it("reconciles one advertised alias on the same instance without picking a default", () => {
+  const saved = { instanceId: ProviderInstanceId.make("work"), model: "default" };
+  const current = { ...saved, model: "gpt-5.4" };
+  const model = {
+    slug: current.model,
+    name: "Current",
+    isCustom: false,
+    isDefault: true,
+    capabilities: null,
+  };
+  const provider = {
+    instanceId: saved.instanceId,
+    driver: ProviderDriverKind.make("codex"),
+    models: [model],
+  };
+  const reported = { ...provider, models: [{ ...model, aliases: ["default"] }] };
+  expect(resolveChatTextModel(saved, current, provider)).toBeNull();
+  expect(resolveChatTextModel(saved, current, reported)).toEqual(current);
+  expect(resolveChatTextModel(current, saved, reported)).toEqual(current);
+  expect(
+    resolveChatTextModel(saved, current, {
+      ...reported,
+      instanceId: ProviderInstanceId.make("other"),
+    }),
+  ).toBeNull();
+  const legacy = { ...saved, model: "gpt-5-codex" };
+  expect(resolveChatTextModel(legacy, current, { ...provider, models: [] })).toBeNull();
+  expect(
+    resolveChatTextModel(legacy, current, {
+      ...provider,
+      models: [model, { ...model, slug: "another", aliases: [legacy.model] }],
+    }),
+  ).toBeNull();
+});
 
 const codexCaps: ModelCapabilities = createModelCapabilities({
   optionDescriptors: [

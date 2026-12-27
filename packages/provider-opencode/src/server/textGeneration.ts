@@ -14,7 +14,6 @@ import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
 
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
-import { catalogForPrompt, textModel } from "./modelFallback.ts";
 import * as OpenCodeRuntime from "./OpenCodeRuntime.ts";
 import * as OpenCodeServerOwner from "./OpenCodeServerOwner.ts";
 
@@ -192,6 +191,14 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
   const runOpenCodeJson = Effect.fn("runOpenCodeJson")(function* <S extends Schema.Top>(
     input: TextGenerationOperations.Request<S>,
   ) {
+    const parsedModel = OpenCodeRuntime.parseOpenCodeModelSlug(input.modelSelection.model);
+    if (!parsedModel) {
+      return yield* new TextGenerationError({
+        operation: input.operation,
+        detail: "OpenCode model selection must use the 'provider/model' format.",
+      });
+    }
+
     const fileParts = yield* OpenCodeRuntime.toOpenCodeFileParts({
       attachments: input.attachments?.filter((attachment) => attachment.type === "image"),
       resolveAttachmentPath: host.resolveAttachmentPath,
@@ -219,11 +226,6 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
           directory: input.cwd,
           ...(server.serverPassword !== undefined ? { serverPassword: server.serverPassword } : {}),
         });
-        const parsedModel = yield* textModel(
-          input.operation,
-          input.modelSelection.model,
-          Effect.suspend(() => catalogForPrompt(client)),
-        );
         const session = yield* Effect.tryPromise({
           try: (signal) =>
             client.session.create(

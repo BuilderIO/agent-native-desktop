@@ -13,6 +13,7 @@ import type { TextGenerationPolicy } from "./textGenerationPolicy.ts";
 import type { ChangeProducer, ThreadTitleForkSource } from "./textGenerationPrompts.ts";
 
 export interface CommitMessageGenerationInput {
+  fromChat?: boolean;
   cwd: string;
   branch: string | null;
   stagedSummary: string;
@@ -30,6 +31,7 @@ export interface CommitMessageGenerationResult {
 }
 
 export interface PrContentGenerationInput {
+  fromChat?: boolean;
   cwd: string;
   baseBranch: string;
   headBranch: string;
@@ -65,8 +67,6 @@ export interface BranchNameGenerationResult {
 }
 
 export interface ThreadTitleGenerationInput {
-  /** A first app prompt is scoped to the selected chat provider, even on failure. */
-  allowProviderFallback?: boolean | undefined;
   linkedContext?: string | undefined;
   cwd: string;
   message: string;
@@ -114,6 +114,8 @@ export type ReviewGuideGenerationResult = Omit<
 >;
 
 export interface TranscriptionPostProcessingInput {
+  projectId?: ProjectId | null | undefined;
+  fromChat?: boolean | undefined;
   cwd: string;
   prompt: string;
   modelSelection: ModelSelection;

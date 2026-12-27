@@ -1,3 +1,4 @@
+import { chatWriterInput } from "../components/chat/pickedChatModel";
 import {
   joinableGroups,
   openThreadGroupDialog,
@@ -325,7 +326,7 @@ export function useThreadActionMenu(input: {
             [
               await regenerateThreadTitle({
                 environmentId: threadRef.environmentId,
-                input: { threadId: threadRef.threadId },
+                input: chatWriterInput(threadRef),
               }),
             ],
             m,

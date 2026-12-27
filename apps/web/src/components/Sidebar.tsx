@@ -1,3 +1,4 @@
+import { chatWriterInput } from "./chat/pickedChatModel";
 import { IS_AGENT_NATIVE } from "../branding";
 import {
   hideWorkspaceApp,
@@ -2918,7 +2919,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             regeneratableTitleThreads.map((thread) =>
               regenerateThreadTitle({
                 environmentId: thread.environmentId,
-                input: { threadId: thread.id },
+                input: chatWriterInput({
+                  environmentId: thread.environmentId,
+                  threadId: thread.id,
+                }),
               }),
             ),
           ),
@@ -3232,7 +3236,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               [
                 await regenerateThreadTitle({
                   environmentId: threadRef.environmentId,
-                  input: { threadId: threadRef.threadId },
+                  input: chatWriterInput(threadRef),
                 }),
               ],
               messages,

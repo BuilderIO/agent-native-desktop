@@ -16,6 +16,7 @@ import { VoiceInputSetup } from "~/components/chat/VoiceInputSetup";
 import { toastManager } from "~/components/ui/toast";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { useSpeechCleanupScope } from "~/speech/cleanupScope";
 import { useDictationShortcut, type DictationKeyHandlers } from "~/speech/useDictationShortcut";
 import { useEnvironmentSpeechInput } from "~/speech/useEnvironmentSpeechInput";
 import { useProject } from "~/state/entities";
@@ -62,6 +63,7 @@ export function PreviewAnnotationSpeech({
     };
   }, []);
   const speech = useEnvironmentSpeechInput({
+    readCleanupScope: useSpeechCleanupScope(),
     environmentId: threadRef.environmentId,
     projectId,
     projectName: project?.title,

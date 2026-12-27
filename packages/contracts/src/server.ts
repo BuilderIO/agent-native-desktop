@@ -83,6 +83,8 @@ export const ServerProviderAuth = Schema.Struct({
   subscriptionSharing: Schema.optional(Schema.Boolean),
   profileId: Schema.optional(TrimmedNonEmptyString),
   workspaceId: Schema.optional(TrimmedNonEmptyString),
+  /** A missing endpoint alone cannot confirm where Codex or Claude sends requests. */
+  firstPartyRoute: Schema.optionalKey(Schema.Boolean),
   /** Origin of the custom endpoint the instance sends its requests to. */
   endpoint: Schema.optional(TrimmedNonEmptyString),
 });

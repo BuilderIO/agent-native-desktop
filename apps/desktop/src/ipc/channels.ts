@@ -12,6 +12,7 @@ export { FLOATING_POINTER_HOVER_CHANNEL } from "../native/FloatingPointerBridge.
 export const NATIVE_VOICE_PREFERENCES_CHANNEL = "desktop:native-voice-preferences";
 export const NATIVE_VOICE_ENABLED_CHANNEL = "desktop:native-voice-enabled";
 export const NATIVE_VOICE_LAUNCH_AT_LOGIN_CHANNEL = "desktop:native-voice-launch-at-login";
+export const NATIVE_LOGIN_ITEM_CHANNEL = "desktop:native-login-item";
 export const NATIVE_VOICE_MICROPHONES_CHANNEL = "desktop:native-voice-microphones";
 export const NATIVE_VOICE_UPDATE_CHANNEL = "desktop:native-voice-update";
 export const BROWSER_CONTROL_GET_CHANNEL = "agent-native:browser-control:get";
@@ -219,6 +220,7 @@ export const LAUNCHER_ROLLBACK_CHANNEL = "desktop:launcher-rollback";
 export const LAUNCHER_REMOVE_CHANNEL = "desktop:launcher-remove";
 export const LAUNCHER_SOURCE_PREPARING_CHANNEL = "desktop:launcher-source-preparing";
 export const LAUNCHER_SOURCE_CHANNEL = "desktop:launcher-source";
+export const CODE_SERVER_EDIT_CHANNEL = "desktop:code-server-edit";
 export const LAUNCHER_TAB_STOPPED_CHANNEL = "desktop:launcher-tab-stopped";
 export const LAUNCHER_LOCAL_WEB_SELECTION_CHANNEL = "desktop:launcher-local-web-selection";
 export const LAUNCHER_T3_UPDATE_CHANNEL = "desktop:launcher-t3-update";

@@ -53,6 +53,7 @@ import {
   flattenTemporaryWorktreeBranchName,
   formatGeneratedBranchName,
   isTemporaryWorktreeBranch,
+  resolveDefaultWorktreeBaseBranch,
 } from "@t3tools/shared/git";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
@@ -62,7 +63,6 @@ import { parseGitCloneProgressLine } from "../project/gitCloneProgress.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
-import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as TextGeneration from "../textGeneration/TextGeneration.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -151,6 +151,7 @@ type PreparationInput = Pick<
   | "projectId"
   | "workspaceStrategy"
   | "initialMessage"
+  | "modelSelection"
   | "linkOrigin"
   | "projectCheckStartedAt"
 > & {
@@ -352,7 +353,6 @@ const make = Effect.gen(function* () {
   const git = yield* GitWorkflow.GitWorkflowService;
   const checkpointStore = yield* CheckpointStore.CheckpointStore;
   const setupScripts = yield* ProjectSetupScriptRunner.ProjectSetupScriptRunner;
-  const providerRegistry = yield* ProviderRegistry.ProviderRegistry;
   const serverSettings = yield* ServerSettings.ServerSettingsService;
   const textGeneration = yield* TextGeneration.TextGeneration;
   const receipts = yield* CommandReceiptStore.CommandReceiptStoreV2;
@@ -739,14 +739,6 @@ const make = Effect.gen(function* () {
             yield* serverSettings.getSettings,
             input.projectId,
           ).settings;
-          const modelSelection =
-            settings.sourceControlWriterModelSelection === null
-              ? settings.textGenerationModelSelection
-              : ServerSettings.resolveSourceControlWriterModelSelection(
-                  settings,
-                  yield* providerRegistry.getProviders,
-                  input.projectId,
-                );
           return yield* textGeneration
             .generateBranchName({
               naming: {
@@ -758,7 +750,7 @@ const make = Effect.gen(function* () {
               message: message.text,
               attachments: message.attachments,
               ...(message.context ? { context: message.context } : {}),
-              modelSelection,
+              modelSelection: input.modelSelection,
               projectId: input.projectId,
               responseTimeout: BRANCH_NAME_TIMEOUT,
             })
@@ -1806,7 +1798,8 @@ const make = Effect.gen(function* () {
           const boundWorktreePath = current?.thread.worktreePath ?? null;
           // A retry prepares the workspace the accepted launch asked for, not the
           // retry's own strategy, whose defaults may resolve differently.
-          const accepted = current?.runs.find((run) => run.id === runId)?.workspacePreparation;
+          const acceptedRun = current?.runs.find((run) => run.id === runId);
+          const accepted = acceptedRun?.workspacePreparation;
           const retryStrategy =
             Option.isSome(launchReceipt) && accepted?.type === "root"
               ? accepted
@@ -1829,7 +1822,6 @@ const make = Effect.gen(function* () {
           const { linkOrigin: _requestLinkOrigin, ...preparation } = input;
           // The accepted run's message says who asked, as it does when preparation is
           // retried: a request that repeats the launch may name someone else.
-          const acceptedRun = current?.runs.find((run) => run.id === runId);
           const acceptedMessages =
             acceptedRun === undefined
               ? null
@@ -1855,6 +1847,7 @@ const make = Effect.gen(function* () {
           yield* schedulePreparation(
             {
               ...preparation,
+              modelSelection: acceptedRun?.modelSelection ?? input.modelSelection,
               commandId,
               ...askedBy,
               workspaceStrategy: preparationStrategy,
@@ -1971,6 +1964,7 @@ const make = Effect.gen(function* () {
       {
         commandId: input.commandId,
         projectId: thread.projectId,
+        modelSelection: run.modelSelection,
         workspaceStrategy: reuse?.strategy ?? workspacePreparation,
         ...(thread.linkOrigin === undefined ? {} : { linkOrigin: thread.linkOrigin }),
         ...askedByAgent(thread, message),
@@ -2027,6 +2021,17 @@ const make = Effect.gen(function* () {
           return { ...worktree, baseRef: plainProjectBaseRef ?? "HEAD" };
         }
       }
+      const project = yield* projects
+        .getById(input.projectId)
+        .pipe(Effect.orElseSucceed(() => Option.none()));
+      // The checked-out and the default branch are listed first.
+      const defaultBase = Option.isNone(project)
+        ? null
+        : yield* git.listRefs({ cwd: project.value.workspaceRoot, limit: 2, refresh: true }).pipe(
+            Effect.map(({ refs }) => resolveDefaultWorktreeBaseBranch(refs)),
+            Effect.orElseSucceed(() => null),
+          );
+      if (defaultBase !== null) return { ...worktree, baseRef: defaultBase };
       return yield* new ThreadLaunchBaseRefRequiredError();
     });
 

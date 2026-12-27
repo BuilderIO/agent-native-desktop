@@ -356,6 +356,7 @@ describe("ACP Registry probe", () => {
   it.live.each([
     { model: "default", writes: 0 },
     { model: "composer-2", writes: 1 },
+    { model: "missing", writes: 0 },
   ])("generates text and deletes its session with $model", ({ model, writes }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -373,13 +374,17 @@ describe("ACP Registry probe", () => {
         },
       });
 
-      const result = yield* textGeneration.generateThreadTitle({
+      const generate = textGeneration.generateThreadTitle({
         cwd: process.cwd(),
         message: "Move session storage from Redis to Postgres",
         modelSelection: { instanceId, model },
       });
 
-      expect(result.title).toBe("Migrate Sessions to Postgres");
+      if (model === "missing") {
+        expect((yield* Effect.flip(generate)).detail).toContain("not available");
+      } else {
+        expect((yield* generate).title).toBe("Migrate Sessions to Postgres");
+      }
       const brokenTextGeneration = yield* makeAcpRegistryTextGeneration({
         instanceId,
         settings: decodeSettings({ source: "local", commandPath: "/nonexistent/acp-mock-agent" }),
@@ -400,6 +405,9 @@ describe("ACP Registry probe", () => {
         .split("\n")
         .filter((line) => line.length > 0)
         .map((line) => JSON.parse(line));
+      expect(requests.filter((request) => request.method === "session/prompt")).toHaveLength(
+        model === "missing" ? 0 : 1,
+      );
       expect(
         requests.filter((request) => request.method === "session/set_config_option"),
       ).toHaveLength(writes);

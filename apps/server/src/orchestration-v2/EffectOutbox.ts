@@ -140,8 +140,12 @@ export const OrchestrationEffectRequestV2 = Schema.Union([
         type: Schema.Literal("initial"),
         messageId: MessageId,
         appModelSelection: Schema.optional(ModelSelection),
+        modelSelection: Schema.optional(ModelSelection),
       }),
-      Schema.Struct({ type: Schema.Literal("regenerate") }),
+      Schema.Struct({
+        type: Schema.Literal("regenerate"),
+        modelSelection: Schema.optional(ModelSelection),
+      }),
     ]),
   }),
   Schema.Struct({

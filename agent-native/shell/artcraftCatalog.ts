@@ -30,6 +30,8 @@ export const editorDownloads: Partial<
     | "filmcraft"
     | "effectcraft"
     | "gridcraft"
+    | "deckcraft"
+    | "wordcraft"
     | "notecraft"
     | "mailcraft"
     | "lightcraft",
@@ -174,6 +176,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.21.0",
       url: "https://github.com/storytold/wordcraft/releases/download/v0.21.0/wordcraft-web-0.21.0.zip",
       sha256: "56bb1f196094694004d5439115df44375d40f852d810f1506e2b443fa4451b3f",
+      ...editorDownloads.wordcraft,
       matchTheme: true,
     },
   },
@@ -204,6 +207,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.20.0",
       url: "https://github.com/storytold/deckcraft/releases/download/v0.20.0/deckcraft-web-0.20.0.zip",
       sha256: "43df09982a8472b7abf3519b9018c049f3b5024e77f7983ed7fd9644860e0551",
+      ...editorDownloads.deckcraft,
       matchTheme: true,
     },
   },
@@ -306,9 +310,9 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
     source: "https://github.com/UCSLabs/mailcraft",
     url: "",
     web: {
-      version: "0.17.1",
-      url: "https://github.com/UCSLabs/mailcraft/releases/download/v0.17.1/mailcraft-web-0.17.1.zip",
-      sha256: "33e3bd54ed1d51875c5065fc0730cc914b3d83d97fa205df8deb76dc4edfb8d1",
+      version: "0.19.0",
+      url: "https://github.com/UCSLabs/mailcraft/releases/download/v0.19.0/mailcraft-web-0.19.0.tar.gz",
+      sha256: "fe51834b234c370240a44e53896116898348558e6bc364ea36b85ef23a260cf1",
       ...editorDownloads.mailcraft,
     },
   },

@@ -221,3 +221,52 @@ it("keeps the export format across Open, Save and Save As in the built preload",
     await NodeFSP.rm(directory, { recursive: true, force: true });
   }
 });
+
+it("records page edits in the VS Code preload without sending file or clipboard data", async () => {
+  const directory = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "editor-input-"));
+  try {
+    const config = desktopConfig.pack.find((item) =>
+      item.entry.includes("src/code-server-preload.ts"),
+    );
+    assert.ok(config);
+    await build({
+      ...config,
+      config: false,
+      cwd: NodePath.join(import.meta.dirname, ".."),
+      outDir: directory,
+      sourcemap: false,
+      logLevel: "silent",
+    });
+    const source = await NodeFSP.readFile(
+      NodePath.join(directory, "code-server-preload.cjs"),
+      "utf8",
+    );
+    const { window } = new JSDOM("<button>Replace All</button>");
+    const messages = [];
+    NodeVM.runInNewContext(source, {
+      window,
+      process: { isMainFrame: true },
+      require(name) {
+        assert.equal(name, "electron");
+        return { ipcRenderer: { send: (...args) => messages.push(args) } };
+      },
+    });
+    for (const event of [
+      new window.Event("paste"),
+      new window.Event("cut"),
+      new window.Event("drop"),
+      new window.InputEvent("beforeinput", { inputType: "historyUndo" }),
+      new window.InputEvent("beforeinput", { inputType: "insertText", data: "abc" }),
+      new window.InputEvent("input", { inputType: "insertText", data: "abc" }),
+      new window.CompositionEvent("compositionend", { data: "abc" }),
+      new window.KeyboardEvent("keydown", { key: "a" }),
+      new window.MouseEvent("pointerdown"),
+    ]) {
+      window.document.querySelector("button").dispatchEvent(event);
+      assert.deepEqual(messages.splice(0), [["desktop:code-server-edit"]]);
+    }
+    window.close();
+  } finally {
+    await NodeFSP.rm(directory, { recursive: true, force: true });
+  }
+});

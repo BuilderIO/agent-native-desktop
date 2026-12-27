@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-// oxlint-disable effecttsgo/node-builtin-import -- These adapter tests exercise real filesystem modes, failed replacements and completed writes before the OS callback.
+// oxlint-disable effecttsgo/node-builtin-import -- These adapter tests exercise real filesystem modes, failed replacements and completed writes.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -32,28 +32,22 @@ function directory(run: (root: string) => void) {
   }
 }
 
-it("persists a private first-launch marker before enabling startup through the production adapter", () => {
+it("records a fresh install as off in the private first-launch marker", () => {
   directory((root) => {
     const file = NodePath.join(root, "state", "first-launch.json");
-    let enabled = false;
-    const enable = vi.fn(() => {
-      expect(JSON.parse(NodeFS.readFileSync(file, "utf8"))).toEqual({
-        version: "test-version",
-        launchAtLogin: true,
-      });
-      expect(NodeFS.statSync(file).mode & 0o777).toBe(0o600);
-      expect(NodeFS.statSync(NodePath.dirname(file)).mode & 0o777).toBe(0o700);
-      enabled = true;
-    });
     const result = resolveStartupLogin({
       provenance: "fresh",
       isPackaged: true,
-      read: () => enabled,
+      read: () => false,
       persistMarker: (value) => persistStartupLoginMarker(file, "test-version", value),
-      enable,
     });
-    expect(result).toEqual({ enabled: true, status: { state: "enabled" } });
-    expect(enable).toHaveBeenCalledOnce();
+    expect(result).toEqual({ enabled: false, status: { state: "disabled" } });
+    expect(JSON.parse(NodeFS.readFileSync(file, "utf8"))).toEqual({
+      version: "test-version",
+      launchAtLogin: false,
+    });
+    expect(NodeFS.statSync(file).mode & 0o777).toBe(0o600);
+    expect(NodeFS.statSync(NodePath.dirname(file)).mode & 0o777).toBe(0o700);
     expect(NodeFS.readdirSync(NodePath.dirname(file))).toEqual(["first-launch.json"]);
   });
 });
@@ -94,18 +88,15 @@ it("fails closed after a directory flush failure and preserves a later external 
       if (NodeFS.fstatSync(fd).isDirectory()) throw new Error("directory flush failed");
       flush(fd);
     });
-    const enable = vi.fn();
     expect(
       resolveStartupLogin({
         provenance: "fresh",
         isPackaged: true,
         read: () => false,
         persistMarker: (value) => persistStartupLoginMarker(file, "test-version", value),
-        enable,
       }),
     ).toEqual({ enabled: false, status: { state: "error", message: STARTUP_LOGIN_SAVE_FAILED } });
-    expect(enable).not.toHaveBeenCalled();
-    expect(JSON.parse(NodeFS.readFileSync(file, "utf8")).launchAtLogin).toBe(true);
+    expect(JSON.parse(NodeFS.readFileSync(file, "utf8")).launchAtLogin).toBe(false);
     const persistMarker = vi.fn();
     expect(
       resolveStartupLogin({
@@ -113,10 +104,8 @@ it("fails closed after a directory flush failure and preserves a later external 
         isPackaged: true,
         read: () => false,
         persistMarker,
-        enable,
       }),
     ).toEqual({ enabled: false, status: { state: "disabled" } });
-    expect(enable).not.toHaveBeenCalled();
     expect(persistMarker).not.toHaveBeenCalled();
   });
 });
@@ -147,11 +136,10 @@ it("preserves an existing marker and removes its own temporary file when replace
   });
 });
 
-it("does not register startup when the real marker directory cannot be created", () => {
+it("reports a failed save when the marker directory cannot be created", () => {
   directory((root) => {
     const parent = NodePath.join(root, "blocked");
     NodeFS.writeFileSync(parent, "preserved");
-    const enable = vi.fn();
     expect(
       resolveStartupLogin({
         provenance: "fresh",
@@ -163,10 +151,8 @@ it("does not register startup when the real marker directory cannot be created",
             "test-version",
             value,
           ),
-        enable,
       }),
     ).toEqual({ enabled: false, status: { state: "error", message: STARTUP_LOGIN_SAVE_FAILED } });
-    expect(enable).not.toHaveBeenCalled();
     expect(NodeFS.readFileSync(parent, "utf8")).toBe("preserved");
   });
 });

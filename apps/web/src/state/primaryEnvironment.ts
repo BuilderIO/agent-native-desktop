@@ -45,9 +45,29 @@ export function readHostEnvironmentId(): string | null {
   return appAtomRegistry.get(hostEnvironmentIdAtom);
 }
 
-export function startHostEnvironmentLookup(): void {
-  void window.desktopBridge
-    ?.getHostEnvironmentId?.()
-    .then((environmentId) => appAtomRegistry.set(hostEnvironmentIdAtom, environmentId))
-    .catch(() => {});
+const primarySessionGenerationAtom = Atom.make((get) => {
+  const primary = get(primaryEnvironmentIdAtom);
+  return primary === null ? 0 : get(environmentCatalog.sessionGenerationAtom(primary));
+});
+
+export function startHostEnvironmentLookup(
+  session: Atom.Atom<number> = primarySessionGenerationAtom,
+): void {
+  const read = window.desktopBridge?.getHostEnvironmentId;
+  if (!read) return;
+  // On first launch the renderer can start before the local server writes environment-id.
+  // A connection is a reason to read again, never proof that the primary is this host.
+  const stop = appAtomRegistry.subscribe(
+    session,
+    () => {
+      void read()
+        .then((id) => {
+          if (!id) return;
+          stop();
+          if (readHostEnvironmentId() === null) appAtomRegistry.set(hostEnvironmentIdAtom, id);
+        })
+        .catch(() => {});
+    },
+    { immediate: true },
+  );
 }

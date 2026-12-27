@@ -1,10 +1,10 @@
-// oxlint-disable effecttsgo/node-builtin-import -- The main-process startup resolver requires persistence to finish synchronously before OS registration; asynchronous FileSystem cannot run through runSync.
+// oxlint-disable effecttsgo/node-builtin-import -- The startup resolver persists its first-launch marker synchronously.
 import * as NodeFS from "node:fs";
 import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 
 /** The startup resolver has a synchronous persistence contract. Complete the
- * private atomic write and flush before returning permission to register with the OS. */
+ * private atomic write and flush before reporting success. */
 export function persistStartupLoginMarker(file: string, version: string, launchAtLogin: boolean) {
   const directory = NodePath.dirname(file);
   NodeFS.mkdirSync(directory, { recursive: true, mode: 0o700 });

@@ -8,8 +8,13 @@ import { toastManager } from "../ui/toast";
 import { base64Bytes } from "~/lib/base64";
 import { readConnectAi, requestConnectAi, subscribeConnectAi } from "~/lib/connectAi";
 import { runPrimaryHttp } from "~/lib/runtime";
+import { subscribeAtomChanges } from "~/rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "~/state/environments";
-import { readHostEnvironmentId } from "~/state/primaryEnvironment";
+import {
+  hostEnvironmentIdAtom,
+  primaryEnvironmentIdAtom,
+  readHostEnvironmentId,
+} from "~/state/primaryEnvironment";
 import { isPhotoFillCommand, offline, photoFillAccess as access } from "./photoFillAccess";
 
 const notice = () =>
@@ -147,8 +152,29 @@ export function attachPhotoFill(
   active: () => boolean,
   subscribe: (listener: (enabled: boolean) => void) => () => void,
 ) {
-  if (url !== window.location.protocol + "//photocraft.artcraft.invalid/" || !local()) return;
+  if (
+    lifetime.aborted ||
+    !window.desktopBridge ||
+    url !== window.location.protocol + "//photocraft.artcraft.invalid/"
+  )
+    return;
   const environment = readPrimaryEnvironmentId();
+  if (!local()) {
+    if (environment !== null && readHostEnvironmentId() !== null) return;
+    // The editor can open before either ID arrives. Wait only for the missing identity.
+    function retry() {
+      stop();
+      lifetime.removeEventListener("abort", stop);
+      if (environment !== null && environment !== readPrimaryEnvironmentId()) return;
+      attachPhotoFill(port, url, lifetime, active, subscribe);
+    }
+    const stop =
+      environment === null
+        ? subscribeAtomChanges(primaryEnvironmentIdAtom, retry)
+        : subscribeAtomChanges(hostEnvironmentIdAtom, retry);
+    lifetime.addEventListener("abort", stop, { once: true });
+    return;
+  }
   const current = () => !lifetime.aborted && environment === readPrimaryEnvironmentId() && local();
   let running: { id: string; controller: AbortController } | undefined;
   let enabled = false;

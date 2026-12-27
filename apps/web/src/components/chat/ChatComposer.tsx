@@ -190,6 +190,7 @@ import {
   useAttachmentUploadStore,
 } from "../../lib/attachmentUploadQueue";
 import { attachmentUploadBlockReason } from "../../lib/attachmentUploadState";
+import { useSpeechCleanupScope } from "../../speech/cleanupScope";
 import { useDictationShortcut } from "../../speech/useDictationShortcut";
 import { useDictationSubmissionShortcut } from "../../speech/useDictationSubmissionShortcut";
 import {
@@ -2295,6 +2296,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       (model) => model.slug === selectedModel && model.supportsAudioInput === true,
     );
   const speechInput = useEnvironmentSpeechInput({
+    readCleanupScope: useSpeechCleanupScope(),
     acceptsAudio,
     attachAudio: async (wav) => {
       const { staged } = await stageComposerAttachments([recordingFile(wav)]);
@@ -2336,11 +2338,15 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     },
     commitDraft: (text, selection) => {
       const snapshot = readComposerSnapshot();
-      applyPromptReplacement(0, snapshot.value.length, text, {
-        expectedText: snapshot.value,
-        selectionAfterReplace: selection,
-        focusEditorAfterReplace: false,
-      });
+      // A queued send in another view can clear the draft right after this. Rendering first lets that
+      // clear reach this view's prompt ref, so the same words are never sent twice.
+      flushSync(() =>
+        applyPromptReplacement(0, snapshot.value.length, text, {
+          expectedText: snapshot.value,
+          selectionAfterReplace: selection,
+          focusEditorAfterReplace: false,
+        }),
+      );
     },
   });
   const { blocksSubmission: voiceInputActive, submitAfterDictation } = speechInput;
@@ -2868,15 +2874,13 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
         const stillLive =
           composerMountedRef.current && attachmentTargetKeyRef.current === queuedOwnerKey;
         if (stillLive) {
+          // Another view of this draft may have added the transcript, and this one has not rendered it yet.
+          promptRef.current = transcribedText;
           submitComposerRef.current(dispatchMode, submissionIntent, { afterDictation: true });
           return;
         }
-        if (
-          !capturedDetachedSend ||
-          !capturedSendContext ||
-          pendingDraftWork.has(queuedOwnerKey) ||
-          countPreparingComposerImages(queuedOwnerKey) > 0
-        ) {
+        // Images still compressing need no check: the send itself waits for them, without this view.
+        if (!capturedDetachedSend || !capturedSendContext || pendingDraftWork.has(queuedOwnerKey)) {
           return;
         }
         const liveTarget = resolveLiveComposerDraftTarget(capturedDraftTarget);
@@ -3570,6 +3574,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     // Question answers carry attachments beside the answer, never as chips. Falling back to
     // the thread prompt here would hide the file behind a reference the question never shows.
     if (questionAttachmentTarget) return false;
+    // A closed view's text is stale, and another view may have changed the draft since.
+    // The draft already holds the attachment, so it stays beside the text.
+    if (!composerMountedRef.current) return false;
     return insertAttachmentReferencesForDraft({
       target: composerDraftTarget,
       liveAttachmentTargetKey: attachmentTargetKeyRef.current,

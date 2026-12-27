@@ -1,7 +1,6 @@
 /** First-launch provenance sampled before the shell writes state: a pre-existing
- * base dir or a recorded marker means the app ran before, so OS login state is
- * authoritative. Unknown/unreadable input and QA profiles are `unknown`; only
- * `fresh` may change OS login state. */
+ * base dir or a recorded marker means the app ran before. Only a fresh packaged
+ * profile records the initial OS login setting. */
 
 /** Marker written as the shell's first durable packaged write. */
 export const FIRST_LAUNCH_MARKER_FILE = "first-launch.json";

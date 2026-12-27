@@ -53,22 +53,26 @@ type ShortcutInput = {
   subscribeKeys?: (handlers: DictationKeyHandlers) => () => void;
 };
 
-// Several editors can bind the chord; the busy one, then the focused one, then the untargeted one wins.
+// Several editors can bind the chord; a busy one wins, then the focused one, then the untargeted
+// one. Two views of one chat are busy together, so focus decides between them.
 type ShortcutTargets = Map<symbol, () => ShortcutInput>;
 const targetsByWindow = new WeakMap<Window, ShortcutTargets>();
 
 function ownsShortcut(targets: ShortcutTargets, id: symbol, view: Window) {
   const entries = [...targets];
-  const busy = entries.find(([, read]) => {
+  const busy = entries.filter(([, read]) => {
     const phase = read().speech.state.phase;
     return phase !== "idle" && phase !== "error";
   });
-  if (busy) return busy[0] === id;
-  const focused =
-    entries.find(([, read]) => read().ownsFocus?.()) ??
-    entries.find(([, read]) => read().targetRef?.current?.contains(view.document.activeElement));
-  if (focused) return focused[0] === id;
-  return entries.find(([, read]) => !read().targetRef && !read().ownsFocus)?.[0] === id;
+  const candidates = busy.length > 0 ? busy : entries;
+  const owner =
+    candidates.find(([, read]) => read().ownsFocus?.()) ??
+    candidates.find(([, read]) =>
+      read().targetRef?.current?.contains(view.document.activeElement),
+    ) ??
+    candidates.find(([, read]) => !read().targetRef && !read().ownsFocus) ??
+    busy[0];
+  return owner?.[0] === id;
 }
 
 const targetScope = (field: HTMLElement | null | undefined) =>

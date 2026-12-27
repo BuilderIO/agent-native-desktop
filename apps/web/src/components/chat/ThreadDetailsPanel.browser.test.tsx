@@ -1,7 +1,11 @@
+import "~/index.css";
 import { RegistryContext } from "@effect/atom-react";
 import { scopeProjectRef } from "@t3tools/client-runtime/environment";
 import {
   AuthSourceControlWriteScope,
+  TextGenerationError,
+  ProviderInstanceId,
+  type ModelSelection,
   EnvironmentId,
   ProjectId,
   ThreadId,
@@ -11,6 +15,7 @@ import {
   type ThreadPullRequestLink,
   type VcsRef,
 } from "@t3tools/contracts";
+import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { AsyncResult, Atom } from "effect/reactivity";
@@ -26,8 +31,11 @@ const state = vi.hoisted(() => ({
   pullRequests: [] as unknown[],
   issues: [] as unknown[],
   configLoaded: true,
+  serverPicksWorktreeBase: false,
   configAtom: null as unknown,
   hasServerThread: true,
+  modelSelection: undefined as ModelSelection | undefined,
+  stacked: vi.fn(),
   statusAtom: null as unknown,
   refsAtom: null as unknown,
 }));
@@ -86,6 +94,7 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
           id: "thread",
           environmentId: "environment",
           projectId: "project",
+          modelSelection: state.modelSelection,
           worktreePath: state.folder,
           branch: null,
           runtime: null,
@@ -116,7 +125,12 @@ vi.mock(import("~/state/entities"), async (importOriginal) => {
                 EnvironmentId.make("environment"),
                 {
                   scratchWorkspaceRoot: SCRATCH_ROOT,
-                  environment: { capabilities: { pullRequests: true } },
+                  environment: {
+                    capabilities: {
+                      pullRequests: true,
+                      worktreeLaunchDefaultBaseRef: state.serverPicksWorktreeBase,
+                    },
+                  },
                 },
               ],
             ]
@@ -150,6 +164,8 @@ vi.mock(import("~/state/session"), async (importOriginal) => {
   );
   return {
     ...actual,
+    useEnvironmentScope: (_environmentId, scope) => scope === AuthSourceControlWriteScope,
+    readEnvironmentScope: (_environmentId, scope) => scope === AuthSourceControlWriteScope,
     environmentSession: {
       ...actual.environmentSession,
       sessionStateAtom: (() => session) as never,
@@ -193,6 +209,18 @@ vi.mock(import("~/state/vcs"), async (importOriginal) => {
   };
 });
 
+vi.mock(import("~/state/sourceControlActions"), async (original) => ({
+  ...(await original()),
+  useGitStackedAction: () => ({
+    run: state.stacked,
+    isAllowed: true,
+    isPending: false,
+    error: null,
+    resetError: () => {},
+  }),
+}));
+
+import ThreadGitActionsControl from "../GitActionsControl";
 import { render } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
 import { appAtomRegistry } from "../../rpc/atomRegistry";
@@ -215,9 +243,13 @@ function setup(input: {
   pullRequests?: ThreadPullRequestLink[];
   issues?: ThreadIssueLink[];
   configLoaded?: boolean;
+  serverPicksWorktreeBase?: boolean;
   hasServerThread?: boolean;
+  modelSelection?: ModelSelection;
   repo?: {
     currentBranch: string;
+    aheadOfDefaultCount?: number;
+    openPr?: boolean;
     refs: readonly VcsRef[];
     branchChanges?: { baseRef: string; insertions: number; deletions: number };
   };
@@ -225,6 +257,7 @@ function setup(input: {
   draftId?: DraftId;
 }) {
   state.configLoaded = input.configLoaded ?? true;
+  state.serverPicksWorktreeBase = input.serverPicksWorktreeBase ?? false;
   if (state.configAtom === null) {
     state.configAtom = Atom.make<unknown>(undefined);
   }
@@ -243,6 +276,7 @@ function setup(input: {
   state.pullRequests = input.pullRequests ?? [];
   state.issues = input.issues ?? [];
   state.hasServerThread = input.hasServerThread ?? true;
+  state.modelSelection = input.modelSelection;
   state.statusAtom = input.repo
     ? Atom.make(
         AsyncResult.success({
@@ -254,15 +288,17 @@ function setup(input: {
           hasWorkingTreeChanges: input.workingTree !== undefined,
           workingTree: {
             rootPath: input.workspaceRoot,
-            files: [],
+            files: input.workingTree ? [{ path: "note.txt", ...input.workingTree }] : [],
             insertions: input.workingTree?.insertions ?? 0,
             deletions: input.workingTree?.deletions ?? 0,
           },
           hasUpstream: false,
           aheadCount: 0,
           behindCount: 0,
-          aheadOfDefaultCount: 0,
-          pr: null,
+          aheadOfDefaultCount: input.repo.aheadOfDefaultCount ?? 0,
+          pr: input.repo.openPr
+            ? { state: "open", number: 1, title: "Example", url: "https://example.com/pull/1" }
+            : null,
         }),
       )
     : null;
@@ -473,6 +509,53 @@ it("updates the draft base branch instead of checking out a previous worktree wh
   });
 });
 
+it.each([true, false])(
+  "suggests the default base branch and stores only a picked one, unless the server needs it (server picks: %s)",
+  async (serverPicksWorktreeBase) => {
+    const draftId = DraftId.make(`suggested-base-${serverPicksWorktreeBase}`);
+    using fixture = setup({
+      workspaceRoot: "/work/repo",
+      folder: "/work/repo",
+      hasServerThread: false,
+      serverPicksWorktreeBase,
+      repo: {
+        currentBranch: "feature",
+        refs: [
+          { name: "feature", current: true, isDefault: false, worktreePath: null },
+          { name: "main", current: false, isDefault: true, worktreePath: null },
+        ],
+      },
+      draftId,
+    });
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(
+      scopeProjectRef(threadRef.environmentId, ProjectId.make("project")),
+      draftId,
+    );
+    store.setDraftThreadContext(draftId, { envMode: "worktree" });
+    await using _screen = await render(
+      <Panel
+        fixture={fixture}
+        draftId={draftId}
+        draftEnvMode="worktree"
+        worktreePath={null}
+        isGitRepo
+        offersWorkspaceModes
+      />,
+    );
+
+    const branchTrigger = page.getByRole("combobox", { name: /^Branch:/ });
+    await expect.element(branchTrigger).toHaveAccessibleName("Branch: From main");
+    expect(store.getDraftSession(draftId)?.branch).toBe(serverPicksWorktreeBase ? null : "main");
+
+    // Picking the suggested branch makes it the person's choice.
+    await branchTrigger.click();
+    await page.getByRole("option", { name: /^main/ }).click();
+    await expect.element(branchTrigger).toHaveAccessibleName("Branch: From main");
+    expect(store.getDraftSession(draftId)?.branch).toBe("main");
+  },
+);
+
 it("names the Changes row's line counts in words for screen readers", async () => {
   using fixture = setup({
     workspaceRoot: "/work/repo",
@@ -515,4 +598,206 @@ it("lists a linked issue when the project root is not a repository", async () =>
   await expect
     .element(page.getByRole("link", { name: "Issue PROJ-7: Linked from a plain folder" }))
     .toBeInTheDocument();
+});
+
+it.each(["claudeAgent", "codex", "opencode"])(
+  "dispatches the current %s model from a saved chat and allows a manual commit if blocked",
+  async (id) => {
+    await page.viewport(1280, 900);
+    using _fixture = setup({
+      workspaceRoot: "/work/repo",
+      folder: "/work/repo",
+      repo: { currentBranch: "feature", refs: [] },
+      workingTree: { insertions: 1, deletions: 0 },
+    });
+    const current: ModelSelection = {
+      instanceId: ProviderInstanceId.make(id),
+      model:
+        id === "opencode" ? "lab/local" : id === "codex" ? "gpt-5.1-codex" : "claude-sonnet-4-6",
+    };
+    const hint = "Choose the same model or write the text by hand.";
+    state.stacked.mockReset();
+    if (id === "opencode")
+      state.stacked.mockResolvedValueOnce(
+        AsyncResult.failure(
+          Cause.fail(
+            new TextGenerationError({
+              operation: "generateCommitMessage",
+              detail: hint,
+            }),
+          ),
+        ),
+      );
+    state.stacked.mockResolvedValueOnce(
+      AsyncResult.success({
+        branch: { status: "skipped_not_requested" },
+        commit: { status: "created" },
+        pr: { status: "skipped_not_requested" },
+        push: { status: "skipped_not_requested" },
+        toast: { title: "Committed" },
+      }),
+    );
+    await using _screen = await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <ThreadGitActionsControl gitCwd="/work/repo" name="repo" activeThreadRef={threadRef} />
+      </RegistryContext.Provider>,
+    );
+    await page.getByRole("button", { name: "Git action options" }).click();
+    await page
+      .getByRole("menuitem", { name: /^Commit/ })
+      .first()
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Commit changes" });
+    // The model can change after opening the dialog.
+    useComposerDraftStore.getState().setModelSelection(threadRef, current, { explicit: true });
+    using _clear = {
+      [Symbol.dispose]: () => useComposerDraftStore.getState().setModelSelection(threadRef, null),
+    };
+    const selected = { threadId: threadRef.threadId, pickedModelSelection: current };
+    await expect.element(dialog).toBeVisible();
+    const commit = dialog.getByRole("button", { name: "Commit", exact: true });
+    await commit.click();
+    expect(state.stacked.mock.calls[0]?.[0]).toMatchObject({ action: "commit", ...selected });
+    if (id !== "opencode") {
+      await expect.element(dialog).not.toBeInTheDocument();
+      return;
+    }
+    await expect.element(dialog.getByText(hint)).toBeVisible();
+    await dialog.getByRole("textbox").fill("Manual change");
+    await commit.click();
+    expect(state.stacked.mock.calls[1]?.[0]).toMatchObject({
+      ...selected,
+      commitMessage: "Manual change",
+    });
+    await expect.element(dialog).not.toBeInTheDocument();
+  },
+);
+
+it.each(["claudeAgent", "codex", "opencode"])(
+  "leaves a saved %s selection to the server when opening a PR",
+  async (id) => {
+    await page.viewport(1280, 900);
+    const modelSelection = {
+      instanceId: ProviderInstanceId.make(id),
+      model:
+        id === "opencode" ? "lab/local" : id === "codex" ? "gpt-5.1-codex" : "claude-sonnet-4-6",
+    };
+    using _fixture = setup({
+      workspaceRoot: "/work/repo",
+      folder: "/work/repo",
+      repo: { currentBranch: "feature", refs: [], aheadOfDefaultCount: 1 },
+      modelSelection,
+    });
+    const notice = "Used commit subjects because the selected writer was unavailable.";
+    state.stacked.mockReset().mockResolvedValueOnce(
+      AsyncResult.success({
+        branch: { status: "skipped_not_requested" },
+        commit: { status: "skipped_not_requested" },
+        pr: { status: "created", ...(id === "opencode" ? { notice } : {}) },
+        push: { status: "skipped_not_requested" },
+        toast: { title: "Created PR" },
+      }),
+    );
+    await using _screen = await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <ThreadGitActionsControl gitCwd="/work/repo" name="repo" activeThreadRef={threadRef} />
+      </RegistryContext.Provider>,
+    );
+    await page.getByRole("button", { name: "Git action options" }).click();
+    await page.getByRole("menuitem", { name: /^Create PR/ }).click();
+    expect(state.stacked.mock.calls[0]?.[0]).toMatchObject({
+      action: "create_pr",
+      threadId: threadRef.threadId,
+    });
+    expect(state.stacked.mock.calls[0]?.[0]).not.toHaveProperty("pickedModelSelection");
+    if (id === "opencode") await expect.element(page.getByText(notice)).toBeVisible();
+  },
+);
+
+it.each([true, false])(
+  "keeps the quick action after a manual retry (open PR: %s)",
+  async (openPr) => {
+    await page.viewport(1280, 900);
+    using _fixture = setup({
+      workspaceRoot: "/work/repo",
+      folder: "/work/repo",
+      repo: { currentBranch: "feature", refs: [], openPr },
+      workingTree: { insertions: 1, deletions: 0 },
+    });
+    const hint = "Write the commit message by hand.";
+    const failure = AsyncResult.failure(
+      Cause.fail(new TextGenerationError({ operation: "generateCommitMessage", detail: hint })),
+    );
+    state.stacked
+      .mockReset()
+      .mockResolvedValueOnce(failure)
+      .mockResolvedValueOnce(failure)
+      .mockResolvedValueOnce(
+        AsyncResult.success({
+          branch: { status: "skipped_not_requested" },
+          commit: { status: "created" },
+          pr: { status: "skipped_not_requested" },
+          push: { status: "pushed" },
+          toast: { title: "Pushed" },
+        }),
+      );
+    await using _screen = await render(
+      <RegistryContext.Provider value={appAtomRegistry}>
+        <ThreadGitActionsControl gitCwd="/work/repo" name="repo" activeThreadRef={threadRef} />
+      </RegistryContext.Provider>,
+    );
+    const label = openPr ? "Commit & push" : "Commit, push & PR";
+    const quick = page.getByRole("button", { name: label, exact: true });
+    const dialog = page.getByRole("dialog", { name: "Commit changes" });
+    await quick.click();
+    await expect.element(dialog.getByText(hint)).toBeVisible();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await page.getByRole("button", { name: "Git action options" }).click();
+    await page
+      .getByRole("menuitem", { name: /^Commit/ })
+      .first()
+      .click();
+    await expect.element(dialog).toBeVisible();
+    await expect.element(dialog.getByText(hint)).not.toBeInTheDocument();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await quick.click();
+    await dialog.getByRole("textbox").fill("By hand");
+    await dialog.getByRole("button", { name: label, exact: true }).click();
+    expect(state.stacked.mock.calls[2]?.[0]).toMatchObject({
+      action: openPr ? "commit_push" : "commit_push_pr",
+      commitMessage: "By hand",
+      expectedBranch: "feature",
+    });
+  },
+);
+
+it("closes an open commit dialog when switching chats in the same checkout", async () => {
+  using _fixture = setup({
+    workspaceRoot: "/work/repo",
+    folder: "/work/repo",
+    repo: {
+      currentBranch: "feature",
+      refs: [{ name: "feature", current: true, isDefault: false, worktreePath: "/work/repo" }],
+    },
+    workingTree: { insertions: 1, deletions: 0 },
+  });
+  const actions = (id: string) => (
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <ThreadGitActionsControl
+        gitCwd="/work/repo"
+        name="repo"
+        activeThreadRef={{ ...threadRef, threadId: ThreadId.make(id) }}
+      />
+    </RegistryContext.Provider>
+  );
+  await using screen = await render(actions("thread"));
+  await page.getByRole("button", { name: "Git action options" }).click();
+  await page
+    .getByRole("menuitem", { name: /^Commit/ })
+    .first()
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Commit changes" });
+  await expect.element(dialog).toBeVisible();
+  await screen.rerender(actions("other"));
+  await expect.element(dialog).not.toBeInTheDocument();
 });

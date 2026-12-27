@@ -11,7 +11,6 @@ import * as Stream from "effect/Stream";
 import { isProviderNativeImageAttachment } from "@t3tools/provider-core/server/attachmentPrompt";
 import * as ProviderHost from "@t3tools/provider-core/server/ProviderHost";
 import * as OpenCode2Server from "./OpenCode2Server.ts";
-import { catalogForPromptV2, textModel } from "../modelFallback.ts";
 import * as OpenCodeRuntime from "../OpenCodeRuntime.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 
@@ -71,11 +70,13 @@ const runOnServer = Effect.fn("Opencode2TextGeneration.runOnServer")(function* (
   const { resolveAttachmentPath } = yield* ProviderHost.ProviderHost;
   const fileSystem = yield* FileSystem.FileSystem;
   const { client } = connection;
-  const parsed = yield* textModel(
-    input.operation,
-    input.modelSelection.model,
-    Effect.suspend(() => catalogForPromptV2(client, input.cwd)),
-  );
+  const parsed = OpenCodeRuntime.parseOpenCodeModelSlug(input.modelSelection.model);
+  if (parsed === null) {
+    return yield* new TextGenerationError({
+      operation: input.operation,
+      detail: "OpenCode model selection must use the 'provider/model' format.",
+    });
+  }
   const variant = OpenCodeRuntime.openCodeVariant(input.modelSelection);
   const outcome = yield* Deferred.make<Outcome>();
   let sessionId: string | undefined;

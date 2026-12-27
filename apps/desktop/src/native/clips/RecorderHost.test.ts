@@ -627,7 +627,6 @@ describe("recorder surfaces", () => {
     await using f = await fixture(false, {
       services: services as never,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
     });
     mocks.shellOpenPath.mockResolvedValue("");
     await f.host.show();
@@ -661,7 +660,6 @@ describe("recorder surfaces", () => {
     await using f = await fixture(false, {
       services,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
     });
     await f.host.show();
     await f.invoke(0, "prepare");
@@ -704,7 +702,6 @@ describe("recorder surfaces", () => {
     await using f = await fixture(false, {
       services,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
     });
     await f.host.show();
     await f.invoke(0, "prepare");
@@ -738,7 +735,6 @@ describe("recorder surfaces", () => {
       await using f = await fixture(false, {
         services: services as never,
         openSignIn: async () => {},
-        login: { get: () => false, set: () => {} },
       });
       await f.host.show();
       await f.invoke(0, "prepare");
@@ -796,7 +792,6 @@ describe("recorder surfaces", () => {
       await using f = await fixture(false, {
         services: services as never,
         openSignIn: async () => {},
-        login: { get: () => false, set: () => {} },
       });
       await f.host.show();
       await f.invoke(0, "prepare");
@@ -849,7 +844,6 @@ describe("recorder surfaces", () => {
     await using f = await fixture(false, {
       services: services as never,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
     });
     await f.host.show();
     await f.invoke(0, "prepare");
@@ -929,7 +923,6 @@ describe("recorder surfaces", () => {
     await using f = await fixture(false, {
       services: services as never,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
     });
     await f.host.show();
     const guides = await vi.waitFor(() => {
@@ -999,7 +992,6 @@ describe("recorder surfaces", () => {
     await using f = await fixture(false, {
       services: services as never,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
     });
     await f.host.show();
     const popover = f.windows[0]!;
@@ -1044,7 +1036,6 @@ describe("recorder surfaces", () => {
     await using f = await fixture(false, {
       services: services as never,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
     });
     await f.host.show();
     await f.invoke(0, "openRegionGuideEditor");
@@ -1162,7 +1153,6 @@ describe("recorder surfaces", () => {
     await using f = await fixture(false, {
       services,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
     });
     await f.host.show();
     await f.invoke(0, "settings");
@@ -1203,14 +1193,9 @@ describe("recorder surfaces", () => {
     const services = {
       readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
     } as unknown as import("./SettingsServices.ts").SettingsServices;
-    await using f = await fixture(
-      false,
-      { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
-      undefined,
-      {
-        recordShortcut: "Ctrl+Shift+9",
-      },
-    );
+    await using f = await fixture(false, { services, openSignIn: async () => {} }, undefined, {
+      recordShortcut: "Ctrl+Shift+9",
+    });
     await f.host.show();
     await f.invoke(0, "settings");
     await expect(
@@ -1235,12 +1220,9 @@ describe("recorder surfaces", () => {
     "preserves launch shortcut $saved when replacement is $failure",
     async ({ failure, saved }) => {
       const services = {} as import("./SettingsServices.ts").SettingsServices;
-      await using f = await fixture(
-        false,
-        { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
-        undefined,
-        { recordShortcut: saved },
-      );
+      await using f = await fixture(false, { services, openSignIn: async () => {} }, undefined, {
+        recordShortcut: saved,
+      });
       const live = new Map(mocks.register.mock.calls.map(([value, callback]) => [value, callback]));
       const previous = saved || "CommandOrControl+Shift+L";
       const original = live.get(previous);
@@ -1293,7 +1275,6 @@ describe("recorder surfaces", () => {
     await using f = await fixture(false, {
       services: {} as import("./SettingsServices.ts").SettingsServices,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
     });
     const live = new Map(mocks.register.mock.calls.map(([value, callback]) => [value, callback]));
     mocks.isRegistered.mockImplementation((value) => live.has(value));
@@ -1343,7 +1324,6 @@ describe("recorder surfaces", () => {
         {
           services: {} as import("./SettingsServices.ts").SettingsServices,
           openSignIn: async () => {},
-          login: { get: () => false, set: () => {} },
         },
         undefined,
         { recordShortcut: "Ctrl+Shift+8" },
@@ -1424,7 +1404,6 @@ describe("recorder surfaces", () => {
         {
           services: {} as import("./SettingsServices.ts").SettingsServices,
           openSignIn: async () => {},
-          login: { get: () => false, set: () => {} },
         },
         undefined,
         { recordShortcut: "Ctrl+Shift+8" },
@@ -1475,14 +1454,9 @@ describe("recorder surfaces", () => {
     const services = {
       readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
     } as unknown as import("./SettingsServices.ts").SettingsServices;
-    await using f = await fixture(
-      false,
-      { services, openSignIn: async () => {}, login: { get: () => false, set: () => {} } },
-      undefined,
-      {
-        recordShortcut: "Ctrl+Shift+9",
-      },
-    );
+    await using f = await fixture(false, { services, openSignIn: async () => {} }, undefined, {
+      recordShortcut: "Ctrl+Shift+9",
+    });
     await f.host.show();
     await f.invoke(0, "settings");
     await expect(
@@ -1579,7 +1553,6 @@ describe("recorder surfaces", () => {
         readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
       } as unknown as import("./SettingsServices.ts").SettingsServices,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
       accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
     });
     f.fetch.mockImplementation(async () => Response.json({ email: "qa-test@example.invalid" }));
@@ -1597,7 +1570,6 @@ describe("recorder surfaces", () => {
         readSignIn: async () => ({ serverHost: "fixture.invalid", serverReachable: true }),
       } as unknown as import("./SettingsServices.ts").SettingsServices,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
       accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
     });
     f.fetch.mockImplementation(async () => Response.json({ error: "Not authenticated" }));
@@ -1614,7 +1586,6 @@ describe("recorder surfaces", () => {
     await using f = await fixture(false, {
       services: { readSignIn } as unknown as import("./SettingsServices.ts").SettingsServices,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
       accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
     });
     await f.host.show();
@@ -1644,7 +1615,6 @@ describe("recorder surfaces", () => {
           getFeatureConfig: async () => ({ voiceEnabled: false }),
         } as unknown as import("./SettingsServices.ts").SettingsServices,
         openSignIn: async () => {},
-        login: { get: () => false, set: () => {} },
       },
       "https://labs.agent-native.com/clips",
     );
@@ -1666,7 +1636,6 @@ describe("recorder surfaces", () => {
     await using f = await fixture(false, {
       services: {} as import("./SettingsServices.ts").SettingsServices,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
       accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
     });
     await f.host.show();
@@ -1683,7 +1652,6 @@ describe("recorder surfaces", () => {
       await using f = await fixture(false, {
         services: {} as import("./SettingsServices.ts").SettingsServices,
         openSignIn: async () => {},
-        login: { get: () => false, set: () => {} },
         accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
       });
       await f.host.show();
@@ -1729,7 +1697,6 @@ describe("recorder surfaces", () => {
       await using f = await fixture(false, {
         services: {} as import("./SettingsServices.ts").SettingsServices,
         openSignIn: async () => {},
-        login: { get: () => false, set: () => {} },
         accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
       });
       await f.host.show();
@@ -1768,7 +1735,6 @@ describe("recorder surfaces", () => {
   const settingsOnly = {
     services: {} as import("./SettingsServices.ts").SettingsServices,
     openSignIn: async () => {},
-    login: { get: () => false, set: () => {} },
     accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
   };
   it("replaces a settings window whose account changed with sign-in instead of a dead end", async () => {
@@ -3003,7 +2969,6 @@ describe("recorder surfaces", () => {
     await using f = await fixture(false, {
       services: { readSnapshot } as unknown as import("./SettingsServices.ts").SettingsServices,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
       accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
     });
     await f.host.show();
@@ -3137,7 +3102,6 @@ describe("clips menu-bar state", () => {
         setFeatureConfig,
       } as unknown as import("./SettingsServices.ts").SettingsServices,
       openSignIn: async () => {},
-      login: { get: () => false, set: () => {} },
       accelerator: { isRegistered: () => false, register: () => false, unregister: () => {} },
     });
     await expect(f.host.regionGuidesVisible()).resolves.toBe(false);

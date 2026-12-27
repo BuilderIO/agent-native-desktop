@@ -1,5 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { CommandId, EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import {
+  CommandId,
+  EnvironmentId,
+  MessageId,
+  ProviderInstanceId,
+  ThreadId,
+  type ModelSelection,
+} from "@t3tools/contracts";
 import type { QueuedThreadMessage } from "./thread-outbox-model";
 
 const state = vi.hoisted(() => ({
@@ -9,6 +16,7 @@ const state = vi.hoisted(() => ({
     text: "Existing draft",
     attachments: [] as { id: string }[],
     freshContext: undefined as boolean | undefined,
+    modelSelection: undefined as ModelSelection | undefined,
   },
   confirm: vi.fn(async () => true),
   remove: vi.fn(async () => true),
@@ -44,7 +52,10 @@ vi.mock("./use-composer-drafts", () => ({
       attachments: [...state.draft.attachments, ...message.attachments],
     };
   },
-  updateComposerDraftSettings: (_key: string, patch: { readonly freshContext?: boolean }) => {
+  updateComposerDraftSettings: (
+    _key: string,
+    patch: { readonly freshContext?: boolean; readonly modelSelection?: ModelSelection },
+  ) => {
     state.draft = { ...state.draft, ...patch };
   },
   flushComposerDrafts: state.flush,
@@ -77,7 +88,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   state.dispatching = {};
   state.held = {};
-  state.draft = { text: "Existing draft", attachments: [], freshContext: undefined };
+  state.draft = {
+    text: "Existing draft",
+    attachments: [],
+    freshContext: undefined,
+    modelSelection: undefined,
+  };
   state.confirm.mockResolvedValue(true);
   state.remove.mockResolvedValue(true);
   state.flush.mockResolvedValue(undefined);
@@ -103,6 +119,14 @@ describe("editing a pending message", () => {
     expect(await editPendingThreadMessage(message)).toBe(false);
     expect(state.confirm).not.toHaveBeenCalled();
     expect(state.draft.text).toBe("Existing draft");
+  });
+  it("keeps a newer draft pick instead of the queued message model when editing", async () => {
+    const modelA = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.4" };
+    const modelB = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5.5" };
+    state.draft = { ...state.draft, modelSelection: modelB };
+    expect(await editPendingThreadMessage({ ...message, modelSelection: modelA })).toBe(true);
+    expect(state.draft.modelSelection).toEqual(modelB);
+    expect(state.draft.text).toBe("Existing draft\n\nQueued task");
   });
   it("rolls back when a newer queue revision wins", async () => {
     state.remove.mockResolvedValueOnce(false);

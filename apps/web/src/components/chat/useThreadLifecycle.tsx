@@ -1,3 +1,4 @@
+import { chatWriterInput } from "./pickedChatModel";
 import { type M, msg, useGT, useMessages } from "gt-react";
 import { errorDisplayMessage, thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
@@ -799,7 +800,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       if (activeThreadShell.titleRegeneration != null) return;
       void regenerateThreadTitle({
         environmentId: activeThreadRef.environmentId,
-        input: { threadId: activeThreadRef.threadId },
+        input: chatWriterInput(activeThreadRef),
       }).then((result) => {
         const toast = titleRegenerationToast([result], messages);
         if (toast) toastManager.add(toast);

@@ -1,3 +1,4 @@
+import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { catalogFrame } from "./EditorThemeGuest.ts";
 
 type Editor = {
@@ -195,7 +196,13 @@ export function editorDirtyScript(
   app: { version: string; sha256: string },
   origin: string,
 ): string {
-  const editor = catalogFrame(url, app, origin);
+  // MailCraft and SolidCraft use the browser's beforeunload event even on older releases.
+  // An open page can outlive an update. Keep version-specific editor APIs pinned.
+  const release = artcraftCatalog.find(
+    ({ id }) =>
+      (id === "mailcraft" || id === "solidcraft") && url.host === id + ".artcraft.invalid",
+  )?.web;
+  const editor = catalogFrame(url, release ?? app, origin);
   const reports = [
     "wordcraft",
     "deckcraft",

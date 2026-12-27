@@ -54,6 +54,8 @@ describe("provider compatibility", () => {
     }
     // The current policy rates a prerelease or build by its base version.
     for (const [version, expected] of [
+      ["1.14.18", "broken"],
+      ["1.14.19", "graceful"],
       ["1.13.0-beta.1", "broken"],
       ["1.13.0+abc123", "broken"],
       ["2.1.0-rc.1", "supported"],

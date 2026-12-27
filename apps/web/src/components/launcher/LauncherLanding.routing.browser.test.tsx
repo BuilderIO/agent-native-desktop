@@ -680,8 +680,10 @@ it("keeps Welcome closed while provider settings load, then allows a deliberate 
     expect(router.state.location.pathname).toBe("/settings/providers");
     expect(more.query()).toBeNull();
     await act(() => ready.resolve());
-    await vi.waitFor(() =>
-      expect(router.state.resolvedLocation?.pathname).toBe("/settings/providers"),
+    // The first visit loads the settings page, which can take over a second on a busy machine.
+    await vi.waitFor(
+      () => expect(router.state.resolvedLocation?.pathname).toBe("/settings/providers"),
+      { timeout: 10_000 },
     );
     expect(events).toEqual(["onboarding.plan_selected"]);
 

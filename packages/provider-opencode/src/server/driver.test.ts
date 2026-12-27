@@ -810,6 +810,63 @@ const openCode1Runtime = {
 it.layer(Layer.mergeAll(layer, Layer.succeed(OpenCodeRuntime.OpenCodeRuntime, openCode1Runtime)))(
   "OpenCodeDriver on OpenCode 1",
   (it) => {
+    it.effect(
+      "refuses a broken server before opening chat or text sessions even after a newer CLI probe",
+      () =>
+        Effect.gen(function* () {
+          const version = "1.14.18";
+          const url = "http://127.0.0.1:4096";
+          const instance = yield* create({}, noHttp).pipe(
+            Effect.provide(
+              TestProviderHost.layer({
+                compatibility: (_, detected) =>
+                  Effect.succeed(
+                    detected === version
+                      ? {
+                          status: "broken",
+                          message: null,
+                          recommendedVersion: null,
+                          recommendedRange: ">=2.0.18",
+                        }
+                      : undefined,
+                  ),
+              }),
+            ),
+            Effect.provideService(OpenCodeRuntime.OpenCodeRuntime, {
+              ...openCode1Runtime,
+              connectToOpenCodeServer: () =>
+                Effect.succeed({ url, version, exitCode: null, external: true }),
+              startOpenCodeServerProcess: () =>
+                Effect.succeed({
+                  url,
+                  version,
+                  isRunning: Effect.succeed(true),
+                  exitCode: Effect.never,
+                }),
+              createOpenCodeSdkClient: () => Effect.die("No requests may reach the old server"),
+            }),
+          );
+          const modelSelection = { instanceId: instance.instanceId, model: "lab/local" };
+          const chat = yield* Effect.flip(
+            instance.orchestrationAdapter.openSession({
+              threadId: ThreadId.make("thread-old-server"),
+              providerSessionId: ProviderSessionId.make("session-old-server"),
+              modelSelection,
+              runtimePolicy: { runtimeMode: "full-access", interactionMode: "default", cwd: null },
+            }),
+          );
+          const text = yield* Effect.flip(
+            instance.textGeneration.generateThreadTitle({
+              cwd: process.cwd(),
+              message: "private",
+              modelSelection,
+            }),
+          );
+          assert.include(JSON.stringify(chat), "OpenCode 1.14.18 does not work");
+          assert.include(text.detail, "OpenCode 1.14.18 does not work");
+        }),
+    );
+
     it.effect("lists a project's own opencode.jsonc models in that project's snapshot", () =>
       Effect.gen(function* () {
         const instance = yield* create({}, noHttp);

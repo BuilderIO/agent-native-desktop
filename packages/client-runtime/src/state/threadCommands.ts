@@ -183,13 +183,17 @@ export function createThreadEnvironmentAtoms<R, E>(
     );
   });
 
-  const armTitleRegeneration = Effect.fn("ThreadCommands.armTitleRegeneration")(function* (input: {
+  type RegenerateTitleInput = {
     readonly threadId: ThreadId;
-  }) {
+    readonly pickedModelSelection?: ModelSelection | null;
+  };
+  const armTitleRegeneration = Effect.fn("ThreadCommands.armTitleRegeneration")(function* (
+    input: RegenerateTitleInput,
+  ) {
     const random = yield* SecureRandom.SecureRandom;
     const requestId = CommandId.make(yield* random.uuidV4());
     const result = yield* updateThreadMetadata({
-      threadId: input.threadId,
+      ...input,
       regenerateTitle: true,
       commandId: requestId,
     });
@@ -371,7 +375,7 @@ export function createThreadEnvironmentAtoms<R, E>(
     label: commands.armTitleRegeneration.label,
     run: (
       registry: AtomRegistry.AtomRegistry,
-      target: { readonly environmentId: EnvironmentId; readonly input: { threadId: ThreadId } },
+      target: { readonly environmentId: EnvironmentId; readonly input: RegenerateTitleInput },
     ) =>
       withCommandDispatch(commands.armTitleRegeneration.run(registry, target), (session) => ({
         session,

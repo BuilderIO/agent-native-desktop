@@ -15,6 +15,7 @@ import * as NodeZlib from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import type { GetStage } from "./BackgroundGet.ts";
 import {
+  type EditorSourceEditionsOptions,
   BUILD_DISK_FLOOR,
   BuildDiskSpaceError,
   buildStartBytes,
@@ -26,7 +27,8 @@ import * as AdaptedMods from "./AdaptedMods.ts";
 import * as ReviewedTransaction from "./ReviewedTransaction.ts";
 import { createReviewedInstaller } from "./ReviewedInstaller.ts";
 import { reviewedFailure } from "./ReviewedFailure.ts";
-import { createLauncherPackages } from "./LauncherPackages.ts";
+import { createSourceLauncher } from "./SourceLauncher.ts";
+import { createLauncherPackages, type LauncherPackageHooks } from "./LauncherPackages.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import { preimages } from "./modPreimages.ts";
 import { shouldAutoApplyUpdate } from "../updates/autoApply.ts";
@@ -1165,7 +1167,7 @@ function makeTestZip(files: Record<string, string>) {
 async function createCoordinatedHarness(
   basePath: string,
   app: {
-    readonly id: "figcraft" | "photocraft" | "effectcraft";
+    readonly id: "figcraft" | "photocraft" | "effectcraft" | "mailcraft";
     readonly name: string;
     readonly webDir: string;
     readonly canvasId: string;
@@ -1180,7 +1182,7 @@ async function createCoordinatedHarness(
   const fontsDir = NodePath.join(basePath, `fonts-${app.id}`);
   const repoV1 = NodePath.join(basePath, `repo-${app.id}-v1`);
   const repoV2 = NodePath.join(basePath, `repo-${app.id}-v2`);
-  const storeRoot = NodePath.join(basePath, `source-${app.id}`);
+  const storeRoot = NodePath.join(basePath, "editor-source");
   const pkgRoot = NodePath.join(basePath, `pkg-${app.id}`);
 
   const toolPath = await makeFakeTools(binDir, sysroot);
@@ -1251,7 +1253,7 @@ async function createCoordinatedHarness(
       : undefined;
 
   const makeStack = (now = 1000, desktopVersion?: string) => {
-    const editions = createEditorSourceEditions(storeRoot, {
+    const options = {
       resolveSpec,
       ...(app.basePatchesDir ? { basePatchesDir: app.basePatchesDir } : {}),
       env: { PATH: toolPath },
@@ -1275,7 +1277,8 @@ async function createCoordinatedHarness(
           `built:${spec.version}:${webRs}:${encodeRs}`,
         );
       },
-    });
+    } satisfies EditorSourceEditionsOptions;
+    const editions = createEditorSourceEditions(storeRoot, options);
     const packages = createLauncherPackages(pkgRoot, "t3code-dev://app", catalog, () => now, {
       ...(desktopVersion ? { desktopVersion } : {}),
       resolveEdition: async (id, packageVersion) => {
@@ -1307,7 +1310,7 @@ async function createCoordinatedHarness(
           ...(previousVersion ? { previousVersion } : {}),
         }),
     });
-    return { editions, packages };
+    return { editions, packages, options };
   };
 
   return {
@@ -1328,6 +1331,134 @@ async function createCoordinatedHarness(
     makeStack,
   };
 }
+
+it("updates and restores the MailCraft package and both saved changes inside the weekly interval", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mail-update-"));
+  const id = "mailcraft";
+  const webDir = "apps/mailcraft-web";
+  const h = await createCoordinatedHarness(tmp.path, {
+    id,
+    name: "MailCraft",
+    webDir,
+    canvasId: "mailcraft_canvas",
+    basePatchesDir: () => undefined,
+    wasmBindgen: "0.2.129",
+    v1: "0.17.1",
+    v2: "0.19.0",
+  });
+  using fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(h.zip1));
+  const old = h.makeStack();
+  try {
+    await old.packages.ensure(id, "weekly");
+    await old.editions.ensureTools(id, async () => true);
+    const ws = await old.editions.prepare(id);
+    const file = NodePath.join(ws, webDir, "src/web.rs");
+    await NodeFSP.writeFile(
+      file,
+      (await NodeFSP.readFile(file, "utf8")).replace("Stock", "Split inbox"),
+    );
+    await NodeFSP.writeFile(
+      NodePath.join(ws, "crates/export/src/encode.rs"),
+      "// Check audience\n",
+    );
+    await old.editions.preview(id, await old.editions.diff(id));
+    await old.editions.save(id);
+  } finally {
+    old.packages.close();
+  }
+  h.setV2();
+  const origin = "t3code-dev://app";
+  let open = false;
+  const hooks: LauncherPackageHooks = { isOpen: () => open };
+  const packages = createLauncherPackages(
+    h.pkgRoot,
+    origin,
+    [{ id, web: h.release2 }],
+    () => 2000,
+    hooks,
+  );
+  const launcher = createSourceLauncher(
+    tmp.path,
+    origin,
+    packages.version,
+    true,
+    undefined,
+    packages,
+    undefined,
+    undefined,
+    old.options,
+  );
+  Object.assign(hooks, {
+    onBeforeUpgrade: launcher.beforeEditorUpgrade,
+    onBeforeRollback: launcher.beforeEditorRollback,
+    resolveEdition: launcher.editorEdition,
+  });
+  const url = "t3code-dev://mailcraft.artcraft.invalid/";
+  const checkPage = async (version: string) => {
+    const wasm = await (await packages.serve(new Request(url + "app.wasm"))).text();
+    expect(wasm).toContain("built:" + version);
+    expect(wasm).toContain("Split inbox");
+    expect(wasm).toContain("Check audience");
+  };
+  const check = async (version: string) => {
+    const installed = await NodeFSP.readFile(
+      NodePath.join(h.pkgRoot, id, "installed.json"),
+      "utf8",
+    );
+    expect(JSON.parse(installed)).toMatchObject({ version });
+    await packages.ensure(id, "open");
+    expect(packages.version(id)).toBe(version);
+    const html = await (await packages.serve(new Request(url))).text();
+    expect(html).toContain("agent-native:dirty");
+    open = true;
+    await checkPage(version);
+  };
+  const update = () => launcher.handle({ action: "editorUpgrade", id });
+  try {
+    await check("0.17.1");
+    fetch.mockResolvedValueOnce(new Response(h.zip2));
+    await update();
+    await checkPage("0.17.1");
+    await check("0.19.0");
+    await launcher.handle({ action: "editorRollback", id });
+    await checkPage("0.19.0");
+    await check("0.17.1");
+
+    fetch.mockResolvedValueOnce(new Response(h.zip1));
+    await expect(update()).rejects.toThrow();
+    await checkPage("0.17.1");
+    fetch.mockResolvedValueOnce(new Response(h.zip2));
+    await update();
+    await checkPage("0.17.1");
+    packages.close();
+    open = false;
+    await check("0.19.0");
+    await launcher.handle({ action: "editorRollback", id });
+    await checkPage("0.19.0");
+    packages.close();
+    open = false;
+    await check("0.17.1");
+    open = false;
+    fetch.mockResolvedValueOnce(new Response(h.zip2));
+    // A previous Desktop updated the edition alone.
+    await old.editions.upgrade(id, false);
+    expect(await launcher.handle({ action: "editorStatus", id })).toMatchObject({
+      updatePending: true,
+    });
+    await update();
+    await check("0.19.0");
+
+    // A source-only rollback left the newer package installed.
+    open = false;
+    await old.editions.rollback(id);
+    await update();
+    await check("0.19.0");
+    expect(fetch).toHaveBeenCalledTimes(5);
+  } finally {
+    await launcher.dispose();
+    packages.close();
+  }
+});
 
 it.each([
   {
@@ -2867,7 +2998,7 @@ it("registers managed GridCraft 0.20.0 rust-trunk source spec and enforces edita
   expect(validEditorPatch(spec, blockedPatch)).toBe(false);
 });
 
-it("registers managed NoteCraft 0.0.42 and MailCraft 0.17.1 rust-trunk specs and enforces patch boundaries", async () => {
+it("registers managed NoteCraft 0.0.42 and MailCraft 0.19.0 rust-trunk specs and enforces patch boundaries", async () => {
   const { editorSourceById, isSourceEditableEditor } =
     await import("@agent-native/shell/editorSources");
 
@@ -2906,8 +3037,8 @@ it("registers managed NoteCraft 0.0.42 and MailCraft 0.17.1 rust-trunk specs and
 
   const mailcraft = editorSourceById("mailcraft");
   expect(mailcraft?.kind).toBe("rust-trunk");
-  expect(mailcraft?.version).toBe("0.17.1");
-  expect(mailcraft?.revision).toBe("6fb3439400eccf50ff2627dd4f4383fc1e433c46");
+  expect(mailcraft?.version).toBe("0.19.0");
+  expect(mailcraft?.revision).toBe("04be4d35179ec6f015729dfd952b5d5ad43f08c3");
   expect(isSourceEditableEditor("mailcraft")).toBe(true);
   if (!mailcraft || mailcraft.kind !== "rust-trunk") {
     throw new Error("Expected rust-trunk mailcraft spec");
@@ -7462,6 +7593,7 @@ it.each(["stdout", "stderr"])(
       "packages/app/studio/index.html": "openDAW Studio",
       "packages/app/studio/src/boot.ts": "export {}",
       "packages/lib/dom/src/css-utils.ts": "export {}",
+      "packages/lib/dom/src/files.ts": "export {}",
     });
     const spec = { ...editorSourceById("opendaw")!, source, revision };
     const editions = createEditorSourceEditions(NodePath.join(tmp.path, "profile"), {

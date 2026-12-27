@@ -85,6 +85,7 @@ export interface RunVcsStackedActionInput {
   readonly expectedBranch?: string;
   readonly filePaths?: ReadonlyArray<string>;
   readonly threadId?: ThreadId;
+  readonly pickedModelSelection?: GitRunStackedActionInput["pickedModelSelection"];
   readonly projectId?: ProjectId;
   readonly onProgress?: (event: GitActionProgressEvent) => void;
 }
@@ -529,6 +530,9 @@ export function createVcsActionManager<R, E>(
           ...(input.expectedBranch !== undefined ? { expectedBranch: input.expectedBranch } : {}),
           ...(input.filePaths?.length ? { filePaths: [...input.filePaths] } : {}),
           ...(input.threadId !== undefined ? { threadId: input.threadId } : {}),
+          ...(input.pickedModelSelection === undefined
+            ? {}
+            : { pickedModelSelection: input.pickedModelSelection }),
           ...(input.projectId !== undefined ? { projectId: input.projectId } : {}),
         };
         const clearOwnedState = Effect.sync(() => {

@@ -9,6 +9,7 @@ import {
 import {
   ORCHESTRATION_V2_WS_METHODS,
   OrchestrationDispatchCommandError,
+  ProviderInstanceId,
   ThreadId,
   WS_METHODS,
   type OrchestrationV2ThreadLaunchInput,
@@ -24,7 +25,7 @@ import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { AppRoot } from "~/AppRoot";
 // The route loads ChatView lazily, and its first transform (React Compiler over ~4k lines)
 // takes 6-11s; importing it here keeps that out of the test's timeout.
-import "~/components/ChatView";
+import ChatView from "~/components/ChatView";
 import { DraftId, readComposerDraftPrompt, useComposerDraftStore } from "~/composerDraftStore";
 import { __setClientSettingsForTests } from "~/hooks/useSettings";
 import stylesheet from "~/index.css?inline";
@@ -33,8 +34,12 @@ import { useRightPanelStore } from "~/rightPanelStore";
 import { getRouter } from "~/router";
 import { waitForProject } from "~/state/entities";
 import { buildAskAboutPullRequestHandoff } from "~/components/pullRequest/pullRequestDetail.logic";
+import { rememberCheckoutIsRepo } from "~/components/ChatView.logic";
+import { draftFanoutSelectionsAtom } from "~/components/chat/chatViewSend";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { writeHandoffToComposer } from "~/components/pullRequest/usePullRequestActions";
-import { openThreadPopout, threadPopoutWindow } from "~/threadPopoutStore";
+import { chooseAudioDestination } from "~/speech/voiceConsent";
+import { openThreadPopout, threadPopoutWindow, useThreadPopoutStore } from "~/threadPopoutStore";
 import {
   ENVIRONMENT_ID,
   PROJECT_ID,
@@ -43,6 +48,7 @@ import {
   emitThreadEvent,
   installFakeEnvironment,
   rejectPendingCommand,
+  setFakeCapabilities,
   threadWithHistory,
   type FakeDriver,
 } from "../../test/fakeEnvironment";
@@ -93,6 +99,29 @@ vi.mock(import("~/lib/imageCompression"), async (original) => {
     prepareImageForAttachment: async (...args) => {
       await compression.gate;
       return actual.prepareImageForAttachment(...args);
+    },
+  };
+});
+
+// While active, the composer is dictating and `finish` delivers the transcript to a queued send.
+const dictation = vi.hoisted(() => ({
+  active: false,
+  finish: null as ((text: string) => void) | null,
+}));
+vi.mock(import("~/speech/useEnvironmentSpeechInput"), async (original) => {
+  const actual = await original();
+  return {
+    ...actual,
+    useEnvironmentSpeechInput: (input) => {
+      const speech = actual.useEnvironmentSpeechInput(input);
+      if (!dictation.active) return speech;
+      return {
+        ...speech,
+        blocksSubmission: true,
+        submitAfterDictation: (submit) => {
+          dictation.finish = submit;
+        },
+      };
     },
   };
 });
@@ -312,6 +341,320 @@ it("a first New worktree send reaches launch while Git status is pending", async
   await expect.element(projectCheck).not.toBeInTheDocument();
   await expect.element(editor).toHaveTextContent("Start without waiting for status");
 });
+
+/** Opens a New worktree draft that has no base branch yet, with its launch and lookups held. */
+async function openWorktreeDraft(slug: string) {
+  await page.viewport(1280, 800);
+  const disposables = new AsyncDisposableStack();
+  disposables.use(installFakeEnvironment([]));
+  const lookups = Promise.withResolvers<void>();
+  // Resolves at the first lookup a send makes, while it still waits to start.
+  const sending = Promise.withResolvers<void>();
+  const checkingLayout = Promise.withResolvers<void>();
+  disposables.defer(() => lookups.resolve());
+  disposables.use(
+    answerRpc(WS_METHODS.workspaceLayoutCommands, () => {
+      sending.resolve();
+      checkingLayout.resolve();
+      return Effect.promise(() => lookups.promise).pipe(Effect.as({ commands: [] }));
+    }),
+  );
+  disposables.use(
+    answerRpc(WS_METHODS.vcsListRefs, () => {
+      sending.resolve();
+      return Effect.promise(() => lookups.promise).pipe(
+        Effect.as({
+          refs: [
+            { name: "feature-x", current: true, isDefault: false, worktreePath: null },
+            { name: "main", current: false, isDefault: true, worktreePath: null },
+          ],
+          isRepo: true,
+          hasPrimaryRemote: true,
+          nextCursor: null,
+          totalCount: 2,
+        }),
+      );
+    }),
+  );
+  const launch = disposables.use(
+    holdRpc<OrchestrationV2ThreadLaunchInput>(
+      ORCHESTRATION_V2_WS_METHODS.launchThread,
+      Effect.fail(new LaunchRefused()),
+    ),
+  );
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const draftId = DraftId.make(`draft-${slug}`);
+  const threadId = ThreadId.make(`thread-${slug}`);
+  disposables.defer(() => useComposerDraftStore.getState().clearDraftThread(draftId));
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId,
+      envMode: "worktree",
+      workspaceExplicit: true,
+    });
+  const router = getRouter(createMemoryHistory({ initialEntries: [`/draft/${draftId}`] }));
+  await router.load();
+  disposables.use(await render(<AppRoot router={router} />, { router: false }));
+  // A launch cut off by the end of the test waits for a reconnect and fails much later. Its draft
+  // then returns to the sidebar in another test, where the rows it moves ignore clicks for a moment.
+  disposables.defer(async () => {
+    lookups.resolve();
+    launch.release();
+    await vi.waitFor(() => {
+      expect(useComposerDraftStore.getState().getDraftSession(draftId)?.promotedTo).toBeFalsy();
+      // The message returns only once every launch of its send has failed.
+      if (launch.calls.length > 0) expect(readComposerDraftPrompt(draftId)).not.toBe("");
+    });
+  });
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  await waitForProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID));
+  await userEvent.click(editor);
+  return {
+    draftId,
+    threadId,
+    router,
+    editor,
+    launch,
+    sending: sending.promise,
+    checkingLayout: checkingLayout.promise,
+    finishLookups: () => lookups.resolve(),
+    [Symbol.asyncDispose]: () => disposables.disposeAsync(),
+  };
+}
+
+it("a New worktree send leaves the default branch to the server and shows the branch controls if it is refused", async () => {
+  // The repository is known here, as after its status has loaded.
+  rememberCheckoutIsRepo(ENVIRONMENT_ID, "/workspace/render", true);
+  await using draft = await openWorktreeDraft("worktree-default-base");
+  await insertText("Start from the default branch");
+  draft.finishLookups();
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+  expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
+  draft.launch.release();
+  await expect.element(draft.editor).toHaveTextContent("Start from the default branch");
+  await expect.element(page.getByRole("combobox", { name: /^Branch:/ })).toBeVisible();
+});
+
+it("a branch picked after a New worktree send starts still wins over the default", async () => {
+  await using draft = await openWorktreeDraft("worktree-late-pick");
+  await insertText("Start from my branch");
+  await userEvent.keyboard("{Enter}");
+  await draft.sending;
+  useComposerDraftStore.getState().setDraftThreadContext(draft.draftId, { branch: "release" });
+  draft.finishLookups();
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+  expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({
+    type: "worktree",
+    baseRef: "release",
+  });
+});
+
+it("Start from origin turned on after a New worktree send starts still counts", async () => {
+  await using draft = await openWorktreeDraft("worktree-late-origin");
+  const store = useComposerDraftStore.getState();
+  await act(() => store.setDraftThreadContext(draft.draftId, { branch: "release" }));
+  await insertText("Start from the remote branch");
+  await userEvent.keyboard("{Enter}");
+  await draft.sending;
+  store.setDraftThreadContext(draft.draftId, { startFromOrigin: true });
+  draft.finishLookups();
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+  expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({
+    type: "worktree",
+    baseRef: "release",
+    startFromOrigin: true,
+  });
+});
+
+it.each(["branch picked", "current checkout chosen"] as const)(
+  "a New worktree send follows its draft while a picture is prepared (%s)",
+  async (change) => {
+    await using draft = await openWorktreeDraft(`worktree-picture-${change.replaceAll(" ", "-")}`);
+    draft.finishLookups();
+    using _uploads = acceptAttachmentUploads();
+    await insertText("Look at this picture");
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+    draft.editor
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    await expect.element(page.getByRole("img", { name: "shot.png" })).toBeVisible();
+    // The server confirms the upload only after the message already shows as sent.
+    const confirming = Promise.withResolvers<void>();
+    const confirmed = Promise.withResolvers<void>();
+    using _confirm = answerRpc(WS_METHODS.assetsCreateUrl, () => {
+      confirming.resolve();
+      return Effect.promise(() => confirmed.promise).pipe(
+        Effect.as({ relativeUrl: "/upload-1", expiresAt: 0 }),
+      );
+    });
+    await userEvent.keyboard("{Enter}");
+    await confirming.promise;
+    await vi.waitFor(() => expect(readComposerDraftPrompt(draft.draftId)).toBe(""));
+    useComposerDraftStore
+      .getState()
+      .setDraftThreadContext(
+        draft.draftId,
+        change === "branch picked" ? { branch: "release" } : { envMode: "local" },
+      );
+    confirmed.resolve();
+    if (change === "branch picked") {
+      await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+      expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({
+        type: "worktree",
+        baseRef: "release",
+      });
+      return;
+    }
+    await expect
+      .element(
+        page.getByText("Draft changed while preparing this message. Review it and send again."),
+      )
+      .toBeVisible();
+    expect(readComposerDraftPrompt(draft.draftId)).toContain("Look at this picture");
+    expect(draft.launch.calls).toHaveLength(0);
+  },
+);
+
+it.each(["current", "older"] as const)(
+  "a branch cleared after a New worktree send starts is not used (%s server)",
+  async (server) => {
+    await using draft = await openWorktreeDraft(`worktree-late-clear-${server}`);
+    if (server === "older")
+      await act(() => setFakeCapabilities({ worktreeLaunchDefaultBaseRef: false }));
+    const store = useComposerDraftStore.getState();
+    await act(() => store.setDraftThreadContext(draft.draftId, { branch: "release" }));
+    await insertText("Not from that branch");
+    await userEvent.keyboard("{Enter}");
+    await draft.sending;
+    store.setDraftThreadContext(draft.draftId, { branch: null });
+    draft.finishLookups();
+    if (server === "current") {
+      await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+      expect(draft.launch.calls[0]?.workspaceStrategy).toEqual({ type: "worktree" });
+      return;
+    }
+    await expect
+      .element(
+        page.getByText("Draft changed while preparing this message. Review it and send again."),
+      )
+      .toBeVisible();
+    expect(draft.launch.calls).toHaveLength(0);
+    expect(readComposerDraftPrompt(draft.draftId)).toBe("Not from that branch");
+  },
+);
+
+it("multiple models start without a picked branch and follow a late Start from origin", async () => {
+  rememberCheckoutIsRepo(ENVIRONMENT_ID, "/workspace/render", true);
+  await using draft = await openWorktreeDraft("worktree-multiple-models");
+  await act(() => {
+    setFakeCapabilities({ requiredWorktreeBootstrap: true });
+    appAtomRegistry.set(
+      draftFanoutSelectionsAtom(scopedThreadKey(scopeThreadRef(ENVIRONMENT_ID, draft.threadId))),
+      ["gpt-6.3-astra", "gpt-6.2-sol"].map((model) => ({
+        instanceId: ProviderInstanceId.make("codex"),
+        model,
+      })),
+    );
+  });
+  await insertText("Compare these models");
+  await userEvent.keyboard("{Enter}");
+  await draft.checkingLayout;
+  useComposerDraftStore.getState().setDraftThreadContext(draft.draftId, { startFromOrigin: true });
+  draft.finishLookups();
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(2));
+  for (const call of draft.launch.calls)
+    expect(call.workspaceStrategy).toEqual({ type: "worktree", startFromOrigin: true });
+});
+
+it.each(["message cleared", "current checkout chosen"] as const)(
+  "a New worktree send stops when its draft changes before it starts (%s)",
+  async (change) => {
+    await using draft = await openWorktreeDraft(`worktree-${change.replaceAll(" ", "-")}`);
+    await insertText("Do not start this");
+    await userEvent.keyboard("{Enter}");
+    await draft.sending;
+    const store = useComposerDraftStore.getState();
+    if (change === "message cleared") store.clearComposerContent(draft.draftId);
+    else store.setDraftThreadContext(draft.draftId, { envMode: "local" });
+    draft.finishLookups();
+    await expect
+      .element(
+        page.getByText("Draft changed while preparing this message. Review it and send again."),
+      )
+      .toBeVisible();
+    expect(draft.launch.calls).toHaveLength(0);
+    expect(readComposerDraftPrompt(draft.draftId)).toBe(
+      change === "message cleared" ? "" : "Do not start this",
+    );
+  },
+);
+
+it("a dictated New worktree message starts its own thread after the person leaves the chat", async () => {
+  dictation.active = true;
+  using _dictation = {
+    [Symbol.dispose]: () => Object.assign(dictation, { active: false, finish: null }),
+  };
+  const otherDraftId = DraftId.make("draft-opened-meanwhile");
+  using _otherDraft = {
+    [Symbol.dispose]: () => useComposerDraftStore.getState().clearDraftThread(otherDraftId),
+  };
+  await using draft = await openWorktreeDraft("worktree-dictated");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(dictation.finish).not.toBeNull());
+  const store = useComposerDraftStore.getState();
+  store.setLogicalProjectDraftThreadId(
+    "opened-meanwhile",
+    scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID),
+    otherDraftId,
+    { threadId: ThreadId.make("thread-opened-meanwhile") },
+  );
+  // The composer on screen then has another model, which says nothing about the message left behind.
+  store.setModelSelection(otherDraftId, {
+    instanceId: ProviderInstanceId.make("codex"),
+    model: "gpt-6.3-astra",
+  });
+  await act(() =>
+    draft.router.navigate({ to: "/draft/$draftId", params: { draftId: otherDraftId } }),
+  );
+  await expect
+    .element(page.getByRole("button", { name: "GPT-6.3 Astra", exact: true }))
+    .toBeVisible();
+  store.setPrompt(draft.draftId, "Dictated words");
+  dictation.finish!("Dictated words");
+  draft.finishLookups();
+  await vi.waitFor(() => expect(draft.launch.calls).toHaveLength(1));
+  expect(draft.launch.calls[0]).toMatchObject({
+    threadId: draft.threadId,
+    workspaceStrategy: { type: "worktree" },
+    initialMessage: { text: "Dictated words" },
+  });
+  expect(readComposerDraftPrompt(otherDraftId)).toBe("");
+  await expect.element(page.getByText(/Draft changed while preparing/)).not.toBeInTheDocument();
+});
+
+it("an older server that needs a base branch keeps a New worktree message and shows the branch controls", async () => {
+  rememberCheckoutIsRepo(ENVIRONMENT_ID, "/workspace/render", true);
+  await using draft = await openWorktreeDraft("worktree-older-server");
+  await act(() => setFakeCapabilities({ worktreeLaunchDefaultBaseRef: false }));
+  await insertText("Start on an older server");
+  await userEvent.keyboard("{Enter}");
+  await expect
+    .element(page.getByText("Select a base branch before sending in New worktree mode."))
+    .toBeVisible();
+  expect(draft.launch.calls).toHaveLength(0);
+  await expect.element(page.getByRole("combobox", { name: /^Branch:/ })).toBeVisible();
+  await expect.element(draft.editor).toHaveTextContent("Start on an older server");
+});
+
 it.each(["image only", "text with an image"] as const)(
   "a failed first send (%s) keeps the new draft and lets the user copy any failed message text",
   async (kind) => {
@@ -1804,3 +2147,246 @@ it("F2 right after clicking the open thread's sidebar row still starts its renam
   // The focused surface (a terminal, when one has focus) must not also receive the F2.
   expect(focusedKeys).toEqual([]);
 });
+
+/** One microphone and one voice server; the transcript arrives when the test says so. */
+function fakeDictation() {
+  const transcript = Promise.withResolvers<string>();
+  const resources = new DisposableStack();
+  const audio = new AudioContext();
+  resources.defer(() => void audio.close());
+  resources
+    .use(vi.spyOn(navigator.mediaDevices, "getUserMedia"))
+    .mockImplementation(async () => audio.createMediaStreamDestination().stream);
+  const { fetch } = globalThis;
+  resources.use(
+    stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input instanceof Request ? input.url : input);
+      if (url.includes("/api/voice/status"))
+        return Response.json({
+          supported: true,
+          state: "ready",
+          modelId: "model",
+          model: "Model",
+          size: 1,
+          supportsStreaming: false,
+          supportsTranslation: false,
+          acceleration: "auto",
+          modelUnloadTimeout: "never",
+          gpuDevices: [],
+        });
+      if (url.includes("/api/voice/transcribe"))
+        return Response.json({ text: await transcript.promise });
+      return fetch(input, init);
+    }),
+  );
+  chooseAudioDestination({ kind: "environment", environmentId: ENVIRONMENT_ID });
+  resources.defer(() => chooseAudioDestination(null));
+  return { transcript, [Symbol.dispose]: () => resources.dispose() };
+}
+
+/** Shows the thread a second time, in the app's pop-out host, while the main window keeps it open. */
+function openSecondView(threadId: ThreadId) {
+  const root = document.createElement("div");
+  root.dataset.testid = "second-view";
+  const chat = root.appendChild(document.createElement("div"));
+  const popups = root.appendChild(document.createElement("div"));
+  document.body.append(root);
+  const show = (visible: boolean) =>
+    useThreadPopoutStore.setState({
+      popouts: visible
+        ? [
+            {
+              // Not the thread's own key, which would make the main window give the thread up.
+              key: "second-view",
+              name: "second-view",
+              threadRef: scopeThreadRef(ENVIRONMENT_ID, threadId),
+              window,
+              chat,
+              popups,
+              ChatView,
+              stopMirroringStyles() {},
+            },
+          ]
+        : [],
+    });
+  show(true);
+  return {
+    close: () => show(false),
+    [Symbol.dispose]: () => {
+      show(false);
+      root.remove();
+    },
+  };
+}
+
+it.each([
+  { from: "the only view", typed: "typed" },
+  { from: "the recording view", typed: "typed" },
+  { from: "another open view", typed: "typed" },
+  { from: "another open view", typed: "" },
+  { from: "a view that then closes", typed: "typed" },
+  { from: "a view that then closes", typed: "" },
+])("a send from $from during dictation has '$typed' and the transcript once", async (sent) => {
+  await page.viewport(1600, 900);
+  const { from, typed } = sent;
+  const thread = threadWithHistory(`dictation-${from}-${typed}`.replaceAll(" ", "-"), 1);
+  using _environment = installFakeEnvironment([thread], {
+    acceptCommands: true,
+    voiceTranscription: true,
+  });
+  using dictation = fakeDictation();
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+  });
+  const router = getRouter(
+    createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+  );
+  await router.load();
+  await using _app = await render(<AppRoot router={router} />, { router: false });
+  const recorder = page.getByRole("main").first();
+  const editor = recorder.getByTestId("composer-editor");
+  await userEvent.click(editor);
+  if (typed) await insertText(typed);
+  await expect.element(editor).toHaveTextContent(typed);
+
+  using second = from === "the only view" ? null : openSecondView(thread.id);
+  const other = page.getByTestId("second-view");
+  if (second) await expect.element(other.getByTestId("composer-editor")).toHaveTextContent(typed);
+
+  await userEvent.click(recorder.getByRole("button", { name: "Start voice input" }));
+  await expect.element(recorder.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+  const sender = from.startsWith("the ") ? recorder : other;
+  await userEvent.click(sender.getByRole("button", { name: "Submit message" }));
+  await expect.element(sender.getByRole("button", { name: "Transcribing…" }).first()).toBeVisible();
+  if (from === "a view that then closes") second?.close();
+
+  const messages = () =>
+    dispatchedCommands().flatMap((command) =>
+      command.type === "message.dispatch" ? [command.text] : [],
+    );
+  expect(messages()).toEqual([]);
+  dictation.transcript.resolve("dictated");
+  const text = `${typed} dictated`.trim();
+  await vi.waitFor(() => expect(messages()).toEqual([text]));
+  expect(readComposerDraftPrompt(scopeThreadRef(ENVIRONMENT_ID, thread.id)) ?? "").toBe("");
+
+  // The recording view must not keep the sent words: Enter in its empty editor sends nothing.
+  await expect.element(editor).not.toHaveTextContent("dictated");
+  await userEvent.click(editor);
+  await userEvent.keyboard("{Enter}");
+  await insertText("next");
+  await userEvent.keyboard("{Enter}");
+  await vi.waitFor(() => expect(messages()).toEqual([text, "next"]));
+});
+
+it.each([
+  { leaves: "the only view", typed: "", edits: false },
+  { leaves: "the only view", typed: "typed", edits: false },
+  { leaves: "one of two views", typed: "", edits: false },
+  { leaves: "one of two views", typed: "typed", edits: false },
+  { leaves: "one of two views", typed: "", edits: true },
+  { leaves: "one of two views", typed: "typed", edits: true },
+])(
+  "a dictated send after '$typed' waits for its image once $leaves leaves (edited: $edits)",
+  async (sent) => {
+    await page.viewport(1600, 900);
+    const alone = sent.leaves === "the only view";
+    const text = [sent.typed, "dictated"].filter(Boolean).join(" ");
+    const id = `dictation-image-${alone}-${sent.typed}-${sent.edits}`;
+    const thread = threadWithHistory(id, 1);
+    const elsewhere = threadWithHistory(`elsewhere-${id}`, 1);
+    using _environment = installFakeEnvironment([thread, elsewhere], {
+      acceptCommands: true,
+      voiceTranscription: true,
+    });
+    using dictation = fakeDictation();
+    using _uploads = acceptAttachmentUploads();
+    const compressed = Promise.withResolvers<void>();
+    compression.gate = compressed.promise;
+    using _compression = { [Symbol.dispose]: () => (compression.gate = null) };
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+    });
+    const router = getRouter(
+      createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
+    );
+    await router.load();
+    await using _app = await render(<AppRoot router={router} />, { router: false });
+    const main = page.getByRole("main").first();
+    await expect.element(main.getByTestId("composer-editor")).toBeVisible();
+    using second = alone ? null : openSecondView(thread.id);
+    const sender = second ? page.getByTestId("second-view") : main;
+    const editor = sender.getByTestId("composer-editor");
+    await userEvent.click(editor);
+    if (sent.typed) await insertText(sent.typed);
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File([PNG], "shot.png", { type: "image/png" }));
+    editor
+      .element()
+      .dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }),
+      );
+    await userEvent.click(sender.getByRole("button", { name: "Start voice input" }));
+    await expect.element(sender.getByRole("button", { name: "Stop voice input" })).toBeVisible();
+    await userEvent.click(sender.getByRole("button", { name: "Submit message" }));
+    await expect
+      .element(sender.getByRole("button", { name: "Transcribing…" }).first())
+      .toBeVisible();
+    if (second) second.close();
+    else await router.navigate({ to: `/${ENVIRONMENT_ID}/${elsewhere.id}` });
+
+    const threadRef = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+    const messages = () =>
+      dispatchedCommands().filter((command) => command.type === "message.dispatch");
+    dictation.transcript.resolve("dictated");
+    await vi.waitFor(() => expect(readComposerDraftPrompt(threadRef)).toBe(text));
+    expect(messages()).toEqual([]);
+    if (sent.edits) {
+      // The remaining view shows the waiting send, and editing the draft cancels it there.
+      await expect.element(page.getByText("Sending once image is ready")).toBeVisible();
+      await userEvent.click(main.getByTestId("composer-editor"));
+      await insertText("not yet ");
+      await expect.element(page.getByText("Sending once image is ready")).not.toBeInTheDocument();
+    }
+    const edited = readComposerDraftPrompt(threadRef);
+    compressed.resolve();
+
+    const draftImages = () =>
+      useComposerDraftStore.getState().getComposerDraft(threadRef)?.images.length ?? 0;
+    if (sent.edits) {
+      await vi.waitFor(() => expect(draftImages()).toBe(1));
+      // The view that closed adds only its image; the text stays as the open view left it.
+      expect(edited).toContain("not yet ");
+      expect(edited).toContain(text);
+      expect(readComposerDraftPrompt(threadRef)).toBe(edited);
+      await expect.element(main.getByTestId("composer-editor")).toHaveTextContent(edited!.trim());
+      expect(messages()).toEqual([]);
+      return;
+    }
+    await vi.waitFor(() =>
+      expect(messages()).toEqual([
+        expect.objectContaining({
+          threadId: thread.id,
+          text,
+          attachments: [expect.objectContaining({ type: "image", id: "upload-1" })],
+        }),
+      ]),
+    );
+    expect(readComposerDraftPrompt(threadRef) ?? "").toBe("");
+    expect(draftImages()).toBe(0);
+    if (!second) return;
+    // The view that stayed open must not send the same message again.
+    await userEvent.click(main.getByTestId("composer-editor"));
+    await userEvent.keyboard("{Enter}");
+    await insertText("next");
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(messages()).toEqual([
+        expect.objectContaining({ text }),
+        expect.objectContaining({ text: "next" }),
+      ]),
+    );
+  },
+);

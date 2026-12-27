@@ -4602,11 +4602,16 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
 
     const writeTitle = Effect.fnUntraced(function* (state: ThreadState, title: string) {
       const next = title.trim();
-      // An empty title asks OpenCode to generate one.
-      if (next === "" || next === state.title) return;
+      if (next === state.title || OpenCodeRuntime.needsOpenCodeTitle(next)) return;
       yield* client.session.update({ sessionID: Session.ID.make(state.sessionId), title: next });
       state.title = next;
     });
+
+    // OpenCode 2 can ask its small model to name a resumed session or a fork with no title.
+    const repairTitle = (state: ThreadState, created: DateTime.Utc) =>
+      OpenCodeRuntime.needsOpenCodeTitle(state.title, DateTime.formatIso(created))
+        ? writeTitle(state, "Chat")
+        : Effect.void;
 
     const register = (
       providerThread: OrchestrationV2ProviderThread,
@@ -5590,8 +5595,8 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
             policy,
             threadInput.threadId,
           );
-          // A session created with a title is never titled by OpenCode's own model, so leave it unset.
           const created = yield* client.session.create({
+            title: OpenCodeRuntime.openCodeSessionTitle(threadInput.title),
             location: Location.PublicRef.make({ directory: AbsolutePath.make(directory) }),
             model,
             permissions,
@@ -5659,6 +5664,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           const cwd = threadInput.runtimePolicy?.cwd;
           const loaded = threads.has(sessionId);
           const state = register(providerThread, native, cwd ?? native.location.directory);
+          yield* repairTitle(state, native.time.created);
           if (!loaded) yield* stopLeftoverRequests(state);
           if (!loaded && supportsNativeGoals()) {
             yield* readGoal(state).pipe(
@@ -5779,7 +5785,6 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
               }
               // Refresh stale mode rules; running subagent updates are best effort because they outlive this turn.
               yield* writeRules(state, turnInput.runtimePolicy);
-              // A root thread's seed or generated title is left to OpenCode, which titles the session itself.
               if (
                 turnInput.appThread.titleRenamed === true ||
                 turnInput.appThread.lineage.parentThreadId !== null
@@ -6364,6 +6369,7 @@ export const make = Effect.fn("OpenCode2Adapter.make")(function* (instanceId: Pr
           // Forks inherit source worktrees and skip initial resume; relocate to the destination now.
           const cwd = forkInput.runtimePolicy?.cwd;
           const state = register(providerThread, forked, cwd ?? forked.location.directory);
+          yield* repairTitle(state, forked.time.created);
           yield* writeRules(state, forkInput.runtimePolicy ?? state.policy);
           if (cwd != null && forked.location.directory !== cwd) {
             yield* client.session.move({

@@ -268,16 +268,17 @@ const advanceIdleClock = Effect.gen(function* () {
 });
 
 it.layer(layerOpenCodeTextGenerationTest)("OpenCodeTextGeneration", (it) => {
-  it.effect("resolves the small-task default from free models in the current directory", () =>
+  it.effect("refuses the small-task default even when a free model is available", () =>
     withOpenCodeTextGeneration(DEFAULT_OPENCODE_SETTINGS, (textGeneration) =>
       Effect.gen(function* () {
-        yield* textGeneration.generateCommitMessage({
-          ...DEFAULT_COMMIT_MESSAGE_INPUT,
-          modelSelection: { ...DEFAULT_TEST_MODEL_SELECTION, model: "default" },
-        });
-        expect(runtimeMock.state.promptInputs.map((input) => input.model)).toEqual([
-          { providerID: "opencode", modelID: "available" },
-        ]);
+        const failure = yield* Effect.flip(
+          textGeneration.generateCommitMessage({
+            ...DEFAULT_COMMIT_MESSAGE_INPUT,
+            modelSelection: { ...DEFAULT_TEST_MODEL_SELECTION, model: "default" },
+          }),
+        );
+        expect(failure.detail).toContain("provider/model");
+        expect(runtimeMock.state.promptInputs).toEqual([]);
       }),
     ),
   );
