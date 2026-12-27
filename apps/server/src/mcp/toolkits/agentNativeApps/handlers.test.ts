@@ -429,7 +429,7 @@ const run = <A, E>(
         Layer.provide(
           Layer.mock(ManagedProjectFolders)({
             namedProjectsRoot: "/projects",
-            isScratchProject: () => Effect.succeed(appsOverrides.editorTurn?.scratch === true),
+            isScratchProject: () => Effect.succeed(appsOverrides.editorTurn?.scratch ?? true),
             scratchRoot: Effect.succeedSome("/scratch"),
           }),
         ),
@@ -1974,7 +1974,7 @@ describe("agent_native_app_open", () => {
         ],
         [{ ...turn, worktreePath: "/scratch/plan", scratch: true }, "auto", true],
         [{ ...turn, worktreePath: "/work/plan", scratch: true }, "auto", false],
-        [{ ...turn, worktreePath: "/scratch/plan" }, "auto", false],
+        [{ ...turn, worktreePath: "/scratch/plan", scratch: false }, "auto", false],
         [turn, "approval-required", false],
         [{ ...turn, appId: "figcraft" }, "auto", false],
         [
@@ -2507,6 +2507,45 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("prepares only the attached app from a managed scratch chat", () =>
+    Effect.gen(function* () {
+      const turn = {
+        appId: "excalidraw",
+        prompt: "Add a button to the toolbar",
+        runId: RunId.make("run:toolbar"),
+      };
+      for (const [overrides, allowed] of [
+        [{ worktreePath: "/scratch/chat" }, true],
+        [{ scratch: false }, false],
+        [{ scratch: false, worktreePath: "/scratch/chat" }, false],
+        [{ worktreePath: "/work/project" }, false],
+        [{ worktreePath: "/scratch/chat/nested" }, false],
+        [{ worktreePath: "/scratch/.." }, false],
+        [{ worktreePath: "/scratch/chat", noInitialView: true }, false],
+      ] as const) {
+        yield* run(
+          ["preview"],
+          (call, requests) =>
+            Effect.gen(function* () {
+              const result = yield* call("agent_native_prepare_source", {});
+              expect(result.structuredContent, JSON.stringify(overrides)).toMatchObject(
+                allowed
+                  ? { prepared: true, workspace: "/managed/excalidraw" }
+                  : { prepared: false },
+              );
+              expect(requests).toHaveLength(allowed ? 1 : 0);
+            }),
+          [],
+          { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
+          {
+            editorTurn: { ...turn, ...overrides },
+            paneResponse: () => ({ workspace: "/managed/excalidraw" }),
+          },
+        );
+      }
+    }),
+  );
+
   it.effect(
     "prepares only the current Auto editor from the user turn with no target arguments",
     () =>
@@ -2592,10 +2631,7 @@ describe("agent_native_app_open", () => {
           [{ reason: "stale" }, "moved away from the attached editor"],
           [{ reason: "busy" }, "Another conversation is using this app"],
           [{ reason: "dirty" }, "without a matching interrupted save"],
-          [
-            { status: "error", code: "invalid_request" },
-            "No eligible editor is attached to this turn",
-          ],
+          [{ status: "error", code: "invalid_request" }, "start a new chat beside it"],
         ] as const) {
           yield* run(
             ["preview"],
@@ -2674,7 +2710,7 @@ describe("agent_native_app_open", () => {
                 const result = yield* call("agent_native_prepare_source", {});
                 expect(result.structuredContent).toMatchObject({ prepared: false });
                 expect(text(result)).toContain(
-                  "editorTurn" in options ? "mode does not allow" : "No eligible editor",
+                  "editorTurn" in options ? "mode does not allow" : "start a new chat beside it",
                 );
                 expect(invocations).toHaveLength(0);
               }),
@@ -2751,7 +2787,7 @@ describe("agent_native_app_open", () => {
               Effect.gen(function* () {
                 const result = yield* call("agent_native_prepare_source", {});
                 expect(result.structuredContent).toMatchObject({ prepared: false });
-                expect(text(result)).toContain("No eligible editor is attached to this turn");
+                expect(text(result)).toContain("start a new chat beside it");
                 expect(invocations).toHaveLength(0);
               }),
             [],

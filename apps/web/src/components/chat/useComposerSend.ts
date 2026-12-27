@@ -16,7 +16,7 @@ import {
 } from "../launcher/library";
 import { hasSource } from "../launcher/sourceClient";
 import { usePreparedSourceChat } from "../launcher/useSourceChat";
-import { editorSourceBusy } from "../launcher/prepareAttachedSource";
+import { editorSourceBusy, isAppChatFolder } from "../launcher/prepareAttachedSource";
 import {
   editorChatMatchesProject,
   editorFeatureTarget,
@@ -1376,7 +1376,8 @@ export function useComposerSend(input: ComposerSendInput) {
       attached &&
       !editor?.source &&
       !activeWorkspace &&
-      !activeThread.worktreePath &&
+      activeProjectIsScratch &&
+      isAppChatFolder(activeThread.worktreePath, activeProject.workspaceRoot) &&
       !multipleModelSelections &&
       editorTab?.active === "editor:" + attached.id
         ? {

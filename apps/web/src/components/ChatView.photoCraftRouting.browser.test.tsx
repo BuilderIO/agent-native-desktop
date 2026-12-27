@@ -78,7 +78,11 @@ const workspace = "/managed/photocraft";
 
 async function renderChat(app: "photocraft" | "excalidraw") {
   await using resources = new AsyncDisposableStack();
-  const thread = { ...threadWithHistory(app + "-appearance", 1), runtimeMode: "auto" as const };
+  const thread = {
+    ...threadWithHistory(app + "-appearance", 1),
+    runtimeMode: "auto" as const,
+    worktreePath: app === "photocraft" ? "/workspace/render/photo" : null,
+  };
   const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
   resources.use(
     installFakeEnvironment([thread], {
