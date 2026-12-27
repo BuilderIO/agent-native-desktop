@@ -54,9 +54,15 @@ await NodeFSP.cp(extensionOutput, NodePath.join(output, "../chrome-extension"), 
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
-    ...["main", "Bruno", "CompareEdits", "CompareFolders", "ReviewChanges", "DiagramReview"].map(
-      (name) => NodePath.join(root, "native/StoreTools", name + ".swift"),
-    ),
+    ...[
+      "main",
+      "Bruno",
+      "CompareEdits",
+      "CompareFolders",
+      "ReviewChanges",
+      "DiagramReview",
+      "Hex",
+    ].map((name) => NodePath.join(root, "native/StoreTools", name + ".swift")),
     "-O",
     "-o",
     NodePath.join(output, "agent-native-store-tools"),
