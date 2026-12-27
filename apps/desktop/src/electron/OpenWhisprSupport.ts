@@ -53,6 +53,9 @@ export const OPENWHISPR_NATIVE_MANIFEST: NativeExternalManifest = {
         XDG_CACHE_HOME: NodePath.join(home, ".cache"),
         TMPDIR: NodePath.join(profile, "tmp") + NodePath.sep,
         OPENWHISPR_PROTOCOL: "agent-native-openwhispr",
+        // Squirrel.Mac reads this in SQRLUpdater before it can stage a replacement.
+        // The guest can still check for releases and download its own update archive.
+        DISABLE_UPDATE_CHECK: "1",
       },
     };
   },

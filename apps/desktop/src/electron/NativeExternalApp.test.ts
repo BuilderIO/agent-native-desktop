@@ -443,8 +443,23 @@ describe("createNativeExternalApps", () => {
     await expect(apps.launch(id)).rejects.toThrow(/other copy/);
     expect(open).not.toHaveBeenCalled();
     copies = 0;
-    await apps.launch(id);
     const profile = apps.profileDir(id);
+    const data = NodePath.join(profile, "data");
+    await NodeFSP.mkdir(data, { recursive: true });
+    const preferences = NodePath.join(data, "Preferences");
+    const originalPreferences = JSON.stringify({ example: "keep me" });
+    await NodeFSP.writeFile(preferences, originalPreferences);
+    await apps.launch(id);
+    const launchArgs: readonly string[] = open.mock.calls[0]![0];
+    const separator = launchArgs.indexOf("--args");
+    const disabled = launchArgs.indexOf("DISABLE_UPDATE_CHECK=1");
+    expect(disabled).toBeGreaterThan(0);
+    expect(disabled).toBeLessThan(separator);
+    expect(launchArgs[disabled - 1]).toBe("--env");
+    expect(launchArgs.filter((arg) => arg.startsWith("DISABLE_UPDATE_CHECK="))).toEqual([
+      "DISABLE_UPDATE_CHECK=1",
+    ]);
+    expect(await NodeFSP.readFile(preferences, "utf8")).toBe(originalPreferences);
     const home = NodePath.join(profile, "home");
     expect(open).toHaveBeenCalledWith(
       expect.arrayContaining([
