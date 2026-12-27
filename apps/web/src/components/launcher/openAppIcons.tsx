@@ -18,6 +18,7 @@ import ghostty from "./icons/hosted/ghostty.png";
 import graphviz from "./icons/hosted/graphviz.svg";
 import handy from "./icons/hosted/handy.png";
 import helio from "./icons/hosted/helio.png";
+import openwhispr from "./icons/hosted/openwhispr.svg";
 import meetily from "./icons/hosted/meetily.svg";
 import hex from "./icons/hosted/hex.svg";
 import hyperframes from "./icons/hosted/hyperframes.svg";
@@ -89,6 +90,7 @@ const artwork = new Map([
   ["handy", handy],
   ["helio", helio],
   ["meetily", meetily],
+  ["openwhispr", openwhispr],
   ["hex", hex],
   ["audacity", audacity],
   ["mixxx", mixxx],

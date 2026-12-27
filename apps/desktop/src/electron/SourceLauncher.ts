@@ -3984,6 +3984,7 @@ export function createSourceLauncher(
         : { meeting: { token: result.token, title: result.title, count: result.count } };
     }
     if (action === "nativeSelection") {
+      if (id === "openwhispr") return { nativeSelectedText: "" };
       if (id === "hex") {
         const focused = () =>
           !!owner && !owner.isDestroyed() && owner.getType() === "window" && owner.isFocused();

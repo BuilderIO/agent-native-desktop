@@ -35,7 +35,16 @@ async function resolveTool() {
       "Hex",
       "NativeGuestWindow",
       "Meetily",
+      "OpenWhispr",
     ].map((file) => NodePath.join(root, file + ".swift")),
+    NodePath.join(
+      root,
+      "../../agent-native/upstream/mods/openwhispr/mods/transcript-corrections/TranscriptCorrections.swift",
+    ),
+    NodePath.join(
+      root,
+      "../../agent-native/upstream/mods/openwhispr/mods/caption-check/CaptionCheck.swift",
+    ),
     "-o",
     binary,
   ]);

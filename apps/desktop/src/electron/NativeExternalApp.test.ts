@@ -374,6 +374,113 @@ describe("createNativeExternalApps", () => {
     await expect(apps.prepareEdit("zed")).rejects.toThrow(/Apple silicon/i);
   });
 
+  it("binds OpenWhispr file tools only to the verified Launch Services instance", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const managed = NodePath.join(root, id, manifest.bundleName);
+    const helpers = new Map<string, { start: () => Promise<void>; stop: () => void }>();
+    const runner = makeRunner(id, {
+      createStoreTool: (_bundle, _profile, slug) => {
+        const helper = {
+          prepare: async () => "/test/store-tools",
+          start: vi.fn(async () => {}),
+          stop: vi.fn(),
+        };
+        helpers.set(slug, helper);
+        return helper;
+      },
+    });
+    let command = "";
+    let started = "initial start";
+    let copies = 1;
+    let notarized = false;
+    const open = vi.fn();
+    expect(manifest.minDarwinMajor).toBe(21);
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      {
+        ...runner,
+        spawn: () => {
+          throw new Error("Expected Launch Services.");
+        },
+        async execFile(file, args) {
+          if (file === "/bin/ps") {
+            const output = args.includes("lstart=")
+              ? started
+              : args.includes("command=")
+                ? command
+                : "S    " + command;
+            return { stdout: output, stderr: "" };
+          }
+          if (file === "/usr/bin/osascript")
+            return {
+              stdout: String(args.at(-1) === managed ? process.pid : copies),
+              stderr: "",
+            };
+          if (file === "/usr/bin/open") {
+            open(args);
+            command = [
+              NodePath.join(managed, "Contents/MacOS/OpenWhispr"),
+              ...args.slice(args.indexOf("--args") + 1),
+            ].join(" ");
+          }
+          if (args.includes("--check-notarization") && !notarized) throw new Error("unnotarized");
+          return runner.execFile(file, args);
+        },
+      },
+      {
+        ...NATIVE_EXTERNAL_APP_MANIFESTS,
+        openwhispr: { ...manifest, minDarwinMajor: 0 },
+      },
+    );
+    await createFakeBundle(managed, id, "1.12.9");
+    expect((await apps.status(id)).installed).toBe(false);
+    await createFakeBundle(managed, id);
+    await expect(apps.launch(id)).rejects.toThrow(/verify/);
+    notarized = true;
+    await expect(apps.launch(id)).rejects.toThrow(/other copy/);
+    expect(open).not.toHaveBeenCalled();
+    copies = 0;
+    await apps.launch(id);
+    const profile = apps.profileDir(id);
+    const home = NodePath.join(profile, "home");
+    expect(open).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        "-n",
+        "-a",
+        managed,
+        "--env",
+        "HOME=" + home,
+        "CFFIXED_USER_HOME=" + home,
+        "TMPDIR=" + NodePath.join(profile, "tmp") + NodePath.sep,
+        "--user-data-dir=" + NodePath.join(profile, "data"),
+      ]),
+    );
+    expect(await apps.runningPid(id)).toBe(process.pid);
+    for (const order of [
+      ["caption-check", "transcript-corrections"],
+      ["transcript-corrections", "caption-check"],
+    ] as const) {
+      for (const slug of order) {
+        await apps.setMod(id, slug, true);
+        expect(helpers.get(slug)?.start).toHaveBeenCalledWith(process.pid, managed);
+      }
+      for (const slug of order) {
+        await apps.setMod(id, slug, false);
+        expect(helpers.get(slug)?.stop).toHaveBeenCalled();
+      }
+    }
+    await expect(apps.remove(id)).rejects.toThrow(/Quit/);
+    const original = command;
+    command += "-other";
+    expect(await apps.runningPid(id)).toBeUndefined();
+    command = original;
+    started = "replacement start";
+    expect(await apps.runningPid(id)).toBeUndefined();
+  });
+
   it("rejects SHA-256 mismatch, oversized installers and invalid Apple Developer ID signatures", async () => {
     const root = await makeTempDir();
     const stages: Array<string | null> = [];

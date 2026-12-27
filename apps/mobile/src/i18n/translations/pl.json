@@ -1,4 +1,8 @@
 {
+  "3f73cf06d7b8c3fa": "Popraw terminy w transkrypcji",
+  "ec6c59e928993575": "Popraw powtarzające się nazwy i zwroty w transkrypcji TXT i zapisz nową kopię.",
+  "7b6c81740b9c00d2": "Sprawdź napisy",
+  "c0d7dd6fa0aaa327": "Sprawdź napisy i zapisz je w formacie WebVTT. Czasy w pliku SRT mogą być niedokładne. Narzędzie zachowuje je bez zmian.",
   "88feeaa831d1a31b": "Formatowanie głosem",
   "334aef1c01d82438": "Zamień polecenia głosowe w zaznaczonym fragmencie transkrypcji Handy na podziały wierszy i akapitów.",
   "d4205861a620d678": "Skróty głosowe",

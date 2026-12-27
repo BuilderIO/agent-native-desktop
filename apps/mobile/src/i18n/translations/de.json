@@ -1,4 +1,8 @@
 {
+  "3f73cf06d7b8c3fa": "Begriffe im Transkript korrigieren",
+  "ec6c59e928993575": "Wiederkehrende Namen und Ausdrücke in einem TXT-Transkript korrigieren und eine neue Kopie speichern.",
+  "7b6c81740b9c00d2": "Untertitel prüfen",
+  "c0d7dd6fa0aaa327": "Untertitel prüfen und als WebVTT speichern. Die Zeitangaben der SRT-Datei können ungenau sein und werden unverändert übernommen.",
   "88feeaa831d1a31b": "Formatieren per Sprache",
   "334aef1c01d82438": "Wandle gesprochene Befehle im markierten Handy-Transkript in Zeilen- und Absatzumbrüche um.",
   "d4205861a620d678": "Sprachbausteine",

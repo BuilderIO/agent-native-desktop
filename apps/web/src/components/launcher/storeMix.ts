@@ -7,6 +7,7 @@ const ordinaryOnly = new Set([
   "syncthing",
   "hex",
   "meetily",
+  "openwhispr",
   "helio",
   "storybook",
   "jspaint",

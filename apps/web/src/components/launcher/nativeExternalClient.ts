@@ -20,6 +20,7 @@ export type NativeExternalAppId =
   | "handy"
   | "hex"
   | "meetily"
+  | "openwhispr"
   | "audacity"
   | "mixxx";
 
@@ -124,6 +125,17 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     category: msg("Audio"),
     storeEnabled: true,
     mods: nativeToolListings.filter((mod) => mod.appId === "meetily"),
+  },
+  {
+    id: "openwhispr",
+    name: "OpenWhispr",
+    version: "1.12.8",
+    source: "https://github.com/OpenWhispr/openwhispr",
+    website: "https://openwhispr.com/",
+    summary: msg("Dictate or transcribe audio files locally on an Apple silicon Mac."),
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: nativeToolListings.filter((mod) => mod.appId === "openwhispr"),
   },
   {
     id: "helio",

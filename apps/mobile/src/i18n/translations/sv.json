@@ -1,4 +1,8 @@
 {
+  "3f73cf06d7b8c3fa": "Rätta termer i transkriptionen",
+  "ec6c59e928993575": "Rätta återkommande namn och fraser i en TXT-transkription och spara en ny kopia.",
+  "7b6c81740b9c00d2": "Kontrollera undertexter",
+  "c0d7dd6fa0aaa327": "Kontrollera undertexter och spara som WebVTT. Tiderna i SRT-filen kan vara felaktiga. Verktyget behåller dem.",
   "88feeaa831d1a31b": "Röststyrd formatering",
   "334aef1c01d82438": "Gör om talade kommandon i den markerade Handy-transkriptionen till rad- och styckebrytningar.",
   "d4205861a620d678": "Röstgenvägar",

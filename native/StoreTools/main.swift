@@ -17,6 +17,17 @@ final class StoreTool: NSObject, NSApplicationDelegate {
               host.bundleIdentifier == args[3], !host.isTerminated else { return nil }
         self.host = host
         switch args[3] {
+        case "com.gizmolabs.openwhispr":
+            let profile = URL(fileURLWithPath: args[4], isDirectory: true)
+            guard let mode = OpenWhisprPanel.Mode(rawValue: args[5]),
+                  profile.lastPathComponent == "profile",
+                  profile.resolvingSymlinksInPath().path == profile.standardizedFileURL.path,
+                  profile.deletingLastPathComponent().appendingPathComponent("OpenWhispr.app").path == host.bundleURL?.path,
+                  host.executableURL?.path == host.bundleURL?.appendingPathComponent("Contents/MacOS/OpenWhispr").path,
+                  NSRunningApplication.runningApplications(withBundleIdentifier: args[3]).count == 1 else { return nil }
+            title = mode.title
+            symbol = mode.symbol
+            openTool = OpenWhisprPanel(mode, host).show
         case "com.meetily.ai":
             guard ["correct-transcript", "label-speakers"].contains(args[5]) else { return nil }
             let panel = TranscriptPanel(host, profile: args[4], corrections: args[5] == "correct-transcript")

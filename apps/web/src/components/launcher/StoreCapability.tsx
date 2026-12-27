@@ -34,6 +34,7 @@ function scope(app: Listing) {
     if (app.id === "ghostty") return "ghostty";
     if (app.id === "musescore") return "musescore";
     if (app.id === "hex") return "hex";
+    if (app.id === "openwhispr") return "openwhispr";
     if (app.id === "meetily") return "meetily";
     if (app.id === "helio") return "helio";
     if (app.id === "audacity") return "audacity";
@@ -96,6 +97,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`MuseScore Studio opens in its own native window with an isolated Apple silicon profile. Your personal scores and settings stay separate. Check the Mods tab for startup options.`;
       case "hex":
         return gt`Hex opens in a separate window with its own profile. To dictate, download a speech model in Hex and allow Microphone and Accessibility access in macOS.`;
+      case "openwhispr":
+        return gt`OpenWhispr needs an Apple silicon Mac with macOS 12 or later. Get downloads the app (376 MB). Setup requires Microphone access, even for file imports. For local transcription, download a speech model in OpenWhispr (about 556 MB for Ribbon 1).`;
       case "meetily":
         return gt`Meetily Community needs an Apple silicon Mac. Get downloads the app (48.1 MB) and five model files from Hugging Face (3.41 GB). You can import audio without microphone access. Allow Accessibility to attach text, edit the meeting title or use transcript tools.`;
       case "helio":

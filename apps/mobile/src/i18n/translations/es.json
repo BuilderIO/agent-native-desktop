@@ -1,4 +1,8 @@
 {
+  "3f73cf06d7b8c3fa": "Corregir términos de la transcripción",
+  "ec6c59e928993575": "Corrige nombres y frases repetidos en una transcripción TXT y guarda una copia nueva.",
+  "7b6c81740b9c00d2": "Revisar subtítulos",
+  "c0d7dd6fa0aaa327": "Revisa los subtítulos y guarda un archivo WebVTT. Los tiempos del SRT pueden ser imprecisos y la herramienta los conserva.",
   "88feeaa831d1a31b": "Formato por voz",
   "334aef1c01d82438": "Convierte los comandos dictados en saltos de línea y de párrafo en el texto seleccionado de una transcripción de Handy.",
   "d4205861a620d678": "Fragmentos por voz",

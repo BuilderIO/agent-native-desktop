@@ -37,6 +37,22 @@ it("matches all enabled native app and mod IDs to the desktop installer", async 
       manifests[id]?.mods.map((mod) => mod.id).sort(),
     );
   }
+  expect(manifests.openwhispr).toMatchObject({
+    version: "1.12.8",
+    sourceUrl: "https://github.com/OpenWhispr/openwhispr",
+    teamId: "T832773L2J",
+    verifyGatekeeper: true,
+  });
+  expect(nativeExternalListing("openwhispr")).toMatchObject({
+    name: "OpenWhispr",
+    version: manifests.openwhispr?.version,
+    source: manifests.openwhispr?.sourceUrl,
+    storeEnabled: true,
+  });
+  expect(nativeExternalDiscoveryMods("openwhispr").map((mod) => mod.id)).toEqual([
+    "transcript-corrections",
+    "caption-check",
+  ]);
   expect(manifests.meetily).toMatchObject({
     version: "0.5.1",
     sourceUrl: "https://github.com/Zackriya-Solutions/meetily",

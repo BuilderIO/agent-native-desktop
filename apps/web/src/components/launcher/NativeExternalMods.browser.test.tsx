@@ -359,6 +359,14 @@ it("shows native app mods with their pictures and independent toggles", async ()
     ],
     ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],
     [
+      "openwhispr",
+      "OpenWhispr",
+      [
+        ["transcript-corrections", "Fix transcript terms"],
+        ["caption-check", "Check captions"],
+      ],
+    ],
+    [
       "hex",
       "Hex",
       [

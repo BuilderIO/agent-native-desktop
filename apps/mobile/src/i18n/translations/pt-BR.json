@@ -1,4 +1,8 @@
 {
+  "3f73cf06d7b8c3fa": "Corrigir termos da transcrição",
+  "ec6c59e928993575": "Corrija nomes e expressões repetidos em uma transcrição TXT e salve uma nova cópia.",
+  "7b6c81740b9c00d2": "Verificar legendas",
+  "c0d7dd6fa0aaa327": "Verifique as legendas e salve em WebVTT. Os tempos do SRT podem ser imprecisos. A ferramenta os preserva.",
   "88feeaa831d1a31b": "Formatação por voz",
   "334aef1c01d82438": "Converta os comandos de voz em quebras de linha e de parágrafo no trecho selecionado da transcrição do Handy.",
   "d4205861a620d678": "Atalhos de voz",

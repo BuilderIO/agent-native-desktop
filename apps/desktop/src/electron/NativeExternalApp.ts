@@ -3,6 +3,11 @@
 // oxlint-disable effecttsgo/global-timers -- Launch startup liveness check uses a short bounded grace timer.
 import { hexToolListings, meetilyToolListings } from "@t3tools/shared/storeModListings";
 import { BRUNO_NATIVE_MANIFEST } from "./BrunoSupport.ts";
+import {
+  launchOpenWhispr,
+  OPENWHISPR_NATIVE_MANIFEST,
+  openWhisprStart,
+} from "./OpenWhisprSupport.ts";
 import { HANDY_NATIVE_MANIFEST } from "./HandySupport.ts";
 import { createStoreTool, readHexSelection } from "./StoreTool.ts";
 import { hexCommand, sameHexProcess, setHexSounds } from "./HexControl.ts";
@@ -2314,6 +2319,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   musescore: MUSESCORE_NATIVE_MANIFEST,
   helio: HELIO_NATIVE_MANIFEST,
   handy: HANDY_NATIVE_MANIFEST,
+  openwhispr: OPENWHISPR_NATIVE_MANIFEST,
   hex: {
     ...HEX_NATIVE_MANIFEST,
     mods: hexToolListings.map(({ id, name, summary }) => ({ id, name, summary, menuBar: true })),
@@ -2372,6 +2378,14 @@ async function verifyCodeSignature(
       }
       await verify();
     });
+    if (manifest.id === "openwhispr") {
+      await runner.execFile("/usr/bin/codesign", [
+        "--verify",
+        "--check-notarization",
+        "-R=notarized",
+        appPath,
+      ]);
+    }
     if (manifest.verifyGatekeeper) {
       await runner.execFile("/usr/sbin/spctl", ["--assess", "--type", "execute", appPath]);
     }
@@ -2772,7 +2786,15 @@ function createSingleNativeExternalApp(
           parsed.started !== (await meetingStart(parsed.pid, managedAppPath)))
       )
         return null;
-      if (manifest.id === "handy" || manifest.id === "meetily") {
+      if (manifest.id === "openwhispr") {
+        if (
+          parsed.source !== "managed" ||
+          parsed.appPath !== managedAppPath ||
+          typeof parsed.started !== "string" ||
+          parsed.started !== (await openWhisprStart(runner, parsed.pid, managedAppPath, profileDir))
+        )
+          return null;
+      } else if (manifest.id === "handy" || manifest.id === "meetily") {
         const executable = NodePath.join(managedAppPath, "Contents/MacOS", manifest.executableName);
         if (
           parsed.source !== "managed" ||
@@ -3517,6 +3539,7 @@ function createSingleNativeExternalApp(
     pid: number,
     detected: { readonly source: "managed" | "system"; readonly appPath: string },
     mods: readonly string[],
+    started?: string,
   ) {
     await atomicWriteFile(
       launchedFilePath,
@@ -3524,6 +3547,7 @@ function createSingleNativeExternalApp(
         pid,
         source: detected.source,
         appPath: detected.appPath,
+        ...(started ? { started } : {}),
         ...(manifest.id === "meetily" ? { started: await meetingStart(pid, managedAppPath) } : {}),
       }),
     );
@@ -3602,6 +3626,7 @@ function createSingleNativeExternalApp(
         "hex",
         "handy",
         "meetily",
+        "openwhispr",
       ].includes(manifest.id);
       if (
         running &&
@@ -3647,7 +3672,12 @@ function createSingleNativeExternalApp(
           );
         });
       }
-      if (manifest.id === "handy" || manifest.id === "hex" || manifest.id === "meetily") {
+      if (
+        manifest.id === "handy" ||
+        manifest.id === "hex" ||
+        manifest.id === "meetily" ||
+        manifest.id === "openwhispr"
+      ) {
         const { stdout } = await runner.execFile("/usr/bin/osascript", [
           "-l",
           "JavaScript",
@@ -3661,6 +3691,14 @@ function run([id]) {
         if (stdout.trim() !== "0") {
           throw new Error(`Quit the other copy of ${manifest.name} before opening this one.`);
         }
+      }
+
+      if (manifest.id === "openwhispr") {
+        if (detected.source !== "managed" || detected.appPath !== managedAppPath)
+          throw new Error("Open the managed copy of OpenWhispr.");
+        const guest = await launchOpenWhispr(runner, managedAppPath, profileDir);
+        await recordLaunch(guest.pid, detected, synced.enabledMods, guest.started);
+        return statusImpl();
       }
 
       const { args, env, sandboxProfile } = manifest.buildLaunch(
