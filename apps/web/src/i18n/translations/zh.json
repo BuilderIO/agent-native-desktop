@@ -24907,6 +24907,11 @@
     ["name"],
     ". Save them before uninstalling."
   ],
+  "35a10fc416030e40": [
+    "Desktop 无法检查 ",
+    ["name"],
+    " 是否有未保存的更改。卸载可能会丢失这些更改。"
+  ],
   "5a43cc5ea6e0e080": "Save any unsaved changes before uninstalling.",
   "95c05f4c5b53ade3": [
     [
