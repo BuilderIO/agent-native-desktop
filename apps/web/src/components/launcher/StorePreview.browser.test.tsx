@@ -74,7 +74,8 @@ it("shows the Store's featured apps, opens an app's page and opens Discover with
   const rows = rail.element().querySelectorAll("[data-app-summary]");
   expect(rows).toHaveLength(6);
   expect(rail.element().textContent).toContain("Open source Figma alternative");
-  expect(tiles[1]!.textContent).toContain("Open source Adobe Photoshop alternative");
+  const photo = rail.element().querySelector('[data-art="photocraft"]');
+  expect(photo?.textContent).toContain("Open source Adobe Photoshop alternative");
   expect(rows[0]!.getBoundingClientRect().y).toBeGreaterThan(left!.bottom);
   const names = [...tiles, ...rows].map(
     (item) =>
