@@ -11,7 +11,7 @@ import {
   isPersonalAppRequest,
   type AppRecentRequest,
   type AppControlRequest,
-  type AppSetting,
+  AppSetting,
   AppControlResult,
   type DBeaverScriptRequest,
   type AppAcquireResult,
@@ -1931,6 +1931,8 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
   return result;
 });
 
+const isAppSetting = Schema.is(AppSetting);
+
 const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (change: AppSetting) {
   const failure = openFailure({ name: "App settings", url: "side chat" });
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
@@ -1963,7 +1965,7 @@ const setAppSetting = Effect.fn("AgentNativeApps.setAppSetting")(function* (chan
       return unavailable;
   }
   const turn = yield* appTurn({ caller, threads }, scope, "setting");
-  if (turn?.target.appId !== change.app) return unavailable;
+  if (turn?.target.appId !== change.app || !isAppSetting(change)) return unavailable;
   const broker = yield* PreviewAutomationBroker.PreviewAutomationBroker;
   const answer = yield* broker
     .invoke<unknown>({

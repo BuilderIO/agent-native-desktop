@@ -670,7 +670,7 @@ const AppGetStateTool = appTool(
 const AppSettingTool = appTool(
   "app_set_setting",
   "Change app setting",
-  "Change a setting only when asked in the visible app’s chat. Plannotator textSize sets document body px (default 15). For instructions only, explain Options → Settings → Display → Text size without calling. Only ok confirms a change.",
+  "Change a setting only when asked in the visible app’s chat. Hex soundEffects takes true or false for dictation sounds. Plannotator textSize sets document body px (default 15). For Plannotator instructions only, explain Options → Settings → Display → Text size without calling. Only ok confirms a change.",
   AppSetting.fields,
   false,
 );

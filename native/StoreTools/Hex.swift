@@ -1,6 +1,46 @@
 import AppKit
 import UniformTypeIdentifiers
 
+// Read only the focused text control belonging to this verified Store guest.
+// Do not activate Hex, inspect neighboring elements or fall back to the pasteboard.
+func selectedHexText(_ pid: pid_t, path: String) -> String {
+    guard pid > 0, AXIsProcessTrusted(),
+          let app = NSRunningApplication(processIdentifier: pid),
+          app.bundleIdentifier == "anomaly.hex", !app.isTerminated,
+          app.bundleURL?.resolvingSymlinksInPath().path == URL(fileURLWithPath: path).resolvingSymlinksInPath().path
+    else { return "" }
+    let host = AXUIElementCreateApplication(pid)
+    AXUIElementSetMessagingTimeout(host, 0.4)
+    func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+        var value: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
+        return value
+    }
+    func focused() -> AXUIElement? {
+        guard let value = attribute(host, kAXFocusedUIElementAttribute),
+              CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+        let control = value as! AXUIElement
+        var owner: pid_t = 0
+        guard AXUIElementGetPid(control, &owner) == .success, owner == pid,
+              let role = attribute(control, kAXRoleAttribute) as? String,
+              [kAXTextFieldRole, kAXTextAreaRole, kAXStaticTextRole].contains(role),
+              (attribute(control, kAXSubroleAttribute) as? String) != kAXSecureTextFieldSubrole,
+              (attribute(control, "AXProtectedContent") as? Bool) != true,
+              let window = attribute(control, kAXWindowAttribute),
+              let active = attribute(host, kAXFocusedWindowAttribute),
+              CFEqual(window, active)
+        else { return nil }
+        return control
+    }
+    guard let control = focused(),
+          let text = attribute(control, kAXSelectedTextAttribute) as? String,
+          !text.isEmpty, text.utf16.count <= 2000,
+          let confirmed = focused(), CFEqual(control, confirmed),
+          (attribute(confirmed, kAXSelectedTextAttribute) as? String) == text, !app.isTerminated
+    else { return "" }
+    return text
+}
+
 enum HexWorkflow: String {
     case recordings = "batch-transcription"
     case terms = "document-vocabulary"
