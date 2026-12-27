@@ -40,7 +40,19 @@ it("leaves closed, changed, unknown and already correct targets alone", async ()
     expect(await setHexSounds(run, false, async () => current)).toBe(success);
     expect(run).toHaveBeenCalledOnce();
   }
-  const current = vi.fn().mockResolvedValueOnce(true).mockResolvedValue(false);
-  const run = vi.fn().mockResolvedValueOnce(sound(true)).mockResolvedValue(sound(false));
-  expect(await setHexSounds(run, false, current)).toBe(false);
+});
+
+it("does not confirm or undo a write when the turn stops before readback", async () => {
+  let active = true;
+  let enabled = true;
+  const run = vi.fn(async (args: string[]) => {
+    if (args[1] === "set") {
+      enabled = args[3] === "true";
+      active = false;
+    }
+    return sound(enabled);
+  });
+  expect(await setHexSounds(run, false, async () => active)).toBe(false);
+  expect(enabled).toBe(false);
+  expect(run.mock.calls.map(([args]) => args[1])).toEqual(["get", "set", "get"]);
 });

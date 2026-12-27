@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import {
   applyChange,
   FORMAT,
@@ -36,7 +36,7 @@ export function HandyTranscriptTools({ status }: { status: NativeExternalAppStat
   if (!ownsHandy(status) || !modes.length) return null;
   return (
     <TranscriptSession
-      key={JSON.stringify([status.appPath, status.profileDir, modes])}
+      key={JSON.stringify([status.appPath, status.profileDir])}
       status={status}
       format={modes.includes(FORMAT)}
       snippets={modes.includes(SNIPPETS)}
@@ -59,22 +59,35 @@ function TranscriptSession({
   const [range, setRange] = useState<[number, number] | null>(null);
   const [change, setChange] = useState<TranscriptChange | null>(null);
   const [message, setMessage] = useState("");
+  const [retry, setRetry] = useState<(() => void) | null>(null);
   const [phrases, setPhrases] = useState<Snippet[]>([]);
   const [phrase, setPhrase] = useState("");
   const [value, setValue] = useState("");
-  const active = useRef(0);
+  const [tools, setTools] = useState({ format, snippets });
+  const active = useRef<typeof tools | null>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Invalidate pending file reads and host checks when the private session closes.
-  useEffect(
+  // Keep the copy, undo history and phrases. A pending operation belongs to the old tools.
+  if (tools.format !== format || tools.snippets !== snippets) {
+    setTools({ format, snippets });
+    setChange(null);
+    setMessage("");
+    setRetry(null);
+  }
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Drop outstanding reads when their tool set leaves the panel.
+  useLayoutEffect(
     () => () => {
-      active.current++;
+      if (active.current?.format === format && active.current.snippets === snippets) {
+        active.current = null;
+      }
     },
-    [],
+    [format, snippets],
   );
 
   function cancel() {
-    active.current++;
+    active.current = null;
+    setRetry(null);
     setChange(null);
     setMessage("");
   }
@@ -86,16 +99,21 @@ function TranscriptSession({
   }
   // Never forward a file, path, snippet or transcript to the host or to a chat.
   async function verified(task: () => void) {
-    const request = ++active.current;
+    const request = { format, snippets };
+    active.current = request;
+    setRetry(null);
+    setMessage("");
     const next = await nativeExternalStatus("handy").catch(() => null);
     if (request !== active.current) return;
+    if (!next) {
+      setRetry(() => task);
+      return;
+    }
     if (
-      !next ||
       !ownsHandy(next) ||
       next.appPath !== status.appPath ||
       next.profileDir !== status.profileDir ||
-      next.enabledMods.includes(FORMAT) !== format ||
-      next.enabledMods.includes(SNIPPETS) !== snippets
+      !next.enabledMods.some((id) => id === FORMAT || id === SNIPPETS)
     ) {
       clear();
       setPhrases([]);
@@ -104,11 +122,20 @@ function TranscriptSession({
       setMessage(gt`Handy changed. Reopen Handy’s tools to continue.`);
       return;
     }
+    if (
+      next.enabledMods.includes(FORMAT) !== format ||
+      next.enabledMods.includes(SNIPPETS) !== snippets
+    ) {
+      cancel();
+      setMessage(gt`Handy changed. Reopen Handy’s tools to continue.`);
+      return;
+    }
     task();
   }
   async function choose(file: File) {
-    clear();
-    const request = active.current;
+    cancel();
+    const request = { format, snippets };
+    active.current = request;
     const content =
       file.size <= MAX_HANDY_JSON_BYTES && /\.json$/i.test(file.name)
         ? await file.text().catch(() => "")
@@ -119,7 +146,10 @@ function TranscriptSession({
       setMessage(gt`Choose a Handy transcript in JSON format, up to 1 MB.`);
       return;
     }
-    await verified(() => setText(transcript));
+    await verified(() => {
+      clear();
+      setText(transcript);
+    });
   }
   function preview(operation: typeof FORMAT | typeof SNIPPETS) {
     const node = area.current;
@@ -147,7 +177,7 @@ function TranscriptSession({
     if (!change) return;
     void verified(() => {
       const next = applyChange(text, change);
-      if (next === null) return clear();
+      if (next === null) return cancel();
       setPrevious([...previous.slice(-9), text]);
       setText(next);
       setRange(null);
@@ -244,6 +274,19 @@ function TranscriptSession({
             </div>
           )}
         </>
+      )}
+      {retry && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p
+            role="status"
+            className="text-muted-foreground"
+          >{gt`Could not read the mods for this app.`}</p>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => void verified(retry)}
+          >{gt`Try again`}</Button>
+        </div>
       )}
       {message && (
         <p role="status" className="text-muted-foreground">

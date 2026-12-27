@@ -1919,10 +1919,11 @@ describe("agent_native_app_open", () => {
   it.effect("keeps Hex sounds on the originating app turn with a boolean value", () =>
     Effect.gen(function* () {
       const runId = RunId.make("run:hex");
-      for (const [appId, value, allowed] of [
-        ["hex", false, true],
-        ["hex", 19, false],
-        ["plannotator", false, false],
+      for (const [appId, value, allowed, applied] of [
+        ["hex", false, true, true],
+        ["hex", false, true, false],
+        ["hex", 19, false, false],
+        ["plannotator", false, false, false],
       ] as const) {
         yield* run(
           ["preview"],
@@ -1934,7 +1935,11 @@ describe("agent_native_app_open", () => {
                 value,
               });
               expect(res.structuredContent, text(res)).toMatchObject({
-                status: allowed ? "ok" : "unavailable",
+                status: applied ? "ok" : "unavailable",
+                message:
+                  allowed && !applied
+                    ? expect.stringContaining("the setting may have changed")
+                    : expect.not.stringContaining("the setting may have changed"),
               });
               expect(invocations).toHaveLength(allowed ? 1 : 0);
             }),
@@ -1942,7 +1947,7 @@ describe("agent_native_app_open", () => {
           { ...invocation(["preview"]), runtimeModeCeiling: "auto" },
           {
             editorTurn: { appId, prompt: "Turn off dictation sounds.", runId },
-            paneResponse: () => ({ applied: true }),
+            paneResponse: () => ({ applied }),
           },
         );
       }
