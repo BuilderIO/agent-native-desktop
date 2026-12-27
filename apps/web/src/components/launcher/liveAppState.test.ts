@@ -24,6 +24,7 @@ const host = vi.hoisted(() => ({
   changeLocalWeb: vi.fn(),
   pending: vi.fn(),
   acquire: vi.fn(),
+  remember: vi.fn(),
   installed: true,
 }));
 
@@ -110,6 +111,7 @@ vi.mock("./runtimeMods", () => ({
 vi.mock("./sourceTurn", () => ({
   preparedSourceCheckout: () => host.workspace,
   latestSourceTurn: () => ({ messageId: "message:edit" }),
+  rememberSourceDraft: host.remember,
 }));
 vi.mock("./useReviewedMods", () => ({
   isPending: (item: { phase: string; submitting?: boolean }) =>
@@ -899,6 +901,7 @@ it("opens the mod listing only once this chat's change has one", async () => {
   expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
     status: "needs_listing",
     workspace: "/managed/figcraft",
+    message: expect.stringMatching(/before\/result.*no fake images.*app_open_publish_mod/i),
   });
   expect(host.showListing).not.toHaveBeenCalled();
   let signInRequired: "store" | "github" | undefined;
@@ -936,6 +939,120 @@ it("opens the mod listing only once this chat's change has one", async () => {
     expect(answer.message).toContain("No confirmation button");
     expect(answer.message).not.toContain("Do not relay raw errors");
   }
+});
+
+it("returns mod descriptions in app_list_mods while keeping liveAppState.installedMods lean", async () => {
+  host.reviewed = {
+    items: [
+      mod("gaps", {
+        name: "Compare gaps",
+        description: "Spot the one uneven gap in a row of cards.",
+        installed: true,
+      }),
+      mod("grid", {
+        name: "Export grid",
+        description: "  Keep the graph paper behind a floor plan when saving as PNG.  ",
+      }),
+    ],
+  };
+  const listed = await appControl({ app: "figcraft", action: "listMods" }, context);
+  expect(listed.mods).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        id: "figcraft:gaps",
+        title: "Compare gaps",
+        description: "Spot the one uneven gap in a row of cards.",
+        installed: true,
+      }),
+      expect.objectContaining({
+        id: "figcraft:grid",
+        title: "Export grid",
+        description: "Keep the graph paper behind a floor plan when saving as PNG.",
+        installed: false,
+      }),
+    ]),
+  );
+  expect(listed.state?.installedMods).not.toContainEqual(
+    expect.objectContaining({ description: expect.anything() }),
+  );
+
+  host.native = {
+    id: "ghostty",
+    installed: true,
+    running: true,
+    mods: [
+      {
+        id: "agent-split",
+        name: "Agent split",
+        summary: "Keep a chat split open beside Ghostty.",
+        enabled: false,
+      },
+    ],
+  };
+  const nativeListed = await appControl({ app: "ghostty", action: "listMods" }, context);
+  expect(nativeListed.mods).toEqual([
+    expect.objectContaining({
+      id: "agent-split",
+      title: "Agent split",
+      description: "Keep a chat split open beside Ghostty.",
+      installed: false,
+    }),
+  ]);
+});
+
+it("resolves a saved app workspace for publish across chats without setup gates and guards unsaved or unsupported apps", async () => {
+  expect(await appControl({ app: "plannotator", action: "publish" }, context)).toMatchObject({
+    status: "unavailable",
+    message: expect.stringContaining("does not support publishing source mods"),
+  });
+
+  // Unsaved edits in a prepared checkout with no saved change yet must apply before listing.
+  host.workspace = "/managed/figcraft";
+  host.source.mockImplementation(({ action }: { action: string }) =>
+    Promise.resolve(
+      action === "editorStatus"
+        ? { prepared: true, saved: false }
+        : action === "sourceDraft"
+          ? { draftDigest: "unsaved-sha" }
+          : {},
+    ),
+  );
+  expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
+    status: "unavailable",
+    workspace: "/managed/figcraft",
+    message: expect.stringContaining("agent_native_apply_source"),
+  });
+
+  // A new chat after a tab switch or restart resolves the saved workspace automatically.
+  host.workspace = null;
+  host.source.mockImplementation(({ action }: { action: string }) =>
+    Promise.resolve(
+      action === "editorStatus"
+        ? { prepared: true, saved: true }
+        : action === "editorPrepare"
+          ? { workspace: "/managed/figcraft" }
+          : action === "sourceDraft"
+            ? { draftDigest: "" }
+            : {},
+    ),
+  );
+  expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
+    status: "needs_listing",
+    workspace: "/managed/figcraft",
+  });
+  expect(host.source).toHaveBeenCalledWith({
+    action: "editorPrepare",
+    id: "figcraft",
+    authorized: true,
+  });
+  expect(host.remember).toHaveBeenCalledWith(
+    "/managed/figcraft",
+    expect.stringMatching(/^publish:/),
+    "figcraft",
+    undefined,
+    "chat",
+    true,
+  );
 });
 
 it("uses the chat's own app tab when no app is named, and never guesses one", async () => {
