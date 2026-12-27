@@ -13,7 +13,9 @@ export const OPENWHISPR_NATIVE_MANIFEST: NativeExternalManifest = {
   name: source.name,
   version: release.shortVersion,
   minCompatibleVersion: release.shortVersion,
-  normalizeVersion: (version) => (version === release.shortVersion ? version : null),
+  // Only stable releases. The native installer enforces the minimum and the profile floor.
+  normalizeVersion: (version) =>
+    version && /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/.test(version) ? version : null,
   minDarwinMajor: 21,
   urls: [release.url],
   maxDownloadBytes: release.bytes,
@@ -61,6 +63,31 @@ export const OPENWHISPR_NATIVE_MANIFEST: NativeExternalManifest = {
   },
 };
 
+// A macOS login item or session restore can start even our exact bundle without
+// the private launch context. A matching path alone never establishes ownership.
+export async function checkOpenWhisprOwner(
+  runner: NativeExternalRunner,
+  recordedPid: number | undefined,
+) {
+  const { stdout } = await runner.execFile("/usr/bin/osascript", [
+    "-l",
+    "JavaScript",
+    "-e",
+    `ObjC.import("AppKit");
+function run([id]) {
+  const apps = $.NSRunningApplication.runningApplicationsWithBundleIdentifier(id);
+  if (apps.count === 0) return "0";
+  if (apps.count !== 1) return "multiple";
+  return String(apps.objectAtIndex(0).processIdentifier);
+}`,
+    release.bundleId,
+  ]);
+  if (stdout.trim() !== String(recordedPid ?? 0))
+    throw new Error(
+      "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+    );
+}
+
 // Launch Services associates microphone permission with the signed app.
 // Never open by bundle identifier, which can select a personal installation.
 export async function openWhisprStart(
@@ -90,6 +117,7 @@ export async function launchOpenWhispr(
   profile: string,
 ) {
   const { args, env } = OPENWHISPR_NATIVE_MANIFEST.buildLaunch(profile, {});
+  await checkOpenWhisprOwner(runner, undefined);
   await runner.execFile("/usr/bin/open", [
     "-n",
     "-a",

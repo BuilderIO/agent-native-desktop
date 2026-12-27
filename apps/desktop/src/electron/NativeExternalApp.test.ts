@@ -5,6 +5,7 @@ import * as meetilyControl from "./MeetilyControl.ts";
 import * as NodeVM from "node:vm";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -65,6 +66,8 @@ function makeRunner(
           stderr: `Identifier=${manifest.bundleId}\nTeamIdentifier=${manifest.teamId}\n`,
         };
       }
+      if (id === "openwhispr" && file === "/usr/bin/osascript" && args.length === 5)
+        return { stdout: "0", stderr: "" };
       if (file === "/usr/bin/ditto") {
         const dest = args[args.length - 1]!;
         await createFakeBundle(dest, id);
@@ -399,6 +402,8 @@ describe("createNativeExternalApps", () => {
           return { stdout, stderr: "" };
         }
         if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
+        if (id === "openwhispr" && args.length === 5 && args[4] === manifest.bundleId)
+          return { stdout: String(process.pid), stderr: "" };
         // Exercise the actual JXA branches with AppKit and the window list stubbed.
         expect(args.slice(4)).toEqual([
           String(process.pid),
@@ -531,6 +536,225 @@ describe("createNativeExternalApps", () => {
     await expect(apps.prepareEdit("zed")).rejects.toThrow(/Apple silicon/i);
   });
 
+  it("provisions OpenWhispr only after first Get and keeps the pin across Remove", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const base = NodePath.join(root, id);
+    const floor = NodePath.join(base, "profile-version");
+    const state = NodePath.join(base, "state.json");
+    const payload = "synthetic installer";
+    const fetchImpl = vi.fn(async () => new Response(payload));
+    const apps = createNativeExternalApps(root, true, makeRunner(id, { fetchImpl }), {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      openwhispr: {
+        ...manifest,
+        minDarwinMajor: 0,
+        maxDownloadBytes: payload.length,
+        sha256: NodeCrypto.createHash("sha256").update(payload).digest("hex"),
+      },
+    });
+    const beforePublish = vi.fn(() => {
+      for (const path of [apps.profileDir(id), state, floor])
+        expect(NodeFS.existsSync(path)).toBe(false);
+    });
+    expect(await apps.install(id, false, undefined, beforePublish)).toMatchObject({
+      verified: true,
+      version: manifest.version,
+    });
+    expect(beforePublish).toHaveBeenCalledOnce();
+    expect(await NodeFSP.readFile(floor, "utf8")).toBe(manifest.version);
+    const note = NodePath.join(apps.profileDir(id), "data", "keep");
+    await NodeFSP.writeFile(note, "untouched");
+    expect((await apps.remove(id)).installed).toBe(false);
+    expect(await NodeFSP.readFile(floor, "utf8")).toBe(manifest.version);
+    await expect(NodeFSP.stat(state)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await apps.install(id)).version).toBe(manifest.version);
+    expect(fetchImpl).toHaveBeenCalledTimes(2);
+    expect(await NodeFSP.readFile(note, "utf8")).toBe("untouched");
+  });
+
+  it("never guesses the version of an orphaned OpenWhispr profile on Get", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 500 }));
+    const apps = createNativeExternalApps(root, true, makeRunner(id, { fetchImpl }), {
+      ...NATIVE_EXTERNAL_APP_MANIFESTS,
+      openwhispr: { ...NATIVE_EXTERNAL_APP_MANIFESTS.openwhispr, minDarwinMajor: 0 },
+    });
+    await NodeFSP.mkdir(apps.profileDir(id), { recursive: true });
+    await expect(apps.install(id)).rejects.toThrow(/version could not be verified/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(await NodeFSP.readdir(apps.profileDir(id))).toEqual([]);
+  });
+
+  it("refuses an external OpenWhispr before creating a profile or launch record", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const managed = NodePath.join(root, id, manifest.bundleName);
+    await createFakeBundle(managed, id);
+    const runner = makeRunner(id);
+    const spawn = vi.fn(runner.spawn);
+    const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
+      if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
+      expect(args.slice(4)).toEqual([manifest.bundleId]);
+      const stdout: string = NodeVM.runInNewContext(args[3] + "\nrun(argv)", {
+        argv: args.slice(4),
+        ObjC: { import: () => {} },
+        $: {
+          NSRunningApplication: {
+            runningApplicationsWithBundleIdentifier: () => ({
+              count: 1,
+              objectAtIndex: () => ({ processIdentifier: process.pid }),
+            }),
+          },
+        },
+      });
+      return { stdout, stderr: "" };
+    });
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      { ...runner, execFile, spawn },
+      { ...NATIVE_EXTERNAL_APP_MANIFESTS, openwhispr: { ...manifest, minDarwinMajor: 0 } },
+    );
+    await expect(apps.launch(id)).rejects.toThrow(/Quit OpenWhispr first.*Launch at login.*notes/);
+    await expect(apps.remove(id)).rejects.toThrow(/Quit OpenWhispr first.*Launch at login.*notes/);
+    expect(await apps.runningPid(id)).toBeUndefined();
+    expect(await NodeFSP.readdir(NodePath.join(root, id))).toEqual([manifest.bundleName]);
+    expect(spawn).not.toHaveBeenCalled();
+    expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
+  });
+
+  it("preserves a newer signed OpenWhispr and never reopens its profile with the pin", async () => {
+    const root = await makeTempDir();
+    const id = "openwhispr";
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+    const managed = NodePath.join(root, id, manifest.bundleName);
+    const fetchImpl = vi.fn(async () => new Response(null, { status: 500 }));
+    const runner = makeRunner(id);
+    const open = vi.fn();
+    const prepare = vi.fn(async () => "/test/tools");
+    const start = vi.fn(async () => {});
+    const stop = vi.fn();
+    let command = "";
+    const apps = createNativeExternalApps(
+      root,
+      true,
+      {
+        ...runner,
+        fetchImpl,
+        createStoreTool: () => ({ prepare, start, stop }),
+        async execFile(file, args) {
+          if (file === "/usr/bin/osascript")
+            return { stdout: command ? String(process.pid) : "0", stderr: "" };
+          if (file === "/usr/bin/open") {
+            open(args);
+            command = [
+              NodePath.join(managed, "Contents/MacOS/OpenWhispr"),
+              ...args.slice(args.indexOf("--args") + 1),
+            ].join(" ");
+          }
+          if (file === "/bin/ps") {
+            const stdout = args.includes("lstart=") ? "start" : command;
+            return { stdout, stderr: "" };
+          }
+          return runner.execFile(file, args);
+        },
+      },
+      { ...NATIVE_EXTERNAL_APP_MANIFESTS, openwhispr: { ...manifest, minDarwinMajor: 0 } },
+    );
+    await createFakeBundle(managed, id);
+    for (const mod of manifest.mods) await apps.setMod(id, mod.id, true);
+    prepare.mockClear();
+    await createFakeBundle(managed, id, "1.12.10");
+    expect(await apps.install(id)).toMatchObject({
+      installed: true,
+      verified: true,
+      version: "1.12.10",
+      enabledMods: [],
+    });
+    const note = NodePath.join(apps.profileDir(id), "data", "keep");
+    await NodeFSP.writeFile(note, "untouched");
+    for (const mod of manifest.mods)
+      await expect(apps.setMod(id, mod.id, true)).rejects.toThrow(/compatible Desktop/);
+    expect(await apps.launch(id)).toMatchObject({ running: true, enabledMods: [] });
+    expect(open).toHaveBeenCalledOnce();
+    expect(prepare).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalled();
+    command = "";
+    await apps.remove(id);
+    await expect(apps.install(id)).rejects.toThrow(/newer version/);
+    await createFakeBundle(managed, id);
+    await expect(apps.launch(id)).rejects.toThrow(/newer version/);
+    expect(await NodeFSP.readFile(note, "utf8")).toBe("untouched");
+    expect(fetchImpl).not.toHaveBeenCalled();
+    expect(open).toHaveBeenCalledOnce();
+  });
+
+  it.each(["team", "bundle", "signature", "notarization", "Gatekeeper", "version"])(
+    "keeps an unverified OpenWhispr intact and turns tools off on %s failure",
+    async (failure) => {
+      const root = await makeTempDir();
+      const id = "openwhispr";
+      const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+      const managed = NodePath.join(root, id, manifest.bundleName);
+      const fetchImpl = vi.fn(async () => new Response(null, { status: 500 }));
+      const runner = makeRunner(id);
+      let trusted = true;
+      const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
+        if (file === "/usr/bin/osascript") return { stdout: "0", stderr: "" };
+        if (!trusted) {
+          if (failure === "team" && args.includes("-dv"))
+            return {
+              stdout: "",
+              stderr: "Identifier=" + manifest.bundleId + "\nTeamIdentifier=OTHER",
+            };
+          if (
+            (failure === "signature" && args.includes("--strict")) ||
+            (failure === "notarization" && args.includes("--check-notarization")) ||
+            (failure === "Gatekeeper" && file === "/usr/sbin/spctl")
+          )
+            throw new Error("refused");
+        }
+        return runner.execFile(file, args);
+      });
+      const apps = createNativeExternalApps(
+        root,
+        true,
+        {
+          ...runner,
+          fetchImpl,
+          execFile,
+          createStoreTool: () => ({
+            prepare: async () => "/test/tools",
+            start: vi.fn(async () => {}),
+            stop: vi.fn(),
+          }),
+        },
+        { ...NATIVE_EXTERNAL_APP_MANIFESTS, openwhispr: { ...manifest, minDarwinMajor: 0 } },
+      );
+      await createFakeBundle(managed, id, "1.13.0");
+      expect((await apps.status(id)).verified).toBe(true);
+      trusted = false;
+      if (failure === "bundle") await createFakeBundle(managed, id, "1.13.0", "other.bundle");
+      if (failure === "version") await createFakeBundle(managed, id, "1.13.0-beta");
+      const plist = NodePath.join(managed, "Contents", "Info.plist");
+      const original = await NodeFSP.readFile(plist, "utf8");
+      await expect(apps.install(id)).rejects.toThrow(/Both tools are off/);
+      await expect(apps.launch(id)).rejects.toThrow(/Both tools are off/);
+      for (const mod of manifest.mods)
+        await expect(apps.setMod(id, mod.id, true)).rejects.toThrow(/Both tools are off/);
+      expect(await apps.status(id)).toMatchObject({ verified: false, enabledMods: [] });
+      expect(await NodeFSP.readFile(plist, "utf8")).toBe(original);
+      expect(fetchImpl).not.toHaveBeenCalled();
+      expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
+      expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/xattr")).toBe(false);
+    },
+  );
+
   it("binds OpenWhispr file tools only to the verified Launch Services instance", async () => {
     const root = await makeTempDir();
     const id = "openwhispr";
@@ -550,7 +774,7 @@ describe("createNativeExternalApps", () => {
     });
     let command = "";
     let started = "initial start";
-    let copies = 1;
+    let copies = 0;
     let notarized = false;
     const open = vi.fn();
     expect(manifest.minDarwinMajor).toBe(21);
@@ -573,7 +797,7 @@ describe("createNativeExternalApps", () => {
           }
           if (file === "/usr/bin/osascript")
             return {
-              stdout: String(args.at(-1) === managed ? process.pid : copies),
+              stdout: String(command || args.at(-1) === managed ? process.pid : copies),
               stderr: "",
             };
           if (file === "/usr/bin/open") {
@@ -597,7 +821,8 @@ describe("createNativeExternalApps", () => {
     await createFakeBundle(managed, id);
     await expect(apps.launch(id)).rejects.toThrow(/verify/);
     notarized = true;
-    await expect(apps.launch(id)).rejects.toThrow(/other copy/);
+    copies = 1;
+    await expect(apps.launch(id)).rejects.toThrow(/Quit OpenWhispr first/);
     expect(open).not.toHaveBeenCalled();
     copies = 0;
     const profile = apps.profileDir(id);
@@ -646,8 +871,17 @@ describe("createNativeExternalApps", () => {
     }
     await expect(apps.remove(id)).rejects.toThrow(/Quit/);
     const original = command;
-    command += "-other";
+    command = NodePath.join(managed, "Contents/MacOS/OpenWhispr");
     expect(await apps.runningPid(id)).toBeUndefined();
+    for (const attempt of [
+      () => apps.launch(id),
+      () => apps.install(id),
+      () => apps.setMod(id, "caption-check", true),
+      () => apps.remove(id),
+    ])
+      await expect(attempt()).rejects.toThrow(/Quit OpenWhispr first.*Launch at login.*notes/);
+    expect(open).toHaveBeenCalledOnce();
+    expect(await NodeFSP.readFile(preferences, "utf8")).toBe(originalPreferences);
     command = original;
     started = "replacement start";
     expect(await apps.runningPid(id)).toBeUndefined();
