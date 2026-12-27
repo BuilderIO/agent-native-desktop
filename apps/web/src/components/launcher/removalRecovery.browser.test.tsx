@@ -186,7 +186,7 @@ const drawingGuest = `<!doctype html><script>
   addEventListener("message", ({ data }) => {
     if (data === "edit") dirty = true;
     if (data === "stop") stopped = true;
-    if (stopped || typeof data?.syncId !== "number") return;
+    if (stopped || (data?.action !== "sync" && typeof data?.syncId !== "number")) return;
     const { channel, syncId } = data;
     const documents = [{ id: 1, name: "Drawing", dirty, active: true }];
     requestAnimationFrame(() => parent.postMessage({ channel, syncId, dirty, documents }, "*"));
