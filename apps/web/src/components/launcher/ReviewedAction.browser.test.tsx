@@ -521,3 +521,32 @@ it("never looks past a newer Get to a stale chat for an installed mod", async ()
   modJobStore.observe({ busy: false, items: [{ ...item, phase: "idle", installed: false }] });
   await expect.element(link).not.toBeInTheDocument();
 });
+
+it.each(["install", "update", "remove"] as const)(
+  "offers Retry when MailCraft blocks %s",
+  async (operation) => {
+    saved.hasBackgroundAction.mockReturnValue(true);
+    try {
+      await using screen = await render(
+        view({
+          ...base,
+          appId: "mailcraft",
+          id: "mailcraft:split",
+          name: "Split inbox",
+          operation,
+          phase: "failed",
+          installed: operation !== "install",
+          installChat: operation === "install",
+          adaptationChat: chat,
+          failure: { kind: "mailcraft-running" },
+        }),
+      );
+      expect(screen.container.textContent).toContain(
+        "Quit MailCraft first so it can save your work.",
+      );
+      expect(screen.getByRole("button", { name: /Retry/ }).query()).not.toBeNull();
+    } finally {
+      saved.hasBackgroundAction.mockReturnValue(false);
+    }
+  },
+);

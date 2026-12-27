@@ -2415,7 +2415,7 @@ it("prunes blocked same-version updates across restarts while keeping active, pr
   }
 });
 
-it("omits the host print bridge and keeps the editor sandbox unchanged", async () => {
+it("limits the host print bridge to supported editors and keeps the editor sandbox unchanged", async () => {
   await using cache = await tempCache();
   await NodeFSP.writeFile(NodePath.join(cache.path, "index.html"), "<body>editor</body>");
   const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
@@ -2454,7 +2454,9 @@ it("omits the host print bridge and keeps the editor sandbox unchanged", async (
       expect(reply.headers.get("content-security-policy")).toBe(expectedBasePolicy);
       expect(reply.headers.get("content-security-policy")).not.toContain("allow-modals");
       const html = await reply.text();
-      expect(html).not.toContain("artcraft:print");
+      expect(html.includes("artcraft:print")).toBe(
+        ["wordcraft", "gridcraft", "pdfcraft"].includes(id),
+      );
     }
 
     const opendesign = await packages.serve(
@@ -2464,6 +2466,52 @@ it("omits the host print bridge and keeps the editor sandbox unchanged", async (
       expectedBasePolicy.replace("frame-src 'none'", "frame-src 'self' blob:"),
     );
     expect(await opendesign.text()).not.toContain("artcraft:print");
+  } finally {
+    packages.close();
+  }
+});
+
+it("checks for browser mail without starting the editor and keeps its original storage", async () => {
+  await using cache = await tempCache();
+  const data = zip({
+    "index.html": "<html><head><script>start()</script></head><body></body></html>",
+  });
+  const app = { id: "mailcraft", web: pin(data, "0.19.0") };
+  using _download = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(data));
+  const packages = createLauncherPackages(cache.path, origin, [app]);
+  try {
+    const probe = await packages.serve(
+      new Request("t3code-dev://mailcraft.artcraft.invalid/browser-mailbox"),
+    );
+    expect(await probe.text()).toContain('localStorage.getItem("mailcraft.mailbox.v1") !== null');
+    const { url } = await packages.ensure("mailcraft", "now");
+    const normal = await (await packages.serve(new Request(url))).text();
+    expect(normal).not.toContain('Object.defineProperty(window, "localStorage"');
+  } finally {
+    packages.close();
+  }
+});
+
+it("keeps the cached 0.17.1 MailCraft export page available offline after a failed build", async () => {
+  await using cache = await tempCache();
+  const old = zip({ "index.html": "<html><head></head><body>old mailbox</body></html>" });
+  const app = { id: "mailcraft", web: pin(old, "0.17.1") };
+  using download = vi
+    .spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(new Response(old))
+    .mockRejectedValue(new Error("offline"));
+  const installed = createLauncherPackages(cache.path, origin, [app]);
+  await installed.ensure(app.id, "now");
+  installed.close();
+  app.web = pin(Buffer.from("new release"), "0.19.0");
+  const packages = createLauncherPackages(cache.path, origin, [app]);
+  try {
+    const cached = await packages.ensure(app.id, "manual");
+    expect(cached.version).toBe("0.17.1");
+    const page = await (await packages.serve(new Request(cached.url))).text();
+    expect(page).toContain("old mailbox");
+    expect(page).toContain("agent-native:dirty");
+    expect(download).toHaveBeenCalledTimes(1);
   } finally {
     packages.close();
   }

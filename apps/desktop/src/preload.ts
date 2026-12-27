@@ -670,6 +670,9 @@ contextBridge.exposeInMainWorld("desktopBridge", {
   cancelProviderAuthCallback: (url: string) =>
     ipcRenderer.invoke(IpcChannels.CANCEL_PROVIDER_AUTH_CALLBACK_CHANNEL, url),
   startFileDrag: (input) => ipcRenderer.invoke(IpcChannels.START_FILE_DRAG_CHANNEL, input),
+  stagePrintPreview: (pdf) => ipcRenderer.invoke(IpcChannels.STAGE_PRINT_PREVIEW_CHANNEL, pdf),
+  finishPrintPreview: (id, open) =>
+    ipcRenderer.invoke(IpcChannels.FINISH_PRINT_PREVIEW_CHANNEL, { id, open }),
   openExternal: (url: string) => ipcRenderer.invoke(IpcChannels.OPEN_EXTERNAL_CHANNEL, url),
   readMedia: (url: string) => ipcRenderer.invoke(IpcChannels.READ_MEDIA_CHANNEL, url),
   writeClipboardPng: (png: Uint8Array) =>

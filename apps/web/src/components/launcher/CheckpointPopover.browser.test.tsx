@@ -51,13 +51,13 @@ function fakeHistory(fits = true) {
 // Row actions take no space until the row is hovered or focused, as for a pointer user.
 const hoverRow = (index: number) => userEvent.hover(page.getByRole("listitem").nth(index));
 
-async function open(history: CheckpointHistory) {
+async function open(history: CheckpointHistory, appId = "excalidraw") {
   await using stack = new AsyncDisposableStack();
   stack.use(
     await render(
       <GTProvider translations={{ en: {} }} locale="en">
         <TooltipProvider>
-          <CheckpointHistoryHost history={history} appId="excalidraw" appName="Excalidraw">
+          <CheckpointHistoryHost history={history} appId={appId} appName="Excalidraw">
             {(slot) => (
               <AppOptionsMenu label="More" history={slot}>
                 {slot.compare}
@@ -239,4 +239,16 @@ it("starts publication for only the current authored change, leaving older versi
   expect(instructions()).toContain("app_open_publish_mod");
   expect(history.ask).not.toHaveBeenCalled();
   expect(history.restore).not.toHaveBeenCalled();
+});
+
+it("reports a running MailCraft without asking for checkpoint repair", async () => {
+  const history = fakeHistory();
+  const reason = "Quit MailCraft first so it can save your work.";
+  history.restore.mockRejectedValueOnce(new Error(reason));
+  await using _ = await open(history, "mailcraft");
+  await hoverRow(1);
+  await page.getByRole("button", { name: "Restore", exact: true }).first().click();
+  await expect.element(page.getByRole("button", { name: "Save checkpoint" })).toBeEnabled();
+  expect(document.body.textContent).toContain(reason);
+  expect(recovery.runBackgroundAction).not.toHaveBeenCalled();
 });

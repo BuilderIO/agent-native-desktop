@@ -69,7 +69,7 @@ export interface RustTrunkEditorSourceSpec {
   readonly cargoProfile: string;
   readonly cargoFeatures?: readonly string[];
   /** Defaults to `trunk build`. `xtask-web` runs the repository's own `cargo xtask web --dev` bundler. */
-  readonly build?: "xtask-web";
+  readonly build?: "xtask-web" | "mailcraft-mac";
   readonly wasmBindgen: "0.2.129" | "0.2.130";
   readonly minRustMinor: number;
   /** Its build scripts link Apple's own libraries, which the bundled linker does not have. */
@@ -971,6 +971,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     ],
     webDir: "apps/mailcraft-web",
     cargoBin: "mailcraft-web",
+    needsAppleTools: true,
     cargoProfile: "release",
     wasmBindgen: "0.2.129",
     minRustMinor: 95,
@@ -1591,9 +1592,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
 
 export const editorSourceSpecs: readonly EditorSourceSpec[] =
   rawEditorSourceSpecs.map(withPackagedPreviousIds);
-
-// Native printing can block the editor renderer, including Cancel and Quit.
-export const hostPrintingEnabled = false;
 
 // These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
 export const isolatedSourceTabs: ReadonlySet<string> = new Set([

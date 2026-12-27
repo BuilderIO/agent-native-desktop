@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified archive entries directly into Electron responses.
-import { hostPrintingEnabled, isSourceEditableEditor } from "@agent-native/shell/editorSources";
+import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isOpenDesignBackendPath } from "./OpenDesignRuntime.ts";
 import { PRESENTON_FRAME_HEADER, presentonRequestGate } from "./PosthogRequestGate.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
@@ -1371,6 +1371,23 @@ export function createLauncherPackages(
         !runtimeRequest
       )
         return new Response(null, { status: 405 });
+      // Probe the existing guest origin without starting MailCraft (which can autosave sample mail).
+      if (id === "mailcraft" && url.pathname === "/browser-mailbox") {
+        return new Response(
+          `<script>
+          let present = null;
+          try { present = localStorage.getItem("mailcraft.mailbox.v1") !== null || localStorage.getItem("mailcraft.ui.v1") !== null; } catch {}
+          parent.postMessage({type:"mailcraft-storage",present},${JSON.stringify(origin)});
+        </script>`,
+          {
+            headers: {
+              "Content-Type": "text/html",
+              "Content-Security-Policy": policyFor(id),
+              "Cache-Control": "no-store",
+            },
+          },
+        );
+      }
       const documentRequest =
         url.pathname === "/" ||
         url.pathname === "/index.html" ||
@@ -1434,7 +1451,7 @@ export function createLauncherPackages(
           (app ? editorDirtyScript(url, app, origin) : "") +
           (app ? editorDialogsScript(url, app, origin) : "") +
           (app ? editorSaveScript(url, app, origin) : "") +
-          (hostPrintingEnabled ? editorPrintScript(id, origin) : "") +
+          editorPrintScript(id, origin) +
           (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
           (figcraftSessionScript(url, app, origin) ?? "") +
           (app ? photoImportScript(url, app, origin) : "");
