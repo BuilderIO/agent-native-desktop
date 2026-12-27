@@ -35,9 +35,11 @@ export function NativePaneAction({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { busy: opening, error, cancelEditorGet, getting } = useLibrary();
-  const preparing = settingUp || getting.includes(app.id);
-  const cancel = cancelEditorGet.get(app.id);
+  const { busy: opening, error, cancelEditorGet, cancelMeetilyRepair } = useLibrary();
+  // A Get can still own its agent turn after the installed app has opened.
+  const repair = app.id === "meetily" ? cancelMeetilyRepair : null;
+  const preparing = settingUp || !!repair;
+  const cancel = repair ?? (settingUp ? cancelEditorGet.get(app.id) : undefined);
   const { status, busy, blocked, reload, setAutoReload } = useNativeReload(
     app.id,
     !preparing && canReloadNativeApp(app.id),

@@ -1,7 +1,7 @@
 {
   "95c4c927c320b49e": "Otwórz Meetily z tego okna i wybierz lokalne nagranie o rozmiarze do 2 GB. Sprawdź ilość wolnego miejsca i spróbuj ponownie.",
   "a4181cda112f8a6c": "W Meetily włącz opcję „Import Audio & Retranscribe” w sekcji „Settings > Beta”. Przeciągnij zaznaczoną kopię z Findera do Meetily i wybierz „Import”. Po zaimportowaniu możesz usunąć kopię.",
-  "1b2ed74b5970c104": "Meetily nie może odczytać nagrań z folderu Pobrane ani z biurka. Najpierw wybierz „Skopiuj nagranie do Meetily”, a następnie zaimportuj kopię w Meetily.",
+  "722c9430c827e785": "Meetily nie może odczytać nagrań z folderu Pobrane ani z biurka. Otwórz Meetily, wybierz „Skopiuj nagranie do Meetily”, a następnie zaimportuj kopię w Meetily.",
   "8138af94034b6168": "Skopiuj nagranie do Meetily",
   "1abd0a4fc70f16b3": "Wybierz nagranie o rozmiarze do 2 GB. Kopia pozostanie na tym Macu, dopóki nie usuniesz jej w Finderze, nawet jeśli odinstalujesz Meetily.",
   "d1618462e3e75f93": "Naprawić lokalne modele Meetily? Brakujące lub zmienione pliki zostaną pobrane z Hugging Face (do 3,41 GB). Zmienione pliki zostaną zachowane jako kopie zapasowe.",

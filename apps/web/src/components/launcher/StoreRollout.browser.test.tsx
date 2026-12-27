@@ -8,6 +8,7 @@ import { TooltipProvider } from "../ui/tooltip";
 import { page } from "vite-plus/test/browser";
 import { LocalWebDetailMods } from "./LocalWebMods";
 import { EditorModStore } from "./EditorModStore";
+import { startAppInstall } from "./installChat";
 import { NativePaneAction } from "./NativeReloadBar";
 import { LauncherHome } from "./LauncherHome";
 import {
@@ -111,17 +112,89 @@ it("shows Copy recording above the mods immediately after a direct Meetily Get a
   }
 });
 
-it("shows progress and cancels an approved model repair from Meetily’s own pane", async () => {
+it.each(["hex", "meetily"])(
+  "shows the installed %s pane while the agent finishes its Get turn",
+  async (id) => {
+    const app = editors.find((entry) => entry.id === id)!;
+    const current = () => true;
+    const install = startAppInstall(id, current);
+    const tool = Promise.withResolvers<boolean>();
+    const turn = Promise.withResolvers<void>();
+    const run = install.run;
+    install.run = async (resume, verified) => {
+      const claimed = await run(resume, verified);
+      tool.resolve(claimed && verified?.() === true);
+      await turn.promise;
+      return claimed;
+    };
+    confirmDownload.mockReset().mockResolvedValueOnce(true);
+    source.mockReset().mockImplementation(async ({ id: target }) =>
+      target === id
+        ? {
+            nativeExternal: {
+              id,
+              installed: true,
+              supported: true,
+              verified: true,
+              source: "managed",
+              running: true,
+              version: id === "hex" ? "3.9.1" : "0.5.1",
+              mods: [],
+              enabledMods: [],
+            },
+          }
+        : { apps: [] },
+    );
+    const get = acquire(app, { current, install });
+    try {
+      expect(await tool.promise).toBe(true);
+      await using screen = await render(
+        <GTProvider translations={{ en: {} }} locale="en">
+          <TooltipProvider>
+            <EditorModStore tab={liveTab(id)!} />
+          </TooltipProvider>
+        </GTProvider>,
+      );
+      await expect
+        .element(screen.getByRole("button", { name: "Show " + app.name, exact: true }))
+        .toBeEnabled();
+      expect(screen.getByRole("button", { name: "Cancel", exact: true }).query()).toBeNull();
+      const copy = screen.getByRole("button", { name: "Copy recording to Meetily" });
+      if (id === "meetily") await expect.element(copy).toBeVisible();
+      else expect(copy.query()).toBeNull();
+      expect(install.signal.aborted).toBe(false);
+    } finally {
+      turn.resolve();
+      await get;
+      closeEditor(id);
+      await removeEditor(app);
+      source.mockReset().mockResolvedValue({ apps: [] });
+    }
+  },
+);
+
+it("cancels a repair from Meetily’s pane without interrupting a concurrent Hex Get", async () => {
   const app = editors.find((entry) => entry.id === "meetily")!;
+  const hex = editors.find((entry) => entry.id === "hex")!;
+  const install = startAppInstall(hex.id, () => true);
+  const download = Promise.withResolvers<void>();
   const transfer = Promise.withResolvers<{ setupIssue: string }>();
   confirmDownload.mockReset().mockResolvedValueOnce(true);
-  source.mockReset().mockImplementation(async ({ action }) => {
+  source.mockReset().mockImplementation(async ({ action, id }) => {
+    if (id === hex.id) {
+      if (action === "nativeExternalInstall") await download.promise;
+      return { nativeExternal: { id, installed: true, version: "3.9.1" } };
+    }
     if (action === "nativeExternalLaunch") return { meetilyRepairRequired: true };
     if (action === "nativeExternalInstall") return transfer.promise;
     if (action === "cancelOpen") transfer.resolve({ setupIssue: "cancelled" });
     return {};
   });
+  const get = acquire(hex, { current: () => true, install });
   try {
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith({ action: "nativeExternalInstall", id: hex.id }),
+    );
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
         <TooltipProvider>
@@ -133,7 +206,7 @@ it("shows progress and cancels an approved model repair from Meetily’s own pan
     await open.click();
     await expect.element(screen.getByText("Downloading Meetily Community…")).toBeVisible();
     expect(open.query()).toBeNull();
-    const repair = source.mock.calls.find(([req]) => req.action === "nativeExternalInstall")?.[0];
+    const repair = source.mock.calls.find(([req]) => req.repairOnly)?.[0];
     expect(repair).toMatchObject({ id: app.id, repairOnly: true, requestId: expect.any(String) });
     await screen.getByRole("button", { name: "Cancel", exact: true }).click();
     await expect.element(open).toBeEnabled();
@@ -141,8 +214,16 @@ it("shows progress and cancels an approved model repair from Meetily’s own pan
     expect(source.mock.calls.filter(([req]) => req.action === "nativeExternalLaunch")).toHaveLength(
       1,
     );
+    expect(install.signal.aborted).toBe(false);
+    expect(await acquire(hex, "open")).toBe("busy");
+    download.resolve();
+    expect(await get).toBeUndefined();
   } finally {
     transfer.resolve({ setupIssue: "cancelled" });
+    download.resolve();
+    await get;
+    closeEditor(hex.id);
+    await removeEditor(hex);
     source.mockReset().mockResolvedValue({ apps: [] });
   }
 });

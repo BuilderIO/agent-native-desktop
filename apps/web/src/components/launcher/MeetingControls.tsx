@@ -84,7 +84,7 @@ export function MeetingControls({ recordingOnly = false }: { recordingOnly?: boo
   return (
     <div className="space-y-2 border-t pt-3">
       <p className="text-sm">
-        {gt`Meetily can’t read recordings from Downloads or your Desktop. Choose “Copy recording to Meetily” first, then import the copy in Meetily.`}
+        {gt`Meetily can’t read recordings from Downloads or your Desktop. Open Meetily, choose “Copy recording to Meetily”, then import the copy in Meetily.`}
       </p>
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void copyRecording()}>

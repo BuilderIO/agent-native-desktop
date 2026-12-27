@@ -1,7 +1,7 @@
 {
   "95c4c927c320b49e": "请从此窗口打开 Meetily，然后选择不超过 2 GB 的本地录音。请检查可用空间后重试。",
   "a4181cda112f8a6c": "在 Meetily 的“Settings > Beta”中启用“Import Audio & Retranscribe”。将访达中选中的副本拖到 Meetily，然后选择“Import”。导入后即可删除副本。",
-  "1b2ed74b5970c104": "Meetily 无法读取“下载”文件夹或桌面上的录音。请先选择“将录音拷贝到 Meetily”，然后在 Meetily 中导入副本。",
+  "722c9430c827e785": "Meetily 无法读取“下载”文件夹或桌面上的录音。请打开 Meetily，选择“将录音拷贝到 Meetily”，然后在 Meetily 中导入副本。",
   "8138af94034b6168": "将录音拷贝到 Meetily",
   "1abd0a4fc70f16b3": "请选择不超过 2 GB 的录音。即使卸载 Meetily，副本也会保留在这台 Mac 上，直到你在访达中将其删除。",
   "d1618462e3e75f93": "要修复 Meetily 的本地模型吗？将从 Hugging Face 下载缺失或已更改的文件（最多 3.41 GB）。已更改的文件将保留为备份。",
