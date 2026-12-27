@@ -1,4 +1,8 @@
 {
+  "708a436043e9f8aa": "Transcription par lot",
+  "2e26e7ab519edbc7": "Transcrivez plusieurs enregistrements en local et regroupez-les dans un seul fichier texte.",
+  "066a9b64dcd675c4": "Vocabulaire tiré de vos textes",
+  "7fd547dc0c4d7909": "Repérez les noms et les sigles dans le texte collé, puis ajoutez ceux de votre choix à Hex.",
   "50b334d6f70f8d11": "Audio brut",
   "e5b62c3f63ffccc9": "Joignez un enregistrement sans le transcrire si le modèle accepte les fichiers audio.",
   "a412efdadf33bfca": "Ce modèle accepte les fichiers audio. Vous pouvez activer l’audio brut dans les paramètres vocaux.",

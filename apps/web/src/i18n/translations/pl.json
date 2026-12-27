@@ -1,4 +1,8 @@
 {
+  "708a436043e9f8aa": "Transkrypcja zbiorcza",
+  "2e26e7ab519edbc7": "Transkrybuj lokalnie kilka nagrań i zapisz je razem w jednym pliku tekstowym.",
+  "066a9b64dcd675c4": "Słownictwo z tekstu",
+  "7fd547dc0c4d7909": "Znajdź nazwy i skrótowce we wklejonym tekście, a następnie dodaj wybrane pozycje do Hex.",
   "2b56a5d7f20ad88d": [
     ["appName"],
     " uruchamia się dłużej niż zwykle. Otworzy się automatycznie, gdy tylko będzie gotowa."

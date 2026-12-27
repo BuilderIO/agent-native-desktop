@@ -1,4 +1,8 @@
 {
+  "708a436043e9f8aa": "Transkribera flera inspelningar",
+  "2e26e7ab519edbc7": "Transkribera flera inspelningar lokalt och spara dem tillsammans i en textfil.",
+  "066a9b64dcd675c4": "Ordförråd från text",
+  "7fd547dc0c4d7909": "Hitta namn och akronymer i den inklistrade texten och lägg till dem du väljer i Hex.",
   "50b334d6f70f8d11": "Originalljud",
   "e5b62c3f63ffccc9": "Bifoga inspelningen utan att transkribera den när modellen stöder ljud.",
   "a412efdadf33bfca": "Den här modellen stöder ljud. Du kan aktivera originalljud i röstinställningarna.",

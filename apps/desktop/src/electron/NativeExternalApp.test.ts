@@ -108,6 +108,29 @@ describe("NativeExternalApp manifests", () => {
 });
 
 describe("createNativeExternalApps", () => {
+  it("keeps Hex controls and CLI discovery separate from any personal install", async () => {
+    const root = await makeTempDir();
+    const profile = NodePath.join(root, "hex", "profile");
+    const manifest = NATIVE_EXTERNAL_APP_MANIFESTS.hex;
+    const launch = manifest.buildLaunch(profile, {
+      HOME: root,
+      HEX_APPLICATION_SUPPORT_DIR: root,
+      HEX_DISABLE_UPDATES: "0",
+      PATH: NodePath.join(root, "bin"),
+    });
+    expect(launch.env).toMatchObject({
+      HOME: profile,
+      CFFIXED_USER_HOME: profile,
+      HEX_APPLICATION_SUPPORT_DIR: NodePath.join(profile, "support"),
+      HEX_DISABLE_UPDATES: "1",
+      PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+    });
+    expect(manifest.systemAppNames).toEqual([]);
+    await NodeFSP.mkdir(profile, { recursive: true });
+    await NodeFSP.symlink(root, NodePath.join(profile, "support"), "dir");
+    await expect(manifest.syncProfile(profile, new Set(), { enabledMods: [] })).rejects.toThrow();
+  });
+
   it("reports unsupported and blocks mutating operations when not on Apple silicon", async () => {
     const root = await makeTempDir();
     const apps = createNativeExternalApps(root, false, makeRunner("zed"));

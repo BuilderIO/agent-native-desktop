@@ -1,4 +1,8 @@
 {
+  "708a436043e9f8aa": "Stapeltranskription",
+  "2e26e7ab519edbc7": "Transkribiere mehrere Aufnahmen lokal und speichere sie gemeinsam in einer Textdatei.",
+  "066a9b64dcd675c4": "Wortschatz aus Texten",
+  "7fd547dc0c4d7909": "Finde Namen und Akronyme im eingefügten Text und füge die gewünschten zu Hex hinzu.",
   "50b334d6f70f8d11": "Originalaudio",
   "e5b62c3f63ffccc9": "Wenn das Modell Audio unterstützt, wird die Aufnahme angehängt statt transkribiert.",
   "a412efdadf33bfca": "Dieses Modell unterstützt Audio. Du kannst Originalaudio in den Spracheinstellungen aktivieren.",

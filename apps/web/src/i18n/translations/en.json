@@ -1,4 +1,8 @@
 {
+  "708a436043e9f8aa": "Batch transcription",
+  "2e26e7ab519edbc7": "Transcribe several recordings locally and save them together as one text file.",
+  "066a9b64dcd675c4": "Vocabulary from writing",
+  "7fd547dc0c4d7909": "Find names and acronyms in pasted text, then add the ones you choose to Hex.",
   "2b56a5d7f20ad88d": [
     ["appName"],
     " is taking longer than usual to start. It will open as soon as it's ready."

@@ -1,4 +1,8 @@
 {
+  "708a436043e9f8aa": "Batch transcription",
+  "2e26e7ab519edbc7": "Transcribe several recordings locally and save them together as one text file.",
+  "066a9b64dcd675c4": "Vocabulary from writing",
+  "7fd547dc0c4d7909": "Find names and acronyms in pasted text, then add the ones you choose to Hex.",
   "50b334d6f70f8d11": "Raw audio",
   "e5b62c3f63ffccc9": "Attach a recording instead of transcribing it when the model supports audio.",
   "a412efdadf33bfca": "This model accepts audio. You can turn on raw audio in Voice settings.",

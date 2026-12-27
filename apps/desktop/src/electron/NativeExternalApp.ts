@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Native desktop app verification and isolated launch run inside Electron main.
 // oxlint-disable effecttsgo/global-date -- Imperative Electron install and launch record timestamps.
 // oxlint-disable effecttsgo/global-timers -- Launch startup liveness check uses a short bounded grace timer.
+import { nativeToolListings } from "@t3tools/shared/storeModListings";
 import { BRUNO_NATIVE_MANIFEST } from "./BrunoSupport.ts";
 import { createStoreTool } from "./StoreTool.ts";
 import * as NodeChildProcess from "node:child_process";
@@ -27,6 +28,7 @@ import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
 import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
+import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
 import { MIXXX_NATIVE_MANIFEST } from "./MixxxSupport.ts";
 import { MUSESCORE_NATIVE_MANIFEST } from "./MuseScoreSupport.ts";
@@ -2304,6 +2306,12 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   mixxx: MIXXX_NATIVE_MANIFEST,
   musescore: MUSESCORE_NATIVE_MANIFEST,
   helio: HELIO_NATIVE_MANIFEST,
+  hex: {
+    ...HEX_NATIVE_MANIFEST,
+    mods: nativeToolListings
+      .filter((mod) => mod.appId === "hex")
+      .map(({ id, name, summary }) => ({ id, name, summary, menuBar: true })),
+  },
   ...NATIVE_BROWSER_MANIFESTS,
 };
 
@@ -2747,7 +2755,7 @@ function createSingleNativeExternalApp(
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
         return null;
       }
-      if (manifest.id === "musescore" || manifest.id === "helio") {
+      if (manifest.id === "musescore" || manifest.id === "helio" || manifest.id === "hex") {
         const executable = NodePath.join(
           managedAppPath,
           "Contents",
@@ -2758,7 +2766,9 @@ function createSingleNativeExternalApp(
         if (
           parsed.source !== "managed" ||
           parsed.appPath !== managedAppPath ||
-          (command !== executable && !command.startsWith(executable + " "))
+          (manifest.id === "hex"
+            ? command !== executable + " app"
+            : command !== executable && !command.startsWith(executable + " "))
         ) {
           return null;
         }
@@ -3522,7 +3532,9 @@ function createSingleNativeExternalApp(
           `Quit the running isolated ${manifest.name} instance before launching with opt-in local WebExtensions.`,
         );
       }
-      const isolatedProfile = ["ghostty", "zed", "zen", "brave", "bruno"].includes(manifest.id);
+      const isolatedProfile = ["ghostty", "zed", "zen", "brave", "bruno", "hex"].includes(
+        manifest.id,
+      );
       if (
         running &&
         (running.source === "managed" || isolatedProfile) &&
@@ -3587,7 +3599,12 @@ function createSingleNativeExternalApp(
       }
       if (startup.kind === "exited") {
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
-        if (manifest.id === "ghostty" || startup.code !== 0 || startup.signal !== null) {
+        if (
+          manifest.id === "ghostty" ||
+          manifest.id === "hex" ||
+          startup.code !== 0 ||
+          startup.signal !== null
+        ) {
           const reason =
             startup.signal !== null
               ? `signal ${startup.signal}`
