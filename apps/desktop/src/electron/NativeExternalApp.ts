@@ -3200,7 +3200,7 @@ function createSingleNativeExternalApp(
           if (hadPrev) await NodeFSP.rename(backup, managedAppPath).catch(() => {});
           throw error;
         }
-        if (hadPrev) await removeBundleTree(backup);
+        if (hadPrev) await removeBundleTree(backup).catch(() => {});
 
         signatureCache.delete(managedAppPath);
         // Only mark the profile after publishing the verified pin. This also covers
@@ -3220,7 +3220,7 @@ function createSingleNativeExternalApp(
             .execFile("/usr/bin/hdiutil", ["detach", mountPoint, "-force"])
             .catch(() => {});
         }
-        await removeBundleTree(workDir);
+        await removeBundleTree(workDir).catch(() => {});
       }
     });
   }
