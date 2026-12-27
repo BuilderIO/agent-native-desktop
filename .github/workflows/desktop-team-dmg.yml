@@ -484,6 +484,7 @@ jobs:
           diff -rq agent-native/upstream/mods/mailcraft "$resources/editor-mods/mailcraft"
           test -s "$resources/editor-mods/lightcraft/001-export-memory.patch"
           test -s "$resources/editor-mods/lightcraft/002-toast-contrast.patch"
+          test -s "$resources/editor-mods/lightcraft/003-export-downloads.patch"
           diff -rq agent-native/upstream/mods/lightcraft "$resources/editor-mods/lightcraft"
           test -s "$resources/editor-mods/mailspring/001-standalone.patch"
           test -s "$resources/editor-mods/mailspring/keyboard-triage/mod.json"

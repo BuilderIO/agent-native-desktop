@@ -2680,9 +2680,13 @@ it("distinguishes Excalidraw source errors from missing native dependencies acro
   ).toBe("{}");
 });
 
-it("loads both bundled LightCraft patches", async () => {
+it("loads every bundled LightCraft patch", async () => {
   const spec = editorSourceById("lightcraft")!;
-  for (const name of ["001-export-memory.patch", "002-toast-contrast.patch"]) {
+  for (const name of [
+    "001-export-memory.patch",
+    "002-toast-contrast.patch",
+    "003-export-downloads.patch",
+  ]) {
     const patch = await NodeFSP.readFile(
       new URL(`../../../../agent-native/upstream/mods/lightcraft/${name}`, import.meta.url),
       "utf8",
