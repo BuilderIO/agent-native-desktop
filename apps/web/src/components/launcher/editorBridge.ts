@@ -82,6 +82,8 @@ type Editor = {
   sceneId: symbol;
   // What the guest says the board holds, so a reload of the same drawing can be told apart.
   fingerprint?: string | undefined;
+  // Changes with every edit, even when the board holds the same elements.
+  revision?: string | undefined;
   codeWindow?: boolean;
   lastFrames?:
     | { threadId: string; groups: Creation["elements"][]; awaitingCanvas: boolean }
@@ -120,6 +122,7 @@ const reloadedGrants = new Map<
     origin: string;
     environment: string | null;
     fingerprint: string;
+    revision: string | undefined;
     at: number;
   }
 >();
@@ -1090,6 +1093,10 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         typeof data.fingerprint === "string" && /^[0-9]{1,6}:[0-9a-f]{1,8}$/.test(data.fingerprint)
           ? data.fingerprint
           : undefined;
+      const revision =
+        typeof data.revision === "string" && /^[0-9a-f]{1,8}$/.test(data.revision)
+          ? data.revision
+          : undefined;
       // A guest that has not got a board yet announces none: keep waiting for the real one.
       const announced = typeof data.target === "string" && /^[0-9a-f-]{36}$/.test(data.target);
       // Hiding a drawing clears its target. Showing it mints a new one even for the same board.
@@ -1099,6 +1106,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           bridge.sceneId = Symbol();
         }
         bridge.fingerprint = fingerprint;
+        bridge.revision = revision;
       }
       const stashed = announced ? reloadedGrants.get(id) : undefined;
       if (announced) reloadedGrants.delete(id);
@@ -1108,6 +1116,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         stashed.origin === origin &&
         stashed.environment === environment &&
         stashed.fingerprint === fingerprint &&
+        stashed.revision === revision &&
         Date.now() - stashed.at <= RELOAD_WINDOW_MS
           ? stashed.grant
           : undefined;
@@ -1315,12 +1324,14 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     );
     const newest = Math.max(...live.map((grant) => grant.at));
     const [only, ...rest] = live.filter((grant) => grant.at === newest);
-    if (drawing && only && !rest.length && bridge.fingerprint)
+    // A hidden drawing can't be told from its replacement, so its target ends here.
+    if (drawing && only && !rest.length && bridge.fingerprint && bridge.canvas)
       reloadedGrants.set(id, {
         grant: only,
         origin,
         environment,
         fingerprint: bridge.fingerprint,
+        revision: bridge.revision,
         at: Date.now(),
       });
     publishAppSelection(key, id, name, null);
