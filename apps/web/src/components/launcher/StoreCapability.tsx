@@ -103,6 +103,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
           " " +
           gt`Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr.` +
           " " +
+          gt`If you installed OpenWhispr with an earlier Agent-Native version, opening it from Finder or at login can show a different library.` +
+          " " +
           gt`OpenWhispr’s update button can’t install updates here. Update Agent-Native instead.` +
           " " +
           gt`Both copies of OpenWhispr share Keychain items. Erasing local data in either copy can make saved API keys and sign-in unavailable in both.`

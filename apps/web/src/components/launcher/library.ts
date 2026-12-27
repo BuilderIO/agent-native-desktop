@@ -3287,7 +3287,9 @@ export async function acquire(
       });
     }
     if (!stillHere()) return "superseded" as const;
-    const reason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
+    const detail = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
+    const refusal = openWhisprRefusal(app.id, detail);
+    const reason = refusal ? openWhisprRefusalMessage(refusal) : detail;
     patch({
       error:
         app.id === t3App.id &&

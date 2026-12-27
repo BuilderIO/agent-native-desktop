@@ -141,7 +141,7 @@ export async function openWhisprStart(
     result.stdout.trim() !== [executable, ...args].join(" ") ||
     (await readStart()) !== started
   )
-    throw new Error("OpenWhispr did not open in its private profile.");
+    throw new Error("OpenWhispr did not open with the expected library.");
   return started;
 }
 

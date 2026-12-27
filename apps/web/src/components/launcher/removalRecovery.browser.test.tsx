@@ -435,6 +435,9 @@ it.each([
     const done = uninstallApp(target);
     const dialog = page.getByRole("alertdialog");
     await expect.element(dialog).toBeVisible();
+    expect(dialog.element().textContent).toContain(
+      "OpenWhispr and its tools will be removed. Your notes, settings and models stay on this Mac.",
+    );
     await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
     expect(await done).toBe("busy");
     await expect

@@ -35,6 +35,18 @@ export function uninstallQuitMessage(id: string) {
 // Only these exact host refusals are safe to show in place of a generic install failure.
 export function openWhisprRefusal(id: string, detail: string | undefined) {
   if (id !== "openwhispr") return;
+  if (detail === "Could not check for other copies of OpenWhispr.")
+    return "openWhisprLookup" as const;
+  if (
+    detail ===
+    "Two OpenWhispr libraries contain data. Back up both, then move the older Desktop profile’s data folder out of the profile to use your Mac’s library."
+  )
+    return "openWhisprRollback" as const;
+  if (
+    detail ===
+    "OpenWhispr’s library changed. Restore the original library and its installation records before opening it again."
+  )
+    return "openWhisprConflict" as const;
   if (
     detail ===
     "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native."
@@ -63,6 +75,20 @@ export function openWhisprRefusalMessage(
         "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
       ),
     );
+  if (reason === "openWhisprConflict")
+    return m(
+      msg(
+        "OpenWhispr’s library changed. Restore the original library and its installation records before opening it again.",
+      ),
+    );
+  if (reason === "openWhisprRollback")
+    return m(
+      msg(
+        "Two OpenWhispr libraries contain data. Back up both, then move the older Desktop profile’s data folder out of the profile to use your Mac’s library.",
+      ),
+    );
+  if (reason === "openWhisprLookup")
+    return m(msg("Could not check for other copies of OpenWhispr."));
   if (reason === "openWhisprSeparate")
     return m(
       msg(

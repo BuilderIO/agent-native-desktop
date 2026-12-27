@@ -3267,7 +3267,12 @@ function createSingleNativeExternalApp(
       if (!(await enforceOpenWhisprToolVersion(current?.version))) return;
       const guest = await readRecordedLaunch();
       if (guest?.pid !== pid) throw new Error("OpenWhispr closed or changed while opening.");
-      await checkOpenWhisprOwner(runner, pid);
+      await checkOpenWhisprOwner(
+        runner,
+        pid,
+        undefined,
+        Boolean(await openWhisprLibrary(base, accountHome)),
+      );
     }
     for (const [id, menuTool] of menuTools) {
       if (!mods.includes(id)) continue;
@@ -3995,7 +4000,8 @@ function run([id]) {
       }
       const state = await readState();
       const ordinary =
-        manifest.id === "openwhispr" && Boolean(await openWhisprLibrary(base, accountHome));
+        manifest.id === "openwhispr" &&
+        Boolean(await openWhisprLibrary(base, accountHome).catch(() => undefined));
       if (manifest.id === "openwhispr") {
         await checkOpenWhisprOwner(runner, undefined, managedAppPath, ordinary);
         const existing = await detectInstall();

@@ -9,6 +9,10 @@ import {
   prepareOpenWhisprKeychains,
 } from "./OpenWhisprSupport.ts";
 import {
+  checkOpenWhisprLibrary,
+  claimOpenWhisprLibrary,
+  openWhisprConflict,
+  openWhisprRollback,
   openWhisprCopiesScript,
   openWhisprOrdinaryData,
   openWhisprSeparate,
@@ -596,9 +600,75 @@ describe("createNativeExternalApps", () => {
     expect(fetchImpl).toHaveBeenCalledTimes(2);
     const olderNote = NodePath.join(apps.profileDir(id), "data", "older");
     await NodeFSP.writeFile(olderNote, "older version");
-    await expect(apps.launch(id)).rejects.toThrow(openWhisprSeparate);
+    await expect(apps.launch(id)).rejects.toThrow(openWhisprRollback);
     expect(await NodeFSP.readFile(olderNote, "utf8")).toBe("older version");
     expect(await NodeFSP.readFile(note, "utf8")).toBe("untouched");
+  });
+
+  it("checks OpenWhispr caches, the CLI directory and registered apps before downloading", async () => {
+    const base = await makeTempDir();
+    const accountHome = await makeTempDir();
+    const other = await makeTempDir();
+    const place = {
+      base,
+      accountHome,
+      applications: [],
+      bundleId: "test",
+      execFile: async () => ({ stdout: "[]" }),
+    };
+    for (const name of [".cache/openwhispr", ".openwhispr"]) {
+      const folder = NodePath.join(accountHome, name);
+      await NodeFSP.mkdir(folder, { recursive: true });
+      await NodeFSP.writeFile(NodePath.join(folder, "kept"), "original");
+      await expect(claimOpenWhisprLibrary(place)).rejects.toThrow(openWhisprSeparate);
+      expect(await NodeFSP.readFile(NodePath.join(folder, "kept"), "utf8")).toBe("original");
+      await NodeFSP.rename(folder, folder + "-saved");
+    }
+    const cache = NodePath.join(accountHome, ".cache");
+    await NodeFSP.rename(cache, cache + "-saved");
+    await NodeFSP.symlink(other, cache);
+    await expect(checkOpenWhisprLibrary(place, true)).rejects.toThrow(openWhisprSeparate);
+    await NodeFSP.unlink(cache);
+    await expect(
+      checkOpenWhisprLibrary(
+        { ...place, execFile: async () => ({ stdout: JSON.stringify([other]) }) },
+        true,
+      ),
+    ).rejects.toThrow(openWhisprSeparate);
+    for (const stdout of [
+      "unknown",
+      "{}",
+      JSON.stringify([NodePath.join(accountHome, ".openwhispr-saved/kept/invalid")]),
+    ]) {
+      await expect(
+        checkOpenWhisprLibrary({ ...place, execFile: async () => ({ stdout }) }, true),
+      ).rejects.toThrow(/^Could not check for other copies of OpenWhispr\.$/);
+    }
+    expect(await NodeFSP.readdir(base)).toEqual([]);
+  });
+
+  it("resumes an interrupted OpenWhispr reservation only while the directory is empty", async () => {
+    const base = await makeTempDir(),
+      accountHome = await makeTempDir();
+    const place = {
+      base,
+      accountHome,
+      applications: [],
+      bundleId: "test",
+      execFile: async () => ({ stdout: "[]" }),
+    };
+    const library = openWhisprOrdinaryData(accountHome);
+    await NodeFSP.mkdir(NodePath.join(base, "ordinary-reservation"));
+    await NodeFSP.mkdir(library, { recursive: true });
+    const note = NodePath.join(library, "note");
+    await NodeFSP.writeFile(note, "unclaimed");
+    await expect(claimOpenWhisprLibrary(place)).rejects.toThrow(openWhisprSeparate);
+    await NodeFSP.unlink(note);
+    await claimOpenWhisprLibrary(place);
+    expect(await checkOpenWhisprLibrary(place, false)).toBe(library);
+    await NodeFSP.rename(library, library + ".kept");
+    await NodeFSP.mkdir(library);
+    await expect(checkOpenWhisprLibrary(place, false)).rejects.toThrow(openWhisprConflict);
   });
 
   it.each(["new", "private profile", "own library", "own copy"])(
@@ -690,6 +760,14 @@ describe("createNativeExternalApps", () => {
 
       command = "";
       if (account === "new") await NodeFSP.writeFile(NodePath.join(library, "keep"), "untouched");
+      if (account === "new") {
+        const marker = NodePath.join(root, id, "ordinary-library");
+        await NodeFSP.unlink(marker);
+        await expect(apps.launch(id)).rejects.toThrow(openWhisprConflict);
+        expect(open).toHaveBeenCalledOnce();
+        await NodeFSP.writeFile(marker, "damaged");
+        await expect(apps.launch(id)).rejects.toThrow(openWhisprConflict);
+      }
       await apps.remove(id);
       expect(
         await NodeFSP.readFile(account === "new" ? NodePath.join(library, "keep") : note, "utf8"),

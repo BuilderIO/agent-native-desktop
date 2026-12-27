@@ -64,11 +64,35 @@ async function hasSeparateCopy({ execFile, bundleId, base, applications }: OpenW
   return false;
 }
 
+// Reserve the mode before touching the user's folders. A missing receipt
+// must never silently turn a shared installation into a private one.
+const reservation = (base: string) => NodePath.join(base, "ordinary-reservation");
+export const openWhisprConflict =
+  "OpenWhispr’s library changed. Restore the original library and its installation records before opening it again.";
+
+export const openWhisprRollback =
+  "Two OpenWhispr libraries contain data. Back up both, then move the older Desktop profile’s data folder out of the profile to use your Mac’s library.";
+
+async function identity(data: string) {
+  const info = await NodeFSP.lstat(data, { bigint: true });
+  if (!info.isDirectory()) throw new Error(openWhisprSeparate);
+  return info.ino + ":" + info.birthtimeNs;
+}
+
 export async function openWhisprLibrary(base: string, accountHome: string) {
+  const intent = await entry(reservation(base));
   const info = await entry(marker(base));
-  if (!info) return undefined;
-  if (!info.isFile() || info.size !== 0 || info.nlink !== 1) throw new Error(openWhisprSeparate);
-  return openWhisprOrdinaryData(accountHome);
+  if (!info && !intent) return undefined;
+  if (info && !info.isFile()) throw new Error(openWhisprSeparate);
+  if (!intent?.isDirectory() || !info?.isFile() || info.size > 100 || info.nlink !== 1)
+    throw new Error(openWhisprConflict);
+  const data = openWhisprOrdinaryData(accountHome);
+  if (
+    !(await entry(data)) ||
+    (await NodeFSP.readFile(marker(base), "utf8")) !== (await identity(data))
+  )
+    throw new Error(openWhisprConflict);
+  return data;
 }
 
 async function checkDirectories(...paths: string[]) {
@@ -78,46 +102,94 @@ async function checkDirectories(...paths: string[]) {
   }
 }
 
-// Existing public installs must keep their private data. A fresh Get cannot
-// adopt files written by an unknown version or create a second library.
-export async function checkOpenWhisprLibrary(place: OpenWhisprPlace, installing: boolean) {
+async function libraryChoice(place: OpenWhisprPlace, installing: boolean) {
   const { base, accountHome } = place;
-  const data = await openWhisprLibrary(base, accountHome);
-  if (!data) {
-    if (!installing) return undefined;
-    for (const name of ["profile", "profile-version", "state.json"])
-      if (await entry(NodePath.join(base, name))) return undefined;
+  const intent = await entry(reservation(base));
+  const saved = await entry(marker(base));
+  const ordinary = openWhisprOrdinaryData(accountHome);
+  const support = NodePath.dirname(ordinary);
+  const cache = NodePath.join(accountHome, ".cache");
+  const models = NodePath.join(cache, "openwhispr");
+  const bridge = NodePath.join(accountHome, ".openwhispr");
+  if (!saved) {
+    if (!installing) {
+      if (intent) throw new Error(openWhisprConflict);
+      return undefined;
+    }
+    // Existing public installs must keep their original private libraries.
+    for (const name of ["profile", "profile-version", "state.json"]) {
+      if (await entry(NodePath.join(base, name))) {
+        if (intent) throw new Error(openWhisprConflict);
+        return undefined;
+      }
+    }
   }
-  if (data) {
-    // A downgrade may have put new notes in the old folder. Never hide them.
+  await checkDirectories(NodePath.dirname(support), support, ordinary, cache, models, bridge);
+  if (await hasSeparateCopy(place)) throw new Error(openWhisprSeparate);
+  if (saved) {
+    const data = await openWhisprLibrary(base, accountHome);
+    // An older Desktop may have written private notes during a rollback.
     const profile = NodePath.join(base, "profile");
     const previous = NodePath.join(profile, "data");
     await checkDirectories(profile, previous);
     if ((await entry(previous)) && (await NodeFSP.readdir(previous)).length)
-      throw new Error(openWhisprSeparate);
+      throw new Error(openWhisprRollback);
+    return data;
   }
-  const ordinary = openWhisprOrdinaryData(accountHome);
-  const support = NodePath.dirname(ordinary);
-  await checkDirectories(NodePath.dirname(support), support, ordinary);
-  if (await hasSeparateCopy(place)) throw new Error(openWhisprSeparate);
-  if (!data && ((await entry(ordinary)) || (await entry(NodePath.join(support, "OpenWhispr")))))
+  if (intent && !intent.isDirectory()) throw new Error(openWhisprConflict);
+  if (
+    (await entry(NodePath.join(support, "OpenWhispr"))) ||
+    (await entry(bridge)) ||
+    (await entry(models))
+  )
+    throw new Error(openWhisprSeparate);
+  // Only a pending first Get with no app, state or data can resume.
+  if ((await entry(ordinary)) && (!intent || (await NodeFSP.readdir(ordinary)).length))
     throw new Error(openWhisprSeparate);
   return ordinary;
 }
 
-// Reserve the empty data folder exclusively just before publishing the bundle.
+export async function checkOpenWhisprLibrary(place: OpenWhisprPlace, installing: boolean) {
+  try {
+    return await libraryChoice(place, installing);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (error.message === openWhisprSeparate ||
+        error.message === openWhisprConflict ||
+        error.message === openWhisprRollback)
+    )
+      throw error;
+    throw new Error("Could not check for other copies of OpenWhispr.", { cause: error });
+  }
+}
+
 export async function claimOpenWhisprLibrary(place: OpenWhisprPlace) {
   const data = await checkOpenWhisprLibrary(place, true);
   if (!data || (await entry(marker(place.base)))) return;
+  const pending = reservation(place.base);
+  const resume = await entry(pending);
+  if (!resume) await NodeFSP.mkdir(pending, { mode: 0o700 });
   await NodeFSP.mkdir(NodePath.dirname(data), { recursive: true });
-  try {
-    await NodeFSP.mkdir(data, { mode: 0o700 });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "EEXIST")
-      throw new Error(openWhisprSeparate, { cause: error });
-    throw error;
+  if (!resume || !(await entry(data))) {
+    try {
+      await NodeFSP.mkdir(data, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST")
+        throw new Error(openWhisprSeparate, { cause: error });
+      throw error;
+    }
   }
-  await NodeFSP.writeFile(marker(place.base), "", { flag: "wx", mode: 0o600 });
+  const stamp = await identity(data);
+  if ((await NodeFSP.readdir(data)).length) throw new Error(openWhisprSeparate);
+  const temp = await NodeFSP.mkdtemp(NodePath.join(pending, "claim-"));
+  const file = NodePath.join(temp, "identity");
+  try {
+    await NodeFSP.writeFile(file, stamp, { flag: "wx", mode: 0o600 });
+    await NodeFSP.rename(file, marker(place.base));
+  } finally {
+    await NodeFSP.rm(temp, { recursive: true, force: true }).catch(() => {});
+  }
 }
 
 // The guest keeps models and search indexes under HOME, which stays private for
