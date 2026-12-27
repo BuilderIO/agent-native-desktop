@@ -8702,3 +8702,35 @@ it("verifies the native MailCraft edition separately from its retained browser e
   expect(await editions.activeDist("mailcraft")).toBeUndefined();
   expect(await NodeFSP.readFile(browser, "utf8")).toBe("retained browser edition");
 });
+
+it("recovers an inactive preview after restart and preserves kept mods and newer edits", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const harness = await createTestHarness(tmp.path);
+  const mgr = harness.makeManager();
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  const path = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+  const kept = (await NodeFSP.readFile(path, "utf8")) + "\n// kept\n";
+  await NodeFSP.writeFile(path, kept);
+  await mgr.preview("figcraft", await mgr.diff("figcraft"));
+  await mgr.save("figcraft");
+  for (const after of ["", "my newer edit", "already restored"]) {
+    await NodeFSP.writeFile(path, kept + "// trial\n");
+    const trial = await mgr.preview("figcraft", await mgr.diff("figcraft"));
+    if (after) await NodeFSP.writeFile(path, after === "already restored" ? kept : kept + after);
+    const reopened = harness.makeManager();
+    expect(await reopened.status("figcraft")).toMatchObject({
+      preview: true,
+      previewing: false,
+      inactivePreviewId: trial.editionId,
+    });
+    await expect(reopened.discardInactivePreview("figcraft", "another-build")).rejects.toThrow(
+      "preview changed",
+    );
+    const result = await reopened.discardInactivePreview("figcraft", trial.editionId);
+    expect(result).toMatchObject({ preview: false, saved: true });
+    expect(await NodeFSP.readFile(path, "utf8")).toBe(
+      after === "my newer edit" ? kept + after : kept,
+    );
+  }
+});

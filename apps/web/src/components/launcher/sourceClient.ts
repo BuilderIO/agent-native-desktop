@@ -108,6 +108,7 @@ export type SourceStatus = {
   rollbackUnavailableReason?: string;
   preview: boolean;
   previewing: boolean;
+  inactivePreviewId?: string;
   communityDraftTitle?: string;
   reopenRequired?: boolean;
   building?: boolean;
@@ -360,6 +361,7 @@ type Request = {
   waitMs?: number;
   retryStartup?: boolean;
   reviewedPatch?: string;
+  inactivePreviewId?: string;
   chatSave?: ChatSave;
   reviewedUrl?: string;
   mailboxId?: string;

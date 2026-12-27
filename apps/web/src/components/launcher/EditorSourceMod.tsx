@@ -441,7 +441,15 @@ function SourceSession({
           return;
         }
         let reviewedPatch = snapshot.reviewPatch ?? snapshot.previewPatch;
-        if (action === "editorDiscard") {
+        const inactivePreviewId = snapshot.status?.inactivePreviewId;
+        if (action === "editorDiscard" && inactivePreviewId) {
+          if (
+            !(await requestConfirmDialog(gt`Discard changes and restore the saved app?`, {
+              variant: "destructive",
+            }))
+          )
+            return;
+        } else if (action === "editorDiscard") {
           if (
             !(await requestConfirmDialog(gt`Discard all unsaved source changes to ${{ name }}?`, {
               variant: "destructive",
@@ -476,7 +484,13 @@ function SourceSession({
           }
         }
         const reply = await source(
-          action === "editorDiscard" ? { action, id: appId, reviewedPatch } : { action, id: appId },
+          action === "editorDiscard"
+            ? {
+                action,
+                id: appId,
+                ...(inactivePreviewId ? { inactivePreviewId } : { reviewedPatch }),
+              }
+            : { action, id: appId },
         );
         if (setupInterrupted(reply)) return;
         trackDesktopEvent("desktop.mod.custom_action", {
@@ -671,7 +685,7 @@ function SourceSession({
               </div>
             ) : null}
 
-            {reviewPatch ? (
+            {reviewPatch && !status?.inactivePreviewId ? (
               <>
                 {teamSource?.patch === reviewPatch ? (
                   <TeamSourceLine by={teamSource.by} revision={teamSource.revision} />
@@ -695,16 +709,18 @@ function SourceSession({
                   </Button>
                 </div>
               </>
-            ) : status?.previewing ? (
+            ) : status?.previewing || status?.inactivePreviewId ? (
               <div className="space-y-3 rounded-xl border bg-muted/40 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-1">
                   <p className="font-medium">{gt`Preview`}</p>
                 </div>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="compact" className="flex-1" onClick={() => change("editorSave")}>
-                    <CheckIcon />
-                    {gt`Keep`}
-                  </Button>
+                  {status.previewing && (
+                    <Button size="compact" className="flex-1" onClick={() => change("editorSave")}>
+                      <CheckIcon />
+                      {gt`Keep`}
+                    </Button>
+                  )}
                   <Button
                     size="compact"
                     className="flex-1"

@@ -652,6 +652,7 @@ export const sourceRequest = Schema.Struct({
   waitMs: Schema.optional(Schema.Finite),
   retryStartup: Schema.optional(Schema.Boolean),
   reviewedPatch: Schema.optional(text),
+  inactivePreviewId: Schema.optional(text),
   chatSave: Schema.optional(
     Schema.Struct({
       thread: Schema.NonEmptyString.check(Schema.isMaxLength(2048)),
@@ -2277,6 +2278,7 @@ export function createSourceLauncher(
       page,
       retryStartup,
       reviewedPatch,
+      inactivePreviewId,
       chatSave,
       reviewedUrl,
       displayName,
@@ -3955,7 +3957,10 @@ export function createSourceLauncher(
           return withEditionUrl(saved);
         }
         case "editorDiscard": {
-          const discarded = await editorEditions.discard(id, reviewedPatch);
+          const discarded =
+            inactivePreviewId !== undefined
+              ? await editorEditions.discardInactivePreview(id, inactivePreviewId)
+              : await editorEditions.discard(id, reviewedPatch);
           await safety.discard(id);
           return withEditionUrl(discarded);
         }

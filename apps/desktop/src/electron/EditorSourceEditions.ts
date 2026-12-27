@@ -208,6 +208,7 @@ export interface EditorSourceStatus {
   readonly rollbackUnavailableReason?: string;
   readonly preview: boolean;
   readonly previewing: boolean;
+  readonly inactivePreviewId?: string;
   /** The original is available or can be built on request from the prepared checkout. */
   readonly canViewOriginal?: boolean;
   readonly viewingOriginal?: boolean;
@@ -3843,6 +3844,33 @@ export function createEditorSourceEditions(
       await refresh(active.workspace);
     }
 
+    // A restart drops the in-memory preview session. Its saved build may still
+    // block new mods even if the checkout was removed or edited afterwards.
+    async function discardInactivePreview(expectedId: string) {
+      const state = await read();
+      if (!state?.preview || state.preview.id !== expectedId || previewing.has(id)) {
+        throw new Error("The preview changed. Review it again before discarding.");
+      }
+      const active = checkout(state.active);
+      if (await active.prepared()) {
+        const current = await active.snapshot();
+        const patch = await active.patch(await active.baseTree(), current);
+        if (NodeCrypto.hash("sha256", patch) === state.preview.sourceDigest) {
+          await verify(state.saved);
+          const target = state.pendingDraft ?? (await active.savedTree(state.saved));
+          if (target !== current) await active.replace(current, target, state);
+        }
+      }
+      await publish(state, {
+        ...state,
+        preview: undefined,
+        pendingTree: undefined,
+        pendingDraft: undefined,
+      });
+      await history.unstage().catch(() => undefined);
+      return status();
+    }
+
     async function discard(reviewedPatch?: string) {
       const state = await read();
       if (!state) return status();
@@ -4650,6 +4678,7 @@ export function createEditorSourceEditions(
         canRollback: rb.canRollback,
         ...(rb.reason ? { rollbackUnavailableReason: rb.reason } : {}),
         preview: !!state?.preview,
+        ...(state?.preview && !previewing.has(id) ? { inactivePreviewId: state.preview.id } : {}),
         previewing: previewing.has(id) && !!state?.preview,
         ...(!(spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") &&
         state?.saved &&
@@ -5080,6 +5109,7 @@ export function createEditorSourceEditions(
       installBase,
       save,
       discard,
+      discardInactivePreview,
       rollback,
       checkpoints,
       saveCheckpoint,
@@ -5253,6 +5283,8 @@ export function createEditorSourceEditions(
     installBase: (id: string, signal?: AbortSignal, beforePublish?: () => void) =>
       serial(id, () => appManager(id).installBase(signal, beforePublish)),
     save: (id: string) => serial(id, () => appManager(id).save()),
+    discardInactivePreview: (id: string, expectedId: string) =>
+      serial(id, () => appManager(id).discardInactivePreview(expectedId)),
     discard: (id: string, reviewedPatch?: string) =>
       serial(id, () => appManager(id).discard(reviewedPatch)),
     rollback: (id: string, failedUpgrade?: string) =>
