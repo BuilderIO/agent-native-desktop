@@ -580,6 +580,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   openwhispr: msg(
     "Choose on-device setup to transcribe without an account. In Speech to Text, set Audio Upload to Local and choose a downloaded model before importing a recording.",
   ),
+  anarlog: msg(
+    "Turn a meeting recording into a transcript and a summary on your Mac. Export the summary, transcript and memo together as Markdown to use both review tools.",
+  ),
   meetily: msg(
     "Import a recording for a timestamped transcript and an optional local summary. Check names and task assignments against the recording.",
   ),
@@ -1376,6 +1379,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Export a note’s transcript as text or subtitles"),
     msg("Fix repeated names in a separate transcript copy"),
     msg("Check reading speed and line length before saving WebVTT"),
+  ],
+  anarlog: [
+    msg("Transcribe a recording with Apple Speech"),
+    msg("Summarize meetings on your Mac with Apple Intelligence"),
+    msg("Check names, dates and amounts against the transcript"),
+    msg("Find notes in your memo that the summary may have missed"),
   ],
   meetily: [
     msg("Import an audio file without microphone access"),
