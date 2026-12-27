@@ -1,3 +1,4 @@
+import { appTier } from "../../../../../agent-native/upstream/packages/mods/desktop/store/storeTiers";
 import { canSync, following, personalAction, usePersonalLibrary } from "./personalLibrary";
 import { CloudDownloadIcon } from "lucide-react";
 import { StoreGet, storeGetForVisit } from "./storeGet";
@@ -719,7 +720,11 @@ function categoryHighlights(
   shuffle: ReturnType<typeof usePromoShuffle>["shuffle"],
 ) {
   const categories = [];
-  const priority = (app: App) => Number(preferredHighlights.has(storeId(app) ?? ""));
+  const priority = (app: App) => {
+    const id = storeId(app) ?? "";
+    if (preferredHighlights.has(id)) return 2;
+    return appTier(id) < 3 ? 1 : 0;
+  };
   for (const group of groups) {
     const { highlights, rows } = splitHighlights(
       shuffle(group.items).toSorted((a, b) => priority(b) - priority(a)),
@@ -1074,13 +1079,15 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       if (installing(app) && !mainApps.includes(app)) mainApps.push(app);
     }
   }
-  const { hero: picks, recommendations } = featuredStoreApps(available, seed);
-  const recommended =
+  const { hero: picks, recommendations } = featuredStoreApps(
     page === "home" && !query
-      ? recommendations.filter(
+      ? available.filter(
           (app) => !library.installed[app.id] && !cloudApps.includes(app) && !installing(app),
         )
-      : [];
+      : available,
+    seed,
+  );
+  const recommended = page === "home" && !query ? recommendations : [];
   const storeTabs: readonly (readonly [StoreTab, string])[] = [
     ["discover", gt`Discover`],
     ["apps", gt`Apps`],

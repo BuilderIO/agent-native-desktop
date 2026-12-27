@@ -1,5 +1,8 @@
-import { weightedShuffle } from "@agent-native/shell/storeShuffle";
-import { featuredWeight } from "./storeCollections";
+import { shuffled } from "@agent-native/shell/storeShuffle";
+import {
+  featuredOrder,
+  featuredAppIds,
+} from "../../../../../agent-native/upstream/packages/mods/desktop/store/storeTiers";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import type { MessageResolver } from "~/i18n/messages";
 import { featureImage } from "./StoreArt";
@@ -9,8 +12,7 @@ import { canGet, canImportEditor, canLaunch, editors } from "./library";
 
 import { canHighlight, mixCraft } from "./storeMix";
 
-export const featuredCount = 8;
-const starterIds = ["excalidraw", "photocraft", "hyperframes", "figcraft", "code-server"];
+export const featuredCount = featuredAppIds.length;
 
 const desktopPitches = {
   memos: msg("Capture an idea now. Find it later by tag."),
@@ -64,19 +66,13 @@ export function featuredStoreApps(available: readonly ArtcraftApp[] = editors, s
   const eligible = available.filter(
     (app) => canHighlight(app.id) && (canGet(app) || canImportEditor(app)) && canLaunch(app),
   );
-  const byId = new Map(eligible.map((app) => [app.id, app]));
-  const starters = starterIds.flatMap((id) => byId.get(id) ?? []);
-  const ranked =
-    seed === undefined
-      ? [...starters, ...eligible.filter((app) => !starterIds.includes(app.id))]
-      : weightedShuffle(eligible, seed, featuredWeight);
-  const illustrated = mixCraft(
-    ranked.filter((app) => featureImage(app.id)),
+  const order = seed === undefined ? eligible : shuffled(eligible, seed);
+  const hero = mixCraft(
+    featuredOrder(order.filter((app) => featureImage(app.id))).slice(0, featuredCount),
     (app) => app.id,
   );
-  const hero = illustrated.slice(0, featuredCount);
   return {
     hero,
-    recommendations: [...hero, ...ranked.filter((app) => !hero.includes(app))],
+    recommendations: [...hero, ...featuredOrder(order.filter((app) => !hero.includes(app)))],
   };
 }
