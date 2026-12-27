@@ -67,7 +67,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
   const target = matches.find((item) => request?.id === "community:" + item.digest);
   useStoreGet(
     target && "community:" + target.digest,
-    target?.installable && !preparing.has(target.digest) && reviewTarget(target)
+    target && !preparing.has(target.digest) && installTarget(target)
       ? () => start(target)
       : undefined,
   );
@@ -107,24 +107,15 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
               action={
                 preparing.has(m.digest) ? (
                   <ReviewedProgress label={gt`Preparing…`} name={m.listing.title} />
-                ) : m.installable && reviewTarget(m) ? (
-                  <StoreActionButton
-                    installed={false}
-                    aria-label={gt`Get ${{ name: m.listing.title }}`}
-                    onClick={() => start(m)}
-                  >
-                    {gt`Get`}
-                  </StoreActionButton>
                 ) : (
                   installTarget(m) && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      aria-label={gt`Try ${{ name: m.listing.title }} in app`}
+                    <StoreActionButton
+                      installed={false}
+                      aria-label={gt`Get ${{ name: m.listing.title }}`}
                       onClick={() => start(m)}
                     >
-                      {gt`Try in app`}
-                    </Button>
+                      {gt`Get`}
+                    </StoreActionButton>
                   )
                 )
               }

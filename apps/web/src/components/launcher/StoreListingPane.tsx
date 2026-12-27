@@ -1,10 +1,12 @@
 import { SharedModArtwork } from "./ModArtwork";
-import { ScreenshotGallery } from "./StoreGallery";
+import { Tabs } from "@base-ui/react/tabs";
 import { useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { IconBrandGithub } from "@tabler/icons-react";
 import {
   CheckIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
   CircleCheckIcon,
   ClockIcon,
   CodeXmlIcon,
@@ -12,6 +14,7 @@ import {
   DownloadIcon,
   GlobeIcon,
   LockKeyholeIcon,
+  Maximize2Icon,
   RefreshCwIcon,
   XIcon,
 } from "lucide-react";
@@ -385,7 +388,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                       />
                     }
                     fallbackGallery={
-                      <ScreenshotGallery
+                      <AuthorScreenshots
                         name={draft.entry.listing.title}
                         images={draft.entry.listing.screenshots}
                       />
@@ -406,12 +409,22 @@ function Listing({ id, workspace, close, preparing }: Props) {
                   <section aria-label={gt`Changes included`} className="space-y-2 border-t pt-4">
                     <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                       <h3 className="font-medium text-foreground">{gt`Changes included`}</h3>
-                      <ModPatchSummary patch={draft.entry.mod.patch} />
+                      {!isLargePatch(draft.entry.mod.patch) && (
+                        <ModPatchSummary patch={draft.entry.mod.patch} />
+                      )}
                     </div>
                     <p className="text-xs text-muted-foreground">
                       {gt`Check the files for private details before sharing.`}
                     </p>
-                    <ModPatchReview patch={draft.entry.mod.patch} />
+                    {isLargePatch(draft.entry.mod.patch) ? (
+                      <BoundedFileView
+                        name="changes.patch"
+                        text={draft.entry.mod.patch}
+                        kind="patch"
+                      />
+                    ) : (
+                      <ModPatchReview patch={draft.entry.mod.patch} />
+                    )}
                   </section>
                 </>
               ) : app ? (
@@ -424,14 +437,14 @@ function Listing({ id, workspace, close, preparing }: Props) {
                       </h3>
                     </div>
                   </div>
-                  <ScreenshotGallery name={app.name} images={app.tiles} variant="app" />
+                  <AuthorScreenshots name={app.name} images={app.tiles} />
                   <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
                     {app.description}
                   </p>
                 </>
               ) : null}
               {editing && listing && (
-                <ScreenshotGallery name={listing.title} images={listing.screenshots} />
+                <AuthorScreenshots name={listing.title} images={listing.screenshots} canAdd />
               )}
               {editing && (
                 <p className="text-sm text-muted-foreground">
@@ -656,7 +669,7 @@ function PublishedLink({
 
 function ListingFiles({ draft, receipt }: { draft: Draft; receipt: ReviewReceipt | undefined }) {
   const gt = useGT();
-  const [raw, setRaw] = useState(false);
+  const [tab, setTab] = useState("changes.patch");
   const entry = draft.kind === "mod" ? draft.entry : undefined;
   const bundle = draft.kind === "mod" ? draft.bundle : undefined;
   const fallbackReadme = entry
@@ -689,53 +702,79 @@ function ListingFiles({ draft, receipt }: { draft: Draft; receipt: ReviewReceipt
         <DialogTitle className="me-6">
           {draft.kind === "mod" ? draft.entry.listing.title : draft.app.name}
         </DialogTitle>
-        {entry && (
+        {entry && !isLargePatch(patchText) && (
           <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <ModPatchSummary patch={entry.mod.patch} />
-            <Button
-              className="ms-auto"
-              size="xs"
-              variant="ghost-muted"
-              onClick={() => setRaw(!raw)}
-            >
-              {raw ? gt`Changes` : gt`Package files`}
-            </Button>
           </div>
         )}
       </DialogHeader>
       <DialogPanel>
-        <p
-          className={
-            raw ? "sr-only" : "mb-2 text-xs text-muted-foreground wrap-anywhere select-text"
-          }
-        >
-          {(draft.kind === "mod"
-            ? ["mod.json", "changes.patch", "README.md"]
-            : [
+        {draft.kind === "app" ? (
+          <>
+            <p className="mb-2 text-xs text-muted-foreground wrap-anywhere select-text">
+              {[
                 ...(draft.files ?? []),
                 "app.yaml",
                 "icon.png",
                 "listing.json",
                 "tile-1.png",
                 "tile-2.png",
-              ]
-          ).join(" · ")}
-        </p>
-        {draft.kind === "app" ? (
-          <>
+              ].join(" · ")}
+            </p>
             <p className="text-sm wrap-anywhere select-text">
               {draft.app.repo ?? gt`Saved app.json and public files`} {draft.app.revision}
             </p>
-            <FileContents name="app.yaml" text={draft.app.recipe} />
+            <BoundedFileView name="app.yaml" text={draft.app.recipe} kind="plain" />
           </>
-        ) : raw ? (
-          <div className="space-y-4">
-            <FileContents name="mod.json" text={manifestText} />
-            <FileContents name="changes.patch" text={patchText} />
-            <FileContents name="README.md" text={readmeText} />
-          </div>
         ) : (
-          <ModPatchReview patch={draft.entry.mod.patch} />
+          <Tabs.Root value={tab} onValueChange={(value) => setTab(String(value))}>
+            <Tabs.List
+              aria-label={gt`Package files`}
+              activateOnFocus
+              className="flex w-fit max-w-full flex-wrap gap-1 rounded-xl bg-muted p-1"
+            >
+              {["mod.json", "changes.patch", "README.md"].map((name) => (
+                <Tabs.Tab
+                  key={name}
+                  value={name}
+                  className="inline-flex min-h-8 items-center rounded-lg px-3 font-mono text-xs font-medium text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring data-active:bg-background data-active:text-foreground data-active:shadow-sm"
+                >
+                  {name}
+                </Tabs.Tab>
+              ))}
+            </Tabs.List>
+            <Tabs.Panel value="mod.json" className="pt-3">
+              <BoundedFileView
+                key={"mod.json:" + manifestText.length}
+                name="mod.json"
+                text={manifestText}
+                kind="json"
+              />
+            </Tabs.Panel>
+            <Tabs.Panel value="changes.patch" className="pt-3">
+              {isLargePatch(patchText) ? (
+                <BoundedFileView
+                  key={"changes.patch:" + patchText.length}
+                  name="changes.patch"
+                  text={patchText}
+                  kind="patch"
+                />
+              ) : (
+                <div className="space-y-1.5">
+                  <h3 className="text-sm font-medium">changes.patch</h3>
+                  <ModPatchReview patch={patchText} />
+                </div>
+              )}
+            </Tabs.Panel>
+            <Tabs.Panel value="README.md" className="pt-3">
+              <BoundedFileView
+                key={"README.md:" + readmeText.length}
+                name="README.md"
+                text={readmeText}
+                kind="readme"
+              />
+            </Tabs.Panel>
+          </Tabs.Root>
         )}
         {entry && receipt && (
           <p className="mt-3 text-xs text-muted-foreground wrap-anywhere select-text">
@@ -747,17 +786,235 @@ function ListingFiles({ draft, receipt }: { draft: Draft; receipt: ReviewReceipt
   );
 }
 
-function FileContents({ name, text }: { name: string; text: string }) {
+// Package files can reach 2 MiB (changes.patch). Render a bounded window of
+// lines and grow it on request instead of mounting every line at once.
+const FILE_PAGE_LINES = 250;
+const COLORED_PATCH_MAX_LINES = 2000;
+const COLORED_PATCH_MAX_CHARS = 256 * 1024;
+
+function countLines(text: string) {
+  let count = 1;
+  for (let at = text.indexOf("\n"); at >= 0; at = text.indexOf("\n", at + 1)) count++;
+  return count;
+}
+
+function isLargePatch(text: string) {
+  return text.length > COLORED_PATCH_MAX_CHARS || countLines(text) > COLORED_PATCH_MAX_LINES;
+}
+
+function formatFileSize(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function jsonLine(line: string): ReactNode {
+  const parts: ReactNode[] = [];
+  const pattern =
+    /("(?:\\.|[^"\\])*")(\s*:)?|(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)|\b(true|false|null)\b/g;
+  let at = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+  while ((match = pattern.exec(line))) {
+    if (match.index > at) parts.push(line.slice(at, match.index));
+    const [whole, string, colon, number, literal] = match;
+    if (string !== undefined)
+      parts.push(
+        <span
+          key={key++}
+          className={colon ? "font-medium text-foreground" : "text-info-foreground"}
+        >
+          {string}
+        </span>,
+      );
+    else if (number !== undefined)
+      parts.push(
+        <span key={key++} className="text-warning-foreground">
+          {number}
+        </span>,
+      );
+    else if (literal !== undefined)
+      parts.push(
+        <span key={key++} className="text-warning-foreground">
+          {literal}
+        </span>,
+      );
+    if (colon) parts.push(colon);
+    at = match.index + whole.length;
+  }
+  if (at < line.length) parts.push(line.slice(at));
+  return parts.length ? parts : " ";
+}
+
+function patchLineClass(line: string) {
+  if (line.startsWith("@@")) return "bg-muted/60 text-info-foreground";
+  if (line.startsWith("diff --git") || line.startsWith("---") || line.startsWith("+++"))
+    return "font-semibold text-foreground";
+  if (line.startsWith("+")) return "bg-diff-addition/10 text-diff-addition-foreground";
+  if (line.startsWith("-")) return "bg-diff-deletion/10 text-diff-deletion-foreground";
+  return "";
+}
+
+function BoundedFileView({
+  name,
+  text,
+  kind,
+}: {
+  name: string;
+  text: string;
+  kind: "json" | "patch" | "readme" | "plain";
+}) {
+  const gt = useGT();
+  const [shown, setShown] = useState(FILE_PAGE_LINES);
+  const lines = text.split("\n");
+  const bytes = new Blob([text]).size;
+  const visible = lines.slice(0, shown);
   return (
     <div className="space-y-1.5">
-      <h3 className="text-sm font-medium">{name}</h3>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
+        <h3 className="text-sm font-medium">{name}</h3>
+        <span className="text-xs text-muted-foreground tabular-nums">
+          {gt`Showing ${{ shown: visible.length }} of ${{ total: lines.length }} lines`} ·{" "}
+          {formatFileSize(bytes)}
+        </span>
+      </div>
       <pre
         tabIndex={0}
         aria-label={name}
-        className="max-h-72 overflow-auto rounded-lg bg-muted p-3 text-xs whitespace-pre-wrap wrap-anywhere select-text"
+        className="max-h-[45vh] overflow-auto rounded-lg bg-muted p-3 font-mono text-xs leading-5 whitespace-pre-wrap [overflow-wrap:anywhere] select-text"
       >
-        {text}
+        {visible.map((line, index) => (
+          <div
+            key={name + ":" + (index + 1)}
+            className={
+              kind === "patch"
+                ? patchLineClass(line)
+                : kind === "readme" && /^#{1,6}\s/.test(line)
+                  ? "font-semibold text-foreground"
+                  : undefined
+            }
+          >
+            {kind === "json" ? jsonLine(line) : line || " "}
+          </div>
+        ))}
       </pre>
+      {shown < lines.length && (
+        <Button
+          size="sm"
+          variant="outline"
+          onClick={() => setShown((current) => Math.min(lines.length, current + FILE_PAGE_LINES))}
+        >
+          {gt`Show more lines`}
+        </Button>
+      )}
     </div>
+  );
+}
+
+function AuthorScreenshots({
+  name,
+  images,
+  canAdd = false,
+}: {
+  name: string;
+  images: readonly string[] | undefined;
+  canAdd?: boolean;
+}) {
+  const gt = useGT();
+  const [active, setActive] = useState<number>();
+  const list = images ?? [];
+  if (!list.length && !canAdd) return null;
+  const current = active !== undefined && active < list.length ? active : 0;
+  const label = (i: number) =>
+    list.length > 1
+      ? gt`${{ name }} screenshot ${{ number: i + 1 }} of ${{ count: list.length }}`
+      : name;
+  function move(delta: number) {
+    setActive((current + delta + list.length) % list.length);
+  }
+  function keys(event: React.KeyboardEvent) {
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      event.preventDefault();
+      event.stopPropagation();
+      move(event.key === "ArrowRight" ? 1 : -1);
+    }
+  }
+  return (
+    <section aria-label={gt`Screenshots`} className="space-y-2">
+      <h3 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-sm font-medium">
+        {gt`Screenshots`}
+        <span className="text-xs font-normal whitespace-nowrap text-muted-foreground tabular-nums">
+          ({list.length})
+        </span>
+      </h3>
+      {list.length > 0 && (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          {list.map((src, i) => (
+            <button
+              key={label(i)}
+              type="button"
+              onClick={() => setActive(i)}
+              aria-label={gt`View ${{ name }} screenshot ${{ number: i + 1 }} of ${{ count: list.length }}`}
+              className="group relative aspect-[16/10] cursor-zoom-in overflow-hidden rounded-xl bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring focus-visible:outline-none"
+            >
+              <img src={src} alt="" loading="lazy" className="size-full object-cover" />
+              <span className="absolute right-2 bottom-2 rounded-full bg-black/70 p-1.5 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                <Maximize2Icon className="size-3.5" />
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {canAdd && (
+        <p className="text-xs text-muted-foreground">
+          {gt`Ask your agent in chat to add or replace screenshots.`}
+        </p>
+      )}
+      {list.length > 0 && (
+        <Dialog
+          open={active !== undefined}
+          onOpenChange={(open) => {
+            if (!open) setActive(undefined);
+          }}
+        >
+          <DialogPopup className="w-fit max-w-[95vw]" onKeyDown={keys}>
+            <div className="space-y-3 p-4">
+              <div className="pr-8">
+                <DialogTitle>{name}</DialogTitle>
+              </div>
+              <img
+                src={list[current]}
+                alt={label(current)}
+                className="mx-auto max-h-[min(78vh,calc(100dvh-10rem))] max-w-[min(90vw,calc(100vw-3rem))] rounded-md object-contain"
+              />
+              {list.length > 1 && (
+                <div className="flex items-center justify-center gap-3">
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={gt`Previous screenshot`}
+                    onClick={() => move(-1)}
+                  >
+                    <ChevronLeftIcon />
+                  </Button>
+                  <span className="text-xs tabular-nums" aria-live="polite">
+                    {current + 1} / {list.length}
+                  </span>
+                  <Button
+                    size="icon-sm"
+                    variant="ghost"
+                    aria-label={gt`Next screenshot`}
+                    onClick={() => move(1)}
+                  >
+                    <ChevronRightIcon />
+                  </Button>
+                </div>
+              )}
+            </div>
+          </DialogPopup>
+        </Dialog>
+      )}
+    </section>
   );
 }

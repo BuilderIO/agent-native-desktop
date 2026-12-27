@@ -101,7 +101,7 @@ it("previews a GitHub mod, then stages exactly what was previewed", async () => 
   await expect
     .element(screen.getByRole("link", { name: /example\/compact/ }))
     .toHaveAttribute("href", link + "/tree/main");
-  await screen.getByRole("button", { name: "Try in app" }).click();
+  await screen.getByRole("button", { name: "Get", exact: true }).click();
   await vi.waitFor(() =>
     expect(source).toHaveBeenCalledWith({
       action: "editorStageUrl",
@@ -182,8 +182,8 @@ it("tries a mod written for another version after basic checks, without building
       screen.getByText(/Not listed in Apps & Mods\. Only install mods from people you trust/),
     )
     .toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Try in app" })).toBeEnabled();
-  await screen.getByRole("button", { name: "Try in app" }).click();
+  await expect.element(screen.getByRole("button", { name: "Get", exact: true })).toBeEnabled();
+  await screen.getByRole("button", { name: "Get", exact: true }).click();
   await vi.waitFor(() =>
     expect(source).toHaveBeenCalledWith({
       action: "editorStageUrl",
@@ -214,7 +214,7 @@ it("uses the selected T3 bytes and never builds them without consent", async () 
   await screen.getByRole("button", { name: "Import mod" }).click();
   await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
   await screen.getByRole("button", { name: "Preview" }).click();
-  await screen.getByRole("button", { name: "Try in app" }).click();
+  await screen.getByRole("button", { name: "Get", exact: true }).click();
   await vi.waitFor(() =>
     expect(source).toHaveBeenCalledWith({
       action: "apply",
@@ -239,7 +239,7 @@ it("names the app by its display name and never shows a raw app id", async () =>
   await screen.getByRole("textbox", { name: "GitHub mod URL" }).fill(link);
   await screen.getByRole("button", { name: "Preview" }).click();
   await expect.element(screen.getByText(/isn’t available on this computer/)).toBeVisible();
-  await expect.element(screen.getByRole("button", { name: "Try in app" })).toBeDisabled();
+  await expect.element(screen.getByRole("button", { name: "Get", exact: true })).toBeDisabled();
   expect(document.body.textContent).not.toContain("madeupapp");
   expect(document.body.textContent).toContain("by Example");
   await screen.getByRole("button", { name: "Back" }).click();

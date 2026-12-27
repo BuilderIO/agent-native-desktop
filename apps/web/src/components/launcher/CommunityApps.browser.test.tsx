@@ -811,8 +811,13 @@ it("shows both public listing screenshots and explains who receives them before 
   const preview = screen.getByRole("article", { name: "Focus mode" });
   await expect.element(preview.getByText("for FigCraft")).toBeVisible();
   await expect.element(preview.getByText(modDraft.listing.summary)).toBeVisible();
+  const shots = preview.getByRole("region", { name: "Screenshots" });
+  await expect.element(shots.getByText("(2)")).toBeVisible();
+  expect(preview.getByRole("button", { name: /^View Focus mode screenshot/ }).all()).toHaveLength(
+    2,
+  );
   const secondShot = preview.getByRole("button", {
-    name: "Enlarge Focus mode screenshot 2 of 2",
+    name: "View Focus mode screenshot 2 of 2",
   });
   await secondShot.click();
   const dialog = page.getByRole("dialog", { name: "Focus mode" });
@@ -1072,9 +1077,16 @@ it("saves local details, exports ZIP locally, and publishes directly with server
   expect(screen.getByText(/review-001/).query()).toBeNull();
   await screen.getByRole("button", { name: "View files" }).click();
   const files = page.getByRole("dialog", { name: listingEdit.title });
-  await expect.element(files.getByText("mod.json · changes.patch · README.md")).toBeVisible();
+  await expect.element(files.getByRole("tab", { name: "mod.json" })).toBeVisible();
+  await expect
+    .element(files.getByRole("tab", { name: "changes.patch" }))
+    .toHaveAttribute("aria-selected", "true");
   await expect.element(files.getByText(/review-001/)).toBeVisible();
   await expect.element(files.getByText("+ Use flat buttons")).toBeVisible();
+  await files.getByRole("tab", { name: "mod.json" }).click();
+  await expect.element(files.getByText(/quiet-buttons/)).toBeVisible();
+  await files.getByRole("tab", { name: "README.md" }).click();
+  await expect.element(files.getByText("# Quiet buttons")).toBeVisible();
   await userEvent.keyboard("{Escape}");
   expect(publish.query()).toBeNull();
 });
@@ -1355,8 +1367,11 @@ it("publishes mods to the personal agent-native-mods repo and links the pinned f
   files.element().focus();
   await userEvent.keyboard("{Enter}");
   const dialog = page.getByRole("dialog", { name: modDraft.listing.title });
-  await dialog.getByRole("button", { name: "Package files" }).click();
+  await expect
+    .element(dialog.getByRole("tab", { name: "changes.patch" }))
+    .toHaveAttribute("aria-selected", "true");
   expect(dialog.element().textContent).toContain(modDraft.mod.patch);
+  await dialog.getByRole("tab", { name: "mod.json" }).click();
   expect(dialog.element().textContent).toContain(listing.revision);
   await userEvent.keyboard("{Escape}");
   await expect.element(files).toHaveFocus();
@@ -1409,6 +1424,62 @@ it("publishes mods to the personal agent-native-mods repo and links the pinned f
       "https://github.com/designer/agent-native-mods/tree/" + listing.revision + "/mods/focus-mode",
     );
   expect(page.getByRole("article").all()).toHaveLength(1);
+});
+
+it("bounds a very large patch in the inline changes and the package tabs", async () => {
+  const patch = Array.from({ length: 3000 }, (_, i) => `+line ${i}`).join("\n");
+  const digest = "e".repeat(64);
+  source.mockReset().mockResolvedValue({
+    modDraft: {
+      mod: { app: "figcraft", base: listing.revision, patch },
+      listing: {
+        title: "Focus mode",
+        summary: "Focus on the selected panel.",
+        extras: { icon: "🎯" },
+        screenshots: listing.tiles,
+      },
+    },
+    modBundle: {
+      id: "focus-mode",
+      path: "mods/focus-mode",
+      files: {
+        "mod.json": JSON.stringify(
+          { schemaVersion: 2, id: "focus-mode", app: "figcraft", base: listing.revision },
+          null,
+          2,
+        ),
+        "changes.patch": patch,
+        "README.md": "# Focus mode\n",
+      },
+    },
+    proposalDigest: digest,
+    destination: { ...destination, repo: "designer/agent-native-mods", path: "mods/focus-mode" },
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ReviewMod id="figcraft" workspace="/saved" />
+    </GTProvider>,
+  );
+  const changes = screen.getByRole("region", { name: "Changes included" });
+  await expect.element(changes.getByText(/Showing 250 of 3000 lines/)).toBeVisible();
+  await expect.element(changes.getByText("+line 0")).toBeVisible();
+  expect(changes.element().textContent).not.toContain("+line 2999");
+  const firstRow = changes.element().querySelector("pre > div");
+  expect(firstRow?.className).toContain("bg-diff-addition");
+  await screen.getByRole("button", { name: "View files" }).click();
+  const dialog = page.getByRole("dialog", { name: "Focus mode" });
+  await expect
+    .element(dialog.getByRole("tab", { name: "changes.patch" }))
+    .toHaveAttribute("aria-selected", "true");
+  await expect.element(dialog.getByText(/Showing 250 of 3000 lines/)).toBeVisible();
+  expect(dialog.element().querySelectorAll("pre > div")).toHaveLength(250);
+  await dialog.getByRole("button", { name: "Show more lines" }).click();
+  await expect.element(dialog.getByText(/Showing 500 of 3000 lines/)).toBeVisible();
+  await expect.element(dialog.getByText("+line 499")).toBeVisible();
+  expect(dialog.element().textContent).not.toContain("+line 2999");
+  await dialog.getByRole("tab", { name: "mod.json" }).click();
+  await expect.element(dialog.getByText(/a{40}/)).toBeVisible();
+  await userEvent.keyboard("{Escape}");
 });
 
 it("keeps failed Community search retryable and shows the empty state only for no matches", async () => {
@@ -1475,7 +1546,7 @@ it("keeps failed Community search retryable and shows the empty state only for n
   await expect.element(empty).not.toBeInTheDocument();
 });
 
-it("offers Get for proven mods and Try in app for others, and ignores a late result after leaving", async () => {
+it("offers Get for tested and untested mods, and ignores a late result after leaving", async () => {
   setup();
   const ready = Promise.withResolvers<{ patch: string; item: { name: string } }>();
   const entry = {
@@ -1509,16 +1580,14 @@ it("offers Get for proven mods and Try in app for others, and ignores a late res
     </GTProvider>,
   );
   const get = screen.getByRole("button", { name: /^Get Compact/ });
-  const tryInApp = screen.getByRole("button", { name: "Try Compact in app" });
-  await expect.element(get).toHaveLength(1);
-  await expect.element(tryInApp).toHaveLength(1);
+  await expect.element(get).toHaveLength(2);
   await screen.rerender(
     <GTProvider translations={{ en: {} }} locale="en">
       <CommunityMods query="" active="t3" />
     </GTProvider>,
   );
-  await expect.element(get).not.toBeInTheDocument();
-  await expect.element(tryInApp).toHaveLength(1);
+  await expect.element(get).toHaveLength(1);
+  await expect.element(get).toHaveAttribute("data-store-action", "get");
   await screen.rerender(
     <GTProvider translations={{ en: {} }} locale="en">
       <CommunityMods query="compact" active="squoosh" />
@@ -1593,8 +1662,8 @@ it("retries an offline Community mod directory without losing the search or show
   await using screen = await render(view("compact"));
   await screen.getByRole("button", { name: "Retry" }).click();
   const get = screen.getByRole("button", { name: "Get Compact" });
-  await expect.element(get).toHaveLength(1);
-  await get.click();
+  await expect.element(get).toHaveLength(2);
+  await get.first().click();
   await screen.rerender(view("other app"));
   await act(async () => {
     pending.reject(new Error("unavailable"));

@@ -222,7 +222,7 @@ function ImportDialog({ initialUrl, close }: { initialUrl: string; close: () => 
                 disabled={!!busy || !installTarget(found.preview)}
                 onClick={() => void install()}
               >
-                {busy === "install" ? gt`Preparing…` : gt`Try in app`}
+                {busy === "install" ? gt`Preparing…` : gt`Get`}
               </Button>
             </>
           ) : (

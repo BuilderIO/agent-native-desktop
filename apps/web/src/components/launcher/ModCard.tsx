@@ -161,6 +161,10 @@ export function ModCard(props: ModCardProps) {
   const images = promoId ? modImages(promoId) : [];
   const badge = images.length && props.appId ? modAppBadge(props.appId) : null;
   const pitch = promoId ? modSummary(promoId, resolve) : undefined;
+  const creatorOwner =
+    props.creator && /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/.test(props.creator)
+      ? props.creator
+      : undefined;
   const app =
     props.sidebar || (props.grouped && !detail && !props.detailOnly) ? undefined : props.appName;
   const icon = promoId ? (
@@ -270,7 +274,19 @@ export function ModCard(props: ModCardProps) {
             {app && (
               <p className="text-sm text-muted-foreground">
                 <ModAppLabel app={app} />
-                {props.creator && " · @" + props.creator}
+                {props.creator && " · "}
+                {creatorOwner ? (
+                  <a
+                    href={"https://github.com/" + creatorOwner}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="hover:text-foreground hover:underline hover:underline-offset-2"
+                  >
+                    {"@" + creatorOwner}
+                  </a>
+                ) : (
+                  props.creator && "@" + props.creator
+                )}
               </p>
             )}
           </div>
