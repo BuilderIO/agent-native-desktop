@@ -1,4 +1,8 @@
-import { FLUSH_EDITORS_EVENT, reloadEditorFrame } from "@agent-native/shell/unsavedEditors";
+import {
+  FLUSH_EDITORS_EVENT,
+  reloadEditorFrame,
+  type FlushEditors,
+} from "@agent-native/shell/unsavedEditors";
 
 const TIMEOUT_MS = 400;
 const HIDDEN_TIMEOUT_MS = 800;
@@ -24,6 +28,33 @@ export function dirtyChannel(editorId: string, unifiedTabs: boolean) {
   )
     return "agent-native:dirty";
   return undefined;
+}
+
+// FigCraft's last valid report, whichever of its two kinds of tabs gave it. A page that stops or
+// cannot be read says nothing about work it reported as unsaved, so only its next valid report, or
+// closing the frame, settles that.
+let figcraftDirty: boolean | undefined;
+const dirtyListeners = new Set<() => void>();
+export function subscribeToFigcraftDirty(listener: () => void) {
+  dirtyListeners.add(listener);
+  return () => dirtyListeners.delete(listener);
+}
+export const readFigcraftDirty = () => figcraftDirty;
+/** Undefined means FigCraft could not be read. */
+export function reportFigcraftDirty(dirty: boolean | undefined) {
+  const next = dirty ?? (figcraftDirty || undefined);
+  if (next === figcraftDirty) return;
+  figcraftDirty = next;
+  for (const listener of dirtyListeners) listener();
+}
+export function forgetFigcraftDirty() {
+  figcraftDirty = undefined;
+}
+
+function report(frame: HTMLIFrameElement, dirty: boolean | undefined) {
+  if (dirty !== undefined) frame.dataset.unsavedChanges = String(dirty);
+  else if (frame.dataset.unsavedChanges !== "true") frame.removeAttribute("data-unsaved-changes");
+  if (frame.dataset.editorId === "figcraft") reportFigcraftDirty(dirty);
 }
 
 const answering = new Map<Element, number>();
@@ -70,13 +101,16 @@ export function connectEditorDirty(
 ): () => void {
   const probe = dirtyProbe(host, frame, origin, channel);
   const onFlush = (event: Event) => {
-    (event as CustomEvent<{ pending: Promise<boolean>[] }>).detail.pending.push(probe.sync());
+    const { pending, frame: only } = (event as CustomEvent<FlushEditors>).detail;
+    if (!only || only === frame) pending.push(probe.sync());
   };
   host.addEventListener(FLUSH_EDITORS_EVENT, onFlush);
   return () => {
     probe.disconnect();
     host.removeEventListener(FLUSH_EDITORS_EVENT, onFlush);
-    frame.removeAttribute("data-unsaved-changes");
+    // The same FigCraft page may only be changing its kind of tabs.
+    if (frame.dataset.editorId === "figcraft") report(frame, undefined);
+    else frame.removeAttribute("data-unsaved-changes");
     frame.removeAttribute("data-unsaved-sync");
   };
 }
@@ -131,7 +165,7 @@ export async function refreshPhotoCraft(current: () => boolean) {
 }
 
 function dirtyProbe(host: Window, frame: HTMLIFrameElement, origin: string, channel: string) {
-  const waiting = new Map<number, (dirty: boolean) => void>();
+  const waiting = new Map<number, (dirty: boolean | undefined) => void>();
   const onMessage = (event: MessageEvent) => {
     const data = event.data as { channel?: unknown; syncId?: unknown; dirty?: unknown } | null;
     if (
@@ -153,24 +187,26 @@ function dirtyProbe(host: Window, frame: HTMLIFrameElement, origin: string, chan
         clearTimeout(timer);
         waiting.delete(syncId);
         wake.release();
-        if (dirty === undefined) {
-          if (frame.dataset.unsavedChanges !== "true")
-            frame.removeAttribute("data-unsaved-changes");
-          frame.dataset.unsavedSync = "stale";
-        } else {
-          frame.dataset.unsavedChanges = String(dirty);
-          frame.dataset.unsavedSync = "ok";
-        }
+        report(frame, dirty);
+        frame.dataset.unsavedSync = dirty === undefined ? "stale" : "ok";
         resolve(dirty !== undefined);
       };
       const timer = setTimeout(() => settle(undefined), wake.timeoutMs);
       waiting.set(syncId, settle);
-      if (guest) guest.postMessage({ channel, syncId }, origin);
-      else settle(undefined);
+      try {
+        if (guest) guest.postMessage({ channel, syncId }, origin);
+        else settle(undefined);
+      } catch {
+        // An unsent request must not leave the last answer standing.
+        settle(undefined);
+      }
     });
   host.addEventListener("message", onMessage as EventListener);
   return {
     sync,
-    disconnect: () => host.removeEventListener("message", onMessage as EventListener),
+    disconnect: () => {
+      host.removeEventListener("message", onMessage as EventListener);
+      for (const settle of waiting.values()) settle(undefined);
+    },
   };
 }

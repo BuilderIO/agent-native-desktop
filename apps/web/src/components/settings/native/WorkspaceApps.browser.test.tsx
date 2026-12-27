@@ -29,6 +29,7 @@ import {
   toggleWorkspaceAppChat,
 } from "@agent-native/shell";
 import { LAYOUT_PREFERENCES_KEY, layoutStorage } from "@agent-native/shell/layoutPreferences";
+import type { FlushEditors } from "@agent-native/shell/unsavedEditors";
 import { GTProvider } from "gt-react";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { setWorkspaceInstalled } from "../../launcher/library";
@@ -1612,9 +1613,11 @@ async function launcherFrame(title: string, editorId: string) {
   };
 }
 
-function answerFlush(answer: (pending: Promise<boolean>[]) => void) {
-  const listener = (event: Event) =>
-    answer((event as CustomEvent<{ pending: Promise<boolean>[] }>).detail.pending);
+function answerFlush(answer: (pending: Promise<boolean>[], only?: HTMLIFrameElement) => void) {
+  const listener = (event: Event) => {
+    const { pending, frame } = (event as CustomEvent<FlushEditors>).detail;
+    answer(pending, frame);
+  };
   window.addEventListener("agent-native:flush-editors", listener);
   return listener;
 }
@@ -1649,7 +1652,9 @@ it("asks before reloading a launcher editor that reports unsaved changes", async
 
 it("reloads a clean launcher editor without asking", async () => {
   const { frame, loaded } = await launcherFrame("PhotoCraft", "photocraft");
-  const listener = answerFlush((pending) => {
+  const listener = answerFlush((pending, only) => {
+    // Waiting for a slower editor would leave time to draw in this one after its answer.
+    expect(only).toBe(frame);
     frame.dataset.unsavedChanges = "false";
     pending.push(Promise.resolve(true));
   });

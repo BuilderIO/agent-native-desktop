@@ -445,6 +445,39 @@ async function editorsToConfirm(window: BrowserWindow, deadline: number): Promis
     : [{ title: "Your open editors", known: false }, ...apps, ...saves];
 }
 
+interface Finding {
+  readonly window: BrowserWindow;
+  readonly work: UnsavedWork;
+}
+
+/**
+ * Everything that warrants a question. An editor can answer "clean" and be edited while a slower one
+ * is still being asked, so this starts over until a whole pass sees no input. Past the deadline
+ * nothing answers, which ends the loop with a warning.
+ */
+async function findUnsavedWork(
+  windows: readonly BrowserWindow[],
+  installs: boolean,
+  deadline: number,
+): Promise<Finding[]> {
+  let found: Finding[] = [];
+  let asked: number;
+  do {
+    asked = edits;
+    const earlier = found;
+    found = [];
+    for (const window of windows) {
+      for (const work of await editorsToConfirm(window, deadline)) {
+        if (installs || work === "chatImages" || !("installing" in work))
+          found.push({ window, work });
+      }
+    }
+    // A pass that ran out of time may miss what the one before it found.
+    if (remainingFor(deadline) === 0) found.push(...earlier);
+  } while (edits !== asked);
+  return found;
+}
+
 async function promptDiscardUnsaved(
   host: BrowserWindow,
   action: "quit" | "close" | "restart" | "reload",
@@ -514,10 +547,8 @@ async function runConfirmDiscardUnsavedEditors(
   }, QUIT_SAVING_HINT_DELAY_MS);
 
   const savedFocus: SavedFocus[] = [];
-  let host: BrowserWindow | undefined;
-  const editors: EditorProtection[] = [];
-  let chatImages = false;
-  const installs = new Set<string>();
+  const leaving = action === "quit" || action === "restart";
+  let found: Finding[];
 
   try {
     let settleUntil = 0;
@@ -542,23 +573,7 @@ async function runConfirmDiscardUnsavedEditors(
     const waitMs = Math.min(settleUntil, totalDeadline) - currentTime();
     if (waitMs > 0) await sleep(waitMs);
 
-    // An editor can answer "clean" and be edited while a slower one is still being asked. Past the
-    // deadline nothing answers, which ends the loop with the warning.
-    let asked: number;
-    do {
-      asked = edits;
-      for (const window of live) {
-        const found = await editorsToConfirm(window, totalDeadline);
-        for (const item of found) {
-          if (item === "chatImages") chatImages = true;
-          else if ("installing" in item) {
-            if (action !== "quit" && action !== "restart") continue;
-            installs.add(item.installing);
-          } else editors.push(item);
-          host ??= window;
-        }
-      }
-    } while (!host && edits !== asked);
+    found = await findUnsavedWork(live, leaving, totalDeadline);
   } finally {
     clearTimeout(savingTimer);
     if (savingShown) {
@@ -566,16 +581,34 @@ async function runConfirmDiscardUnsavedEditors(
     }
   }
 
-  if (!host) {
-    for (const window of live) clearRecentQuitView(window);
-    return true;
-  }
-  const confirmed = await promptDiscardUnsaved(host, action, editors, chatImages, installs);
-  if (!confirmed) {
-    if (savedFocus.some((saved) => saved.view || saved.guest || saved.blurredHost)) {
-      await restoreFocusAfterCancel(savedFocus);
+  const accepted = new Set<string>();
+  const key = ({ window, work }: Finding) => JSON.stringify([live.indexOf(window), work]);
+  while (found.some((finding) => !accepted.has(key(finding)))) {
+    const asked = edits;
+    const editors: EditorProtection[] = [];
+    const installs = new Set<string>();
+    for (const { work } of found) {
+      if (work === "chatImages") continue;
+      if ("installing" in work) installs.add(work.installing);
+      else editors.push(work);
     }
-    return false;
+    const chatImages = found.some(({ work }) => work === "chatImages");
+    const host = found[0]!.window;
+    if (!(await promptDiscardUnsaved(host, action, editors, chatImages, installs))) {
+      if (savedFocus.some((saved) => saved.view || saved.guest || saved.blurredHost)) {
+        await restoreFocusAfterCancel(savedFocus);
+      }
+      return false;
+    }
+    if (edits === asked) break;
+    // The dialog blocks only its own window. Work added in another one meanwhile was not agreed to.
+    for (const finding of found) {
+      const { window, work } = finding;
+      accepted.add(key(finding));
+      if (work !== "chatImages" && "known" in work)
+        accepted.add(key({ window, work: { ...work, known: false } }));
+    }
+    found = await findUnsavedWork(live, leaving, currentTime() + QUIT_TOTAL_WAIT_CAP_MS);
   }
   for (const window of live) clearRecentQuitView(window);
   return true;

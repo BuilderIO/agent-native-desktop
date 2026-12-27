@@ -22,9 +22,22 @@ import { trackLocalModRefresh } from "./localModRefresh";
 import { isClassicTools, refreshFigcraft } from "./figcraftRefresh";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
-import { connectEditorDirty, dirtyChannel, refreshPhotoCraft, wakeFrame } from "./editorDirty";
+import {
+  connectEditorDirty,
+  dirtyChannel,
+  forgetFigcraftDirty,
+  readFigcraftDirty,
+  refreshPhotoCraft,
+  reportFigcraftDirty,
+  subscribeToFigcraftDirty,
+  wakeFrame,
+} from "./editorDirty";
 import { connectEditorPrint, isPrintableEditor, type EditorPrintHandle } from "./editorPrint";
-import { FLUSH_EDITORS_EVENT, RELOAD_EDITOR_EVENT } from "@agent-native/shell/unsavedEditors";
+import {
+  FLUSH_EDITORS_EVENT,
+  RELOAD_EDITOR_EVENT,
+  type FlushEditors,
+} from "@agent-native/shell/unsavedEditors";
 import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
 import { useEditionFrozen } from "./editionFreeze";
 import { msg } from "gt-react";
@@ -54,6 +67,8 @@ function connectFigcraftSession(host: Window, guest: Window, origin: string) {
     waiting.get(data.syncId)?.();
   };
   const onFlush = (event: Event) => {
+    const { pending, frame } = (event as CustomEvent<FlushEditors>).detail;
+    if (frame && frame.contentWindow !== guest) return;
     const syncId = ++sessionFlushCount;
     const promise = new Promise<boolean>((resolve) => {
       const settle = () => {
@@ -65,7 +80,7 @@ function connectFigcraftSession(host: Window, guest: Window, origin: string) {
       waiting.set(syncId, settle);
       guest.postMessage({ channel: "figcraft:session", action: "flush", syncId }, origin);
     });
-    (event as CustomEvent<{ pending: Promise<boolean>[] }>).detail.pending.push(promise);
+    pending.push(promise);
   };
   host.addEventListener("message", onMessage);
   host.addEventListener(FLUSH_EDITORS_EVENT, onFlush);
@@ -242,9 +257,6 @@ export function connectFigcraft(
 }
 
 let session: FigcraftSession | null = null;
-// Outlives the session: a guest that stops or cannot be read says nothing about work it last
-// reported as unsaved. Only its next readable report, or closing the frame, settles that.
-let unsaved = false;
 const subscribers = new Set<() => void>();
 function subscribe(fn: () => void) {
   subscribers.add(fn);
@@ -252,7 +264,7 @@ function subscribe(fn: () => void) {
 }
 function publish(next: FigcraftSession | null) {
   session = next;
-  if (next) unsaved = next.documents.some((doc) => doc.dirty);
+  reportFigcraftDirty(next?.documents.some((doc) => doc.dirty));
   for (const fn of subscribers) fn();
 }
 function snapshot() {
@@ -282,12 +294,12 @@ export async function askFigcraft(
  */
 if (typeof window !== "undefined") {
   window.addEventListener(FLUSH_EDITORS_EVENT, (event) => {
-    const pending = (event as CustomEvent<{ pending?: Promise<boolean>[] }>).detail?.pending;
+    const { pending, frame: only } = (event as CustomEvent<Partial<FlushEditors>>).detail ?? {};
     if (session && Array.isArray(pending)) {
       const frame = document.querySelector<HTMLIFrameElement>(
         'iframe[data-launcher-app-frame][data-editor-id="figcraft"]',
       );
-      pending.push(askFigcraft(session, frame));
+      if (!only || only === frame) pending.push(askFigcraft(session, frame));
     }
   });
   // A version switch nobody confirmed asks this right before it reloads FigCraft.
@@ -540,14 +552,11 @@ export function EditorFrame({
     };
   }, [visible, load, local, editorId, pending, busy]);
   const tabs = useFigcraftTabs();
-  const knownUnsaved = useSyncExternalStore(subscribe, () => unsaved);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unsaved work reported by this frame ends with the frame, not with a reconnect.
+  const figcraftDirty = useSyncExternalStore(subscribeToFigcraftDirty, readFigcraftDirty);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- unsaved work reported by this frame ends with the frame, not with a reconnect or another kind of tabs.
   useLayoutEffect(() => {
-    if (editorId !== "figcraft" || !unified) return;
-    return () => {
-      unsaved = false;
-    };
-  }, [editorId, unified]);
+    if (editorId === "figcraft") return forgetFigcraftDirty;
+  }, [editorId]);
   const clipped = unified && local && !!tabs;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- deliver the current preference to the same editor after each navigation.
   useLayoutEffect(() => {
@@ -649,10 +658,12 @@ export function EditorFrame({
           title={name}
           data-launcher-app-frame=""
           data-editor-id={editorId}
-          // The unified strip reports FigCraft's documents here. With original tabs the guest answers
-          // each flush instead. Absent means unknown, which the desktop treats as possibly unsaved.
+          // FigCraft's documents, reported by the unified strip or, with original tabs, by the guest on
+          // each flush. Absent means unknown, which the desktop treats as possibly unsaved.
           data-unsaved-changes={
-            editorId === "figcraft" && (knownUnsaved || tabs) ? String(knownUnsaved) : undefined
+            editorId === "figcraft" && figcraftDirty !== undefined
+              ? String(figcraftDirty)
+              : undefined
           }
           data-figcraft-tabs={clipped ? "unified" : undefined}
           className={

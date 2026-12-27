@@ -1043,10 +1043,13 @@ function openLauncherFrame(): HTMLIFrameElement | undefined {
 
 const FLUSH_TIMEOUT_MS = 1_000;
 
-/** Resolves true once every editor confirmed its unsaved flag, false on a failed or late reply. */
-function flushLauncherEditors(): Promise<boolean> {
+/**
+ * Resolves true once the frame confirmed its unsaved flag, false on a failed or late reply. Asks no
+ * other editor: a slow one would leave time to edit this one after its answer.
+ */
+function flushLauncherEditor(frame: HTMLIFrameElement): Promise<boolean> {
   const pending: Promise<boolean>[] = [];
-  window.dispatchEvent(new CustomEvent(FLUSH_EDITORS_EVENT, { detail: { pending } }));
+  window.dispatchEvent(new CustomEvent(FLUSH_EDITORS_EVENT, { detail: { pending, frame } }));
   let timer: ReturnType<typeof setTimeout> | undefined;
   return Promise.race([
     Promise.all(pending).then(
@@ -1082,7 +1085,7 @@ function reloadLauncherFrame(): boolean {
   }
   requestGuestFrameFocus(frame, { waitForLoad: true });
   reloadingFrame = frame;
-  void flushLauncherEditors().then((synced) => {
+  void flushLauncherEditor(frame).then((synced) => {
     reloadingFrame = null;
     // Another frame, or another edition of this one, is open now: reload nothing rather than the wrong page.
     if (openLauncherFrame() !== frame || frame.src !== src) {

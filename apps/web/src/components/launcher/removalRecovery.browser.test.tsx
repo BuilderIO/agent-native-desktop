@@ -15,6 +15,7 @@ import {
   removeEditor,
 } from "./library";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { editorDirtyScript } from "../../../../desktop/src/electron/EditorDirtyGuest.ts";
 import { figcraftTabsScript } from "../../../../desktop/src/electron/FigcraftTabs.ts";
 import { EditorFrame } from "./FigcraftTabs";
 import { wakeFrame } from "./editorDirty";
@@ -189,7 +190,12 @@ const reportHidden = `<style>html { height: 100%; }</style><script>
   }).observe(document.documentElement);
 </script>`;
 
-// FigCraft's own page script on a stand-in engine that, like the real one, answers from its drawing loop.
+// FigCraft's own page scripts on a stand-in engine that, like the real one, answers from its drawing loop.
+const figcraftPage = [
+  new URL(`${figcraftUrl}?control`),
+  artcraftCatalog.find((entry) => entry.id === "figcraft")!.web!,
+  location.origin,
+] as const;
 const figcraftGuest = `<!doctype html><body>${reportHidden}<script>
   const docs = [
     { id: 1, index: 0, name: "Drawing", dirty: false, active: true },
@@ -202,16 +208,13 @@ const figcraftGuest = `<!doctype html><body>${reportHidden}<script>
   };
   addEventListener("message", ({ data }) => {
     if (data === "edit") docs[1].dirty = true;
+    if (data === "save") docs[1].dirty = false;
     if (data !== "stop") return;
     const notice = document.createElement("div");
     notice.id = "figcraft_stopped";
     document.body.append(notice);
   });
-</script>${figcraftTabsScript(
-  new URL(`${figcraftUrl}?control`),
-  artcraftCatalog.find((entry) => entry.id === "figcraft")!.web!,
-  location.origin,
-)}</body>`;
+</script>${figcraftTabsScript(...figcraftPage)}${editorDirtyScript(...figcraftPage)}</body>`;
 
 // Answers from its drawing loop, which Chromium pauses while the pane is hidden.
 const drawingGuest = `<!doctype html><body>${reportHidden}<script>
@@ -273,6 +276,9 @@ it.each([
   ["photocraft", "edit"],
   ["photocraft", "stop"],
   ["figcraft", "edit then stop"],
+  ["figcraft", "edit, stop, then original tabs"],
+  ["figcraft", "edit, stop, then unified tabs"],
+  ["figcraft", "edit, then save in original tabs"],
 ] as const)("asks a hidden %s before uninstalling (%s)", async (id, state) => {
   vi.clearAllMocks();
   const target = editors.find((entry) => entry.id === id)!;
@@ -291,6 +297,7 @@ it.each([
   remove.mockImplementation(async () => {
     installed = false;
   });
+  let unified = id === "figcraft" && state !== "edit, stop, then unified tabs";
   const view = (visible: boolean) => (
     <GTProvider translations={{ en: {} }} locale="en">
       <ToastProvider>
@@ -299,7 +306,7 @@ it.each([
             editorId={id}
             name={target.name}
             url={url}
-            unified={id === "figcraft"}
+            unified={unified}
             appearance={undefined}
             visible={visible}
           />
@@ -322,13 +329,31 @@ it.each([
       },
       { timeout: 5000 },
     );
-    if (state === "edit then stop") {
+    const switchTabs = async () => {
+      unified = !unified;
+      await screen.rerender(view(true));
+    };
+    if (state.startsWith("edit") && state !== "edit") {
       frame.contentWindow!.postMessage("edit", "*");
       await flush();
       await vi.waitFor(() => expect(frame.dataset.unsavedChanges).toBe("true"));
+    }
+    if (state.includes("stop") && id === "figcraft") {
+      // Only the unified strip hears that the page stopped.
       const stopped = guestMessage((data) => (data as { documents?: unknown }).documents === null);
       frame.contentWindow!.postMessage("stop", "*");
+      if (!unified) await switchTabs();
       await stopped;
+      if (state === "edit, stop, then original tabs") await switchTabs();
+    }
+    if (state === "edit, then save in original tabs") {
+      await switchTabs();
+      expect(frame.dataset.unsavedChanges).toBe("true");
+      frame.contentWindow!.postMessage("save", "*");
+      await flush();
+      expect(frame.dataset.unsavedChanges).toBe("false");
+      await switchTabs();
+      await vi.waitFor(() => expect(frame.dataset.unsavedChanges).toBe("false"));
     }
     const hidden = guestMessage((data) => data === "hidden");
     await screen.rerender(view(false));
@@ -340,7 +365,7 @@ it.each([
     window.addEventListener(FLUSH_EDITORS_EVENT, onFlush);
     checks.defer(() => window.removeEventListener(FLUSH_EDITORS_EVENT, onFlush));
     const done = uninstallApp(target);
-    if (state === "edit" || state === "edit then stop") {
+    if (state === "edit" || (state.startsWith("edit") && state.includes("stop"))) {
       await expect
         .element(
           page.getByText(
