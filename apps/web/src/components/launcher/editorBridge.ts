@@ -75,6 +75,8 @@ type Editor = {
   scene: (input: SceneRequest, pinned?: boolean) => Promise<Sent & { data?: unknown }>;
   environment: string | null;
   canvas?: string | undefined;
+  // The last board announced. It outlasts hiding, so the same board can be recognised on return.
+  lastCanvas?: string | undefined;
   documentId?: string | undefined;
   page?: string | undefined;
   sceneId: symbol;
@@ -204,6 +206,20 @@ function visibleEditorFrame(key: string) {
     : null;
 }
 
+// Showing a hidden pane registers it again. The same mounted frame, page and revision is the same view.
+function sameEditorFrame(
+  before: Grant["capture"],
+  now: NonNullable<ReturnType<typeof visibleEditorFrame>>,
+) {
+  return (
+    before === now ||
+    (before.kind === now.kind &&
+      before.key === now.key &&
+      before.token === now.token &&
+      before.getElement?.() === now.getElement?.())
+  );
+}
+
 // A FigCraft frame owns every layer up to the next frame.
 function groupFrames(elements: Creation["elements"]) {
   const groups: Creation["elements"][number][][] = [];
@@ -258,7 +274,8 @@ export async function createVisibleContent(
   const bridge = id && editors.get(id);
   if (!bridge) return refused("frame-hidden");
   const grant = bridge.grants.get(threadId);
-  if (!bridge.canvas || !grant) return refused("grant-revoked");
+  if (!grant) return refused("grant-revoked");
+  if (!bridge.canvas) return refused("frame-hidden");
   // Recheck the live guest before asking for approval, even on a restored turn.
   const types = canvasCreationTypes(id, bridge.codeWindow);
   if (
@@ -297,7 +314,8 @@ export async function createVisibleContent(
     if (images.length && grant.imageSelection !== currentAppSelection(grant.capture.key))
       return "capture-changed";
     const frame = visibleEditorFrame(grant.capture.key);
-    if (grant.capture !== frame) return frame ? "capture-changed" : "frame-hidden";
+    if (!frame) return "frame-hidden";
+    if (!sameEditorFrame(grant.capture, frame)) return "capture-changed";
     // Only a local refusal before dispatch is retryable. A guest reply, even
     // "post-busy", cannot give a spent grant back to the chat.
     return bridge.busy ? "post-busy" : undefined;
@@ -1095,8 +1113,10 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           : undefined;
       const capture = carried && currentAppCaptureTarget(carried.capture.key);
       const first = !bridge.canvas && bridge.grants.size === 0;
-      // Any board change revokes every chat's target. Only the one reload carry survives.
-      bridge.grants.clear();
+      // Any board change revokes every chat's target. Only the one reload carry survives. A drawing
+      // that hides or takes a click without changing announces the same target again.
+      if (!drawing || (announced && data.target !== bridge.lastCanvas)) bridge.grants.clear();
+      if (announced) bridge.lastCanvas = data.target;
       if (carried && first && capture && carried.expires > Date.now())
         bridge.grants.set(carried.threadId, { ...carried, capture });
       bridge.codeWindow = data.codeWindow === true;

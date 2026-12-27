@@ -8,6 +8,8 @@ function installDrawing(origin: string, url: string) {
   const ready = () => window.parent.postMessage({ channel: "excalidraw:ready" }, origin);
   let port: MessagePort | undefined;
   let target: string | null = null;
+  // The unspent target and the exact drawing it was minted for.
+  let issued: { target: string; elements: unknown; root: unknown } | undefined;
   let visible = false;
   const board = () => document.querySelector<HTMLElement>(".excalidraw");
   const available = () =>
@@ -16,8 +18,16 @@ function installDrawing(origin: string, url: string) {
   let syncSelection: (force?: boolean) => void = () => {};
   const refresh = () => {
     previewReady();
-    // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Serialized guest code runs in an isolated browser frame without Effect.
-    target = available() ? crypto.randomUUID() : null;
+    if (available()) {
+      const elements = readScene?.();
+      const root = board();
+      // A click, a key or a return to the same drawing keeps its target. Excalidraw replaces the
+      // array for every edit and every opened file, so those still mint a new one.
+      if (!issued || !elements || issued.elements !== elements || issued.root !== root)
+        // oxlint-disable-next-line effecttsgo/crypto-random-uuid -- Serialized guest code runs in an isolated browser frame without Effect.
+        issued = { target: crypto.randomUUID(), elements, root };
+      target = issued.target;
+    } else target = null;
     anchors = target && readScene ? uniqueAnchors(readScene()) : undefined;
     // Which elements the board holds, so a reload of the same drawing can be told from another.
     const ids = target && readScene ? readScene().map((item) => item.id) : undefined;
@@ -1422,6 +1432,7 @@ function installDrawing(origin: string, url: string) {
           return result(false, "input-refused");
         creatingCodeWindow = true;
         target = null;
+        issued = undefined;
         const started = board();
         void (async () => {
           let applied = true;
@@ -1442,6 +1453,7 @@ function installDrawing(origin: string, url: string) {
       }
       pending = request;
       target = null;
+      issued = undefined;
       const paste = create(data.elements);
       const unaimed = paste
         ? undefined

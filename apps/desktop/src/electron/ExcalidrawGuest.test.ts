@@ -363,6 +363,37 @@ it("names each create refusal with one bounded category and nothing else", () =>
   }
 });
 
+it("keeps the target while the same drawing takes input or hides and returns, until it is spent", () => {
+  let scene = [{ id: "box", type: "rectangle", x: 20, y: 20, width: 90, height: 40 }];
+  const { canvas, page, target, send, outcome, reshow } = drawingGuest(
+    { getNonDeletedElements: () => scene },
+    () => {},
+  );
+  canvas.addEventListener("paste", (event) => event.preventDefault());
+  const asked = target();
+  reshow();
+  expect(target()).toBe(asked);
+  page.hidden = true;
+  reshow();
+  expect(target()).toBeNull();
+  send(asked);
+  expect(outcome()).toMatchObject({ ok: false, reason: "guest-stale-target" });
+  page.hidden = false;
+  reshow();
+  expect(target()).toBe(asked);
+  // The array is replaced while hidden, as when another file opens.
+  page.hidden = true;
+  reshow();
+  scene = [...scene];
+  page.hidden = false;
+  reshow();
+  const next = target();
+  expect(next).not.toBe(asked);
+  send(next);
+  expect(outcome()).toMatchObject({ ok: true });
+  expect(target()).not.toBe(next);
+});
+
 it("rotates the target when a measure replaces the scene array with identical content", () => {
   const elements = [{ id: "box", type: "rectangle", x: 20, y: 20, width: 90, height: 40 }];
   let scene = elements;
