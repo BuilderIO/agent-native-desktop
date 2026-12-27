@@ -664,14 +664,13 @@ export async function flushUnsavedView(contents: WebContents): Promise<void> {
 
 /**
  * Probes an isolated app view without showing a dialog.
- * Returns true if the view objects to leaving or does not answer.
+ * Returns true if the view objects to leaving, undefined if it does not answer.
  */
-export async function checkUnsavedView(contents: WebContents): Promise<boolean> {
+export async function checkUnsavedView(contents: WebContents): Promise<boolean | undefined> {
   if (contents.isDestroyed?.()) return false;
   const answer = await ask(contents, viewCheck(contents), QUIT_QUERY_TIMEOUT_MS);
-  if (answer === false) return false;
-  if (answer === true) return true;
-  return !contents.isDestroyed?.();
+  if (typeof answer === "boolean") return answer;
+  return contents.isDestroyed?.() ? false : undefined;
 }
 
 function sameConfirmKey(a: ConfirmKey, b: ConfirmKey): boolean {

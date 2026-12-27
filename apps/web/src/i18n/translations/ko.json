@@ -25226,6 +25226,11 @@
     ["name"],
     ". Save them before uninstalling."
   ],
+  "35a10fc416030e40": [
+    "Desktop에서 ",
+    ["name"],
+    "에 저장되지 않은 변경 사항이 있는지 확인하지 못했습니다. 제거하면 변경 사항이 사라질 수 있습니다."
+  ],
   "5a43cc5ea6e0e080": "Save any unsaved changes before uninstalling.",
   "95c05f4c5b53ade3": [
     [

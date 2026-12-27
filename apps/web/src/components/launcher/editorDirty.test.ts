@@ -104,6 +104,17 @@ it("fails closed: no answer in time removes the attribute and a late clean reply
   expect(frame.dataset.unsavedChanges).toBeUndefined();
   reply(id, false);
   expect(frame.dataset.unsavedChanges).toBeUndefined();
+
+  // Silence must not turn work known to be unsaved into work Desktop could not check.
+  const dirty = flush();
+  reply(askedIds()[1], true);
+  await dirty;
+  vi.useFakeTimers();
+  const silent = flush();
+  vi.advanceTimersByTime(400);
+  vi.useRealTimers();
+  expect(await silent).toBe(false);
+  expect(frame.dataset.unsavedChanges).toBe("true");
 });
 
 it("detaches cleanly", async () => {

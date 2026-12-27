@@ -22,7 +22,7 @@ import { trackLocalModRefresh } from "./localModRefresh";
 import { isClassicTools, refreshFigcraft } from "./figcraftRefresh";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
-import { connectEditorDirty, dirtyChannel, refreshPhotoCraft } from "./editorDirty";
+import { connectEditorDirty, dirtyChannel, refreshPhotoCraft, wakeFrame } from "./editorDirty";
 import { connectEditorPrint, isPrintableEditor, type EditorPrintHandle } from "./editorPrint";
 import { FLUSH_EDITORS_EVENT, RELOAD_EDITOR_EVENT } from "@agent-native/shell/unsavedEditors";
 import { SKYLINE_ID, attachSkylineBridge } from "./skylineBridge";
@@ -80,7 +80,7 @@ type FigcraftSession = {
   documents: FigcraftDocument[];
   send: (command: Command) => void;
   /** Asks the guest for its current documents; false when it does not answer in time. */
-  sync: () => Promise<boolean>;
+  sync: (timeoutMs?: number) => Promise<boolean>;
 };
 const SYNC_TIMEOUT_MS = 400;
 const CLOSE_TIMEOUT_MS = 2_000;
@@ -171,13 +171,13 @@ export function connectFigcraft(
   }
   // Only a reply that echoes this request's id answers it; an older read finishing late must not.
   const waiting = new Map<number, () => void>();
-  function sync() {
+  function sync(timeoutMs = SYNC_TIMEOUT_MS) {
     return new Promise<boolean>((resolve) => {
       const syncId = ++syncCount;
       const timer = setTimeout(() => {
         waiting.delete(syncId);
         resolve(false);
-      }, SYNC_TIMEOUT_MS);
+      }, timeoutMs);
       waiting.set(syncId, () => {
         clearTimeout(timer);
         waiting.delete(syncId);
@@ -263,11 +263,13 @@ if (typeof window !== "undefined") {
   window.addEventListener(FLUSH_EDITORS_EVENT, (event) => {
     const pending = (event as CustomEvent<{ pending?: Promise<boolean>[] }>).detail?.pending;
     if (session && Array.isArray(pending)) {
+      const frame = document.querySelector<HTMLIFrameElement>(
+        'iframe[data-launcher-app-frame][data-editor-id="figcraft"]',
+      );
+      const wake = frame ? wakeFrame(frame) : undefined;
       pending.push(
-        session.sync().then((ok) => {
-          const frame = document.querySelector<HTMLIFrameElement>(
-            'iframe[data-launcher-app-frame][data-editor-id="figcraft"]',
-          );
+        session.sync(wake?.timeoutMs).then((ok) => {
+          wake?.release();
           if (frame) frame.dataset.unsavedSync = ok ? "ok" : "stale";
           return ok;
         }),
