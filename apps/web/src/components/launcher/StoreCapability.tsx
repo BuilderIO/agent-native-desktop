@@ -96,7 +96,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "musescore":
         return gt`MuseScore Studio opens in its own native window with an isolated Apple silicon profile. Your personal scores and settings stay separate. Check the Mods tab for startup options.`;
       case "hex":
-        return gt`Hex opens in a separate window with its own profile. To dictate, download a speech model in Hex and allow Microphone and Accessibility access in macOS.`;
+        return gt`Hex opens in a separate window with its own profile. The first time you open Hex, it automatically downloads about 733 MB of speech model files. Dictation requires Microphone and Accessibility access in macOS.`;
       case "openwhispr":
         return gt`OpenWhispr needs an Apple silicon Mac with macOS 12 or later. Get downloads the app (376 MB). Setup requires Microphone access, even for file imports. For local transcription, download a speech model in OpenWhispr (about 556 MB for Ribbon 1).`;
       case "meetily":

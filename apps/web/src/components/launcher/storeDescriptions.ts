@@ -575,7 +575,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Immich is an open-source alternative to Google Photos. Browse a timeline, organize albums and mark favorites in a library that stays on this computer.",
   ),
   hex: msg(
-    "Hex types what you say at the cursor using a speech model you download to your Mac. Hold your shortcut to dictate, then release it to insert the text.",
+    "Hex turns speech into text on your Mac. Hold your shortcut to dictate, then release it to insert the text at the cursor.",
   ),
   openwhispr: msg(
     "Choose on-device setup to transcribe without an account. In Speech to Text, set Audio Upload to Local and choose a downloaded model before importing a recording.",
