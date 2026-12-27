@@ -1,4 +1,3 @@
-import type { StorePalette } from "./storePalette";
 import { cn } from "~/lib/utils";
 import { ModChatLink } from "./ModChatLink";
 import { StoreTitle } from "./StoreTitle";
@@ -60,7 +59,6 @@ type ModCardProps = {
   // Blocks Get and Manage only. People can still read a mod while the installer is busy.
   actionsDisabled?: boolean | undefined;
   promoId?: string | undefined;
-  palette?: StorePalette | undefined;
   detailOnly?: boolean;
   error?: string | undefined;
   feedback?: ReactNode;
@@ -401,7 +399,6 @@ export function ModCard(props: ModCardProps) {
           image={images[0]}
           video={video}
           badge={badge}
-          palette={props.palette}
           onSelect={showDetails}
           triggerRef={restoreTrigger}
           action={
