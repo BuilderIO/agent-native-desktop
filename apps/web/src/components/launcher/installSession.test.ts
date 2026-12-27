@@ -8,6 +8,8 @@ import { sessionForThread, subscribeInstalls } from "./installSession";
 
 const api = vi.hoisted(() => ({
   connected: false,
+  wait: vi.fn(async () => true),
+  activeTransfer: vi.fn(() => false),
   notice: vi.fn(),
   profileId: "original",
   createThread: vi.fn(),
@@ -18,7 +20,11 @@ vi.mock("~/components/ui/toast", () => ({ toastManager: { add: api.notice } }));
 vi.mock("~/appChatStore", () => ({ rememberAppLaunch: vi.fn() }));
 vi.mock("./modJobGateway", () => ({ modJobGateway: api }));
 vi.mock("./modAppChat", () => ({ openModChat: vi.fn() }));
-vi.mock("./library", () => ({ editors: [], acquireById: api.acquireById }));
+vi.mock("./library", () => ({
+  editors: [],
+  acquireById: api.acquireById,
+  nativeTransferActive: api.activeTransfer,
+}));
 vi.mock("./sourceAgent", () => ({
   preferredAppChoice: () =>
     api.connected
@@ -63,7 +69,7 @@ vi.mock("~/state/threads", () => ({
   environmentThreadShells: { quietThreadShellAtom: () => "shell" },
   environmentThreadDetails: { quietThreadAtom: () => "detail" },
 }));
-vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
+vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: api.wait }));
 vi.mock("./useLocalTab", () => ({ localTabPlaced: vi.fn() }));
 vi.mock("./nativeExternalClient", () => ({ isExternalNativeApp: () => false }));
 
@@ -477,5 +483,25 @@ it("re-arms one repair turn from the repairable field while keeping storage and 
   } finally {
     repairable.finish("installed");
     api.sendTurn.mockReset();
+  }
+});
+
+it("keeps a claimed transfer alive across a turn timeout without dispatching twice", async () => {
+  api.connected = true;
+  const thread = scope("active-transfer");
+  api.createThread.mockResolvedValueOnce(thread);
+  const app = startAppInstall("meetily", here);
+  const resume = vi.fn(async () => ({ status: "superseded" as const, detail: "Meetily" }));
+  api.sendTurn.mockImplementationOnce(async (ref: ScopedThreadRef) => {
+    await acquireFromChat(ref, "meetily", "get", here);
+    api.wait.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    api.activeTransfer.mockReturnValueOnce(true);
+  });
+  try {
+    expect(await app.run(resume)).toBe(true);
+    expect(api.activeTransfer).toHaveBeenCalledWith(app.signal);
+    expect(resume).toHaveBeenCalledOnce();
+  } finally {
+    app.finish("installed");
   }
 });
