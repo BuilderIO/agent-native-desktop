@@ -41,6 +41,7 @@ export function wakeFrame(frame: HTMLIFrameElement) {
   }
   for (const element of hidden) {
     answering.set(element, (answering.get(element) ?? 0) + 1);
+    element.setAttribute("data-answering", "");
   }
   return {
     timeoutMs: hidden.length ? HIDDEN_TIMEOUT_MS : TIMEOUT_MS,
