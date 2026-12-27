@@ -16,7 +16,7 @@ import { managedNativeApp, manualNativeReload, useNativeReload } from "./nativeR
 export function NativePaneAction({
   app,
   state,
-  preparing,
+  preparing: settingUp,
   retry,
   resume,
   failureMessage,
@@ -34,7 +34,8 @@ export function NativePaneAction({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const { busy: opening, error, cancelEditorGet } = useLibrary();
+  const { busy: opening, error, cancelEditorGet, getting } = useLibrary();
+  const preparing = settingUp || getting.includes(app.id);
   const cancel = cancelEditorGet.get(app.id);
   const { status, busy, blocked, reload, setAutoReload } = useNativeReload(
     app.id,

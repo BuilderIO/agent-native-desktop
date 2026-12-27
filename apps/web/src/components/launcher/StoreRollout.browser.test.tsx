@@ -7,6 +7,7 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { page } from "vite-plus/test/browser";
 import { LocalWebDetailMods } from "./LocalWebMods";
+import { NativePaneAction } from "./NativeReloadBar";
 import { LauncherHome } from "./LauncherHome";
 import { activeEditor, closeEditor, editors, removeEditor, requestStoreDetail } from "./library";
 
@@ -44,6 +45,42 @@ const renderStore = () =>
       </TooltipProvider>
     </GTProvider>,
   );
+
+it("shows progress and cancels an approved model repair from Meetily’s own pane", async () => {
+  const app = editors.find((entry) => entry.id === "meetily")!;
+  const transfer = Promise.withResolvers<{ setupIssue: string }>();
+  confirmDownload.mockReset().mockResolvedValueOnce(true);
+  source.mockReset().mockImplementation(async ({ action }) => {
+    if (action === "nativeExternalLaunch") return { meetilyRepairRequired: true };
+    if (action === "nativeExternalInstall") return transfer.promise;
+    if (action === "cancelOpen") transfer.resolve({ setupIssue: "cancelled" });
+    return {};
+  });
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <NativePaneAction app={app} preparing={false} restoring={false} state={null} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const open = screen.getByRole("button", { name: "Open Meetily Community" });
+    await open.click();
+    await expect.element(screen.getByText("Downloading Meetily Community…")).toBeVisible();
+    expect(open.query()).toBeNull();
+    const repair = source.mock.calls.find(([req]) => req.action === "nativeExternalInstall")?.[0];
+    expect(repair).toMatchObject({ id: app.id, repairOnly: true, requestId: expect.any(String) });
+    await screen.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect.element(open).toBeEnabled();
+    expect(source).toHaveBeenCalledWith({ action: "cancelOpen", requestId: repair.requestId });
+    expect(source.mock.calls.filter(([req]) => req.action === "nativeExternalLaunch")).toHaveLength(
+      1,
+    );
+  } finally {
+    transfer.resolve({ setupIssue: "cancelled" });
+    source.mockReset().mockResolvedValue({ apps: [] });
+  }
+});
 
 it("finds VS Code (OSS) via VS Code aliases and installs it from Store search", async () => {
   source.mockImplementation(async (request: { action: string; id?: string }) =>
