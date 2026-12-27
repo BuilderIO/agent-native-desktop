@@ -78,8 +78,10 @@ export function nativeRemovalBlocked(app: { id: string; name: string }, error: u
     detail === `Quit the running isolated ${app.name} instance before removing it.` ||
     detail === `Quit ${app.name} first, then try again in Agent-Native.` ||
     (app.id === "openwhispr" &&
-      detail ===
-        "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.")
+      (detail ===
+        "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native." ||
+        detail ===
+          "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr."))
   );
 }
 
@@ -88,7 +90,7 @@ export function uninstallQuitMessage(app: { id: string; name: string }) {
   return app.id === "openwhispr"
     ? m(
         msg(
-          "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+          "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
         ),
       )
     : m(msg`Quit ${{ name: app.name }}, then uninstall it.`);
@@ -98,11 +100,28 @@ export function uninstallQuitMessage(app: { id: string; name: string }) {
 export function nativeInstallRefusal(id: string, detail: string | undefined) {
   if (id === "handy") return handyRefusal(id, detail);
   if (id !== "openwhispr") return;
+  if (detail === "Could not check for other copies of OpenWhispr.")
+    return "openWhisprLookup" as const;
+  if (
+    detail ===
+    "OpenWhispr’s library changed. Restore the original library and its installation records before opening it again."
+  )
+    return "openWhisprConflict" as const;
   if (
     detail ===
     "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native."
   )
     return "openWhisprRunning" as const;
+  if (
+    detail ===
+    "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr."
+  )
+    return "openWhisprRunningShared" as const;
+  if (
+    detail ===
+    "OpenWhispr or its data is already on this Mac. Use your existing copy to keep your notes together."
+  )
+    return "openWhisprSeparate" as const;
   if (detail === "This profile needs a newer version of OpenWhispr. Both tools are off.")
     return "openWhisprNewer" as const;
 }
@@ -119,6 +138,26 @@ export function nativeInstallRefusalMessage(
     reason === "handyLibrary"
   )
     return handyMessage(reason);
+  if (reason === "openWhisprRunningShared")
+    return m(
+      msg(
+        "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
+      ),
+    );
+  if (reason === "openWhisprConflict")
+    return m(
+      msg(
+        "OpenWhispr’s library changed. Restore the original library and its installation records before opening it again.",
+      ),
+    );
+  if (reason === "openWhisprLookup")
+    return m(msg("Could not check for other copies of OpenWhispr."));
+  if (reason === "openWhisprSeparate")
+    return m(
+      msg(
+        "OpenWhispr or its data is already on this Mac. Use your existing copy to keep your notes together.",
+      ),
+    );
   return reason === "openWhisprRunning"
     ? m(
         msg(
