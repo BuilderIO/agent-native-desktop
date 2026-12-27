@@ -862,6 +862,7 @@ export const LiveAppMod = Schema.Struct({
   updateAvailable: Schema.optionalKey(Schema.Boolean),
   id: Schema.String,
   title: Schema.String,
+  description: Schema.optionalKey(Schema.String),
   installed: Schema.Boolean,
   configured: Schema.optionalKey(Schema.Boolean),
   enabled: Schema.NullOr(Schema.Boolean),

@@ -1635,10 +1635,19 @@ export function createEditorSourceEditions(
         if (text) await git(["apply", "--whitespace=nowarn", "-"], text);
       }
 
-      async function planPatch(state: State, text: string, before: string, replaceEdition = false) {
+      async function planPatch(
+        state: State,
+        text: string,
+        before: string,
+        replaceEdition = false,
+        threeWay = false,
+      ) {
         const base = state.saved ? await baseTree() : before;
         await indexed(["read-tree", base]);
-        await indexed(["apply", "--cached", "--whitespace=nowarn", "-"], text);
+        await indexed(
+          ["apply", ...(threeWay ? ["--3way"] : []), "--cached", "--whitespace=nowarn", "-"],
+          text,
+        );
         const incoming = await tree();
         const target =
           replaceEdition || base === before
@@ -1654,8 +1663,9 @@ export function createEditorSourceEditions(
         before: string,
         begin?: (target: string) => Promise<void>,
         replaceEdition = false,
+        threeWay = false,
       ) {
-        const plan = await planPatch(state, text, before, replaceEdition);
+        const plan = await planPatch(state, text, before, replaceEdition, threeWay);
         await begin?.(plan.target);
         await history.staging(() => replace(before, plan.target, state));
         return plan.patch;
@@ -3564,8 +3574,9 @@ export function createEditorSourceEditions(
 
     // An imported recipe is never applied across source revisions. It lands in the draft only,
     // so the person reviews, builds and keeps it like any change of their own.
-    async function stageImported(text: string, importBase: string, team?: TeamUpdate) {
-      if (importBase !== spec.revision) {
+    async function stageImported(text: string, importBase: string, team?: TeamUpdate, fit = false) {
+      // Fitting tries the change on this version. Git refuses anything that does not match.
+      if (importBase !== spec.revision && !fit) {
         throw new Error(`This mod targets another version of ${spec.name}.`);
       }
       if (!text || Buffer.byteLength(text) > maxPatch || !validEditorPatch(spec, text)) {
@@ -3614,6 +3625,7 @@ export function createEditorSourceEditions(
           before,
           team ? (target) => revisions.begin(team, next, before, target) : undefined,
           await canReplace(before),
+          fit,
         );
       } catch (error) {
         throw new Error("This mod does not apply cleanly to your copy.", { cause: error });
@@ -5280,8 +5292,8 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).draft(workspace, thread)),
     base: (id: string) => appManager(id).baseInfo(),
     shareDiff: (id: string) => serial(id, () => appManager(id).shareDiff()),
-    stageImported: (id: string, text: string, base: string, team?: TeamUpdate) =>
-      serial(id, async () => (await appManager(id).stageImported(text, base, team)).patch),
+    stageImported: (id: string, text: string, base: string, team?: TeamUpdate, fit?: boolean) =>
+      serial(id, async () => (await appManager(id).stageImported(text, base, team, fit)).patch),
     stageTeam: (id: string, text: string, base: string, team: TeamUpdate) =>
       serial(id, () => appManager(id).stageImported(text, base, team)),
     preview: (id: string, reviewedPatch: string) =>

@@ -13,6 +13,11 @@ export function useNativeExternalCards(appId: string, state: NativeExternalAppSt
   const listing = nativeExternalListing(appId);
   const appName = listing?.name ?? appId;
   const copyById = new Map(listing?.mods.map((mod) => [mod.id, mod]) ?? []);
+  const untestedVersion =
+    appId === "openwhispr" &&
+    state?.installed &&
+    state.version &&
+    state.version !== listing?.version;
   // Existing tools stay manageable when their listing is hidden or retired.
   const visible = (state?.mods ?? []).filter(
     (mod) => mod.enabled || (listing?.storeEnabled && !isRetiredNativeMod(appId, mod.id)),
@@ -40,7 +45,9 @@ export function useNativeExternalCards(appId: string, state: NativeExternalAppSt
       status: !mod.enabled || !state?.running ? undefined : activeStatus,
       unavailable: !state?.supported
         ? gt`Requires Agent-Native on an Apple silicon Mac.`
-        : undefined,
+        : untestedVersion
+          ? gt`Both tools are off because this version of OpenWhispr hasn’t been tested with Agent-Native.`
+          : undefined,
       ...hostModActions(appId, mod.id),
     };
   });

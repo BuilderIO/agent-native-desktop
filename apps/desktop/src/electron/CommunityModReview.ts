@@ -9,8 +9,9 @@ import { PublicationSignInRequired } from "./StorePublication.ts";
 
 type Proposal = NonNullable<Awaited<ReturnType<typeof readModProposal>>>;
 const path = "/_agent-native/community-mod-review";
+const MOD_PATH = /^mods\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function githubSource(value: unknown) {
-  const { repo, revision } = (value ?? {}) as Record<string, unknown>;
+  const { repo, revision, path: folder } = (value ?? {}) as Record<string, unknown>;
   if (
     typeof repo !== "string" ||
     !/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,100}$/i.test(repo) ||
@@ -20,7 +21,11 @@ function githubSource(value: unknown) {
     !/^[a-f0-9]{40}$/.test(revision)
   )
     return;
-  return { repo, revision };
+  const path =
+    typeof folder === "string" && folder.length <= 120 && MOD_PATH.test(folder)
+      ? folder
+      : undefined;
+  return { repo, revision, ...(path ? { path } : {}) };
 }
 function receipt(value: unknown) {
   const { id, status, reason } = (value ?? {}) as Record<string, unknown>;
@@ -57,7 +62,7 @@ export function createModReview(root: string, transport?: CommunityTransport) {
   }
   async function request(
     method: "GET" | "POST" | "DELETE",
-    body?: Proposal | { id: string; repo: string; revision: string },
+    body?: Proposal | { id: string; repo: string; revision: string; path?: string },
     id?: string,
     account?: string,
   ) {
@@ -120,29 +125,37 @@ export function createModReview(root: string, transport?: CommunityTransport) {
     async publish(
       proposal: Proposal,
       expected: string,
-      push: () => Promise<{ repo: string; revision: string }>,
-      target?: { account: string; receiptId: string; repo: string },
+      push: () => Promise<{ repo: string; revision: string; path?: string }>,
+      target?: { account: string; receiptId?: string; repo: string; path?: string },
     ) {
       if (proposalHash(proposal) !== expected)
         throw new Error("The mod changed. Review it again before publishing.");
-      const review = await this.status(proposal);
-      if (review?.status !== "approved") throw new Error("Only approved mods can be published.");
+      const review = await this.submit(proposal, expected, target?.account);
+      if (review.status !== "approved") return review;
       if (
         target &&
-        (target.receiptId !== review.id || (review.repo && review.repo !== target.repo))
+        ((target.receiptId && target.receiptId !== review.id) ||
+          (review.repo && review.repo !== target.repo) ||
+          (review.path && target.path && review.path !== target.path))
       )
         throw new Error("The review receipt changed.");
-      if (review.repo) return review;
+      if (review.repo && review.revision) return review;
       const source = githubSource(await push());
-      if (!source || (target && source.repo !== target.repo))
+      if (
+        !source ||
+        (target && source.repo !== target.repo) ||
+        (target?.path && source.path !== target.path)
+      )
         throw new Error("Could not verify GitHub source.");
       const result = receipt(
         await request("POST", { id: review.id, ...source }, undefined, target?.account),
       );
       if (
         result.id !== review.id ||
+        result.status !== "approved" ||
         result.repo !== source.repo ||
-        result.revision !== source.revision
+        result.revision !== source.revision ||
+        (source.path && result.path !== source.path)
       )
         throw new Error("The mod is on GitHub. Retry to confirm the listing.");
       return result;
@@ -165,7 +178,14 @@ export function createModReview(root: string, transport?: CommunityTransport) {
             )
           )
             return [];
-          return [{ mod: clean, listing, ...source }];
+          return [
+            {
+              mod: clean,
+              listing,
+              ...source,
+              installable: (entry as { installable?: unknown }).installable === true,
+            },
+          ];
         } catch {
           return [];
         }

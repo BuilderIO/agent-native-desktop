@@ -178,6 +178,7 @@ type Request = {
     | "localViewClose"
     | "localVerify"
     | "modProposal"
+    | "modExportZip"
     | "modSubmit"
     | "modPublish"
     | "modWithdraw"
@@ -185,6 +186,11 @@ type Request = {
     | "modRefresh"
     | "modDownload"
     | "modUrlPreview"
+    | "modFilePreview"
+    | "modCheck"
+    | "modFitSource"
+    | "modReport"
+    | "modRevoked"
     | "githubImport"
     | "githubStatus"
     | "githubUpdate"
@@ -381,9 +387,13 @@ type Request = {
   reviewedCss?: string;
   reviewedDigest?: string;
   account?: string;
+  modPath?: string;
   includeDestination?: boolean;
   selectedChange?: string;
   modUrl?: string;
+  fit?: boolean;
+  fitPatch?: string;
+  reason?: string;
   listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
   profileEditId?: string;
@@ -443,10 +453,27 @@ export type GitHubModPreview = {
   author?: string;
   source: { repo: string; url: string };
 };
-export type PublishedMod = ProposedMod & { digest: string; repo: string; revision: string };
+export type PublishedMod = ProposedMod & {
+  digest: string;
+  repo: string;
+  revision: string;
+  path?: string;
+  /** The Store has proven this combination. Missing means it has not. */
+  installable?: boolean;
+};
+export type CanonicalModBundlePreview = {
+  id: string;
+  path: string;
+  files: {
+    "mod.json": string;
+    "README.md": string;
+    "changes.patch": string;
+  };
+};
 export type ReviewReceipt = {
   repo?: string;
   revision?: string;
+  path?: string;
   id: string;
   status: "pending" | "approved" | "rejected" | "blocked" | "withdrawn";
   reason?: string;
@@ -462,9 +489,11 @@ type Reply = Partial<SourceStatus> & {
   /** localSave kept a new version rather than the one already saved. */
   changed?: boolean;
   modDraft?: ProposedMod;
+  modBundle?: CanonicalModBundlePreview;
+  exported?: boolean;
   proposalDigest?: string;
   savedDigest?: string;
-  destination?: { account: string; name?: string; repo?: string };
+  destination?: { account: string; name?: string; repo?: string; path?: string };
   files?: string[];
   receipt?: ReviewReceipt;
   signInRequired?: "store" | "github";
@@ -473,6 +502,9 @@ type Reply = Partial<SourceStatus> & {
   publicMods?: PublishedMod[];
   modsChanged?: boolean;
   modUrl?: GitHubModPreview;
+  safety?: { warnings: string[]; hosts: string[]; files: string[] };
+  fitSource?: { patch: string; files: { path: string; content: string }[] };
+  revoked?: { app: string; sha: string; title: string; latest: boolean }[];
   downloaded?: boolean;
   macApp?: { supported: boolean; installed: boolean };
   github?: {

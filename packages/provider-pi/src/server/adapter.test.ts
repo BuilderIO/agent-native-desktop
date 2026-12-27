@@ -2988,6 +2988,8 @@ describe("PiAdapter", () => {
         ["ui-canvas", "Allow mcp__t3-code__agent_native_create_content?", "permission"],
         ["ui-alias", "Allow mcp__t3_code__agent_native_edit_selection?", "permission"],
         ["ui-mod", "Allow mcp__t3-code__app_install_mod?", "permission"],
+        ["ui-publish-mod", "Allow mcp__t3-code__app_open_publish_mod?", "permission"],
+        ["ui-dev-mode", "Allow mcp__t3-code__app_switch_to_dev_mode?", "permission"],
         ["ui-other", "Allow mcp__t3-code__app_install_mod_unknown?", "command"],
         ["ui-bash", "Allow bash?", "command"],
         ["ui-grep", "Allow grep?", "command"],

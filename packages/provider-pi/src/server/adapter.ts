@@ -450,7 +450,9 @@ function piApprovalRequestKind(title: string): "command" | "file-change" | "perm
   }
   if (
     toolName !== undefined &&
-    /^mcp__t3[-_]code__(?:agent_native_|app_install_mod$)/.test(toolName)
+    /^mcp__t3[-_]code__(?:agent_native_|app_(?:install_mod|remove_mod|rebuild_and_reload|open_publish_mod|open_publish_app|switch_to_dev_mode|set_setting)$)/.test(
+      toolName,
+    )
   ) {
     return "permission";
   }

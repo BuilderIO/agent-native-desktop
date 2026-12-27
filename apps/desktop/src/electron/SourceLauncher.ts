@@ -19,9 +19,16 @@ import { withLocalModWork } from "./LocalModActivity.ts";
 import { savedAppsChanged } from "./savedAppsChange.ts";
 import { createStockDownloads, readBundledStock, type BundledStock } from "./EditorStock.ts";
 import { storeAccount, reviewStatus, githubDestination } from "./StorePublication.ts";
-import { modSlug, publishModRepository } from "./ModRepository.ts";
+import {
+  PERSONAL_MODS_REPO,
+  canonicalModBundle,
+  declaredModHosts,
+  exportModZip,
+  publishModRepository,
+} from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
+import { createCommunitySafety, patchSha, type CommunityModOrigin } from "./CommunitySafety.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createDeveloperToolsApps, isDeveloperToolAppId } from "./DeveloperToolsApps.ts";
 import { createAppTab } from "./AppTab.ts";
@@ -135,7 +142,7 @@ import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
 import { reviewedT3Mods, reviewedRevisions, reviewedRevision } from "./ReviewedT3Mods.ts";
 import { createModCatalog } from "./ModCatalog.ts";
-import { previewGitHubMod } from "./ModGitHubSource.ts";
+import { previewGitHubMod, previewModZip, type GitHubModPreview } from "./ModGitHubSource.ts";
 import {
   createPreviewTeamService,
   TeamModError,
@@ -468,6 +475,7 @@ export const sourceRequest = Schema.Struct({
     "localViewClose",
     "localVerify",
     "modProposal",
+    "modExportZip",
     "modSubmit",
     "modPublish",
     "modWithdraw",
@@ -475,6 +483,11 @@ export const sourceRequest = Schema.Struct({
     "modRefresh",
     "modDownload",
     "modUrlPreview",
+    "modFilePreview",
+    "modCheck",
+    "modFitSource",
+    "modReport",
+    "modRevoked",
     "githubImport",
     "githubStatus",
     "githubUpdate",
@@ -682,8 +695,13 @@ export const sourceRequest = Schema.Struct({
   selectedChange: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   includeDestination: Schema.optional(Schema.Boolean),
   account: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  modPath: Schema.optional(Schema.String.check(Schema.isMaxLength(120))),
   reviewedDigest: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   modUrl: Schema.optional(Schema.String.check(Schema.isMaxLength(400))),
+  // Community mods made for another version. Git or the adapted diff must still apply.
+  fit: Schema.optional(Schema.Boolean),
+  fitPatch: Schema.optional(text),
+  reason: Schema.optional(Schema.String.check(Schema.isMaxLength(500))),
   listingEdit: Schema.optional(
     Schema.Struct({
       title: Schema.String.check(Schema.isMaxLength(80)),
@@ -794,6 +812,7 @@ export function createSourceLauncher(
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
   const github = createGitHubApps(NodePath.join(root, "projects"), apps);
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
+  const safety = createCommunitySafety(root, transport);
   const drafts = privateAppDrafts(NodePath.join(root, "app-review-receipts"), apps, transport);
   const community = createCommunityApps(apps, github, transport ? { transport } : {});
   const cli = createCliApps();
@@ -906,8 +925,8 @@ export function createSourceLauncher(
       .map((id): [string, NativeReloadAdapter] => [
         id,
         {
-          // A terminal can hold the user's sessions, so Desktop never asks it to quit.
-          canQuit: id !== "ghostty" && id !== "meetily",
+          // Leave terminals and recording apps running until the user quits them.
+          canQuit: id !== "ghostty" && id !== "meetily" && id !== "openwhispr",
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
@@ -1152,9 +1171,19 @@ export function createSourceLauncher(
       // T3's page talks to a server on the Mac.
       if (version)
         result.unshift({ id: "t3", name: T3_APP_NAME, version, canEdit: true, needsMac: true });
-      return result;
+      const saved = result.filter(({ id }) => id === "t3" || editorSourceById(id));
+      if (!saved.length) return result;
+      const ids = saved.map(({ id }) => id);
+      const blocked = await safety.blockedApps(ids).catch((error) => {
+        // A failed check is not evidence that the user removed their apps.
+        for (const id of ids) onReadError(id, error);
+        return new Set(ids);
+      });
+      return result.filter(({ id }) => !blocked.has(id));
     },
     async ({ id, version }) => {
+      // A phone can still request a version from an earlier snapshot.
+      if (id === "t3" || editorSourceById(id)) await safety.assertAllowed(id);
       if (id === "t3" && t3Supported) {
         const { files, clientDir } = await editions.phoneAssets(version);
         return { files, guest: await host.phoneSession(clientDir) };
@@ -1342,6 +1371,7 @@ export function createSourceLauncher(
     onClientFailure?: (error: unknown) => Promise<void>,
   ) {
     if (closeRequested) return;
+    if (path) await safety.assertAllowed("t3");
     refreshSidebar = undefined;
     openingCustomClient = !!path;
     view ??= createT3View(
@@ -1829,6 +1859,45 @@ export function createSourceLauncher(
     service: localTeamOnly ? previewTeam : teamServiceFor?.(environmentId),
     preview: !!previewTeam,
   });
+  // What the person chose to try on this run, by app and patch.
+  const trying = new Set<string>();
+  /**
+   * Untested code is the person's own choice. The host asks in a native prompt, so no page or
+   * agent can answer for them. It never replaces the safety checks.
+   */
+  async function allowUntested(
+    app: string,
+    origin: CommunityModOrigin,
+    owner?: Electron.WebContents,
+  ) {
+    const key = app + ":" + origin.sha;
+    if (trying.has(key)) return true;
+    if (!owner || owner.isDestroyed()) return false;
+    const { m } = await import("../i18n/messages.ts");
+    const approved = await showSetupDialog(
+      {
+        type: "warning",
+        message: m(msg`Try “${{ title: origin.title }}” in your app?`),
+        detail: m(
+          msg`This mod has not been tested with your version. Its code can use the app’s access to your files and data. You check the change before keeping it.`,
+        ),
+        buttons: [m(msg("Try in app")), m(msg("Cancel"))],
+        defaultId: 1,
+        cancelId: 1,
+      },
+      owner,
+    );
+    if (approved) trying.add(key);
+    return approved;
+  }
+  // Opened ZIPs stay in memory, so what the person previewed is exactly what gets staged.
+  const openedMods = new Map<string, GitHubModPreview>();
+  const linkedMod = async (link: string) => {
+    if (!link.startsWith("file:")) return previewGitHubMod(link);
+    const opened = openedMods.get(link.slice(5));
+    if (!opened) throw new Error("Choose the ZIP again.");
+    return opened;
+  };
   async function submitTeam(
     service: TeamModService,
     preview: boolean,
@@ -2194,6 +2263,8 @@ export function createSourceLauncher(
       case "communityStamp":
       case "teamList":
       case "modDirectory":
+      case "modReport":
+      case "modRevoked":
       case "modRefresh":
       case "blenderStatus":
       case "appflowyStatus":
@@ -2337,7 +2408,11 @@ export function createSourceLauncher(
       includeDestination,
       selectedChange,
       account,
+      modPath,
       modUrl,
+      fit,
+      fitPatch,
+      reason,
       listingEdit,
       receiptId,
       profileEditId,
@@ -2385,13 +2460,85 @@ export function createSourceLauncher(
         // The window can close while tools are being prepared.
       }
     }
-    async function currentStoreMod(app: string) {
+    const originOf = (
+      mod: SourceModPackage,
+      source: { repo?: string; revision?: string } = {},
+    ): CommunityModOrigin => {
+      const hosts = declaredModHosts(mod);
+      return {
+        sha: patchSha(mod.patch),
+        title: mod.name,
+        ...(source.repo && { repo: source.repo }),
+        ...(source.revision && { revision: source.revision }),
+        ...(hosts.length ? { hosts } : {}),
+      };
+    };
+    /** The listed or linked mod the person chose, re-read so the bytes cannot change. */
+    async function chosenCommunityMod(app: string) {
+      if (modUrl) {
+        const preview = await linkedMod(modUrl);
+        if (preview.digest !== reviewedDigest || preview.mod.app !== app)
+          throw new Error(
+            modUrl.startsWith("file:")
+              ? "This ZIP changed. Choose it again."
+              : "This mod changed on GitHub. Review it again.",
+          );
+        const origin = originOf(preview.mod, preview.source.repo ? preview.source : {});
+        return {
+          mod: preview.mod,
+          origin: preview.hosts ? { ...origin, hosts: preview.hosts } : origin,
+          proven: false,
+        };
+      }
+      const entry = await currentStoreEntry(app);
+      // Only the Store can call a combination proven. Anything it does not say is not.
+      const proven = (entry as { installable?: unknown }).installable === true;
+      return { mod: entry.mod, origin: originOf(entry.mod, entry), proven };
+    }
+    /** An adapted diff may only touch the files the published mod touches. */
+    async function communityInput(mod: SourceModPackage, origin: CommunityModOrigin) {
+      await safety.check(mod.patch, origin);
+      if (fitPatch === undefined) return mod.patch;
+      const allowed = extractPatchFiles(mod.app, mod.patch);
+      const files = extractPatchFiles(mod.app, fitPatch);
+      if (!fit || !files || !allowed || files.some((file) => !allowed.includes(file)))
+        throw new Error("The adapted change edits other files. Your app is unchanged.");
+      await safety.check(fitPatch, origin);
+      return fitPatch;
+    }
+    /** Records the community origin before the draft changes, so later builds are rechecked. */
+    async function stageCommunityDraft<T>(
+      app: string,
+      origin: CommunityModOrigin,
+      stage: () => Promise<T>,
+    ) {
+      const previous = await safety.pending(app);
+      await safety.begin(app, origin);
+      try {
+        return await stage();
+      } catch (error) {
+        await (previous ? safety.begin(app, previous) : safety.discard(app));
+        throw error;
+      }
+    }
+    /** The final diff is what runs. It passes the fixed checks again right before that. */
+    async function recheckCommunity(app: string, patch: () => Promise<string> | string) {
+      const origin = await safety.pending(app);
+      await safety.assertAllowed(app);
+      if (origin) {
+        const finalPatch = await patch();
+        await safety.check(finalPatch, origin);
+        await safety.begin(app, { ...origin, finalSha: patchSha(finalPatch) });
+      }
+      return !!origin;
+    }
+    async function currentStoreEntry(app: string) {
       if (!owner || owner.isDestroyed() || !reviewedDigest) throw new Error("Refresh Apps & Mods.");
       const entry = (await modReview.list()).find(
         (row) => row.mod.app === app && proposalHash(row) === reviewedDigest,
       );
       if (!entry || disposed || owner.isDestroyed()) throw new Error("Refresh Apps & Mods.");
-      return entry.mod;
+      return entry;
     }
     if (action === "captureView") {
       if (!captureKind) {
@@ -3177,9 +3324,83 @@ export function createSourceLauncher(
         publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),
       };
     if (action === "modRefresh") return { modsChanged: await liveMods.refresh() };
+    if (action === "modCheck") {
+      if (!id || reviewedPatch === undefined)
+        throw new Error("Review the changes before building.");
+      const origin = await safety.pending(id);
+      if (!origin) throw new Error("Add this mod again.");
+      const found = await safety.check(reviewedPatch, origin);
+      return { safety: { warnings: found.warnings, hosts: found.hosts, files: found.files } };
+    }
+    if (action === "modFitSource") {
+      if (!id || !owner || owner.isDestroyed() || !reviewedDigest)
+        throw new Error("Refresh Apps & Mods.");
+      const { mod, origin } = await chosenCommunityMod(id);
+      await safety.check(mod.patch, origin);
+      const paths = extractPatchFiles(mod.app, mod.patch);
+      if (!paths) throw new Error("This mod changes files outside the app's source folders.");
+      // The failed clean apply already prepared this source.
+      const workspace = await NodeFS.promises.realpath(
+        id === "t3" ? await editions.prepare() : await editorEditions.prepare(id),
+      );
+      const files: { path: string; content: string }[] = [];
+      let size = mod.patch.length;
+      for (const path of paths) {
+        const file = NodePath.join(workspace, path);
+        const real = await NodeFS.promises.realpath(file).catch(() => undefined);
+        // A new file has no current content. A link could point at something private.
+        if (real === undefined) continue;
+        if (real !== file) throw new Error("This mod can’t be adapted to your copy.");
+        const content = await NodeFS.promises.readFile(file, "utf8");
+        size += content.length;
+        if (size > 180_000) throw new Error("This mod is too large to adapt to your version.");
+        files.push({ path, content });
+      }
+      return { fitSource: { patch: mod.patch, files } };
+    }
+    const currentEdition = (app: string) =>
+      app === "t3" ? editions.phoneVersion() : editorEditions.phoneVersion(app);
+    if (action === "modRevoked") return { revoked: await safety.revokedInstalls(currentEdition) };
+    if (
+      action === "productionBuild" ||
+      action === "standaloneOpen" ||
+      action === "standaloneInstall" ||
+      action === "reopenT3" ||
+      action === "editorUpgrade" ||
+      action === "editorInstall"
+    )
+      await safety.assertAllowed(id ?? "t3");
+    if ((action === "editorRollback" || action === "rollback") && reviewedDigest) {
+      const app = action === "rollback" ? "t3" : id;
+      const blocked = await safety.revokedInstalls(currentEdition);
+      if (!blocked.some((item) => item.app === app && item.latest && item.sha === reviewedDigest))
+        throw new Error("The saved version changed. Refresh Apps & Mods.");
+    }
+    if (action === "modReport") {
+      if (!repo || !revision || !reason?.trim())
+        throw new Error("Say what is wrong with this mod.");
+      await safety.report(repo, revision, reason.trim());
+      return {};
+    }
     if (action === "modUrlPreview") {
       if (!modUrl) throw new Error("Paste a GitHub link to a mod.");
       return { modUrl: await previewGitHubMod(modUrl) };
+    }
+    if (action === "modFilePreview") {
+      if (!owner || owner.isDestroyed()) throw new Error("Open Apps & Mods and try again.");
+      const { dialog } = await import("electron");
+      const picked = await dialog.showOpenDialog({
+        properties: ["openFile", "noResolveAliases"],
+        filters: [{ name: "Mod ZIP", extensions: ["zip"] }],
+      });
+      const file = picked.canceled ? undefined : picked.filePaths[0];
+      if (!file) return {};
+      const stat = await NodeFS.promises.lstat(file);
+      if (!stat.isFile() || stat.size > 4 * 1024 * 1024)
+        throw new Error("Choose a mod ZIP made by an-mod share.");
+      const preview = previewModZip(await NodeFS.promises.readFile(file));
+      openedMods.set(preview.digest, preview);
+      return { modUrl: preview };
     }
     if (action === "modDownload") {
       const entry = (await modReview.list()).find((row) => proposalHash(row) === reviewedDigest);
@@ -3190,6 +3411,7 @@ export function createSourceLauncher(
     if (
       action === "teamSubmit" ||
       action === "modProposal" ||
+      action === "modExportZip" ||
       action === "modSubmit" ||
       action === "modPublish"
     ) {
@@ -3213,43 +3435,82 @@ export function createSourceLauncher(
         selectedChange,
       );
       if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
-      if (action === "modProposal")
+      const digest = proposalHash(proposal);
+      if (action === "modProposal") {
+        const status = await reviewStatus(
+          transport,
+          () => modReview.status(proposal),
+          includeDestination,
+          root,
+          PERSONAL_MODS_REPO,
+          undefined,
+          true,
+        );
+        const ownerLogin = status.destination?.repo?.split("/")[0];
+        const bundle = canonicalModBundle(
+          proposal,
+          digest,
+          ownerLogin ? { author: ownerLogin } : {},
+        );
         return {
           modDraft: proposal,
-          proposalDigest: proposalHash(proposal),
+          proposalDigest: digest,
+          modBundle: { id: bundle.id, path: bundle.path, files: bundle.files },
           // The draft is local. A review status that cannot be read must not hide it.
-          ...(await reviewStatus(
-            transport,
-            () => modReview.status(proposal),
-            includeDestination,
-            root,
-            modSlug(id, proposalHash(proposal)),
-          )),
+          ...status,
+          ...(status.destination
+            ? { destination: { ...status.destination, path: bundle.path } }
+            : {}),
         };
+      }
       if (!owner || owner.isDestroyed() || !reviewedDigest)
-        throw new Error("Review the mod before submitting.");
+        throw new Error(
+          action === "modExportZip"
+            ? "Review the mod before exporting."
+            : "Review the mod before publishing.",
+        );
+      if (action === "modExportZip") {
+        const ownerLogin = repo?.split("/")[0];
+        const result = await exportModZip(
+          proposal,
+          reviewedDigest,
+          undefined,
+          ownerLogin ? { author: ownerLogin } : undefined,
+        );
+        return { exported: result.exported, ...(result.file ? { path: result.file } : {}) };
+      }
       if (action === "teamSubmit") {
         const readyToShare =
           id === "t3"
             ? !(await editions.status()).updatePending
             : Boolean(editorBase?.hasSavedEdition && editorBase.matchesSpec);
-        if (!readyToShare || proposalHash(proposal) !== reviewedDigest)
+        if (!readyToShare || digest !== reviewedDigest)
           throw new Error("The saved mod changed. Open Share mod again.");
         const { service, preview } = teamFor(teamEnv);
         if (!service) throw new TeamModError("unavailable");
         return submitTeam(service, preview, id as SourceModAppId, proposal.mod, proposal.listing);
       }
-      if (!account || proposalHash(proposal) !== reviewedDigest)
+      if (!account || digest !== reviewedDigest)
         throw new Error("Review the mod and account again.");
       await storeAccount(transport, account);
       if (action === "modPublish") {
-        if (!repo || !receiptId) throw new Error("Review the GitHub destination again.");
+        if (!repo) throw new Error("Review the GitHub destination again.");
+        const target = {
+          account,
+          repo,
+          ...(receiptId ? { receiptId } : {}),
+          ...(modPath ? { path: modPath } : {}),
+        };
         return {
           receipt: await modReview.publish(
             proposal,
             reviewedDigest,
-            () => publishModRepository(proposal, reviewedDigest, undefined, repo),
-            { account, receiptId, repo },
+            () =>
+              publishModRepository(proposal, reviewedDigest, undefined, {
+                repo,
+                ...(modPath ? { path: modPath } : {}),
+              }),
+            target,
           ),
         };
       }
@@ -3803,6 +4064,7 @@ export function createSourceLauncher(
         case "editorApplyDraft": {
           if (!expectedWorkspace || !reviewedPatch || installer.active(id))
             throw new Error("Review the changes before building.");
+          const community = await recheckCommunity(id, () => reviewedPatch);
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
           await editorEditions.applyDraft(
@@ -3812,10 +4074,12 @@ export function createSourceLauncher(
             chatSave,
             ...(phone ? [phone] : []),
           );
+          if (community) await safety.keep(id, await currentEdition(id));
           return { applied: true };
         }
         case "editorPreview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");
+          await recheckCommunity(id, () => reviewedPatch);
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
           const built = await editorEditions.preview(id, reviewedPatch);
@@ -3825,11 +4089,16 @@ export function createSourceLauncher(
           });
         }
         case "editorSave": {
-          const saved = await withEditionUrl(await editorEditions.save(id));
-          return saved;
+          const community = await recheckCommunity(id, () => editorEditions.diff(id));
+          const saved = await editorEditions.save(id);
+          if (community) await safety.keep(id, await currentEdition(id));
+          return withEditionUrl(saved);
         }
-        case "editorDiscard":
-          return withEditionUrl(await editorEditions.discard(id, reviewedPatch));
+        case "editorDiscard": {
+          const discarded = await editorEditions.discard(id, reviewedPatch);
+          await safety.discard(id);
+          return withEditionUrl(discarded);
+        }
         case "editorRollback": {
           if (web && packages) {
             packages.holdPage(id);
@@ -3839,7 +4108,10 @@ export function createSourceLauncher(
               return withEditionUrl(await editorEditions.status(id));
             }
           }
-          return withEditionUrl(await editorEditions.rollback(id));
+          const before = await currentEdition(id);
+          const result = await editorEditions.rollback(id);
+          if (before && before !== (await currentEdition(id))) await safety.rolledBack(id, before);
+          return withEditionUrl(result);
         }
         case "editorEnsureOriginal":
           await editorEditions.ensureOriginal(id);
@@ -3876,37 +4148,40 @@ export function createSourceLauncher(
           // Imports only ever land in the draft for review. They carry no review status.
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
-          const patch = await editorEditions.stageImported(id, item.patch, item.base);
+          const origin = originOf(item as SourceModPackage);
+          await safety.check(item.patch, origin);
+          if (!(await allowUntested(id, origin, owner))) return setupReply("cancelled");
+          const patch = await stageCommunityDraft(id, origin, () =>
+            editorEditions.stageImported(id, item.patch, item.base),
+          );
           return { item, patch };
         }
-        case "editorStageCommunity": {
-          if (!owner || owner.isDestroyed() || !reviewedDigest)
-            throw new Error("Refresh Apps & Mods.");
-          // Reject stale requests before setup, then recheck the same commit and bytes after it.
-          await currentStoreMod(id);
-          const ready = await prepareEditorSource();
-          if (ready.setupIssue) return ready;
-          if (owner.isDestroyed()) return setupReply("cancelled");
-          const item = await currentStoreMod(id);
-          const patch = await editorEditions.stageImported(id, item.patch, item.base);
-          return { item, patch };
-        }
+        case "editorStageCommunity":
         case "editorStageUrl": {
-          if (!owner || owner.isDestroyed() || !reviewedDigest || !modUrl)
-            throw new Error("Review the mod before installing it.");
-          // The link can change while setup runs. Install only the bytes the person reviewed.
-          const current = async () => {
-            const preview = await previewGitHubMod(modUrl);
-            if (preview.digest !== reviewedDigest || preview.mod.app !== id)
-              throw new Error("This mod changed on GitHub. Review it again.");
-            return preview.mod;
-          };
-          await current();
+          if (
+            !owner ||
+            owner.isDestroyed() ||
+            !reviewedDigest ||
+            (action === "editorStageUrl") !== !!modUrl
+          )
+            throw new Error(
+              action === "editorStageUrl"
+                ? "Review the mod before installing it."
+                : "Refresh Apps & Mods.",
+            );
+          // Reject stale or blocked requests before setup, then recheck the same bytes after it.
+          const first = await chosenCommunityMod(id);
+          await communityInput(first.mod, first.origin);
+          if ((!first.proven || fit) && !(await allowUntested(id, first.origin, owner)))
+            return setupReply("cancelled");
           const ready = await prepareEditorSource();
           if (ready.setupIssue) return ready;
           if (owner.isDestroyed()) return setupReply("cancelled");
-          const item = await current();
-          const patch = await editorEditions.stageImported(id, item.patch, item.base);
+          const { mod: item, origin } = await chosenCommunityMod(id);
+          const input = await communityInput(item, origin);
+          const patch = await stageCommunityDraft(id, origin, () =>
+            editorEditions.stageImported(id, input, item.base, undefined, fit),
+          );
           return { item, patch };
         }
         case "editorStageTeam": {
@@ -3933,7 +4208,14 @@ export function createSourceLauncher(
           // Setup waits on the person for minutes. The author may have withdrawn or replaced it.
           await requireCurrent();
           if (disposed || owner?.isDestroyed()) return setupReply("cancelled");
-          const result = await editorEditions.stageTeam(id, pkg.patch, pkg.base, teamUpdate(entry));
+          const origin = originOf(pkg);
+          await safety.check(pkg.patch, origin);
+          if (!(await allowUntested(id, origin, owner))) return setupReply("cancelled");
+          await requireCurrent();
+          const result = await stageCommunityDraft(id, origin, () =>
+            editorEditions.stageTeam(id, pkg.patch, pkg.base, teamUpdate(entry)),
+          );
+          if (result.tag !== "Staged") await safety.discard(id);
           return {
             item: pkg,
             patch: result.patch,
@@ -4419,8 +4701,13 @@ export function createSourceLauncher(
           };
         }
         case "apply": {
-          const fromStore = reviewedDigest !== undefined;
-          const item = requireMod(fromStore ? await currentStoreMod("t3") : mod);
+          const chosen = reviewedDigest !== undefined ? await chosenCommunityMod("t3") : undefined;
+          const item = chosen && fit ? validate(chosen.mod) : requireMod(chosen?.mod ?? mod);
+          if (chosen) {
+            await communityInput(chosen.mod, chosen.origin);
+            if ((!chosen.proven || fit) && !(await allowUntested("t3", chosen.origin, owner)))
+              return { setupIssue: "cancelled" as const };
+          }
           if (previewing || (await editions.status()).updatePending)
             throw new Error("Finish your current changes before applying another mod.");
           const ready = await prepareEditor();
@@ -4437,9 +4724,26 @@ export function createSourceLauncher(
           if (saved)
             return { item: saved.patch === item.patch ? item : validate(saved), installedPatches };
           // Setup and installed-patch checks may outlive this public listing.
-          if (fromStore) await currentStoreMod("t3");
+          const current = chosen && (await chosenCommunityMod("t3"));
+          const known =
+            revision ||
+            store.list().some((entry) => entry.patch === item.patch && entry.base === item.base) ||
+            (gitDir &&
+              reviewed?.some((entry) => entry.patch === item.patch && entry.base === item.base));
+          const unlisted = !current && !known ? originOf(item) : undefined;
+          if (unlisted) {
+            await safety.check(item.patch, unlisted);
+            if (!(await allowUntested("t3", unlisted, owner)))
+              return { setupIssue: "cancelled" as const };
+          }
+          const input = current ? await communityInput(current.mod, current.origin) : item.patch;
           installing = undefined;
-          const expected = await editions.apply(item.patch, true);
+          const origin = current?.origin ?? unlisted;
+          const expected = origin
+            ? await stageCommunityDraft("t3", origin, () =>
+                current && fit ? editions.apply(input, true, true) : editions.apply(input, true),
+              )
+            : await editions.apply(input, true);
           const patch = await editions.diff();
           if (gitDir && patch === expected && reviewed?.some((entry) => entry.patch === item.patch))
             installing = { item, patch };
@@ -4466,6 +4770,7 @@ export function createSourceLauncher(
             installer.active("t3")
           )
             throw new Error("Review the changes before building.");
+          const community = await recheckCommunity("t3", () => reviewedPatch);
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
           const clientDir = await editions.applyDraft(
@@ -4475,10 +4780,12 @@ export function createSourceLauncher(
           );
           await publishT3Client(clientDir, undefined, background === true);
           appliedDraft = background !== true;
+          if (community) await safety.keep("t3", await currentEdition("t3"));
           return { applied: true };
         }
         case "preview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");
+          await recheckCommunity("t3", () => reviewedPatch);
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
           if (previewing) await production();
@@ -4495,19 +4802,25 @@ export function createSourceLauncher(
         }
         case "save":
           if (!previewing) throw new Error("Preview this change before saving.");
+          const community = await recheckCommunity("t3", () => editions.diff());
           await editions.save();
+          if (community) await safety.keep("t3", await currentEdition("t3"));
           await refreshStandalone(true);
           if (installing) await team.installed(installing.item);
           installing = undefined;
           // Keep promotes the running preview in place. Preserve its live thread and scroll position.
           previewing = false;
           break;
-        case "rollback":
+        case "rollback": {
+          const before = await currentEdition("t3");
           await editions.rollback();
+          if (before && before !== (await currentEdition("t3")))
+            await safety.rolledBack("t3", before);
           await refreshStandalone(true);
           installing = undefined;
           await production();
           break;
+        }
         case "checkpoints":
           return await editions.checkpoints();
         case "checkpointSave":
@@ -4527,6 +4840,7 @@ export function createSourceLauncher(
         }
         case "discard":
           await editions.discard(reviewedPatch);
+          await safety.discard("t3");
           installing = undefined;
           if (previewing) await production();
           break;
@@ -4802,6 +5116,7 @@ export function createSourceLauncher(
     },
     async editorEdition(id: string, packageVersion?: string) {
       if (isolatedEditions.has(id)) return undefined;
+      await safety.assertAllowed(id);
       const editions = packageEditions(id);
       if (editions.supported(id)) {
         const active = await editions.activeDist(id);

@@ -200,6 +200,28 @@ describe.skipIf(!electronBinary || NodeOS.platform() !== "darwin")(
       expect(step).toMatchObject({ ok: false, code: "ENOTEMPTY" });
     });
 
+    it("removes managed Mac bundles, backups and staging with real app.asar files", async () => {
+      if (!electronBinary) throw new Error("Electron is not installed.");
+      const { world, root } = await makeWorld();
+      const paths = ["OpenWhispr.app", "OpenWhispr.app.prev-test", ".install-test"].map((name) =>
+        NodePath.join(root, name),
+      );
+      for (const path of paths) await put(path, ["Contents", "Resources", "app.asar"], tinyAsar());
+      const bundleModule = new URL("./NativeBundle.ts", import.meta.url).href;
+      const script = `
+        import { uninstallBundle, removeBundleTree } from ${JSON.stringify(bundleModule)};
+        const [app, backup, staging] = ${JSON.stringify(paths)};
+        await uninstallBundle(app);
+        await uninstallBundle(app);
+        await removeBundleTree(backup);
+        await removeBundleTree(staging);
+      `;
+      await execFile(electronBinary, ["--input-type=module", "-e", script], {
+        env: { HOME: world, TMPDIR: world, ELECTRON_RUN_AS_NODE: "1" },
+      });
+      expect(await NodeFSP.readdir(root)).toEqual(["mailspring"]);
+    });
+
     it("removes a source build holding default_app.asar and keeps the profile", async () => {
       const world = await makeWorld();
       const source = NodePath.join(world.base, "source");

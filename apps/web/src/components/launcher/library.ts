@@ -82,7 +82,15 @@ type Runtime = {
   rollback?(id: string, expectedVersion: string, expectedSha256?: string): Promise<Edition>;
   remove(id: string): Promise<void>;
 };
-import { formatLauncherError, mailCraftBlocked, mailCraftQuitMessage } from "./launcherError";
+import {
+  formatLauncherError,
+  mailCraftBlocked,
+  mailCraftQuitMessage,
+  openWhisprRefusal,
+  openWhisprRefusalMessage,
+  openWhisprRemovalBlocked,
+  uninstallQuitMessage,
+} from "./launcherError";
 export { formatLauncherError };
 
 const runtime = (globalThis as typeof globalThis & { launcherPackages?: Runtime }).launcherPackages;
@@ -684,6 +692,7 @@ type Session = {
   composeMod?: "requested" | "preparing" | undefined;
   proposalMessage?: string | undefined;
   proposalWorkspace?: string | undefined;
+  proposalRevision: number;
   panel: "chat" | "mods" | null;
   // Chat stays open next to the Mods drawer while the app pane keeps room.
   modsBesideChat: boolean;
@@ -761,6 +770,7 @@ let session: Session = {
   sideChat: false,
   styleWorkspace: null,
   sourceChat: false,
+  proposalRevision: 0,
   panel: null,
   modsBesideChat: false,
   requestedMod: null,
@@ -952,7 +962,7 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
 export function showModListing(workspace: string, messageId?: string, preparedApp?: string) {
   const ordinary = preparedApp && visibleChatEditor() === preparedApp && !session.styleWorkspace;
   if (
-    session.proposalMessage !== messageId &&
+    (messageId !== undefined || session.proposalMessage !== undefined) &&
     (activeSourceChat(workspace) ||
       ordinary ||
       (!messageId && session.proposalWorkspace === workspace))
@@ -963,6 +973,7 @@ export function showModListing(workspace: string, messageId?: string, preparedAp
         : {}),
       proposalMessage: messageId,
       proposalWorkspace: messageId ? workspace : undefined,
+      proposalRevision: session.proposalRevision + 1,
     });
 }
 export function selectSourceMod(mod: SourceMod | null, reviewedDigest?: string) {
@@ -2630,7 +2641,7 @@ export async function acquire(
 ) {
   if (typeof input !== "string" && "install" in input) {
     const { install } = input;
-    let failureReason: "spaceFailed" | "downloadFailed" | undefined;
+    let failureReason: "spaceFailed" | "downloadFailed" | ReturnType<typeof openWhisprRefusal>;
     const done = await runStoreInstall(
       app.id,
       install,
@@ -2648,6 +2659,7 @@ export async function acquire(
         if (result.status === "failed") {
           if (result.detail === installHints.space) failureReason = "spaceFailed";
           else if (result.detail === installHints.download) failureReason = "downloadFailed";
+          else failureReason = openWhisprRefusal(app.id, result.detail);
         }
         return result;
       },
@@ -3254,6 +3266,12 @@ export async function acquire(
         issue = installSummary;
         repairable = false;
       }
+      const refusal = openWhisprRefusal(app.id, detail);
+      if (refusal) {
+        issue = detail;
+        installSummary = openWhisprRefusalMessage(refusal);
+        repairable = false;
+      }
       if (nativeMailCraft(app.id) && detail === mailCraftQuitMessage()) {
         installSummary = issue = detail;
         repairable = false;
@@ -3837,8 +3855,8 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
     if (receipt) trackAppRemoved(app.id);
     return true;
   } catch (error) {
-    if (mailCraftBlocked(app.id, error)) {
-      patch({ busy: null, error: mailCraftQuitMessage() });
+    if (mailCraftBlocked(app.id, error) || openWhisprRemovalBlocked(app.id, error)) {
+      patch({ busy: null, error: uninstallQuitMessage(app.id) });
       return "busy" as const;
     }
     patch({
