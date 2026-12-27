@@ -33,6 +33,8 @@ async function resolveTool() {
       "ReviewChanges",
       "DiagramReview",
       "Hex",
+      "MeetingReview",
+      "MeetingReviewPanel",
       "NativeGuestWindow",
       "Meetily",
       "OpenWhispr",
