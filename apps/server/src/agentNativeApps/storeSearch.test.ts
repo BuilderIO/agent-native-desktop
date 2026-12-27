@@ -31,6 +31,28 @@ describe("store search", () => {
     ]);
   });
 
+  it("keeps Anarlog and Handy out of search and mod suggestions", () => {
+    for (const query of [
+      "Anarlog",
+      "apple speech",
+      "verify dates and amounts",
+      "missing memo lines",
+    ]) {
+      expect(ids(query)).not.toContain("anarlog");
+      expect(suggestStoreMods(query, "Audio").some((app) => app.id === "anarlog")).toBe(false);
+    }
+    expect(ids("Handy")).not.toContain("handy");
+  });
+
+  it("fills all three suggestion slots even when a hidden mod matches best", () => {
+    const matches = suggestStoreMods(
+      "check names against transcript correct speaker labels replace repeated names",
+      "Audio",
+    );
+    expect(matches.flatMap((app) => app.mods)).toHaveLength(3);
+    expect(matches.map((app) => app.id).sort()).toEqual(["meetily", "openwhispr"]);
+  });
+
   it("finds Meetily Community and both meeting copy tools in Audio", () => {
     expect(ids("Meetily")[0]).toBe("meetily");
     expect(ids("manual speaker labels")).toContain("meetily");
@@ -147,6 +169,11 @@ describe("store search", () => {
     for (const { appId, id, name } of rows) {
       const app = storeSearchCatalog.find((entry) => entry.id === appId);
       const key = appId + ":" + id;
+      if (appId === "handy" || appId === "anarlog") {
+        expect(app).toBeUndefined();
+        expect(ids(key)).not.toContain(appId);
+        continue;
+      }
       expect(
         app?.mods.filter((mod) => mod.id === id),
         key,

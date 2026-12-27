@@ -10,24 +10,30 @@ export function mailCraftBlocked(id: string, error: unknown) {
   return id === "mailcraft" && formatLauncherError(error, "") === mailCraftQuitMessage();
 }
 
-export function openWhisprRemovalBlocked(id: string, error: unknown) {
-  if (id !== "openwhispr") return false;
+export function nativeRemovalBlocked(app: { id: string; name: string }, error: unknown) {
+  if (mailCraftBlocked(app.id, error)) return true;
   const detail = formatLauncherError(error, "");
   return (
-    detail === "Quit the running isolated OpenWhispr instance before removing it." ||
-    detail ===
-      "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native."
+    detail === `Quit ${app.name} before removing it.` ||
+    detail === `Close ${app.name} before removing it.` ||
+    detail === `Quit the other copy of ${app.name} before removing this one.` ||
+    detail === `Quit the running isolated ${app.name} instance before removing it.` ||
+    detail === `Quit ${app.name} first, then try again in Agent-Native.` ||
+    (app.id === "openwhispr" &&
+      detail ===
+        "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.")
   );
 }
 
-export function uninstallQuitMessage(id: string) {
-  return id === "openwhispr"
+export function uninstallQuitMessage(app: { id: string; name: string }) {
+  if (app.id === "mailcraft") return mailCraftQuitMessage();
+  return app.id === "openwhispr"
     ? m(
         msg(
           "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
         ),
       )
-    : mailCraftQuitMessage();
+    : m(msg`Quit ${{ name: app.name }}, then uninstall it.`);
 }
 
 // Only these exact host refusals are safe to show in place of a generic install failure.
