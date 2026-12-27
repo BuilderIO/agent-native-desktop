@@ -103,6 +103,17 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     ],
   },
   {
+    id: "hex",
+    name: "Hex",
+    version: "3.9.1",
+    source: "https://github.com/anomalyco/hex",
+    website: "https://anoma.ly/hex",
+    summary: msg("Dictate offline on an Apple silicon Mac with macOS 15 or later."),
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: nativeToolListings.filter((mod) => mod.appId === "hex"),
+  },
+  {
     id: "helio",
     name: "Helio",
     version: "3.18",
@@ -158,7 +169,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://handy.computer/",
     summary: msg("Dictate into any text field with speech recognition on your Mac."),
     category: msg("Audio"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: handyToolListings,
   },
   {

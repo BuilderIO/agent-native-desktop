@@ -134,9 +134,11 @@ it.each([
 );
 
 it.each([
+  { id: "handy", name: "Handy", kind: "native", version: "0.10.3" },
   { id: "drawio", name: "draw.io Desktop", kind: "native", version: "32.8.8" },
   { id: "zed", name: "Zed", kind: "native", version: "1.33.0" },
   { id: "ghostty", name: "Ghostty", kind: "native", version: "1.4.0" },
+  { id: "hex", name: "Hex", kind: "native", version: "3.9.1" },
   { id: "univer", name: "Univer Sheets", kind: "localBuild", version: "1.6.3" },
   { id: "drawdb", name: "drawDB", kind: "localWeb", version: "8eb1a425b59b" },
   { id: "stackedit", name: "StackEdit", kind: "localWeb", version: "f4f33d3882d2" },

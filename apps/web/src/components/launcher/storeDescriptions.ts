@@ -574,11 +574,14 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   immich: msg(
     "Immich is an open-source alternative to Google Photos. Browse a timeline, organize albums and mark favorites in a library that stays on this computer.",
   ),
+  hex: msg(
+    "Hex types what you say at the cursor using a speech model you download to your Mac. Hold your shortcut to dictate, then release it to insert the text.",
+  ),
   musescore: msg(
     "MuseScore Studio is a free, open-source music notation and engraving suite built as an alternative to Sibelius, Finale and Dorico. Write full orchestral scores, lead sheets and guitar tablature with live playback inside an isolated Apple silicon profile.",
   ),
   handy: msg(
-    "Handy turns speech into text on your Mac. Download a speech model once, then dictate offline or transcribe an audio file. The optional tools work on a copy of a Handy JSON transcript.",
+    "Download a speech model once to dictate offline or transcribe audio files on your Mac with Handy. Its optional tools let you edit a copy of a Handy JSON transcript.",
   ),
   helio: msg(
     "Helio is a free, open-source linear music sequencer and piano roll alternative to FL Studio and Logic Pro for sketching melodies and harmonic arrangements. Organize multi-track MIDI ideas with real-time scale highlighting and built-in versioning inside an isolated Apple silicon profile.",
@@ -1344,6 +1347,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Never scans ports, follows redirects or executes package.json scripts automatically"),
     msg("Optional reversible mods for Quick Story Jump and Responsive Viewport Bar"),
   ],
+  hex: [
+    msg("Dictate offline after downloading a speech model"),
+    msg("Search History to find a previous dictation"),
+    msg("Combine several recordings into one text file with Batch transcription"),
+    msg("Add names and acronyms from a sample of text with Vocabulary from writing"),
+  ],
   musescore: [
     msg("Engrave orchestral scores, lead sheets, chord symbols and guitar tablature"),
     msg("Edit with palettes for clefs, key signatures, dynamics and articulations"),
@@ -1462,6 +1471,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   rustyfiles: msg(
     "Runs the verified official beta release with no modified binary. Requires macOS 26 or later. Not endorsed by the RustyFiles author.",
+  ),
+  hex: msg(
+    "Requires an Apple silicon Mac with macOS 15 or later. This independent integration uses the official Hex release under the MIT license.",
   ),
   musescore: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary or MuseHub installer. Not endorsed by Muse Group.",
