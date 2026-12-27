@@ -262,7 +262,12 @@ function compatibleRust(version: string, minMinor: number) {
 }
 
 function requiresTrunk(spec: RustTrunkEditorSourceSpec) {
-  return spec.build !== "xtask-web" && spec.id !== "effectcraft" && spec.id !== "filmcraft";
+  return (
+    spec.build !== "mailcraft-mac" &&
+    spec.build !== "xtask-web" &&
+    spec.id !== "effectcraft" &&
+    spec.id !== "filmcraft"
+  );
 }
 
 function compatibleTrunk(version: string, expected: string) {
@@ -605,6 +610,7 @@ export function createEditorBuildTools(
     rustcPath: string,
     cargoPath: string,
     minMinor: number,
+    wasm = true,
   ): Promise<{ rustc: string; cargo: string } | undefined> {
     // Probe outside any editor checkout and without an inherited toolchain override so a
     // rustup proxy reports the host default, never an editor-pinned toolchain it may lack.
@@ -623,6 +629,7 @@ export function createEditorBuildTools(
         return undefined;
       const sysroot = await probeExec(rustcPath, ["--print", "sysroot"], probeEnv);
       if (
+        wasm &&
         !(
           await exists(NodePath.join(sysroot, "lib/rustlib/wasm32-unknown-unknown/lib"))
         )?.isDirectory()
@@ -656,7 +663,10 @@ export function createEditorBuildTools(
     return validRustPair(rustc, cargo, minMinor);
   }
 
-  async function findRust(minMinor: number): Promise<{ rustc: string; cargo: string } | undefined> {
+  async function findRust(
+    minMinor: number,
+    wasm: boolean,
+  ): Promise<{ rustc: string; cargo: string } | undefined> {
     const managed = await managedRust(minMinor);
     if (managed) return managed;
     for (const bin of search) {
@@ -664,6 +674,7 @@ export function createEditorBuildTools(
         NodePath.join(bin, "rustc"),
         NodePath.join(bin, "cargo"),
         minMinor,
+        wasm,
       );
       if (found) return found;
     }
@@ -1216,9 +1227,9 @@ export function createEditorBuildTools(
     const needsTrunk = requiresTrunk(spec);
     const [git, rust, trunk, bindgen, linker] = await Promise.all([
       findGit(),
-      findRust(spec.minRustMinor),
+      findRust(spec.minRustMinor, spec.build !== "mailcraft-mac"),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
-      findWasmBindgen(spec.wasmBindgen),
+      spec.build === "mailcraft-mac" ? undefined : findWasmBindgen(spec.wasmBindgen),
       macLinker(spec, signal),
     ]);
     signal?.throwIfAborted();
@@ -1226,14 +1237,17 @@ export function createEditorBuildTools(
     if (!git) missing.push("git");
     if (!rust) missing.push("rust");
     if (needsTrunk && !trunk) missing.push("trunk");
-    if (!bindgen) missing.push("wasm-bindgen");
+    if (spec.build !== "mailcraft-mac" && !bindgen) missing.push("wasm-bindgen");
     if (!linker) missing.push("linker");
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
       const needed: Record<(typeof missing)[number], string> = {
         linker: linkerRelease.title,
         git: "git 2.38+",
-        rust: `Rust 1.${spec.minRustMinor}+ with wasm32-unknown-unknown target`,
+        rust:
+          spec.build === "mailcraft-mac"
+            ? `Rust 1.${spec.minRustMinor}+`
+            : `Rust 1.${spec.minRustMinor}+ with wasm32-unknown-unknown target`,
         trunk: "trunk 0.21+",
         "wasm-bindgen": `wasm-bindgen ${spec.wasmBindgen}`,
       };
@@ -1449,12 +1463,18 @@ export function createEditorBuildTools(
     }
     const needsTrunk = requiresTrunk(spec);
     const [rust, trunk, bindgen, linker] = await Promise.all([
-      findRust(spec.minRustMinor),
+      findRust(spec.minRustMinor, spec.build !== "mailcraft-mac"),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
-      findWasmBindgen(spec.wasmBindgen),
+      spec.build === "mailcraft-mac" ? undefined : findWasmBindgen(spec.wasmBindgen),
       macLinker(spec),
     ]);
-    if (!rust || (needsTrunk && !trunk) || !bindgen || !linker || (program === "trunk" && !trunk)) {
+    if (
+      !rust ||
+      (needsTrunk && !trunk) ||
+      (spec.build !== "mailcraft-mac" && !bindgen) ||
+      !linker ||
+      (program === "trunk" && !trunk)
+    ) {
       throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
     }
     // The selected Rust binaries come first and every cargo bin directory (rustup proxies)
@@ -1468,7 +1488,7 @@ export function createEditorBuildTools(
     );
     const path = [
       NodePath.dirname(rust.rustc),
-      NodePath.dirname(bindgen),
+      ...(bindgen ? [NodePath.dirname(bindgen)] : []),
       trunk && NodePath.dirname(trunk),
       NodePath.dirname(git),
       ...(env.PATH ?? "").split(NodePath.delimiter).filter((dir) => dir && !cargoBinDirs.has(dir)),
@@ -1476,7 +1496,7 @@ export function createEditorBuildTools(
       .filter(Boolean)
       .join(NodePath.delimiter);
     return {
-      program: program === "cargo" ? rust.cargo : program === "wasm-bindgen" ? bindgen : trunk!,
+      program: program === "cargo" ? rust.cargo : program === "wasm-bindgen" ? bindgen! : trunk!,
       env: {
         ...env,
         PATH: path,

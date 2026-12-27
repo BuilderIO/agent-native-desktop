@@ -750,7 +750,9 @@ export const make = Effect.gen(function* () {
       yield* electronWindow.destroyAll;
       return Option.none();
     }
+    const windowClosed = () => window.isDestroyed() || window.webContents.isDestroyed();
     window.webContents.on("dom-ready", () => {
+      if (windowClosed()) return;
       void trackHostComposition(window.webContents).catch(() => {});
     });
     window.webContents.on("will-attach-webview", (event, webPreferences, params) => {
@@ -961,6 +963,7 @@ export const make = Effect.gen(function* () {
       noteWindowInput(window, input, environment.platform),
     );
     window.webContents.on("did-attach-webview", (_event, contents) => {
+      if (windowClosed() || contents.isDestroyed()) return;
       contents.on("focus", () => {
         if (!window.isDestroyed()) noteFocusedGuest(window, contents);
       });
@@ -1229,6 +1232,7 @@ export const make = Effect.gen(function* () {
       return { action: "deny" } as const;
     };
     window.webContents.setWindowOpenHandler((details) => {
+      if (windowClosed()) return { action: "deny" };
       if (details.url !== "about:blank" || !allowedThreadPopoutNames.delete(details.frameName)) {
         return openWebLink(details);
       }
@@ -1250,7 +1254,7 @@ export const make = Effect.gen(function* () {
     });
     if (launcherEnabled) {
       window.webContents.on("did-frame-finish-load", (_event, main, processId, routingId) => {
-        if (main) return;
+        if (main || windowClosed()) return;
         const frame = Electron.webFrameMain.fromId(processId, routingId);
         if (
           !frame ||
@@ -1265,6 +1269,7 @@ export const make = Effect.gen(function* () {
         if (script) void frame.executeJavaScript(script).catch(() => undefined);
       });
       window.webContents.on("will-frame-navigate", (event) => {
+        if (windowClosed()) return;
         const source = event.initiator?.url;
         if (
           source &&
@@ -1335,6 +1340,7 @@ export const make = Effect.gen(function* () {
       environment.platform,
     );
     window.webContents.on("did-create-window", (popout, { frameName }) => {
+      if (windowClosed()) return;
       threadPopouts.set(frameName, popout);
       // The app runs in this window's page. A covered or minimized page stops its frames,
       // timers and resize observers, which would freeze every pop-out it draws.
@@ -1349,13 +1355,13 @@ export const make = Effect.gen(function* () {
           window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true, frameName);
         }
         popout.on("enter-full-screen", () => {
-          if (!window.isDestroyed()) {
+          if (!windowClosed()) {
             window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, true, frameName);
           }
         });
         popout.on("leave-full-screen", () => {
           syncMacosWindowButtons(popout);
-          if (!window.isDestroyed()) {
+          if (!windowClosed()) {
             window.webContents.send(WINDOW_FULLSCREEN_STATE_CHANNEL, false, frameName);
           }
         });
@@ -1372,7 +1378,7 @@ export const make = Effect.gen(function* () {
       });
       popout.once("closed", () => {
         threadPopouts.delete(frameName);
-        if (threadPopouts.size === 0 && !window.isDestroyed()) {
+        if (threadPopouts.size === 0 && !windowClosed()) {
           holdBackgroundThrottlingOff(window.webContents, "thread-popouts", false);
         }
       });
@@ -1387,7 +1393,7 @@ export const make = Effect.gen(function* () {
       environment.platform === "darwin"
         ? undefined
         : makeAltMenuTap(() => {
-            if (window.isDestroyed()) return;
+            if (windowClosed()) return;
             Electron.Menu.getApplicationMenu()?.popup({
               window,
               x: 0,
@@ -1401,9 +1407,10 @@ export const make = Effect.gen(function* () {
       window.on("blur", altMenuTap.reset);
       // A focused Browser page receives the keys instead of the app page.
       window.webContents.on("did-attach-webview", (_event, contents) => {
+        if (windowClosed() || contents.isDestroyed()) return;
         contents.on("before-input-event", (_inputEvent, input) => {
           // Agent input reaches unfocused pages too; only a page holding keyboard focus counts.
-          if (window.isDestroyed() || !contents.isFocused() || contents.focusedFrame === null) {
+          if (windowClosed() || !contents.isFocused() || contents.focusedFrame === null) {
             return;
           }
           altMenuTap.onKey(input);
@@ -1414,9 +1421,10 @@ export const make = Effect.gen(function* () {
       });
     }
     window.webContents.on("before-input-event", (event, input) => {
+      if (windowClosed()) return;
       noteWindowInput(window, input, environment.platform);
       quitShortcutHandler(event, input);
-      if (window.isDestroyed()) return;
+      if (windowClosed()) return;
       altMenuTap?.onKey(input);
       // Cmd/Ctrl+W reaches the renderer; DevTools uses the native menu shortcut.
       window.webContents.setIgnoreMenuShortcuts(
@@ -1433,7 +1441,7 @@ export const make = Effect.gen(function* () {
       }
     });
     window.webContents.on("input-event", (_event, input) => {
-      if (window.isDestroyed()) return;
+      if (windowClosed()) return;
       if (input.type === "mouseDown" || input.type === "mouseWheel") altMenuTap?.disarm();
       if (input.type === "gestureScrollBegin") {
         window.webContents.send(TRACKPAD_SCROLL_BEGIN_CHANNEL);
@@ -1443,7 +1451,7 @@ export const make = Effect.gen(function* () {
     });
     // Ctrl+wheel bypasses menus; guest contents emit their own zoom-changed event.
     window.webContents.on("zoom-changed", (_event, direction) => {
-      if (window.isDestroyed()) return;
+      if (windowClosed()) return;
       runFork(zoomWindow(window, direction));
     });
 
@@ -1524,6 +1532,7 @@ export const make = Effect.gen(function* () {
     };
 
     window.webContents.on("did-finish-load", () => {
+      if (windowClosed()) return;
       if (
         environment.isDevelopment &&
         !isSameOriginRendererNavigation({
