@@ -24871,12 +24871,11 @@
   ],
   "0e4c8e0c29314ae1": "Enviar e adaptar",
   "1aa42cc69c9edd9a": "As verificações básicas encontraram itens para você saber:",
-  "ca8ca5212e916b64": "As verificações básicas não bloquearam nada.",
   "0cd92fe28a45ab41": ["Conecta-se a ", ["hosts"]],
   "6fee8b3ea1781f8f": [["name"], " encontrou um problema sério: ", ["summary"]],
+  "0dc3c50e784a610c": "A IA não encontrou problemas de segurança evidentes no código.",
   "e38e688202faebb4": [["name"], " verificou: ", ["summary"]],
   "fe6cafeb6cd951e9": [["name"], " está verificando o código…"],
-  "d6402d1034afae0a": "Nenhuma verificação por IA foi executada. Conecte o Claude para adicionar uma.",
   "fa1f038da0691aa6": ["Não verificado. O ", ["name"], " não concluiu a verificação."],
   "8cbfc095d9631275": [
     ["name"],
@@ -24890,7 +24889,6 @@
   "b9d10c4da9c425df": ["Continue somente se você confia em ", ["author"], "."],
   "226daa4fb2fc797c": "Continue somente se você confia no autor dele.",
   "08b4cfabaa24b1e7": "Experimente a alteração no app e depois mantenha-a ou cancele-a.",
-  "85b1fc3af2da8734": "Testar sem verificação de IA",
   "434e56cd74e98446": "Pause",
   "201d23b39a70d0df": "Resume",
   "885ca294f14a1aa3": "Uninstall mod",
@@ -27171,5 +27169,6 @@
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Preencha o endereço localhost para Vite, Next.js, Astro ou Storybook com um clique. Ele não verifica suas portas.",
   "35c494ce59241844": "Ajuste um JPEG a um limite de tamanho, como 50 KB, sem adivinhar no controle de qualidade.",
-  "cd77838e7bccb0ef": "Encerre o MailCraft primeiro para salvar seu trabalho."
+  "cd77838e7bccb0ef": "Encerre o MailCraft primeiro para salvar seu trabalho.",
+  "5fec83414b289652": "O mod cancelado ainda pode estar em execução. Salve seu trabalho e abra o app novamente."
 }
