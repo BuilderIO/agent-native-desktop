@@ -102,15 +102,12 @@ import {
   acquire,
   closeEditor,
   editors,
-  editionTabs,
   framePainted,
   liveTab,
   noteGuestVerified,
-  noteModChanges,
   restoreEditorTab,
   toggleDrawer,
   setEditor,
-  setTabEdition,
   t3App,
 } from "./library";
 import { reloadApp } from "./appRestarts";
@@ -1274,45 +1271,5 @@ it("does not prompt again or hide Retry when two switches start close together",
     await expect.element(button("Switch to local edition")).not.toBeInTheDocument();
   } finally {
     closeEditor("excalidraw");
-  }
-});
-
-it("keeps an unsaved browser draft mounted when rolling back MailCraft for Mac", async () => {
-  vi.clearAllMocks();
-  const app = editors.find((entry) => entry.id === "mailcraft")!;
-  const url = "https://mailcraft.artcraft.invalid/";
-  let rolledBack = false;
-  mocks.source.mockImplementation(async ({ action }) => {
-    if (action === "editorRollback") rolledBack = true;
-    return { nativeReady: true, prepared: true, canRollback: !rolledBack, activeVersion: "0.19.0" };
-  });
-  await acquire(app, "open");
-  setTabEdition(app.id, url);
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <div className="h-screen">
-        <LauncherSurface>
-          <div>home</div>
-        </LauncherSurface>
-      </div>
-    </GTProvider>,
-  );
-  try {
-    const frame = () => screen.container.querySelector('[data-testid="frame-mailcraft"] iframe');
-    const original = frame();
-    expect(original).toBeTruthy();
-    const draft = page.getByLabelText("mailcraft unsaved board");
-    await draft.fill("Unsent message");
-    await advanced(app.id, "restore");
-    await vi.waitFor(() => expect(rolledBack).toBe(true));
-    await vi.waitFor(() => expect(hasAdvancedAction(app.id, "restore")).toBe(false));
-    expect(liveTab(app.id)?.url).toBe(url);
-    expect(editionTabs(app.id)).toHaveLength(0);
-    noteModChanges([{ appId: app.id, id: "mailcraft-split-inbox", update: true }]);
-    expect(liveTab(app.id)?.pendingMods?.size ?? 0).toBe(0);
-    expect(frame()).toBe(original);
-    await expect.element(draft).toHaveValue("Unsent message");
-  } finally {
-    closeEditor(app.id);
   }
 });

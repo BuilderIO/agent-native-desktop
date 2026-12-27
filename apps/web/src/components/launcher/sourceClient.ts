@@ -286,10 +286,6 @@ type Request = {
     | "blenderAction"
     | "blenderRemove"
     | "appflowyStatus"
-    | "mailcraftLaunch"
-    | "mailcraftChooseMailbox"
-    | "mailcraftBringMail"
-    | "mailcraftPreviousMailbox"
     | "appflowyLaunch"
     | "appflowyLaunchPreview"
     | "appflowySetAssistant"
@@ -353,7 +349,6 @@ type Request = {
   reviewedPatch?: string;
   chatSave?: ChatSave;
   reviewedUrl?: string;
-  mailboxId?: string;
   id?: string;
   force?: boolean;
   reload?: boolean;
@@ -513,11 +508,6 @@ type Reply = Partial<SourceStatus> & {
   downloads?: boolean;
   verification?: AppVerifyImportResult;
   editionId?: string;
-  nativeReady?: boolean;
-  mailcraftRunning?: boolean;
-  mailcraftPrevious?: boolean;
-  mailcraftHasMail?: boolean;
-  mailcraftCopies?: readonly { id: string; date: number }[];
   editionUrl?: string;
   css?: string;
   draftDigest?: string;

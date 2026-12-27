@@ -705,8 +705,6 @@ async function applyUpdate(
           "The selected mod update was verified.",
     };
   }
-  if (row?.failure?.kind === "mailcraft-running")
-    return { status: "failed", message: message(MOD_JOB_FAILURE_TEXT["mailcraft-running"]) };
   if (!durable && row && failedUpdate(row)) await refresh();
   return notVerified;
 }
@@ -989,7 +987,6 @@ async function removeReviewed(id: string, fromChat = false, expectedApp?: string
     // A different window can remove the same mod while our request is in flight.
     if (row && row.attempt?.id !== attempt) return "busy";
     if (!row || contact.phase !== "live" || state.error || isPending(row)) return "failed";
-    if (row.failure?.kind === "mailcraft-running") return "busy";
     return verified(row) ? "ok" : "failed";
   }
   const result = fromChat ? await remove() : await removeWithRecovery({ appId, modId: id }, remove);

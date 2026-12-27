@@ -675,14 +675,14 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
   expect(writes()).toEqual([{ action: "editorUpgrade", id: "excalidraw" }]);
 });
 
-it("offers Reopen after updating an open SolidCraft without remounting its document", async () => {
-  const app = editors.find((entry) => entry.id === "solidcraft")!;
+it("offers Reopen after updating an open MailCraft without remounting its document", async () => {
+  const app = editors.find((entry) => entry.id === "mailcraft")!;
   const reload = vi.fn();
   const status = {
     prepared: true,
     saved: true,
-    version: "0.62.0",
-    activeVersion: "0.61.0",
+    version: "0.19.0",
+    activeVersion: "0.17.1",
     updatePending: true,
   };
   source.mockReset().mockImplementation(async ({ action }) => {
@@ -698,9 +698,9 @@ it("offers Reopen after updating an open SolidCraft without remounting its docum
   await acquire({ ...app, url: "about:blank" }, "open");
   try {
     await using screen = await render(<Drawer id={app.id} onEditionChange={reload} />);
-    await button("Update SolidCraft").click();
+    await button("Update MailCraft").click();
     await expect
-      .element(screen.getByText("Updates applied. Reopen SolidCraft to use them."))
+      .element(screen.getByText("Updates applied. Reopen MailCraft to use them."))
       .toBeVisible();
     await expect.element(button("Reopen")).toBeEnabled();
     expect(liveTab(app.id)?.pendingMods).toContain("source-edition");

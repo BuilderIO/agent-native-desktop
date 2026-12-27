@@ -13,8 +13,6 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeUtil from "node:util";
 import * as NodeZlib from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
-import { mailCraftSourcePatch } from "./MailCraftSource.ts";
-import { nativeMailCraftSpec } from "./MailCraftApp.ts";
 import type { GetStage } from "./BackgroundGet.ts";
 import {
   type EditorSourceEditionsOptions,
@@ -1150,7 +1148,7 @@ function makeTestZip(files: Record<string, string>) {
 async function createCoordinatedHarness(
   basePath: string,
   app: {
-    readonly id: "figcraft" | "photocraft" | "effectcraft" | "solidcraft";
+    readonly id: "figcraft" | "photocraft" | "effectcraft" | "mailcraft";
     readonly name: string;
     readonly webDir: string;
     readonly canvasId: string;
@@ -1315,21 +1313,19 @@ async function createCoordinatedHarness(
   };
 }
 
-it("updates and restores the SolidCraft package and both saved changes inside the weekly interval", async () => {
-  await using tmp = await NodeFSP.mkdtempDisposable(
-    NodePath.join(NodeOS.tmpdir(), "solid-update-"),
-  );
-  const id = "solidcraft";
-  const webDir = "apps/solidcraft-web";
+it("updates and restores the MailCraft package and both saved changes inside the weekly interval", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mail-update-"));
+  const id = "mailcraft";
+  const webDir = "apps/mailcraft-web";
   const h = await createCoordinatedHarness(tmp.path, {
     id,
-    name: "SolidCraft",
+    name: "MailCraft",
     webDir,
-    canvasId: "solidcraft_canvas",
+    canvasId: "mailcraft_canvas",
     basePatchesDir: () => undefined,
     wasmBindgen: "0.2.129",
-    v1: "0.61.0",
-    v2: "0.62.0",
+    v1: "0.17.1",
+    v2: "0.19.0",
   });
   using fetch = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(new Response(h.zip1));
   const old = h.makeStack();
@@ -1340,11 +1336,11 @@ it("updates and restores the SolidCraft package and both saved changes inside th
     const file = NodePath.join(ws, webDir, "src/web.rs");
     await NodeFSP.writeFile(
       file,
-      (await NodeFSP.readFile(file, "utf8")).replace("Stock", "Check bed fit"),
+      (await NodeFSP.readFile(file, "utf8")).replace("Stock", "Split inbox"),
     );
     await NodeFSP.writeFile(
       NodePath.join(ws, "crates/export/src/encode.rs"),
-      "// Compare blanks\n",
+      "// Check audience\n",
     );
     await old.editions.preview(id, await old.editions.diff(id));
     await old.editions.save(id);
@@ -1378,12 +1374,12 @@ it("updates and restores the SolidCraft package and both saved changes inside th
     onBeforeRollback: launcher.beforeEditorRollback,
     resolveEdition: launcher.editorEdition,
   });
-  const url = "t3code-dev://solidcraft.artcraft.invalid/";
+  const url = "t3code-dev://mailcraft.artcraft.invalid/";
   const checkPage = async (version: string) => {
     const wasm = await (await packages.serve(new Request(url + "app.wasm"))).text();
     expect(wasm).toContain("built:" + version);
-    expect(wasm).toContain("Check bed fit");
-    expect(wasm).toContain("Compare blanks");
+    expect(wasm).toContain("Split inbox");
+    expect(wasm).toContain("Check audience");
   };
   const check = async (version: string) => {
     const installed = await NodeFSP.readFile(
@@ -1400,29 +1396,29 @@ it("updates and restores the SolidCraft package and both saved changes inside th
   };
   const update = () => launcher.handle({ action: "editorUpgrade", id });
   try {
-    await check("0.61.0");
+    await check("0.17.1");
     fetch.mockResolvedValueOnce(new Response(h.zip2));
     await update();
-    await checkPage("0.61.0");
-    await check("0.62.0");
+    await checkPage("0.17.1");
+    await check("0.19.0");
     await launcher.handle({ action: "editorRollback", id });
-    await checkPage("0.62.0");
-    await check("0.61.0");
+    await checkPage("0.19.0");
+    await check("0.17.1");
 
     fetch.mockResolvedValueOnce(new Response(h.zip1));
     await expect(update()).rejects.toThrow();
-    await checkPage("0.61.0");
+    await checkPage("0.17.1");
     fetch.mockResolvedValueOnce(new Response(h.zip2));
     await update();
-    await checkPage("0.61.0");
+    await checkPage("0.17.1");
     packages.close();
     open = false;
-    await check("0.62.0");
+    await check("0.19.0");
     await launcher.handle({ action: "editorRollback", id });
-    await checkPage("0.62.0");
+    await checkPage("0.19.0");
     packages.close();
     open = false;
-    await check("0.61.0");
+    await check("0.17.1");
     open = false;
     fetch.mockResolvedValueOnce(new Response(h.zip2));
     // A previous Desktop updated the edition alone.
@@ -1431,13 +1427,13 @@ it("updates and restores the SolidCraft package and both saved changes inside th
       updatePending: true,
     });
     await update();
-    await check("0.62.0");
+    await check("0.19.0");
 
     // A source-only rollback left the newer package installed.
     open = false;
     await old.editions.rollback(id);
     await update();
-    await check("0.62.0");
+    await check("0.19.0");
     expect(fetch).toHaveBeenCalledTimes(5);
   } finally {
     await launcher.dispose();
@@ -8522,183 +8518,4 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
       await NodeFSP.readFile(NodePath.join(workspace, "crates/store/src/file_b.rs"), "utf8"),
     ).toBe("pub const B: u32 = 2;\n");
   });
-});
-
-async function installedMailCraft(root: string) {
-  const source = NodePath.join(root, "source");
-  const revision = await makeFixtureRepo(source, {
-    ...renderPreimages([mailCraftSourcePatch], {}),
-    "crates/core/src/lib.rs": "",
-    "Cargo.toml": "[workspace]",
-  });
-  const fontsSource = NodePath.join(root, "fonts");
-  const fontsRevision = await makeFixtureRepo(fontsSource, { "README.md": "fonts" });
-  const upstream = editorSourceById("mailcraft");
-  if (upstream?.kind !== "rust-trunk") throw new Error("Missing MailCraft source");
-  const profile = NodePath.join(root, "profile");
-  expect(validEditorPatch(nativeMailCraftSpec(upstream), mailCraftSourcePatch)).toBe(false);
-  const browser = NodePath.join(profile, "mailcraft", "editions.json");
-  await NodeFSP.mkdir(NodePath.dirname(browser), { recursive: true });
-  await NodeFSP.writeFile(browser, "retained browser edition");
-  let running = false;
-  let compiled = "original";
-  let builds = 0;
-  const options: EditorSourceEditionsOptions = {
-    beforeEditionSwitch: async () => {
-      if (running) throw new Error("Quit MailCraft first.");
-    },
-    resolveSpec: (id) =>
-      id === "mailcraft"
-        ? nativeMailCraftSpec({ ...upstream, revision, source, fontsSource, fontsRevision })
-        : undefined,
-    env: {
-      PATH: await makeFakeTools(NodePath.join(root, "bin"), NodePath.join(root, "sysroot")),
-    },
-    freeBytes: async () => 64e9,
-    buildCommand: async ({ distDir, workspace }) => {
-      builds++;
-      // Linux and dev builds already provide sha2. The Mac release must declare it too.
-      const manifest = await NodeFSP.readFile(
-        NodePath.join(workspace, "apps/mailcraft/Cargo.toml"),
-        "utf8",
-      );
-      expect(manifest).toContain(
-        `[target.'cfg(target_os = "macos")'.dependencies]\nsha2 = { workspace = true }`,
-      );
-      const file = NodePath.join(distDir, "MailCraft.app/Contents/MacOS/MailCraft");
-      await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
-      await NodeFSP.writeFile(file, compiled);
-    },
-  };
-  const restart = () => createEditorSourceEditions(profile, options);
-  const editions = restart();
-  await editions.ensureTools("mailcraft", async () => true);
-  await editions.installBase("mailcraft");
-  const dock = NodePath.join(profile, "mailcraft-mac", "MailCraft.app");
-  const executable = NodePath.join(dock, "Contents/MacOS/MailCraft");
-  return {
-    editions,
-    restart,
-    dock,
-    executable,
-    browser,
-    builds: () => builds,
-    setRunning(value: boolean) {
-      running = value;
-    },
-    compile(value: string) {
-      compiled = value;
-    },
-  };
-}
-
-it.each(["old moved", "new placed", "receipt staged"])(
-  "restores MailCraft from the committed edition after interruption (%s)",
-  async (point) => {
-    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mailcraft-"));
-    const app = await installedMailCraft(tmp.path);
-    const dir = NodePath.dirname(app.dock);
-    const receipt = NodePath.join(dir, "editions.json");
-    const original = await NodeFSP.readFile(receipt, "utf8");
-    const mailbox = NodePath.join(tmp.path, "profile/mailcraft/MailCraft/mailboxes/selected");
-    await NodeFSP.mkdir(NodePath.dirname(mailbox), { recursive: true });
-    await NodeFSP.writeFile(mailbox, "default");
-    const stage = await NodeFSP.mkdtemp(NodePath.join(dir, ".publish-"));
-    await NodeFSP.rename(NodePath.join(app.dock, "Contents"), NodePath.join(stage, "old"));
-    if (point !== "old moved") {
-      await NodeFSP.mkdir(NodePath.dirname(app.executable), { recursive: true });
-      await NodeFSP.writeFile(app.executable, "uncommitted");
-    }
-    if (point === "receipt staged")
-      await NodeFSP.writeFile(
-        NodePath.join(dir, ".editions-" + "a".repeat(32) + ".tmp"),
-        "uncommitted",
-      );
-    const restarted = app.restart();
-    expect(await restarted.canLaunchMailCraft()).toBe(true);
-    expect(await restarted.activeDist("mailcraft", true)).toBeUndefined();
-    app.setRunning(true);
-    await expect(restarted.activeDist("mailcraft")).rejects.toThrow("Quit MailCraft");
-    app.setRunning(false);
-    if (point === "new placed") await restarted.installBase("mailcraft");
-    else expect((await restarted.activeDist("mailcraft"))?.dir).toBe(dir);
-    expect(await NodeFSP.readFile(app.executable, "utf8")).toBe("original");
-    expect(await NodeFSP.readFile(receipt, "utf8")).toBe(original);
-    expect(await NodeFSP.readFile(mailbox, "utf8")).toBe("default");
-    expect(app.builds()).toBe(1);
-  },
-);
-
-it("rebuilds missing saved MailCraft output on retry from the unchanged source", async () => {
-  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mailcraft-"));
-  const app = await installedMailCraft(tmp.path);
-  const saved = (await app.editions.activeDist("mailcraft"))!;
-  await NodeFSP.rm(NodePath.join(saved.dir, saved.id, "dist"), { recursive: true });
-  await NodeFSP.rm(app.executable);
-  app.compile("rebuilt");
-  const restarted = app.restart();
-  expect(await restarted.canLaunchMailCraft()).toBe(false);
-  app.setRunning(true);
-  await expect(restarted.installBase("mailcraft")).rejects.toThrow("Quit MailCraft");
-  expect(app.builds()).toBe(1);
-  app.setRunning(false);
-  await restarted.installBase("mailcraft");
-  expect(await NodeFSP.readFile(app.executable, "utf8")).toBe("rebuilt");
-  expect((await restarted.activeDist("mailcraft"))?.dir).toBe(saved.dir);
-  expect(app.builds()).toBe(2);
-});
-
-it("verifies the native MailCraft edition separately from its retained browser edition", async () => {
-  await using tmp = await NodeFSP.mkdtempDisposable(
-    NodePath.join(NodeOS.tmpdir(), "mailcraft-edition-"),
-  );
-  const app = await installedMailCraft(tmp.path);
-  const { editions, dock, executable, browser } = app;
-  const inode = (await NodeFSP.stat(dock)).ino;
-  expect(await NodeFSP.readFile(executable, "utf8")).toBe("original");
-  app.compile("compiled");
-  const file = NodePath.join(await editions.prepare("mailcraft"), "crates/core/src/lib.rs");
-  await NodeFSP.writeFile(file, "pub fn changed() {}\n");
-  await editions.preview("mailcraft", await editions.diff("mailcraft"));
-  expect(await NodeFSP.readFile(executable, "utf8")).toBe("original");
-  await editions.save("mailcraft");
-  expect((await NodeFSP.stat(dock)).ino).toBe(inode);
-  expect(await NodeFSP.readFile(executable, "utf8")).toBe("compiled");
-  const active = await editions.activeDist("mailcraft");
-  expect(active?.dir).toContain("mailcraft-mac");
-  expect((await editions.status("mailcraft")).canViewOriginal).toBeFalsy();
-  const before = await editions.diff("mailcraft");
-  app.setRunning(true);
-  await expect(editions.rollback("mailcraft")).rejects.toThrow("Quit MailCraft");
-  await expect(
-    editions.applyReviewed("mailcraft", {
-      operation: "install",
-      patches: [],
-      signal: new AbortController().signal,
-    }),
-  ).rejects.toThrow("Quit MailCraft");
-  expect(await editions.diff("mailcraft")).toEqual(before);
-  expect(await NodeFSP.readFile(file, "utf8")).toContain("changed");
-  expect((await editions.activeDist("mailcraft"))?.id).toBe(active?.id);
-  app.setRunning(false);
-  await NodeFSP.writeFile(executable, "stale");
-  expect(await editions.activeDist("mailcraft", true)).toBeUndefined();
-  expect((await editions.activeDist("mailcraft"))?.id).toBe(active?.id);
-  expect(await NodeFSP.readFile(executable, "utf8")).toBe("compiled");
-  await NodeFSP.writeFile(
-    NodePath.join(active!.dir, active!.id, "dist/MailCraft.app/Contents/MacOS/MailCraft"),
-    "changed",
-  );
-  expect((await editions.activeDist("mailcraft"))?.id).not.toBe(active?.id);
-  await expect(editions.remove("mailcraft")).rejects.toThrow("has changed");
-  await NodeFSP.writeFile(
-    NodePath.join(active!.dir, active!.id, "dist/MailCraft.app/Contents/MacOS/MailCraft"),
-    "compiled",
-  );
-  await editions.rollback("mailcraft");
-  expect(await NodeFSP.readFile(executable, "utf8")).toBe("original");
-  await editions.remove("mailcraft");
-  await expect(NodeFSP.stat(dock)).rejects.toMatchObject({ code: "ENOENT" });
-  expect(await editions.activeDist("mailcraft")).toBeUndefined();
-  expect(await NodeFSP.readFile(browser, "utf8")).toBe("retained browser edition");
 });

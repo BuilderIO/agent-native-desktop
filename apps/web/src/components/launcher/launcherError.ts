@@ -1,14 +1,4 @@
-import { msg, type useGT } from "gt-react";
-import { m } from "~/i18n/messages";
-
-// Only pass this known, localized Desktop message through the build error boundary.
-export function mailCraftQuitMessage() {
-  return m(msg("Quit MailCraft first so it can save your work."));
-}
-
-export function mailCraftBlocked(id: string, error: unknown) {
-  return id === "mailcraft" && formatLauncherError(error, "") === mailCraftQuitMessage();
-}
+import type { useGT } from "gt-react";
 
 const launcherErrorPrefix =
   /^(?:Error invoking remote method 'desktop:launcher-[^']+':\s*|(?:LauncherPackageError|Error):\s*)+/;

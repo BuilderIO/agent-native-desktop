@@ -3,7 +3,6 @@ import { workspaceAppName } from "@agent-native/shell/appNames";
 import { forgetThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import {
-  hasMacTools,
   isLocalApp,
   liveTab,
   opensWebsite,
@@ -18,8 +17,6 @@ import { FLUSH_EDITORS_EVENT, protectedEditors } from "@agent-native/shell/unsav
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { msg, part, plural, type GT } from "gt-react";
 import { m } from "~/i18n/messages";
-import { mailCraftQuitMessage } from "./launcherError";
-import { toastManager } from "../ui/toast";
 import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
@@ -61,7 +58,6 @@ async function unsavedEditor(id: string) {
 }
 
 type Details = {
-  macMail?: boolean;
   names: string[] | undefined;
   ids?: string[] | undefined;
   unsaved?: boolean | undefined;
@@ -138,7 +134,6 @@ async function uninstallDetails(app: ArtcraftApp): Promise<Details | undefined> 
   const status = catalog?.reviewedStatus;
   const items = status?.items?.filter((item) => item.appId === id);
   return {
-    ...(id === "mailcraft" && { macMail: editor?.mailcraftHasMail !== false }),
     ids: items?.filter((item) => item.installed).map((item) => item.id),
     names:
       !status?.error &&
@@ -180,15 +175,6 @@ async function confirmUninstall(
       if (!receipt || removalReceipt(appId) !== receipt || signal?.aborted) return "declined";
       if (hasPendingGets(appId)) return "busy";
       const current = await uninstallDetails(target);
-      // Never delete Mac mail after a browser-only confirmation if the install changed
-      // or its status could not be verified.
-      if (
-        appId === "mailcraft" &&
-        hasMacTools &&
-        approved?.macMail === false &&
-        current?.macMail !== false
-      )
-        return "declined";
       if (current?.unsaved || (await unsavedEditor(appId))) return "declined";
       const mods = current?.ids ?? current?.names;
       if (mods?.some((id) => !attached?.includes(id)) || (attached?.length && !mods))
@@ -203,12 +189,7 @@ async function confirmUninstall(
       const verify = attached?.length
         ? async () => (await uninstallDetails(target))?.names?.length === 0
         : undefined;
-      const removed = await removeEditor(target, verify);
-      if (removed === "busy") {
-        toastManager.add({ type: "error", title: mailCraftQuitMessage() });
-        return "busy";
-      }
-      if (!removed || removalReceipt(appId)) return "failed";
+      if (!(await removeEditor(target, verify)) || removalReceipt(appId)) return "failed";
       forgetAppGets(appId);
       return "ok";
     };
@@ -241,25 +222,11 @@ async function confirmUninstall(
   const names = details?.names?.every((name) => name?.trim()) ? details.names : undefined;
   const confirmed = await confirmDesktopAction({
     title: m(msg`Uninstall ${{ name: app.name }}?`),
-    description:
-      app.id === "mailcraft"
-        ? [
-            m(msg("This removes MailCraft and its mods. Your browser mailbox and chats stay.")),
-            ...(hasMacTools && details?.macMail !== false
-              ? [
-                  m(
-                    msg(
-                      "All mail stored by MailCraft for Mac is deleted, including imported copies. Mail on the server and saved passwords in Keychain stay.",
-                    ),
-                  ),
-                ]
-              : []),
-          ].join(" ")
-        : m(
-            msg(
-              "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
-            ),
-          ),
+    description: m(
+      msg(
+        "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+      ),
+    ),
     warning: unsaved
       ? m(msg`You have unsaved changes in ${{ name: app.name }}. Save them before uninstalling.`)
       : liveTab(app.id)
