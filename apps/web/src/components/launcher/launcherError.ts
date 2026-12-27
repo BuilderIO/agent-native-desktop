@@ -6,6 +6,10 @@ export function mailCraftQuitMessage() {
   return m(msg("Quit MailCraft first so it can save your work."));
 }
 
+export function mailCraftBlocked(id: string, error: unknown) {
+  return id === "mailcraft" && formatLauncherError(error, "") === mailCraftQuitMessage();
+}
+
 const launcherErrorPrefix =
   /^(?:Error invoking remote method 'desktop:launcher-[^']+':\s*|(?:LauncherPackageError|Error):\s*)+/;
 

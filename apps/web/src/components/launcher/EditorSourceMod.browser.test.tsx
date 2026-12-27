@@ -556,3 +556,24 @@ it("keeps edits made before the upgrade tool runs and refuses a stale saved buil
     );
   }
 });
+
+it("reports a running MailCraft when Advanced restores outside the drawer", async () => {
+  vi.clearAllMocks();
+  const title = "Quit MailCraft first so it can save your work.";
+  mocks.source.mockImplementation(async ({ action }) => {
+    if (action === "editorRollback") throw new Error(title);
+    return { prepared: true, saved: true, canRollback: true };
+  });
+  await using view = await render(
+    <Surface visible appId="mailcraft" name="MailCraft" onEditionChange={vi.fn()} />,
+  );
+  await vi.waitFor(() => expect(mocks.source).toHaveBeenCalled());
+  await view.rerender(
+    <Surface visible={false} appId="mailcraft" name="MailCraft" onEditionChange={vi.fn()} />,
+  );
+  await advanced("restore", "mailcraft");
+  await vi.waitFor(() =>
+    expect(mocks.source).toHaveBeenCalledWith({ action: "editorRollback", id: "mailcraft" }),
+  );
+  expect(mocks.toastAdd).toHaveBeenCalledWith(expect.objectContaining({ title }));
+});

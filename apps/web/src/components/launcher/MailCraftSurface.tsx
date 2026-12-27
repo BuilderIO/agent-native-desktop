@@ -157,6 +157,13 @@ function NativeEdition({
         }
       }
     } catch (cause) {
+      if (action === "bring" || action === "choose") {
+        const history = await source({ action: "mailcraftPreviousMailbox" }).catch(() => undefined);
+        if (history?.mailcraftCopies) {
+          setCopies([]);
+          setPrevious(history.mailcraftCopies.length > 0);
+        }
+      }
       setError(formatLauncherError(cause, gt`Could not open MailCraft.`));
     }
     setBusy(false);

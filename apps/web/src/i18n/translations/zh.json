@@ -24736,6 +24736,7 @@
   "eb06fd1d68c363fa": "Keyboard palette",
   "701be1312e6170d5": "This removes the app from this device. Your data and chats are kept.",
   "bf2622d13691b849": "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+  "312d71ccfe2ddabc": "这也会删除 MailCraft 保存在这台 Mac 上的邮件。邮件服务器上的邮件会保留。",
   "9ef52f316071557d": [
     "You have unsaved changes in ",
     ["name"],

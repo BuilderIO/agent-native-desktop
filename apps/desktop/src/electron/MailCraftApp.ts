@@ -2,11 +2,13 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
 import type {
   EditorSourceSpec,
   RustTrunkEditorSourceSpec,
 } from "@agent-native/shell/editorSources";
 import { msg } from "gt-i18n";
+import { ReviewedError } from "./ReviewedFailure.ts";
 import type { AppFlowyRunner } from "./AppFlowyApp.ts";
 
 const mailCraftBundleId = "com.agentnative.mailcraft.edition";
@@ -127,14 +129,18 @@ export function mailCraftService(profile: string) {
 
 // Include older imports even if the two-line selection from a previous version
 // no longer mentions them. Never accept a caller-supplied file path.
-async function selection(root: string) {
+async function selectedMailbox(root: string) {
   const selected = NodePath.join(root, "selected");
   const text = await NodeFSP.readFile(selected, "utf8").catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return "";
     throw error;
   });
+  return text.split("\n")[0] ?? "";
+}
+
+async function selection(root: string) {
   const valid = (s: string) => /^(default|[a-f0-9-]{36})$/.test(s);
-  const key = text.split("\n")[0] ?? "";
+  const key = await selectedMailbox(root);
   const path = (id: string) => NodePath.join(root, id, "mailbox.mailcraft");
   const entries = await NodeFSP.readdir(root, { withFileTypes: true }).catch(
     (error: NodeJS.ErrnoException) => {
@@ -165,6 +171,7 @@ const mailboxLimit = 32 * 1024 ** 2;
 export async function readBrowserMailbox(
   frames: readonly Pick<Electron.WebFrameMain, "url" | "executeJavaScript">[],
   origin: string,
+  profileFrames: () => typeof frames = () => frames,
 ) {
   const { m } = await import("../i18n/messages.ts");
   const host = new URL(origin).protocol + "//mailcraft.artcraft.invalid/";
@@ -177,29 +184,38 @@ export async function readBrowserMailbox(
     throw unreadable();
   // Both browser releases report unsaved drafts through beforeunload. Allow
   // a normal three-second autosave to finish, but never copy a stale snapshot.
-  const result: unknown = await frame
-    .executeJavaScript(`(async () => {
-    if (location.href !== ${JSON.stringify(url)}) return;
-    if (location.pathname !== "/browser-mailbox") {
-      for (let i = 0; i < 20; i++) {
-        await new Promise(resolve => setTimeout(resolve, 250));
-        if (typeof window.onbeforeunload === "function" &&
-            window.dispatchEvent(new Event("beforeunload", {cancelable:true}))) break;
-        if (i === 19) return false;
-      }
-    }
-    return localStorage.getItem("mailcraft.mailbox.v1");
-  })()`)
-    .catch(() => undefined);
-  if (frame.url !== url) throw unreadable();
-  if (result === false)
-    throw new Error(
-      m(
-        msg(
-          "Save open drafts in the browser mailbox and wait for changes to save. Then try again.",
-        ),
+  for (let attempt = 0; ; attempt++) {
+    const live = profileFrames().filter(
+      ({ url }) => url.startsWith(host) && new URL(url).pathname !== "/browser-mailbox",
+    );
+    if (!live.length) break;
+    await NodeTimersPromises.setTimeout(250);
+    const clean = await Promise.all(
+      live.map((guest) =>
+        guest
+          .executeJavaScript(`location.href === ${JSON.stringify(guest.url)} &&
+        typeof window.onbeforeunload === "function" &&
+        window.dispatchEvent(new Event("beforeunload", {cancelable:true}))`)
+          .catch(() => false),
       ),
     );
+    if (clean.every((value) => value === true)) break;
+    if (attempt === 19)
+      throw new Error(
+        m(
+          msg(
+            "Save open drafts in the browser mailbox and wait for changes to save. Then try again.",
+          ),
+        ),
+      );
+  }
+  if (frame.url !== url) throw unreadable();
+  const result: unknown = await frame
+    .executeJavaScript(
+      `location.href === ${JSON.stringify(url)} ? localStorage.getItem("mailcraft.mailbox.v1") : undefined`,
+    )
+    .catch(() => undefined);
+  if (frame.url !== url) throw unreadable();
   if (result === null) throw new Error(m(msg("There is no saved browser mailbox to copy.")));
   if (typeof result !== "string" || !result || Buffer.byteLength(result) > mailboxLimit)
     throw unreadable();
@@ -224,13 +240,14 @@ export function createMailCraftApp(
   async function requireClosed() {
     const { m } = await import("../i18n/messages.ts");
     if (starting || (await running()))
-      throw new Error(m(msg("Quit MailCraft first so it can save your work.")));
+      throw new ReviewedError(
+        "mailcraft-running",
+        m(msg("Quit MailCraft first so it can save your work.")),
+      );
   }
   async function listMailboxes() {
     const { copies, current } = await selection(mailboxes);
-    // The child writes selected only after opening its mailbox. A lone
-    // first import is not a previous mailbox during that interval.
-    return copies.length < 2 ? [] : copies.filter((copy) => copy.id !== current);
+    return copies.filter((copy) => copy.id !== current);
   }
   async function launch(
     dist: string,
@@ -274,8 +291,15 @@ export function createMailCraftApp(
         if (present && !(await confirm?.())) return;
         const browser = typeof choose === "object" ? await choose.readBrowser() : undefined;
         const id = NodeCrypto.randomUUID();
-        const folder = NodePath.dirname(path(id));
-        await NodeFSP.mkdir(folder, { mode: 0o700 });
+        for (const entry of await NodeFSP.readdir(mailboxes, { withFileTypes: true })) {
+          if (entry.isDirectory() && /^\.import-[a-zA-Z0-9]{6}$/.test(entry.name))
+            await NodeFSP.rm(NodePath.join(mailboxes, entry.name), {
+              recursive: true,
+              force: true,
+            });
+        }
+        const folder = await NodeFSP.mkdtemp(NodePath.join(mailboxes, ".import-"));
+        const staged = NodePath.join(folder, "mailbox.mailcraft");
         try {
           if (file) {
             const input = await NodeFSP.lstat(file);
@@ -285,15 +309,16 @@ export function createMailCraftApp(
               input.size > mailboxLimit
             )
               throw new Error();
-            await NodeFSP.copyFile(file, path(id), NodeFSP.constants.COPYFILE_EXCL);
-            await NodeFSP.chmod(path(id), 0o600);
+            await NodeFSP.copyFile(file, staged, NodeFSP.constants.COPYFILE_EXCL);
+            await NodeFSP.chmod(staged, 0o600);
           } else {
             if (!browser || Buffer.byteLength(browser) > mailboxLimit) throw new Error();
-            await NodeFSP.writeFile(path(id), browser, { flag: "wx", mode: 0o600 });
+            await NodeFSP.writeFile(staged, browser, { flag: "wx", mode: 0o600 });
           }
-          const { size } = await NodeFSP.stat(path(id));
+          const { size } = await NodeFSP.stat(staged);
           if (!size || size > mailboxLimit) throw new Error();
-          await runner.execFile(binary, ["--check-browser-mailbox", path(id)]);
+          await runner.execFile(binary, ["--check-browser-mailbox", staged]);
+          await NodeFSP.rename(folder, NodePath.dirname(path(id)));
           requested = id;
         } catch {
           await NodeFSP.rm(folder, { recursive: true, force: true });
@@ -310,6 +335,17 @@ export function createMailCraftApp(
       });
       if (!child.pid) throw new Error(m(msg("MailCraft did not start.")));
       await NodeFSP.writeFile(pidFile, String(child.pid), { mode: 0o600 });
+      // The native reader atomically commits selected only after opening this copy.
+      if (requested) {
+        for (let attempt = 0; (await selectedMailbox(mailboxes)) !== requested; attempt++) {
+          if (attempt >= 120 || (await running()) !== child.pid) {
+            if ((await selectedMailbox(mailboxes)) !== requested)
+              throw new Error(m(msg("MailCraft did not start.")));
+            break;
+          }
+          await NodeTimersPromises.setTimeout(250);
+        }
+      }
       return child.pid;
     } finally {
       starting = false;

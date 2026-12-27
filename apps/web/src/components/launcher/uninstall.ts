@@ -3,6 +3,7 @@ import { workspaceAppName } from "@agent-native/shell/appNames";
 import { forgetThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import {
+  hasMacTools,
   isLocalApp,
   liveTab,
   opensWebsite,
@@ -17,6 +18,8 @@ import { FLUSH_EDITORS_EVENT, protectedEditors } from "@agent-native/shell/unsav
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { msg, part, plural, type GT } from "gt-react";
 import { m } from "~/i18n/messages";
+import { mailCraftQuitMessage } from "./launcherError";
+import { toastManager } from "../ui/toast";
 import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
@@ -189,7 +192,12 @@ async function confirmUninstall(
       const verify = attached?.length
         ? async () => (await uninstallDetails(target))?.names?.length === 0
         : undefined;
-      if (!(await removeEditor(target, verify)) || removalReceipt(appId)) return "failed";
+      const removed = await removeEditor(target, verify);
+      if (removed === "busy") {
+        toastManager.add({ type: "error", title: mailCraftQuitMessage() });
+        return "busy";
+      }
+      if (!removed || removalReceipt(appId)) return "failed";
       forgetAppGets(appId);
       return "ok";
     };
@@ -222,11 +230,22 @@ async function confirmUninstall(
   const names = details?.names?.every((name) => name?.trim()) ? details.names : undefined;
   const confirmed = await confirmDesktopAction({
     title: m(msg`Uninstall ${{ name: app.name }}?`),
-    description: m(
-      msg(
-        "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+    description: [
+      m(
+        msg(
+          "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+        ),
       ),
-    ),
+      ...(app.id === "mailcraft" && hasMacTools
+        ? [
+            m(
+              msg(
+                "This also deletes the mail MailCraft keeps on this Mac. Mail on your mail server stays.",
+              ),
+            ),
+          ]
+        : []),
+    ].join(" "),
     warning: unsaved
       ? m(msg`You have unsaved changes in ${{ name: app.name }}. Save them before uninstalling.`)
       : liveTab(app.id)

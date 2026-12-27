@@ -3717,6 +3717,7 @@ export function createEditorSourceEditions(
     }
 
     async function rebuild(signal?: AbortSignal, beforePublish?: () => void) {
+      if (nativeMail) await options.beforeEditionSwitch?.(id);
       const state = await read();
       if (
         !state?.saved ||

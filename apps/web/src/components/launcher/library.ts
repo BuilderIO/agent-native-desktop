@@ -82,7 +82,7 @@ type Runtime = {
   rollback?(id: string, expectedVersion: string, expectedSha256?: string): Promise<Edition>;
   remove(id: string): Promise<void>;
 };
-import { formatLauncherError, mailCraftQuitMessage } from "./launcherError";
+import { formatLauncherError, mailCraftBlocked, mailCraftQuitMessage } from "./launcherError";
 export { formatLauncherError };
 
 const runtime = (globalThis as typeof globalThis & { launcherPackages?: Runtime }).launcherPackages;
@@ -3669,7 +3669,7 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
   patch({ busy: app.id, error: "" });
   // The host can refuse cleanup while the user has pending edits. Keep the
   // live source document open until its removal has succeeded.
-  const sourceEditor = canOpenSourceEdition(app) && !opensWebsite(app);
+  const sourceEditor = nativeMailCraft(app.id) || (canOpenSourceEdition(app) && !opensWebsite(app));
   if (!sourceEditor) {
     if (isAppTab(app.id)) {
       if (liveTab(app.id) && !(await closeAppTab(app.id, { force: true }))) {
@@ -3731,6 +3731,10 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
     if (receipt) trackAppRemoved(app.id);
     return true;
   } catch (error) {
+    if (mailCraftBlocked(app.id, error)) {
+      patch({ busy: null, error: mailCraftQuitMessage() });
+      return "busy" as const;
+    }
     patch({
       busy: null,
       error: error instanceof Error ? error.message : m(msg("Could not remove this app.")),

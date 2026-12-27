@@ -261,7 +261,9 @@ function SourceSession({
         failure ||
         gt`Couldn’t finish this step. Try again or review your changes.`;
       updateSession(appId, { error: message });
-      if (kind === "upgrade") {
+      if (appId === "mailcraft" && detail === mailCraftQuitMessage()) {
+        toastManager.add({ type: "error", title: detail });
+      } else if (kind === "upgrade") {
         toastManager.add({
           type: "error",
           title: gt`${{ name }} update stopped`,

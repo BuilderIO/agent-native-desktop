@@ -365,3 +365,30 @@ it.each(["Cancel", "Dismiss notification"])(
     }
   },
 );
+
+it("warns about local mail before uninstall and preserves a running MailCraft", async () => {
+  vi.clearAllMocks();
+  const mail = editors.find((entry) => entry.id === "mailcraft")!;
+  rememberNativeInstall(mail.id, "1");
+  source.mockResolvedValue({
+    reviewedStatus: {
+      items: [{ id: "split", appId: mail.id, name: "Split inbox", installed: true }],
+      busy: false,
+    },
+  });
+  remove.mockRejectedValueOnce(new Error("Quit MailCraft first so it can save your work."));
+  try {
+    const done = uninstallApp(mail);
+    const dialog = page.getByRole("alertdialog");
+    await expect.element(dialog).toBeVisible();
+    const text = dialog.element().textContent;
+    await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
+    expect(text).toContain("This also deletes the mail MailCraft keeps on this Mac.");
+    expect(await done).toBe("busy");
+    expect(isAppInstalled(mail.id)).toBe(true);
+    expect(handoff).not.toHaveBeenCalled();
+  } finally {
+    remove.mockResolvedValue(undefined);
+    await removeEditor(mail);
+  }
+});

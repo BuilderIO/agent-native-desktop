@@ -2738,7 +2738,19 @@ export function createSourceLauncher(
       const pid = await mailcraft.launch(
         active.dir,
         action === "mailcraftBringMail"
-          ? { readBrowser: () => readBrowserMailbox(owner.mainFrame.frames, origin) }
+          ? {
+              readBrowser: async () => {
+                const { webContents } = await import("electron");
+                return readBrowserMailbox(owner.mainFrame.frames, origin, () =>
+                  webContents
+                    .getAllWebContents()
+                    .filter(
+                      (contents) => !contents.isDestroyed() && contents.session === owner.session,
+                    )
+                    .flatMap((contents) => contents.mainFrame.framesInSubtree),
+                );
+              },
+            }
           : action === "mailcraftChooseMailbox"
             ? choose
             : action === "mailcraftPreviousMailbox"

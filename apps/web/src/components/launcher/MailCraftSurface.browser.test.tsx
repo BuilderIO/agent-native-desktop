@@ -51,6 +51,11 @@ it("opens a fresh mailbox directly and keeps a skipped browser transfer availabl
     await report(true);
     expect(source).not.toHaveBeenCalled();
     await expect.element(page.getByRole("button", { name: "Open browser mailbox" })).toBeVisible();
+    source.mockRejectedValueOnce(new Error("MailCraft did not start."));
+    await page.getByRole("button", { name: "Bring my mail" }).click();
+    expect(source).toHaveBeenLastCalledWith({ action: "mailcraftPreviousMailbox" });
+    await expect.element(page.getByRole("button", { name: "Use previous mailbox" })).toBeVisible();
+    source.mockClear();
     await page.getByRole("button", { name: "Skip" }).click();
     expect(source).toHaveBeenCalledExactlyOnceWith({ action: "mailcraftLaunch" });
     await act(async () => {

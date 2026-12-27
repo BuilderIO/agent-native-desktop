@@ -55,7 +55,10 @@ it("uses an inline codesign requirement, preserves HOME and always launches the 
     PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
   });
   running = true;
-  await expect(app.requireClosed()).rejects.toThrow("Quit MailCraft");
+  await expect(app.requireClosed()).rejects.toMatchObject({
+    failure: { kind: "mailcraft-running" },
+    message: expect.stringContaining("Quit MailCraft"),
+  });
   running = false;
   expect(
     await app.launch(
@@ -129,7 +132,10 @@ it("copies only saved mail from the browser origin through the private native re
   let checked = "";
   let running = false;
   const app = createMailCraftApp(dir.path, {
-    spawn: async () => ({ pid: 433 }),
+    spawn: async (_file, _args, env) => {
+      await NodeFSP.writeFile(NodePath.join(root, "selected"), env.MAILCRAFT_OPEN_MAILBOX!);
+      return { pid: 433 };
+    },
     execFile: async (program, args) => {
       if (program.endsWith(mailCraftBinary)) {
         checked = args[1]!;
@@ -148,34 +154,92 @@ it("copies only saved mail from the browser origin through the private native re
     readBrowserMailbox([{ ...frame, url: "t3code://other.artcraft.invalid/" }], origin),
   ).rejects.toThrow("couldn’t open");
   expect(executeJavaScript).not.toHaveBeenCalled();
-  executeJavaScript
-    .mockResolvedValueOnce(null)
-    .mockResolvedValueOnce(false)
-    .mockResolvedValueOnce("encrypted");
+  executeJavaScript.mockResolvedValueOnce(null).mockResolvedValueOnce("encrypted");
   await expect(copy()).rejects.toThrow("no saved browser mailbox");
-  await expect(copy()).rejects.toThrow("Save open drafts");
   await expect(copy()).rejects.toThrow("couldn’t open");
   expect(await NodeFSP.readdir(root)).toEqual(["default"]);
   await expect(copy()).resolves.toBe(433);
   expect(NodePath.dirname(NodePath.dirname(checked))).toBe(root);
+  checked = NodePath.join(
+    root,
+    await NodeFSP.readFile(NodePath.join(root, "selected"), "utf8"),
+    "mailbox.mailcraft",
+  );
   expect((await NodeFSP.stat(checked)).mode & 0o777).toBe(0o600);
   expect(await NodeFSP.readFile(checked, "utf8")).toBe(raw);
   expect(await NodeFSP.readFile(old, "utf8")).toBe("keep");
   running = true;
   await expect(copy()).rejects.toThrow("Quit MailCraft");
-  expect(executeJavaScript).toHaveBeenCalledTimes(4);
+  expect(executeJavaScript).toHaveBeenCalledTimes(3);
 });
 
-it("does not offer the first import as a previous mailbox before selection commits", async () => {
+it("checks other windows for drafts before reading through a storage probe", async () => {
+  const origin = "t3code://app";
+  const url = "t3code://mailcraft.artcraft.invalid/";
+  const probe = { url: url + "browser-mailbox", executeJavaScript: vi.fn(async () => "saved") };
+  const draft = { url, executeJavaScript: vi.fn(async () => false) };
+  const clean = { url, executeJavaScript: vi.fn(async () => true) };
+  const read = () => readBrowserMailbox([probe], origin, () => [probe, clean, draft]);
+  vi.useFakeTimers();
+  try {
+    const blocked = expect(read()).rejects.toThrow("Save open drafts");
+    await vi.runAllTimersAsync();
+    await blocked;
+    expect(probe.executeJavaScript).not.toHaveBeenCalled();
+    draft.executeJavaScript.mockResolvedValue(true);
+    const saved = read();
+    await vi.runAllTimersAsync();
+    await expect(saved).resolves.toBe("saved");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("keeps a verified first import available if the process exits before selecting it", async () => {
   await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "first-mail-"));
   const file = NodePath.join(dir.path, "first.mailcraft");
   await NodeFSP.writeFile(file, "sample");
+  const selected = NodePath.join(dir.path, "MailCraft", "mailboxes", "selected");
+  let retry = false;
   const app = createMailCraftApp(dir.path, {
-    spawn: async () => ({ pid: 123 }),
+    spawn: async (_file, _args, env) => {
+      if (retry) await NodeFSP.writeFile(selected, env.MAILCRAFT_OPEN_MAILBOX!);
+      return { pid: 123 };
+    },
     execFile: async () => ({ stdout: "", stderr: "" }),
   });
-  await app.launch("/edition", async () => file);
+  await expect(app.launch("/edition", async () => file)).rejects.toThrow("did not start");
+  const copies = await app.listMailboxes();
+  expect(copies).toHaveLength(1);
+  retry = true;
+  await app.launch("/edition", copies[0]!.id);
   expect(await app.listMailboxes()).toEqual([]);
+});
+
+it("keeps unfinished imports out of history and clears abandoned staging folders", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "pending-mail-"),
+  );
+  const root = NodePath.join(dir.path, "MailCraft", "mailboxes");
+  await NodeFSP.mkdir(NodePath.join(root, "default"), { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(root, "default", "mailbox.mailcraft"), "current");
+  await NodeFSP.mkdir(NodePath.join(root, ".import-abc123"));
+  let visible: string[] = [];
+  const app = createMailCraftApp(dir.path, {
+    spawn: vi.fn(),
+    execFile: async (program) => {
+      if (program.endsWith(mailCraftBinary)) {
+        visible = (await app.listMailboxes()).map((copy) => copy.id);
+        throw new Error("invalid");
+      }
+      return { stdout: "", stderr: "" };
+    },
+  });
+  await expect(
+    app.launch("/edition", { readBrowser: async () => "invalid" }, async () => true),
+  ).rejects.toThrow("couldn’t open");
+  expect(visible).toEqual([]);
+  expect(await NodeFSP.readdir(root)).toEqual(["default"]);
 });
 
 it("keeps one credential service across rebuilds and separates profiles", () => {
