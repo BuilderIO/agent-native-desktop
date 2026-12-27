@@ -326,6 +326,7 @@ it.each([
   { id: "drawio", name: "draw.io Desktop", kind: "native", version: "32.8.8" },
   { id: "zed", name: "Zed", kind: "native", version: "1.33.0" },
   { id: "ghostty", name: "Ghostty", kind: "native", version: "1.4.0" },
+  { id: "openwhispr", name: "OpenWhispr", kind: "native", version: "1.12.8" },
   { id: "meetily", name: "Meetily Community", kind: "native", version: "0.5.1" },
   { id: "hex", name: "Hex", kind: "native", version: "3.9.1" },
   { id: "univer", name: "Univer Sheets", kind: "localBuild", version: "1.6.3" },
@@ -390,7 +391,7 @@ it.each([
           action: "nativeExternalInstall",
           id,
           ...(id === "meetily" ? { consented: true } : {}),
-          ...(id === "meetily" ? { requestId: expect.any(String) } : {}),
+          ...(id === "meetily" || id === "openwhispr" ? { requestId: expect.any(String) } : {}),
         }),
       );
       if (id === "meetily") {
@@ -523,17 +524,4 @@ it.each([
     requestStoreDetail(null);
     source.mockResolvedValue({ apps: [] });
   }
-});
-
-it("keeps OpenWhispr out of Store search", async () => {
-  await using screen = await renderStore();
-  const search = screen.getByRole("searchbox", { name: "Search" });
-  await search.fill("Meetily");
-  const get = screen.getByRole("button", { name: "Get Meetily Community", exact: true }).first();
-  await expect.element(get).toBeVisible();
-  await search.fill("OpenWhispr");
-  await expect.element(get).not.toBeInTheDocument();
-  await expect
-    .element(screen.getByRole("button", { name: "Get OpenWhispr" }))
-    .not.toBeInTheDocument();
 });

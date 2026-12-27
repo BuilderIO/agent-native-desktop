@@ -82,21 +82,13 @@ function modsFor(id: string) {
   return mods;
 }
 
-const catalog = createStoreCatalog({
+export const { storeSearchCatalog, searchStoreApps, suggestStoreMods } = createStoreCatalog({
   liveArtcraftApps,
   liveWorkspaceApps,
   modsFor,
   t3Id: T3_APP_ID,
   t3Name: T3_APP_NAME,
 });
-
-// The shared catalog contains OpenWhispr, but Desktop cannot yet isolate login launches.
-const listed = (app: BaseStoreApp) => app.id !== "openwhispr";
-export const storeSearchCatalog = catalog.storeSearchCatalog.filter(listed);
-export const searchStoreApps: typeof catalog.searchStoreApps = (query, category) =>
-  catalog.searchStoreApps(query, category).filter(listed);
-export const suggestStoreMods: typeof catalog.suggestStoreMods = (query, category) =>
-  catalog.suggestStoreMods(query, category).filter(listed);
 
 function storeModTitle(appId: string, modId: string) {
   const listed = storeSearchCatalog
