@@ -1,4 +1,5 @@
-import { shuffled, weightedShuffle } from "@agent-native/shell/storeShuffle";
+import { appTier } from "../../../../../agent-native/upstream/packages/mods/desktop/store/storeTiers";
+import { shuffled } from "@agent-native/shell/storeShuffle";
 import { loadStoreFont } from "./storeTestFont";
 import "~/index.css";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
@@ -148,20 +149,6 @@ it("fits the longest word in a promo as the title, font and card width change", 
   }
 });
 
-it("gives creative and developer tools a modest lead without locking out other apps", () => {
-  const picks = ["creative", "development", "other"];
-  const leads = picks.map(() => 0);
-  for (let seed = 1; seed <= 3000; seed++) {
-    const first = weightedShuffle(picks, seed, (item) => (item === "other" ? 1 : 1.4))[0]!;
-    const index = picks.indexOf(first);
-    leads[index] = leads[index]! + 1;
-  }
-  for (const count of leads.slice(0, 2)) {
-    expect(count / leads[2]!).toBeGreaterThan(1.2);
-    expect(count / leads[2]!).toBeLessThan(1.6);
-  }
-});
-
 it("rotates featured membership across visits without moving tiles during a visit", () => {
   const choose = (seed: number) => featuredStoreApps(editors, seed);
   const seen = new Set<string>();
@@ -170,6 +157,9 @@ it("rotates featured membership across visits without moving tiles during a visi
     const { hero, recommendations } = choose(seed);
     expect(choose(seed)).toEqual({ hero, recommendations });
     expect(hero).toHaveLength(8);
+    expect(recommendations.some((app) => app.id === "chrome-devtools")).toBe(false);
+    expect(hero.filter((app) => appTier(app.id) === 1)).toHaveLength(6);
+    expect(hero.filter((app) => appTier(app.id) === 2)).toHaveLength(2);
     expect(hero.every((app) => !!featureImage(app.id))).toBe(true);
     expect(recommendations.slice(0, 2)).toEqual(hero.slice(0, 2));
     expect(new Set(recommendations.map((app) => app.id)).size).toBe(recommendations.length);
@@ -434,7 +424,7 @@ it("shows one full-width Discover hero with its whole picture and working arrows
   const main = screen.getByRole("main").element();
   const first = rail.element().querySelector("article")!;
   const track = first.parentElement!;
-  const hero = rail.element().querySelector<HTMLElement>('[data-art="hyperframes"]')!;
+  const hero = rail.element().querySelector<HTMLElement>('[data-art="excalidraw"]')!;
   const image = hero.querySelector("img")!;
   await image.decode();
   const left = () =>
@@ -458,7 +448,7 @@ it("shows one full-width Discover hero with its whole picture and working arrows
     expect(art.width / art.height).toBeCloseTo(image.naturalWidth / image.naturalHeight, 1);
     expect(art.top).toBeGreaterThanOrEqual(card.top - 1);
     expect(art.bottom).toBeLessThanOrEqual(card.bottom + 1);
-    const title = rail.getByText("HyperFrames", { exact: true }).element();
+    const title = rail.getByText("Excalidraw", { exact: true }).element();
     expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
     const pitch = hero.querySelector("button")!.querySelectorAll("span")[1]!;
     const action = hero.querySelectorAll("button")[1]!.getBoundingClientRect();
@@ -483,7 +473,9 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   await using screen = await render(store("store"));
   const featured = screen.getByRole("region", { name: "Featured" });
   await expect.element(featured).toBeVisible();
-  expect(featured.element().querySelector('[data-mod], [data-art="t3"]')).toBeNull();
+  // T3 Code is a Tier 1 app. Its mods still belong in the separate mod shelf.
+  expect(featured.element().querySelector('[data-art="t3"]')).toBeTruthy();
+  expect(featured.element().querySelector("[data-mod]")).toBeNull();
   const popular = screen.getByRole("region", { name: "Popular mods" });
   await expect.element(popular).toBeVisible();
   const tile = popular.element().querySelector('[data-mod="zen-agent-split-view"]')!;
