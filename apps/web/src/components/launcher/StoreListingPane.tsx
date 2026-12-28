@@ -316,6 +316,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
   const showRefresh =
     !editing &&
     (publicationIssue === "store" ||
+      publicationIssue === "github" ||
       checkLocal ||
       (isMod && state) ||
       draft === null ||

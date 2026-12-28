@@ -26,7 +26,8 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
-import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
+import { useLauncherPresentation } from "./ListingAccount";
+import { activeWorkspaceNotes } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -55,7 +56,6 @@ import {
   tabGeneration,
   setTabEdition,
   toggleDrawer,
-  useLibrary,
 } from "./library";
 import { AppPanePicker } from "./AppPanePicker";
 import { AppLaunching } from "./AppLaunching";
@@ -323,6 +323,7 @@ export function LauncherSurface({
   readonly thread?: ScopedThreadRef | null;
 }) {
   useLocalWebEditableProject();
+  const { launcher, workspaceApp, signingIn, editorChatOpen } = useLauncherPresentation();
   const {
     tabs,
     active,
@@ -337,8 +338,7 @@ export function LauncherSurface({
     setupPage,
     sourceChat,
     opening,
-  } = useLibrary();
-  const workspaceApp = useWorkspaceApp();
+  } = launcher;
   const drawer = panel === "mods";
   const appearance = useRenderedAppearance();
   const home = useLocation({ select: isLauncherIndex });
@@ -616,7 +616,8 @@ export function LauncherSurface({
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
   // A saved app that is still starting already owns the saved split, so the chat never fills the window.
   const show =
-    (!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening;
+    !signingIn &&
+    ((!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening);
   const session = useSyncExternalStore(subscribeInstalls, () =>
     thread ? sessionForThread(thread)?.snapshot : undefined,
   );
@@ -690,7 +691,7 @@ export function LauncherSurface({
     showThreadTab(owner, `editor:${app.id}`, true, app.name);
     restoreEditorTab(app.id, true);
   }, [home, owner, app, arriving, opening, pickerOpen, workspaceApp]);
-  const split = opening ? opening.chat !== undefined : sideChat;
+  const split = opening ? opening.chat !== undefined : editorChatOpen;
   const paneId = installing?.id ?? native?.app.id ?? (show && !appPaneHidden ? active : null);
   const connecting = useSyncExternalStore(subscribeConnectAi, () => {
     const request = visibleConnectAi();

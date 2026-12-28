@@ -1370,6 +1370,39 @@ it("withdraws the displayed Store receipt only after confirmation and allows rep
   await expect.element(withdraw).toBeEnabled();
 });
 
+it("lets an approved local app retry GitHub sign-in before creating its repository", async () => {
+  const approved = {
+    listing: { ...listing, repo: undefined, revision: undefined },
+    proposalDigest: "c".repeat(64),
+    receipt: { id: "one", status: "approved" },
+  };
+  source
+    .mockReset()
+    .mockResolvedValueOnce({
+      ...approved,
+      signInRequired: "github",
+      receiptError: "Sign in to GitHub CLI to publish.",
+    })
+    .mockResolvedValueOnce({
+      ...approved,
+      destination: { ...destination, repo: "example/studio" },
+    });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <AppListingPane id="studio" close={vi.fn()} />
+    </GTProvider>,
+  );
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Sign in to GitHub CLI to publish.");
+  await screen.getByRole("button", { name: "Refresh" }).click();
+  await expect.element(screen.getByRole("button", { name: "Publish on GitHub" })).toBeEnabled();
+  expect(source.mock.calls.map(([request]) => request.action)).toEqual([
+    "communityPreview",
+    "communityPreview",
+  ]);
+});
+
 it("keeps local drafts private until approval and a separate explicit GitHub action", async () => {
   source
     .mockReset()
