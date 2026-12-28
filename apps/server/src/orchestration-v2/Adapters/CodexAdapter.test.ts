@@ -32,6 +32,7 @@ import {
   TurnItemId,
   type ServerProviderModel,
 } from "@t3tools/contracts";
+import { vi } from "vite-plus/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as CodexError from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -1033,6 +1034,255 @@ describe("CodexAdapter session lifecycle & initialize", () => {
         "the session manager must receive process death so it can retire the shared process",
       );
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("refuses an old Codex before sending any pin configuration", () =>
+    Effect.gen(function* () {
+      const { harness, controller } = yield* openCodexHarness({
+        ensureThread: false,
+        client: { userAgent: "T3 Code/0.179.0" },
+      });
+      yield* Effect.flip(
+        harness.ensureThread({ threadId: ThreadId.make("assistant-discussion-canvas-read-old") }),
+      );
+      assert.isFalse(controller.requests().some((r) => r.method === "thread/start"));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("rejects a FigCraft pin when Codex ignores the isolation flag", () =>
+    Effect.gen(function* () {
+      const { harness, controller } = yield* openCodexHarness({
+        scenario: "isolation-unavailable",
+        ensureThread: false,
+      });
+      yield* Effect.flip(
+        harness.ensureThread({
+          threadId: ThreadId.make("assistant-discussion-canvas-read-unavailable"),
+        }),
+      );
+      assert.isFalse(controller.requests().some((r) => r.method === "turn/start"));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("revokes a FigCraft login on thread close without a terminal event", () =>
+    Effect.gen(function* () {
+      const pin = ThreadId.make("assistant-discussion-canvas-read-close");
+      const { harness, controller } = yield* openCodexHarness({
+        ensureThread: false,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method === "thread/start"
+              ? Effect.succeed({
+                  isolatedDynamicTools: true,
+                  thread: { id: "pin-close", createdAt: 1, updatedAt: 1 },
+                })
+              : fallback(),
+        },
+      });
+      yield* harness.ensureThread({ threadId: pin });
+      let revoked = false;
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("test"),
+        threadId: pin,
+        providerSessionId: "pin-credential",
+        providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer pin",
+        browserToolsAvailable: false,
+        revokeCanvas: Effect.sync(() => {
+          revoked = true;
+        }),
+      });
+      yield* controller.emitNotification("thread/closed", { threadId: "pin-close" });
+      assert.isTrue(revoked);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["2025-06-18", "2025-11-25"])(
+    "isolates a FigCraft pin with MCP %s",
+    (protocolVersion) =>
+      Effect.gen(function* () {
+        let revoked = false;
+        const pin = ThreadId.make("assistant-discussion-canvas-read-pin");
+        const replies: unknown[] = [];
+        const calls: unknown[] = [];
+        const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+          const request = new Request(input, init);
+          if (request.method === "DELETE") return new Response(null, { status: 204 });
+          const { id, method, params } = (await request.json()) as {
+            id?: string;
+            method: string;
+            params: unknown;
+          };
+          if (method === "tools/call")
+            calls.push({
+              params,
+              auth: request.headers.get("authorization"),
+              version: request.headers.get("mcp-protocol-version"),
+            });
+          return id === undefined
+            ? new Response(null, { status: 202 })
+            : Response.json({
+                jsonrpc: "2.0",
+                id,
+                result:
+                  method === "initialize"
+                    ? {
+                        protocolVersion,
+                        capabilities: {},
+                        serverInfo: { name: "test", version: "1" },
+                      }
+                    : { content: [{ type: "text", text: "three swatches" }] },
+              });
+        });
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            fetch.mockRestore();
+          }),
+        );
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("test"),
+          threadId: pin,
+          providerSessionId: "distinct-credential",
+          revokeCanvas: Effect.sync(() => {
+            revoked = true;
+          }),
+          providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer pin",
+          browserToolsAvailable: false,
+        });
+        const { harness, controller } = yield* openCodexHarness({
+          scenario: "canvas-read",
+          ensureThread: false,
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                const base = { threadId, turnId, itemId: "denied", startedAtMs: 1 };
+                const legacy = { conversationId: threadId, callId: "denied" };
+                assert.deepEqual(
+                  yield* controller.sendServerRequest(
+                    "item/commandExecution/requestApproval",
+                    base,
+                  ),
+                  { decision: "decline" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("item/fileChange/requestApproval", base),
+                  { decision: "decline" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("item/permissions/requestApproval", {
+                    ...base,
+                    cwd: "/workspace",
+                    permissions: { network: { enabled: true } },
+                  }),
+                  { permissions: {}, scope: "turn" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("mcpServer/elicitation/request", {
+                    threadId,
+                    turnId,
+                    serverName: "logs",
+                    mode: "form",
+                    message: "Confirm",
+                    requestedSchema: { type: "object", properties: {} },
+                  }),
+                  { action: "cancel" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("execCommandApproval", {
+                    ...legacy,
+                    cwd: "/workspace",
+                    command: ["pwd"],
+                    parsedCmd: [],
+                  }),
+                  { decision: "abort" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("applyPatchApproval", {
+                    ...legacy,
+                    fileChanges: {},
+                  }),
+                  { decision: "abort" },
+                );
+                for (const native of ["other", threadId, threadId]) {
+                  replies.push(
+                    yield* controller.sendServerRequest("item/tool/call", {
+                      threadId: native,
+                      turnId,
+                      callId: "read1",
+                      tool: "agent_native_read_elements",
+                      arguments: {},
+                      namespace: null,
+                    }),
+                  );
+                }
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+            onRequest: (method, _params, _ctrl, fallback) =>
+              method === "thread/start"
+                ? Effect.succeed({
+                    isolatedDynamicTools: true,
+                    thread: { id: "pin-native", createdAt: 1, updatedAt: 1 },
+                  })
+                : fallback(),
+          },
+        });
+        const thread = yield* harness.ensureThread({
+          threadId: ThreadId.make("assistant-discussion-canvas-read-pin"),
+        });
+        const start = controller.requests().find((r) => r.method === "thread/start")?.params;
+        assert.deepInclude(start, {
+          ephemeral: true,
+          isolatedDynamicTools: true,
+          environments: [],
+        });
+        assert.deepPropertyVal(start, "config", { "features.hooks": false });
+        assert.notProperty(start, "cwd");
+        yield* thread.turn("Count the swatches");
+        assert.isTrue(revoked);
+        const source = makeSourceTurn({
+          id: "provider-turn-pin",
+          ordinal: 1,
+          nativeId: "turn-pin",
+          providerThreadId: thread.currentProviderThread().id,
+          now: yield* DateTime.now,
+        });
+        yield* Effect.flip(
+          thread.fork({
+            sourceProviderTurns: [source],
+            providerTurnId: source.id,
+            targetThreadId: ThreadId.make("forked-pin"),
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+          }),
+        );
+        yield* Effect.flip(thread.startTurn("Read again"));
+        assert.isFalse(controller.requests().some((r) => r.method === "thread/fork"));
+        assert.lengthOf(
+          controller.requests().filter((r) => r.method === "turn/start"),
+          1,
+        );
+        assert.deepEqual(calls, [
+          {
+            auth: "Bearer pin",
+            version: protocolVersion,
+            params: {
+              name: "agent_native_read_elements",
+              arguments: {},
+              _meta: { threadId: "pin-native", callId: "read1" },
+            },
+          },
+        ]);
+        assert.deepEqual(replies, [
+          { success: false, contentItems: [] },
+          { success: true, contentItems: [{ type: "inputText", text: "three swatches" }] },
+          { success: false, contentItems: [] },
+        ]);
+        const turn = controller.requests().find((r) => r.method === "turn/start")?.params;
+        for (const key of ["cwd", "additionalContext", "sandboxPolicy", "collaborationMode"])
+          assert.notProperty(turn, key);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("sends one initialize when two threads start on a fresh session at once", () =>
