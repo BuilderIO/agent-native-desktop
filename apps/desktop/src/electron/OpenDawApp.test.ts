@@ -1,15 +1,26 @@
 import * as NodeEvents from "node:events";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it, vi } from "vite-plus/test";
 import { createOpenDaw } from "./OpenDawApp.ts";
 import { openDawOrigin } from "./OpenDawSource.ts";
 import { verifyOpenDaw } from "./OpenDawVerify.ts";
 
 const fromPath = vi.hoisted(() => vi.fn());
+const prompt = vi.hoisted(() => vi.fn());
+const microphone = vi.hoisted(() => vi.fn());
+const startMidi = vi.hoisted(() =>
+  vi
+    .fn<(contents: Electron.WebContents, signal: AbortSignal) => Promise<boolean>>()
+    .mockResolvedValue(true),
+);
+vi.mock("./OpenDawMidi.ts", () => ({ startOpenDawMidi: startMidi }));
 const loadURL = vi.hoisted(() => vi.fn());
 const executeJavaScriptInIsolatedWorld = vi.hoisted(() => vi.fn(async () => true));
 const destroyWindow = vi.hoisted(() => vi.fn());
 const windows = new WeakMap<object, unknown>();
 vi.mock("electron", () => ({
+  dialog: { showMessageBox: prompt },
+  systemPreferences: { askForMediaAccess: microphone },
   session: { fromPath },
   BrowserWindow: class {
     webContents = Object.assign(new NodeEvents.EventEmitter(), {
@@ -38,6 +49,9 @@ vi.mock("electron", () => ({
     }
   },
   WebContentsView: class {
+    constructor(options: { webPreferences: { session: Electron.Session } }) {
+      Object.assign(this.webContents, { session: options.webPreferences.session });
+    }
     #bounds = { x: 0, y: 0, width: 0, height: 0 };
     setBounds = vi.fn((rect: { x: number; y: number; width: number; height: number }) => {
       this.#bounds = rect;
@@ -46,6 +60,8 @@ vi.mock("electron", () => ({
     webContents = Object.assign(new NodeEvents.EventEmitter(), {
       loadURL,
       getURL: () => openDawOrigin + "/",
+      mainFrame: { origin: openDawOrigin, url: openDawOrigin + "/" },
+      ipc: { handle: vi.fn() },
       getZoomFactor: () => 1,
       setZoomFactor: vi.fn(),
       executeJavaScriptInIsolatedWorld,
@@ -57,6 +73,8 @@ vi.mock("electron", () => ({
 }));
 
 function fixture() {
+  prompt.mockReset().mockResolvedValue({ response: 0 });
+  microphone.mockReset().mockResolvedValue(true);
   const session = Object.assign(new NodeEvents.EventEmitter(), {
     clearCache: vi.fn(async () => {}),
     clearStorageData: vi.fn(async () => {}),
@@ -79,7 +97,7 @@ function fixture() {
   return { session, owner, activeDist };
 }
 
-it("loads the selected edition in the same private profile on reopen and denies capture requests", async () => {
+it("keeps the private profile on reopen and denies device access to edited editions", async () => {
   const { session, owner, activeDist } = fixture();
   const root = "/profile/opendaw";
   const tab = createOpenDaw({ root, activeDist });
@@ -90,12 +108,14 @@ it("loads the selected edition in the same private profile on reopen and denies 
   });
   expect(session.protocol.handle).toHaveBeenCalledWith("https", expect.any(Function));
   expect(loadURL).toHaveBeenCalledExactlyOnceWith(openDawOrigin + "/");
-  const check = session.setPermissionCheckHandler.mock.calls[0]![0];
-  const request = session.setPermissionRequestHandler.mock.calls[0]![0];
+  const check = session.setPermissionCheckHandler.mock.lastCall![0];
+  const request = session.setPermissionRequestHandler.mock.lastCall![0];
   expect(check(null, "media")).toBe(false);
   const answer = vi.fn();
   request(null, "media", answer);
   expect(answer).toHaveBeenCalledWith(false);
+  request(null, "midi", answer);
+  expect(answer).toHaveBeenLastCalledWith(false);
   await tab.close();
   expect(session.protocol.unhandle).toHaveBeenCalledExactlyOnceWith("https");
   await tab.open(owner);
@@ -104,6 +124,79 @@ it("loads the selected edition in the same private profile on reopen and denies 
   owner.emit("destroyed");
   await tab.close();
   expect(session.protocol.unhandle).toHaveBeenCalledTimes(2);
+});
+
+it("limits device consent to the original studio's visible main frame and exact device", async () => {
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  const { session, activeDist } = fixture();
+  const { BrowserWindow } = await import("electron");
+  const owner = new BrowserWindow().webContents;
+  const tab = createOpenDaw({
+    root: "/profile/opendaw",
+    activeDist: async () => ({ ...(await activeDist()), unmodified: true }),
+  });
+  await tab.open(owner);
+  tab.bounds(owner, { x: 0, y: 0, width: 900, height: 600 });
+  const contents = tab.capture(owner)!;
+  const check = session.setPermissionCheckHandler.mock.lastCall![0];
+  const request = session.setPermissionRequestHandler.mock.lastCall![0];
+  const frame = { requestingUrl: openDawOrigin + "/create", isMainFrame: true };
+  const audio = { ...frame, securityOrigin: openDawOrigin, mediaTypes: ["audio"] };
+  const probe = { ...frame, mediaType: "audio" };
+  const ask = (permission: string, details: object, sender = contents) =>
+    new Promise<boolean>((answer) => request(sender, permission, answer, details));
+  expect(check(contents, "media", openDawOrigin, probe)).toBe(false);
+  for (const details of [
+    frame,
+    { ...audio, isMainFrame: false },
+    { ...audio, requestingUrl: "https://other.invalid" },
+    { ...audio, securityOrigin: "https://other.invalid" },
+    { ...audio, mediaTypes: [] },
+    { ...audio, mediaTypes: ["audio", "video"] },
+    { ...audio, mediaTypes: ["video"] },
+  ])
+    expect(await ask("media", details)).toBe(false);
+  expect(await ask("media", audio, owner)).toBe(false);
+  expect(await ask("display-capture", audio)).toBe(false);
+  expect(await ask("midiSysex", frame)).toBe(false);
+  expect(prompt).not.toHaveBeenCalled();
+  expect(microphone).not.toHaveBeenCalled();
+  prompt.mockResolvedValueOnce({ response: 1 });
+  expect(await ask("media", audio)).toBe(false);
+  expect(microphone).not.toHaveBeenCalled();
+  microphone.mockResolvedValueOnce(false);
+  expect(await ask("media", audio)).toBe(false);
+  expect(check(contents, "media", openDawOrigin, probe)).toBe(false);
+  expect(prompt.mock.lastCall![0].detail).toContain("System Settings");
+  prompt.mockClear();
+  microphone.mockClear();
+  expect(await Promise.all([ask("media", audio), ask("media", audio)])).toEqual([true, true]);
+  expect(prompt).toHaveBeenCalledTimes(1);
+  expect(microphone).toHaveBeenCalledExactlyOnceWith("microphone");
+  expect(check(contents, "media", openDawOrigin, probe)).toBe(true);
+  expect(check(contents, "media", openDawOrigin, { ...probe, mediaType: "video" })).toBe(false);
+  expect(check(contents, "media", "https://other.invalid", probe)).toBe(false);
+  expect(check(contents, "midi", openDawOrigin, frame)).toBe(false);
+  expect(await ask("midi", frame)).toBe(false);
+  const midi = vi.mocked(contents.ipc.handle).mock.lastCall![1];
+  const event = {
+    sender: contents,
+    senderFrame: contents.mainFrame,
+  } as Electron.IpcMainInvokeEvent;
+  expect(await midi({ ...event, senderFrame: null })).toBe(false);
+  prompt.mockResolvedValueOnce({ response: 1 });
+  expect(await midi(event)).toBe(false);
+  expect(startMidi).not.toHaveBeenCalled();
+  expect(await midi(event)).toBe(true);
+  expect(startMidi).toHaveBeenCalledExactlyOnceWith(contents, expect.any(AbortSignal));
+  const lifetime = vi.mocked(startMidi).mock.lastCall![1];
+  expect(check(contents, "midiSysex", openDawOrigin, frame)).toBe(false);
+  contents.emit("did-start-navigation", { isMainFrame: true, isSameDocument: false });
+  expect(lifetime.aborted).toBe(true);
+  expect(check(contents, "media", openDawOrigin, probe)).toBe(false);
+  const stale = ask("media", audio);
+  await tab.close();
+  expect(await stale).toBe(false);
 });
 
 it("does not navigate to an edition that lacks per-file verification", async () => {

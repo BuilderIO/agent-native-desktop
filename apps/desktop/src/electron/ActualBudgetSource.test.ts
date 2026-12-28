@@ -38,6 +38,8 @@ it("only serves verified bytes and supports the isolated database worker", async
       name === "index.html" && new TextDecoder().decode(data) === "Actual",
   };
   const res = await serveActualBudget(request, edition);
+  expect(res.headers.get("Permissions-Policy")).toContain("microphone=()");
+  expect(res.headers.get("Permissions-Policy")).toContain("midi=()");
   expect(res.headers.get("cross-origin-embedder-policy")).toBe("require-corp");
   expect(res.headers.get("content-security-policy")).toContain("connect-src 'self' blob: data:");
   expect(await res.text()).toBe("Actual");
