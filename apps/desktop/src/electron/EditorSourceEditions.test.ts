@@ -2684,6 +2684,7 @@ it("distinguishes Excalidraw source errors from missing native dependencies acro
 it.each([
   ["lightcraft", "001-export-memory.patch"],
   ["lightcraft", "002-toast-contrast.patch"],
+  ["lightcraft", "003-export-downloads.patch"],
   ["pdfcraft", "001-web-save-and-export.patch"],
 ])("loads the bundled %s patch %s", async (id, name) => {
   const patch = await NodeFSP.readFile(
