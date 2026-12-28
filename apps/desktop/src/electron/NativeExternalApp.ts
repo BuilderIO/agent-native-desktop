@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Native desktop app verification and isolated launch run inside Electron main.
 // oxlint-disable effecttsgo/global-date -- Imperative Electron install and launch record timestamps.
 // oxlint-disable effecttsgo/global-timers -- Launch startup liveness check uses a short bounded grace timer.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as Schema from "effect/Schema";
 import { removeBundleTree, uninstallBundle } from "./NativeBundle.ts";
 import {
@@ -259,7 +260,7 @@ const defaultRunner: NativeExternalRunner = {
     child.unref();
     return child;
   },
-  fetchImpl: fetch,
+  fetchImpl: fetchStoreDownload,
 };
 
 export function defaultNativeExternalRunner(
