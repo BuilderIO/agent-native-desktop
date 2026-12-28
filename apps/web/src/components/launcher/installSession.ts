@@ -914,8 +914,9 @@ async function dispatch(
   if (!surviving) {
     for (const member of item.members ?? [item]) if (expireInstall(member.saved)) member.cancel();
     if (item.members) {
+      // One cancelled before its first request is left out. A follow-up keeps what was asked for.
       item.members = item.members.filter(
-        (member) => !member.signal.aborted && !member.saved?.ended,
+        (member) => !member.saved?.ended && (!member.signal.aborted || !!member.messageId),
       );
       item.name = item.members.map((member) => member.name).join(", ");
     }
