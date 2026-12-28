@@ -572,7 +572,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Pireel is an open-source video editor with a canvas, timeline, captions and asset library. Import clips, trim and arrange them, style captions, and export an MP4 or a timeline for Premiere and DaVinci Resolve, all on this Mac.",
   ),
   immich: msg(
-    "Immich is an open-source alternative to Google Photos. Browse a timeline, organize albums and mark favorites in a library that stays on this computer.",
+    "Immich is an open-source alternative to Google Photos. Search photos by what is in them, group them by face, see where they were taken on a map and share albums, in a library that stays on this computer.",
   ),
   hex: msg(
     "Hex turns speech into text on your Mac. Hold your shortcut to dictate, then release it to insert the text at the cursor.",
@@ -1090,8 +1090,10 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
   ],
   immich: [
     msg("Upload photos and videos from your computer"),
-    msg("Browse your timeline, albums and favorites"),
-    msg("Sign in with a local Immich account"),
+    msg("Search for what is in a photo, such as a dog or a lighthouse"),
+    msg("Group photos by face"),
+    msg("See where your photos were taken on a map"),
+    msg("Share albums with other accounts you create here"),
     msg("Keep your library when you remove and reinstall the app"),
   ],
   syncthing: [
