@@ -363,5 +363,8 @@
   "37ae56b8d455fd5f": "Bei der Einrichtung können Pakete installiert und die App auf deinem Computer gestartet werden.",
   "8c07620cb9b63c81": "Ohne aktuelle Sicherheitsprüfung fortfahren?",
   "3c254ecc5803d302": "Wir haben eine gespeicherte Liste gesperrter Apps geprüft. Neue Sperren fehlen möglicherweise. Fahre nur fort, wenn du dieser Quelle vertraust.",
-  "bc766e3da52d186f": "Wir konnten nicht prüfen, ob diese App gesperrt wurde. Fahre nur fort, wenn du dieser Quelle vertraust."
+  "bc766e3da52d186f": "Wir konnten nicht prüfen, ob diese App gesperrt wurde. Fahre nur fort, wenn du dieser Quelle vertraust.",
+  "9b94fea37859ad13": "Eine offene App hat den Neustart verhindert. Speichere deine Arbeit und versuche es erneut.",
+  "c41fac85bb423877": "Desktop blieb geöffnet. Speichere deine Arbeit und versuche den Neustart erneut.",
+  "d35e15e79ab8b8eb": "Unbenannter Thread"
 }

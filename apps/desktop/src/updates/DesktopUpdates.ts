@@ -1,10 +1,13 @@
 import { cancelForcedQuit, prepareForcedQuit } from "../app/QuitConfirmation.ts";
 import {
   confirmUnsavedEditorsQuit,
+  runningChatTitles,
   flushWatchedEditors,
   withdrawQuit,
   hasWatchedEditorWindows,
 } from "../window/UnsavedEditors.ts";
+import { closeWorkspaceGuests, hasWorkspaceGuests } from "../window/WorkspaceAppClose.ts";
+import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import { localModWorkActive } from "../electron/LocalModActivity.ts";
 import * as DesktopUpdateSafety from "./DesktopUpdateSafety.ts";
 import { shouldAutoApplyUpdate } from "./autoApply.ts";
@@ -269,6 +272,34 @@ const {
   logError: logUpdaterError,
 } = DesktopObservability.makeComponentLogger("desktop-updater");
 
+export const promptRestart = Effect.fn("desktop.updates.promptRestart")(function* (
+  electronDialog: ElectronDialog.ElectronDialog["Service"],
+  appName: string,
+  version: string | null,
+  failure?: string,
+) {
+  const chats = yield* Effect.promise(runningChatTitles);
+  return yield* electronDialog.showMessageBox({
+    type: failure ? "warning" : "info",
+    title: m(msg("Update ready")),
+    message: failure
+      ? m(msg("The update could not be started."))
+      : version === null
+        ? m(msg`A new version of ${{ appName }} is ready to install.`)
+        : m(msg`${{ appName }} ${{ version }} is ready to install.`),
+    detail: [
+      failure,
+      m(msg`${{ appName }} will restart to install it. Any running tasks will be interrupted.`),
+      ...chats.map((title) => title || m(msg("Untitled thread"))),
+    ]
+      .filter(Boolean)
+      .join("\n"),
+    buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
+    defaultId: failure || chats.length ? 1 : 0,
+    cancelId: 1,
+  });
+});
+
 function redactMessage(message: string): string {
   return (message.split(/[\r\n]/, 1)[0] ?? "")
     .replace(/\b(?:https?|file):\/\/[^\s"'<>]+/gi, "[redacted URL]")
@@ -489,6 +520,7 @@ export const make = Effect.gen(function* () {
   const electronUpdater = yield* ElectronUpdater.ElectronUpdater;
   const powerMonitor = yield* ElectronPowerMonitor.ElectronPowerMonitor;
   const updateSafety = yield* DesktopUpdateSafety.DesktopUpdateSafety;
+  const electronDialog = yield* ElectronDialog.ElectronDialog;
   const electronWindow = yield* ElectronWindow.ElectronWindow;
   const environment = yield* DesktopEnvironment.DesktopEnvironment;
   const fileSystem = yield* FileSystem.FileSystem;
@@ -1131,7 +1163,9 @@ export const make = Effect.gen(function* () {
     { discard: true },
   ).pipe(Effect.timeoutOption("5 seconds"));
 
-  const recoverInstall = Effect.fn("desktop.updates.recoverInstall")(function* (message?: string) {
+  const recoverInstall = Effect.fn("desktop.updates.recoverInstall")(function* (
+    message?: string,
+  ): Effect.fn.Return<void> {
     const ownsRecovery = yield* Ref.modify(activeUpdateActionRef, (activeAction) =>
       Option.isSome(activeAction) && activeAction.value === "install"
         ? ([true, Option.some<UpdateAction>("install-recovery")] as const)
@@ -1187,6 +1221,18 @@ export const make = Effect.gen(function* () {
       ),
       Effect.ensuring(finishUpdateAction("install-recovery")),
     );
+    const restoreWindow = yield* Ref.getAndSet(desktopState.restoreAfterUpdateQuit, Effect.void);
+    yield* restoreWindow;
+    if (message && Option.isSome(attempt) && attempt.value.version !== null) {
+      const version = attempt.value.version;
+      yield* promptRestart(electronDialog, environment.displayName, version, message).pipe(
+        Effect.flatMap(({ response }) =>
+          response === 0 ? installWithExpectedVersion(version).pipe(Effect.asVoid) : Effect.void,
+        ),
+        Effect.ignore,
+        Effect.forkIn(serviceScope),
+      );
+    }
   });
 
   // A user can return during the feed check, meeting preparation, or backend shutdown.
@@ -1245,21 +1291,6 @@ export const make = Effect.gen(function* () {
           return { accepted: false, completed: false, failed: false };
         }
 
-        if (hasWatchedEditorWindows()) {
-          const editorsReady = yield* Effect.promise(() =>
-            automatic
-              ? flushWatchedEditors()
-              : (confirmUnsavedEditorsQuit() ?? Promise.resolve(true)),
-          );
-          if (!editorsReady) {
-            yield* recoverInstall();
-            return { accepted: false, completed: false, failed: false };
-          }
-        }
-
-        yield* Ref.set(desktopState.quitting, true);
-        yield* Ref.set(installRunningBackendsRef, []);
-
         return yield* Effect.gen(function* () {
           const state = yield* Ref.get(updateStateRef);
           const { downloadedVersion } = state;
@@ -1274,6 +1305,40 @@ export const make = Effect.gen(function* () {
             installAttemptRef,
             Option.some({ scope: installScope, version: downloadedVersion }),
           );
+          const preparation = { error: Option.none<unknown>() };
+          preparingInstall = preparation;
+          const reportedFailure = Effect.gen(function* () {
+            if (Option.isNone(preparation.error)) return false;
+            yield* handleUpdaterError(preparation.error.value);
+            return true;
+          });
+          yield* electronUpdater.prepareInstall;
+          if (yield* reportedFailure) {
+            return { accepted: true, completed: false, failed: true };
+          }
+          if (hasWatchedEditorWindows()) {
+            const ready = yield* Effect.promise(() =>
+              automatic
+                ? flushWatchedEditors()
+                : (confirmUnsavedEditorsQuit("restart") ?? Promise.resolve(true)),
+            );
+            if (!ready) {
+              yield* recoverInstall();
+              return { accepted: false, completed: false, failed: false };
+            }
+          }
+          if (
+            hasWorkspaceGuests() &&
+            (automatic || !(yield* Effect.promise(() => closeWorkspaceGuests())))
+          ) {
+            yield* recoverInstall(
+              automatic
+                ? undefined
+                : m(msg("An open app blocked the restart. Save your work and try again.")),
+            );
+            return { accepted: false, completed: false, failed: false };
+          }
+          yield* Ref.set(desktopState.quitting, true);
           const marked = yield* Effect.gen(function* () {
             yield* writeUpdateRestartMarker;
             yield* writeUpdateInProgressMarker;
@@ -1300,9 +1365,9 @@ export const make = Effect.gen(function* () {
             yield* recoverInstall();
             return { accepted: false, completed: false, failed: false };
           }
-          // Finish stopping the backends even when native staging fails. Recovery restarts them.
-          const preparation = { error: Option.none<unknown>() };
-          preparingInstall = preparation;
+          if (yield* reportedFailure) {
+            return { accepted: true, completed: false, failed: true };
+          }
           const stopped = yield* Effect.gen(function* () {
             const instances = yield* pool.list;
             // stop clears desiredRunning, so retain the recovery set beforehand.
@@ -1310,9 +1375,8 @@ export const make = Effect.gen(function* () {
               instance.snapshot.pipe(Effect.map((snapshot) => snapshot.desiredRunning)),
             );
             yield* Ref.set(installRunningBackendsRef, runningInstances);
-            const [prepared] = yield* Effect.all(
+            yield* Effect.all(
               [
-                Effect.exit(electronUpdater.prepareInstall),
                 Effect.forEach(
                   instances,
                   (instance) =>
@@ -1323,22 +1387,12 @@ export const make = Effect.gen(function* () {
               ],
               { concurrency: "unbounded" },
             );
-            return prepared;
-          }).pipe(
-            Effect.ensuring(
-              Effect.sync(() => {
-                preparingInstall = undefined;
-              }),
-            ),
-            Effect.timeoutOption("10 seconds"),
-          );
-          if (Option.isSome(stopped)) {
-            yield* stopped.value;
-          } else {
+          }).pipe(Effect.timeoutOption("10 seconds"));
+          preparingInstall = undefined;
+          if (Option.isNone(stopped)) {
             yield* logUpdaterWarning("Desktop cleanup timed out before installing.");
           }
-          if (Option.isSome(preparation.error)) {
-            yield* handleUpdaterError(preparation.error.value);
+          if (yield* reportedFailure) {
             return { accepted: true, completed: false, failed: true };
           }
           if (automatic)
@@ -1378,12 +1432,33 @@ export const make = Effect.gen(function* () {
           if (deferredBeforeHandoff) {
             return { accepted: false, completed: false, failed: false };
           }
+          // quitAndInstall can return normally even when another listener vetoes quit.
+          yield* Effect.sleep("7 seconds").pipe(
+            Effect.andThen(
+              Effect.gen(function* () {
+                const attempt = yield* Ref.get(installAttemptRef);
+                if (Option.isSome(attempt) && attempt.value.scope === installScope) {
+                  yield* recoverInstall(
+                    m(msg("Desktop stayed open. Save your work and try restarting again.")),
+                  );
+                }
+              }),
+            ),
+            Effect.forkIn(serviceScope),
+          );
           return { accepted: true, completed: false, failed: false };
         }).pipe(
+          Effect.ensuring(
+            Effect.sync(() => {
+              preparingInstall = undefined;
+            }),
+          ),
           Effect.catchTags({
             ElectronUpdaterQuitAndInstallError: Effect.fn("desktop.updates.handleInstallFailure")(
               function* (error) {
-                yield* recoverInstall(error.message);
+                yield* recoverInstall(
+                  error.cause instanceof Error ? redactMessage(error.cause.message) : error.message,
+                );
                 yield* logUpdaterError(error.message, {
                   errorTag: error._tag,
                   cause: describeUpdateErrorCause(error.cause),
@@ -1402,7 +1477,7 @@ export const make = Effect.gen(function* () {
                 return yield* Effect.failCause(cause);
               }
               const error = new DesktopUpdateUnexpectedActionError({ action: "install", cause });
-              yield* recoverInstall(error.message);
+              yield* recoverInstall(describeUpdateErrorCause(cause));
               yield* logUpdaterError(error.message, {
                 errorTag: error._tag,
                 cause: describeUpdateErrorCause(error.cause),
@@ -1655,7 +1730,9 @@ export const make = Effect.gen(function* () {
       cause,
     });
     if (Option.isSome(activeAction) && activeAction.value === "install") {
-      yield* recoverInstall(error.message);
+      yield* recoverInstall(
+        error.cause instanceof Error ? redactMessage(error.cause.message) : error.message,
+      );
       yield* logUpdaterError(error.message, {
         errorTag: error._tag,
         cause: describeUpdateErrorCause(error.cause),

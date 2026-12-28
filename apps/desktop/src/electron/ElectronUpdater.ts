@@ -44,7 +44,8 @@ const relaunchWithoutInheritedDescriptors = (updater: AppImageUpdater) => {
 
 const QA_UPDATE_FLAG = "--agent-native-proof-update";
 
-const PLATFORM_INSTALL_FALLBACK_MS = 20_000;
+// Leave time for the native retry before Desktop restores the session at seven seconds.
+const PLATFORM_INSTALL_FALLBACK_MS = 3_000;
 
 // In electron-updater 6.8.9 MacUpdater.quitAndInstall() before Squirrel is ready adds a
 // permanent native listener, even on failure. Own that wait so recovery can cancel it.
@@ -109,7 +110,7 @@ function schedulePlatformInstallFallback(
   // second quit or leave the backends stopped indefinitely.
   return Effect.gen(function* () {
     if (pending) {
-      const ready = yield* pending.pipe(Effect.timeoutOption(PLATFORM_INSTALL_FALLBACK_MS));
+      const ready = yield* pending.pipe(Effect.timeoutOption("20 seconds"));
       if (Option.isNone(ready)) {
         const error = new Error("Timed out waiting for native update staging.");
         autoUpdater.emit("error", error, error.message);
@@ -402,6 +403,9 @@ const prepareInstall = (() => {
   return Effect.fn("ElectronUpdater.prepareInstall")(
     function* () {
       if (!(autoUpdater instanceof MacUpdater)) return;
+      // MacUpdater starts Squirrel itself on download. Do not ask the loopback feed
+      // for the same ZIP again once Squirrel has verified it.
+      if (autoUpdater.autoInstallOnAppQuit && !pendingMacInstall("darwin")) return;
       if (!current && inFlight) yield* Deferred.await(inFlight).pipe(Effect.ignore);
       yield* Deferred.await(current ?? start());
     },

@@ -363,5 +363,8 @@
   "37ae56b8d455fd5f": "La configuración puede instalar paquetes y ejecutar la app en tu equipo.",
   "8c07620cb9b63c81": "¿Continuar sin la última comprobación de seguridad?",
   "3c254ecc5803d302": "Consultamos una lista guardada de apps bloqueadas. Es posible que falten bloqueos recientes. Continúa solo si confías en esta fuente.",
-  "bc766e3da52d186f": "No pudimos comprobar si se ha bloqueado esta app. Continúa solo si confías en esta fuente."
+  "bc766e3da52d186f": "No pudimos comprobar si se ha bloqueado esta app. Continúa solo si confías en esta fuente.",
+  "9b94fea37859ad13": "Una aplicación abierta ha impedido el reinicio. Guarda tu trabajo e inténtalo de nuevo.",
+  "c41fac85bb423877": "Desktop sigue abierto. Guarda tu trabajo e intenta reiniciar de nuevo.",
+  "d35e15e79ab8b8eb": "Hilo sin título"
 }
