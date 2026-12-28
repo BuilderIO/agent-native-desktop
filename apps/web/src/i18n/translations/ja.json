@@ -23133,7 +23133,7 @@
   "61e7024334925439": ["", ["name"], " をアプリとModで見る"],
   "fbecd088fa73cff9": "Import",
   "561e544a5c1c9511": "Community apps",
-  "66bb6c44a87acb88": "Import a GitHub repo or create an app, then submit it for review from My Apps.",
+  "6c2d63cd6f3111a4": "GitHub リポジトリをインポートするかアプリを作成し、My Apps から「アプリとMod」に公開してください。",
   "6d6b56d4ddbbc1bf": "Update from GitHub",
   "06bbde7d06a9f469": "Publish app",
   "c0bb0d767546a9b3": "Connect another account",
@@ -23144,6 +23144,19 @@
   "8362772927167437": "Open the app and choose Import mod to preview your download.",
   "f5d3461c08771992": "このModをダウンロードできませんでした。アプリとModを開き直して、もう一度お試しください。",
   "c12c39b23cff1324": "Download mod",
+  "f55fbc4609512eb0": "コミュニティコードについて",
+  "874052b0956dd86b": "コミュニティコードはアプリのあらゆる部分を変更できます。ファイルの読み取り、コマンドの実行、インターネット経由でのデータ送信を行う可能性があります。",
+  "0d63e71a531e7250": [
+    {
+      "t": "a",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " を信頼できる場合にのみインストールしてください。このコードは独立したレビューを受けていません。"
+  ],
   "d4e63a8bc5b97821": "Could not set up source editing. Try again.",
   "ada48762d58309c8": [
     "Source folder: ",
@@ -23356,9 +23369,14 @@
     ]
   ],
   "4b7096b5f36ce18a": "Could not read this mod.",
+  "f317888a3f9126d4": [["title"], " のソースコードの準備ができました"],
+  "20bb56515f5e334a": "インストール済みのアプリではなく、ファイルのフォルダです。",
+  "4ae9ae2d4f3d11bb": "このソースコードを取得できませんでした。",
   "43d8b354860333f6": "Import mod from GitHub",
+  "db7af60c99ab5b4a": "このファイルを共有した相手を信頼できる場合にのみインストールしてください。このコードは独立したレビューを受けていません。ファイルの読み取り、コマンドの実行、インターネット経由でのデータ送信を行う可能性があります。",
   "2692baac76b6f33d": "アプリとModに掲載されていません。信頼できる人のModだけをインストールしてください。",
   "675b49627ef68c20": "Paste a link to a mod’s repository, folder or mod.json.",
+  "510a50ca6cc3202a": "変更内容で見つかった項目:",
   "c6fe16f84053cd32": "GitHub mod URL",
   "186c8308fda6a36a": "Public repositories only. Branch and folder links work too.",
   "f31d61f09bc3ba8f": "ZIPを選択",
@@ -23940,6 +23958,7 @@
   "81c10201e46da67a": "Sketch a flowchart by hand.",
   "2e83914e9e3343ea": "Turn text into a flowchart.",
   "310483454e2e98d1": "Related apps",
+  "eafbcd21f7ea505f": "このアプリの何が問題ですか?",
   "f36014610e68a4ab": "報告を送信しました。",
   "4ad9c747ac74f6b6": "報告",
   "c051f836d899482c": "このModの何が問題ですか?",
@@ -24258,6 +24277,15 @@
   "017e17ea286baf3e": "Deck created with a title, story and closing slide",
   "5be341a5ed063ce3": "Add speaker notes to every slide",
   "1a09d37b6c57349e": "Notes added to all five slides",
+  "cbda553b075aadfb": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["formatted"], " 件のインストール"]
+      }
+    ]
+  ],
   "c2b328e7aec2e510": "Could not save the listing.",
   "9a21d711ed059243": "ModのZIP",
   "bf91110437f69e4b": ["エクスポートしました：", ["name"]],
@@ -24270,9 +24298,9 @@
   "5544f9fe30e42d03": "公開に失敗しました。もう一度お試しください。",
   "46c3e0b48baa3769": "Check review status",
   "032587b272c05884": "Mod は GitHub で公開され、基本チェック後に「アプリと Mod」に掲載されます。",
-  "55875ce8248ecef3": "アプリファイルと掲載情報はレビューの前にGitHubで公開されます。取り下げても公開されたままになります。",
-  "6dae30dde4d28e73": "掲載情報と公開GitHubリンクだけがレビュー担当者に渡されます。",
-  "8e211bd66321c33e": "Only reviewers receive your app files, listing and screenshots. Publishing makes them public on GitHub.",
+  "a235a29cf7a32346": "アプリファイルと掲載情報は GitHub で公開され、「アプリとMod」に掲載されます。取り下げても公開されたままになります。",
+  "1718ed9f8ec77e3c": "掲載情報と公開 GitHub リンクは、基本チェック後に「アプリとMod」に掲載されます。",
+  "1c2cb319ef8897c5": "アプリファイル、掲載情報、スクリーンショットはレビュー担当者のみに送信されます。公開すると GitHub で公開され、「アプリとMod」に掲載されます。",
   "f88b7cfde6563aae": "掲載情報",
   "cf39e31e00f6a3d7": "View files",
   "1f44e4fb7f529cb1": "Close listing",
@@ -24295,6 +24323,7 @@
   "19203a78fbc7587a": "Publish on GitHub",
   "1b51b0d5fb00f898": "Submit for review",
   "3e6ce6429f0a4a7a": "基本チェックが完了しました。今すぐインストール：アプリとMod → Modをインポート。",
+  "e3d0ead115bb543e": "GitHub で公開。「アプリとMod」に掲載。",
   "1ffe657e7e9cdd79": "GitHubで公開中。承認待ち。",
   "4811486e62d1f20a": "Copy GitHub link",
   "e3dd7349bbddbd48": "パッケージのファイル",

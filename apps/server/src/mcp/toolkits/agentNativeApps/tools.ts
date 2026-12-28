@@ -7,6 +7,7 @@ import {
   LiveAppState,
   DBeaverScriptRequest,
   AppGithubSearchRequest,
+  AppImportModRequest,
   AppImportRequest,
   AppManageRequest,
   AppManageResult,
@@ -562,6 +563,21 @@ const AppImportGithubTool = Tool.make("agent_native_app_import_github", {
   .annotate(Tool.OpenWorld, true)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const AppImportModTool = Tool.make("agent_native_app_import_mod", {
+  ...shared,
+  description:
+    "Open the import review for a public GitHub mod link made with an-mod share. It can change any app's own files. The user reads the warning and confirms there. Never claim it is installed.",
+  parameters: Schema.Struct({ link: AppImportModRequest.fields.link }),
+  success: Schema.Struct({
+    status: Schema.Literals(["opened", "unavailable"]),
+    message: Schema.String,
+  }),
+})
+  .annotate(Tool.Title, "Import mod from GitHub")
+  .annotate(Tool.Destructive, false)
+  .annotate(Tool.OpenWorld, true)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const AppVerifyImportTool = Tool.make("agent_native_app_verify_import", {
   ...shared,
   description:
@@ -766,6 +782,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppGetTool,
   AppPinTool,
   AppImportGithubTool,
+  AppImportModTool,
   AppVerifyImportTool,
   AppOpenRecentTool,
   AppManageTool,

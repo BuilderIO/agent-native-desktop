@@ -85,11 +85,17 @@ import {
   createEditorBuildTools,
   EditorPrerequisiteError,
 } from "./EditorBuildTools.ts";
-import { createCliApps } from "./CliApps.ts";
+import { createCommunityAppCli } from "./CommunityAppCli.ts";
+import { cliEnvironment, createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
-import { checkListing, createGitHubApps } from "./GitHubApps.ts";
+import { checkListing, createGitHubApps, type GitHubRevocationSkipContext } from "./GitHubApps.ts";
 import { createLiveSourceMods, sourceModRows } from "./LiveSourceMods.ts";
-import { createCommunityApps, slugify, type CommunityTransport } from "./CommunityApps.ts";
+import {
+  communityAppListingPrompt,
+  createCommunityApps,
+  slugify,
+  type CommunityTransport,
+} from "./CommunityApps.ts";
 import { createProductionBuilds } from "./ProductionBuild.ts";
 import { createPhoneApps } from "./PhoneApps.ts";
 import { createLocalApps } from "./LocalApps.ts";
@@ -136,7 +142,13 @@ import { createT3AppearanceStore } from "./T3AppearanceStore.ts";
 import { createSourceEditions, type T3SetupPlan } from "./SourceEditions.ts";
 import { reviewedT3Mods, reviewedRevisions, reviewedRevision } from "./ReviewedT3Mods.ts";
 import { createModCatalog } from "./ModCatalog.ts";
-import { previewGitHubMod, previewModZip, type GitHubModPreview } from "./ModGitHubSource.ts";
+import {
+  previewGitHubMod,
+  previewModZip,
+  UnsupportedModError,
+  type GitHubModPreview,
+} from "./ModGitHubSource.ts";
+import { createFullSourceImports, NotFullSourceError } from "./FullSourceImport.ts";
 import {
   createPreviewTeamService,
   TeamModError,
@@ -475,6 +487,7 @@ export const sourceRequest = Schema.Struct({
     "modDownload",
     "modUrlPreview",
     "modFilePreview",
+    "modFullSourceRun",
     "modCheck",
     "modFitSource",
     "modReport",
@@ -483,6 +496,7 @@ export const sourceRequest = Schema.Struct({
     "githubStatus",
     "githubUpdate",
     "communityList",
+    "communityReport",
     "communityPreview",
     "communityDraft",
     "communityStamp",
@@ -802,11 +816,24 @@ export function createSourceLauncher(
 ) {
   const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
-  const github = createGitHubApps(NodePath.join(root, "projects"), apps);
+  const checkRevoked = (sha: string, options?: { readonly failClosed?: boolean }) =>
+    community.checkRevoked(sha, options);
+  const checkRevokedStrict = async (sha: string): Promise<void> => {
+    await community.checkRevoked(sha);
+  };
+  const github = createGitHubApps(NodePath.join(root, "projects"), apps, { checkRevoked });
+  const communityAppCli = createCommunityAppCli({
+    checkRevoked: checkRevokedStrict,
+    env: cliEnvironment,
+  });
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
   const safety = createCommunitySafety(root, transport);
+  const fullSource = createFullSourceImports({ checkRevoked: safety.checkRevoked });
   const drafts = privateAppDrafts(NodePath.join(root, "app-review-receipts"), apps, transport);
-  const community = createCommunityApps(apps, github, transport ? { transport } : {});
+  const community = createCommunityApps(apps, github, {
+    ...(transport ? { transport } : {}),
+    cacheDir: root,
+  });
   const cli = createCliApps();
   const usage = createAppUsage(root);
   const check = () => void github.checkUpdates(usage.recent).catch(() => {});
@@ -1804,6 +1831,30 @@ export function createSourceLauncher(
   }
   // Opened ZIPs stay in memory, so what the person previewed is exactly what gets staged.
   const openedMods = new Map<string, GitHubModPreview>();
+  async function unavailableOnWindows(): Promise<never> {
+    const { m } = await import("../i18n/messages.ts");
+    throw new Error(
+      m(msg("Installing full apps and mods from source isn’t available on Windows yet.")),
+    );
+  }
+  // An app or a file the in-editor route cannot take goes to the full-source route instead.
+  async function previewOrFullSource<T extends GitHubModPreview>(
+    inEditor: () => Promise<T>,
+    full: () => Promise<Awaited<ReturnType<typeof fullSource.fromLink>>>,
+  ) {
+    try {
+      return { modUrl: await inEditor() };
+    } catch (error) {
+      if (!(error instanceof UnsupportedModError)) throw error;
+      if (windows) return unavailableOnWindows();
+      // A package the full-source route cannot read either keeps the first, more specific, answer.
+      return {
+        fullSource: await full().catch((reason) => {
+          throw reason instanceof NotFullSourceError ? error : reason;
+        }),
+      };
+    }
+  }
   const linkedMod = async (link: string) => {
     if (!link.startsWith("file:")) return previewGitHubMod(link);
     const opened = openedMods.get(link.slice(5));
@@ -2103,6 +2154,16 @@ export function createSourceLauncher(
       pending?.abort();
       return Promise.resolve({ cancelled: !!pending });
     }
+    if (request.action === "modFullSourceRun" || request.action === "githubImport") {
+      if (disposed || !owner || owner.isDestroyed() || !request.requestId)
+        return Promise.reject(new Error("Review this mod again."));
+      return gets.run(
+        request.action + ":" + request.requestId,
+        request.requestId,
+        owner,
+        (signal) => withLocalModWork(() => dispatch(request, owner, undefined, commit, signal)),
+      );
+    }
     if (isBackgroundOpen) {
       const { id, requestId } = request;
       if (disposed || !request.background || !requestId || !owner)
@@ -2163,6 +2224,7 @@ export function createSourceLauncher(
       case "installRevision":
       case "localList":
       case "githubStatus":
+      case "communityReport":
       case "communityList":
       case "communityStamp":
       case "teamList":
@@ -2337,7 +2399,9 @@ export function createSourceLauncher(
     owner?: Electron.WebContents,
     target?: typeof pendingClient,
     commit?: (flip: () => void) => void | Promise<void>,
+    transferSignal?: AbortSignal,
   ) {
+    transferSignal?.throwIfAborted();
     if (disposed) throw new Error("Launcher closed.");
     // Only the initiating window and request should show progress, and only after consent.
     let notified = false;
@@ -3268,7 +3332,10 @@ export function createSourceLauncher(
     }
     if (action === "modUrlPreview") {
       if (!modUrl) throw new Error("Paste a GitHub link to a mod.");
-      return { modUrl: await previewGitHubMod(modUrl) };
+      return await previewOrFullSource(
+        () => previewGitHubMod(modUrl),
+        () => fullSource.fromLink(modUrl),
+      );
     }
     if (action === "modFilePreview") {
       if (!owner || owner.isDestroyed()) throw new Error("Open Apps & Mods and try again.");
@@ -3282,9 +3349,60 @@ export function createSourceLauncher(
       const stat = await NodeFS.promises.lstat(file);
       if (!stat.isFile() || stat.size > 4 * 1024 * 1024)
         throw new Error("Choose a mod ZIP made by an-mod share.");
-      const preview = previewModZip(await NodeFS.promises.readFile(file));
-      openedMods.set(preview.digest, preview);
-      return { modUrl: preview };
+      const bytes = await NodeFS.promises.readFile(file);
+      return await previewOrFullSource(
+        async () => {
+          const preview = previewModZip(bytes);
+          openedMods.set(preview.digest, preview);
+          return preview;
+        },
+        () => fullSource.fromZip(bytes),
+      );
+    }
+    if (action === "modFullSourceRun") {
+      if (windows) return unavailableOnWindows();
+      if (!owner || owner.isDestroyed() || !reviewedDigest)
+        throw new Error("Review this mod again.");
+      const result = await fullSource.run(
+        reviewedDigest,
+        async (review) => {
+          const { m } = await import("../i18n/messages.ts");
+          transferSignal?.throwIfAborted();
+          const account = review.source.repo.split("/")[0];
+          return showSetupDialog(
+            {
+              type: "warning",
+              message: m(msg`Install and open “${{ title: review.title }}”?`),
+              detail: [
+                account
+                  ? m(
+                      msg`Only install if you trust @${{ account }}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`,
+                    )
+                  : m(
+                      msg`Only install if you trust the person who shared this file. This code hasn’t been independently reviewed. It could read your files, run commands or send data over the internet.`,
+                    ),
+                m(
+                  msg`The app comes from ${{ repo: review.repo + "@" + review.appRevision.slice(0, 12) }}. Continue only if you trust the app and the mod. Setup can install packages and run the app on your computer.`,
+                ),
+              ].join("\n\n"),
+              buttons: [m(msg("Continue")), m(msg("Cancel"))],
+              defaultId: 1,
+              cancelId: 1,
+            },
+            owner,
+          ).then(
+            (approved) => approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted,
+          );
+        },
+        transferSignal ? { signal: transferSignal } : undefined,
+      );
+      transferSignal?.throwIfAborted();
+      // An app with nothing to run is shown as the folder it really is, never as installed.
+      if (result.outcome === "source") {
+        const { shell } = await import("electron");
+        shell.showItemInFolder(result.folder);
+      }
+      return { fullSourceRun: result };
     }
     if (action === "modDownload") {
       const entry = (await modReview.list()).find((row) => proposalHash(row) === reviewedDigest);
@@ -3400,15 +3518,110 @@ export function createSourceLauncher(
       }
       return { receipt: await modReview.submit(proposal, reviewedDigest, account) };
     }
+    if (action === "communityReport") {
+      if (!id || !revision || !reason?.trim()) throw new Error("Say what is wrong with this app.");
+      await community.report(id, revision, reason.trim());
+      return {};
+    }
     if (action === "communityList") return { listings: await community.list() };
+    async function confirmSkippedRevocationCheck(context: GitHubRevocationSkipContext) {
+      const { m } = await import("../i18n/messages.ts");
+      if (disposed || !owner || owner.isDestroyed() || transferSignal?.aborted) return false;
+      const approved = await showSetupDialog(
+        {
+          type: "warning",
+          message: m(msg("Continue without the latest safety check?")),
+          detail: [
+            context.repo + "@" + context.revision.slice(0, 12),
+            context.usedCache
+              ? m(
+                  msg(
+                    "We checked a saved list of blocked apps. Recent removals may be missing. Continue only if you trust this source.",
+                  ),
+                )
+              : m(
+                  msg(
+                    "We couldn’t check whether this app has been blocked. Continue only if you trust this source.",
+                  ),
+                ),
+          ].join("\n\n"),
+          buttons: [m(msg("Continue")), m(msg("Cancel"))],
+          defaultId: 1,
+          cancelId: 1,
+        },
+        owner,
+        transferSignal,
+      );
+      return approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted;
+    }
     if (action === "githubImport") {
       if (!repo) throw new Error("Choose a GitHub repository.");
-      return github.importRepo(repo, revision);
+      try {
+        const imported = await github.importRepo(repo, revision, {
+          confirmSkippedRevocationCheck,
+        });
+        transferSignal?.throwIfAborted();
+        return imported;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError")
+          return { cancelled: true };
+        if (
+          !(error instanceof Error) ||
+          !("code" in error) ||
+          error.code !== "native-app" ||
+          !("revision" in error) ||
+          typeof error.revision !== "string" ||
+          !owner ||
+          owner.isDestroyed()
+        )
+          throw error;
+        transferSignal?.throwIfAborted();
+        if (windows) return unavailableOnWindows();
+        const result = await communityAppCli.install(repo, {
+          ...(transferSignal && { signal: transferSignal }),
+          revision: error.revision,
+          confirm: async (target) => {
+            const { m } = await import("../i18n/messages.ts");
+            if (disposed || owner.isDestroyed() || transferSignal?.aborted) return false;
+            const approved = await showSetupDialog(
+              {
+                type: "warning",
+                message: m(msg`Install “${{ name: target.name }}” from GitHub?`),
+                detail: [
+                  target.repo + "@" + target.revision.slice(0, 12),
+                  m(
+                    msg`Only install if you trust @${{ account: target.owner }}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`,
+                  ),
+                  m(msg`Setup can install packages and run the app on your computer.`),
+                ].join("\n\n"),
+                buttons: [m(msg("Continue")), m(msg("Cancel"))],
+                defaultId: 1,
+                cancelId: 1,
+              },
+              owner,
+            );
+            return approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted;
+          },
+        });
+        transferSignal?.throwIfAborted();
+        if (result.outcome === "source") {
+          const { shell } = await import("electron");
+          shell.showItemInFolder(result.folder);
+        }
+        return { communityAppCliRun: result };
+      }
     }
     if (action === "githubUpdate" || action === "githubStatus" || action.startsWith("community")) {
       if (!id) throw new Error("Choose a saved app.");
       if (action === "githubStatus") return { github: await github.metadata(id) };
-      if (action === "githubUpdate") return github.prepareUpdate(id);
+      if (action === "githubUpdate")
+        return github
+          .prepareUpdate(id, { confirmSkippedRevocationCheck })
+          .catch((error: unknown) => {
+            if (error instanceof DOMException && error.name === "AbortError")
+              return { cancelled: true };
+            throw error;
+          });
       await apps.open(id);
       const imported = await github.metadata(id);
       if (imported?.isPrivate) throw new Error("Private apps cannot be listed.");
@@ -3460,14 +3673,19 @@ export function createSourceLauncher(
         if (repo !== destination)
           throw new Error("The GitHub account changed. Review the listing again.");
         const submission = await community.publish(id, undefined, { account, repo });
-        await drafts.published(reviewedDigest, submission.repo, !!listing.repo);
+        await drafts.published(
+          reviewedDigest,
+          submission.repo,
+          !!listing.repo,
+          submission.status,
+          submission.revision,
+        );
         return { submission };
       }
       if (action === "communityGenerate")
         return {
           workspace: await apps.workspace(id),
-          prompt:
-            "Prepare the listing assets for this app locally. Keep the description to one sentence. Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (80 characters max) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (each under 512 KiB). Create an original icon and two distinct, accurate screenshots of the saved app using only synthetic data in an isolated local session. Never use personal data or existing browser profiles. If you cannot verify the images, stop and ask. Do not sign in, submit or upload anything. Call app_open_publish_app again to verify all files and open the listing for review.",
+          prompt: communityAppListingPrompt,
         };
     }
     if (
@@ -5012,6 +5230,8 @@ export function createSourceLauncher(
     },
     async dispose() {
       disposed = true;
+      fullSource.dispose();
+      communityAppCli.dispose();
       phoneApps.dispose();
       for (const localId of localAppViews.keys()) closeLocalAppView(localId);
       warnings.abort();

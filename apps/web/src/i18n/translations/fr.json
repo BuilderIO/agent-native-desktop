@@ -24281,7 +24281,7 @@
   "61e7024334925439": ["Voir ", ["name"], " dans Apps et mods"],
   "fbecd088fa73cff9": "Import",
   "561e544a5c1c9511": "Community apps",
-  "66bb6c44a87acb88": "Import a GitHub repo or create an app, then submit it for review from My Apps.",
+  "6c2d63cd6f3111a4": "Importez un dépôt GitHub ou créez une app, puis publiez-la dans Apps et mods depuis My Apps.",
   "6d6b56d4ddbbc1bf": "Update from GitHub",
   "06bbde7d06a9f469": "Publish app",
   "c0bb0d767546a9b3": "Connect another account",
@@ -24292,6 +24292,21 @@
   "8362772927167437": "Open the app and choose Import mod to preview your download.",
   "f5d3461c08771992": "Impossible de télécharger ce mod. Rouvrez Apps et mods et réessayez.",
   "c12c39b23cff1324": "Download mod",
+  "f55fbc4609512eb0": "À propos du code de la communauté",
+  "874052b0956dd86b": "Le code de la communauté peut modifier n’importe quelle partie de l’app. Il pourrait lire vos fichiers, exécuter des commandes ou envoyer des données sur Internet.",
+  "0d63e71a531e7250": [
+    "Installez-le uniquement si vous faites confiance à",
+    " ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    ". Ce code n’a pas fait l’objet d’un examen indépendant."
+  ],
   "d4e63a8bc5b97821": "Could not set up source editing. Try again.",
   "ada48762d58309c8": [
     "Source folder: ",
@@ -24504,9 +24519,14 @@
     ]
   ],
   "4b7096b5f36ce18a": "Could not read this mod.",
+  "f317888a3f9126d4": ["Le code source de ", ["title"], " est prêt"],
+  "20bb56515f5e334a": "Il s’agit d’un dossier de fichiers, pas d’une app installée.",
+  "4ae9ae2d4f3d11bb": "Impossible d’obtenir ce code source.",
   "43d8b354860333f6": "Import mod from GitHub",
+  "db7af60c99ab5b4a": "Installez-le uniquement si vous faites confiance à la personne qui a partagé ce fichier. Ce code n’a pas fait l’objet d’un examen indépendant. Il pourrait lire vos fichiers, exécuter des commandes ou envoyer des données sur Internet.",
   "2692baac76b6f33d": "Non répertorié dans Apps et mods. N’installez des mods que de personnes en qui vous avez confiance.",
   "675b49627ef68c20": "Paste a link to a mod’s repository, folder or mod.json.",
+  "510a50ca6cc3202a": "Trouvé dans les modifications :",
   "c6fe16f84053cd32": "GitHub mod URL",
   "186c8308fda6a36a": "Public repositories only. Branch and folder links work too.",
   "f31d61f09bc3ba8f": "Choisir un ZIP",
@@ -25088,6 +25108,7 @@
   "81c10201e46da67a": "Sketch a flowchart by hand.",
   "2e83914e9e3343ea": "Turn text into a flowchart.",
   "310483454e2e98d1": "Related apps",
+  "eafbcd21f7ea505f": "Qu’est-ce qui ne va pas avec cette app ?",
   "f36014610e68a4ab": "Signalement envoyé.",
   "4ad9c747ac74f6b6": "Signaler",
   "c051f836d899482c": "Qu’est-ce qui ne va pas avec ce mod ?",
@@ -25406,6 +25427,16 @@
   "017e17ea286baf3e": "Deck created with a title, story and closing slide",
   "5be341a5ed063ce3": "Add speaker notes to every slide",
   "1a09d37b6c57349e": "Notes added to all five slides",
+  "cbda553b075aadfb": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["formatted"], " installation"],
+        "other": [["formatted"], " installations"]
+      }
+    ]
+  ],
   "c2b328e7aec2e510": "Could not save the listing.",
   "9a21d711ed059243": "ZIP du mod",
   "bf91110437f69e4b": ["Exporté : ", ["name"]],
@@ -25418,9 +25449,9 @@
   "5544f9fe30e42d03": "La publication a échoué. Réessayez.",
   "46c3e0b48baa3769": "Check review status",
   "032587b272c05884": "Votre mod sera public sur GitHub et apparaîtra dans Apps et mods après les vérifications de base.",
-  "55875ce8248ecef3": "Vos fichiers d’app et votre fiche deviendront publics sur GitHub avant l’examen. Ils resteront publics même si vous retirez votre demande.",
-  "6dae30dde4d28e73": "Seuls votre fiche et votre lien GitHub public sont transmis aux examinateurs.",
-  "8e211bd66321c33e": "Only reviewers receive your app files, listing and screenshots. Publishing makes them public on GitHub.",
+  "a235a29cf7a32346": "Vos fichiers d’app et votre fiche deviendront publics sur GitHub et apparaîtront dans Apps et mods. Ils resteront publics même si vous retirez votre demande.",
+  "1718ed9f8ec77e3c": "Votre fiche et votre lien GitHub public apparaîtront dans Apps et mods après les vérifications de base.",
+  "1c2cb319ef8897c5": "Seuls les examinateurs reçoivent vos fichiers d’app, votre fiche et vos captures d’écran. La publication les rend publics sur GitHub et les ajoute à Apps et mods.",
   "f88b7cfde6563aae": "Fiche",
   "cf39e31e00f6a3d7": "View files",
   "1f44e4fb7f529cb1": "Close listing",
@@ -25443,6 +25474,7 @@
   "19203a78fbc7587a": "Publish on GitHub",
   "1b51b0d5fb00f898": "Submit for review",
   "3e6ce6429f0a4a7a": "Vérifications de base terminées. Installez-le maintenant avec Apps et mods → Importer un mod.",
+  "e3d0ead115bb543e": "Public sur GitHub. Répertorié dans Apps et mods.",
   "1ffe657e7e9cdd79": "Public sur GitHub. En attente d’approbation.",
   "4811486e62d1f20a": "Copy GitHub link",
   "e3dd7349bbddbd48": "Fichiers du paquet",

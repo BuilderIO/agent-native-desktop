@@ -110,6 +110,7 @@ import { StoreAppPromo, StoreAppRow, AppShowcase } from "./StorePreview";
 import { editorTagline, desktopPromoIds, featuredPitch, featuredStoreApps } from "./storeFeatured";
 import { appLink, collectionLink, storeDestination } from "./storeLinks";
 import { StoreShare, StoreDetailHeader, useStoreCopy, visibleStoreMod } from "./StoreShare";
+import { officialAppInstallItem, StoreInstallCount } from "./StoreInstallCount";
 import { RelatedApps } from "./RelatedApps";
 import { AppDetailTabs } from "./AppDetailTabs";
 import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
@@ -646,6 +647,7 @@ function Detail({
       >
         <div className="flex flex-wrap items-center justify-around gap-3 border-y py-4 text-xs text-muted-foreground">
           <GitHubStars app={app} />
+          <StoreInstallCount kind="app" item={officialAppInstallItem(app.id)} />
           <span>
             {category && category !== app.category ? `${category} · ${app.category}` : app.category}
           </span>
