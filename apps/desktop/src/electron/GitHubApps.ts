@@ -44,6 +44,12 @@ interface GitHubRevocationSkipOptions {
   ) => Promise<boolean>;
 }
 
+export interface GitHubRevocationOptions {
+  readonly failClosed?: boolean;
+  readonly mode?: "open" | "document";
+  readonly updateFrom?: string;
+}
+
 export interface GitHubAppsOptions {
   // Tests point this at local bare repositories. Production always reads github.com over https.
   remote?: (repo: string, authenticated: boolean) => string;
@@ -52,7 +58,7 @@ export interface GitHubAppsOptions {
   // Aborts revoked community app revisions before fetching or materializing untrusted source.
   checkRevoked?: (
     revision: string,
-    options?: { readonly failClosed?: boolean },
+    options?: GitHubRevocationOptions,
   ) => Promise<GitHubRevocationCheckResult | void>;
   // Confirms continuing a direct public web import or update when the withdrawal list could not be refreshed.
   confirmSkippedRevocationCheck?: (context: GitHubRevocationSkipContext) => Promise<boolean>;
@@ -672,15 +678,26 @@ export function createGitHubApps(
     await options.checkRevoked?.(context.revision, { failClosed: false });
   }
 
-  async function checkEdition(meta: Meta | undefined, preview: boolean) {
+  async function checkEdition(
+    meta: Meta | undefined,
+    preview: boolean,
+    mode?: "open" | "document",
+  ) {
     if (!meta || meta.isPrivate) return;
     const revision = preview ? (meta.pending ?? meta.revision) : meta.revision;
-    await options.checkRevoked?.(revision, { failClosed: false });
+    await options.checkRevoked?.(revision, {
+      failClosed: false,
+      ...(mode && { mode }),
+      ...(preview && meta.pending && { updateFrom: meta.revision }),
+    });
   }
 
   return {
     async assertAllowed(id: string, preview: boolean) {
-      await checkEdition(await readMeta(id), preview);
+      await checkEdition(await readMeta(id), preview, preview ? undefined : "open");
+    },
+    async assertDocumentAllowed(id: string, preview: boolean) {
+      await checkEdition(await readMeta(id), preview, "document");
     },
 
     async importRepo(

@@ -89,7 +89,12 @@ import { verifyPublicGitHubRevision } from "./GitHubProvenance.ts";
 import { createCommunityAppCli } from "./CommunityAppCli.ts";
 import { cliEnvironment, createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
-import { checkListing, createGitHubApps, type GitHubRevocationSkipContext } from "./GitHubApps.ts";
+import {
+  checkListing,
+  createGitHubApps,
+  type GitHubRevocationOptions,
+  type GitHubRevocationSkipContext,
+} from "./GitHubApps.ts";
 import { createLiveSourceMods, sourceModRows } from "./LiveSourceMods.ts";
 import {
   communityAppListingPrompt,
@@ -817,7 +822,7 @@ export function createSourceLauncher(
 ) {
   const builds = createProductionBuilds(root);
   const apps = createLocalApps(NodePath.join(root, "projects"), origin);
-  const checkRevoked = (sha: string, options?: { readonly failClosed?: boolean }) =>
+  const checkRevoked = (sha: string, options?: GitHubRevocationOptions) =>
     community.checkRevoked(sha, options);
   const checkRevokedStrict = async (sha: string): Promise<void> => {
     await community.checkRevoked(sha);
@@ -2295,6 +2300,10 @@ export function createSourceLauncher(
     }
   >();
 
+  // Keep the live saved window while the person tries an update. Closing a
+  // preview must never close a document open in the saved edition.
+  const localViewKey = (id: string, url: string) =>
+    URL.parse(url)?.hostname === id + "-saved.localapp.invalid" ? id : id + ":preview";
   function closeLocalAppView(appId: string) {
     const entry = localAppViews.get(appId);
     if (!entry) return;
@@ -2307,7 +2316,8 @@ export function createSourceLauncher(
 
   function captureLocalAppView(tabId: string, targetOwner: Electron.WebContents) {
     const localId = tabId.startsWith("local:") ? tabId.slice("local:".length) : tabId;
-    const entry = localAppViews.get(localId);
+    const preview = localAppViews.get(localId + ":preview");
+    const entry = preview?.rect ? preview : localAppViews.get(localId);
     if (!entry || entry.owner !== targetOwner || !entry.loaded) return undefined;
     const window =
       !targetOwner.isDestroyed() && Electron.BrowserWindow.fromWebContents(targetOwner);
@@ -3852,19 +3862,20 @@ export function createSourceLauncher(
           if (!parsedUrl || !parsedUrl.hostname.startsWith(`${id}-`)) {
             throw new Error("Invalid local app URL.");
           }
-          const isSaved = parsedUrl.hostname === `${id}-saved.localapp.invalid`;
-          await github.assertAllowed(id, !isSaved);
+          const key = localViewKey(id, reviewedUrl);
+          const isSaved = key === id;
+          await github.assertDocumentAllowed(id, !isSaved);
           const head = await apps.serve(new Request(reviewedUrl, { method: "HEAD" }));
           if (!head.ok) throw new Error("Local app edition is unavailable.");
           const caps = await apps.capabilities(id, reviewedUrl);
-          closeLocalAppView(id);
+          closeLocalAppView(key);
           const tab = createLocalAppView({
             url: reviewedUrl,
-            serve: (request) => apps.serve(request, github.assertAllowed),
+            serve: (request) => apps.serve(request, github.assertDocumentAllowed),
             capabilities: caps,
             ...(isSaved ? { storage: NodePath.join(root, "local-app-storage", id) } : {}),
           });
-          const onGone = () => closeLocalAppView(id);
+          const onGone = () => closeLocalAppView(key);
           owner.once("destroyed", onGone);
           owner.once("render-process-gone", onGone);
           owner.once("did-navigate", onGone);
@@ -3885,12 +3896,12 @@ export function createSourceLauncher(
               owner.removeListener("did-navigate", onGone);
             },
           };
-          localAppViews.set(id, entry);
+          localAppViews.set(key, entry);
           try {
             await tab.ready;
-            if (localAppViews.get(id) !== entry) return {};
+            if (localAppViews.get(key) !== entry) return {};
             await tab.view.webContents.loadURL(reviewedUrl);
-            if (localAppViews.get(id) !== entry) return {};
+            if (localAppViews.get(key) !== entry) return {};
             entry.loaded = true;
             if (entry.rect && !owner.isDestroyed()) {
               const window = Electron.BrowserWindow.fromWebContents(owner);
@@ -3901,14 +3912,14 @@ export function createSourceLauncher(
               ...(caps?.crossOriginIsolated ? { crossOriginIsolated: true } : {}),
             };
           } catch (error) {
-            if (localAppViews.get(id) === entry) closeLocalAppView(id);
+            if (localAppViews.get(key) === entry) closeLocalAppView(key);
             throw error;
           }
         }
         case "localViewBounds": {
           if (!owner || owner.isDestroyed()) return {};
-          const entry = localAppViews.get(id);
-          if (!entry || entry.owner !== owner) {
+          const entry = localAppViews.get(reviewedUrl ? localViewKey(id, reviewedUrl) : id);
+          if (!entry || entry.owner !== owner || (reviewedUrl && entry.url !== reviewedUrl)) {
             if (still) return {};
             if (rect) throw new Error("App is closed.");
             return {};
@@ -3922,21 +3933,30 @@ export function createSourceLauncher(
           }
           return {};
         }
-        case "localViewClose":
-          closeLocalAppView(id);
+        case "localViewClose": {
+          if (reviewedUrl) {
+            const key = localViewKey(id, reviewedUrl);
+            if (localAppViews.get(key)?.url === reviewedUrl) closeLocalAppView(key);
+          } else {
+            closeLocalAppView(id + ":preview");
+            closeLocalAppView(id);
+          }
           break;
+        }
         case "localSave":
           if (!reviewedUrl) throw new Error("Preview the app before saving.");
           return { changed: await github.save(id, reviewedUrl) };
         case "localDiscard":
-          closeLocalAppView(id);
           await github.discard(id);
+          closeLocalAppView(id + ":preview");
           break;
         case "localRollback":
+          closeLocalAppView(id + ":preview");
           closeLocalAppView(id);
           await github.rollback(id);
           break;
         case "localRemove":
+          closeLocalAppView(id + ":preview");
           closeLocalAppView(id);
           await apps.remove(id);
           break;
@@ -5139,7 +5159,7 @@ export function createSourceLauncher(
     handle,
     phoneApps,
     installedPhoneApps,
-    serve: (request: Request) => apps.serve(request, github.assertAllowed),
+    serve: (request: Request) => apps.serve(request, github.assertDocumentAllowed),
     async beforeEditorRemove(id: string) {
       if (!editorEditions.supported(id)) {
         await styles.remove(id);
