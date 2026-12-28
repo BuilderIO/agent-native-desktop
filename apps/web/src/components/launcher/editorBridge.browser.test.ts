@@ -46,8 +46,11 @@ import {
   closeEditor,
   editors,
   removeEditor,
+  revealEditorChat,
   setAppPaneHidden,
   setPickerOpen,
+  showModListing,
+  toggleDrawer,
   setEditor,
   toggleEditorChat,
   toggleMod,
@@ -381,6 +384,19 @@ it("sends independent FigCraft menu choices and refuses a stale photo command af
   }
 });
 
+function openOverlay(action: "open picker" | "open mods" | "open listing") {
+  if (action === "open picker") {
+    setPickerOpen(true);
+    return () => setPickerOpen(false);
+  }
+  if (action === "open mods") {
+    toggleDrawer();
+    return toggleDrawer;
+  }
+  showModListing("workspace", "proposal", "figcraft");
+  return () => showModListing("workspace");
+}
+
 it.each([
   ["figcraft", "reply"],
   ["photocraft", "reply"],
@@ -390,7 +406,10 @@ it.each([
   ["figcraft", "late delivery"],
   ["figcraft", "leave during delivery"],
   ["figcraft", "hide pane"],
-  ["figcraft", "open app picker"],
+  ["figcraft", "open picker"],
+  ["figcraft", "open mods"],
+  ["figcraft", "open listing"],
+  ["figcraft", "close listing chat"],
   ["figcraft", "hide chat"],
   ["figcraft", "return to page"],
 ] as const)("gates local agents in %s on explicit installation (%s)", async (id, action) => {
@@ -498,6 +517,12 @@ it.each([
       expect(canvasPost("assistant-discussion-mention:chat:post")).toBeUndefined();
       return;
     }
+    if (action === "close listing chat") {
+      setEditor(id, true);
+      showModListing("workspace", "proposal", id);
+      toggleEditorChat();
+      expect(activeEditorChat()).toBeNull();
+    }
     port.postMessage({ type: "mention", mention, id: 2 });
     await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: true }));
     expect(deliver).toHaveBeenCalledExactlyOnceWith(
@@ -511,7 +536,8 @@ it.each([
     const { response, bindCanvas } = (
       deliver.mock.calls[0] as unknown as [string, string, MentionDelivery]
     )[2];
-    setEditor(id, true);
+    if (action === "close listing chat") revealEditorChat();
+    else setEditor(id, true);
     bindCanvas?.("chat");
     const messageId = "assistant-discussion-mention:chat:post";
     expect(canvasPost(messageId)?.app).toBe(app);
@@ -528,7 +554,9 @@ it.each([
     if (
       action === "switch chats" ||
       action === "switch tabs" ||
-      action === "open app picker" ||
+      action === "open picker" ||
+      action === "open mods" ||
+      action === "open listing" ||
       action === "hide pane" ||
       action === "hide chat"
     ) {
@@ -549,9 +577,24 @@ it.each([
         expect(canvasPost(secondId)?.app).toBe(app);
         show("chat");
       } else if (action === "switch tabs") setEditor("photocraft", true);
-      else if (action === "open app picker") {
-        setPickerOpen(true);
-        setPickerOpen(false);
+      else if (action === "open picker" || action === "open mods" || action === "open listing") {
+        const dismiss = openOverlay(action);
+        dismiss();
+        expect(canvasPost(secondId)).toBeUndefined();
+        const close = openOverlay(action);
+        try {
+          port.postMessage({
+            type: "mention",
+            mention: { ...mention, deliveryId: "covered" },
+            id: 9,
+          });
+          await vi.waitFor(() =>
+            expect(received).toContainEqual({ type: "result", id: 9, ok: false }),
+          );
+          expect(deliver).toHaveBeenCalledTimes(2);
+        } finally {
+          close();
+        }
         expect(canvasPost(secondId)).toBeUndefined();
       } else if (action === "hide pane") setAppPaneHidden(true);
       else setEditor(id, false);
@@ -599,7 +642,18 @@ it.each([
   }
 });
 
-it.each(["dismiss", "connect", "close", "change page", "open picker", "unsupported"])(
+const setupActions = [
+  "dismiss",
+  "connect",
+  "close",
+  "change page",
+  "open picker",
+  "open mods",
+  "open listing",
+  "switch chats",
+  "unsupported",
+] as const;
+it.each(setupActions)(
   "keeps a FigCraft post tied to the setup that opened it (%s)",
   async (action) => {
     const app = editors.find((entry) => entry.id === "figcraft")!;
@@ -643,9 +697,17 @@ it.each(["dismiss", "connect", "close", "change page", "open picker", "unsupport
       const setup = readConnectAi();
       expect(deliver).not.toHaveBeenCalled();
       if (action === "dismiss") closeConnectAi();
-      if (action === "open picker") {
-        setPickerOpen(true);
-        setPickerOpen(false);
+      if (action === "switch chats") {
+        const chats = createShownChats();
+        const show = (thread: string) =>
+          chats.show(scopeThreadRef(environmentId, ThreadId.make(thread)));
+        show("chat");
+        show("other-chat");
+        show("chat");
+      }
+      if (action === "open picker" || action === "open mods" || action === "open listing") {
+        const close = openOverlay(action);
+        close();
       }
       if (action === "close") detach();
       if (action === "change page") {

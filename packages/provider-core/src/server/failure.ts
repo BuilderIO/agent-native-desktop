@@ -113,6 +113,7 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
  * `category` is the generic message of the innermost provider wrapper seen.
  */
 function curatedCauseMessages(cause: unknown): {
+  readonly code?: string;
   readonly known: string | undefined;
   readonly category: string | undefined;
 } {
@@ -232,7 +233,11 @@ function curatedCauseMessages(cause: unknown): {
         case "ProviderAdapterProtocolError": {
           const typedReason = (cause as Record<string, unknown>).reason;
           if (typedReason === "canvas_pin_expired") {
-            return { known: PROVIDER_FAILURE_REASONS[typedReason], category: undefined };
+            return {
+              code: typedReason,
+              known: PROVIDER_FAILURE_REASONS[typedReason],
+              category: undefined,
+            };
           }
           if (
             category !== undefined &&
@@ -370,7 +375,8 @@ export function makeProviderFailure(input: {
   return {
     class: input.class ?? "unknown",
     message: message || DEFAULT_PROVIDER_FAILURE_MESSAGE,
-    code,
+    // Only a local pin refusal can use this code. Providers can send arbitrary strings.
+    code: curated.code ?? (code === "canvas_pin_expired" ? null : code),
     retryable: requestTooLarge ? false : (input.retryable ?? null),
     ...(input.class === "usage_limit" &&
     input.resetAt != null &&
@@ -379,6 +385,14 @@ export function makeProviderFailure(input: {
       : {}),
     ...(verificationUrl === undefined ? {} : { verificationUrl }),
   };
+}
+
+export function providerFailureTitle(
+  failure: OrchestrationV2ProviderFailure,
+  fallback = "Provider error",
+) {
+  if (failure.code === "canvas_pin_expired") return "Read access ended";
+  return failure.class === "usage_limit" ? "Usage limit reached" : fallback;
 }
 
 export function makeProviderFailureTurnItem(input: {
@@ -412,7 +426,7 @@ export function makeProviderFailureTurnItem(input: {
     parentItemId: null,
     ordinal: input.itemOrdinal,
     status: "failed",
-    title: input.failure.class === "usage_limit" ? "Usage limit reached" : "Provider error",
+    title: providerFailureTitle(input.failure),
     startedAt: input.retryStartedAt ?? input.occurredAt,
     completedAt: input.occurredAt,
     updatedAt: input.occurredAt,
@@ -452,7 +466,7 @@ export function makeProviderRetryTurnItem(input: {
   if (input.status === "completed") {
     title = "Provider recovered";
   } else if (input.status === "failed") {
-    title = input.failure.class === "usage_limit" ? "Usage limit reached" : "Provider error";
+    title = providerFailureTitle(input.failure);
   } else if (input.status === "interrupted" || input.status === "cancelled") {
     title = "Provider retry stopped";
   }
