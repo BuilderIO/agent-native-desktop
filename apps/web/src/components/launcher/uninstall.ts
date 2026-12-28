@@ -285,30 +285,40 @@ async function confirmUninstall(
               "This removes Handy and its mods. Your history, settings, models and chats stay on this Mac. To remove Handy from Login Items, turn off Launch on Startup in Handy’s Advanced settings first.",
             ),
           )
-        : app.id === "openwhispr"
+        : app.id === "affine"
           ? m(
               msg(
-                "OpenWhispr and its tools will be removed. Your notes, settings and models stay on this Mac.",
+                "This removes AFFiNE and its mods. Your docs and chats stay on this computer, and your docs return if you get AFFiNE again.",
               ),
             )
-          : app.id === "mailcraft"
-            ? [
-                m(msg("This removes MailCraft and its mods. Your browser mailbox and chats stay.")),
-                ...(hasMacTools && details?.macMail !== false
-                  ? [
-                      m(
-                        msg(
-                          "All mail stored by MailCraft for Mac is deleted, including imported copies. Mail on the server and saved passwords in Keychain stay.",
-                        ),
-                      ),
-                    ]
-                  : []),
-              ].join(" ")
-            : m(
+          : app.id === "openwhispr"
+            ? m(
                 msg(
-                  "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+                  "OpenWhispr and its tools will be removed. Your notes, settings and models stay on this Mac.",
                 ),
-              ),
+              )
+            : app.id === "mailcraft"
+              ? [
+                  m(
+                    msg(
+                      "This removes MailCraft and its mods. Your browser mailbox and chats stay.",
+                    ),
+                  ),
+                  ...(hasMacTools && details?.macMail !== false
+                    ? [
+                        m(
+                          msg(
+                            "All mail stored by MailCraft for Mac is deleted, including imported copies. Mail on the server and saved passwords in Keychain stay.",
+                          ),
+                        ),
+                      ]
+                    : []),
+                ].join(" ")
+              : m(
+                  msg(
+                    "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+                  ),
+                ),
     warning: unsaved
       ? unsavedMessage(unsaved, app.name)
       : liveTab(app.id)
