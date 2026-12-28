@@ -328,6 +328,13 @@ const picks = [
     openDetail: true,
   },
   {
+    id: "brave-ask-my-tabs",
+    listingId: "brave:ask-my-tabs",
+    appId: "brave",
+    name: msg("Compare selected tabs"),
+    search: "compare selected tabs",
+  },
+  {
     id: "opendesign-check-tap-targets",
     appId: "opendesign",
     name: msg("Check tap targets"),

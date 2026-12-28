@@ -954,7 +954,7 @@ export function isUnavailableZenMod(appId: string, modId: string): boolean {
 
 /** Offers withheld from Store discovery. Installed users keep management, undo and support. */
 const retiredNativeMods: ReadonlyMap<NativeExternalAppId, ReadonlySet<string>> = new Map([
-  ["brave", new Set(["ask-my-tabs", "clean-toolbar", "compact-chrome", "vertical-tabs"])],
+  ["brave", new Set(["clean-toolbar", "compact-chrome", "vertical-tabs"])],
   ["codeedit", new Set(["focused-defaults", "minimal-chrome", "terminal-comfort"])],
   ["compositor", new Set(["follow-system", "navigator"])],
   ["ghostty", new Set(["macos-comfort"])],
