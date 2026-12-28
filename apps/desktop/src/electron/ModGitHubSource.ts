@@ -47,7 +47,7 @@ export interface GitHubModPreview {
   readonly author?: string;
   /** Network hosts the package says it uses. Checked against the code. */
   readonly hosts?: readonly string[];
-  readonly source: { readonly repo: string; readonly url: string; readonly revision?: string };
+  readonly source: { readonly repo: string; readonly url: string };
 }
 
 /** A valid package for an app, or files, the in-editor route cannot take. */
@@ -385,11 +385,7 @@ function toPreview(parts: PackageParts, source: GitHubModPreview["source"]): Git
     throw new UnsupportedModError("This mod changes files outside the app's source folders.");
   const author = parts.author ?? mod.author;
   return {
-    // A branch can move without changing the package. Approval belongs to the commit shown.
-    digest: NodeCrypto.hash(
-      "sha256",
-      JSON.stringify(source.revision ? [source.repo, source.revision, mod] : mod),
-    ),
+    digest: NodeCrypto.hash("sha256", JSON.stringify(mod)),
     mod,
     title: parts.title ?? mod.name,
     summary: parts.summary ?? mod.intent ?? mod.instructions.split("\n")[0]!.slice(0, 280),
@@ -458,7 +454,6 @@ export async function previewGitHubMod(
     const path = [dir, location.file].filter(Boolean).join("/");
     return toPreview(parts, {
       repo: location.owner + "/" + location.repo,
-      revision: commit,
       url:
         "https://github.com/" +
         [location.owner, location.repo, location.file ? "blob" : "tree", commit, path]

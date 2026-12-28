@@ -227,7 +227,6 @@ export interface EditorSourceStatus {
 type VerifyAsset = (name: string, data: Uint8Array) => boolean;
 
 export interface EditorActiveDist {
-  readonly original?: boolean;
   readonly verifyAsset?: VerifyAsset;
   readonly dir: string;
   readonly id: string;
@@ -3456,13 +3455,6 @@ export function createEditorSourceEditions(
       },
     });
 
-    function isStock(state: State, edition: Edition) {
-      return (
-        edition.sourceDigest === unmodifiedSource ||
-        edition.sourceDigest === state.stock?.sourceDigest
-      );
-    }
-
     function hasSavedMod(state: State | undefined) {
       return (
         !!state?.saved &&
@@ -4990,7 +4982,7 @@ export function createEditorSourceEditions(
       }
       if (showingOriginal.has(id) && state.saved) {
         const original = await originalDist(state);
-        if (original) return { ...original, original: true };
+        if (original) return original;
         if (!passive) showingOriginal.delete(id);
       }
       if (nativeMail) {
@@ -4999,7 +4991,6 @@ export function createEditorSourceEditions(
           dir: paths.appDir,
           id: state.saved.id,
           preview: false,
-          ...(isStock(state, state.saved) && { original: true }),
           ...(activeVersion ? { version: activeVersion } : {}),
         };
       }
@@ -5041,7 +5032,6 @@ export function createEditorSourceEditions(
             dir: paths.dist(edition),
             id: edition.id,
             preview: false,
-            ...(isStock(state, edition) && { original: true }),
             ...(editionVersion ? { version: editionVersion } : {}),
           };
         }
@@ -5214,10 +5204,6 @@ export function createEditorSourceEditions(
       ensureOriginal,
       activeDist: (passive = false) =>
         nativeMail && !passive ? serial(id, () => activeDist()) : activeDist(passive),
-      async modVersion() {
-        const state = await read();
-        return state?.saved && !isStock(state, state.saved) ? state.saved.id : undefined;
-      },
       async phoneVersion() {
         return (await read())?.saved?.id;
       },
@@ -5454,7 +5440,6 @@ export function createEditorSourceEditions(
       originalInFlight.set(id, { controller, promise });
       return promise;
     },
-    modVersion: (id: string) => appManager(id).modVersion(),
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),
     canLaunchMailCraft: () => appManager("mailcraft").canLaunchMailCraft(),

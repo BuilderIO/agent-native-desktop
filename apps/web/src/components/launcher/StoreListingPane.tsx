@@ -65,23 +65,31 @@ function Listing({ id, workspace, close, preparing }: Props) {
   const [receipt, setReceipt] = useState<ReviewReceipt>();
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editingAt, setEditingAt] = useState<number>();
+  const editing = editingAt !== undefined;
   const [operation, setOperation] = useState<
     "submit" | "export" | "withdraw" | "edit" | "refresh"
   >();
   const busy = !!operation;
   const { proposalMessage, proposalRevision } = useLibrary();
-  // Null while the edit form owns the draft. Starting it drops pending reads; Save or Cancel reads again.
-  const revision = editing ? null : workspace ? proposalRevision : 0;
-  // Only the newest read may apply.
-  const reads = useRef(0);
+  // Save returns the updated listing. Only catch up if a new revision arrived during the edit.
+  const revision = workspace ? proposalRevision : 0;
+  const refresh = editingAt ?? revision;
+  // A write owns the visible listing until it finishes. Coalesce any overlapping
+  // reads into one refresh afterward, including a read already in flight.
+  const reads = useRef<symbol | "working" | "deferred" | null>(null);
   const selectedChange =
     workspace && proposalMessage
       ? sourceBaseline(proposalMessage, id, workspace)?.selectedChange
       : undefined;
 
   const load = useStableCallback(() => {
-    const read = ++reads.current;
+    if (reads.current === "working" || reads.current === "deferred") {
+      reads.current = "deferred";
+      return;
+    }
+    const read = Symbol();
+    reads.current = read;
     void source(
       workspace
         ? {
@@ -95,7 +103,8 @@ function Listing({ id, workspace, close, preparing }: Props) {
     ).then(
       (result) => {
         if (read !== reads.current) return;
-        setOperation(undefined);
+        reads.current = null;
+        setOperation((current) => (current === "refresh" ? undefined : current));
         if (workspace && result.proposalStamp)
           rememberShownListing(workspace, result.proposalStamp);
         const digest = result.proposalDigest;
@@ -124,7 +133,8 @@ function Listing({ id, workspace, close, preparing }: Props) {
       },
       (e) => {
         if (read !== reads.current) return;
-        setOperation(undefined);
+        reads.current = null;
+        setOperation((current) => (current === "refresh" ? undefined : current));
         setUnconfirmed(true);
         setReceipt(undefined);
         setIncomplete(undefined);
@@ -137,14 +147,25 @@ function Listing({ id, workspace, close, preparing }: Props) {
       },
     );
   });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the local listing and status when this workspace opens.
-  useEffect(() => {
-    if (revision === null) return;
-    load();
-    return () => {
-      reads.current++;
-    };
-  }, [load, revision]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Closing this pane invalidates its in-flight read and any deferred refresh.
+  useEffect(
+    () => () => {
+      reads.current = null;
+    },
+    [],
+  );
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the listing on open and when the workspace has a new revision.
+  useEffect(load, [load, refresh]);
+  function begin(action: "submit" | "export" | "withdraw") {
+    reads.current = reads.current ? "deferred" : "working";
+    setOperation(action);
+  }
+  function finish() {
+    const deferred = reads.current === "deferred";
+    reads.current = null;
+    setOperation(deferred ? "refresh" : undefined);
+    if (deferred) load();
+  }
   const local = draft?.kind === "app" && !draft.app.repo;
   const createRepo = local && receipt?.status === "approved" && !receipt.repo;
   const isMod = draft?.kind === "mod";
@@ -179,7 +200,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
         setReceipt(result.receipt);
         setError(result.receiptError ?? "");
         setUnconfirmed(!!result.receiptError);
-        setEditing(false);
+        setEditingAt(undefined);
       } else setError(gt`Could not save the listing.`);
     } catch (e) {
       setError(formatLauncherError(e, gt`Could not save the listing.`));
@@ -188,7 +209,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
   }
   async function exportZip() {
     if (busy || !workspace || draft?.kind !== "mod") return;
-    setOperation("export");
+    begin("export");
     setError("");
     try {
       const result = await source({
@@ -210,11 +231,11 @@ function Listing({ id, workspace, close, preparing }: Props) {
     } catch (e) {
       setError(formatLauncherError(e, gt`Could not export the mod ZIP.`));
     }
-    setOperation(undefined);
+    finish();
   }
   async function withdraw(button: HTMLButtonElement) {
-    if (busy || draft?.kind !== "mod" || !receipt) return;
-    setOperation("withdraw");
+    if (busy || editing || draft?.kind !== "mod" || !receipt) return;
+    begin("withdraw");
     try {
       const confirmed = await requestConfirmDialog(
         receipt.repo
@@ -235,7 +256,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
     } catch (e) {
       setError(formatLauncherError(e, gt`Could not withdraw this mod.`));
     }
-    setOperation(undefined);
+    finish();
   }
   const checkLocal = local && receipt?.status === "pending" && !receipt.repo;
   const destination = draft?.destination;
@@ -252,7 +273,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
       createRepo);
   async function submit(button: HTMLButtonElement) {
     if (!draft || !destination || preparing || busy || !canSubmit) return;
-    setOperation("submit");
+    begin("submit");
     setError("");
     try {
       const consent = {
@@ -275,11 +296,11 @@ function Listing({ id, workspace, close, preparing }: Props) {
         button,
       );
       if (!isMod && next?.status === "approved" && !next.repo) load();
-      else if (next) setReceipt(next);
+      else if (next && reads.current === "working") setReceipt(next);
     } catch (e) {
       setError(formatLauncherError(e, gt`Publication failed. Try again.`));
     }
-    setOperation(undefined);
+    finish();
   }
   const listing = draft?.kind === "mod" ? draft.entry.listing : incomplete?.listing;
   const app = draft?.kind === "app" ? draft.app : undefined;
@@ -378,8 +399,10 @@ function Listing({ id, workspace, close, preparing }: Props) {
                       type="button"
                       disabled={busy}
                       onClick={() => {
-                        setEditing(false);
+                        setEditingAt(undefined);
                         setError("");
+                        // A read may have been interrupted, even without a new revision.
+                        if (editingAt === revision) load();
                       }}
                     >
                       {gt`Cancel`}
@@ -411,7 +434,10 @@ function Listing({ id, workspace, close, preparing }: Props) {
                           variant="outline"
                           size="sm"
                           disabled={busy}
-                          onClick={() => setEditing(true)}
+                          onClick={() => {
+                            reads.current = null;
+                            setEditingAt(revision);
+                          }}
                         >
                           {gt`Edit details`}
                         </Button>
@@ -533,7 +559,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                     {operation === "refresh" ? <Spinner /> : <RefreshCwIcon />}
                   </Button>
                 )}
-                {isMod && (state === "pending" || state === "approved") && (
+                {!editing && isMod && (state === "pending" || state === "approved") && (
                   <Button
                     className="ms-auto"
                     size="xs"

@@ -714,7 +714,6 @@ it("uses the build shipped with the app as the original and never builds one", a
   await mgr.viewOriginal("figcraft", true);
   expect(await mgr.activeDist("figcraft")).toMatchObject({
     dir: bundled,
-    original: true,
     preview: false,
     verifyAsset,
   });

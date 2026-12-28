@@ -9,9 +9,6 @@ import * as NodeEvents from "node:events";
 import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createLocalApps } from "./LocalApps.ts";
-import * as HyperFrames from "./HyperFrames.ts";
-import * as OpenCode from "./OpenCode.ts";
-import * as Isolated from "./IsolatedEditorTab.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -51,7 +48,6 @@ const desktop = vi.hoisted(() => ({
   updateShortcut: vi.fn<(enabled: () => boolean) => void>(),
   syncMac: vi.fn(async () => {}),
   workActive: vi.fn(() => false),
-  phoneVersion: vi.fn(async (): Promise<string | undefined> => undefined),
   closeForReopen: vi.fn(async () => true),
   openPath: vi.fn(async () => ""),
   open: vi.fn(async (dir?: string) => dir ?? "stock"),
@@ -245,7 +241,6 @@ async function fixture(
   return {
     root: root.path,
     handle: launcher.handle,
-    editorEdition: launcher.editorEdition,
     async [Symbol.asyncDispose]() {
       await launcher.dispose();
       await root.remove();
@@ -700,165 +695,6 @@ it("can recover an interrupted checkout before checking for an unsaved draft", a
   await expect(app.handle({ action: "review" })).resolves.toMatchObject({ patch: "my draft" });
   expect(desktop.prepare).toHaveBeenCalledOnce();
   expect(desktop.apply).not.toHaveBeenCalled();
-});
-
-it("checks a withdrawn commit before handing saved files to native tabs", async () => {
-  let edition: "saved" | "original" | "none" = "saved";
-  editorHooks.wrap = (editions) => ({
-    ...editions,
-    activeDist: async () =>
-      edition === "none"
-        ? undefined
-        : { dir: "fixture", id: edition, preview: false, original: edition === "original" },
-  });
-  using studio = vi.spyOn(HyperFrames, "createHyperFrames");
-  using code = vi.spyOn(OpenCode, "createOpenCode");
-  using isolated = vi.spyOn(Isolated, "createIsolatedEditorTab");
-  await using app = await fixture();
-  const revision = "b".repeat(40);
-  const ids = ["hyperframes", "opencode", "actual-budget", "pireel", "opendaw"];
-  await NodeFSP.writeFile(
-    NodePath.join(app.root, "community-mods.json"),
-    JSON.stringify({
-      installed: ids.map((app) => ({ app, revision, sha: "a".repeat(64), title: "Compact" })),
-      lastRevoked: [revision],
-    }),
-  );
-  const resolve = [
-    studio.mock.calls[0]![1]!.activeFrontendDist!,
-    code.mock.calls[0]![1]!.activeFrontendDist!,
-    ...isolated.mock.calls.map(([options]) => options.activeDist),
-  ];
-  expect(resolve).toHaveLength(ids.length);
-  for (const active of resolve) await expect(active()).rejects.toThrow("A mod was blocked");
-  edition = "none";
-  for (const active of resolve) await expect(active()).resolves.toBeUndefined();
-  edition = "original";
-  for (const active of resolve) await expect(active()).resolves.toMatchObject({ original: true });
-  const tab = studio.mock.results[0]!.value as ReturnType<typeof HyperFrames.createHyperFrames>;
-  const token = Symbol("stock");
-  using session = vi.spyOn(tab, "sessionToken").mockReturnValue(token);
-  using opened = vi.spyOn(tab, "open").mockResolvedValue({ version: "stock" });
-  using close = vi.spyOn(tab, "close").mockResolvedValue(true);
-  await resolve[0]!();
-  const owner = windowOwner();
-  const open = () => app.handle({ action: "open", id: "hyperframes" }, owner);
-  await expect(open()).resolves.toMatchObject({ version: "stock" });
-  expect(close).not.toHaveBeenCalled();
-  const saved = Symbol("saved");
-  session.mockReturnValue(saved);
-  await expect(app.editorEdition("hyperframes")).resolves.toMatchObject({ id: "original" });
-  edition = "saved";
-  await expect(open()).rejects.toThrow("A mod was blocked");
-  expect(close).toHaveBeenCalledWith({ confirm: true, expectedSession: saved });
-  expect(opened).toHaveBeenCalledOnce();
-});
-
-it("blocks withdrawn kept editions on phone, MailCraft and update paths without blocking the original", async () => {
-  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
-  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "withdrawn-"));
-  const revision = "b".repeat(40);
-  const installed = ["excalidraw", "jspaint", "t3", "mailcraft", "posthog"].map((app) => ({
-    app,
-    revision,
-    sha: "a".repeat(64),
-    title: "Compact",
-    edition: "saved",
-  }));
-  await NodeFSP.writeFile(
-    NodePath.join(root.path, "community-mods.json"),
-    JSON.stringify({ installed }),
-  );
-  const update = vi.fn(async () => {});
-  let original = false;
-  const phoneAssets = vi.fn(async () => new Map<string, Buffer>());
-  desktop.phoneVersion.mockResolvedValue("saved");
-  editorHooks.wrap = (editions) => ({
-    ...editions,
-    modVersion: async () => "saved",
-    activeDist: async () => ({
-      dir: "fixture",
-      id: original ? "stock" : "saved",
-      preview: false,
-      original,
-    }),
-    status: async (id) => ({
-      ...(await editions.status(id)),
-      saved: true,
-      version: "2",
-      updatePending: true,
-    }),
-    upgrade: update,
-    phoneAssets,
-  });
-  const transport = vi.fn(async () => ({ status: 200, json: { revoked: [revision] } }));
-  const app = createSourceLauncher(
-    root.path,
-    "t3code://app",
-    undefined,
-    true,
-    undefined,
-    undefined,
-    transport,
-    undefined,
-    undefined,
-    undefined,
-    undefined,
-    async () => new Response(),
-  );
-  try {
-    const owner = windowOwner();
-    await app.handle({ action: "open" }, owner);
-    desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
-    await desktop.onOpen.mock.calls[0]![0]();
-    desktop.status
-      .mockResolvedValueOnce({ saved: true, updatePending: false })
-      .mockResolvedValueOnce({ saved: true, updatePending: true });
-    await expect(app.handle({ action: "upgrade", background: true }, owner)).resolves.toMatchObject(
-      { applied: false },
-    );
-    desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
-    await expect(app.handle({ action: "upgrade" }, owner)).rejects.toThrow("A mod was blocked");
-    expect(desktop.upgrade).not.toHaveBeenCalled();
-    for (const id of ["excalidraw", "jspaint", "posthog", "t3"]) {
-      transport.mockClear();
-      await expect(
-        app.phoneApps.open({
-          id,
-          version: "saved",
-          channel: NodeCrypto.randomBytes(20).toString("hex"),
-        }),
-      ).rejects.toThrow("Cannot open this saved app");
-      expect(transport).toHaveBeenCalledOnce();
-    }
-    expect(phoneAssets).not.toHaveBeenCalled();
-    for (const action of [
-      "mailcraftLaunch",
-      "mailcraftChooseMailbox",
-      "mailcraftBringMail",
-      "mailcraftPreviousMailbox",
-    ] as const)
-      await expect(app.handle({ action, mailboxId: "a".repeat(32) }, owner)).rejects.toThrow(
-        "A mod was blocked",
-      );
-    const id = "excalidraw";
-    for (const automatic of [true, false])
-      await expect(
-        app.beforeEditorUpgrade({
-          id,
-          from: { version: "1", sha256: "a".repeat(64) },
-          to: { version: "2", sha256: "b".repeat(64) },
-          automatic,
-        }),
-      ).rejects.toThrow("A mod was blocked");
-    expect(update).not.toHaveBeenCalled();
-    await expect(app.editorEdition(id)).rejects.toThrow("A mod was blocked");
-    original = true;
-    await expect(app.editorEdition(id)).resolves.toMatchObject({ id: "stock" });
-  } finally {
-    desktop.phoneVersion.mockReset();
-    await app.dispose();
-  }
 });
 
 it("reports automatic replay failures without prompting, so the schedule can retry", async () => {
@@ -2136,96 +1972,13 @@ it.each(["reviewedRemove", "reviewedUndo"] as const)(
   },
 );
 
-it("preserves active T3 work and removes two blocked versions without loading the older blocked one", async () => {
-  const older = "a".repeat(64);
-  const newer = "b".repeat(64);
-  let edition: string | undefined = newer;
-  desktop.phoneVersion.mockImplementation(async () => edition);
-  desktop.rollback.mockImplementation(async () => {
-    edition = edition === newer ? older : undefined;
-    return edition;
-  });
-  await using app = await fixture();
-  const owner = windowOwner();
-  try {
-    await NodeFSP.writeFile(
-      NodePath.join(app.root, "community-mods.json"),
-      JSON.stringify({
-        lastRevoked: [older, newer],
-        installed: [older, newer].map((sha) => ({
-          app: "t3",
-          sha,
-          title: "Blocked",
-          edition: sha,
-        })),
-      }),
-    );
-    const remove = (reviewedDigest: string) =>
-      app.handle({ action: "rollback", reviewedDigest }, owner);
-    desktop.workActive.mockReturnValueOnce(true);
-    await expect(remove(newer)).resolves.toMatchObject({ reopenBlocked: true });
-    expect(edition).toBe(newer);
-    await remove(newer);
-    await expect(app.handle({ action: "modRevoked" })).resolves.toMatchObject({
-      revoked: [{ sha: older, latest: true }],
-    });
-    expect(desktop.open).not.toHaveBeenCalled();
-    await remove(older);
-    await expect(app.handle({ action: "modRevoked" })).resolves.toEqual({ revoked: [] });
-  } finally {
-    desktop.phoneVersion.mockReset();
-    desktop.rollback.mockReset();
-  }
-});
-
-it.each(["rollback", "uninstall"])(
-  "clears stale stacked withdrawals on FigCraft %s and keeps other apps protected",
-  async (operation) => {
-    const sha = "a".repeat(64);
-    const id = "figcraft";
-    let edition: string | undefined = "store-on-top";
-    editorHooks.wrap = (editions) => ({
-      ...editions,
-      modVersion: async () => edition,
-      remove: async () => {
-        edition = undefined;
-      },
-      rollback: async () => {
-        edition = undefined;
-        return editions.status(id);
-      },
-    });
-    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "removed-"));
-    const file = NodePath.join(root.path, "community-mods.json");
-    const other = { app: "pdfcraft", sha, title: "Other", edition: "other" };
-    await NodeFSP.writeFile(
-      file,
-      JSON.stringify({
-        lastRevoked: [sha],
-        installed: [
-          other,
-          ...["theme", "shortcuts"].map((edition) => ({ app: id, sha, title: edition, edition })),
-        ],
-      }),
-    );
-    const launcher = createSourceLauncher(root.path, "t3code://app");
-    try {
-      if (operation === "rollback") await launcher.handle({ action: "editorRollback", id });
-      else await launcher.beforeEditorRemove(id);
-      expect(JSON.parse(await NodeFSP.readFile(file, "utf8")).installed).toEqual([other]);
-    } finally {
-      await launcher.dispose();
-    }
-  },
-);
-
 it("clears only the blocked edition after a packaged editor rolls back across versions", async () => {
   const id = "notecraft";
   const sha = "a".repeat(64);
   let edition = "blocked";
   editorHooks.wrap = (editions) => ({
     ...editions,
-    modVersion: async () => edition,
+    phoneVersion: async () => edition,
     rollbackVersion: async () => "previous",
   });
   const rollback = vi
@@ -3573,40 +3326,31 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
   };
   let body = JSON.stringify(hosted);
   const revoked: string[] = [];
-  const revision = "c".repeat(40);
-  let head = revision;
   vi.stubGlobal("fetch", async (url: string) =>
     url === "https://api.github.com/repos/example/linked/commits/HEAD"
-      ? new Response(head)
-      : url === "https://raw.githubusercontent.com/example/linked/" + head + "/mod.t3mod.json"
+      ? new Response("c".repeat(40))
+      : url ===
+          "https://raw.githubusercontent.com/example/linked/" + "c".repeat(40) + "/mod.t3mod.json"
         ? new Response(body)
         : new Response("", { status: 404 }),
   );
-  const launch = () =>
-    createSourceLauncher(
-      NodePath.join(tmp.path, "linked"),
-      "t3code://app",
-      () => undefined,
-      true,
-      undefined,
-      undefined,
-      async () => ({ status: 200, json: { revoked } }),
-      undefined,
-      editorOpts,
-    );
-  let linked = launch();
+  const linked = createSourceLauncher(
+    NodePath.join(tmp.path, "linked"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    async () => ({ status: 200, json: { revoked } }),
+    undefined,
+    editorOpts,
+  );
   try {
     const owner = { isDestroyed: () => false } as Electron.WebContents;
-    const preview = {
-      action: "modUrlPreview",
-      modUrl: "https://github.com/example/linked",
-    } as const;
-    revoked.push(revision);
-    await expect(linked.handle(preview, owner)).rejects.toThrow("was blocked");
-    revoked.length = 0;
-    const { modUrl } = (await linked.handle(preview, owner)) as {
-      modUrl: { digest: string; title: string };
-    };
+    const { modUrl } = (await linked.handle(
+      { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
+      owner,
+    )) as { modUrl: { digest: string; title: string } };
     expect(modUrl.title).toBe("Linked");
     const request = {
       action: "editorStageUrl" as const,
@@ -3618,35 +3362,13 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
     await expect(linked.handle(request, owner)).rejects.toThrow("changed on GitHub");
     await expect(linked.handle({ ...request, id: "t3" }, owner)).rejects.toThrow();
     body = JSON.stringify(hosted);
-    // The branch can move while keeping exactly the same package bytes.
-    head = "d".repeat(40);
-    await expect(linked.handle(request, owner)).rejects.toThrow("changed on GitHub");
-    head = revision;
     await expect(
       linked.handle(request, { isDestroyed: () => true } as Electron.WebContents),
     ).rejects.toThrow("Review the mod");
-    revoked.push(revision);
-    await expect(linked.handle(request, owner)).rejects.toThrow("was blocked");
-    revoked.length = 0;
     await expect(linked.handle(request, owner)).resolves.toMatchObject({ patch: hosted.patch });
     // A blocked patch is refused before the draft changes, whatever the person approved.
     revoked.push(NodeCrypto.hash("sha256", hosted.patch));
     await expect(linked.handle(request, owner)).rejects.toThrow("was blocked");
-    revoked[0] = revision;
-    const trial = { action: "editorPreview", id: "squoosh", reviewedPatch: hosted.patch } as const;
-    await expect(linked.handle(trial, owner)).rejects.toThrow("was blocked");
-    revoked.length = 0;
-    await linked.handle(trial, owner);
-    await linked.handle({ action: "editorSave", id: "squoosh" }, owner);
-    await linked.dispose();
-    linked = launch();
-    revoked.push(revision);
-    await expect(linked.editorEdition("squoosh")).rejects.toThrow("A mod was blocked");
-    await expect(
-      linked.handle({ action: "modRevoked", id: "squoosh" }, owner),
-    ).resolves.toMatchObject({
-      revoked: [{ title: "Linked", latest: true }],
-    });
   } finally {
     vi.unstubAllGlobals();
     await linked.dispose();
@@ -4472,6 +4194,31 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     });
     expect(calls.slice(after)).toEqual(["GET online"]);
     expect(calls.filter((call) => call === "POST online")).toHaveLength(1);
+    const original = await open();
+    proposalOnDisk.read = async (...args) => {
+      if (args[3]) await write(args[3].summary);
+      return complete(...args);
+    };
+    const saved = await launcher.handle(
+      {
+        action: "modProposal",
+        id: "t3",
+        workspace,
+        listingEdit,
+        reviewedDigest: first.proposalDigest,
+      },
+      owner,
+    );
+    expect(saved).toMatchObject({
+      proposalStamp: expect.any(String),
+      modDraft: { listing: { summary: listingEdit.summary } },
+    });
+    expect(saved).not.toMatchObject({
+      proposalStamp: (original as { proposalStamp: string }).proposalStamp,
+    });
+    await expect(open()).resolves.toMatchObject({
+      proposalStamp: (saved as { proposalStamp: string }).proposalStamp,
+    });
   } finally {
     proposalOnDisk.read = undefined;
     await launcher.dispose();

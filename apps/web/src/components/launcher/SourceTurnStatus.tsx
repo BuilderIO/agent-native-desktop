@@ -186,7 +186,7 @@ function SourceResult({
             const changed = baseline?.digest != null && stamp && baseline.stamp !== stamp;
             showProposal(changed ? "changed" : "existing");
             if (changed) refreshListing(stamp, !!result.proposalIncomplete);
-          } else if (baseline?.stamp) refreshListing("", true);
+          } else refreshListing("", true);
         }
       },
       (error) => {

@@ -2,8 +2,7 @@ import "../../../test/storeAgent";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import "~/index.css";
-import { getMessages, GTProvider, setLocale } from "gt-react";
-import { toastManager } from "../ui/toast";
+import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
 import { ModChatStatus } from "./ModActivity";
@@ -358,31 +357,19 @@ it("adapts a same-version mod that conflicts with edits already in the app, afte
   await screen.getByRole("button", { name: "Cancel" }).click();
 });
 
-it("shows a translated withdrawal outside the install chat after Get closes the dialog", async () => {
+it("shows a staging refusal without the native error prefix", async () => {
   reset();
-  await using _english = { [Symbol.asyncDispose]: () => setLocale("en") };
-  using toast = vi.spyOn(toastManager, "add");
   source.mockImplementation(async ({ action }: { action: string }) => {
     if (action === "modUrlPreview") return { modUrl: preview() };
-    if (action === "editorStageUrl") {
-      await setLocale("fr");
-      await getMessages();
+    if (action === "editorStageUrl")
       throw new Error(
-        "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: This mod was blocked and can’t be installed.",
+        "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: This mod was blocked.",
       );
-    }
     return {};
   });
-  await using screen = await render(
-    <>
-      <GitHubModImport />
-      <ModChatStatus environmentId="local" threadId="install" />
-    </>,
-  );
+  await using screen = await mount();
   await importClicked(screen);
-  const title = "Ce mod a été bloqué et ne peut pas être installé.";
-  await expect.element(screen.getByRole("alert")).toHaveTextContent(title);
-  expect(toast).toHaveBeenCalledWith(expect.objectContaining({ type: "error", title }));
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("This mod was blocked.");
   expect(document.body.textContent).not.toContain("LauncherPackageError");
 });
 

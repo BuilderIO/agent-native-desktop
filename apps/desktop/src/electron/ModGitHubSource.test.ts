@@ -163,7 +163,6 @@ describe("previewGitHubMod", () => {
     expect(preview.icon).toMatch(/^data:image\/(png|webp|jpeg|svg\+xml);base64,/);
     expect(preview.source).toEqual({
       repo: "owner/repo",
-      revision: commit,
       url: `https://github.com/owner/repo/tree/${commit}/mods/circles`,
     });
     expect(preview.digest).toMatch(/^[a-f0-9]{64}$/);
@@ -361,8 +360,7 @@ describe("portable packages", () => {
     );
     const zipped = previewModZip(zip(files()));
     expect(linked).toMatchObject({ title: "Compact label", hosts: ["example.com"] });
-    expect(zipped.mod).toEqual(linked.mod);
-    expect(zipped.digest).not.toBe(linked.digest);
+    expect(zipped.digest).toBe(linked.digest);
     expect(zipped.files).toEqual([file]);
   });
 

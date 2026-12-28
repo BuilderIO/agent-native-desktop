@@ -1,6 +1,5 @@
 import "~/index.css";
 import { hasAdvancedAction, runAdvancedAction } from "./customModAdvanced";
-import { RevokedMods } from "./RevokedMods";
 import { appViewContextForSend } from "~/lib/appViewContext";
 import { attachEditorBridge, createVisibleContent, editorForSend } from "./editorBridge";
 import { GTProvider } from "gt-react";
@@ -28,6 +27,11 @@ vi.mock("~/state/environments", async (original) => ({
 vi.mock("~/confirmDialog", async (original) => ({
   ...(await original<typeof import("~/confirmDialog")>()),
   requestConfirmDialog: mocks.confirm,
+}));
+vi.mock("./publication", async (original) => ({
+  ...(await original<typeof import("./publication")>()),
+  submitPublication: async (request: Record<string, unknown>) =>
+    (await mocks.source(request)).receipt,
 }));
 vi.mock("~/hooks/useTheme", async (original) => ({
   ...(await original<typeof import("~/hooks/useTheme")>()),
@@ -133,71 +137,6 @@ const advanced = (appId: string, action: "latest" | "review" | "restore") =>
   vi.waitFor(() => expect(runAdvancedAction(appId, action)).toBe(true));
 const lent = (appId: string, action: "latest" | "review" | "restore") =>
   vi.waitFor(() => expect(hasAdvancedAction(appId, action)).toBe(true));
-
-it("keeps T3 running when removal is declined or work is active", async () => {
-  vi.clearAllMocks();
-  const mod = { app: "t3", title: "Sidebar", sha: "e".repeat(64), latest: true };
-  mocks.source.mockImplementation(async ({ action }) =>
-    action === "modRevoked"
-      ? { revoked: [mod] }
-      : action === "rollback"
-        ? { reopenBlocked: true }
-        : {},
-  );
-  await using screen = await render(
-    <GTProvider translations={{ en: {} }} locale="en">
-      <RevokedMods appId="t3" />
-    </GTProvider>,
-  );
-  const remove = screen.getByRole("button", { name: "Remove mod" });
-  mocks.confirm.mockResolvedValueOnce(false);
-  await remove.click();
-  await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
-  expect(mocks.source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "rollback" }));
-  await remove.click();
-  await expect.element(screen.getByText(/Finish active work/)).toBeVisible();
-  await expect.element(remove).toBeEnabled();
-});
-
-it("offers removal in the app pane when a kept mod prevents reopening the board", async () => {
-  vi.clearAllMocks();
-  const app = editors.find((item) => item.id === "excalidraw")!;
-  const mod = { app: app.id, title: "Board colors", sha: "e".repeat(64), latest: true };
-  let removed = false;
-  mocks.source.mockImplementation(async (request) => {
-    if (request.action === "editorRollback") removed = true;
-    return request.action === "modRevoked" && !removed ? { revoked: [mod] } : {};
-  });
-  await acquire(app, "open");
-  setEditor(app.id, true);
-  try {
-    await using screen = await render(
-      <GTProvider translations={{ en: {} }} locale="en">
-        <div className="h-screen">
-          <LauncherSurface>
-            <RevokedMods />
-          </LauncherSurface>
-        </div>
-      </GTProvider>,
-    );
-    const pane = screen.getByRole("region", { name: "Editor" });
-    await expect.element(pane.getByText(/Board colors was blocked/)).toBeVisible();
-    expect(screen.getByRole("button", { name: "Remove mod" }).all()).toHaveLength(1);
-    mocks.source.mockClear();
-    await pane.getByRole("button", { name: "Remove mod" }).click();
-    await expect.element(pane.getByText(/Board colors was blocked/)).not.toBeInTheDocument();
-    expect(mocks.source).toHaveBeenCalledWith({
-      action: "editorRollback",
-      id: app.id,
-      reviewedDigest: mod.sha,
-    });
-    await vi.waitFor(() =>
-      expect(mocks.source).toHaveBeenCalledWith({ action: "editorStatus", id: app.id }),
-    );
-  } finally {
-    closeEditor(app.id);
-  }
-});
 
 it("keeps a pending drawing when New tab covers the unchanged board and spends it once after Escape", async () => {
   vi.clearAllMocks();
@@ -1541,7 +1480,7 @@ it("keeps an unsaved browser draft mounted when rolling back MailCraft for Mac",
 });
 
 // A listing whose version is its title, with loads that a test can hold back and release late.
-async function openListing(name: string) {
+async function openListing(name: string, approved = false) {
   vi.clearAllMocks();
   const app = editors.find((entry) => entry.id === "excalidraw")!;
   // The launcher remembers shown versions per workspace for the whole session.
@@ -1551,7 +1490,8 @@ async function openListing(name: string) {
   const proposal = (title: string) => ({
     proposalStamp: title,
     proposalDigest: digest(title),
-    receipt: { id: "receipt", status: "rejected" },
+    destination: { account: "b".repeat(64), repo: "author/mods", path: "mods/buttons" },
+    receipt: { id: "receipt", status: approved && title === "Original" ? "approved" : "rejected" },
     modDraft: {
       mod: { app: app.id, base: "a".repeat(40), patch: "-initial\n+focused" },
       listing: { title, summary: "One panel.", extras: { icon: "🎯" }, tags: [], screenshots: [] },
@@ -1561,6 +1501,7 @@ async function openListing(name: string) {
     if (request.action === "sourceDraft")
       return { draftDigest: "", hasProposal: !!listing.title, proposalStamp: listing.title };
     if (request.action !== "modProposal") return {};
+    if (!listing.title) throw new Error("Listing removed");
     const edit = request.listingEdit as { title: string } | undefined;
     if (edit) {
       if (request.reviewedDigest !== digest(listing.title)) throw new Error("Listing changed.");
@@ -1600,6 +1541,61 @@ async function openListing(name: string) {
   await shows("Original");
   return { screen, view, pane, shows, listing, workspace, digest };
 }
+
+it.each([
+  ["Publish on GitHub", "modPublish"],
+  ["Export ZIP", "modExportZip"],
+  ["Withdraw", "modWithdraw"],
+] as const)(
+  "holds listing refreshes during %s and shows only the new listing's status",
+  async (label, action) => {
+    const { screen, pane, listing, workspace, shows } = await openListing(action, true);
+    await using _screen = screen;
+    const pending = Promise.withResolvers<Record<string, unknown>>();
+    const button = pane.getByRole("button", { name: new RegExp(label + "$") });
+    mocks.source.mockImplementationOnce(() => pending.promise);
+    await button.click();
+    await vi.waitFor(() =>
+      expect(mocks.source).toHaveBeenCalledWith(expect.objectContaining({ action })),
+    );
+    listing.title = "Changed";
+    showModListing(workspace, "listing");
+    await page.viewport(1179, 800);
+    await expect.element(button).toBeDisabled();
+    await expect.element(pane.getByRole("button", { name: "Edit details" })).toBeDisabled();
+    await shows("Original");
+    pending.resolve({
+      receipt: {
+        id: "receipt",
+        repo: "author/mods",
+        status: action === "modWithdraw" ? "withdrawn" : "approved",
+      },
+    });
+    await shows("Changed");
+    await expect.element(pane.getByText("Rejected", { exact: true })).toBeVisible();
+    expect(pane.getByText("Published", { exact: true }).query()).toBeNull();
+  },
+);
+
+it("hides Withdraw after a failed save until the edit form closes", async () => {
+  const { screen, pane, listing, shows } = await openListing("failed-edit", true);
+  await using _screen = screen;
+  await pane.getByRole("button", { name: "Edit details" }).click();
+  listing.title = "Changed";
+  await pane.getByRole("button", { name: "Save details" }).click();
+  await expect.element(pane.getByRole("alert")).toHaveTextContent("Listing changed.");
+  expect(pane.getByRole("button", { name: "Withdraw" }).query()).toBeNull();
+  await pane.getByRole("button", { name: "Cancel" }).click();
+  await shows("Changed");
+});
+
+it("clears a visible listing created and removed in the same turn", async () => {
+  const { screen, pane, listing, view } = await openListing("created-and-removed");
+  await using _screen = screen;
+  listing.title = "";
+  await screen.rerender(view(1));
+  await expect.element(pane).toMatchTextContent("Listing removed");
+});
 
 it("ignores older listing reads once editing or a newer read starts", async () => {
   const { screen, pane, shows, listing, workspace, digest } = await openListing("reads");
