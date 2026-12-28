@@ -29,7 +29,7 @@ function installDirty(origin: string, id: string) {
     Array.isArray(list) && list.every((item) => typeof item?.dirty === "boolean")
       ? list.some((item: { dirty: boolean }) => item.dirty)
       : undefined;
-  // MailCraft and SolidCraft keep this to their own "leave this page?" question.
+  // MailCraft, SolidCraft and PdfCraft keep this to their own "leave this page?" question.
   const leaving = async () =>
     !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
   // FilmCraft, EffectCraft and LightCraft bring their work back after a restart, but only what
@@ -50,6 +50,7 @@ function installDirty(origin: string, id: string) {
   const pages: Record<string, () => Promise<unknown>> = {
     mailcraft: leaving,
     solidcraft: leaving,
+    pdfcraft: leaving,
   };
   // All windows of FilmCraft, and all of EffectCraft, share one pair of recovery files. Remember the
   // files this page wrote, so that another window's project or a refused write never counts as saved.
@@ -210,6 +211,7 @@ export function editorDirtyScript(
     "figcraft",
     "mailcraft",
     "solidcraft",
+    "pdfcraft",
     "filmcraft",
     "effectcraft",
     "lightcraft",
