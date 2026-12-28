@@ -275,6 +275,8 @@
   "03881846339df35b": "Abrir el instalador de Apple",
   "79c32e1b62187b36": ["Could not load the selected build of ", ["name"], "."],
   "4596eaaece41ed69": "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
+  "a116d701bab19e70": "¿Cerrar OpenCode? Los agentes en ejecución podrían interrumpirse.",
+  "ff3258fe4fa69e23": "¿Cerrar Actual Budget? Podrías perder los cambios sin guardar.",
   "e1259233057dfa8d": "¿Compilar MailCraft para Mac?",
   "346a611e22176a2c": "La primera compilación descarga el código, las dependencias y las herramientas que falten. Calcula unos 2 GB de descargas, 11 GB de espacio libre y hasta 40 minutos. Después de una actualización o un mod, macOS puede volver a pedirte permiso para usar las contraseñas de correo guardadas.",
   "1a1f6c37865a03ce": "Compilar",

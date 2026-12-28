@@ -2038,8 +2038,11 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
   source.mockReset().mockImplementation(async ({ action }) => {
     if (action === "modDirectory") return directory;
     if (action === "apply") {
-      // The displayed listing changed under the first try; the retry stages it.
-      if (++applies === 1) throw new Error("Listing changed");
+      // A withdrawal at Get must be visible even with the install chat in the background.
+      if (++applies === 1)
+        throw new Error(
+          "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: This mod was blocked and can’t be installed.",
+        );
       return { patch: entry.mod.patch };
     }
     if (action === "modCheck") return { safety: { warnings: [], hosts: [], files: [] } };
@@ -2062,8 +2065,12 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
       reviewedDigest: entry.digest,
     }),
   );
+  const blocked = screen.getByRole("alert");
+  await expect.element(blocked).toHaveTextContent("This mod was blocked and can’t be installed.");
   await screen.getByRole("button", { name: "Back to mods" }).click();
+  await expect.element(blocked).toBeVisible();
   await get.click();
+  await expect.element(blocked).not.toBeInTheDocument();
   await vi.waitFor(() =>
     expect(
       source.mock.calls

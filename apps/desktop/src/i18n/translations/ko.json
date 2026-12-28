@@ -275,6 +275,8 @@
   "03881846339df35b": "Apple 설치 프로그램 열기",
   "79c32e1b62187b36": ["Could not load the selected build of ", ["name"], "."],
   "4596eaaece41ed69": "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
+  "a116d701bab19e70": "OpenCode를 닫을까요? 실행 중인 에이전트가 중단될 수 있습니다.",
+  "ff3258fe4fa69e23": "Actual Budget을 닫을까요? 저장하지 않은 변경 사항이 사라질 수 있습니다.",
   "e1259233057dfa8d": "Mac용 MailCraft를 빌드할까요?",
   "346a611e22176a2c": "첫 빌드에서는 소스, 종속 항목, 누락된 도구를 다운로드합니다. 약 2GB의 다운로드와 11GB의 여유 공간이 필요하며 최대 40분이 걸릴 수 있습니다. 업데이트하거나 모드를 적용한 후 macOS에서 저장된 메일 비밀번호 사용 권한을 다시 요청할 수 있습니다.",
   "1a1f6c37865a03ce": "빌드",
