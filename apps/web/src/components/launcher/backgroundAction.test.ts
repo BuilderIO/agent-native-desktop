@@ -19,6 +19,8 @@ const fake = vi.hoisted(() => ({
   open: vi.fn(),
   deleted: false,
   disconnected: false,
+  /** The agent's run never ends by itself. */
+  hangs: false,
   installs: new Map<string, { ref: ScopedThreadRef; hasPendingApprovals: boolean }>(),
   stops: new Map<string, (shell: unknown) => void>(),
   runs: new Map<string, { userMessageId: string; status: string }>(),
@@ -53,7 +55,15 @@ vi.mock("~/rpc/atomRegistry", () => ({
         : { projection: { runs: [fake.runs.get(atom)] } },
   },
 }));
-vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
+vi.mock("~/state/waitForAtomValue", () => ({
+  waitForAtomValue: ({ signal }: { signal: AbortSignal }) =>
+    fake.hangs
+      ? new Promise((_, reject) => {
+          if (signal.aborted) reject(signal.reason);
+          signal.addEventListener("abort", () => reject(signal.reason));
+        })
+      : Promise.resolve(true),
+}));
 vi.mock("./modJobGateway", () => ({
   modJobGateway: {
     createThread: async (_title: string, origin: unknown, options: { modelSelection: unknown }) => {
@@ -136,11 +146,13 @@ it("stops an app update at an install waiting for approval and opens that chat",
   const chats = fake.counter;
 
   // An install that is only running doesn't hold the update. The approval can also arrive later.
+  fake.hangs = true;
   fake.send.mockImplementationOnce(async (chat: ScopedThreadRef) => {
     install.hasPendingApprovals = true;
     await update(chat, "notes");
   });
   expect((await runBackgroundAction(request)).status).toBe("busy");
+  fake.hangs = false;
   expect(fake.counter).toBe(chats + 1);
 
   for (const modId of [undefined, "source-edition"])
@@ -148,16 +160,17 @@ it("stops an app update at an install waiting for approval and opens that chat",
   expect(fake.counter).toBe(chats + 1);
   expect(execute).not.toHaveBeenCalled();
 
+  fake.open.mockClear();
   const agent = await manageInstalledApp(
     { environmentId: "local", threadId: "chat" } as unknown as ScopedThreadRef,
     { operation: "manageApp", target: "installed", app: "notes", action: "update" },
     () => true,
+    router,
   );
   expect(agent).toMatchObject({ status: "busy", message: expect.stringContaining("waiting") });
-
-  fake.open.mockClear();
-  expect(await openWaitingInstall(router, "notes")).toBe(true);
   expect(fake.open).toHaveBeenCalledWith(router, ref);
+
+  expect(await openWaitingInstall(router, "notes")).toBe(true);
   expect(await openWaitingInstall(router, "photocraft")).toBe(false);
   fake.installs.clear();
 });

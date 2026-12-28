@@ -252,6 +252,7 @@ export async function manageInstalledApp(
   thread: ScopedThreadRef,
   input: typeof AppManageRequest.Type,
   visible: () => boolean,
+  router?: AnyRouter,
 ): Promise<Result> {
   if (
     !input.app ||
@@ -281,8 +282,10 @@ export async function manageInstalledApp(
   if (
     (input.action === "update" || input.action === "restore") &&
     (await heldByInstall({ appId: input.app, action: input.action, modId: input.modId }))
-  )
+  ) {
+    if (router && visible()) await openWaitingInstall(router, input.app);
     return held;
+  }
   const signal = new AbortController().signal;
   if (input.modId)
     return input.action === "update" && updateMod
@@ -387,6 +390,8 @@ async function dispatch(
         receipt = result;
         save(result.status);
         running = undefined;
+        // The person has to answer first, so don't wait for this chat to wrap up.
+        if (result === held) controller.abort();
         return result;
       });
     return running;
