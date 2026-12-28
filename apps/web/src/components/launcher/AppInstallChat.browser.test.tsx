@@ -1147,6 +1147,19 @@ it.each([
     "OpenWhispr",
     "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
   ],
+  [
+    "OpenWhispr",
+    "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
+  ],
+  [
+    "OpenWhispr",
+    "OpenWhispr’s library changed. Restore the original library and its installation records before opening it again.",
+  ],
+  ["OpenWhispr", "Could not check for other copies of OpenWhispr."],
+  [
+    "OpenWhispr",
+    "OpenWhispr or its data is already on this Mac. Use your existing copy to keep your notes together.",
+  ],
   ["OpenWhispr", "This profile needs a newer version of OpenWhispr. Both tools are off."],
 ])("shows the %s Get refusal without AI repair: %s", async (name, reason) => {
   const id = name.toLowerCase();
