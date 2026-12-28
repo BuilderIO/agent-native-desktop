@@ -9,7 +9,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
-import type { EventEmitter } from "node:events";
+import type * as NodeEvents from "node:events";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
@@ -21,7 +21,7 @@ vi.mock("../electron/ElectronProtocol.ts", async (importOriginal) => ({
 const authPopups = vi.hoisted(() => ({
   created: [] as Array<{
     readonly destroy: ReturnType<typeof vi.fn>;
-    readonly listeners: EventEmitter;
+    readonly listeners: NodeEvents.EventEmitter;
     url: string;
   }>,
 }));
