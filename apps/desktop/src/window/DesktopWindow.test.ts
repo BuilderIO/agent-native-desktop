@@ -9,7 +9,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
-import type * as NodeEvents from "node:events";
+import * as NodeEvents from "node:events";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
@@ -1263,7 +1263,7 @@ describe("DesktopWindow", () => {
         const attachGuest = (origin: string, id: number) => {
           const guestSession = {};
           registerAppSession(guestSession, origin);
-          const listeners = new Map<string, (...args: readonly unknown[]) => void>();
+          const listeners = new NodeEvents.EventEmitter();
           const guest = {
             id,
             hostWebContents: fakeWindow.window.webContents,
@@ -1275,17 +1275,16 @@ describe("DesktopWindow", () => {
             loadURL: vi.fn(() => Promise.resolve()),
             reload: vi.fn(),
             on: vi.fn((name: string, listener: (...args: readonly unknown[]) => void) => {
-              listeners.set(name, listener);
+              listeners.on(name, listener);
             }),
             once: vi.fn(),
             off: vi.fn(),
             setWindowOpenHandler: vi.fn(),
           };
           didAttach({}, guest);
-          const willNavigate = listeners.get("will-navigate")!;
           const navigate = (url: string) => {
             const preventDefault = vi.fn();
-            willNavigate({ preventDefault }, url);
+            listeners.emit("will-navigate", { preventDefault }, url);
             return preventDefault.mock.calls.length;
           };
           return { guest, navigate };
