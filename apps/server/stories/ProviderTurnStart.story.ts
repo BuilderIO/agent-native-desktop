@@ -54,7 +54,7 @@ describe("Spec: Provider turn startup", () => {
               ),
               Story.when(Thread.stop(thread)),
               Story.runs(thread, ["interrupted", "queued:held"]),
-              Story.advance("1 millisecond"),
+              Story.advance(Duration.millis(1)),
               Story.when(Thread.cancelQueued(thread)),
             ],
         Story.projection(thread, ({ runs }) => {
