@@ -188,6 +188,10 @@ function AgentSetup({
     setBusy(false);
     onSettled?.({ status: "failed", detail: message });
   }
+  function cancelImport() {
+    onSettled?.({ status: "declined" });
+    close();
+  }
   async function run() {
     if (managed) return chooseInstaller();
     if (signal?.aborted || busy || !valid) return;
@@ -281,10 +285,6 @@ function AgentSetup({
     } catch (e) {
       if (!signal?.aborted) fail(formatLauncherError(e, gt`Could not start the agent.`));
     }
-  }
-  function cancelImport() {
-    onSettled?.({ status: "declined" });
-    close();
   }
   const started = useRef<AbortSignal | undefined>(undefined);
   const autoStart = useEffectEvent(() => {
