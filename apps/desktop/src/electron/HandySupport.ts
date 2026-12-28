@@ -89,7 +89,7 @@ export async function hasHandyData(profile: string) {
 }
 
 export const handyQuit = "Quit Handy first, then try again in Agent-Native.";
-const handyPersonal =
+export const handyPersonal =
   "Handy is already installed outside Agent-Native. Use that copy to keep your login settings unchanged.";
 
 export async function handySession(
