@@ -1,5 +1,9 @@
 import "~/index.css";
-import { FLUSH_EDITORS_EVENT } from "@agent-native/shell/unsavedEditors";
+import {
+  FLUSH_EDITORS_EVENT,
+  protectedEditors,
+  injectedDirtyEditors,
+} from "@agent-native/shell/unsavedEditors";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts";
@@ -246,6 +250,89 @@ const guestMessage = (matches: (data: unknown) => boolean) =>
     };
     window.addEventListener("message", listen);
   });
+
+// The pinned page APIs answer on the editor's next draw. WordCraft's document-only
+// commands reject on Home, where uiInspect still includes the whole document list.
+it.each(
+  artcraftCatalog.filter(
+    (app) => injectedDirtyEditors.has(app.id) || app.id === "notecraft" || app.id === "photocraft",
+  ),
+)("checks a background $name on quit and restart", async ({ id, name, web }) => {
+  // FilmCraft and EffectCraft use Web Locks and OPFS, which require a secure context.
+  const entry = location.protocol + "//" + id + ".artcraft.invalid/";
+  const url =
+    id === "filmcraft" || id === "effectcraft" ? entry.replace(/^http:/, "https:") : entry;
+  const served = id === "figcraft" ? url + "?control" : url;
+  const bridge = editorDirtyScript(new URL(entry), web!, location.origin);
+  const html = `<!doctype html><body>${reportHidden}<canvas id="${id}_canvas"></canvas><script>
+      let dirty = false, stopped = false;
+      const drawn = read => new Promise(resolve => requestAnimationFrame(() => resolve(read())));
+      const docs = () => "${id}" === "vectorcraft" && !dirty ? [] : [{ dirty: false, active: true }, { dirty, active: false }];
+      window.${id} = {
+        uiInspect: () => drawn(() => ({documents: docs(), editor: null, dialog: null, scriptRunning: false, background: [],
+          home: false, presenting: false, presentTabs: []})),
+        request: method => drawn(() => method === "window.list" ? docs() : method === "session.inspect" ? {dirty} : null),
+        execute: command => drawn(() => {
+          if (command === "doc.list") return docs();
+          if (command === "project.inspect" || command === "project.summary") return {dirty};
+          return null;
+        }),
+        command: () => drawn(() => JSON.stringify({dirty, storage: "opfs"})),
+      };
+      addEventListener("beforeunload", event => { if (dirty && ["solidcraft", "pdfcraft", "mailcraft"].includes("${id}")) event.preventDefault() });
+      addEventListener("message", event => {
+        const data = event.data;
+        if (data === "stop") stopped = true;
+        if (data === "edit") {
+          stopped = false;
+          dirty = true;
+          dispatchEvent(new Event("pointerdown"));
+          dispatchEvent(new Event("pointerup"));
+        }
+        if (stopped) event.stopImmediatePropagation();
+        else if (data.channel === "photocraft:dirty" || ("${id}" === "notecraft" && data.channel === "agent-native:dirty"))
+          drawn(() => parent.postMessage({...data, dirty}, "*"));
+      });
+    </script>${bridge}</body>`;
+  await commands.routeCrossSiteHtml(served, html);
+  try {
+    const view = (visible: boolean) => (
+      <section className={visible ? "relative h-64" : "relative h-64 hidden"}>
+        <EditorFrame
+          editorId={id}
+          name={name}
+          url={url}
+          unified={false}
+          appearance={undefined}
+          visible={visible}
+        />
+      </section>
+    );
+    await using screen = await render(view(true));
+    const frame = screen.container.querySelector("iframe")!;
+    const flush = async () => {
+      const pending: Promise<boolean>[] = [];
+      window.dispatchEvent(new CustomEvent(FLUSH_EDITORS_EVENT, { detail: { pending, frame } }));
+      const synced = (await Promise.all(pending)).every(Boolean);
+      expect(frame.closest("[data-answering]")).toBeNull();
+      return protectedEditors({
+        synced,
+        frames: [{ id, title: name, unsaved: frame.dataset.unsavedChanges ?? null }],
+      });
+    };
+    await vi.waitFor(async () => expect(await flush()).toEqual([]));
+    const hidden = guestMessage((data) => data === "hidden");
+    await screen.rerender(view(false));
+    await hidden;
+    expect(await flush()).toEqual([]);
+    frame.contentWindow!.postMessage("stop", "*");
+    expect(await flush()).toEqual([{ title: name, known: false }]);
+    frame.contentWindow!.postMessage("edit", "*");
+    expect(await flush()).toEqual([{ title: name, known: true }]);
+  } finally {
+    await commands.unrouteCrossSiteHtml(served);
+  }
+});
 
 it("keeps clicks and focus out of a hidden pane while it answers", async () => {
   await using screen = await render(
