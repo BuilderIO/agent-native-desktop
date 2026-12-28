@@ -3917,13 +3917,20 @@ export default function ChatView(props: ChatViewProps) {
     isCurrentThread: () => currentRouteThreadKeyRef.current === routeThreadKey,
     onConnected: applyConnectedAi,
   });
+  const transportRetry =
+    resumableRunId !== null &&
+    serverRuntime?.lastErrorClass === "transport_error" &&
+    serverRuntime.status === "failed";
+  const resumeAvailable =
+    canResume && (!transportRetry || !providerRequiresSetup) && missingWorkspace === null;
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
     activeThread,
     resumableRunId,
-    canResume: canResume && !providerRequiresSetup && missingWorkspace === null,
+    transportRetry,
+    canResume: resumeAvailable,
     isSendBusy,
     isRevertingCheckpoint,
     threadDetailLoading,
@@ -5182,9 +5189,7 @@ export default function ChatView(props: ChatViewProps) {
                                   queuedRunEdit.isSaving ||
                                   isResuming
                                 }
-                                canResume={
-                                  canResume && !providerRequiresSetup && missingWorkspace === null
-                                }
+                                canResume={resumeAvailable}
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
                                   !canOperateThread

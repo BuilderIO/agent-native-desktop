@@ -16,6 +16,7 @@ import {
 import { useRef, useState } from "react";
 import { newMessageId } from "~/lib/utils";
 import type { ComposerHandleRef } from "../../composerHandleContext";
+import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import type { makeThreadErrorSetter } from "../ChatView.logic";
@@ -28,6 +29,7 @@ interface ComposerResumeInput {
   readonly routeThreadKey: string;
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly activeThread: EnvironmentThreadShell | undefined;
+  readonly transportRetry: boolean;
   readonly resumableRunId: RunId | null;
   readonly canResume: boolean;
   readonly isSendBusy: boolean;
@@ -61,6 +63,7 @@ export function useComposerResume(input: ComposerResumeInput) {
     currentRouteThreadKeyRef,
     activeThread,
     resumableRunId,
+    transportRetry,
     canResume,
     isSendBusy,
     isRevertingCheckpoint,
@@ -91,7 +94,7 @@ export function useComposerResume(input: ComposerResumeInput) {
     if (
       !activeThread ||
       !canResume ||
-      (resumableRunId !== null && acceptedRun.current === resumableRunId) ||
+      (transportRetry && resumableRunId !== null && acceptedRun.current === resumableRunId) ||
       isSendBusy ||
       isResuming ||
       isRevertingCheckpoint ||
@@ -106,6 +109,7 @@ export function useComposerResume(input: ComposerResumeInput) {
     setResumingThreadKeys((current) => new Set(current).add(routeThreadKey));
     setThreadError(threadId, null);
     // Commands settle into a result, so this always runs.
+    let retryDispatched = false;
     const resume = async () => {
       if (resumableRunId === null) {
         return resumeThreadQueue({ environmentId, input: { threadId } });
@@ -113,6 +117,9 @@ export function useComposerResume(input: ComposerResumeInput) {
       // Read before the first await: the composer follows the route, so after the user switches
       // threads it holds the other thread's model.
       const modelSelection = composerRef.current?.getSendContext().selectedModelSelection;
+      const interactionMode = transportRetry
+        ? activeThread.interactionMode
+        : DEFAULT_INTERACTION_MODE;
       const createdAt = new Date().toISOString();
       const settingsResult = await persistThreadSettingsForNextTurn({
         threadId,
@@ -121,11 +128,12 @@ export function useComposerResume(input: ComposerResumeInput) {
           ? { branch: localCheckoutBranchMismatch.currentBranch }
           : {}),
         runtimeMode,
-        interactionMode: activeThread.interactionMode,
+        interactionMode,
       });
       if (settingsResult._tag === "Failure") return settingsResult;
       // A manual continuation releases the queue in the same dispatch. A second release
       // could undo a newer Stop while the client is reconnecting.
+      retryDispatched = transportRetry;
       return startThreadTurn({
         environmentId,
         input: {
@@ -139,7 +147,7 @@ export function useComposerResume(input: ComposerResumeInput) {
             attachments: [],
           },
           runtimeMode,
-          interactionMode: activeThread.interactionMode,
+          interactionMode,
           dispatchMode: "start",
         },
       });
@@ -150,7 +158,7 @@ export function useComposerResume(input: ComposerResumeInput) {
         const error = squashAtomCommandFailure(result);
         setThreadError(
           threadId,
-          resumableRunId === null
+          !retryDispatched
             ? (thrownErrorMessage(error, m) ?? m(msg("Could not resume thread.")))
             : [
                 thrownErrorMessage(error, m),

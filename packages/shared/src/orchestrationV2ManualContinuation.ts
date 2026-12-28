@@ -1,5 +1,4 @@
 import { isCanvasRead } from "./alwaysOnPolicy.ts";
-import { isStoreTurn } from "./storeTurn.ts";
 import {
   latestExecutedRun,
   latestRootProviderFailure,
@@ -7,6 +6,7 @@ import {
 } from "./orchestrationV2ThreadError.ts";
 import {
   isDeliveredProviderTurn,
+  isStoreInstallContext,
   isDelegatedAppThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2ProviderFailureClass,
@@ -61,37 +61,12 @@ type ContinuationProjection = Pick<
   turnItems: Parameters<typeof latestRootProviderFailure>[1];
 };
 
-export function allowsManualContinuation(
-  projection: Pick<
-    ContinuationProjection,
-    "thread" | "messages" | "runs" | "providerTurns" | "turnItems"
-  >,
-  run = latestExecutedRun(projection.runs),
-) {
-  const { thread, messages } = projection;
-  return (
-    thread.archivedAt == null &&
-    thread.deletedAt == null &&
-    thread.handoff?.state !== "departing" &&
-    thread.handoff?.state !== "departed" &&
-    !isDelegatedAppThread(thread) &&
-    !isCanvasRead(thread.id) &&
-    !messages.some(isStoreTurn) &&
-    (!run || continuationStartRetryDelayMs(run, projection) === undefined)
-  );
-}
-
 export function manualContinuationRunId(
   projection: ContinuationProjection,
   visibleFailure?: OrchestrationV2ProviderFailureClass | null,
 ) {
   const run = latestExecutedRun(projection.runs);
-  if (
-    !run ||
-    (run.status !== "interrupted" && run.status !== "failed") ||
-    !allowsManualContinuation(projection, run)
-  )
-    return null;
+  if (!run || (run.status !== "interrupted" && run.status !== "failed")) return null;
   const failure = latestRootProviderFailure(run, projection.turnItems);
   if (
     run.status === "failed" &&
@@ -108,13 +83,28 @@ export function manualContinuationRunId(
           (session) => session.providerInstanceId === run.providerInstanceId,
         )
       : projection.providerSessions.find((session) => session.id === sessionId);
-  if (
-    failure?.class === "transport_error" &&
-    (session?.driver === "cursor" || run.providerInstanceId === "cursor")
-  )
-    return null;
-  // Without native resume, only prompts that never reached the provider can be replayed.
-  return session?.capabilities.turns.supportsNativeResume === true ||
+  const transportRetry = failure?.class === "transport_error";
+  if (transportRetry) {
+    const { thread, messages } = projection;
+    const prompt = messages.find((message) => message.id === run.userMessageId);
+    if (
+      thread.archivedAt != null ||
+      thread.deletedAt != null ||
+      thread.handoff?.state === "departing" ||
+      thread.handoff?.state === "departed" ||
+      isDelegatedAppThread(thread) ||
+      isCanvasRead(thread.id) ||
+      isStoreInstallContext(prompt?.context) ||
+      continuationStartRetryDelayMs(run, projection) !== undefined ||
+      session?.driver === "cursor" ||
+      run.providerInstanceId === "cursor"
+    )
+      return null;
+  }
+  const nativeResume = session?.capabilities.turns.supportsNativeResume;
+  // Older servers omitted this capability. Keep their existing Resume action, but only
+  // offer a transport retry for a delivered prompt when the provider confirms support.
+  return (transportRetry ? nativeResume === true : nativeResume !== false) ||
     unsentManualContinuationSource({ manualContinuationOfRunId: run.id }, projection) !== undefined
     ? run.id
     : null;

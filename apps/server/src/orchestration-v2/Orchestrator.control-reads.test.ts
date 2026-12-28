@@ -4,6 +4,7 @@ import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failu
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  ComposerContextId,
   EnvironmentId,
   MessageId,
   EventId,
@@ -4053,7 +4054,16 @@ it.effect.each(["remote completion", "interrupt", "cancel wake", "child follow-u
   },
 );
 
-it.effect.each(["ordinary", "canvas", "delivered ancestor"] as const)(
+const connectionRetryCases = [
+  "ordinary",
+  "canvas",
+  "delivered ancestor",
+  "failed Store turn",
+  "ordinary turn after Store Get",
+  "delegated helper",
+] as const;
+
+it.effect.each(connectionRetryCases)(
   "checks the manual connection retry at dispatch for %s",
   (kind) =>
     Effect.gen(function* () {
@@ -4086,6 +4096,22 @@ it.effect.each(["ordinary", "canvas", "delivered ancestor"] as const)(
       };
       yield* orchestrator.dispatch({
         ...dispatch,
+        ...(kind === "failed Store turn" || kind === "ordinary turn after Store Get"
+          ? {
+              context: {
+                version: 1,
+                records: [
+                  {
+                    version: 1,
+                    kind: "app-view",
+                    contextId: ComposerContextId.make("app-view_install"),
+                    label: "Install",
+                    payload: { mod: true, installAppId: "photocraft" },
+                  },
+                ],
+              },
+            }
+          : {}),
         commandId: CommandId.make("first"),
         messageId: MessageId.make("first"),
         dispatchMode: { type: "defer_start" },
@@ -4102,6 +4128,39 @@ it.effect.each(["ordinary", "canvas", "delivered ancestor"] as const)(
         payload: { ...original, status: "failed", startedAt: now, completedAt: now },
       });
       let source = original;
+      if (kind === "ordinary turn after Store Get") {
+        yield* orchestrator.dispatch({
+          ...dispatch,
+          commandId: CommandId.make("next"),
+          messageId: MessageId.make("next"),
+          dispatchMode: { type: "defer_start" },
+        });
+        source = (yield* store.getThreadProjection(threadId)).runs.at(-1)!;
+        yield* store.apply({
+          id: EventId.make("next-failed"),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...source, status: "failed", startedAt: now, completedAt: now },
+        });
+      }
+      if (kind === "delegated helper") {
+        const { thread } = yield* store.getThreadProjection(threadId);
+        yield* store.apply({
+          id: EventId.make("delegate"),
+          type: "thread.metadata-updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...thread,
+            lineage: {
+              ...thread.lineage,
+              parentThreadId: ThreadId.make("parent"),
+              relationshipToParent: "subagent",
+            },
+          },
+        });
+      }
       if (kind === "delivered ancestor") {
         const attempt = (yield* store.getThreadProjection(threadId)).attempts[0]!;
         yield* store.apply({
@@ -4190,7 +4249,7 @@ it.effect.each(["ordinary", "canvas", "delivered ancestor"] as const)(
           dispatchMode: { type: "start_immediately" },
         }),
       );
-      if (kind === "ordinary") {
+      if (kind === "ordinary" || kind === "ordinary turn after Store Get") {
         assert.isTrue(Result.isSuccess(result));
         assert.equal(
           (yield* store.getThreadProjection(threadId)).runs.at(-1)?.manualContinuationOfRunId,

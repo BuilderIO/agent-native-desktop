@@ -40,10 +40,7 @@ import {
   resolveSelectableModel,
   withLegacyUltracodeEffort,
 } from "@t3tools/shared/model";
-import {
-  allowsManualContinuation,
-  manualContinuationRunId,
-} from "@t3tools/shared/orchestrationV2ManualContinuation";
+import { manualContinuationRunId } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 
@@ -469,12 +466,11 @@ export function deriveResumableRunId(
  * continuation while any request is pending, so the queue must not be released in its place.
  */
 export function canResumeThread(
-  projection: Parameters<typeof allowsManualContinuation>[0] &
-    Pick<ThreadStructure, "runtimeRequests">,
+  projection: Pick<ThreadStructure, "runtimeRequests">,
   resumableRunId: RunId | null,
   queueHeld: boolean,
 ): boolean {
-  if (resumableRunId === null) return queueHeld && allowsManualContinuation(projection);
+  if (resumableRunId === null) return queueHeld;
   return !projection.runtimeRequests.some((request) => request.status === "pending");
 }
 

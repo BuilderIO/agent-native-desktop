@@ -8358,7 +8358,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : []),
     ].flatMap((runId) => (runId === undefined ? [] : [runId]));
     // Idle compaction looks for old delegated results. Manual continuation needs delivery evidence
-    // from earlier attempts in its chain, and a Store request may predate the latest run.
+    // from earlier attempts in its chain.
     const needsHistory =
       command.idleCompaction !== undefined || command.manualContinuationOfRunId !== undefined;
     let projection = yield* getProjectionWithPendingEvents(
@@ -8428,10 +8428,22 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     }
     if (command.manualContinuationOfRunId !== undefined) {
+      const source = latestExecutedRun(projection.runs);
+      const failure = latestRootProviderFailure(source, projection.turnItems);
+      const eligible =
+        failure?.class === "transport_error"
+          ? manualContinuationRunId(
+              projection,
+              threadShellFromProjection(projection).lastErrorClass ?? null,
+            ) === command.manualContinuationOfRunId
+          : source?.status === "interrupted" || failure?.class === "usage_limit";
       if (
         command.dispatchMode.type !== "start_immediately" ||
-        projection.runtimeRequests.some((request) => request.status === "pending") ||
-        manualContinuationRunId(projection) !== command.manualContinuationOfRunId
+        source?.id !== command.manualContinuationOfRunId ||
+        !eligible ||
+        projection.thread.archivedAt !== null ||
+        projection.thread.deletedAt !== null ||
+        projection.runtimeRequests.some((request) => request.status === "pending")
       ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,

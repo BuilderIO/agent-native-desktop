@@ -50,7 +50,8 @@ function ResumeButton(props: {
     routeThreadKey: "environment:test:thread:a",
     currentRouteThreadKeyRef: { current: "environment:test:thread:a" },
     activeThread: { id: threadA, interactionMode: "plan" } as never,
-    resumableRunId: RunId.make("run:interrupted"),
+    transportRetry: true,
+    resumableRunId: RunId.make("run:disconnected"),
     canResume: true,
     isSendBusy: false,
     isRevertingCheckpoint: false,
@@ -87,7 +88,7 @@ it("continues on the resumed thread's model after the composer moves to another 
 
   expect(await startedTurn.promise).toMatchObject({
     threadId: threadA,
-    manualContinuationOfRunId: "run:interrupted",
+    manualContinuationOfRunId: "run:disconnected",
     modelSelection: threadAModel,
     interactionMode: "plan",
   });

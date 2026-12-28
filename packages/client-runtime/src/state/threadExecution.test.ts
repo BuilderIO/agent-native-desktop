@@ -122,7 +122,7 @@ describe("thread execution presentation", () => {
       runs: [{ ...failed, restartContinuationOfRunId: RunId.make("original") }],
     };
     expect(deriveResumableRunId(restarting, deriveThreadRuntime(restarting))).toBeNull();
-    expect(canResumeThread(restarting, null, true)).toBe(false);
+    expect(canResumeThread(restarting, null, true)).toBe(true);
     // A retried run fails again through the same item, so only its failure time tells it apart.
     const later = DateTime.makeUnsafe("2026-07-28T10:05:00.000Z");
     const source = (input: Partial<Parameters<typeof deriveThreadRuntime>[0]>) =>
@@ -192,7 +192,7 @@ describe("thread execution presentation", () => {
       name: "a session from an older server",
       nativeResume: undefined,
       delivered: true,
-      resumes: false,
+      resumes: true,
     },
   ])("offers to resume an interrupted run on $name", ({ nativeResume, delivered, resumes }) => {
     const providerThreadId = ProviderThreadId.make("stopped-thread");
