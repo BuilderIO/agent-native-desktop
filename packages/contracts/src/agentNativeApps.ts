@@ -937,7 +937,31 @@ export const AppControlRequest = Schema.Struct({
   confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
 });
 export type AppControlRequest = typeof AppControlRequest.Type;
+export const ModPublishBlockReason = Schema.Literals([
+  "desktop_required",
+  "desktop_update",
+  "restricted_chat",
+  "find_mods",
+  "cli_missing",
+  "cli_only",
+  "app_missing",
+  "profile_only",
+  "unsupported_app",
+  "workspace_cancelled",
+  "workspace_unavailable",
+  "no_change",
+  "unsaved_edits",
+  "listing_missing",
+  "listing_invalid",
+  "screenshots_missing",
+  "app_update",
+  "preview_missing",
+  "confirmation_inactive",
+]);
+export type ModPublishBlockReason = typeof ModPublishBlockReason.Type;
+
 export const AppControlResult = Schema.Struct({
+  publishBlockReason: Schema.optionalKey(ModPublishBlockReason),
   status: Schema.Literals(["ok", "busy", "unavailable", "failed", "needs_listing"]),
   message: Schema.String,
   state: Schema.optionalKey(LiveAppState),

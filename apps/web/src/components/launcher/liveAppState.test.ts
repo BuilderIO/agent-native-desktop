@@ -921,6 +921,7 @@ it("opens the mod listing only once this chat's change has one", async () => {
   host.workspace = "/managed/figcraft";
   expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
     status: "needs_listing",
+    publishBlockReason: "listing_missing",
     workspace: "/managed/figcraft",
     message: expect.stringMatching(/before\/result.*no fake images.*app_open_publish_mod/i),
   });
@@ -950,6 +951,22 @@ it("opens the mod listing only once this chat's change has one", async () => {
   expect(partial.message).toContain("tile-2.png");
   expect(partial.message).not.toContain("tile-1.png");
   expect(host.showListing).not.toHaveBeenCalled();
+  expect(partial.publishBlockReason).toBe("screenshots_missing");
+  for (const reason of ["listing_invalid", "preview_missing"]) {
+    host.source
+      .mockImplementationOnce(async () => ({ saved: true }))
+      .mockImplementationOnce(async () => ({ proposalStamp: "saved" }))
+      .mockImplementationOnce(async () => {
+        if (reason === "listing_invalid") throw new Error("Wrong version");
+        return {};
+      });
+    expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
+      status: "needs_listing",
+      publishBlockReason: reason,
+      message: expect.stringContaining("retry app_open_publish_mod"),
+    });
+    expect(host.showListing).not.toHaveBeenCalled();
+  }
   incomplete = false;
   expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
     status: "ok",
@@ -1050,6 +1067,7 @@ it("resolves a saved app workspace for publish across chats without setup gates 
   expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
     status: "unavailable",
     workspace: "/managed/figcraft",
+    publishBlockReason: "unsaved_edits",
     message: expect.stringContaining("agent_native_apply_source"),
   });
 

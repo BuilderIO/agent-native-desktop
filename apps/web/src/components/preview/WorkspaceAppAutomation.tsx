@@ -312,7 +312,15 @@ export function WorkspaceAppAutomation({
                 : input.operation === undefined && peekWorkspaceAppView()?.appId !== input.app)
             )
               cancelWorkspaceAppRouting();
-            if (!allowed) {
+            if (!allowed && input.operation === "appControl" && input.action === "publish") {
+              response = {
+                status: "unavailable",
+                publishBlockReason: "restricted_chat",
+                message:
+                  // oxlint-disable-next-line t3code/no-untranslated-copy -- Private tool result for the agent.
+                  "This chat cannot publish mods. Open the app's own chat and choose Publish mod in History.",
+              };
+            } else if (!allowed) {
               response = {
                 status: "unavailable",
                 message: m(msg("The pane request was invalid.")),
