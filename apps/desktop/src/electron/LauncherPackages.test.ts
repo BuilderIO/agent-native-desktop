@@ -941,17 +941,20 @@ it("fills only missing Super Productivity plugin files from verified stock over 
   await using cache = await tempCache();
   const dir = NodePath.join(cache.path, "saved");
   const stock = NodePath.join(cache.path, "stock");
-  const plugin = "assets/bundled-plugins/ms-todo-import/";
+  const plugin = "assets/bundled-plugins/automations/";
   for (const root of [dir, stock])
     await NodeFSP.mkdir(NodePath.join(root, plugin), { recursive: true });
   await NodeFSP.writeFile(NodePath.join(dir, "index.html"), "saved edits");
   await NodeFSP.writeFile(NodePath.join(dir, plugin, "icon.svg"), "my icon");
   await NodeFSP.writeFile(NodePath.join(stock, plugin, "plugin.js"), "built-in");
   await NodeFSP.writeFile(NodePath.join(stock, "main.js"), "stock");
+  await NodeFSP.writeFile(NodePath.join(dir, plugin, "index.html"), "edited page");
+  await NodeFSP.writeFile(NodePath.join(stock, plugin, "index.html"), "verified page");
   const bundledPlugins = vi.fn(async () => ({
     dir: stock,
     verifyAsset: (name: string, bytes: Uint8Array) =>
-      name === plugin + "plugin.js" && new TextDecoder().decode(bytes) === "built-in",
+      (name === plugin + "plugin.js" && new TextDecoder().decode(bytes) === "built-in") ||
+      (name === plugin + "index.html" && new TextDecoder().decode(bytes) === "verified page"),
   }));
   const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
     resolveEdition: async () => ({ dir, id: "saved", bundledPlugins, verifyAsset: () => true }),
@@ -970,6 +973,12 @@ it("fills only missing Super Productivity plugin files from verified stock over 
     expect(await (await get(plugin + "icon.svg")).text()).toBe("my icon");
     expect((await get("main.js")).status).toBe(404);
     expect(bundledPlugins).not.toHaveBeenCalled();
+    expect(policy).toContain("allow-forms allow-modals");
+    expect(policy).toContain("form-action 'none'");
+    expect(await (await get(plugin + "index.html")).text()).toBe("verified page");
+    expect(bundledPlugins).toHaveBeenCalledOnce();
+    await NodeFSP.writeFile(NodePath.join(stock, plugin, "index.html"), "changed");
+    expect((await get(plugin + "index.html")).status).toBe(404);
     expect(await (await get(plugin + "plugin.js")).text()).toBe("built-in");
     expect(await (await get(plugin + "plugin.js?module")).text()).toContain(
       "export default function(plugin, PluginAPI",

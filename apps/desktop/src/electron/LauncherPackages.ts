@@ -831,7 +831,9 @@ export function createLauncherPackages(
       "base-uri 'none'",
       "form-action 'none'",
       `frame-ancestors ${origin}`,
-      "sandbox allow-scripts allow-same-origin allow-downloads",
+      id === "super-productivity"
+        ? "sandbox allow-scripts allow-same-origin allow-downloads allow-forms allow-modals"
+        : "sandbox allow-scripts allow-same-origin allow-downloads",
     ].join("; ");
   };
 
@@ -1577,7 +1579,20 @@ export function createLauncherPackages(
         let asset = name;
         const wasm = name.endsWith(".wasm");
         const limit = wasm ? maxEditionWasm : maxDownload;
-        let file = await editionFile(edition.dir, asset, limit);
+        // Plugin pages have access to the editor's storage. Never take them
+        // from an editable checkout, even when its own digest is valid.
+        const pluginPage =
+          id === "super-productivity" && /^assets\/bundled-plugins\/[^/]+\/index\.html$/.test(name);
+        if (
+          pluginPage &&
+          !edition.bundledPlugins &&
+          (edition.id !== "stock" || !edition.verifyAsset)
+        )
+          return new Response(null, { status: 404 });
+        let file =
+          pluginPage && edition.bundledPlugins
+            ? undefined
+            : await editionFile(edition.dir, asset, limit);
         if (!file && id === "photocraft" && name.startsWith("app/snippets/")) {
           asset = name.slice(4);
           file = await editionFile(edition.dir, asset, limit);

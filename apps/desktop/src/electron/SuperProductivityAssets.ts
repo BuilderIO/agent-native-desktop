@@ -26,16 +26,32 @@ ${source}
 const runner =
   /_executePlugin\(([\w$]+),[\w$]+,([\w$]+)\)\{([^]{0,600}?)new Function\(`plugin`,`PluginAPI`,`setTimeout`,`setInterval`,`clearTimeout`,`clearInterval`,`[^`]*`\)/;
 export function rewritePluginRunner(script: string) {
-  return script.replace(runner, (match: string, code: string, manifest: string, body: string) => {
-    const signature = match.slice(0, match.indexOf("{") + 1);
-    return `async ${signature}
+  // Both ZIP installation and discovery from local storage pass through this
+  // check before upstream caches a page or runs code. IDs and code equality
+  // alone cannot establish provenance (yesterday-tasks has a different folder).
+  const uploads = /_assertUploadedPluginAllowed\([\w$]+\)\{/;
+  const lazy = /_loadPluginLazy\(([\w$]+)\)\{/;
+  const page = /_canServePluginIndexHtml\(([\w$]+)\)\{/;
+  if (!runner.test(script) || !uploads.test(script) || !lazy.test(script) || !page.test(script))
+    return script;
+  const blocked = 'throw new Error("Only built-in plugins are available in this version.");';
+  return script
+    .replace(uploads, "$&" + blocked)
+    .replace(lazy, '$&if (!$1.path.startsWith("assets/bundled-plugins/")) ' + blocked)
+    .replace(
+      page,
+      '$&if (!this._pluginPaths.get($1)?.startsWith("assets/bundled-plugins/")) return false;',
+    )
+    .replace(runner, (match: string, code: string, manifest: string, body: string) => {
+      const signature = match.slice(0, match.indexOf("{") + 1);
+      return `async ${signature}
       const pluginId = ${manifest}.id;
       if (!/^[a-z0-9-]+$/.test(pluginId)) throw new Error("Invalid plugin ID");
       const folder = pluginId === "yesterday-tasks" ? "yesterday-tasks-plugin" : pluginId;
       const bundled = await import("/assets/bundled-plugins/" + folder + "/plugin.js?module");
       if (bundled.original !== ${code}) throw new Error("Plugin does not match the bundled version");
       ${body}bundled.default`;
-  });
+    });
 }
 
 // The plugin lives in about:srcdoc. Make the request from the owning editor

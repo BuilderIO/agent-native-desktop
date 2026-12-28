@@ -672,8 +672,12 @@ export function EditorFrame({
               ? "absolute -top-[40px] h-[calc(100%+40px)] w-full border-0"
               : "size-full border-0"
           }
-          // oxlint-disable-next-line react/iframe-missing-sandbox -- Separate-origin editors need scripts and their own document storage.
-          sandbox="allow-scripts allow-same-origin allow-downloads"
+          sandbox={
+            editorId === "super-productivity" &&
+            url === window.location.protocol + "//super-productivity.artcraft.invalid/"
+              ? "allow-scripts allow-same-origin allow-downloads allow-forms allow-modals"
+              : "allow-scripts allow-same-origin allow-downloads"
+          }
           // Both editors write the clipboard inside the copy event Cmd+C sends them.
           allow={
             isDrawingFrame(editorId, url) ||
