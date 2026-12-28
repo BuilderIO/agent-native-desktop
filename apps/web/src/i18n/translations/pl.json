@@ -1,4 +1,5 @@
 {
+  "c1f97e561e0b1e41": "Serwer nie mógł ponowić tej tury. Wyślij nową wiadomość, aby kontynuować.",
   "bfd098a66013d361": "Zaznacz tekst do edycji. Zmiany pozostaną w tym panelu do czasu jego zamknięcia. Oryginał pozostanie bez zmian.",
   "1beb79320d0a5204": "Skopiuj transkrypcję z historii Handy lub tekst podyktowany w innej aplikacji. Wklej go tutaj, aby edytować kopię.",
   "90502c821a1ae25c": "Dyktowanie w Handy",
@@ -41,6 +42,7 @@
   "8718fddf0088886c": "OpenWhispr wymaga Maca z układem Apple i systemem macOS 12 lub nowszym. Opcja „Pobierz” pobiera aplikację (376 MB). Konfiguracja wymaga dostępu do mikrofonu nawet przy imporcie plików. Aby transkrybować lokalnie, pobierz model mowy w OpenWhispr (ok. 556 MB dla Ribbon 1).",
   "29324e500033b81e": "Ten profil wymaga nowszej wersji OpenWhispr. Oba narzędzia są wyłączone.",
   "6001dd92cb7c0e4d": "Ten mod został zablokowany i nie można go zainstalować.",
+  "2e900176b4eb0504": "Mod został zablokowany. Usuń go w sekcji Aplikacje i mody przed otwarciem tej aplikacji.",
   "95ba34741e361ff6": "Przycisk aktualizacji OpenWhispr nie pozwala tu zainstalować aktualizacji. Zamiast tego zaktualizuj Agent-Native.",
   "58eadeec20c78134": "Obie kopie OpenWhispr współdzielą elementy pęku kluczy. Usunięcie danych lokalnych w jednej z nich może uniemożliwić korzystanie z zapisanych kluczy API i danych logowania w obu.",
   "fac2c43fbd3dcdc6": "Najpierw zamknij OpenWhispr, a następnie odinstaluj aplikację z poziomu Agent-Native. W OpenWhispr pozostaw opcję „Launch at login” wyłączoną.",

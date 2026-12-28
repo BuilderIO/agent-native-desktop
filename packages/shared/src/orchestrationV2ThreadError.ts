@@ -11,6 +11,12 @@ type FailureScanTurnItem =
   | ErrorTurnItem
   | { readonly type: Exclude<OrchestrationV2TurnItem["type"], "error"> };
 
+export function supportsManualFailureContinuation(
+  failureClass: OrchestrationV2ProviderFailure["class"] | null | undefined,
+) {
+  return failureClass === "usage_limit" || failureClass === "transport_error";
+}
+
 export function latestRootProviderFailure(
   run: OrchestrationV2Run | null,
   turnItems: ReadonlyArray<FailureScanTurnItem>,

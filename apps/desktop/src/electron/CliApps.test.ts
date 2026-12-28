@@ -77,8 +77,8 @@ it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
     const mod = {
       id: "grid",
       commit: "c".repeat(40),
-      source: "example/mods/grid@" + revision,
-      digest,
+      source: "example/mods/grid@" + revision.toUpperCase(),
+      digest: digest.toUpperCase(),
     };
     const job = { root: app.root, ref, result, stack: { schemaVersion: 1, mods: [mod] } };
     const file = join(operations, NodeCrypto.randomUUID() + ".json");

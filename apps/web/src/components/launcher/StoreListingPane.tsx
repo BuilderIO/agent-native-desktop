@@ -1,7 +1,7 @@
 import { SharedModArtwork } from "./ModArtwork";
 import { Tabs } from "@base-ui/react/tabs";
 import { useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconBrandGithub } from "@tabler/icons-react";
 import {
   CheckIcon,
@@ -65,23 +65,23 @@ function Listing({ id, workspace, close, preparing }: Props) {
   const [receipt, setReceipt] = useState<ReviewReceipt>();
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState(false);
-  const [editingAt, setEditingAt] = useState<number>();
-  const editing = editingAt !== undefined;
+  const [editing, setEditing] = useState(false);
   const [operation, setOperation] = useState<
     "submit" | "export" | "withdraw" | "edit" | "refresh"
   >();
   const busy = !!operation;
   const { proposalMessage, proposalRevision } = useLibrary();
-  // Defer agent changes while the edit form owns the text. Save or Cancel catches up once.
-  const revision = workspace ? proposalRevision : 0;
-  const refresh = editingAt ?? revision;
+  // Null while the edit form owns the draft. Starting it drops pending reads; Save or Cancel reads again.
+  const revision = editing ? null : workspace ? proposalRevision : 0;
+  // Only the newest read may apply.
+  const reads = useRef(0);
   const selectedChange =
     workspace && proposalMessage
       ? sourceBaseline(proposalMessage, id, workspace)?.selectedChange
       : undefined;
 
   const load = useStableCallback(() => {
-    let live = true;
+    const read = ++reads.current;
     void source(
       workspace
         ? {
@@ -94,8 +94,10 @@ function Listing({ id, workspace, close, preparing }: Props) {
         : { action: "communityPreview", id, includeDestination: true },
     ).then(
       (result) => {
-        if (!live) return;
+        if (read !== reads.current) return;
         setOperation(undefined);
+        if (workspace && result.proposalStamp)
+          rememberShownListing(workspace, result.proposalStamp);
         const digest = result.proposalDigest;
         setIncomplete(result.incompleteMod);
         if (digest && result.modDraft)
@@ -121,7 +123,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
         setUnconfirmed(!!result.receiptError);
       },
       (e) => {
-        if (!live) return;
+        if (read !== reads.current) return;
         setOperation(undefined);
         setUnconfirmed(true);
         setReceipt(undefined);
@@ -134,12 +136,15 @@ function Listing({ id, workspace, close, preparing }: Props) {
         } else setError(message);
       },
     );
-    return () => {
-      live = false;
-    };
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the local listing and status when this workspace opens.
-  useEffect(load, [load, refresh]);
+  useEffect(() => {
+    if (revision === null) return;
+    load();
+    return () => {
+      reads.current++;
+    };
+  }, [load, revision]);
   const local = draft?.kind === "app" && !draft.app.repo;
   const createRepo = local && receipt?.status === "approved" && !receipt.repo;
   const isMod = draft?.kind === "mod";
@@ -174,7 +179,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
         setReceipt(result.receipt);
         setError(result.receiptError ?? "");
         setUnconfirmed(!!result.receiptError);
-        setEditingAt(undefined);
+        setEditing(false);
       } else setError(gt`Could not save the listing.`);
     } catch (e) {
       setError(formatLauncherError(e, gt`Could not save the listing.`));
@@ -373,7 +378,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                       type="button"
                       disabled={busy}
                       onClick={() => {
-                        setEditingAt(undefined);
+                        setEditing(false);
                         setError("");
                       }}
                     >
@@ -406,7 +411,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                           variant="outline"
                           size="sm"
                           disabled={busy}
-                          onClick={() => setEditingAt(revision)}
+                          onClick={() => setEditing(true)}
                         >
                           {gt`Edit details`}
                         </Button>
