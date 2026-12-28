@@ -1082,6 +1082,32 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("keeps text-only FigCraft replies off the canvas and isolated pins read-only", () =>
+    Effect.gen(function* () {
+      const scope = invocation(["preview"]);
+      for (const mode of ["text", "read"]) {
+        const tools = yield* Effect.sync(() =>
+          [
+            "agent_native_read_elements",
+            "agent_native_edit_selection",
+            "agent_native_update_elements",
+            "tool_call",
+            "delegate_task",
+          ].filter(McpInvocationContext.allowsCanvasTool),
+        ).pipe(
+          Effect.provideService(McpInvocationContext.McpInvocationContext, {
+            ...scope,
+            thread: {
+              ...scope.thread,
+              threadId: ThreadId.make("assistant-discussion-canvas-" + mode + "-example"),
+            },
+          }),
+        );
+        expect(tools).toEqual(mode === "read" ? ["agent_native_read_elements"] : []);
+      }
+    }),
+  );
+
   it.effect("only forwards verified reads and edits from a canvas comment", () => {
     const scope = invocation(["preview"]);
     const canvasThread = ThreadId.make("assistant-discussion-canvas-example");
