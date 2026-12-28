@@ -106,7 +106,8 @@ export function installGatewayOriginHeader(
     // the real value and the hosted app would have two claims to choose from.
     for (const name of Object.keys(requestHeaders)) {
       if (name.toLowerCase() === DESKTOP_GATEWAY_ORIGIN_HEADER) {
-        if (requestHeaders === details.requestHeaders) requestHeaders = { ...requestHeaders };
+        if (requestHeaders === details.requestHeaders)
+          requestHeaders = { ...details.requestHeaders };
         delete requestHeaders[name];
       }
     }
