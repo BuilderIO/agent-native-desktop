@@ -228,6 +228,7 @@ type VerifyAsset = (name: string, data: Uint8Array) => boolean;
 
 export interface EditorActiveDist {
   readonly verifyAsset?: VerifyAsset;
+  readonly unmodified?: boolean;
   readonly dir: string;
   readonly id: string;
   readonly preview: boolean;
@@ -4806,7 +4807,7 @@ export function createEditorSourceEditions(
     async function forServing(
       edition: Edition,
       fallback = false,
-    ): Promise<Pick<EditorActiveDist, "verifyAsset">> {
+    ): Promise<Pick<EditorActiveDist, "verifyAsset" | "unmodified">> {
       if (
         id !== "super-productivity" &&
         id !== "posthog" &&
@@ -4831,8 +4832,11 @@ export function createEditorSourceEditions(
         };
       }
       const key = edition.id + ":" + edition.digest;
+      // Asset verification also accepts local edits. Only the original studio can use devices.
+      const source =
+        id === "opendaw" ? { unmodified: edition.sourceDigest === unmodifiedSource } : {};
       const cached = verifiedAssets.get(id);
-      if (cached?.key === key) return { verifyAsset: await cached.ready };
+      if (cached?.key === key) return { ...source, verifyAsset: await cached.ready };
       {
         const files = new Map<string, string>();
         const ready: Promise<VerifyAsset> = verify(edition, files).then((): VerifyAsset => {
@@ -4847,7 +4851,7 @@ export function createEditorSourceEditions(
         void ready.catch(() => {
           if (verifiedAssets.get(id)?.ready === ready) verifiedAssets.delete(id);
         });
-        return { verifyAsset: await ready };
+        return { ...source, verifyAsset: await ready };
       }
     }
 

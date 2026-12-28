@@ -364,9 +364,12 @@ describe("createNativeExternalApps", () => {
       execFile: async (file, args) => {
         if (file === "/bin/ps")
           return { stdout: "S " + NodePath.join(app, "Contents/MacOS/handy"), stderr: "" };
+        if (file === "/usr/bin/osascript") return { stdout: "1", stderr: "" };
         if (file !== "tool") return runner.execFile(file, args);
-        if (args[0] === "--handy-open" || args[0] === "--handy-show") requests.push([...args]);
-        if (args[0] === "--handy-open") current = key;
+        if (args[0] === "--handy-open") {
+          requests.push([...args]);
+          current = key;
+        }
         return { stdout: current, stderr: "" };
       },
     });
@@ -375,13 +378,13 @@ describe("createNativeExternalApps", () => {
     }
     expect((await apps.launch("handy")).running).toBe(true);
     await apps.launch("handy");
-    expect(requests).toEqual([
-      ["--handy-open", app, "HANDY_DISABLE_UPDATER=1"],
-      ["--handy-show", app, key],
-    ]);
+    expect(requests).toEqual([["--handy-open", app, "HANDY_DISABLE_UPDATER=1"]]);
     current = process.pid + ":1798000000.123457";
     expect((await apps.status("handy")).running).toBe(false);
     await expect(apps.launch("handy")).rejects.toThrow(/Quit Handy first/);
+    expect(requests).toHaveLength(1);
+    current = "idle";
+    expect((await apps.launch("handy")).running).toBe(true);
     expect(requests).toHaveLength(2);
     current = "idle";
     await apps.remove("handy");
@@ -395,6 +398,13 @@ describe("createNativeExternalApps", () => {
     const runner = makeRunner("hex");
     const spawn = vi.fn(runner.spawn);
     const activations: string[][] = [];
+    const probes: string[] = [];
+    let birth = "1798000000.123456";
+    let owner = process.pid;
+    const run = vi.fn(async (args: string[]) =>
+      args[0] === "status" ? { pid: owner, app_version: "3.9.1" } : {},
+    );
+    using _hex = vi.spyOn(hexControl, "hexCommand").mockResolvedValue(run);
     let count = "1";
     const apps = createNativeExternalApps(
       root,
@@ -402,11 +412,17 @@ describe("createNativeExternalApps", () => {
       {
         ...runner,
         spawn,
+        storeToolPath: async () => "tool",
         execFile: async (file, args) => {
+          if (file === "tool" && (args[0] === "--hex-start" || args[0] === "--hex-status")) {
+            probes.push(args[0]);
+            return { stdout: birth, stderr: "" };
+          }
           if (file === "/bin/ps") return { stdout: "S " + executable + " app", stderr: "" };
           if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
-          if (args.at(-1) === "anomaly.hex") return { stdout: count, stderr: "" };
-          activations.push(args.slice(-2));
+          if (args.length === 5 && args.at(-1) === "anomaly.hex")
+            return { stdout: count, stderr: "" };
+          activations.push(args.slice(4));
           return { stdout: "1", stderr: "" };
         },
       },
@@ -432,6 +448,19 @@ describe("createNativeExternalApps", () => {
       expect.objectContaining({ HOME: apps.profileDir("hex") }),
     );
     expect(activations).toEqual([[String(process.pid), executable]]);
+    expect(run).toHaveBeenCalledWith(["window", "show"]);
+    probes.length = 0;
+    expect((await apps.status("hex")).running).toBe(true);
+    expect(probes).toEqual(["--hex-status"]);
+    owner++;
+    run.mockClear();
+    await expect(apps.launch("hex")).rejects.toThrow(/quit it and try again/i);
+    expect(run).not.toHaveBeenCalledWith(["window", "show"]);
+    owner = process.pid;
+    birth = "1798000000.123457";
+    count = "1";
+    await expect(apps.launch("hex")).rejects.toThrow(/other copy/);
+    expect(run).not.toHaveBeenCalledWith(["window", "show"]);
   });
 
   it("confines Hex actions and selection to the exact running Store copy", async () => {
@@ -588,10 +617,12 @@ describe("createNativeExternalApps", () => {
     expect(await NodeFSP.readFile(file, "utf8")).toBe("private fixture");
   });
 
-  it.each(["meetily", "openwhispr"] as const)(
+  it.each(["meetily", "openwhispr", "handy", "anarlog"] as const)(
     "reopens only the recorded %s process and requires a visible window",
     async (id) => {
-      const root = await makeTempDir();
+      using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
+      const root = NodePath.join(await makeTempDir(), "linked-home");
+      await NodeFSP.symlink(await makeTempDir(), root);
       const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
       const managed = NodePath.join(root, id, manifest.bundleName);
       const executable = NodePath.join(managed, "Contents/MacOS", manifest.executableName);
@@ -603,23 +634,53 @@ describe("createNativeExternalApps", () => {
         pid: process.pid,
         appPath: managed,
         source: "managed",
-        started: "123456789.1",
+        started: "123456789.123456",
       };
       await NodeFSP.writeFile(marker, JSON.stringify(record));
       const data = NodePath.join(root, id, "profile", "data");
-      const command = id === "openwhispr" ? executable + " --user-data-dir=" + data : executable;
+      let command = executable;
+      if (id === "openwhispr") command += " --user-data-dir=" + data;
+      if (id === "anarlog") command += " --profile " + NodePath.dirname(data);
       let started = record.started;
       let visible = true;
+      let minimized = false;
+      let trusted = true;
+      let elsewhere = false;
+      let display = true;
       let replaced = false;
       let onDelay = () => {};
       let onSend = () => {};
       const target = { descriptorType: 0x6b706964 };
       const address = vi.fn(() => target);
-      const send = vi.fn(() => onSend());
+      let refusal = 0;
+      const nil = { isNil: (): boolean => true };
+      let sendError: { isNil: () => boolean; code?: string } = nil;
+      const send = vi.fn(() => {
+        if (!refusal) onSend();
+        return {
+          isNil: (): boolean => false,
+          paramDescriptorForKeyword: (keyword: number) =>
+            keyword === 0x6572726e && refusal
+              ? { isNil: (): boolean => false, int32Value: refusal }
+              : nil,
+        };
+      });
       const event = vi.fn(() => ({ sendEventWithOptionsTimeoutError: send }));
+      const url = (path: string) => ({
+        path,
+        URLByResolvingSymlinksInPath: { path: NodeFS.realpathSync(path) },
+      });
       const guest = {
-        executableURL: { path: executable },
-        bundleURL: { path: managed },
+        isNil: () => false,
+        isHidden: false,
+        get unhide() {
+          this.isHidden = false;
+          visible = true;
+          return true;
+        },
+        isFinishedLaunching: true,
+        executableURL: url(await NodeFSP.realpath(executable)),
+        bundleURL: url(await NodeFSP.realpath(managed)),
         bundleIdentifier: manifest.bundleId,
         activateWithOptions: vi.fn(() => true),
         isEqual: (other: unknown): boolean => other === guest,
@@ -628,12 +689,15 @@ describe("createNativeExternalApps", () => {
         kCGWindowOwnerPID: process.pid,
         kCGWindowLayer: 0,
         kCGWindowAlpha: 1,
-        kCGWindowBounds: { Width: 960, Height: 640 },
+        kCGWindowIsOnscreen: true,
+        kCGWindowBounds: { X: 0, Y: 0, Width: 960, Height: 640 },
       };
       const identity = (value: unknown) => value;
       const runner = makeRunner(id);
       const spawn = vi.fn(runner.spawn);
       const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
+        if (file === "tool")
+          return { stdout: id === "handy" ? process.pid + ":" + started : started, stderr: "" };
         if (file === "/bin/ps") {
           const stdout = args.includes("lstart=")
             ? started
@@ -654,29 +718,83 @@ describe("createNativeExternalApps", () => {
         ]);
         const stdout: string = NodeVM.runInNewContext(args[3] + "\nrun(argv)", {
           argv: args.slice(4),
-          delay: () => onDelay(),
+          Ref: () => [],
+
           ObjC: {
             import: identity,
             unwrap: identity,
             castRefToObject: identity,
             deepUnwrap: identity,
           },
-          $: {
+          $: Object.assign((value?: unknown) => value ?? sendError, {
+            kCGWindowListOptionOnScreenOnly: 1,
+            kCGWindowListOptionAll: 0,
+            NSScreen: {
+              screens: {
+                count: display ? "1" : "0",
+                objectAtIndex: () => ({
+                  frame: { origin: { x: 0, y: 0 }, size: { width: 1512, height: 982 } },
+                }),
+              },
+            },
+            NSDate: { dateWithTimeIntervalSinceNow: identity },
+            NSRunLoop: { currentRunLoop: { runUntilDate: () => onDelay() } },
+            NSAppleEventSendWaitForReply: 3,
+            NSAppleEventSendCanInteract: 0x20,
+            AXIsProcessTrusted: () => trusted,
+            AXUIElementSetMessagingTimeout: identity,
+            AXUIElementCreateApplication: identity,
+            AXUIElementCopyAttributeValue: (_: unknown, key: string, result: unknown[]) => {
+              result.push(
+                key === "AXWindows"
+                  ? { count: minimized || elsewhere ? "1" : "0", objectAtIndex: () => window }
+                  : key === "AXSubrole"
+                    ? "AXStandardWindow"
+                    : minimized,
+              );
+              return 0;
+            },
+            AXUIElementSetAttributeValue: () => {
+              minimized = false;
+              return 0;
+            },
+            AXUIElementPerformAction: () => {
+              visible = !minimized && !elsewhere;
+              return 0;
+            },
+            NSURL: { fileURLWithPath: url },
+            NSApplicationActivateAllWindows: 1,
+            NSApplicationActivateIgnoringOtherApps: 2,
             NSRunningApplication: {
               runningApplicationWithProcessIdentifier: (pid: number) =>
-                pid === process.pid && !replaced ? guest : null,
+                pid === process.pid && !replaced ? guest : nil,
             },
             NSAppleEventDescriptor: {
               descriptorWithProcessIdentifier: address,
               appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID: event,
             },
-            CGWindowListCopyWindowInfo: () => [
+            CGWindowListCopyWindowInfo: (options: number) => [
               { ...window, kCGWindowOwnerPID: process.pid + 1 },
               { ...window, kCGWindowLayer: 3 },
               { ...window, kCGWindowAlpha: 0 },
+              { ...window, kCGWindowBounds: { ...window.kCGWindowBounds, Width: 1 } },
               ...(visible ? [window] : []),
+              ...(options === 0
+                ? [
+                    {
+                      ...window,
+                      kCGWindowIsOnscreen: false,
+                      kCGWindowBounds: { X: 0, Y: 0, Width: 1728, Height: 33 },
+                    },
+                    {
+                      ...window,
+                      kCGWindowIsOnscreen: false,
+                      kCGWindowBounds: { X: 0, Y: 0, Width: 64, Height: 64 },
+                    },
+                  ]
+                : []),
             ],
-          },
+          }),
         });
         return { stdout, stderr: "" };
       });
@@ -691,9 +809,35 @@ describe("createNativeExternalApps", () => {
         .mockImplementation(async () => started);
       try {
         expect((await apps.launch(id)).running).toBe(true);
-        expect(guest.activateWithOptions).toHaveBeenCalledOnce();
+        expect(guest.activateWithOptions).toHaveBeenCalledExactlyOnceWith(3);
         expect(send).not.toHaveBeenCalled();
 
+        visible = false;
+        display = false;
+        await expect(apps.launch(id)).rejects.toThrow(/Connect a display/);
+        display = true;
+        guest.isHidden = true;
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(guest.isHidden).toBe(false);
+        visible = false;
+        elsewhere = true;
+        await expect(apps.launch(id)).rejects.toThrow(/switch to its Space/);
+        onDelay = () => {
+          started = "123456790.234567";
+        };
+        await expect(apps.launch(id)).rejects.toThrow(/closed or changed/);
+        started = record.started;
+        onDelay = () => {};
+        expect(send).not.toHaveBeenCalled();
+        elsewhere = false;
+        minimized = true;
+        guest.activateWithOptions.mockClear();
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(guest.activateWithOptions).toHaveBeenCalledTimes(3);
+        expect(minimized).toBe(false);
+        expect(send).not.toHaveBeenCalled();
+
+        // A Space switch can finish after activation without needing a new window.
         visible = false;
         onDelay = () => {
           visible = true;
@@ -711,7 +855,10 @@ describe("createNativeExternalApps", () => {
         expect((await apps.launch(id)).running).toBe(true);
         expect(address).toHaveBeenCalledExactlyOnceWith(process.pid);
         expect(event).toHaveBeenCalledExactlyOnceWith(0x61657674, 0x72617070, target, -1, 0);
-        expect(send).toHaveBeenCalledExactlyOnceWith(0x11, 1, null);
+        expect(send).toHaveBeenCalledExactlyOnceWith(0x23, 60, nil);
+        expect(guest.activateWithOptions.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
+          send.mock.invocationCallOrder[0]!,
+        );
 
         visible = false;
         onDelay = () => {};
@@ -725,7 +872,9 @@ describe("createNativeExternalApps", () => {
         // JXA throws during the identity check. Node includes the full command in
         // this error, so expose only the app name even when the command fails.
         await expect(apps.launch(id)).rejects.toThrow(
-          new Error(`Could not show the running ${manifest.name} window.`),
+          new Error(
+            `Could not show the running ${manifest.name} window. Open ${manifest.name} from the menu bar, or quit it and try again.`,
+          ),
         );
         expect(send).toHaveBeenCalledTimes(2);
 
@@ -734,15 +883,45 @@ describe("createNativeExternalApps", () => {
           throw new Error("Command failed: /usr/bin/osascript " + executable);
         };
         await expect(apps.launch(id)).rejects.toThrow(
-          new Error(`Could not show the running ${manifest.name} window.`),
+          new Error(
+            `Could not show the running ${manifest.name} window. Open ${manifest.name} from the menu bar, or quit it and try again.`,
+          ),
         );
         onDelay = () => {};
+        guest.isFinishedLaunching = false;
+        await expect(apps.launch(id)).rejects.toThrow(/still starting/);
+        expect(send).toHaveBeenCalledTimes(2);
+        onDelay = () => {
+          guest.isFinishedLaunching = true;
+          visible = true;
+        };
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(send).toHaveBeenCalledTimes(2);
+        visible = false;
+        onDelay = () => {};
+        trusted = false;
+        for (const status of [-1743, -1744]) {
+          refusal = status;
+          await expect(apps.launch(id)).rejects.toThrow(
+            /macOS refused.*Automation.*quit it and try again/,
+          );
+        }
+        refusal = 0;
+        const emptyReply = { ...nil, paramDescriptorForKeyword: () => nil };
+        sendError = { isNil: () => false, code: "-1712" };
+        send.mockReturnValueOnce(emptyReply);
+        await expect(apps.launch(id)).rejects.toThrow(
+          /macOS may be asking for permission.*Show again/,
+        );
+        sendError = nil;
+        send.mockReturnValueOnce(emptyReply);
+        await expect(apps.launch(id)).rejects.toThrow(/Could not show/);
         onSend = () => {
           visible = true;
-          started = "123456790.2";
+          started = "123456790.234567";
         };
         await expect(apps.launch(id)).rejects.toThrow(/closed or changed/i);
-        expect(send).toHaveBeenCalledTimes(3);
+        expect(send).toHaveBeenCalledTimes(7);
         expect(spawn).not.toHaveBeenCalled();
         expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
         expect(JSON.parse(await NodeFSP.readFile(marker, "utf8"))).toEqual(record);
@@ -4080,6 +4259,9 @@ describe("createNativeExternalApps", () => {
       await apps.launch(id);
       expect(spawned).toHaveLength(1);
 
+      windows = "offscreen";
+      await expect(apps.launch(id)).rejects.toThrow(/switch to its Space/);
+      expect(spawned).toHaveLength(1);
       windows = "0";
       await apps.launch(id);
       // Ghostty would start a second copy instead of handing over.

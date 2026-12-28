@@ -288,7 +288,7 @@ it("reopens only the recorded Anarlog process and refuses a missing window", asy
     await expect(apps.launch("anarlog")).rejects.toThrow(/Could not show/);
     windows = undefined;
     await expect(apps.launch("anarlog")).rejects.toThrow(
-      /^Could not show the running Anarlog window\.$/,
+      /^Could not show the running Anarlog window\. Open Anarlog from the menu bar, or quit it and try again\.$/,
     );
     registration = "1700000000.123457";
     expect((await apps.status("anarlog")).running).toBe(false);

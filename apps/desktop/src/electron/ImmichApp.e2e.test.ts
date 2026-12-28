@@ -24,7 +24,7 @@ it.skipIf(!enabled)(
       (await engine.run(["volume", "ls", "-q", "--filter", "name=^" + library + "-"]))
         .split("\n")
         .filter(Boolean);
-    expect(await list()).toEqual([]);
+    expect(await list()).toEqual([library + "-models"]);
     const account = { email: "immich-test@example.com", password: NodeCrypto.randomUUID() };
     const png = Buffer.from(
       "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
