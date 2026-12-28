@@ -15,7 +15,14 @@ import {
   OPENWHISPR_NATIVE_MANIFEST,
   openWhisprStart,
 } from "./OpenWhisprSupport.ts";
-import { HANDY_NATIVE_MANIFEST } from "./HandySupport.ts";
+import {
+  HANDY_NATIVE_MANIFEST,
+  checkHandyLibrary,
+  handyChanged,
+  hasHandyData,
+  handyQuit,
+  handySession,
+} from "./HandySupport.ts";
 import { createStoreTool, readHexSelection, storeToolPath } from "./StoreTool.ts";
 import { hexCommand, sameHexProcess, setHexSounds } from "./HexControl.ts";
 import * as NodeChildProcess from "node:child_process";
@@ -146,6 +153,7 @@ export interface NativeExternalRunner {
     env: NodeJS.ProcessEnv,
   ) => NativeExternalSpawnedProcess;
   readonly fetchImpl: typeof fetch;
+  readonly accountHome?: string;
   readonly systemSearchPaths?:
     | Partial<Readonly<Record<NativeExternalAppId, readonly string[]>>>
     | undefined;
@@ -2718,7 +2726,8 @@ function createSingleNativeExternalApp(
   async function verifyCached(appPath: string, mtimeMs: number) {
     // An external updater can replace signed resources without changing executable mtime.
     // Checking an existing OpenWhispr bundle must never "repair" its metadata.
-    if (manifest.id === "openwhispr") return verifyCodeSignature(appPath, manifest, runner);
+    if (manifest.id === "openwhispr" || manifest.id === "handy")
+      return verifyCodeSignature(appPath, manifest, runner);
     const cached = signatureCache.get(appPath);
     if (cached && cached.mtimeMs === mtimeMs) return cached;
     const result = await verifyCodeSignature(
@@ -2733,11 +2742,11 @@ function createSingleNativeExternalApp(
     return entry;
   }
 
-  async function detectInstall(onUnverified?: () => void) {
-    if (manifest.id === "openwhispr") {
+  async function detectInstall(onUnverified?: () => void, includeOlder = false) {
+    if (manifest.id === "openwhispr" || manifest.id === "handy") {
       const contents = NodePath.join(managedAppPath, "Contents");
       for (const dir of [base, managedAppPath, contents, NodePath.join(contents, "MacOS")]) {
-        if ((await inspectDirectoryRoot(dir, "OpenWhispr")) === "missing") return null;
+        if ((await inspectDirectoryRoot(dir, manifest.name)) === "missing") return null;
       }
     }
     const candidates: Array<{ source: "managed" | "system"; path: string }> = [
@@ -2750,9 +2759,14 @@ function createSingleNativeExternalApp(
       const normalizedVersion = manifest.normalizeVersion
         ? manifest.normalizeVersion(meta.version)
         : meta.version;
-      if (!isVersionAtLeast(normalizedVersion, manifest.minCompatibleVersion)) continue;
+      if (
+        !normalizedVersion ||
+        (!(includeOlder && manifest.id === "handy") &&
+          !isVersionAtLeast(normalizedVersion, manifest.minCompatibleVersion))
+      )
+        continue;
       const sig = await verifyCached(candidate.path, meta.mtimeMs);
-      if (manifest.id === "openwhispr" && sig.verified) {
+      if ((manifest.id === "openwhispr" || manifest.id === "handy") && sig.verified) {
         const after = await readAppMetadata(candidate.path, manifest.executableName);
         if (
           !after ||
@@ -2807,6 +2821,43 @@ function createSingleNativeExternalApp(
       (await readRecordedLaunch()) ??
       (manifest.id === "zen" ? await findRestartedZen().catch(() => null) : null)
     );
+  }
+
+  // Read the launch receipt before checking the live process. Never infer
+  // ownership from the bundle path, which a login item can start independently.
+  const handyLibrary = () =>
+    checkHandyLibrary(profileDir, runner.accountHome ?? NodeOS.userInfo().homedir);
+
+  async function protectHandy(version: string, save: boolean) {
+    const saved = await handyLibrary();
+    const previous = (await readState()).version;
+    for (const floor of [saved, previous]) {
+      if (floor && !isVersionAtLeast(version, floor))
+        throw new Error(
+          "A newer Handy used this library. Update Agent-Native or install the latest Handy from its publisher.",
+        );
+    }
+    if (save && saved !== version) {
+      await atomicWriteFile(NodePath.join(base, "handy-library"), version).catch(
+        (cause: unknown) => {
+          throw new Error(handyChanged, { cause });
+        },
+      );
+    }
+  }
+
+  async function checkHandy(staged?: string) {
+    const recorded = await readRecordedLaunch();
+    const current = await handySession(
+      runner,
+      managedAppPath,
+      "check",
+      ...(staged ? [staged] : []),
+    );
+    if (current?.pid !== recorded?.pid || current?.started !== recorded?.started)
+      throw new Error(handyQuit);
+    await handyLibrary();
+    return recorded;
   }
 
   async function anarlogStart(pid: number, mode: "start" | "status") {
@@ -2917,6 +2968,15 @@ function run([id]) {
           parsed.started !== (await openWhisprStart(runner, parsed.pid, managedAppPath, profileDir))
         )
           return null;
+      } else if (manifest.id === "handy") {
+        if (
+          parsed.source !== "managed" ||
+          parsed.appPath !== managedAppPath ||
+          typeof parsed.started !== "string"
+        )
+          return null;
+        const live = await handySession(runner, managedAppPath, "status");
+        if (live?.pid !== parsed.pid || live.started !== parsed.started) return null;
       } else if (manifest.id === "anarlog") {
         const executable = NodePath.join(managedAppPath, "Contents/MacOS", manifest.executableName);
         if (
@@ -2928,7 +2988,7 @@ function run([id]) {
           return null;
         const owner = await anarlogStart(parsed.pid, "status");
         if (owner.pending || parsed.started !== owner.started) return null;
-      } else if (manifest.id === "handy" || manifest.id === "meetily") {
+      } else if (manifest.id === "meetily") {
         const executable = NodePath.join(managedAppPath, "Contents/MacOS", manifest.executableName);
         if (
           parsed.source !== "managed" ||
@@ -3058,13 +3118,20 @@ function run([id]) {
     await protectOpenWhisprProfile(detected?.version ?? null);
   }
 
-  async function statusImpl(): Promise<NativeExternalAppStatus & { hasProfileChanges: boolean }> {
+  async function statusImpl(): Promise<
+    NativeExternalAppStatus & { hasProfileChanges: boolean; earlierLibrary?: boolean }
+  > {
     const [state, detected, running, backupExists] = await Promise.all([
       readState(),
       supported ? detectInstall() : Promise.resolve(null),
       supported ? readRunningLaunch() : Promise.resolve(null),
       hasBackup(),
     ]);
+    if (manifest.id === "handy" && detected?.version && detected.version !== manifest.version) {
+      const saved = await handyLibrary().catch(() => null);
+      if (saved && saved !== detected.version && isVersionAtLeast(detected.version, saved))
+        await protectHandy(detected.version, true);
+    }
     const compatible =
       manifest.id !== "openwhispr" || (await enforceOpenWhisprToolVersion(detected?.version));
     const enabledMods = compatible ? state.enabledMods : [];
@@ -3084,6 +3151,10 @@ function run([id]) {
       profileDir,
       editableWorkspace: manifest.editPrompt ? editableWorkspace : "",
       canRollbackEdit,
+      ...(manifest.id === "handy" &&
+        detected &&
+        (await handyLibrary().catch(() => null)) &&
+        (await hasHandyData(profileDir).catch(() => false)) && { earlierLibrary: true }),
       hasProfileChanges: canRollbackEdit && (await profileChanged().catch(() => false)),
       ...(state.profileEditId && { profileEditId: state.profileEditId }),
       ...(state.restoredEditId && { restoredEditId: state.restoredEditId }),
@@ -3173,11 +3244,25 @@ function run([id]) {
     return serialize(async () => {
       signal?.throwIfAborted();
       const state = await readState();
-      const existing = await detectInstall();
+      const installed = await detectInstall(undefined, true);
+      const upgrade =
+        manifest.id === "handy" &&
+        installed &&
+        !isVersionAtLeast(installed.version, manifest.version);
+      const existing = upgrade ? null : installed;
       if (manifest.id === "openwhispr")
         await checkOpenWhisprInstall(existing, await readRunningLaunch());
       if (repairOnly && (!existing || manifest.id !== "meetily" || !withModels))
         throw new Error("Reinstall Meetily before repairing its models.");
+      if (manifest.id === "handy" && (await checkHandy())) {
+        if (!existing) throw new Error(handyQuit);
+        return statusImpl();
+      }
+      if (manifest.id === "handy") {
+        if (!installed && (await inspectDirectoryRoot(managedAppPath, "Handy")) !== "missing")
+          throw new Error(handyChanged);
+        await protectHandy(existing?.version ?? manifest.version, !!existing);
+      }
       const needsModels = manifest.id === "meetily" && withModels;
       if (existing) {
         if ((manifest.guardWhileRunning || needsModels) && (await readRunningLaunch())) {
@@ -3200,7 +3285,7 @@ function run([id]) {
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
       if (needsModels) await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
       const models = needsModels ? await prepareMeetilyModels(profileDir, signal) : undefined;
-      if (manifest.id === "meetily" || manifest.id === "openwhispr") {
+      if (manifest.id === "meetily" || manifest.id === "openwhispr" || manifest.id === "handy") {
         const free = await NodeFSP.statfs(base);
         // Allow room for the mounted image, expanded application and all missing models.
         const required = manifest.maxDownloadBytes * 4 + (models?.requiredBytes ?? 0);
@@ -3265,11 +3350,24 @@ function run([id]) {
           () => true,
           () => false,
         );
+        if (manifest.id === "handy" && (await checkHandy(stagedApp))) throw new Error(handyQuit);
         if (hadPrev && manifest.id === "anarlog") await requireAnarlogClosed("reinstalling");
         if (manifest.id === "openwhispr" && hadPrev)
           throw new Error("OpenWhispr changed during installation. Keep the existing copy.");
         signal?.throwIfAborted();
         beforePublish?.();
+        if (manifest.id === "handy") {
+          const staged = await readAppMetadata(stagedApp, manifest.executableName);
+          if (staged?.version !== manifest.version || staged.bundleId !== manifest.bundleId)
+            throw new Error(handyChanged);
+          // A Finder update or a second install can finish during the download.
+          if (upgrade) {
+            if (!hadPrev || (await detectInstall(undefined, true))?.version !== installed?.version)
+              throw new Error(handyChanged);
+          } else if (hadPrev || (await inspectDirectoryRoot(managedAppPath, "Handy")) !== "missing")
+            throw new Error(handyChanged);
+          await protectHandy(manifest.version, true);
+        }
         if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
         try {
           await NodeFSP.rename(stagedApp, managedAppPath);
@@ -3348,6 +3446,7 @@ function run([id]) {
     }
     return serialize(async () => {
       const state = await readState();
+      if (manifest.id === "handy" && enabled) await checkHandy();
       const nextMods = enabled
         ? [...new Set([...state.enabledMods, modId])]
         : state.enabledMods.filter((id) => id !== modId);
@@ -3385,7 +3484,7 @@ function run([id]) {
         if (!enabled) menuTool.stop();
         return statusImpl();
       }
-      if (manifest.guardWhileRunning && (await readRunningLaunch())) {
+      if (manifest.id !== "handy" && manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(
           `Quit the running isolated ${manifest.name} instance before changing layout settings.`,
         );
@@ -3582,7 +3681,7 @@ function run([id]) {
       throw new Error(`${manifest.name} customization requires an Apple silicon Mac.`);
     }
     return serialize(async () => {
-      if (manifest.guardWhileRunning && (await readRunningLaunch())) {
+      if (manifest.id !== "handy" && manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(
           `Quit the running isolated ${manifest.name} instance before undoing layout edits.`,
         );
@@ -3851,6 +3950,13 @@ function run([id]) {
     if (!supported) {
       throw new Error(`${manifest.name} requires an Apple silicon Mac.`);
     }
+    // Use the regular installer with its own serialization and final ownership
+    // checks. Re-read the signed bundle inside the launch lock after upgrading.
+    if (manifest.id === "handy") {
+      const current = await detectInstall(undefined, true);
+      if (current?.source === "managed" && !isVersionAtLeast(current.version, manifest.version))
+        await install();
+    }
     return serialize(async () => {
       const resolvedOptions = await resolveBrowserLaunchOptions(
         manifest.id,
@@ -3861,9 +3967,19 @@ function run([id]) {
       const detected = await detectInstall(() => {
         unverified = true;
       });
-      const running = detected || manifest.id === "openwhispr" ? await readRunningLaunch() : null;
+      const running =
+        manifest.id === "handy"
+          ? await checkHandy()
+          : detected || manifest.id === "openwhispr"
+            ? await readRunningLaunch()
+            : null;
       if (manifest.id === "openwhispr") await checkOpenWhisprInstall(detected, running);
       if (!detected) {
+        if (
+          manifest.id === "handy" &&
+          (await inspectDirectoryRoot(managedAppPath, "Handy")) !== "missing"
+        )
+          throw new Error(handyChanged);
         throw new Error(
           unverified
             ? `Could not verify ${manifest.name}. Try again or reinstall it.`
@@ -3873,6 +3989,10 @@ function run([id]) {
 
       // Check running state before syncing profile so live browser writes never race a running
       // instance, and a second Open on a system browser never spawns a duplicate profile run.
+      if (running && manifest.id === "handy") {
+        await handySession(runner, managedAppPath, "show", running.pid + ":" + running.started);
+        return statusImpl();
+      }
       if (
         running &&
         resolvedOptions.localExtensionDirs &&
@@ -3970,7 +4090,7 @@ function run([id]) {
       }
       if (manifest.id === "anarlog") {
         await requireAnarlogClosed("opening");
-      } else if (manifest.id === "handy" || manifest.id === "hex" || manifest.id === "meetily") {
+      } else if (manifest.id === "hex" || manifest.id === "meetily") {
         await requireClosed();
       }
 
@@ -3995,6 +4115,20 @@ function run([id]) {
         resolvedOptions,
         synced.enabledMods,
       );
+      if (manifest.id === "handy") {
+        if (detected.source !== "managed" || detected.appPath !== managedAppPath)
+          throw new Error("Open the managed copy of Handy.");
+        await protectHandy(detected.version ?? manifest.version, true);
+        const guest = await handySession(
+          runner,
+          managedAppPath,
+          "open",
+          ...Object.entries(env).map(([key, value]) => key + "=" + value),
+        );
+        if (!guest) throw new Error("Could not open Handy.");
+        await recordLaunch(guest.pid, detected, synced.enabledMods, guest.started);
+        return statusImpl();
+      }
       if (manifest.id === "anarlog" && !sandboxProfile)
         throw new Error("Could not start Anarlog safely. Open Anarlog from Agent-Native.");
       const child =
@@ -4020,7 +4154,6 @@ function run([id]) {
         if (
           manifest.id === "ghostty" ||
           manifest.id === "anarlog" ||
-          manifest.id === "handy" ||
           manifest.id === "hex" ||
           manifest.id === "meetily" ||
           startup.code !== 0 ||
@@ -4045,6 +4178,8 @@ function run([id]) {
 
   async function remove(): Promise<NativeExternalAppStatus> {
     return serialize(async () => {
+      if (manifest.id === "handy" && (await handySession(runner, managedAppPath, "remove")))
+        throw new Error(handyQuit);
       if (manifest.guardWhileRunning && (await readRunningLaunch())) {
         if (manifest.id === "anarlog") throw new Error("Quit Anarlog before removing it.");
         throw new Error(`Quit the running isolated ${manifest.name} instance before removing it.`);
@@ -4119,6 +4254,15 @@ function run([id]) {
       await NodeFSP.rm(backupDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
       if (manifest.id === "anarlog") await requireAnarlogClosed("removing");
+      // Keep the version floor and both data locations through removal.
+      if (manifest.id === "handy") {
+        const seen = (await detectInstall(undefined, true))?.version;
+        const saved = await handyLibrary().catch(() => null);
+        if (seen && saved && seen !== saved && isVersionAtLeast(seen, saved))
+          await protectHandy(seen, true);
+      }
+      if (manifest.id === "handy" && (await handySession(runner, managedAppPath, "remove")))
+        throw new Error(handyQuit);
       await uninstallBundle(managedAppPath);
       signatureCache.clear();
       if (cleanupErrors.length > 0) {

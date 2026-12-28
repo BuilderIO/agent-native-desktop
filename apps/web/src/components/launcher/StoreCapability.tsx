@@ -39,6 +39,7 @@ function scope(app: Listing) {
     if (app.id === "meetily") return "meetily";
     if (app.id === "helio") return "helio";
     if (app.id === "audacity") return "audacity";
+    if (app.id === "handy") return "handy";
     if (app.id === "mixxx") return "mixxx";
     if (app.id === "dbeaver") return "sql";
     if (app.id === "appflowy") return "documents";
@@ -116,6 +117,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Helio opens in its own native window with an isolated Apple silicon profile. Your personal projects stay separate. Check the Mods tab to add a customizable scale or ready-made arpeggio patterns.`;
       case "audacity":
         return gt`Audacity opens in its own native window inside a macOS sandbox with external plug-ins and network access off. Work in its isolated profile folder and check the Mods tab for startup and scaling options.`;
+      case "handy":
+        return gt`Handy needs an Apple silicon Mac, a speech model, Microphone and Accessibility. If you already have Handy, use that copy. Quit Handy before switching from Finder to Agent-Native.`;
       case "mixxx":
         return gt`Mixxx opens in its own native window with a dedicated offline library folder. Check the Mods tab for classic VU meters and interface scaling.`;
       case "native":

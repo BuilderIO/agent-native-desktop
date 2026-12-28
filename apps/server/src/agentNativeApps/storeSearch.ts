@@ -83,7 +83,7 @@ function modsFor(id: string) {
 }
 
 // Shared listings can arrive before their login behavior is ready for Desktop.
-const listed = (id: string) => id !== "handy" && id !== "anarlog";
+const listed = (id: string) => id !== "anarlog";
 const catalog = createStoreCatalog({
   liveArtcraftApps,
   liveWorkspaceApps,
