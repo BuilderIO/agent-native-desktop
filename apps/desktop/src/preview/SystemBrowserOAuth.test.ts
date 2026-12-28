@@ -1,4 +1,8 @@
-import { registerAppSession, registerAuthPopup } from "@agent-native/shell/authPolicy";
+import {
+  registerAppSession,
+  registerAuthPopup,
+  unregisterAuthPopup,
+} from "@agent-native/shell/authPolicy";
 import {
   connectedWorkspaceId,
   setConnectedDesktopWorkspaces,
@@ -226,6 +230,44 @@ describe("system browser OAuth", () => {
       expect(failed).toHaveBeenCalledOnce();
     },
   );
+
+  it("hands off both overlapping starts and completes only the newer state", () => {
+    const { view, openExternal } = setup();
+    const start = APP + "/_agent-native/google/auth-url";
+    recordGoogleStart(7, start);
+    recordGoogleStart(7, start);
+    const first = signedState({ hs: "t3code", f: "first" });
+    const second = signedState({ hs: "t3code", f: "second" });
+    expect(divert(consentUrl(first), 7)).toBe(true);
+    expect(divert(consentUrl(second), 7)).toBe(true);
+    expect(openExternal).toHaveBeenCalledTimes(2);
+    completeSystemBrowserOAuth("t3code://app/oauth-callback?state=" + first);
+    expect(view.loadURL).not.toHaveBeenCalled();
+    completeSystemBrowserOAuth("t3code://app/oauth-callback?state=" + second);
+    expect(view.loadURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("lets a replacement popup retry its own parent's abandoned state", () => {
+    const { view, openExternal } = setup();
+    const session = {};
+    view.session = session;
+    registerAppSession(session, APP);
+    const state = signedState({ hs: "t3code" });
+    const mountPopup = (id: number) => {
+      views.set(id, { session, url: "about:blank", loadURL: vi.fn() });
+      expect(registerAuthPopup(session, id, { parentId: 7, parentIsValid: () => true })).toBe(true);
+    };
+    mountPopup(8);
+    expect(divertGoogleConsent(consentUrl(state), 8)).toBe(true);
+    unregisterAuthPopup(session, 8);
+    mountPopup(9);
+    expect(divert(consentUrl(state), 9)).toBe(false);
+    views.delete(8);
+    expect(divert(consentUrl(state), 9)).toBe(true);
+    expect(openExternal).toHaveBeenCalledTimes(2);
+    completeSystemBrowserOAuth("t3code://app/oauth-callback?state=" + state);
+    expect(views.get(9)?.loadURL).toHaveBeenCalledOnce();
+  });
 
   it("opens marked BigQuery consent externally and returns to the registered Analytics popup", () => {
     const { view, openExternal } = setup();

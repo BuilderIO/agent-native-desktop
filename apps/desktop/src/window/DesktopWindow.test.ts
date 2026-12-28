@@ -1459,6 +1459,16 @@ describe("DesktopWindow", () => {
         completed.popup.listeners.emit("did-finish-load");
         assert.equal(completed.popup.destroy.mock.calls.length, 1);
 
+        for (const [id, waiting] of [
+          [65, labs + "/_agent-native/oauth/popup"],
+          [66, labs + "/calendar-2/_agent-native/oauth/popup?utm_source=agent-native"],
+        ] as const) {
+          const flow = yield* openSignIn(id, waiting);
+          flow.popup.listeners.emit("did-start-navigation", {}, waiting, false, true);
+          flow.popup.listeners.emit("did-navigate", {}, waiting, 200);
+          flow.popup.listeners.emit("did-navigate", {}, labs + "/calendar-2/settings", 200);
+          assert.equal(flow.popup.destroy.mock.calls.length, 0);
+        }
         for (const [id, path, status] of [
           [61, "/_agent-native/google/callback", 403],
           [62, "/calendar-2/_agent-native/google/callback", 200],

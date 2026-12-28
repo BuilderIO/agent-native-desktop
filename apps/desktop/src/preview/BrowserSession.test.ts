@@ -1592,8 +1592,17 @@ describe("BrowserSession", () => {
           ["/other/_agent-native/google/auth-url", "mainFrame"],
         ] as const) {
           assert.notProperty(
-            send("https://labs.agent-native.com" + path, type, {})?.requestHeaders,
+            send("https://labs.agent-native.com" + path, type, {
+              [OAUTH_HANDOFF_HEADER]: "forged",
+              "x-agent-native-oauth-handoff": "forged",
+            })?.requestHeaders,
             OAUTH_HANDOFF_HEADER,
+          );
+          assert.notProperty(
+            send("https://labs.agent-native.com" + path, type, {
+              "x-agent-native-oauth-handoff": "forged",
+            })?.requestHeaders,
+            "x-agent-native-oauth-handoff",
           );
         }
         dispose();

@@ -1244,7 +1244,10 @@ export const make = Effect.gen(function* () {
                   stopStartupTimer = cancelStartupTimer;
                   child.once("closed", cancelStartupTimer);
 
-                  const callbackPath = startUrl.pathname.replace(/\/start$/, "/callback");
+                  const callbackPath =
+                    initial && marker >= 0
+                      ? startUrl.pathname.replace(/\/start$/, "/callback")
+                      : undefined;
                   const mount = startUrl.pathname.split("/_agent-native/")[0];
                   let reachedCallback = false;
                   const googleCallback = () =>

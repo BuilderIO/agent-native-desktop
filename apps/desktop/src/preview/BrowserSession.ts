@@ -1472,6 +1472,11 @@ ${{ url: truncateForPrompt(url) }}`),
             { urls: ["http://*/*", "https://*/*"] },
             ({ url, method, resourceType, requestHeaders, webContentsId, frame }, callback) => {
               let next = gatewayHeaders({ url, requestHeaders });
+              for (const name of Object.keys(next)) {
+                if (name.toLowerCase() !== OAUTH_HANDOFF_HEADER.toLowerCase()) continue;
+                next = { ...next };
+                delete next[name];
+              }
               if (
                 (resourceType === "mainFrame" || resourceType === "subFrame") &&
                 !Object.keys(requestHeaders).some((name) => name.toLowerCase() === "sec-ch-ua") &&

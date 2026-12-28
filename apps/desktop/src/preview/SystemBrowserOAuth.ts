@@ -10,6 +10,7 @@ const PENDING_TTL_MS = 10 * 60_000;
 const GOOGLE_AUTHORIZE_PATHS = new Set(["/o/oauth2/auth", "/o/oauth2/v2/auth"]);
 
 interface PendingConsent {
+  readonly parentId: number | undefined;
   readonly webContentsId: number;
   readonly authorizeUrl: string;
   readonly redirectUri: string;
@@ -64,7 +65,7 @@ export function isOAuthStartRequest(url: string, appOrigin: string): boolean {
   );
 }
 
-const googleStarts = new WeakMap<Electron.WebContents, { app: string; expiresAt: number }>();
+const googleStarts = new WeakMap<Electron.WebContents, Array<{ app: string; expiresAt: number }>>();
 
 export function recordGoogleStart(id: number, url: string): boolean {
   const view = webContents.fromId(id);
@@ -77,10 +78,11 @@ export function recordGoogleStart(id: number, url: string): boolean {
     !(start.href.startsWith(mount + "/_agent-native/") || start.pathname === GOOGLE_SIGN_IN_PATH)
   )
     return false;
-  googleStarts.set(view, {
-    app,
-    expiresAt: (config?.now?.() ?? performance.now()) + PENDING_TTL_MS,
-  });
+  const now = config?.now?.() ?? performance.now();
+  const starts =
+    googleStarts.get(view)?.filter((entry) => entry.app === app && entry.expiresAt > now) ?? [];
+  starts.push({ app, expiresAt: now + PENDING_TTL_MS });
+  googleStarts.set(view, starts);
   return true;
 }
 
@@ -153,14 +155,26 @@ export function divertGoogleConsent(
     : parentId !== undefined
       ? webContents.fromId(parentId)
       : undefined;
-  let start = owner && googleStarts.get(owner);
+  const starts = owner && googleStarts.get(owner);
+  let start = starts?.find((entry) => entry.app === app && entry.expiresAt > now);
   const root = new URL(app).origin;
   const callback = redirectUri.href;
   const suffix = "/_agent-native/google/callback";
   const workspaceRelay = isConnectedWorkspaceOrigin(root) && callback === LABS_ORIGIN + suffix;
   const existing = pending.get(state);
-  if (existing && existing.expiresAt > now && existing.webContentsId !== webContentsId)
-    return false;
+  const replacingPopup =
+    existing && existing.webContentsId !== webContentsId && existing.expiresAt > now;
+  if (replacingPopup) {
+    const priorView = webContents.fromId(existing.webContentsId);
+    if (
+      parentId === undefined ||
+      parentId !== existing.parentId ||
+      existing.sourceApp !== app ||
+      existing.authorizeUrl !== parsed.href ||
+      (priorView && !priorView.isDestroyed())
+    )
+      return false;
+  }
   if (
     !start &&
     existing &&
@@ -168,7 +182,7 @@ export function divertGoogleConsent(
     existing.sourceApp === app &&
     existing.authorizeUrl === parsed.href
   ) {
-    if (!paneNavigation) return true;
+    if (!paneNavigation && !replacingPopup) return true;
     start = { app, expiresAt: existing.expiresAt };
   }
   if (
@@ -178,7 +192,11 @@ export function divertGoogleConsent(
     (!workspaceRelay && callback !== root + suffix && callback !== app.replace(/\/$/, "") + suffix)
   )
     return false;
-  if (owner) googleStarts.delete(owner);
+  if (owner && starts) {
+    const remaining = starts.filter((entry) => entry !== start && entry.expiresAt > now);
+    if (remaining.length) googleStarts.set(owner, remaining);
+    else googleStarts.delete(owner);
+  }
   // A pane runs one consent per callback at a time: a retry replaces the attempt it abandoned, so
   // that attempt's late return cannot navigate or focus the pane over the new one.
   for (const [key, entry] of pending) {
@@ -189,6 +207,7 @@ export function divertGoogleConsent(
       pending.delete(key);
   }
   const attempt = {
+    parentId,
     webContentsId,
     authorizeUrl: parsed.href,
     redirectUri: callback,
@@ -206,7 +225,7 @@ export function divertGoogleConsent(
       start.expiresAt > (config?.now?.() ?? performance.now()) &&
       sourceApp(owner) === app
     )
-      googleStarts.set(owner, start);
+      googleStarts.set(owner, [start]);
     const reportFailure = sourceApp(webContents.fromId(webContentsId)) === attempt.sourceApp;
     notifyPopupExternalConsent(view.session, webContentsId, false);
     if (reportFailure) {
