@@ -6,6 +6,12 @@ import { modInstallNeedingAI, subscribeInstalls } from "./installSession";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { StoreActionButton } from "./StoreActionButton";
 
+export function useModNeedingAI(appId: string | undefined, modId: string | undefined) {
+  return useSyncExternalStore(subscribeInstalls, () =>
+    appId && modId ? modInstallNeedingAI(appId, modId) : undefined,
+  );
+}
+
 /** A mod's progress, or the same Connect AI step its chat shows while the Get waits for one. */
 export function ModGetProgress({
   appId,
@@ -16,9 +22,7 @@ export function ModGetProgress({
   modId?: string | undefined;
 }) {
   const gt = useGT();
-  const item = useSyncExternalStore(subscribeInstalls, () =>
-    appId && modId ? modInstallNeedingAI(appId, modId) : undefined,
-  );
+  const item = useModNeedingAI(appId, modId);
   if (!item) return <ReviewedProgress {...props} />;
   const reason = gt`Connect AI to finish installing ${{ name: props.name }}`;
   return (

@@ -215,6 +215,7 @@ it("checks the account again between turns and when a stale tool attempts a clai
   expect(modInstallNeedingAI("stencil", "a")).toBeUndefined();
   modInstallNeedingAI("stencil", "b")!.proceed!();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  expect(modInstallNeedingAI("stencil", "b")).toBeUndefined();
   api.connected = true;
   api.sendTurn.mockImplementationOnce(async () => {
     api.connected = false;

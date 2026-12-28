@@ -1308,6 +1308,7 @@ async function pause(
   signal.removeEventListener("abort", item.proceed);
   item.proceed = undefined;
   for (const member of item.members ?? []) member.proceed = undefined;
+  notify(session);
 }
 
 async function recheckConnection(session: Session, signal: AbortSignal) {

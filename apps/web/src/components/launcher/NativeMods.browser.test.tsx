@@ -17,6 +17,39 @@ vi.mock("./modInstall", async (original) => ({
   }) satisfies typeof import("./modInstall").runModInstall,
 }));
 
+const installs = vi.hoisted(() => ({ needingAI: vi.fn((_app: string): unknown => undefined) }));
+vi.mock("./installSession", async (original) => ({
+  ...(await original<typeof import("./installSession")>()),
+  modInstallNeedingAI: installs.needingAI,
+}));
+
+it("offers Connect AI for a Get resumed after a restart, which this card did not start", async () => {
+  const waiting = { state: "connecting", proceed: vi.fn(), cancel: vi.fn() };
+  installs.needingAI.mockImplementation((app) => (app === "zed" ? waiting : undefined));
+  using _reset = { [Symbol.dispose]: () => void installs.needingAI.mockReset() };
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <TooltipProvider>
+        <NativeModCard
+          appId="zed"
+          mod={{
+            id: "resumed",
+            name: "resumed",
+            summary: "resumed",
+            installed: false,
+            get: async () => {},
+            remove: async () => {},
+          }}
+        />
+      </TooltipProvider>
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Connect AI to finish installing resumed" }).click();
+  expect(waiting.proceed).toHaveBeenCalledOnce();
+  await screen.getByRole("button", { name: "Cancel resumed" }).click();
+  expect(waiting.cancel).toHaveBeenCalledOnce();
+});
+
 it("keeps the first writer ahead of the third when the middle Get stops before its claim", async () => {
   const gate = Promise.withResolvers<void>();
   const writes: string[] = [];

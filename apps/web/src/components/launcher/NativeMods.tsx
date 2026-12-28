@@ -4,6 +4,7 @@ import { requestConfirmDialog } from "~/confirmDialog";
 import { useRouter } from "@tanstack/react-router";
 import { pendingAppSetup, waitForAppSetup } from "./library";
 import { useModInstallProgress } from "./useModInstallProgress";
+import { useModNeedingAI } from "./ModGetProgress";
 import { runModInstall } from "./modInstall";
 import { isPromoTile, ModCard, ModCollection, ModGrid } from "./ModCard";
 import { isExternalNativeApp } from "./nativeExternalClient";
@@ -172,6 +173,8 @@ export function NativeModCard({
   const reason = mod.unavailable;
 
   const viewProgress = useModInstallProgress(appId, mod.id);
+  // A Get picked up again after a restart has no job here.
+  const needsAI = !!useModNeedingAI(appId, mod.id);
   const externalCard = !compact && isExternalNativeApp({ id: appId });
   const common = {
     name: mod.name,
@@ -207,7 +210,7 @@ export function NativeModCard({
       sidebar={sidebar}
       installedStatus={!job && installedStatus}
       installed={mod.installed}
-      pending={!!job}
+      pending={!!job || needsAI}
       setupNote={job?.phase === "waiting" && job.installing ? gt`Queued` : undefined}
       viewProgress={(job ? job.installing : mod.installed) ? viewProgress : undefined}
       onCancel={
