@@ -1,3 +1,4 @@
+import { selectThreadTerminalUiState, useTerminalUiStateStore } from "./terminalUiStateStore";
 import { useLauncherThreads } from "./launcherThreadTabs";
 import {
   composerFileAttachmentMimeType,
@@ -763,11 +764,13 @@ interface ComposerDraftStoreState {
   getDraftThreadByRef: (threadRef: ScopedThreadRef) => DraftThreadState | null;
   getDraftThread: (threadRef: ComposerThreadTarget) => DraftThreadState | null;
   listDraftThreadKeys: () => string[];
+  discardReplacedDraft: (draftId: DraftId, originApp: string | null) => void;
   setLogicalProjectDraftThreadId: (
     logicalProjectKey: string,
     projectRef: ScopedProjectRef,
     draftId: DraftId,
     options?: {
+      deferCleanup?: boolean;
       threadId?: ThreadId;
       branch?: string | null;
       worktreePath?: string | null;
@@ -1903,13 +1906,36 @@ export function readComposerDraftPrompt(target: ComposerThreadTarget): string | 
   return state.draftsByThreadKey[threadKey]?.prompt ?? "";
 }
 
-function draftThreadHasOpenPreview(draftThread: DraftThreadState | undefined): boolean {
+function draftThreadHasOpenPane(draftThread: DraftThreadState | undefined): boolean {
   if (draftThread === undefined) return false;
   const ref = scopeThreadRef(draftThread.environmentId, draftThread.threadId);
   return (
     useLauncherThreads.getState().has(scopedThreadKey(ref)) ||
+    selectThreadTerminalUiState(useTerminalUiStateStore.getState().terminalUiStateByThreadKey, ref)
+      .terminalOpen ||
     Object.keys(readThreadPreviewState(ref).sessions).length > 0
   );
+}
+
+type DraftReferences = Pick<
+  ComposerDraftStoreState,
+  | "draftThreadsByThreadKey"
+  | "draftsByThreadKey"
+  | "logicalProjectDraftThreadKeyByLogicalProjectKey"
+>;
+
+function discardReplacedDraft(state: DraftReferences, key: string, originApp: string | null) {
+  const previous = state.draftThreadsByThreadKey[key];
+  if (
+    !previous ||
+    isComposerThreadKeyInUse(state.logicalProjectDraftThreadKeyByLogicalProjectKey, key) ||
+    isDraftThreadPromoting(previous) ||
+    composerDraftHasUserContent(state.draftsByThreadKey[key]) ||
+    draftThreadHasOpenPane(previous) ||
+    (previous.originApp && previous.originApp !== originApp)
+  )
+    return state;
+  return removeDraftThreadReferences(state, key);
 }
 
 function isComposerThreadKeyInUse(mappings: Record<string, string>, threadKey: string): boolean {
@@ -2088,20 +2114,10 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
 }
 
 function removeDraftThreadReferences(
-  state: Pick<
-    ComposerDraftStoreState,
-    | "draftThreadsByThreadKey"
-    | "draftsByThreadKey"
-    | "logicalProjectDraftThreadKeyByLogicalProjectKey"
-  >,
+  state: DraftReferences,
   threadKey: string,
   composerDestination?: ScopedThreadRef,
-): Pick<
-  ComposerDraftStoreState,
-  | "draftThreadsByThreadKey"
-  | "draftsByThreadKey"
-  | "logicalProjectDraftThreadKeyByLogicalProjectKey"
-> {
+): DraftReferences {
   const nextLogicalMappings = Object.fromEntries(
     Object.entries(state.logicalProjectDraftThreadKeyByLogicalProjectKey).filter(
       ([, draftThreadKey]) => draftThreadKey !== threadKey,
@@ -2671,7 +2687,7 @@ export function partializeComposerDraftStoreState(
           isDraftThreadPromoting(draftThread) ||
           composerDraftHasUserContent(state.draftsByThreadKey[threadKey]) ||
           state.sendingDraftsByThreadKey[threadKey] !== undefined ||
-          draftThreadHasOpenPreview(draftThread),
+          draftThreadHasOpenPane(draftThread),
       )
       .map(([threadKey]) => threadKey),
   );
@@ -3303,6 +3319,8 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
           Object.values(get().draftThreadsByThreadKey).map((draftThread) =>
             scopedThreadKey(scopeThreadRef(draftThread.environmentId, draftThread.threadId)),
           ),
+        discardReplacedDraft: (draftId, originApp) =>
+          set((state) => discardReplacedDraft(state, draftId, originApp)),
         setLogicalProjectDraftThreadId: (logicalProjectKey, projectRef, draftId, options) => {
           const normalizedLogicalProjectKey = logicalProjectDraftKey(logicalProjectKey);
           if (normalizedLogicalProjectKey.length === 0 || draftId.length === 0) {
@@ -3367,38 +3385,19 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
                 };
               }
             }
-            const previousDraftThread =
-              previousThreadKeyForLogicalProject === undefined
-                ? undefined
-                : nextDraftThreadsByThreadKey[previousThreadKeyForLogicalProject];
-            // Preserve populated drafts and drafts still selected by a different app.
-            if (
-              previousThreadKeyForLogicalProject &&
-              previousThreadKeyForLogicalProject !== draftId &&
-              !isComposerThreadKeyInUse(
-                nextLogicalProjectDraftThreadKeyByLogicalProjectKey,
-                previousThreadKeyForLogicalProject,
-              ) &&
-              !isDraftThreadPromoting(previousDraftThread) &&
-              !composerDraftHasUserContent(
-                state.draftsByThreadKey[previousThreadKeyForLogicalProject],
-              ) &&
-              !draftThreadHasOpenPreview(previousDraftThread) &&
-              (!previousDraftThread?.originApp ||
-                previousDraftThread.originApp === nextDraftThread.originApp)
-            ) {
-              delete nextDraftThreadsByThreadKey[previousThreadKeyForLogicalProject];
-              if (state.draftsByThreadKey[previousThreadKeyForLogicalProject] !== undefined) {
-                nextDraftsByThreadKey = { ...nextDraftsByThreadKey };
-                delete nextDraftsByThreadKey[previousThreadKeyForLogicalProject];
-              }
-            }
-            return {
+            const next = {
               draftsByThreadKey: nextDraftsByThreadKey,
               draftThreadsByThreadKey: nextDraftThreadsByThreadKey,
               logicalProjectDraftThreadKeyByLogicalProjectKey:
                 nextLogicalProjectDraftThreadKeyByLogicalProjectKey,
             };
+            return previousThreadKeyForLogicalProject && !options?.deferCleanup
+              ? discardReplacedDraft(
+                  next,
+                  previousThreadKeyForLogicalProject,
+                  nextDraftThread.originApp ?? null,
+                )
+              : next;
           });
         },
         setProjectDraftThreadId: (projectRef, draftId, options) => {

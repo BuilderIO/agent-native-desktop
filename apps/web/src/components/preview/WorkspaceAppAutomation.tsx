@@ -105,7 +105,7 @@ import { serverEnvironment } from "~/state/server";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { useRouter } from "@tanstack/react-router";
-import { useContext, useEffect, useEffectEvent, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import { previewEnvironment } from "~/state/preview";
 
 const decodeInput = Schema.decodeUnknownSync(
@@ -197,8 +197,8 @@ export function WorkspaceAppAutomation({
   }, [githubImport, visibleThreadId]);
   const isVisible = useEffectEvent((threadId: string) => visibleThreadId === threadId);
   const [chats] = useState(createShownChats);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases desktop requests waiting for the person to return to their chat
-  useEffect(() => {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Record departure at commit before pending Connect AI callbacks can deliver into the old chat.
+  useLayoutEffect(() => {
     chats.show(
       environmentId && visibleThreadId
         ? scopeThreadRef(environmentId, ThreadId.make(visibleThreadId))
@@ -569,7 +569,11 @@ export function WorkspaceAppAutomation({
                       let opened = false;
                       const cancel = () => {
                         controller.abort();
-                        settle({ status: "failed" });
+                        settle({
+                          status: "failed",
+                          // oxlint-disable-next-line t3code/no-untranslated-copy -- Private tool result for the agent.
+                          detail: "The import dialog was closed or replaced.",
+                        });
                       };
                       cancelImport = cancel;
                       setGithubImport({

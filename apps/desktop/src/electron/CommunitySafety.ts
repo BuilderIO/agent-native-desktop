@@ -87,6 +87,18 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     await update((ledger) => void (ledger.lastRevoked = tokens)).catch(() => {});
     return new Set(tokens);
   }
+  async function installedRevocations() {
+    try {
+      return await revoked();
+    } catch (error) {
+      // Offline reopen trusts only a previously validated list, so known withdrawals still
+      // block. No history, invalid history or a malformed fresh answer never bypasses.
+      if ((error as { invalidRevocations?: unknown }).invalidRevocations) throw error;
+      const known = validRevocations((await read()).lastRevoked);
+      if (!known) throw error;
+      return new Set(known);
+    }
+  }
   const isRevoked = (
     list: Set<string>,
     origin: Pick<CommunityModOrigin, "sha" | "revision" | "finalSha">,
@@ -112,28 +124,23 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     return found;
   }
 
+  async function assertInstalledAllowed(
+    installed: readonly Pick<CommunityModOrigin, "sha" | "revision" | "finalSha">[],
+  ) {
+    if (!installed.length) return;
+    const list = await installedRevocations();
+    if (installed.some((origin) => isRevoked(list, origin)))
+      throw new Error("A mod was blocked. Remove it in Apps & Mods before opening this app.");
+  }
   return {
     check,
+    assertInstalledAllowed,
     /** Only the withdrawn-mod list. The full-source route leaves content blocking to an-mod. */
     checkRevoked,
     async assertAllowed(app: string) {
       await queue;
       const installed = (await read()).installed.filter((item) => item.app === app);
-      if (!installed.length) return;
-      let list: Set<string>;
-      try {
-        list = await revoked();
-      } catch (error) {
-        // Offline reopen trusts only a previously validated list, so known withdrawals still
-        // block. No history, invalid history or a malformed fresh answer never bypasses.
-        if ((error as { invalidRevocations?: unknown }).invalidRevocations) throw error;
-        const known = validRevocations((await read()).lastRevoked);
-        if (!known) throw error;
-        list = new Set(known);
-      }
-      if (installed.some((origin) => isRevoked(list, origin))) {
-        throw new Error("A mod was blocked. Remove it in Apps & Mods before opening this app.");
-      }
+      await assertInstalledAllowed(installed);
     },
     async pending(app: string) {
       await queue;
@@ -159,11 +166,11 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
         );
       }),
     /** Kept community mods that were blocked after they were installed. */
-    async revokedInstalls(current: (app: string) => Promise<string | undefined>) {
+    async revokedInstalls(current: (app: string) => Promise<string | undefined>, appId?: string) {
       await queue;
-      const { installed } = await read();
+      const installed = (await read()).installed.filter((row) => !appId || row.app === appId);
       if (!installed.length) return [];
-      const list = await revoked();
+      const list = await installedRevocations();
       const versions = new Map<string, string | undefined>();
       for (const row of installed)
         if (isRevoked(list, row)) versions.set(row.app, await current(row.app));

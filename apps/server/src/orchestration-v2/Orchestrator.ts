@@ -17,6 +17,7 @@ import {
   runRanAfter,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
+import { manualContinuationRunId } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { isListedThreadLineage, sameThreadGroup, threadIssueKeysEqual } from "@t3tools/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
@@ -2608,7 +2609,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
             taskIds: pendingTaskIds,
           };
-    const emitEvent = emit(input.events, input.command);
+    const emitEvent = emit(input.events, input.command, parentRun.id);
     const acceptedIds = new Set(delivery.taskIds);
     const pendingIds = new Set(pendingTaskIds);
     for (const task of projection.subagents) {
@@ -8356,11 +8357,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? [command.dispatchMode.targetRunId]
         : []),
     ].flatMap((runId) => (runId === undefined ? [] : [runId]));
-    // Idle compaction's busy check looks for a delegated result's message under any old run.
+    // Idle compaction looks for old delegated results. Manual continuation needs delivery evidence
+    // from earlier attempts in its chain.
+    const needsHistory =
+      command.idleCompaction !== undefined || command.manualContinuationOfRunId !== undefined;
     let projection = yield* getProjectionWithPendingEvents(
       command.threadId,
       events,
-      command.idleCompaction === undefined
+      !needsHistory
         ? {
             keepRunIds,
             keepMessageId: command.messageId,
@@ -8416,6 +8420,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Another provider is handed what ran since it last saw the thread, which can be older than
     // the recent runs, so a provider switch reads the whole history.
     if (
+      !needsHistory &&
       activeProviderInstanceId !== undefined &&
       activeProviderInstanceId !==
         (command.modelSelection ?? projection.thread.modelSelection).instanceId
@@ -8423,14 +8428,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     }
     if (command.manualContinuationOfRunId !== undefined) {
-      const source = projection.runs.find((run) => run.id === command.manualContinuationOfRunId);
-      const limited = latestRootProviderFailure(source ?? null, projection.turnItems);
+      const source = latestExecutedRun(projection.runs);
+      const failure = latestRootProviderFailure(source, projection.turnItems);
+      const eligible =
+        failure?.class === "transport_error"
+          ? manualContinuationRunId(
+              projection,
+              threadShellFromProjection(projection).lastErrorClass ?? null,
+            ) === command.manualContinuationOfRunId
+          : source?.status === "interrupted" || failure?.class === "usage_limit";
       if (
         command.dispatchMode.type !== "start_immediately" ||
-        source === undefined ||
-        (source.status !== "interrupted" &&
-          !(source.status === "failed" && limited?.class === "usage_limit")) ||
-        latestExecutedRun(projection.runs)?.id !== source.id ||
+        source?.id !== command.manualContinuationOfRunId ||
+        !eligible ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null ||
         projection.runtimeRequests.some((request) => request.status === "pending")

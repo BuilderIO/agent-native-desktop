@@ -350,6 +350,9 @@ it("only opens the latest chat import when two requests name the same repository
       ["first", "failed"],
       ["second", "opened"],
     ]);
+    expect(broker.respond.mock.calls[1]?.[0].input.result).toMatchObject({
+      detail: "The import dialog was closed or replaced.",
+    });
   } finally {
     closeEditor("local:studio");
     selectLauncherPage("home");
@@ -1955,6 +1958,12 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
       { action: "modCheck", id: "t3", reviewedPatch: entry.mod.patch },
     ]),
   );
+  nav.mockClear();
+  await screen.getByRole("button", { name: "Continue in chat" }).click();
+  expect(nav).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: expect.objectContaining({ threadId: expect.any(String) }),
+  });
 });
 
 it("keeps the offline retry button in view when another request fails", async () => {

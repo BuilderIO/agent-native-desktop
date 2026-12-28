@@ -32,6 +32,7 @@ import {
   noteModChanges,
 } from "./library";
 import { cancelledTrial } from "./localModRefresh";
+import { formatLauncherError } from "./launcherError";
 import { startModInstall } from "./modInstall";
 import { source, type GitHubModPreview, type PublishedMod, type SourceMod } from "./sourceClient";
 
@@ -50,7 +51,8 @@ type Community = {
   runCheck: () => void;
 };
 type Review = {
-  key: string;
+  thread: ScopedThreadRef;
+  digest?: string | undefined;
   patch: string;
   built: boolean;
   community?: Community | undefined;
@@ -68,10 +70,18 @@ function changed() {
   for (const listener of listeners) listener();
 }
 
+export function useModReviewThread(digest: string) {
+  return useSyncExternalStore(subscribe, () => {
+    for (const review of reviews.values()) if (review.digest === digest) return review.thread;
+    return undefined;
+  });
+}
+
 function confirm(
   thread: ScopedThreadRef,
   review: Pick<Review, "patch" | "built" | "community" | "problem" | "retryApp">,
   signal: AbortSignal,
+  digest?: string,
 ) {
   signal.throwIfAborted();
   const key = scopedThreadKey(thread);
@@ -87,7 +97,7 @@ function confirm(
     }
     reviews.get(key)?.decide(false);
     const { community } = review;
-    reviews.set(key, { ...review, key, decide });
+    reviews.set(key, { ...review, thread, digest, decide });
     signal.addEventListener("abort", cancel, { once: true });
     changed();
     if (!review.built && community && alreadyAllowed(community)) community.runCheck();
@@ -388,7 +398,12 @@ export async function installImportedMod(
         runCheck: () => void runCheck(key, signal),
       };
     }
-    const approved = await confirm(thread, { patch, built: false, community: details }, signal);
+    const approved = await confirm(
+      thread,
+      { patch, built: false, community: details },
+      signal,
+      digest,
+    );
     if (!approved) {
       outcome = "cancelled";
       return;
@@ -404,14 +419,26 @@ export async function installImportedMod(
     if (trial && !t3) {
       while (!(await refresh(() => !signal.aborted))) {
         signal.throwIfAborted();
-        const retry = await confirm(thread, { patch, built: true, retryApp: app.name }, signal);
+        const retry = await confirm(
+          thread,
+          { patch, built: true, retryApp: app.name },
+          signal,
+          digest,
+        );
         if (!retry) {
           outcome = "cancelled";
           return;
         }
       }
     }
-    if (!(await confirm(thread, { patch, built: true, community: approved.community }, signal))) {
+    if (
+      !(await confirm(
+        thread,
+        { patch, built: true, community: approved.community },
+        signal,
+        digest,
+      ))
+    ) {
       outcome = "cancelled";
       return;
     }
@@ -439,7 +466,7 @@ export async function installImportedMod(
     }
   } catch (error) {
     // A replaced draft or failed build is not a receipt. The session owns the outcome.
-    const why = reason(error);
+    const why = formatLauncherError(error, "");
     if (why && !signal.aborted) {
       reply?.("failed", why);
       const thread = await session.thread;
