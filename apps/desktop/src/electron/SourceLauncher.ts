@@ -3508,7 +3508,10 @@ export function createSourceLauncher(
         )
           throw new Error("The saved version changed. Refresh Apps & Mods.");
         await browserMail.ensureTools(app, (plan) => confirmEditorSetup(plan, owner));
-        return await browserMail.restoreCheckpoint(app, "original");
+        const restored = await browserMail.restoreCheckpoint(app, "original");
+        return firstDocument.get(app) === "blocked"
+          ? { ...restored, blockedBeforeOpen: true }
+          : restored;
       }
       if (
         app === "mailcraft" &&

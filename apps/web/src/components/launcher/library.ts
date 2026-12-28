@@ -930,7 +930,7 @@ export function liveTab(id: string) {
   return session.tabs.find((tab) => tab.app.id === id);
 }
 // The browser mailbox runs its own edition, separate from Mac builds and their mods.
-function browserMailTab(tab: Tab) {
+export function browserMailTab(tab: Tab) {
   return !!tab.url && nativeMailCraft(tab.app.id);
 }
 
