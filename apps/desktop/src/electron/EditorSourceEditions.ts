@@ -1166,6 +1166,8 @@ export function createEditorSourceEditions(
     ) {
       // The app may have reopened while a build was running.
       if (old?.saved && old.saved.id !== next.saved?.id) await options.beforeEditionSwitch?.(id);
+      if (next.preview && next.preview.id !== old?.preview?.id)
+        await options.community?.checkPreview(communityId, old?.saved);
       const switching =
         !!options.community &&
         (old?.saved?.id !== next.saved?.id || old?.saved?.origins !== next.saved?.origins);
@@ -3491,12 +3493,18 @@ export function createEditorSourceEditions(
         personalEdition: () => personalEdition(state),
         valid: (patch) => validEditorPatch(spec, patch),
         history,
-        async build(patch, personal, title, rows, from) {
+        async build(patch, personal, title, rows, from, recheck) {
           restoring = rows;
           checkpointTitle = title;
           restoredFrom = from;
           try {
-            return await preview(patch, repo.workspace, undefined, personal ? state : undefined);
+            return await preview(
+              patch,
+              repo.workspace,
+              undefined,
+              personal ? state : undefined,
+              recheck,
+            );
           } finally {
             checkpointTitle = undefined;
             restoredFrom = undefined;
@@ -3718,6 +3726,7 @@ export function createEditorSourceEditions(
       applyWorkspace?: string,
       chatSave?: ChatSave,
       personal?: State,
+      recheck?: () => Promise<void>,
     ) {
       await options.beforeEditionSwitch?.(id);
       if (!personal) await prepare();
@@ -3770,6 +3779,7 @@ export function createEditorSourceEditions(
           if (personal) await verify(state.saved);
           if (personal && (await active.stagedFiles()))
             throw new Error("Staged files changed during the build.");
+          await recheck?.();
           await keep(state, personal ? { ...candidate, personal: true } : candidate);
         } else {
           await publish(state, { ...state, preview: candidate });
@@ -3998,7 +4008,17 @@ export function createEditorSourceEditions(
       const before = await active.snapshot();
       const target = await active.savedTree(state.saved);
       if (reviewedPatch !== undefined && reviewedPatch !== (await active.patch(target, before))) {
-        throw new Error("The draft changed. Review it again before discarding.");
+        // Stop only the build we started. Newer source edits and their safety record stay intact.
+        if (
+          !state.preview ||
+          (await NodeFSP.readFile(paths.delta(state.preview), "utf8").catch(() => undefined)) !==
+            reviewedPatch
+        )
+          throw new Error("The draft changed. Review it again before discarding.");
+        await publish(state, { ...state, preview: undefined });
+        previewing.delete(id);
+        showingOriginal.delete(id);
+        return { ...(await status()), dirty: true };
       }
       await active.replace(before, target, state);
       await publish(state, {

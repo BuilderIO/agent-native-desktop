@@ -284,6 +284,8 @@ export function createSourceEditions(
   let restoredFrom: string | undefined;
   let restoring: PersonalEdition["origins"];
   async function publish(old: State, next: State, keepDraft = false) {
+    if (next.preview && next.preview.id !== old?.preview?.id)
+      await community?.checkPreview("t3", old.saved);
     const switching =
       old.saved?.id !== next.saved?.id || old.saved?.origins !== next.saved?.origins;
     const consumed = switching
@@ -774,7 +776,12 @@ export function createSourceEditions(
     await publish(state, { ...state, preview: undefined });
     return expected;
   }
-  async function preview(reviewedPatch?: string, applyWorkspace?: string, personal?: State) {
+  async function preview(
+    reviewedPatch?: string,
+    applyWorkspace?: string,
+    personal?: State,
+    recheck?: () => Promise<void>,
+  ) {
     if (!personal) await prepare();
     const state = personal ?? (await recover(await read()));
     const active = checkout(state.active);
@@ -803,6 +810,7 @@ export function createSourceEditions(
         if (personal) await verify(state.saved);
         if (personal && (await active.hasStagedChanges()))
           throw new Error("Staged files changed during the build.");
+        await recheck?.();
         await keep(state, personal ? { ...candidate, personal: true } : candidate);
       } else {
         await publish(state, { ...state, preview: candidate });
@@ -874,8 +882,16 @@ export function createSourceEditions(
     await verify(state.saved);
     const before = await active.snapshot();
     const saved = await active.savedTree(state.saved);
-    if (reviewedPatch !== undefined && reviewedPatch !== (await active.patch(saved, before)))
-      throw new Error("The draft changed. Review it again before discarding.");
+    if (reviewedPatch !== undefined && reviewedPatch !== (await active.patch(saved, before))) {
+      if (
+        !state.preview ||
+        (await NodeFSP.readFile(delta(state.preview), "utf8").catch(() => undefined)) !==
+          reviewedPatch
+      )
+        throw new Error("The draft changed. Review it again before discarding.");
+      await publish(state, { ...state, preview: undefined });
+      return { dirty: true };
+    }
     await active.replace(before, saved, state);
     await publish(state, { ...state, preview: undefined, pendingTree: undefined });
     await history.unstage().catch(() => undefined);
@@ -1104,12 +1120,12 @@ export function createSourceEditions(
       personalEdition: () => personalEdition(state),
       valid: validPatch,
       history,
-      async build(patch, personal, title, rows, from) {
+      async build(patch, personal, title, rows, from, recheck) {
         restoring = rows;
         checkpointTitle = title;
         restoredFrom = from;
         try {
-          return await preview(patch, repo.workspace, personal ? state : undefined);
+          return await preview(patch, repo.workspace, personal ? state : undefined, recheck);
         } finally {
           checkpointTitle = undefined;
           restoredFrom = undefined;

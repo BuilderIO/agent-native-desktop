@@ -193,6 +193,7 @@ type Request = {
     | "modFitSource"
     | "modReport"
     | "modRevoked"
+    | "modTrialBlocked"
     | "githubImport"
     | "githubStatus"
     | "githubUpdate"

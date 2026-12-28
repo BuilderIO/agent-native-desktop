@@ -783,6 +783,27 @@ it.each(["opencode", "actual-budget"])(
     });
     expect(close).not.toHaveBeenCalled();
     expect(token).toHaveBeenCalled();
+    // Restoring Original clears the installation, not the old live process.
+    await NodeFSP.writeFile(
+      NodePath.join(app.root, "community-mods.json"),
+      JSON.stringify({ installed: [], lastRevoked: [sha] }),
+    );
+    using open = vi.spyOn(tab, "open").mockResolvedValue({ version: "original" });
+    desktop.showMessageBox
+      .mockResolvedValueOnce({ response: 1 })
+      .mockResolvedValueOnce({ response: 0 });
+    await expect(app.handle({ action: "open", id }, owner)).resolves.toEqual({ cancelled: true });
+    expect(close).not.toHaveBeenCalled();
+    expect(open).not.toHaveBeenCalled();
+    await expect(app.handle({ action: "open", id }, owner)).resolves.toEqual({
+      version: "original",
+    });
+    expect(close).toHaveBeenCalledExactlyOnceWith({
+      confirm: true,
+      expectedSession: tab.sessionToken(),
+    });
+    expect(open).toHaveBeenCalledExactlyOnceWith(owner);
+    close.mockClear();
     token.mockReturnValue(Symbol("new session"));
     await expect(app.handle({ action: "close", id }, owner)).resolves.toEqual({ closed: true });
     expect(close).toHaveBeenCalledOnce();
@@ -881,6 +902,7 @@ it.each(["opencode", "actual-budget", "hyperframes"] as const)(
             : isolated.mock.calls[0]![0].activeDist;
       const session = Symbol(id);
       using _token = vi.spyOn(tab, "sessionToken").mockReturnValue(session);
+      using hide = vi.spyOn(tab, "hideSession");
       using open = vi.spyOn(tab, "open").mockResolvedValue({ version: "saved" });
       using close = vi.spyOn(tab, "close").mockResolvedValue(false);
       using bounds = vi.spyOn(tab, "bounds").mockImplementation(() => {});
@@ -922,8 +944,8 @@ it.each(["opencode", "actual-budget", "hyperframes"] as const)(
       await expect(app.handle({ action: "bounds", id, rect }, owner)).resolves.toMatchObject({
         blocked: true,
       });
-      expect(bounds).toHaveBeenLastCalledWith(owner, null);
-      expect(bounds).toHaveBeenCalledTimes(2);
+      expect(hide).toHaveBeenLastCalledWith(session);
+      expect(bounds).toHaveBeenCalledTimes(1);
       if (id === "hyperframes") {
         expect(close).toHaveBeenCalledExactlyOnceWith({ confirm: true, expectedSession: session });
         expect(open).toHaveBeenCalledOnce();
@@ -1007,8 +1029,9 @@ it.each(["editorRollback", "editorCheckpointRestore"] as const)(
     await using app = await fixture();
     const owner = windowOwner();
     const tab = studio.mock.results[0]!.value as ReturnType<typeof HyperFrames.createHyperFrames>;
-    using session = vi.spyOn(tab, "sessionToken").mockReturnValue(Symbol("old"));
-    using bounds = vi.spyOn(tab, "bounds").mockImplementation(() => {});
+    const token = Symbol("old");
+    using session = vi.spyOn(tab, "sessionToken").mockReturnValue(token);
+    using hide = vi.spyOn(tab, "hideSession");
     using close = vi.spyOn(tab, "close").mockResolvedValue(true);
     await NodeFSP.writeFile(
       NodePath.join(app.root, "community-mods.json"),
@@ -1019,7 +1042,7 @@ it.each(["editorRollback", "editorCheckpointRestore"] as const)(
     );
     await app.handle({ action, id, checkpointId: "original" }, owner);
     expect(current).toBeUndefined();
-    expect(bounds).toHaveBeenCalledWith(owner, null);
+    expect(hide).toHaveBeenCalledWith(token);
     expect(close).not.toHaveBeenCalled();
     expect(session).toHaveBeenCalled();
     await expect(
@@ -1027,6 +1050,73 @@ it.each(["editorRollback", "editorCheckpointRestore"] as const)(
     ).resolves.toMatchObject({ blocked: true });
   },
 );
+it("hides a withdrawn session before Undo replaces an adapted Store mod", async () => {
+  const appId = "hyperframes";
+  const digest = editorSourceById(appId)!.reviewedPatchSha256!;
+  const id = appId + ":" + digest;
+  let installed = true;
+  using studio = vi.spyOn(HyperFrames, "createHyperFrames");
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    reviewedIds: async () => [appId],
+    batchPatch: async (app, sha) =>
+      app === appId && sha === digest
+        ? {
+            text: "Narration",
+            installed,
+            prepared: true,
+            drift: false,
+            blocked: undefined,
+            undo: installed ? [id] : undefined,
+          }
+        : undefined,
+    prepare: async () => "workspace",
+    ensureReviewed: async () => {},
+    applyReviewed: async (_, change) => {
+      if (change.operation === "undo") installed = false;
+    },
+  });
+  await using app = await fixture();
+  const owner = windowOwner();
+  const tab = studio.mock.results[0]!.value as ReturnType<typeof HyperFrames.createHyperFrames>;
+  const token = Symbol("active");
+  using _session = vi.spyOn(tab, "sessionToken").mockReturnValue(token);
+  using hide = vi.spyOn(tab, "hideSession");
+  using close = vi.spyOn(tab, "close").mockResolvedValue(true);
+  const sha = "a".repeat(64);
+  await NodeFSP.writeFile(
+    NodePath.join(app.root, "community-mods.json"),
+    JSON.stringify({
+      installed: [{ app: appId, sha, title: "Theme" }],
+      lastRevoked: [sha],
+    }),
+  );
+  await app.handle({ action: "reviewedList" }, owner);
+  await app.handle({ action: "reviewedUndo", ids: [appId] }, owner);
+  await vi.waitFor(() => expect(installed).toBe(false));
+  expect(hide).toHaveBeenCalledExactlyOnceWith(token);
+  expect(close).not.toHaveBeenCalled();
+});
+
+it("reports active trial withdrawal by commit before Keep without treating a clean trial as blocked", async () => {
+  await using app = await fixture();
+  const id = "excalidraw";
+  const revision = "e".repeat(40);
+  for (const blocked of [false, true]) {
+    await NodeFSP.writeFile(
+      NodePath.join(app.root, "community-mods.json"),
+      JSON.stringify({
+        pending: { [id]: { title: "Footer", revision, sha: "d".repeat(64) } },
+        installed: [],
+        lastRevoked: blocked ? [revision] : [],
+      }),
+    );
+    await expect(
+      app.handle({ action: "modTrialBlocked", id }, windowOwner()),
+    ).resolves.toMatchObject({ blocked });
+  }
+});
+
 it("checks a withdrawn commit before handing saved files to native tabs", async () => {
   let edition: "saved" | "original" | "none" = "saved";
   editorHooks.wrap = (editions) => ({
@@ -3961,6 +4051,22 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
     const trial = { action: "editorPreview", id: "squoosh", reviewedPatch: hosted.patch } as const;
     await expect(linked.handle(trial, owner)).rejects.toThrow("was blocked");
     revoked.length = 0;
+    await linked.handle(trial, owner);
+    revoked.push(revision);
+    await expect(
+      linked.handle({ action: "modTrialBlocked", id: "squoosh" }, owner),
+    ).resolves.toMatchObject({ blocked: true });
+    await expect(linked.handle({ action: "editorSave", id: "squoosh" }, owner)).rejects.toThrow(
+      "was blocked",
+    );
+    await expect(
+      linked.handle({ action: "editorDiscard", id: "squoosh", reviewedPatch: hosted.patch }, owner),
+    ).resolves.toMatchObject({ previewing: false });
+    await expect(
+      linked.handle({ action: "modTrialBlocked", id: "squoosh" }, owner),
+    ).resolves.toMatchObject({ blocked: false });
+    revoked.length = 0;
+    await linked.handle(request, owner);
     await linked.handle(trial, owner);
     await linked.handle({ action: "editorSave", id: "squoosh" }, owner);
     await linked.dispose();

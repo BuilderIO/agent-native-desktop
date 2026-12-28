@@ -86,20 +86,48 @@ function confirm(
 ) {
   signal.throwIfAborted();
   const key = scopedThreadKey(thread);
-  return new Promise<Review | undefined>((resolve) => {
+  return new Promise<Review | undefined>((resolve, reject) => {
+    // A trial can stay open after the person switches apps or leaves the chat.
+    // Only a confirmed withdrawal ends it. Keep still performs its own live check.
+    let checking = false;
+    let timer: number | undefined;
+    const app = review.built && review.community?.app;
+    const checkTrial = () => {
+      if (!app || checking) return;
+      checking = true;
+      void source({ action: "modTrialBlocked", id: app }).then(
+        (result) => {
+          checking = false;
+          if (result.blocked)
+            decide(false, new Error("This mod was blocked and can’t be installed."));
+        },
+        () => {
+          checking = false;
+        },
+      );
+    };
     const cancel = () => decide(false);
-    function decide(approved: boolean) {
+    function decide(approved: boolean, refusal?: Error) {
       const current = reviews.get(key);
       if (current?.decide !== decide) return;
       reviews.delete(key);
       signal.removeEventListener("abort", cancel);
-      resolve(approved ? current : undefined);
+      if (timer !== undefined) {
+        window.clearInterval(timer);
+        window.removeEventListener("focus", checkTrial);
+      }
+      if (refusal) reject(refusal);
+      else resolve(approved ? current : undefined);
       changed();
     }
     reviews.get(key)?.decide(false);
     const { community } = review;
     reviews.set(key, { ...review, thread, digest, decide });
     signal.addEventListener("abort", cancel, { once: true });
+    if (app) {
+      timer = window.setInterval(checkTrial, 30000);
+      window.addEventListener("focus", checkTrial);
+    }
     changed();
     if (!review.built && community && alreadyAllowed(community)) community.runCheck();
   });
@@ -317,6 +345,7 @@ export async function installImportedMod(
   let outcome: Parameters<typeof session.finish>[0] = "unverified";
   let reply: Awaited<typeof session.claimed>;
   let trial: string | undefined;
+  let refusal: string | undefined;
   let displayed = false;
   let builtTrial = false;
   const t3 = id === "t3";
@@ -422,7 +451,7 @@ export async function installImportedMod(
         signal.throwIfAborted();
         const retry = await confirm(
           thread,
-          { patch, built: true, retryApp: app.name },
+          { patch, built: true, retryApp: app.name, community: approved.community },
           signal,
           digest,
         );
@@ -445,9 +474,9 @@ export async function installImportedMod(
     }
     const live = await source(t3 ? { action: "review" } : { action: "editorReview", id });
     if (live.patch !== patch || signal.aborted) return;
-    trial = undefined;
     const kept = await source(t3 ? { action: "save" } : { action: "editorSave", id });
     if (kept.saved && !kept.previewing && !kept.setupIssue) {
+      trial = undefined;
       if (!t3) await syncInstalledSourceApp(id);
       if (!isAppInstalled(id)) return;
       outcome =
@@ -469,6 +498,7 @@ export async function installImportedMod(
     // A replaced draft or failed build is not a receipt. The session owns the outcome.
     const why = formatLauncherError(error, "");
     if (why && !signal.aborted) {
+      refusal = why;
       // Linked imports close their dialog before the chat starts. Listed mods show it on the card.
       if (!("listing" in entry)) toastManager.add({ type: "error", title: why });
       reply?.("failed", why);
@@ -482,6 +512,7 @@ export async function installImportedMod(
     if (trial) {
       // Discard only the bytes we staged. A failed build also needs cleanup.
       let restored = false;
+      let dirty = false;
       try {
         const discarded = await source(
           t3
@@ -489,21 +520,33 @@ export async function installImportedMod(
             : { action: "editorDiscard", id, reviewedPatch: trial },
         );
         restored = !discarded.setupIssue && !discarded.previewing;
+        dirty = !!discarded.dirty;
       } catch {
         // A changed draft belongs to the user. Keep it available in Custom mods.
         restored = false;
       }
       window.dispatchEvent(new Event("launcher-mods-changed"));
       const needsReopen = restored && builtTrial && !(await refresh(() => true));
-      if (!restored || needsReopen) {
+      if (!restored || needsReopen || dirty) {
         outcome = "unverified";
         if (needsReopen) noteModChanges([{ appId: id, id: cancelledTrial, update: true }]);
         const thread = await session.thread;
-        if (thread && !reviews.has(scopedThreadKey(thread))) {
+        if (thread) {
           const problem = needsReopen
             ? m(msg`The cancelled mod may still be running. Save your work, then reopen the app.`)
             : m(msg`Your edits changed. Review them again before discarding.`);
-          void confirm(thread, { patch: "", built: false, problem }, new AbortController().signal);
+          const key = scopedThreadKey(thread);
+          const current = reviews.get(key);
+          if (!current)
+            void confirm(
+              thread,
+              { patch: "", built: false, problem },
+              new AbortController().signal,
+            );
+          else if (refusal && current.problem === refusal) {
+            reviews.set(key, { ...current, problem: refusal + " " + problem });
+            changed();
+          }
         }
       }
     }

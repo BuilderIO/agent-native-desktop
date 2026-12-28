@@ -1893,3 +1893,18 @@ it("refreshes the Installed warning when an edition change makes the mod removab
     expect(screen.getByRole("button", { name: "Remove mod" }).all()).toHaveLength(1),
   );
 });
+
+it("points a blocked MailCraft stack straight to Original instead of Undo", async () => {
+  vi.clearAllMocks();
+  mocks.source.mockImplementation(async () => ({
+    revoked: [{ app: "mailcraft", title: "Compact", sha: "b".repeat(64), latest: false }],
+  }));
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <RevokedMods />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText(/Compact was blocked/)).toBeVisible();
+  expect(screen.getByText(/Undo later changes/).all()).toHaveLength(0);
+  await expect.element(screen.getByText(/Choose Original in History/)).toBeVisible();
+});

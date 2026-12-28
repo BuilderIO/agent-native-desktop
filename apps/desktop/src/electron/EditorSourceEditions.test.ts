@@ -7820,6 +7820,27 @@ it.each(["stdout", "stderr"])(
   },
 );
 
+it("rejects a FigCraft preview withdrawn while building and keeps the draft", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "fig-preview-"));
+  const id = "figcraft";
+  const revision = "d".repeat(40);
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(tmp.path, async () => ({ status: 200, json: { revoked } }));
+  const harness = await createTestHarness(tmp.path, "Default", [], safety);
+  const editor = harness.makeManager(async (input) => {
+    await harness.buildCommand(input);
+    revoked = [revision];
+  });
+  await editor.ensureTools(id, async () => true);
+  await editor.prepare(id);
+  const patch = await editor.stageReviewed(id);
+  await safety.begin(id, { sha: patchSha(patch), title: "Theme", revision });
+  await safety.check(patch, (await safety.pending(id))!);
+  await expect(editor.preview(id, patch)).rejects.toThrow("blocked");
+  expect(await editor.diff(id)).toBe(patch);
+  expect((await editor.status(id)).preview).toBe(false);
+});
+
 it("refuses a withdrawn FigCraft stack from History and Personal Apps after uninstall", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "fig-stack-"));
   const id = "figcraft";
@@ -8984,6 +9005,24 @@ it("verifies the native MailCraft edition separately from its retained browser e
   await expect(NodeFSP.stat(dock)).rejects.toMatchObject({ code: "ENOENT" });
   expect(await editions.activeDist("mailcraft")).toBeUndefined();
   expect(await NodeFSP.readFile(browser, "utf8")).toBe("retained browser edition");
+});
+
+it("retires a withdrawn editor trial without deleting later edits", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "edited-trial-"),
+  );
+  const harness = await createTestHarness(tmp.path);
+  const mgr = harness.makeManager();
+  const id = "figcraft";
+  await mgr.ensureTools(id, async () => true);
+  const cwd = await mgr.prepare(id);
+  const patch = await mgr.stageReviewed(id);
+  await mgr.preview(id, patch);
+  await NodeFSP.appendFile(NodePath.join(cwd, "apps/figcraft-web/src/web.rs"), "// my edit\n");
+  await expect(mgr.discard(id, "stale")).rejects.toThrow("changed");
+  expect((await mgr.status(id)).previewing).toBe(true);
+  await expect(mgr.discard(id, patch)).resolves.toMatchObject({ dirty: true, previewing: false });
+  expect(await mgr.diff(id)).toContain("my edit");
 });
 
 it("recovers an inactive preview after restart and preserves kept mods and newer edits", async () => {

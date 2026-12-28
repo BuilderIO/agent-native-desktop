@@ -49,13 +49,16 @@ export function RevokedMods({
       window.removeEventListener("launcher-source-updated", refresh);
     };
   }, [appId]);
-  const restoreHint = gt`Undo later changes until Remove mod appears, or choose Original in History.`;
+  const restoreHint = (mod: Revoked) =>
+    mod.app === "mailcraft"
+      ? gt`Choose Original in History.`
+      : gt`Undo later changes until Remove mod appears, or choose Original in History.`;
   function remove(mod: Revoked) {
     setBusy(mod.sha);
     setFailed(undefined);
     void restore(mod)
       .catch(() => {
-        setFailed({ sha: mod.sha, message: restoreHint });
+        setFailed({ sha: mod.sha, message: restoreHint(mod) });
       })
       .finally(() => setBusy(""));
   }
@@ -121,7 +124,7 @@ export function RevokedMods({
             ? failed.message
             : !mod.latest &&
               !mods.some((item) => item.app === mod.app && item.latest) &&
-              restoreHint}
+              restoreHint(mod)}
         </p>
         {mod.latest && (
           <Button

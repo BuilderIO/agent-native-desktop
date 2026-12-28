@@ -95,6 +95,25 @@ it("restores local edits offline without requesting the community list", async (
   );
 });
 
+it("allows offline legacy History only on a profile without community mods", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "legacy-local-"),
+  );
+  const offline = async () => {
+    throw new Error("offline");
+  };
+  const safety = createCommunitySafety(root.path, offline);
+  await safety.checkRestore("old local edit", undefined, false);
+  await expect(safety.checkRestore("other machine", undefined, true)).rejects.toThrow(
+    "Could not check",
+  );
+  await safety.begin("t3", { sha: patchSha("mod"), title: "Theme" });
+  await safety.removed("t3");
+  await expect(
+    createCommunitySafety(root.path, offline).checkRestore("old edit", undefined, false),
+  ).rejects.toThrow("Could not check");
+});
+
 it("selects the protected stack on restart only if the edition pointer switched", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "switched-"));
   const revision = "b".repeat(40);

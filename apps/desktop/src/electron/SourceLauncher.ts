@@ -518,6 +518,7 @@ export const sourceRequest = Schema.Struct({
     "modFitSource",
     "modReport",
     "modRevoked",
+    "modTrialBlocked",
     "githubImport",
     "githubStatus",
     "githubUpdate",
@@ -1118,7 +1119,7 @@ export function createSourceLauncher(
   }
   // A restore replaces the saved origin list. Quarantine a withdrawn session
   // before losing that evidence, without closing unsaved work or a replacement tab.
-  async function protectRunningTab(app: string, owner?: Electron.WebContents) {
+  async function protectRunningTab(app: string) {
     const running = tabs.get(app);
     const token = running?.sessionToken?.();
     if (
@@ -1134,7 +1135,7 @@ export function createSourceLauncher(
       if (!isBlockedMod(error) || running.sessionToken?.() !== token) return;
       blockedSessions.set(app, token);
       placements.delete(app);
-      if (owner) running.bounds(owner, null);
+      running.hideSession?.(token);
     }
   }
   async function splitMail() {
@@ -1230,6 +1231,7 @@ export function createSourceLauncher(
         readonly expectedSession?: symbol;
       }): Promise<boolean | void>;
       sessionToken?(): symbol | undefined;
+      hideSession?(token: symbol): void;
       unsavedTarget?(): UnsavedViewTarget | undefined;
       checkUnsaved?(): Promise<boolean | undefined>;
     }
@@ -1919,7 +1921,10 @@ export function createSourceLauncher(
             ),
           ),
         );
-      } else await editorEditions.applyReviewed(appId, change);
+      } else {
+        if (change.operation === "undo") await protectRunningTab(appId);
+        await editorEditions.applyReviewed(appId, change);
+      }
     },
   });
   function requireMod(mod: unknown) {
@@ -2248,7 +2253,7 @@ export function createSourceLauncher(
                 void activatePending();
               }
             } else {
-              await protectRunningTab(app, owner);
+              await protectRunningTab(app);
               await editorEditions.restorePersonal(app, source, before);
             }
             return true;
@@ -2375,6 +2380,7 @@ export function createSourceLauncher(
       case "teamList":
       case "modDirectory":
       case "modReport":
+      case "modTrialBlocked":
       case "modRevoked":
       case "modRefresh":
       case "blenderStatus":
@@ -3456,6 +3462,18 @@ export function createSourceLauncher(
       }
       return { fitSource: { patch: mod.patch, files } };
     }
+    if (action === "modTrialBlocked") {
+      if (!id) throw new Error("Choose an app.");
+      const pending = await safety.pending(id);
+      if (!pending) return { blocked: false };
+      try {
+        await safety.assertInstalledAllowed([pending]);
+        return { blocked: false };
+      } catch (error) {
+        if (isBlockedMod(error)) return { blocked: true };
+        throw error;
+      }
+    }
     if (action === "modRevoked")
       return {
         revoked: (await revokedMods(id)).map((item) =>
@@ -4421,7 +4439,7 @@ export function createSourceLauncher(
           return withEditionUrl(discarded);
         }
         case "editorRollback": {
-          await protectRunningTab(id, owner);
+          await protectRunningTab(id);
           const before = await currentEdition(id);
           let restoredPackage = false;
           if (web && packages) {
@@ -4455,7 +4473,7 @@ export function createSourceLauncher(
           if (!checkpointId) throw new Error("Choose a version to restore.");
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
-          await protectRunningTab(id, owner);
+          await protectRunningTab(id);
           return await editorEditions
             .restoreCheckpoint(id, checkpointId)
             .then(withEditionUrl, conflictReply);
@@ -4662,7 +4680,8 @@ export function createSourceLauncher(
           )
             return { closed: false };
         }
-        const host = Electron.BrowserWindow.fromWebContents(owner);
+        const { BrowserWindow } = await import("electron");
+        const host = BrowserWindow.fromWebContents(owner);
         const targets = captured
           .map((item) => item.target)
           .filter((item): item is UnsavedViewTarget => !!item);
@@ -4715,14 +4734,13 @@ export function createSourceLauncher(
         const token = tab.sessionToken?.();
         if (token && stockSessions.get(id) !== token && editorEditions.supported(id)) {
           try {
-            if (blockedSessions.get(id) === token) throw BlockedModError.blocked();
             await safety.assertAllowed(id);
           } catch (error) {
             if (!isBlockedMod(error) || tab.sessionToken?.() !== token) throw error;
             if (id === "opencode" || id === "actual-budget") {
               blockedSessions.set(id, token);
               placements.delete(id);
-              tab.bounds(owner, null);
+              tab.hideSession?.(token);
               throw error;
             }
             // Don't leave a withdrawn guest visible or close a replacement tab. Respect unsaved work.
@@ -4731,6 +4749,18 @@ export function createSourceLauncher(
               return tab.open(owner);
             }
             throw error;
+          }
+          if (blockedSessions.get(id) === token) {
+            // The saved edition is clean again. The hidden process still runs
+            // the withdrawn code, so never return it as the newly opened app.
+            if (
+              tab.sessionToken?.() !== token ||
+              !(await confirmBlockedClose(id, owner)) ||
+              tab.sessionToken?.() !== token ||
+              !(await tab.close({ confirm: true, expectedSession: token }))
+            )
+              return { cancelled: true };
+            await launchEdition(id);
           }
         }
         return tab.open(owner);
@@ -4749,7 +4779,7 @@ export function createSourceLauncher(
             if (placements.get(id) !== placement || tab.sessionToken?.() !== token) return {};
             if (isBlockedMod(error)) {
               blockedSessions.set(id, token);
-              tab.bounds(owner, null);
+              tab.hideSession?.(token);
               return { blocked: true };
             }
             // Keep the existing view usable through a temporary failure. This moves
@@ -5207,12 +5237,14 @@ export function createSourceLauncher(
           appliedDraft = true;
           return { applied: true };
         }
-        case "discard":
-          await editions.discard(reviewedPatch);
-          await safety.discard("t3");
+        case "discard": {
+          const discarded = await editions.discard(reviewedPatch);
+          if (!discarded?.dirty) await safety.discard("t3");
           installing = undefined;
           if (previewing) await production();
+          if (discarded?.dirty) return { ...(await details()), dirty: true };
           break;
+        }
         case "pop":
           view?.popOut();
           break;

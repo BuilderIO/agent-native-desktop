@@ -622,3 +622,63 @@ it("restores an app opened by hand after Try", async () => {
   await screen.getByRole("button", { name: "Cancel" }).click();
   await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
 });
+
+it.each(["focus", "Keep", "decline reopen"])(
+  "restores a withdrawn trial on %s without a restart",
+  async (route) => {
+    reset();
+    const patch = "-a\n+b\n";
+    let blocked = false;
+    source.mockImplementation(async ({ action }) => {
+      switch (action) {
+        case "modUrlPreview":
+          return { modUrl: preview() };
+        case "editorStageUrl":
+        case "editorReview":
+          return { patch };
+        case "modCheck":
+          return { safety };
+        case "editorPreview":
+          return { previewing: true };
+        case "modTrialBlocked":
+          return { blocked };
+        case "editorSave":
+          throw new Error("This mod was blocked and can’t be installed.");
+        default:
+          return {};
+      }
+    });
+    reload
+      .mockResolvedValueOnce("reopened")
+      .mockResolvedValueOnce(route === "decline reopen" ? "declined" : "reopened");
+    await using screen = await mount();
+    await importClicked(screen);
+    await screen.getByRole("button", { name: "Try in app" }).click();
+    const keep = screen.getByRole("button", { name: "Keep" });
+    await expect.element(keep).toBeVisible();
+    blocked = true;
+    if (route === "focus") window.dispatchEvent(new Event("focus"));
+    else await keep.click();
+    await vi.waitFor(() =>
+      expect(source).toHaveBeenCalledWith({
+        action: "editorDiscard",
+        id: "squoosh",
+        reviewedPatch: patch,
+      }),
+    );
+    await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(2));
+    if (route === "decline reopen") {
+      expect(notifyReopen).toHaveBeenCalled();
+      await expect
+        .element(screen.getByText(/The cancelled mod may still be running/))
+        .toBeVisible();
+    }
+    if (route === "focus")
+      expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorSave" }));
+    await expect.element(screen.getByRole("alert").filter({ hasText: /blocked/ })).toBeVisible();
+    await screen.getByRole("button", { name: "Close" }).click();
+    source.mockClear();
+    window.dispatchEvent(new Event("focus"));
+    expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "modTrialBlocked" }));
+  },
+);

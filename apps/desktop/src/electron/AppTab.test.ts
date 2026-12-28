@@ -124,6 +124,20 @@ it("opens a guest with its storage and token, and loads it only after the sessio
   await app.close();
 });
 
+it("hides a withdrawn session across windows without closing it or hiding its replacement", async () => {
+  const { app, owner, ready, tab, server } = fixture();
+  ready.resolve();
+  await app.open(owner);
+  const token = app.sessionToken()!;
+  const rect = { x: 0, y: 0, width: 600, height: 400 };
+  app.bounds(owner, rect);
+  app.hideSession(Symbol("previous session"));
+  expect(tab.detach).not.toHaveBeenCalled();
+  app.hideSession(token);
+  expect(tab.detach).toHaveBeenCalledOnce();
+  expect(server.stop).not.toHaveBeenCalled();
+  await app.close();
+});
 it("opens a server without a guest as before", async () => {
   const { app, owner, ready } = fixture();
   ready.resolve();

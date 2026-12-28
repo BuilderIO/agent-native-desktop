@@ -305,17 +305,24 @@ export async function restoreSource<
     history: { staging(land: () => Promise<void>): Promise<void>; unstage(): Promise<void> };
     draftOrigins?(): Promise<Origins>;
     sameSource?(rows: Origins | undefined): Promise<void>;
-    checkRestore?(patch: string, origins: Origins | undefined, personal: boolean): Promise<void>;
+    checkRestore?(
+      patch: string,
+      origins: Origins | undefined,
+      personal: boolean,
+      fresh?: boolean,
+    ): Promise<void>;
     build(
       patch: string,
       personal: boolean,
       title: string,
       origins: Origins,
       from?: string,
+      recheck?: () => Promise<void>,
     ): Promise<T>;
   },
 ) {
   const { history } = options;
+  const book = createCheckpoints(repo.git);
   async function apply(
     draft: string,
     saved: string,
@@ -327,12 +334,29 @@ export async function restoreSource<
     from?: string,
   ) {
     // Missing metadata is a legacy checkpoint, distinct from a known local-only edit.
-    const origins = rows ?? (tree === saved ? state.saved?.origins : undefined);
-    await options.checkRestore?.(
-      await sourcePatch(),
-      origins,
-      typeof target !== "string" || rows === undefined,
-    );
+    const patch = await sourcePatch();
+    const download = typeof target !== "string";
+    const check = options.checkRestore;
+    // A legacy entry matching the saved tree must still honor its known origins.
+    const savedOrigins = tree === saved ? state.saved?.origins : undefined;
+    await check?.(patch, rows ?? (savedOrigins?.length ? savedOrigins : undefined), download);
+    // Preserve unsaved work only after the requested version passes the check.
+    if (draft !== saved)
+      await book.record({
+        tree: draft,
+        origins: await options.draftOrigins?.(),
+        baseTree: await repo.savedTree(),
+        baseRevision: state.active.revision,
+        basePatchDigest: state.active.basePatchDigest,
+        personal: state.saved?.personal,
+        title: `Before restoring ${title}`,
+      });
+    // A legacy checkpoint or another machine's download has no commit list.
+    // Recheck its full patch after compilation, not the delta from the current tree.
+    const recheck =
+      check && (rows === undefined || download)
+        ? () => check(patch, rows, download, true)
+        : undefined;
     if (tree === saved) {
       await repo.replace(draft, saved, state);
       await options.sameSource?.(rows);
@@ -346,8 +370,9 @@ export async function restoreSource<
         await repo.patch(saved, tree),
         personal,
         `Restored: ${title}`,
-        origins ?? [],
+        rows ?? [],
         from,
+        recheck,
       );
     } catch (error) {
       // A concurrent edit must survive even when the build failed.
@@ -378,21 +403,10 @@ export async function restoreSource<
   }
 
   const baseTree = await repo.savedTree();
-  const book = createCheckpoints(repo.git);
   const entry = target === originalCheckpoint ? undefined : await book.find(target);
   const title = entry?.title ?? "Original";
   const draft = await repo.snapshot();
   const saved = await repo.savedTree(state.saved);
-  if (draft !== saved)
-    await book.record({
-      tree: draft,
-      origins: await options.draftOrigins?.(),
-      baseTree,
-      baseRevision: state.active.revision,
-      basePatchDigest: state.active.basePatchDigest,
-      personal: state.saved?.personal,
-      title: `Before restoring ${title}`,
-    });
   const tree = entry ? await book.replay(entry, baseTree) : baseTree;
   return apply(
     draft,

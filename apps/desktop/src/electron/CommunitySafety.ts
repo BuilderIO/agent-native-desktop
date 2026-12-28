@@ -35,6 +35,7 @@ interface Ledger {
     origins: Origins;
     consumed?: CommunityModOrigin | undefined;
   };
+  hadCommunityMods?: boolean;
   mailSeparated?: boolean;
   /** The last revocation list that passed validation. Reopen may trust it offline; installs never do. */
   lastRevoked?: string[];
@@ -46,9 +47,11 @@ export const patchSha = (patch: string) => NodeCrypto.hash("sha256", patch);
 export class BlockedModError extends Schema.TaggedError<BlockedModError>()("BlockedModError", {
   message: Schema.String,
 }) {
-  static blocked() {
+  static blocked(installing = false) {
     return new BlockedModError({
-      message: "A mod was blocked. Remove it in Apps & Mods before opening this app.",
+      message: installing
+        ? "This mod was blocked and can’t be installed."
+        : "A mod was blocked. Remove it in Apps & Mods before opening this app.",
     });
   }
 }
@@ -82,6 +85,15 @@ export function createCommunitySafety(
         ...(value.mailSeparated && { mailSeparated: true }),
         ...(value.lastRevoked !== undefined && { lastRevoked: value.lastRevoked }),
       };
+      // An empty installed list after uninstall is not a never-modded profile.
+      if (
+        value.hadCommunityMods ||
+        ledger.installed.length ||
+        Object.keys(ledger.pending).length ||
+        Object.values(ledger.personal ?? {}).some((item) => item.origins.length) ||
+        value.switching?.origins.length
+      )
+        ledger.hadCommunityMods = true;
       // A crash between the two renames leaves the edition pointer as the authority.
       const change = value.switching;
       if (change && activeVersion) {
@@ -172,7 +184,7 @@ export function createCommunitySafety(
       recent = { tokens: result, live: true, expires: performance.now() + 60_000 };
     return result;
   }
-  async function installedRevocations(fresh = false) {
+  async function installedRevocations(fresh = false, legacyLocal = false) {
     try {
       if (fresh) return await revoked(true);
       // Share the deadline as well as the fetch. After a timeout the pending fetch
@@ -192,7 +204,12 @@ export function createCommunitySafety(
       // block. No history, invalid history or a malformed fresh answer never bypasses.
       if ((error as { invalidRevocations?: unknown }).invalidRevocations) throw error;
       const fallbackGeneration = generation;
-      const known = validRevocations((await read()).lastRevoked);
+      const ledger = await read();
+      // A pre-tracking local edit can predate the first visit to the Store.
+      // Never extend this exception to downloads or remember it as a verified list.
+      if (legacyLocal && !ledger.hadCommunityMods && ledger.lastRevoked === undefined)
+        return new Set<string>();
+      const known = validRevocations(ledger.lastRevoked);
       if (!known) throw error;
       const tokens = new Set(known);
       if (fallbackGeneration === generation && !recent?.live)
@@ -250,10 +267,15 @@ export function createCommunitySafety(
     // A newly included community draft needs live verification. Existing editions
     // retain the same validated offline fallback used before the build.
     const list = installing ? await revoked(true) : await installedRevocations(true);
-    if (rows.some((row) => isRevoked(list, row))) throw BlockedModError.blocked();
+    if (rows.some((row) => isRevoked(list, row))) throw BlockedModError.blocked(installing);
   }
 
   return {
+    async checkPreview(app: string, saved: Version | undefined) {
+      const rows = await origins(app, saved);
+      const draft = (await read()).pending[app];
+      await checkPublication(draft ? [...rows, draft] : rows, !!draft);
+    },
     checkPublication,
     assertInstalledAllowed,
     origins,
@@ -390,9 +412,9 @@ export function createCommunitySafety(
         next.mailSeparated = true;
       });
     },
-    async checkRestore(patch: string, rows: Origins | undefined, personal: boolean) {
+    async checkRestore(patch: string, rows: Origins | undefined, personal: boolean, fresh = false) {
       if (!patch || (rows?.length === 0 && !personal)) return;
-      const list = await installedRevocations();
+      const list = await installedRevocations(fresh, !personal && rows === undefined);
       if (list.has(patchSha(patch)) || rows?.some((row) => isRevoked(list, row)))
         throw BlockedModError.blocked();
     },
@@ -485,6 +507,7 @@ export function createCommunitySafety(
 
 export type CommunityVersions = Pick<
   ReturnType<typeof createCommunitySafety>,
+  | "checkPreview"
   | "checkPublication"
   | "assertInstalledAllowed"
   | "checkAdaptation"
