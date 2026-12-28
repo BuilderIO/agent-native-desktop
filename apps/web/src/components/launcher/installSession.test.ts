@@ -9,7 +9,12 @@ import { expect, it, vi } from "vite-plus/test";
 import { isProviderConnected } from "~/providerInstances";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
-import { pendingModInstall, sessionForThread, subscribeInstalls } from "./installSession";
+import {
+  installFailureShown,
+  pendingModInstall,
+  sessionForThread,
+  subscribeInstalls,
+} from "./installSession";
 
 const api = vi.hoisted(() => ({
   connected: false,
@@ -671,21 +676,28 @@ it.each([
   },
 );
 
-it("continues every mod in a chat once one of them got an account", async () => {
+it("continues every mod in a chat, in click order, once any of them got an account", async () => {
   api.connected = true;
   api.sendTurn.mockReset();
   api.createThread.mockResolvedValueOnce(scope("shared-choice"));
-  const mods = ["a", "b"].map((modId) => startAppInstall("etch", here, { modId, nativeMod: true }));
+  const mods = ["etch-one", "etch-two"].map((modId) =>
+    startAppInstall("etch", here, { modId, nativeMod: true }),
+  );
   const turns = mods.map((mod) => mod.run());
   api.connected = false;
   try {
-    await vi.waitFor(() => expect(needingAI("etch", "a") && needingAI("etch", "b")).toBeTruthy());
-    needingAI("etch", "a")!.proceed!();
+    await vi.waitFor(() =>
+      expect(needingAI("etch", "etch-one") && needingAI("etch", "etch-two")).toBeTruthy(),
+    );
+    needingAI("etch", "etch-two")!.proceed!();
     await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
     api.connected = true;
     completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
     await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalledTimes(2));
     expect(readConnectAi()).toBeNull();
+    const [first, second] = api.sendTurn.mock.calls.map((call) => JSON.stringify(call[2]));
+    expect(first).toContain("etch-one");
+    expect(second).toContain("etch-two");
   } finally {
     for (const mod of mods) mod.cancel();
     closeConnectAi();
@@ -700,7 +712,17 @@ it("does not ask again for a mod cancelled while its group waited for AI", async
   api.sendTurn.mockImplementationOnce(async () => {
     api.connected = false;
   });
-  api.createThread.mockResolvedValueOnce(scope("smaller-group"));
+  const thread = scope("smaller-group");
+  api.createThread.mockResolvedValueOnce(thread);
+  const errorShown = () =>
+    installFailureShown(
+      sessionForThread(thread)!.snapshot,
+      [],
+      { type: "user_message", messageId: api.sendTurn.mock.calls[0]![3].messageId } as Parameters<
+        typeof installFailureShown
+      >[2],
+      () => true,
+    );
   const [kept, dropped] = ["kept", "dropped"].map((modId) =>
     startAppInstall("mural", here, { modId, batchable: true }),
   );
@@ -708,6 +730,7 @@ it("does not ask again for a mod cancelled while its group waited for AI", async
   try {
     await vi.waitFor(() => expect(needingAI("mural", "kept")).toBeTruthy());
     dropped!.cancel();
+    expect(errorShown()).toBe(false);
     needingAI("mural", "kept")!.proceed!();
     await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
     api.connected = true;
@@ -717,6 +740,7 @@ it("does not ask again for a mod cancelled while its group waited for AI", async
     expect(first).toContain("dropped");
     expect(second).toContain("kept");
     expect(second).not.toContain("dropped");
+    expect(errorShown()).toBe(false);
   } finally {
     kept!.cancel();
     dropped!.cancel();
@@ -724,4 +748,42 @@ it("does not ask again for a mod cancelled while its group waited for AI", async
     await Promise.all(turns);
     api.sendTurn.mockReset();
   }
+});
+
+it("asks again when a chosen account signs out while its mod waits for the chat", async () => {
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => {
+    closeConnectAi();
+    api.wait.mockReset().mockResolvedValue(true);
+    api.sendTurn.mockReset();
+  });
+  api.connected = true;
+  const thread = scope("signed-out-in-queue");
+  api.createThread.mockResolvedValueOnce(thread);
+  api.sendTurn.mockReset();
+  const install = startAppInstall("signed-out-in-queue", here, { modId: "grid" });
+  cleanup.defer(() => install.cancel());
+  await install.thread;
+  api.connected = false;
+  const running = install.run();
+  const item = sessionForThread(thread)!.items[0]!;
+  await vi.waitFor(() => expect(item.proceed).toBeDefined());
+  item.proceed!();
+  await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  let queued = false;
+  api.wait.mockImplementation((async (input: { timeoutMs: number }) => {
+    // Only the wait for earlier work in the chat lasts this long before a turn is sent.
+    if (input.timeoutMs === 30 * 60_000) {
+      queued = true;
+      api.connected = false;
+    }
+    return true;
+  }) as never);
+  api.connected = true;
+  completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+  await vi.waitFor(() => expect(queued && item.proceed).toBeTruthy());
+  expect(item.state).toBe("connecting");
+  expect(api.sendTurn).not.toHaveBeenCalled();
+  install.cancel();
+  expect(await running).toBe(false);
 });

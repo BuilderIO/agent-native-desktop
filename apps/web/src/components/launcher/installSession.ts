@@ -313,10 +313,10 @@ export function installFailureShown(
     if (messageId && saved.some((row) => !row.ended && row.messageId === messageId)) return false;
     return shownWithoutSession(sent);
   }
-  return owners.some(
-    (item) =>
-      item.messageIds?.at(-1) === messageId &&
-      (item.state === "unverified" || item.state === "cancelled"),
+  // Gets can share a turn. While one of them goes on, or went on in a later turn, it is not over.
+  return (
+    owners.every((item) => item.messageIds?.at(-1) === messageId && !pending(item)) &&
+    owners.some((item) => item.state === "unverified" || item.state === "cancelled")
   );
 }
 
@@ -943,7 +943,6 @@ async function dispatch(
   const mustAsk =
     session.mustAsk || (item.members ?? [item]).some((member) => member.saved?.record.needsAI);
   if (!session.model || !authorized(session) || (mustAsk && !resumed)) {
-    if (resumed) return false;
     session.serial = item;
     try {
       return await reconnect(session, item, signal);
@@ -1351,8 +1350,23 @@ function expireWaiting(session: Session) {
 
 async function reconnect(session: Session, item: Item, signal: AbortSignal) {
   if (!(await askForAI(session, item, signal))) return false;
+  await earlierPicks(session, item, signal);
   item.firstRecovery ??= "reconnect";
   return dispatch(session, item, signal, true);
+}
+
+/** Sends in the order of the clicks. An installer can wait for the one picked before it. */
+async function earlierPicks(session: Session, item: Item, signal: AbortSignal) {
+  const index = session.items.indexOf(item.members?.[0] ?? item);
+  const sent = () => !session.items.slice(0, index).some((other) => other.state === "connecting");
+  if (signal.aborted || sent()) return;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const done = () => resolve();
+  const off = subscribeInstalls(() => sent() && done());
+  signal.addEventListener("abort", done, { once: true });
+  await promise;
+  signal.removeEventListener("abort", done);
+  off();
 }
 
 async function askForAI(session: Session, item: Item, signal: AbortSignal) {
