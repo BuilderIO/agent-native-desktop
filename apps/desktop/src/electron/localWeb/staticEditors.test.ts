@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";
+import { packDrawDB } from "../../../scripts/pack-drawdb.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "../LocalWebGateway.ts";
 import { createStaticEditor, editorFile } from "./staticRuntime.ts";
 import { connectEditor, staticEditors } from "./staticEditors.ts";
@@ -213,3 +214,66 @@ it.each(staticEditors)(
     expect((await NodeFSP.stat(profile)).isDirectory()).toBe(true);
   },
 );
+
+it("serves drawDB's SQL editor, workers and icon fonts locally under the existing page policy", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "drawdb-"));
+  const assets = NodePath.join(root.path, "packed");
+  packDrawDB(assets);
+  const editor = staticEditors[0];
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, editor.page),
+    '<link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css"><link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css">',
+  );
+  const bundle = connectEditor(editor, editor.hooks.map(([anchor]) => anchor).join("\n"));
+  expect(bundle).toContain("/drawdb/monaco-editor/min/vs");
+  expect(bundle).not.toContain("cdn.jsdelivr.net");
+  const token = "drawdb-fixture";
+  const gateway = await startLocalWebGateway({
+    token,
+    staticFile: (path) => editorFile(editor, root.path, path, false, assets),
+  });
+  try {
+    const get = (path: string) =>
+      fetch(gateway.origin + path, { headers: { [LOCAL_WEB_TOKEN_HEADER]: token } });
+    const page = await get("/editor/diagrams/1");
+    expect(page.headers.get("content-security-policy")).toContain(
+      "script-src 'self' 'unsafe-inline' 'unsafe-eval' blob:;",
+    );
+    const html = await page.text();
+    expect(html).not.toContain("https://");
+    expect(html).toContain("/drawdb/bootstrap-icons/font/bootstrap-icons.css");
+    expect(html).toContain("/drawdb/@fortawesome/fontawesome-free/css/all.min.css");
+    for (const file of [
+      "monaco-editor/min/vs/loader.js",
+      "monaco-editor/min/vs/editor/editor.main.js",
+      "monaco-editor/min/vs/base/worker/workerMain.js",
+      "monaco-editor/min/vs/basic-languages/sql/sql.js",
+      "monaco-editor/min/vs/language/json/jsonWorker.js",
+      "bootstrap-icons/font/bootstrap-icons.css",
+      "bootstrap-icons/font/fonts/bootstrap-icons.woff2",
+      "@fortawesome/fontawesome-free/css/all.min.css",
+      "@fortawesome/fontawesome-free/webfonts/fa-solid-900.woff2",
+      "monaco-editor/LICENSE",
+      "monaco-editor/ThirdPartyNotices.txt",
+      "bootstrap-icons/LICENSE",
+      "@fortawesome/fontawesome-free/LICENSE.txt",
+    ]) {
+      const res = await get("/drawdb/" + file);
+      expect(res.status, file).toBe(200);
+      if (file.endsWith(".js")) expect(res.headers.get("content-type")).toContain("javascript");
+      expect((await res.arrayBuffer()).byteLength).toBeGreaterThan(0);
+    }
+    expect((await get("/drawdb/..%2Findex.html")).status).toBe(404);
+    expect(
+      await editorFile(
+        staticEditors[1],
+        root.path,
+        "/drawdb/monaco-editor/min/vs/loader.js",
+        false,
+        assets,
+      ),
+    ).toBeUndefined();
+  } finally {
+    await gateway.close();
+  }
+});
