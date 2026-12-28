@@ -2,6 +2,7 @@ import t3 from "../../../../../assets/prod/t3-black-web-apple-touch-180.png";
 import appflowy from "./icons/hosted/appflowy.png";
 import audacity from "./icons/hosted/audacity.png";
 import kdenlive from "./icons/hosted/kdenlive.png";
+import shotcut from "./icons/hosted/shotcut.png";
 import chromeDevtools from "./icons/hosted/chrome-devtools.svg";
 import codeServer from "./icons/hosted/code-server.svg";
 import dbeaver from "./icons/hosted/dbeaver.png";
@@ -97,6 +98,7 @@ const artwork = new Map([
   ["hex", hex],
   ["audacity", audacity],
   ["kdenlive", kdenlive],
+  ["shotcut", shotcut],
   ["mixxx", mixxx],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],

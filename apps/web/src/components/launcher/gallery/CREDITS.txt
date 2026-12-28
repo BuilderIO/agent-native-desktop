@@ -7,6 +7,10 @@ Kdenlive screenshots show the unmodified official Kdenlive 26.12.0 macOS release
 captured by us with drawings and speech we generated for the purpose. Kdenlive is a KDE project.
 https://kdenlive.org/
 
+Shotcut screenshots show the unmodified official Shotcut 26.11.15 macOS release (GPL-3.0),
+captured by us with drawings and speech we generated for the purpose. Shotcut is a trademark of Meltytech.
+https://www.shotcut.org/
+
 AppFlowy: the project's welcome document, from its desktop listing on Flathub.
 https://flathub.org/apps/io.appflowy.AppFlowy
 https://github.com/AppFlowy-IO/AppFlowy/blob/main/doc/imgs/welcome.png

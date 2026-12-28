@@ -25,6 +25,7 @@ export type NativeExternalAppId =
   | "anarlog"
   | "audacity"
   | "kdenlive"
+  | "shotcut"
   | "mixxx";
 
 export interface NativeExternalModStatus {
@@ -188,6 +189,28 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     source: "https://invent.kde.org/multimedia/kdenlive",
     website: "https://kdenlive.org/",
     summary: msg("Edit video on a multitrack timeline on an Apple silicon Mac."),
+    category: msg("Video"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "cut-pauses",
+        name: msg("Cut the pauses"),
+        summary: msg("Make a tighter copy of your timeline with the silent gaps removed."),
+      },
+      {
+        id: "vertical-copy",
+        name: msg("Make a vertical copy"),
+        summary: msg("Turn a wide project into a 9:16 copy you can still adjust clip by clip."),
+      },
+    ],
+  },
+  {
+    id: "shotcut",
+    name: "Shotcut",
+    version: "26.11.15",
+    source: "https://github.com/mltframework/shotcut",
+    website: "https://www.shotcut.org/",
+    summary: msg("Cut and mix video on a simple timeline on an Apple silicon Mac."),
     category: msg("Video"),
     storeEnabled: true,
     mods: [

@@ -72,6 +72,7 @@ const collections = [
       "helio",
       "audacity",
       "kdenlive",
+      "shotcut",
       "hyperframes",
       "pireel",
       "filmcraft",

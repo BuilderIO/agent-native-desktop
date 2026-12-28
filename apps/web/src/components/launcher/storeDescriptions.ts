@@ -601,6 +601,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   kdenlive: msg(
     "Kdenlive is a free, open-source multitrack video editor. Save first so the optional mods can trim pauses or make a vertical video from a copy of your last saved project.",
   ),
+  shotcut: msg(
+    "Shotcut is a free, open-source video editor. Save first so the optional mods can trim pauses or make a vertical video from a copy of your last saved project.",
+  ),
   audacity: msg(
     "Audacity is a free, open-source multitrack audio editor and recorder built as an alternative to Adobe Audition and GarageBand. Trim clips, shape waveforms and apply built-in effects offline inside a sandboxed Apple silicon workspace with external plug-ins and cloud sharing off.",
   ),
@@ -1431,6 +1434,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Keep your open timeline unchanged while the mods work on a copy"),
     msg("Open the new project with File > Open to review the changes"),
   ],
+  shotcut: [
+    msg("Cut, trim and layer video and audio on a timeline"),
+    msg("Optional mods cut silent pauses or make a vertical copy"),
+    msg("Keep your open timeline unchanged while the mods work on a copy"),
+    msg("Open the new project with File > Open to review the changes"),
+  ],
   audacity: [
     msg("Edit multitrack waveforms with non-destructive clip trimming and snapping"),
     msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
@@ -1542,6 +1551,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   kdenlive: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary and no speech models. Not endorsed by KDE.",
+  ),
+  shotcut: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary. Not endorsed by Meltytech.",
   ),
   audacity: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) inside a macOS sandbox with external plug-ins and network access off. Not endorsed by Muse Group.",

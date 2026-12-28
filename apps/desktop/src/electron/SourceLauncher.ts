@@ -76,6 +76,7 @@ import {
   type TileOptions,
   type TileWindow,
 } from "./NativeWindowTiler.ts";
+import { isMltEditor } from "./MltEditors.ts";
 import {
   createNativeExternalApps,
   MeetilyModelsRequired,
@@ -1009,14 +1010,14 @@ export function createSourceLauncher(
             id !== "meetily" &&
             id !== "openwhispr" &&
             id !== "anarlog" &&
-            id !== "kdenlive",
+            !isMltEditor(id),
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
             await nativeExternalApps.launch(id);
             const pid = await nativeExternalApps.runningPid(id);
-            // Placing a window asks to control System Events; Kdenlive's stays where it opens.
-            if (pid && id !== "kdenlive")
+            // Placing a window asks to control System Events; the video editors' stay where they open.
+            if (pid && !isMltEditor(id))
               tileNativeApp(owner as Electron.WebContents | undefined, pid, nativeExternalTile);
           },
         },
@@ -3430,7 +3431,7 @@ export function createSourceLauncher(
         // Records the fingerprint of what just launched, so later edits read as changes to reload.
         await nativeAppReload.status(id).catch(() => undefined);
         const pid = await nativeExternalApps.runningPid(id);
-        if (pid && id !== "kdenlive") tileNativeApp(owner, pid, nativeExternalTile);
+        if (pid && !isMltEditor(id)) tileNativeApp(owner, pid, nativeExternalTile);
         return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {

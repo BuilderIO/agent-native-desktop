@@ -34,6 +34,7 @@ const desktopPitches = {
   helio: msg("Open-source music sequencer with exotic scales."),
   audacity: msg("Edit and record multitrack audio offline."),
   kdenlive: msg("Free and open-source video editor."),
+  shotcut: msg("Simple video editor that opens almost any file."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);

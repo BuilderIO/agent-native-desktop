@@ -75,6 +75,7 @@ const websites = new Map([
   ["helio", "https://helio.fm/"],
   ["audacity", "https://www.audacityteam.org/"],
   ["kdenlive", "https://kdenlive.org/"],
+  ["shotcut", "https://www.shotcut.org/"],
   ["mixxx", "https://mixxx.org/"],
   ["solidcraft", "https://solidcraft.io/"],
   ["notecraft", "https://notecraft.cloud/"],

@@ -59,6 +59,7 @@ const apps = new Map([
     "musescore",
     "audacity",
     "kdenlive",
+    "shotcut",
   ].map((id) => [id, id] as const),
   ...firstPartyStoreApps,
 ]);
@@ -229,6 +230,8 @@ const mods = new Map([
     "audacity:tame-sibilance",
     "kdenlive:cut-pauses",
     "kdenlive:vertical-copy",
+    "shotcut:cut-pauses",
+    "shotcut:vertical-copy",
   ].map((id) => [id, id.replace(":", "-")] as const),
   ["agent-inbox", "inbox"],
   ["figcraft-classic", "figcraft-classic-tools"],
