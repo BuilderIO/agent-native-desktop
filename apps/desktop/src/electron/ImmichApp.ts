@@ -168,7 +168,12 @@ export function createImmichApp(base: string, options: { modsRoot?: string | und
         url: gateway.url,
         version: IMMICH_VERSION,
         onLoaded: live.open(signal, gateway.origin, selected),
-        guest: { storage, headers },
+        // Immich draws its map in the page from these two hosts.
+        guest: {
+          storage,
+          headers,
+          allowedReadOrigins: ["https://tiles.immich.cloud", "https://static.immich.cloud"],
+        },
         exited: runtime.exited,
         stop,
       };

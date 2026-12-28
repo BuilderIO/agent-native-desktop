@@ -133,7 +133,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         if (id === "immich")
           return resolve(
             msg(
-              "This unofficial edition requires Linux and a running local Docker Engine with Docker Compose 2.23.1 or later. Create an Immich account when you first open it.",
+              "This unofficial edition is for x64 Linux only and needs a running local Docker Engine with Docker Compose 2.23.1 or later. It downloads about 1.7 GB, uses about 7 GB of disk space plus your photos, and needs a computer with at least 6 GB of memory. The map background loads from Immich's tile server, so the map needs the internet. Other devices cannot connect, so it does not back up your phone. Create an Immich account when you first open it.",
             ),
           );
         if ("id" in app && app.id === "code-server")
