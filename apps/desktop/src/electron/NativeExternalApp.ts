@@ -354,18 +354,39 @@ ObjC.import("CoreGraphics");
 function run([pid, executable, bundle, identifier]) {
   const lookup = () => $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid));
   const app = lookup();
+  const resolve = (url) => ObjC.unwrap(url.URLByResolvingSymlinksInPath.path);
+  const expected = resolve($.NSURL.fileURLWithPath(executable));
+  const directory = bundle && resolve($.NSURL.fileURLWithPath(bundle));
   function verify() {
-    if (!app || ObjC.unwrap(app.executableURL.path) !== executable ||
-        (bundle && (!app.isEqual(lookup()) || ObjC.unwrap(app.bundleURL.path) !== bundle ||
+    if (!app || resolve(app.executableURL) !== expected ||
+        (bundle && (!app.isEqual(lookup()) || resolve(app.bundleURL) !== directory ||
           ObjC.unwrap(app.bundleIdentifier) !== identifier)))
       throw new Error("The running app changed.");
   }
-  const count = () =>
+  const count = (options = $.kCGWindowListOptionOnScreenOnly) =>
     ObjC.deepUnwrap(ObjC.castRefToObject(
-      $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID),
+      $.CGWindowListCopyWindowInfo(options, $.kCGNullWindowID),
     )).filter((w) => w.kCGWindowOwnerPID === Number(pid) && w.kCGWindowLayer === 0 &&
       (!bundle || (w.kCGWindowAlpha > 0 && w.kCGWindowBounds.Width > 1 &&
         w.kCGWindowBounds.Height > 1))).length;
+  function restoreExistingWindow() {
+    ObjC.import("ApplicationServices");
+    if (!$.AXIsProcessTrusted()) return false;
+    const owner = $.AXUIElementCreateApplication(Number(pid));
+    const result = Ref();
+    if ($.AXUIElementCopyAttributeValue(owner, $("AXWindows"), result) !== 0) return false;
+    const list = ObjC.castRefToObject(result[0]);
+    for (let i = 0; i < list.count; i++) {
+      const window = list.objectAtIndex(i);
+      const minimized = Ref();
+      if ($.AXUIElementCopyAttributeValue(window, $("AXMinimized"), minimized) !== 0) continue;
+      verify();
+      if (ObjC.unwrap(ObjC.castRefToObject(minimized[0])))
+        $.AXUIElementSetAttributeValue(window, $("AXMinimized"), $.kCFBooleanFalse);
+      if ($.AXUIElementPerformAction(window, $("AXRaise")) === 0) return true;
+    }
+    return false;
+  }
   function waitForWindow(tries) {
     let windows = count();
     while (!windows && tries-- > 0) {
@@ -375,11 +396,27 @@ function run([pid, executable, bundle, identifier]) {
     return windows;
   }
   verify();
-  const activated = app.activateWithOptions(
+  const activate = () => app.activateWithOptions(
     $.NSApplicationActivateIgnoringOtherApps | $.NSApplicationActivateAllWindows);
+  let attempts = 50;
+  while (bundle && !app.isFinishedLaunching && !count() && attempts-- > 0) delay(0.1);
+  if (bundle && !app.isFinishedLaunching && !count()) return "starting";
+  verify();
+  const activated = activate();
   if (!activated && !bundle) throw new Error("Could not activate the custom app window.");
   let windows = waitForWindow(10);
-  if (!activated && windows) throw new Error("Could not activate the custom app window.");
+  if (!activated && windows && !activate()) throw new Error("Could not activate the custom app window.");
+  if (!windows && count($.kCGWindowListOptionAll)) {
+    // A minimized window or a slow Space transition must not spawn a second browser.
+    verify();
+    const raised = restoreExistingWindow();
+    activate();
+    windows = waitForWindow(20);
+    if (!windows && (raised || !bundle)) {
+      verify();
+      return String(count($.kCGWindowListOptionAll));
+    }
+  }
   if (bundle && !windows) {
     // kCoreEventClass / kAEReopenApplication, never a URL or bundle-id target.
     const descriptor = $.NSAppleEventDescriptor;
@@ -389,9 +426,17 @@ function run([pid, executable, bundle, identifier]) {
       0x61657674, 0x72617070, target, -1, 0);
     if (!count()) {
       verify();
-      event.sendEventWithOptionsTimeoutError(0x11, 1, null); // no reply, never interact
+      // kAEDoNotPromptForUserConsent is distinct from kAENeverInteract.
+      const error = Ref();
+      event.sendEventWithOptionsTimeoutError(0x20011, 1, error);
+      if (error[0]) {
+        if (error[0].code === -1743 || error[0].code === -1744) return "denied";
+        throw new Error("Could not send reopen.");
+      }
     }
     windows = waitForWindow(30);
+    verify();
+    if (windows && !activate()) throw new Error("Could not activate the reopened window.");
   }
   if (bundle) verify();
   return String(windows);
@@ -401,7 +446,7 @@ function run([pid, executable, bundle, identifier]) {
  * Browsers that open a window in the running copy when started again on the same profile. A
  * macOS reopen event would do it too, but asks the person for permission to control the app.
  */
-const reopensViaProfile = (id: NativeExternalAppId) => id === "brave" || id === "zen";
+const reopensWindow = (id: NativeExternalAppId) => id === "brave" || id === "zen";
 
 /** Zen's isolation flags make a second start ignore the running copy; the profile still pins it. */
 function reopenLaunch(args: readonly string[], env: NodeJS.ProcessEnv) {
@@ -2905,6 +2950,14 @@ function createSingleNativeExternalApp(
     return recorded;
   }
 
+  async function hexStart(pid: number) {
+    const tool = await (runner.storeToolPath ?? storeToolPath)();
+    const { stdout } = await runner.execFile(tool, ["--hex-start", String(pid), managedAppPath]);
+    const stamp = stdout.trim();
+    if (!/^\d{9,12}\.\d{6}$/.test(stamp)) throw new Error("Could not verify the Hex process.");
+    return stamp;
+  }
+
   async function anarlogStart(pid: number, mode: "start" | "status") {
     try {
       const tool = await (runner.storeToolPath ?? storeToolPath)();
@@ -3060,7 +3113,8 @@ function run([id]) {
           parsed.source !== "managed" ||
           parsed.appPath !== managedAppPath ||
           (manifest.id === "hex"
-            ? command !== executable + " app"
+            ? command !== executable + " app" ||
+              (parsed.started !== undefined && parsed.started !== (await hexStart(parsed.pid)))
             : command !== executable && !command.startsWith(executable + " "))
         ) {
           return null;
@@ -3995,6 +4049,7 @@ function run([id]) {
         appPath: detected.appPath,
         ...(started ? { started } : {}),
         ...(manifest.id === "meetily" ? { started: await meetingStart(pid, managedAppPath) } : {}),
+        ...(manifest.id === "hex" ? { started: await hexStart(pid) } : {}),
         ...(anarlog ? { started: anarlog.started } : {}),
       }),
     );
@@ -4085,56 +4140,86 @@ function run([id]) {
           `Quit the running isolated ${manifest.name} instance before launching with opt-in local WebExtensions.`,
         );
       }
-      if (running && running.appPath === detected.appPath) {
+      const isolatedProfile = [
+        "ghostty",
+        "zed",
+        "zen",
+        "brave",
+        "bruno",
+        "hex",
+        "handy",
+        "meetily",
+        "openwhispr",
+        "anarlog",
+      ].includes(manifest.id);
+      if (
+        running &&
+        (running.source === "managed" || isolatedProfile) &&
+        running.appPath === detected.appPath
+      ) {
         const currentState = await readState();
         await attachLaunchTools(running.pid, running.appPath, currentState.enabledMods);
         // A bare Launch Services retry can race process exit and reopen the personal profile.
-        const useReopenEvent = !reopensViaProfile(manifest.id);
-        const verifyProcess = async () => {
-          const current = await readRecordedLaunch();
-          if (
-            !current ||
-            current.pid !== running.pid ||
-            current.started !== running.started ||
-            current.source !== running.source ||
-            current.appPath !== detected.appPath
-          )
-            throw new Error(`${manifest.name} closed or changed while opening.`);
-        };
-        if (useReopenEvent) await verifyProcess();
-        const showError = () => new Error(`Could not show the running ${manifest.name} window.`);
-        let stdout: string;
-        try {
-          ({ stdout } = await runner.execFile("/usr/bin/osascript", [
-            "-l",
-            "JavaScript",
-            "-e",
-            activateProfileWindow,
-            String(running.pid),
-            detected.execPath,
-            ...(useReopenEvent ? [detected.appPath, manifest.bundleId] : []),
-          ]));
-        } catch (error) {
-          if (!useReopenEvent) throw error;
-          // The command contains the private executable and bundle paths.
-          throw showError();
-        }
-        if (useReopenEvent) {
-          const status = await statusImpl();
-          await verifyProcess();
-          if (!status.verified || !status.running || !/^[1-9]\d*$/.test(stdout.trim()))
+        if (isolatedProfile) {
+          const tray = ["handy", "meetily", "openwhispr", "anarlog"].includes(manifest.id);
+          const verifyTrayProcess = async () => {
+            const current = await readRecordedLaunch();
+            if (
+              !running.started ||
+              !current ||
+              current.pid !== running.pid ||
+              current.started !== running.started ||
+              current.source !== "managed" ||
+              current.appPath !== detected.appPath
+            )
+              throw new Error(`${manifest.name} closed or changed while opening.`);
+          };
+          if (tray) await verifyTrayProcess();
+          const recovery = `Open ${manifest.name} from the menu bar, or quit it and try again.`;
+          const showError = () =>
+            new Error(`Could not show the running ${manifest.name} window. ${recovery}`);
+          let stdout: string;
+          try {
+            if (manifest.id === "hex") {
+              const run = await hexCommand(running.appPath, profileDir);
+              if (!(await sameHexProcess(run, running.pid))) throw showError();
+              await run(["window", "show"]);
+              if (!(await sameHexProcess(run, running.pid))) throw showError();
+            }
+            ({ stdout } = await runner.execFile("/usr/bin/osascript", [
+              "-l",
+              "JavaScript",
+              "-e",
+              activateProfileWindow,
+              String(running.pid),
+              detected.execPath,
+              ...(tray ? [detected.appPath, manifest.bundleId] : []),
+            ]));
+          } catch (error) {
+            if (!tray && manifest.id !== "hex") throw error;
+            // The command contains the private executable and bundle paths.
             throw showError();
-          return status;
+          }
+          if (manifest.id === "hex" && !/^[1-9]\d*$/.test(stdout.trim())) throw showError();
+          if (tray) {
+            const status = await statusImpl();
+            await verifyTrayProcess();
+            if (stdout.trim() === "denied")
+              throw new Error(`macOS refused to reopen ${manifest.name}. ${recovery}`);
+            if (stdout.trim() === "starting")
+              throw new Error(`${manifest.name} is still starting. Try Open again in a moment.`);
+            if (!status.verified || !status.running || !/^[1-9]\d*$/.test(stdout.trim()))
+              throw showError();
+            return status;
+          }
+          if (stdout.trim() === "0" && reopensWindow(manifest.id)) {
+            await reopenWindow(running.pid, detected, resolvedOptions, currentState.enabledMods);
+          }
         }
-        if (stdout.trim() === "0") {
-          await reopenWindow(running.pid, detected, resolvedOptions, currentState.enabledMods);
-        }
-
         return statusImpl();
       }
-
       if (running && manifest.guardWhileRunning) {
-        throw new Error(`Quit the running copy of ${manifest.name} before opening this one.`);
+        return statusImpl();
       }
 
       const state = await readState();

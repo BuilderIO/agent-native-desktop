@@ -238,6 +238,7 @@ it.each(["hex", "meetily"])(
       await expect
         .element(screen.getByRole("button", { name: "Show " + app.name, exact: true }))
         .toBeEnabled();
+      expect(screen.getByText(/is open in a separate window/).query()).toBeNull();
       expect(screen.getByRole("button", { name: "Cancel", exact: true }).query()).toBeNull();
       const copy = screen.getByRole("button", { name: "Copy recording to Meetily" });
       if (id === "meetily") await expect.element(copy).toBeVisible();
