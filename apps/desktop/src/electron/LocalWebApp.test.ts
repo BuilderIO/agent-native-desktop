@@ -781,3 +781,33 @@ it("serves staticSite local web apps over a private socket, injects enabled mods
   expect(await page(restoredServer)).not.toContain("/__local-web/");
   await restoredServer.stop();
 });
+
+it("opens the existing JSON Crack export offline until a replacement is installed", async () => {
+  const { jsoncrack } = await import("./localWeb/jsoncrack.ts");
+  const app = createLocalWebApp(base, jsoncrack);
+  const put = async (version: string) => {
+    const site = NodePath.join(base, "runtime", version, "site");
+    await NodeFSP.mkdir(site, { recursive: true });
+    await NodeFSP.writeFile(
+      NodePath.join(site, "editor.html"),
+      "<html><head></head><body>" + version + "</body></html>",
+    );
+  };
+  await put("5.0.0");
+  const profile = NodePath.join(base, "profile");
+  await NodeFSP.mkdir(profile);
+  await NodeFSP.writeFile(NodePath.join(profile, "saved.json"), "saved");
+  const mod = jsoncrack.mods![0]!.id;
+  await app.setMod(mod, true);
+  vi.mocked(unpackPinnedTool).mockRejectedValue(new Error("offline"));
+  expect(await page(await start(app))).toContain("5.0.0</body>");
+  expect(unpackPinnedTool).not.toHaveBeenCalled();
+  await expect(
+    installLocalWebRuntime(jsoncrack, base, new AbortController().signal),
+  ).rejects.toThrow("offline");
+  expect(await page(await start(app))).toContain("5.0.0</body>");
+  await put(jsoncrack.version);
+  expect(await page(await start(app))).toContain(jsoncrack.version);
+  expect(await NodeFSP.readFile(NodePath.join(profile, "saved.json"), "utf8")).toBe("saved");
+  expect(await app.mods()).toContainEqual(expect.objectContaining({ id: mod, enabled: true }));
+});

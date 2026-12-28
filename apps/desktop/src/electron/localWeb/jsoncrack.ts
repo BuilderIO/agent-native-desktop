@@ -52,6 +52,7 @@ export const jsoncrack: LocalWebManifest = {
   },
   staticSite: {
     root: "site",
+    previousVersion: "5.0.0",
     build: {
       sourceRoot: sourceFolder,
       prereqFilters: ["jsoncrack-react"],
