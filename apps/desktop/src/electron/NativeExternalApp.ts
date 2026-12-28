@@ -63,6 +63,12 @@ import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
 import { KDENLIVE_NATIVE_MANIFEST } from "./KdenliveSupport.ts";
+import {
+  isOfficeCadAppId,
+  OFFICE_CAD_APP_IDS,
+  OFFICE_CAD_NATIVE_MANIFESTS,
+  type OfficeCadAppId,
+} from "./OfficeCadSupport.ts";
 import { ANARLOG_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/AnarlogSupport.ts";
 import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
@@ -106,37 +112,48 @@ import {
   NATIVE_BROWSER_APP_IDS,
   NATIVE_BROWSER_MANIFESTS,
   resolveBrowserLaunchOptions,
-  supportsLocalWebExtensionLaunch,
+  supportsLocalWebExtensionLaunch as upstreamSupportsLocalWebExtensionLaunch,
   type NativeBrowserAppId,
 } from "./NativeBrowserSupport.ts";
 
-export { NATIVE_BROWSER_APP_IDS, supportsLocalWebExtensionLaunch, type NativeBrowserAppId };
+export { NATIVE_BROWSER_APP_IDS, type NativeBrowserAppId };
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
 import type {
   NativeExternalStoredState,
   NativeExternalProfileCleanupResult,
-  NativeExternalAppId,
+  NativeExternalAppId as UpstreamNativeExternalAppId,
   NativeExternalLaunchOptions,
-  NativeExternalAppStatus,
-  NativeExternalEditSession,
+  NativeExternalAppStatus as UpstreamNativeExternalAppStatus,
+  NativeExternalEditSession as UpstreamNativeExternalEditSession,
   ManagedJsonKeyRecord,
   ManagedJsonParentRecord,
-  NativeExternalManifest,
+  NativeExternalManifest as UpstreamNativeExternalManifest,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
 export type {
-  NativeExternalAppId,
   NativeExternalLaunchOptions,
   NativeExternalModSpec,
-  NativeExternalAppStatus,
-  NativeExternalEditSession,
   ManagedJsonKeyRecord,
   ManagedJsonParentRecord,
   NativeExternalStoredState,
   NativeExternalProfileCleanupResult,
-  NativeExternalManifest,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
+
+export type NativeExternalAppId = UpstreamNativeExternalAppId | OfficeCadAppId;
+export type NativeExternalAppStatus = Omit<UpstreamNativeExternalAppStatus, "id"> & {
+  readonly id: NativeExternalAppId;
+};
+export type NativeExternalEditSession = Omit<UpstreamNativeExternalEditSession, "status"> & {
+  readonly status: NativeExternalAppStatus;
+};
+export type NativeExternalManifest = Omit<UpstreamNativeExternalManifest, "id"> & {
+  readonly id: NativeExternalAppId;
+};
+
+export function supportsLocalWebExtensionLaunch(id: NativeExternalAppId): boolean {
+  return !isOfficeCadAppId(id) && upstreamSupportsLocalWebExtensionLaunch(id);
+}
 export class MeetilyModelsRequired extends Schema.TaggedError<MeetilyModelsRequired>()(
   "MeetilyModelsRequired",
   { message: Schema.String },
@@ -2514,6 +2531,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   },
   meetily: meetilyManifest(meetilyToolListings),
   ...NATIVE_BROWSER_MANIFESTS,
+  ...OFFICE_CAD_NATIVE_MANIFESTS,
 };
 
 export function isNativeExternalAppId(id: string): id is NativeExternalAppId {
@@ -3193,7 +3211,8 @@ function run([id]) {
         manifest.id === "musescore" ||
         manifest.id === "helio" ||
         manifest.id === "kdenlive" ||
-        manifest.id === "hex"
+        manifest.id === "hex" ||
+        isOfficeCadAppId(manifest.id)
       ) {
         const executable = NodePath.join(
           managedAppPath,
@@ -4456,11 +4475,15 @@ function run([id]) {
         await install();
     }
     return serialize(async () => {
-      const resolvedOptions = await resolveBrowserLaunchOptions(
-        manifest.id,
-        manifest.name,
-        options,
-      );
+      const resolvedOptions = isOfficeCadAppId(manifest.id)
+        ? options?.localExtensionDirs?.length
+          ? (() => {
+              throw new Error(
+                `${manifest.name} does not support local WebExtension launch options.`,
+              );
+            })()
+          : {}
+        : await resolveBrowserLaunchOptions(manifest.id, manifest.name, options);
       await recoverCompositor();
       let unverified = false;
       const detected = await detectInstall(() => {
@@ -4511,6 +4534,7 @@ function run([id]) {
         "openwhispr",
         "anarlog",
         "kdenlive",
+        ...OFFICE_CAD_APP_IDS,
       ].includes(manifest.id);
       if (
         running &&

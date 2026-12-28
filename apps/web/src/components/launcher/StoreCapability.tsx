@@ -42,6 +42,11 @@ function scope(app: Listing) {
     if (app.id === "kdenlive") return "kdenlive";
     if (app.id === "handy") return "handy";
     if (app.id === "mixxx") return "mixxx";
+    if (app.id === "libreoffice") return "libreoffice";
+    if (app.id === "freecad") return "freecad";
+    if (app.id === "thunderbird") return "thunderbird";
+    if (app.id === "zettlr") return "zettlr";
+    if (app.id === "mucommander") return "mucommander";
     if (app.id === "dbeaver") return "sql";
     if (app.id === "appflowy") return "documents";
     return app.id === "mailspring" ? "mailspring" : "native";
@@ -126,6 +131,16 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Handy needs an Apple silicon Mac, a speech model, Microphone and Accessibility. If you already have Handy, use that copy. Quit Handy before switching from Finder to Agent-Native. Handy’s setup turns on Launch at Login. To keep it off, switch it off during setup or later in Handy under Advanced > Launch on Startup.`;
       case "mixxx":
         return gt`Mixxx opens in its own native window with a dedicated offline library folder. Check the Mods tab for classic VU meters and interface scaling.`;
+      case "libreoffice":
+        return gt`LibreOffice opens in its own native window with an isolated user profile on an Apple silicon Mac. Your existing LibreOffice settings and templates stay separate.`;
+      case "freecad":
+        return gt`FreeCAD requires an Apple silicon Mac with macOS 15 or later. It opens in its own native window with isolated configuration and data folders so any existing FreeCAD setup stays separate.`;
+      case "thunderbird":
+        return gt`Thunderbird opens in its own native window with a separate profile folder. Your existing Thunderbird mail profiles and accounts are never opened or changed.`;
+      case "zettlr":
+        return gt`Zettlr opens in its own native window with an isolated data folder on an Apple silicon Mac. Your existing Zettlr settings, themes and workspaces stay separate.`;
+      case "mucommander":
+        return gt`muCommander opens in its own native window with isolated preferences and cache folders on an Apple silicon Mac. Any existing muCommander bookmarks and settings stay separate.`;
       case "native":
         return gt`This app opens separately. Check the Mods tab for add-on availability.`;
       case "chrome-devtools":

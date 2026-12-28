@@ -36,6 +36,7 @@ const collections = [
       "svgedit",
       "jspaint",
       "compositor",
+      "freecad",
     ],
   },
   {
@@ -101,6 +102,8 @@ const collections = [
       "brain-2",
       "stackedit",
       "readest",
+      "libreoffice",
+      "zettlr",
     ],
   },
   {
@@ -120,12 +123,12 @@ const collections = [
   {
     id: "utilities",
     title: msg("Browsers and utilities"),
-    apps: ["zen", "brave", "rustyfiles", "syncthing", "open-webui", "worldmonitor"],
+    apps: ["zen", "brave", "rustyfiles", "syncthing", "open-webui", "worldmonitor", "mucommander"],
   },
   {
     id: "communication",
     title: msg("Communication"),
-    apps: ["mail-2", "slack-2", "mailspring", "mailcraft", "clips", "skyline"],
+    apps: ["mail-2", "slack-2", "mailspring", "mailcraft", "clips", "skyline", "thunderbird"],
   },
   {
     id: "productivity",
