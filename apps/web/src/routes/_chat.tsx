@@ -1,7 +1,6 @@
 import {
   WorkspaceAppHost,
   WorkspaceAppLayout,
-  useWorkspaceApp,
   useWorkspaceAppCache,
   useInstalledWorkspaceAppEntries,
   hideWorkspaceApp,
@@ -47,13 +46,13 @@ import { grantSelectedChartRead } from "~/components/launcher/editorBridge";
 import { threadEnvironment } from "~/state/threads";
 import { watchEditorAnswer } from "~/components/launcher/editorReply";
 import { LauncherSurface } from "~/components/launcher/LauncherSurface";
+import { ListingAccountBack, useLauncherPresentation } from "~/components/launcher/ListingAccount";
 import { AppPanePicker } from "~/components/launcher/AppPanePicker";
 import { LauncherTabs } from "~/components/launcher/LauncherTabs";
 import {
   isChatShown,
   setEditor,
   setPickerOpen,
-  useLibrary,
   useReportInstalledApps,
 } from "~/components/launcher/library";
 import { showAppMention } from "~/components/launcher/modAppChat";
@@ -268,21 +267,13 @@ function ChatRouteLayout() {
     pausedStarterMods,
   });
   const navigate = useNavigate();
-  const workspaceApp = useWorkspaceApp();
-  // An editor's side chat is only a chat: never the launcher, My Apps or a nested app.
-  const {
-    sideChat,
-    pickerOpen,
-    active,
-    tabs,
-    panel,
-    modsBesideChat,
-    styleWorkspace,
-    appPaneHidden,
-  } = useLibrary();
-  const editorChatOpen = sideChat;
+  const { launcher, workspaceApp, signingIn, editorChatOpen } = useLauncherPresentation();
+  const { pickerOpen, active, tabs, panel, modsBesideChat, styleWorkspace, appPaneHidden } =
+    launcher;
   const workspaceAppCache = useWorkspaceAppCache();
-  const appMode = useWorkspaceAppMode();
+  const workspaceMode = useWorkspaceAppMode();
+  // Account temporarily fills the pane without changing the layout of the next app.
+  const appMode = signingIn ? "fullPage" : workspaceMode;
   const router = useRouter();
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const { shownTarget, modalOpen } = useShownThreadRouteTarget();
@@ -407,6 +398,7 @@ function ChatRouteLayout() {
       modalOpen ||
       !shownThreadAppKey ||
       threadSelection.current !== shownThreadAppKey ||
+      signingIn ||
       selectedWorkspaceAppKey() !== selectedAppKey ||
       styleWorkspace
     )
@@ -427,6 +419,7 @@ function ChatRouteLayout() {
     selectedTab,
     selectedName,
     chatVisible,
+    signingIn,
     styleWorkspace,
   ]);
   const layout = useLauncherThreads((threads) =>
@@ -442,10 +435,10 @@ function ChatRouteLayout() {
   // Only an app change is recorded: right after a thread switch the previous thread's app is still shown.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- records the shell's app selection, an external store, against the shown thread
   useEffect(() => {
-    if (recordedAppKey.current === selectedAppKey) return;
+    if (signingIn || recordedAppKey.current === selectedAppKey) return;
     recordedAppKey.current = selectedAppKey;
     if (shownThreadAppKey) rememberThreadApp(shownThreadAppKey, selectedAppKey);
-  }, [selectedAppKey, shownThreadAppKey]);
+  }, [selectedAppKey, shownThreadAppKey, signingIn]);
   async function openShortcutThread(entry: ShellAppEntry) {
     const environmentId = readPrimaryEnvironmentId();
     if (!environmentId) return false;
@@ -681,7 +674,7 @@ function ChatRouteLayout() {
               inert={!paneVisible}
             >
               {/* The right-pane header: app tabs, "+", Mods and the pane close. Library editors mount their own in LauncherSurface, never both. */}
-              {paneVisible ? <LauncherTabs /> : null}
+              {paneVisible ? signingIn ? <ListingAccountBack /> : <LauncherTabs /> : null}
               <div className="relative min-h-0 flex-1">
                 {showWorkspacePicker ? (
                   <div className="absolute inset-0 z-10 bg-background">

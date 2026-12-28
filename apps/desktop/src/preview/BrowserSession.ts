@@ -1,3 +1,4 @@
+import { usePreviewGatewayHeaders } from "../native/DesktopGatewayOrigin.ts";
 import * as CustomAppLocalSession from "./CustomAppLocalSession.ts";
 import {
   customAppNavigationAllowed,
@@ -1463,12 +1464,13 @@ ${{ url: truncateForPrompt(url) }}`),
               { useSystemPicker: false },
             );
           }
+          const gatewayHeaders = usePreviewGatewayHeaders(browserSession);
           const clientHints = lowEntropyClientHints(process.versions.chrome, platform);
           // Electron adds client hints to subresources only; sites that compare them across a session reject navigations without them.
           browserSession.webRequest.onBeforeSendHeaders(
             { urls: ["http://*/*", "https://*/*"] },
             ({ url, method, resourceType, requestHeaders }, callback) => {
-              let next = requestHeaders;
+              let next = gatewayHeaders({ url, requestHeaders });
               if (
                 (resourceType === "mainFrame" || resourceType === "subFrame") &&
                 !Object.keys(requestHeaders).some((name) => name.toLowerCase() === "sec-ch-ua") &&

@@ -41,7 +41,7 @@ type Community = {
   app: string;
   author?: string | undefined;
   powerful: boolean;
-  report?: { repo: string; revision: string } | undefined;
+  report?: { repo: string; revision: string; receiptId?: string } | undefined;
   warnings: readonly string[];
   hosts: readonly string[];
   files: readonly string[];
@@ -391,7 +391,13 @@ export async function installImportedMod(
         // Linked and ZIP manifests can claim any author. Only credit a directory-bound repository.
         author: repo?.split("/")[0],
         powerful: t3 || !!editorSourceById(id),
-        ...(listed && { report: { repo: listed.repo, revision: listed.revision } }),
+        ...(listed && {
+          report: {
+            repo: listed.repo,
+            revision: listed.revision,
+            ...(listed.id && { receiptId: listed.id }),
+          },
+        }),
         ...safety,
         checker,
         ai: checker ? "consent" : "unavailable",

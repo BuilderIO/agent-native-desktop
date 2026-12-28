@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A reviewed ZIP is staged in a private folder and the an-mod CLI runs as a separate process.
+import { isValidCommunityRepo, validListingText } from "./CommunityApps.ts";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
 import * as NodeCrypto from "node:crypto";
@@ -82,10 +83,7 @@ interface Staged {
 }
 
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const ownerName = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
-const repoName = /^[\w.-]{1,100}$/;
 const hostName = /^[a-z0-9.-]{1,253}(?::\d{1,5})?$/i;
-const unsafeText = /[\p{Cc}\p{Bidi_Control}\uFFFD]/u;
 const maxStaged = 16;
 const runLimitMs = 30 * 60_000;
 const notPortable =
@@ -101,9 +99,7 @@ export class NotFullSourceError extends Error {
 }
 
 const plain = (value: unknown, max: number) =>
-  typeof value === "string" && value.trim() !== "" && value.length <= max && !unsafeText.test(value)
-    ? value.trim()
-    : undefined;
+  validListingText(value, max) ? value.trim() : undefined;
 
 function describe(manifestBytes: Buffer, patchBytes: Buffer) {
   const manifest = parseJson(manifestBytes) as Record<string, unknown> | null;
@@ -111,7 +107,6 @@ function describe(manifestBytes: Buffer, patchBytes: Buffer) {
   const hosts = metadata?.networkHosts ?? [];
   const app = manifest?.app;
   const target = manifest?.target as { repo?: unknown; subdir?: unknown } | undefined;
-  const [owner, name, ...extra] = typeof target?.repo === "string" ? target.repo.split("/") : [];
   const title = plain(manifest?.title, 120);
   const summary = plain(manifest?.summary, 600);
   const author = plain(manifest?.author, 80);
@@ -123,14 +118,7 @@ function describe(manifestBytes: Buffer, patchBytes: Buffer) {
     typeof manifest.id !== "string" ||
     !slug.test(manifest.id) ||
     target?.subdir !== "." ||
-    !owner ||
-    !name ||
-    extra.length ||
-    !ownerName.test(owner) ||
-    !repoName.test(name) ||
-    name === "." ||
-    name === ".." ||
-    name.includes("..") ||
+    !isValidCommunityRepo(target.repo) ||
     !title ||
     !summary ||
     !Array.isArray(hosts) ||
@@ -148,7 +136,7 @@ function describe(manifestBytes: Buffer, patchBytes: Buffer) {
   return {
     patch,
     hosts: hosts as string[],
-    repo: `${owner}/${name}`,
+    repo: target.repo,
     app,
     title,
     summary,
