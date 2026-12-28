@@ -451,7 +451,9 @@ type CanvasPost = {
 };
 const posts = new Map<string, CanvasPost>();
 
+let chatEpoch = 0;
 export function leaveCanvasChat(threadId: string) {
+  chatEpoch++;
   for (const key of posts.keys())
     if (key.startsWith("assistant-discussion-mention:" + threadId + ":")) posts.delete(key);
 }
@@ -824,6 +826,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     });
   }
   const posted = new Set<string>();
+  let latestPin = 0;
   // A guest can only stop a delivery it started on this port.
   const stops = new Map<string, () => void>();
   async function mention(raw: unknown, connected: (handle: string) => void) {
@@ -842,10 +845,13 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       !roster()?.assistants.length &&
       !roster()?.editorRecipients?.length;
     posted.add(deliveryId);
+    const pinNumber = app === "figcraft" ? ++latestPin : undefined;
+    const departure = chatEpoch;
+    const superseded = () => pinNumber !== undefined && pinNumber !== latestPin;
     let delivered = false;
     try {
       const handle = connecting ? await connectRecipient() : requested;
-      if (!handle) return false;
+      if (!handle || superseded()) return false;
       const target = roster();
       if (
         !target ||
@@ -914,6 +920,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
               read: false,
               busy: false,
               current: () =>
+                !superseded() &&
                 epoch === documentEpoch &&
                 mentionsEnabled &&
                 !lifetime.signal.aborted &&
@@ -962,9 +969,18 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           ...message,
           ...(canvas && {
             bindCanvas(threadId: string) {
-              if (lifetime.signal.aborted || bound || answered) return;
+              if (
+                lifetime.signal.aborted ||
+                bound ||
+                answered ||
+                superseded() ||
+                epoch !== documentEpoch ||
+                (pinNumber !== undefined && departure !== chatEpoch)
+              )
+                return false;
               bound = "assistant-discussion-mention:" + threadId + ":" + message.deliveryId;
               posts.set(bound, canvas);
+              return true;
             },
           }),
           ...(provider ? { editorProvider: provider.editorProvider } : {}),

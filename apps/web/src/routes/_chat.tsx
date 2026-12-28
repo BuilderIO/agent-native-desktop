@@ -208,7 +208,7 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
         ),
       );
       const ref = { environmentId: activeEnvironmentId, threadId };
-      if (isCanvasRead(threadId)) bindCanvas?.(threadId);
+      if (isCanvasRead(threadId) && !bindCanvas?.(threadId)) return false;
       // The prompt and its live answer belong in the visible chat beside the app.
       void showAppMention(router, appKey, ref);
       if (appKey.startsWith("editor:") && response) {

@@ -2646,6 +2646,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           const session = yield* mcpSessions.read(thread);
           if (session?.revokeCanvas) yield* session.revokeCanvas;
         });
+        const closePin = Effect.fnUntraced(function* (nativeThreadId: string) {
+          const pin = isolatedThreads.get(nativeThreadId);
+          if (!pin) return;
+          isolatedThreads.delete(nativeThreadId);
+          yield* endPin(pin.thread);
+        }, Effect.uninterruptible);
         // Older Codex drops client developer messages during compaction but only resends additionalContext
         // when it changes. Restore after turn/completed: items injected mid-turn make the turn sample again.
         const restoreAdditionalContext = Effect.fn("CodexAdapter.restoreAdditionalContext")(
@@ -3138,7 +3144,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               return Effect.void;
             }
             orphanTurns.delete(nativeThreadId);
-            return Effect.asVoid(Deferred.succeed(orphan.ended, undefined));
+            return closePin(nativeThreadId).pipe(
+              Effect.andThen(Deferred.succeed(orphan.ended, undefined)),
+              Effect.asVoid,
+            );
           });
         const recordNativeGoal = (
           nativeThreadId: string,
@@ -6676,7 +6685,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             const closing = threadClosings.get(payload.threadId);
             threadClosings.delete(payload.threadId);
             loadedConfig.delete(payload.threadId);
-            isolatedThreads.delete(payload.threadId);
+            yield* closePin(payload.threadId);
             yield* endOrphanTurn(payload.threadId);
             if (closing !== undefined) yield* Deferred.succeed(closing, undefined);
           }).pipe(
@@ -10255,6 +10264,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             },
             (effect, threadInput) =>
               effect.pipe(
+                Effect.onExit((exit) => {
+                  const thread = threadInput.threadId ?? threadInput.providerThread.appThreadId;
+                  return Exit.isFailure(exit) && thread && isCanvasRead(thread)
+                    ? endPin(thread)
+                    : Effect.void;
+                }),
                 Effect.mapError((cause) =>
                   isCodexActiveWriterError(cause)
                     ? new ProviderAdapter.ProviderAdapterThreadInUseError({
@@ -10555,7 +10570,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               sessionApprovals.delete(nativeThreadId);
               // Another writer can take an unloaded thread, so its goal is no longer T3's to pause.
               restartLoads.delete(nativeThreadId);
-              isolatedThreads.delete(nativeThreadId);
+              yield* closePin(nativeThreadId);
               // Archive also unloads, inline and without thread/closed; resumeNativeThread
               // unarchives it on the next turn.
               if (unloadInput.archive === true) {

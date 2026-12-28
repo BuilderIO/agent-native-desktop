@@ -2154,7 +2154,36 @@ it.effect("restricts a canvas credential to preview and revokes it after the pin
           assert.isUndefined(yield* sessions.read(threadId));
           continue;
         }
-        yield* open;
+        const runtime = yield* open;
+        assert.isUndefined(yield* sessions.read(threadId));
+        const providerThread = makeProviderThread({
+          idAllocator,
+          threadId,
+          providerSessionId,
+          now: yield* DateTime.now,
+        });
+        const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
+        const runId = idAllocator.derive.run({ threadId, ordinal: 1 });
+        yield* runtime.startTurn({
+          appThread: (yield* projectionStore.getThreadProjection(threadId)).thread,
+          threadId,
+          runId,
+          runOrdinal: 1,
+          providerTurnOrdinal: 1,
+          attemptId: idAllocator.derive.runAttempt({ runId, attemptOrdinal: 1 }),
+          rootNodeId: idAllocator.derive.rootNode({ runId }),
+          providerThread,
+          message: {
+            createdBy: "user",
+            creationSource: "web",
+            messageId: yield* idAllocator.allocate.message({ threadId, ordinal: 1 }),
+            text: "turn",
+            attachments: [],
+          },
+          modelSelection,
+          runtimePolicy,
+        });
+
         const config = yield* sessions.read(threadId);
         assert.isDefined(config?.revokeCanvas);
         assert.isUndefined(config?.tools);

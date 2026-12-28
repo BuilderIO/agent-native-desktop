@@ -98,7 +98,7 @@ const visible = () => true;
 const createVisibleContent = (...args: Parameters<typeof createVisibleContentResult>) =>
   createVisibleContentResult(...args).then((result) => result.applied);
 type MentionDelivery = {
-  bindCanvas?: (threadId: string) => void;
+  bindCanvas?: (threadId: string) => boolean;
   response: { send(text: string): void; stopRequested?: AbortSignal };
 };
 
@@ -371,6 +371,8 @@ it.each([
   ["photo-copy-1", "reply"],
   ["figcraft", "switch tabs"],
   ["figcraft", "switch chats"],
+  ["figcraft", "late delivery"],
+  ["figcraft", "leave during delivery"],
   ["figcraft", "hide pane"],
   ["figcraft", "hide chat"],
   ["figcraft", "return to page"],
@@ -451,6 +453,34 @@ it.each([
     await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 5, ok: false }));
     expect(deliver).toHaveBeenCalledTimes(1);
     deliver.mockClear();
+    if (action === "late delivery" || action === "leave during delivery") {
+      const chats = createShownChats();
+      const show = (thread: string) =>
+        chats.show(scopeThreadRef(EnvironmentId.make("local"), ThreadId.make(thread)));
+      setEditor(id, true);
+      show("chat");
+      const pending = Promise.withResolvers<boolean>();
+      deliver.mockReturnValueOnce(pending.promise);
+      port.postMessage({ type: "mention", mention, id: 2 });
+      await vi.waitFor(() => expect(deliver).toHaveBeenCalledOnce());
+      const first = (deliver.mock.calls[0] as unknown as [string, string, MentionDelivery])[2];
+      if (action === "late delivery") {
+        port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "second" }, id: 3 });
+        await vi.waitFor(() =>
+          expect(received).toContainEqual({ type: "result", id: 3, ok: true }),
+        );
+        const second = (deliver.mock.calls[1] as unknown as [string, string, MentionDelivery])[2];
+        expect(second.bindCanvas?.("other-chat")).toBe(true);
+        expect(canvasPost("assistant-discussion-mention:other-chat:second")?.app).toBe(app);
+      } else show("other-chat");
+      const accepted = first.bindCanvas?.("chat");
+      pending.resolve(accepted === true);
+      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: false }));
+      show("other-chat");
+      show("chat");
+      expect(canvasPost("assistant-discussion-mention:chat:post")).toBeUndefined();
+      return;
+    }
     port.postMessage({ type: "mention", mention, id: 2 });
     await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: true }));
     expect(deliver).toHaveBeenCalledExactlyOnceWith(
@@ -487,6 +517,7 @@ it.each([
       port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "second" }, id: 5 });
       await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 5, ok: true }));
       const second = (deliver.mock.calls[1] as unknown as [string, string, MentionDelivery])[2];
+      expect(canvasPost(messageId)).toBeUndefined();
       second.bindCanvas?.("other-chat");
       const secondId = "assistant-discussion-mention:other-chat:second";
       expect(canvasPost(secondId)?.app).toBe(app);

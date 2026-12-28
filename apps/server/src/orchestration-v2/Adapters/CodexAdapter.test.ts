@@ -1065,6 +1065,40 @@ describe("CodexAdapter session lifecycle & initialize", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("revokes a FigCraft login on thread close without a terminal event", () =>
+    Effect.gen(function* () {
+      const pin = ThreadId.make("assistant-discussion-canvas-read-close");
+      const { harness, controller } = yield* openCodexHarness({
+        ensureThread: false,
+        client: {
+          onRequest: (method, _params, _ctrl, fallback) =>
+            method === "thread/start"
+              ? Effect.succeed({
+                  isolatedDynamicTools: true,
+                  thread: { id: "pin-close", createdAt: 1, updatedAt: 1 },
+                })
+              : fallback(),
+        },
+      });
+      yield* harness.ensureThread({ threadId: pin });
+      let revoked = false;
+      yield* (yield* McpProviderSessions.McpProviderSessions).set({
+        environmentId: EnvironmentId.make("test"),
+        threadId: pin,
+        providerSessionId: "pin-credential",
+        providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+        endpoint: "http://127.0.0.1:43123/mcp",
+        authorizationHeader: "Bearer pin",
+        browserToolsAvailable: false,
+        revokeCanvas: Effect.sync(() => {
+          revoked = true;
+        }),
+      });
+      yield* controller.emitNotification("thread/closed", { threadId: "pin-close" });
+      assert.isTrue(revoked);
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect.each(["2025-06-18", "2025-11-25"])(
     "isolates a FigCraft pin with MCP %s",
     (protocolVersion) =>
