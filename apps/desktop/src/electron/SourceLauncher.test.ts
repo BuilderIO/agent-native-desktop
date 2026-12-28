@@ -51,6 +51,7 @@ const desktop = vi.hoisted(() => ({
   updateShortcut: vi.fn<(enabled: () => boolean) => void>(),
   syncMac: vi.fn(async () => {}),
   workActive: vi.fn(() => false),
+  phoneVersion: vi.fn(async (): Promise<string | undefined> => undefined),
   closeForReopen: vi.fn(async () => true),
   openPath: vi.fn(async () => ""),
   open: vi.fn(async (dir?: string) => dir ?? "stock"),
@@ -697,6 +698,14 @@ it("can recover an interrupted checkout before checking for an unsaved draft", a
 });
 
 it("checks a withdrawn commit before handing saved files to native tabs", async () => {
+  let edition: "saved" | "original" | "none" = "saved";
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    activeDist: async () =>
+      edition === "none"
+        ? undefined
+        : { dir: "fixture", id: edition, preview: false, original: edition === "original" },
+  });
   using studio = vi.spyOn(HyperFrames, "createHyperFrames");
   using code = vi.spyOn(OpenCode, "createOpenCode");
   using isolated = vi.spyOn(Isolated, "createIsolatedEditorTab");
@@ -717,6 +726,26 @@ it("checks a withdrawn commit before handing saved files to native tabs", async 
   ];
   expect(resolve).toHaveLength(ids.length);
   for (const active of resolve) await expect(active()).rejects.toThrow("A mod was blocked");
+  edition = "none";
+  for (const active of resolve) await expect(active()).resolves.toBeUndefined();
+  edition = "original";
+  for (const active of resolve) await expect(active()).resolves.toMatchObject({ original: true });
+  const tab = studio.mock.results[0]!.value as ReturnType<typeof HyperFrames.createHyperFrames>;
+  const token = Symbol("stock");
+  using session = vi.spyOn(tab, "sessionToken").mockReturnValue(token);
+  using opened = vi.spyOn(tab, "open").mockResolvedValue({ version: "stock" });
+  using close = vi.spyOn(tab, "close").mockResolvedValue(true);
+  await resolve[0]!();
+  const owner = windowOwner();
+  const open = () => app.handle({ action: "open", id: "hyperframes" }, owner);
+  await expect(open()).resolves.toMatchObject({ version: "stock" });
+  expect(close).not.toHaveBeenCalled();
+  const saved = Symbol("saved");
+  session.mockReturnValue(saved);
+  edition = "saved";
+  await expect(open()).rejects.toThrow("A mod was blocked");
+  expect(close).toHaveBeenCalledWith({ confirm: true, expectedSession: saved });
+  expect(opened).toHaveBeenCalledOnce();
 });
 
 it("blocks withdrawn kept editions on phone, MailCraft and update paths without blocking the original", async () => {
@@ -737,8 +766,10 @@ it("blocks withdrawn kept editions on phone, MailCraft and update paths without 
   const update = vi.fn(async () => {});
   let original = false;
   const phoneAssets = vi.fn(async () => new Map<string, Buffer>());
+  desktop.phoneVersion.mockResolvedValue("saved");
   editorHooks.wrap = (editions) => ({
     ...editions,
+    modVersion: async () => "saved",
     activeDist: async () => ({
       dir: "fixture",
       id: original ? "stock" : "saved",
@@ -819,6 +850,7 @@ it("blocks withdrawn kept editions on phone, MailCraft and update paths without 
     original = true;
     await expect(app.editorEdition(id)).resolves.toMatchObject({ id: "stock" });
   } finally {
+    desktop.phoneVersion.mockReset();
     await app.dispose();
   }
 });
@@ -2090,13 +2122,96 @@ it.each(["reviewedRemove", "reviewedUndo"] as const)(
   },
 );
 
+it("preserves active T3 work and removes two blocked versions without loading the older blocked one", async () => {
+  const older = "a".repeat(64);
+  const newer = "b".repeat(64);
+  let edition: string | undefined = newer;
+  desktop.phoneVersion.mockImplementation(async () => edition);
+  desktop.rollback.mockImplementation(async () => {
+    edition = edition === newer ? older : undefined;
+    return edition;
+  });
+  await using app = await fixture();
+  const owner = windowOwner();
+  try {
+    await NodeFSP.writeFile(
+      NodePath.join(app.root, "community-mods.json"),
+      JSON.stringify({
+        lastRevoked: [older, newer],
+        installed: [older, newer].map((sha) => ({
+          app: "t3",
+          sha,
+          title: "Blocked",
+          edition: sha,
+        })),
+      }),
+    );
+    const remove = (reviewedDigest: string) =>
+      app.handle({ action: "rollback", reviewedDigest }, owner);
+    desktop.workActive.mockReturnValueOnce(true);
+    await expect(remove(newer)).resolves.toMatchObject({ reopenBlocked: true });
+    expect(edition).toBe(newer);
+    await remove(newer);
+    await expect(app.handle({ action: "modRevoked" })).resolves.toMatchObject({
+      revoked: [{ sha: older, latest: true }],
+    });
+    expect(desktop.open).not.toHaveBeenCalled();
+    await remove(older);
+    await expect(app.handle({ action: "modRevoked" })).resolves.toEqual({ revoked: [] });
+  } finally {
+    desktop.phoneVersion.mockReset();
+    desktop.rollback.mockReset();
+  }
+});
+
+it.each(["rollback", "uninstall"])(
+  "clears stale stacked withdrawals on FigCraft %s and keeps other apps protected",
+  async (operation) => {
+    const sha = "a".repeat(64);
+    const id = "figcraft";
+    let edition: string | undefined = "store-on-top";
+    editorHooks.wrap = (editions) => ({
+      ...editions,
+      modVersion: async () => edition,
+      remove: async () => {
+        edition = undefined;
+      },
+      rollback: async () => {
+        edition = undefined;
+        return editions.status(id);
+      },
+    });
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "removed-"));
+    const file = NodePath.join(root.path, "community-mods.json");
+    const other = { app: "pdfcraft", sha, title: "Other", edition: "other" };
+    await NodeFSP.writeFile(
+      file,
+      JSON.stringify({
+        lastRevoked: [sha],
+        installed: [
+          other,
+          ...["theme", "shortcuts"].map((edition) => ({ app: id, sha, title: edition, edition })),
+        ],
+      }),
+    );
+    const launcher = createSourceLauncher(root.path, "t3code://app");
+    try {
+      if (operation === "rollback") await launcher.handle({ action: "editorRollback", id });
+      else await launcher.beforeEditorRemove(id);
+      expect(JSON.parse(await NodeFSP.readFile(file, "utf8")).installed).toEqual([other]);
+    } finally {
+      await launcher.dispose();
+    }
+  },
+);
+
 it("clears only the blocked edition after a packaged editor rolls back across versions", async () => {
   const id = "notecraft";
   const sha = "a".repeat(64);
   let edition = "blocked";
   editorHooks.wrap = (editions) => ({
     ...editions,
-    phoneVersion: async () => edition,
+    modVersion: async () => edition,
     rollbackVersion: async () => "previous",
   });
   const rollback = vi
