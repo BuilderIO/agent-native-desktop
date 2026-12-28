@@ -16,7 +16,6 @@ import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
 import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
 import { newThreadId } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { orchestrationEnvironment } from "~/state/orchestration";
 import { readThreadShells, resolveAppChatThread, waitForThreadShell } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { launcherThreadDefaults } from "./launcherThreadDefaults";
@@ -86,6 +85,7 @@ async function findOrCreate(
           (buildThread || (row.latestRun && !row.lineage.parentThreadId)),
       )
     ) {
+      const { orchestrationEnvironment } = await import("~/state/orchestration");
       const atom = orchestrationEnvironment.archivedShellSnapshot({ environmentId, input: {} });
       appAtomRegistry.refresh(atom);
       const snapshot = await Effect.runPromise(
