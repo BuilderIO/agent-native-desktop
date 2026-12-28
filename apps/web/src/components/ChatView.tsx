@@ -3899,8 +3899,7 @@ export default function ChatView(props: ChatViewProps) {
     }),
   );
   // Sending to a provider that is not installed or signed in only starts a run that fails.
-  const providerNeedsSetup =
-    canManageProviders &&
+  const providerRequiresSetup =
     phase !== "running" &&
     multipleModelSelections === null &&
     (activeProviderStatus === null
@@ -3909,6 +3908,7 @@ export default function ChatView(props: ChatViewProps) {
         connected.length === 0 &&
         (!checking || checkTimedOut === true)
       : welcomeSetupFor(activeProviderStatus) !== null);
+  const providerNeedsSetup = canManageProviders && providerRequiresSetup;
   const connectAiBeforeSend = useConnectAiBeforeSend({
     environmentId,
     appId: connectAiAppId,
@@ -3917,13 +3917,20 @@ export default function ChatView(props: ChatViewProps) {
     isCurrentThread: () => currentRouteThreadKeyRef.current === routeThreadKey,
     onConnected: applyConnectedAi,
   });
+  const transportRetry =
+    resumableRunId !== null &&
+    serverRuntime?.lastErrorClass === "transport_error" &&
+    serverRuntime.status === "failed";
+  const resumeAvailable =
+    canResume && (!transportRetry || !providerRequiresSetup) && missingWorkspace === null;
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
     activeThread,
     resumableRunId,
-    canResume: canResume && missingWorkspace === null,
+    transportRetry,
+    canResume: resumeAvailable,
     isSendBusy,
     isRevertingCheckpoint,
     threadDetailLoading,
@@ -4792,6 +4799,22 @@ export default function ChatView(props: ChatViewProps) {
               threadErrorCode={
                 threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null
               }
+              onRetry={
+                threadErrorIsServerRuntimeError &&
+                serverRuntime?.lastErrorClass === "transport_error" &&
+                resumableRunId !== null &&
+                canResume &&
+                !providerRequiresSetup &&
+                canOperateThread &&
+                !isSendBusy &&
+                !isResuming &&
+                !isRevertingCheckpoint &&
+                !threadDetailLoading &&
+                !activeEnvironmentUnavailable &&
+                missingWorkspace === null
+                  ? onComposerResumeStable
+                  : undefined
+              }
               threadErrorBannerKey={threadErrorBannerKey}
               setThreadError={setThreadError}
               setThreadErrorBannerDismissTick={setThreadErrorBannerDismissTick}
@@ -5166,7 +5189,7 @@ export default function ChatView(props: ChatViewProps) {
                                   queuedRunEdit.isSaving ||
                                   isResuming
                                 }
-                                canResume={canResume && missingWorkspace === null}
+                                canResume={resumeAvailable}
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
                                   !canOperateThread
