@@ -326,6 +326,7 @@ it("tells the draw.io chat it can edit the saved diagram file", () => {
     });
   };
   expect(note("drawio")).toContain("edit that file with your file tools");
+  expect(note("drawio")).toContain("Click here to synchronize");
   expect(note("ghostty")).not.toContain("edit that file with your file tools");
 });
 
