@@ -1472,10 +1472,12 @@ ${{ url: truncateForPrompt(url) }}`),
             { urls: ["http://*/*", "https://*/*"] },
             ({ url, method, resourceType, requestHeaders, webContentsId, frame }, callback) => {
               let next = gatewayHeaders({ url, requestHeaders });
-              for (const name of Object.keys(next)) {
-                if (name.toLowerCase() !== OAUTH_HANDOFF_HEADER.toLowerCase()) continue;
+              const handoffHeaders = Object.keys(next).filter(
+                (name) => name.toLowerCase() === OAUTH_HANDOFF_HEADER.toLowerCase(),
+              );
+              if (handoffHeaders.length > 0) {
                 next = { ...next };
-                delete next[name];
+                for (const name of handoffHeaders) delete next[name];
               }
               if (
                 (resourceType === "mainFrame" || resourceType === "subFrame") &&
