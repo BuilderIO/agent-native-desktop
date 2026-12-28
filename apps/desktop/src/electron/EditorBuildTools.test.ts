@@ -60,16 +60,16 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
   });
   const sysrootBin = NodePath.join(sysroot, "bin");
   await NodeFSP.mkdir(sysrootBin, { recursive: true });
-  await writeExe(sysrootBin, "rustc", `echo "rustc 1.100.0 (direct)"`);
-  await writeExe(sysrootBin, "cargo", `echo "cargo 1.100.0 (direct)"`);
+  await writeExe(sysrootBin, "rustc", `echo "rustc 1.101.0 (direct)"`);
+  await writeExe(sysrootBin, "cargo", `echo "cargo 1.101.0 (direct)"`);
 
   await writeExe(bin, "git", `echo "git version 2.45.0"`);
   await writeExe(
     bin,
     "rustc",
-    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (abc)"; fi`,
+    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.101.0 (abc)"; fi`,
   );
-  await writeExe(bin, "cargo", `echo "cargo 1.100.0 (abc)"`);
+  await writeExe(bin, "cargo", `echo "cargo 1.101.0 (abc)"`);
   await writeExe(bin, "trunk", `echo "trunk 0.22.2"`);
   await writeExe(bin, "wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
 
@@ -80,7 +80,7 @@ it("requires exact wasm-bindgen version and wasm32 sysroot before reusing local 
   );
   const confirm = vi.fn(async () => false);
 
-  // FigCraft accepts the pinned Rust 1.100.0 + wasm-bindgen 0.2.129, resolved to the
+  // FigCraft accepts the pinned Rust 1.101.0 + wasm-bindgen 0.2.129, resolved to the
   // toolchain's direct binaries rather than the proxies on PATH.
   await tools.ensure(figcraft, false, confirm);
   expect(confirm).not.toHaveBeenCalled();
@@ -495,7 +495,7 @@ it("resolves direct sysroot rustc and cargo binaries to bypass rustup proxies an
     NodePath.join(NodeOS.tmpdir(), "editor-tools-rustup-"),
   );
   const proxyBin = NodePath.join(root.path, "cargo-bin");
-  const sysroot = NodePath.join(root.path, "rustup/toolchains/1.100.0");
+  const sysroot = NodePath.join(root.path, "rustup/toolchains/1.101.0");
   const sysrootBin = NodePath.join(sysroot, "bin");
   await NodeFSP.mkdir(proxyBin, { recursive: true });
   await NodeFSP.mkdir(sysrootBin, { recursive: true });
@@ -507,13 +507,13 @@ it("resolves direct sysroot rustc and cargo binaries to bypass rustup proxies an
   await writeExe(
     proxyBin,
     "rustc",
-    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (proxy)"; fi`,
+    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.101.0 (proxy)"; fi`,
   );
-  await writeExe(proxyBin, "cargo", 'echo "cargo 1.100.0 (proxy)"');
+  await writeExe(proxyBin, "cargo", 'echo "cargo 1.101.0 (proxy)"');
   await writeExe(proxyBin, "trunk", 'echo "trunk 0.22.2"');
   await writeExe(proxyBin, "wasm-bindgen", 'echo "wasm-bindgen 0.2.129"');
-  await writeExe(sysrootBin, "rustc", 'echo "rustc 1.100.0 (direct)"');
-  await writeExe(sysrootBin, "cargo", 'echo "cargo 1.100.0 (direct)"');
+  await writeExe(sysrootBin, "rustc", 'echo "rustc 1.101.0 (direct)"');
+  await writeExe(sysrootBin, "cargo", 'echo "cargo 1.101.0 (direct)"');
 
   const managed = NodePath.join(root.path, "managed");
   await NodeFSP.mkdir(managed, { recursive: true });
@@ -565,7 +565,7 @@ it("requires the pinned Rust and Trunk versions before reusing host cargo-bin to
   expect(confirm).toHaveBeenCalledWith(
     expect.objectContaining({
       appId: "figcraft",
-      tools: ["Rust 1.100.0 (wasm32)", "Trunk"],
+      tools: ["Rust 1.101.0 (wasm32)", "Trunk"],
     }),
   );
 
@@ -573,7 +573,7 @@ it("requires the pinned Rust and Trunk versions before reusing host cargo-bin to
   await writeExe(
     cargoBin,
     "rustc",
-    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (proxy)"; fi`,
+    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.101.0 (proxy)"; fi`,
   );
   await writeExe(cargoBin, "trunk", `echo "trunk 0.22.2"`);
   confirm.mockClear();
@@ -586,7 +586,7 @@ it("requires the pinned Rust and Trunk versions before reusing host cargo-bin to
   await NodeFSP.unlink(NodePath.join(sysrootBin, "cargo"));
   await expect(tools.ensure(figcraft, false, confirm)).rejects.toThrow("cancelled");
   expect(confirm).toHaveBeenLastCalledWith(
-    expect.objectContaining({ tools: ["Rust 1.100.0 (wasm32)"] }),
+    expect.objectContaining({ tools: ["Rust 1.101.0 (wasm32)"] }),
   );
 });
 
@@ -600,7 +600,7 @@ it("puts managed Rust first and strips host cargo-bin proxies from trunk build p
     HostProcess.Architecture.defaultValue() === "x64"
       ? "d788934c1fdc"
       : "3fcd7f1709f6";
-  const managedRust = NodePath.join(managedRoot, `tool-rust-1.100.0-${rustSlice}`);
+  const managedRust = NodePath.join(managedRoot, `tool-rust-1.101.0-${rustSlice}`);
   const managedBin = NodePath.join(managedRust, "bin");
   await NodeFSP.mkdir(managedBin, { recursive: true });
   await NodeFSP.mkdir(NodePath.join(managedRust, "lib/rustlib/wasm32-unknown-unknown/lib"), {
@@ -609,9 +609,9 @@ it("puts managed Rust first and strips host cargo-bin proxies from trunk build p
   await writeExe(
     managedBin,
     "rustc",
-    `if [ "$1" = "--print" ]; then echo "${managedRust}"; else echo "rustc 1.100.0 (managed)"; fi`,
+    `if [ "$1" = "--print" ]; then echo "${managedRust}"; else echo "rustc 1.101.0 (managed)"; fi`,
   );
-  await writeExe(managedBin, "cargo", `echo "cargo 1.100.0 (managed)"`);
+  await writeExe(managedBin, "cargo", `echo "cargo 1.101.0 (managed)"`);
 
   const cargoHome = NodePath.join(root.path, "home", ".cargo");
   const cargoBin = NodePath.join(cargoHome, "bin");
