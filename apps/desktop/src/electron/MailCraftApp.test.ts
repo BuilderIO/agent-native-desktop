@@ -4,14 +4,17 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
+import { editorSourceById } from "@agent-native/shell/editorSources";
+import { createMailCraftApp, readBrowserMailbox } from "./MailCraftApp.ts";
 import {
-  bundleMailCraft,
-  createMailCraftApp,
-  mailCraftBinary,
-  mailCraftService,
-  publishMailCraft,
-  readBrowserMailbox,
-} from "./MailCraftApp.ts";
+  bundleNativeApp,
+  nativeExecutable,
+  nativeService,
+  publishNativeApp,
+} from "./NativeSourceApp.ts";
+
+const mailCraft = editorSourceById("mailcraft")!.macApp!;
+const mailCraftBinary = nativeExecutable(mailCraft);
 
 it("uses an inline codesign requirement, preserves HOME and always launches the same way", async () => {
   await using dir = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mailcraft-"));
@@ -262,10 +265,10 @@ it("keeps unfinished imports out of history and clears abandoned staging folders
 });
 
 it("keeps one credential service across rebuilds and separates profiles", () => {
-  const service = mailCraftService("/profiles/one");
+  const service = nativeService(mailCraft, "/profiles/one");
   expect(service).not.toBe("MailCraft");
-  expect(mailCraftService("/profiles/one/")).toBe(service);
-  expect(mailCraftService("/profiles/two")).not.toBe(service);
+  expect(nativeService(mailCraft, "/profiles/one/")).toBe(service);
+  expect(nativeService(mailCraft, "/profiles/two")).not.toBe(service);
 });
 
 it("leaves the Dock copy intact if MailCraft opens during staging", async () => {
@@ -292,7 +295,7 @@ it("leaves the Dock copy intact if MailCraft opens during staging", async () => 
     throw new Error("Quit MailCraft first.");
   };
   const publish = (hash: string) =>
-    publishMailCraft(dir.path, { dist, hash }, requireClosed, commit);
+    publishNativeApp(mailCraft, dir.path, { dist, hash }, requireClosed, commit);
   await expect(publish(NodeCrypto.hash("sha256", "old"))).rejects.toThrow("staged MailCraft");
   await expect(publish(NodeCrypto.hash("sha256", "new"))).rejects.toThrow("Quit MailCraft");
   expect(commit).not.toHaveBeenCalled();
@@ -309,7 +312,8 @@ it("restores the previous Dock target if the receipt cannot commit", async () =>
     await NodeFSP.writeFile(path, path === file ? "old" : "new");
   }
   await expect(
-    publishMailCraft(
+    publishNativeApp(
+      mailCraft,
       dir.path,
       { dist, hash: NodeCrypto.hash("sha256", "new") },
       () => undefined,
@@ -330,10 +334,18 @@ it("does not register mailto or file types", async () => {
   );
   for (const name of ["release/mailcraft", "assets/app-icon/mailcraft.icns"])
     await NodeFSP.writeFile(NodePath.join(dir.path, name), "file");
-  await bundleMailCraft(dir.path, dir.path, dir.path, "0.19.0", "revision", async () => ({
-    stdout: "",
-    stderr: "",
-  }));
+  await bundleNativeApp(
+    mailCraft,
+    dir.path,
+    dir.path,
+    dir.path,
+    "0.19.0",
+    "revision",
+    async () => ({
+      stdout: "",
+      stderr: "",
+    }),
+  );
   expect(
     await NodeFSP.readFile(NodePath.join(dir.path, "MailCraft.app/Contents/Info.plist"), "utf8"),
   ).toBe("<plist><dict><string>com.agentnative.mailcraft.edition</string></dict></plist>");
