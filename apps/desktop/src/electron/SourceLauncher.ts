@@ -1062,6 +1062,12 @@ export function createSourceLauncher(
   });
   const packageEditions = (id: string) =>
     id === "mailcraft" && browserMail ? browserMail : editorEditions;
+  // Only launch paths use this gate. Status, rollback and the verified original stay available.
+  async function launchEdition(id: string, editions = editorEditions) {
+    const active = await editions.activeDist(id);
+    if (!active?.original) await safety.assertAllowed(id);
+    return active;
+  }
   const openDesign = createOpenDesignRuntime(NodePath.join(root, "opendesign"));
   function runtimeHandler(id: string, dist: string) {
     if (id !== "opendesign" && id !== "presenton") return undefined;
@@ -1076,11 +1082,11 @@ export function createSourceLauncher(
   }
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
     onFallback: () => reportFallback("HyperFrames"),
-    activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
+    activeFrontendDist: () => launchEdition("hyperframes"),
   });
   const opencode = createOpenCode(NodePath.join(root, "opencode"), {
     onFallback: () => reportFallback("OpenCode"),
-    activeFrontendDist: () => editorEditions.activeDist("opencode"),
+    activeFrontendDist: () => launchEdition("opencode"),
   });
   const codeServerProjects = createCodeServerProjectStore<Electron.WebContents>(
     NodePath.join(root, "code-server"),
@@ -1125,18 +1131,18 @@ export function createSourceLauncher(
     tabs.set(
       "actual-budget",
       createActualBudget(NodePath.join(root, "actual-budget"), () =>
-        editorEditions.activeDist("actual-budget"),
+        launchEdition("actual-budget"),
       ),
     );
     tabs.set(
       "pireel",
-      createPireel(NodePath.join(root, "pireel"), () => editorEditions.activeDist("pireel")),
+      createPireel(NodePath.join(root, "pireel"), () => launchEdition("pireel")),
     );
     tabs.set(
       "opendaw",
       createOpenDaw({
         root: NodePath.join(root, "opendaw"),
-        activeDist: () => editorEditions.activeDist("opendaw"),
+        activeDist: () => launchEdition("opendaw"),
       }),
     );
   }
@@ -1202,6 +1208,7 @@ export function createSourceLauncher(
       return result;
     },
     async ({ id, version }) => {
+      if (id === "t3" || phoneEditors.includes(id)) await safety.assertAllowed(id);
       if (id === "t3" && t3Supported) {
         const { files, clientDir } = await editions.phoneAssets(version);
         return { files, guest: await host.phoneSession(clientDir) };
@@ -1239,6 +1246,7 @@ export function createSourceLauncher(
       if (disposed) return;
       if (!standaloneRoot) throw new Error("Install Agent Native in Applications first.");
       const clientDir = await editions.current();
+      if (clientDir) await safety.assertAllowed("t3");
       if ((await editions.status({ clientDir })).reopenRequired)
         throw new Error("The saved T3 edition is unavailable.");
       const result = await buildT3Standalone({
@@ -2005,6 +2013,7 @@ export function createSourceLauncher(
       if (!automatic || (current?.updatePending && !current.preview && !current.skipAutomatic)) {
         if (automatic) reportReplay("running");
         try {
+          await safety.assertAllowed("t3");
           const outcome = await editions.upgrade(automatic);
           if (outcome === "skipped") return false;
         } catch (error) {
@@ -2970,7 +2979,7 @@ export function createSourceLauncher(
       if (!mailcraft || !owner) throw new Error(m(msg("MailCraft for Mac requires a Mac window.")));
       if (action === "mailcraftPreviousMailbox" && !mailboxId)
         return { mailcraftCopies: await mailcraft.listMailboxes() };
-      const active = await editorEditions.activeDist("mailcraft");
+      const active = await launchEdition("mailcraft");
       if (!active) throw new Error(m(msg("Install MailCraft first.")));
       if (active.preview)
         throw new Error(m(msg("Keep or discard your MailCraft changes before opening the app.")));
@@ -3350,7 +3359,11 @@ export function createSourceLauncher(
     if (action === "modUrlPreview") {
       if (!modUrl) throw new Error("Paste a GitHub link to a mod.");
       return await previewOrFullSource(
-        () => previewGitHubMod(modUrl),
+        async () => {
+          const preview = await previewGitHubMod(modUrl);
+          await safety.checkRevoked(preview.mod.patch, originOf(preview.mod, preview.source));
+          return preview;
+        },
         () => fullSource.fromLink(modUrl),
       );
     }
@@ -4519,6 +4532,9 @@ export function createSourceLauncher(
           )) !== false;
         return { closed };
       } else if (action === "open" && owner) {
+        // An already running tab returns its current session without resolving its edition.
+        if (id && tab.sessionToken?.() && editorEditions.supported(id))
+          await safety.assertAllowed(id);
         return tab.open(owner);
       } else if (action === "bounds" && owner) {
         if (still) return { still: await pictureOf(tab.capture(owner)) };
@@ -5201,6 +5217,7 @@ export function createSourceLauncher(
         (await builds.paused(context.id))
       )
         throw new Error("Resume automatic builds or update the saved edition in Mods first.");
+      await safety.assertAllowed(context.id);
       await editorEditions.upgrade(context.id, context.automatic);
     },
     async beforeEditorRollback(context: {
@@ -5243,10 +5260,9 @@ export function createSourceLauncher(
     },
     async editorEdition(id: string, packageVersion?: string) {
       if (isolatedEditions.has(id)) return undefined;
-      await safety.assertAllowed(id);
       const editions = packageEditions(id);
       if (editions.supported(id)) {
-        const active = await editions.activeDist(id);
+        const active = await launchEdition(id, editions);
         if (active) {
           if (packageVersion && active.version && active.version !== packageVersion) {
             reportFallback(editorSourceById(id)?.name ?? id);

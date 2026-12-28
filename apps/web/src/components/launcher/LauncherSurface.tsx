@@ -11,6 +11,7 @@ import { readPrimaryEnvironmentId } from "~/state/environments";
 import { ReviewMod } from "./CommunityMods";
 import { currentAppCaptureTarget, registerAppCaptureTarget } from "@agent-native/shell";
 import { ModNotifications } from "./ModActivity";
+import { RevokedMods } from "./RevokedMods";
 import {
   useLayoutEffect,
   useSyncExternalStore,
@@ -779,6 +780,14 @@ export function LauncherSurface({
             }
           />
         ) : null}
+        {show &&
+          tab &&
+          !listing &&
+          !drawer &&
+          !pickerOpen &&
+          (tab.app.id === "t3" || isSourceEditableEditor(tab.app.id)) && (
+            <RevokedMods key={tab.app.id} appId={tab.app.id} />
+          )}
         <div className="relative flex min-h-0 flex-1">
           {opening ? <AppLaunching id={opening.app.id} name={opening.app.name} /> : null}
           {listing && active && (

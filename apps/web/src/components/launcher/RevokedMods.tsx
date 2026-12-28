@@ -68,7 +68,12 @@ export function RevokedMods({ appId }: { appId?: string }) {
               gt`Ask your agent to remove it.`}
         </p>
         {mod.latest && (
-          <Button size="sm" disabled={!!busy} onClick={() => void remove(mod)}>
+          <Button
+            className="h-auto max-w-full whitespace-normal wrap-anywhere"
+            size="sm"
+            disabled={!!busy}
+            onClick={() => void remove(mod)}
+          >
             {busy === mod.sha ? gt`Removing…` : gt`Remove mod`}
           </Button>
         )}

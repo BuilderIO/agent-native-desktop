@@ -9,6 +9,9 @@ import * as NodeEvents from "node:events";
 import * as Schema from "effect/Schema";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { createLocalApps } from "./LocalApps.ts";
+import * as HyperFrames from "./HyperFrames.ts";
+import * as OpenCode from "./OpenCode.ts";
+import * as Isolated from "./IsolatedEditorTab.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -691,6 +694,133 @@ it("can recover an interrupted checkout before checking for an unsaved draft", a
   await expect(app.handle({ action: "review" })).resolves.toMatchObject({ patch: "my draft" });
   expect(desktop.prepare).toHaveBeenCalledOnce();
   expect(desktop.apply).not.toHaveBeenCalled();
+});
+
+it("checks a withdrawn commit before handing saved files to native tabs", async () => {
+  using studio = vi.spyOn(HyperFrames, "createHyperFrames");
+  using code = vi.spyOn(OpenCode, "createOpenCode");
+  using isolated = vi.spyOn(Isolated, "createIsolatedEditorTab");
+  await using app = await fixture();
+  const revision = "b".repeat(40);
+  const ids = ["hyperframes", "opencode", "actual-budget", "pireel", "opendaw"];
+  await NodeFSP.writeFile(
+    NodePath.join(app.root, "community-mods.json"),
+    JSON.stringify({
+      installed: ids.map((app) => ({ app, revision, sha: "a".repeat(64), title: "Compact" })),
+      lastRevoked: [revision],
+    }),
+  );
+  const resolve = [
+    studio.mock.calls[0]![1]!.activeFrontendDist!,
+    code.mock.calls[0]![1]!.activeFrontendDist!,
+    ...isolated.mock.calls.map(([options]) => options.activeDist),
+  ];
+  expect(resolve).toHaveLength(ids.length);
+  for (const active of resolve) await expect(active()).rejects.toThrow("A mod was blocked");
+});
+
+it("blocks withdrawn kept editions on phone, MailCraft and update paths without blocking the original", async () => {
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "withdrawn-"));
+  const revision = "b".repeat(40);
+  const installed = ["excalidraw", "jspaint", "t3", "mailcraft", "posthog"].map((app) => ({
+    app,
+    revision,
+    sha: "a".repeat(64),
+    title: "Compact",
+    edition: "saved",
+  }));
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, "community-mods.json"),
+    JSON.stringify({ installed }),
+  );
+  const update = vi.fn(async () => {});
+  let original = false;
+  const phoneAssets = vi.fn(async () => new Map<string, Buffer>());
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    activeDist: async () => ({
+      dir: "fixture",
+      id: original ? "stock" : "saved",
+      preview: false,
+      original,
+    }),
+    status: async (id) => ({
+      ...(await editions.status(id)),
+      saved: true,
+      version: "2",
+      updatePending: true,
+    }),
+    upgrade: update,
+    phoneAssets,
+  });
+  const transport = vi.fn(async () => ({ status: 200, json: { revoked: [revision] } }));
+  const app = createSourceLauncher(
+    root.path,
+    "t3code://app",
+    undefined,
+    true,
+    undefined,
+    undefined,
+    transport,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    async () => new Response(),
+  );
+  try {
+    const owner = windowOwner();
+    await app.handle({ action: "open" }, owner);
+    desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
+    await desktop.onOpen.mock.calls[0]![0]();
+    desktop.status
+      .mockResolvedValueOnce({ saved: true, updatePending: false })
+      .mockResolvedValueOnce({ saved: true, updatePending: true });
+    await expect(app.handle({ action: "upgrade", background: true }, owner)).resolves.toMatchObject(
+      { applied: false },
+    );
+    desktop.status.mockResolvedValueOnce({ saved: true, updatePending: true });
+    await expect(app.handle({ action: "upgrade" }, owner)).rejects.toThrow("A mod was blocked");
+    expect(desktop.upgrade).not.toHaveBeenCalled();
+    for (const id of ["excalidraw", "jspaint", "posthog", "t3"]) {
+      transport.mockClear();
+      await expect(
+        app.phoneApps.open({
+          id,
+          version: "saved",
+          channel: NodeCrypto.randomBytes(20).toString("hex"),
+        }),
+      ).rejects.toThrow("Cannot open this saved app");
+      expect(transport).toHaveBeenCalledOnce();
+    }
+    expect(phoneAssets).not.toHaveBeenCalled();
+    for (const action of [
+      "mailcraftLaunch",
+      "mailcraftChooseMailbox",
+      "mailcraftBringMail",
+      "mailcraftPreviousMailbox",
+    ] as const)
+      await expect(app.handle({ action, mailboxId: "a".repeat(32) }, owner)).rejects.toThrow(
+        "A mod was blocked",
+      );
+    const id = "excalidraw";
+    for (const automatic of [true, false])
+      await expect(
+        app.beforeEditorUpgrade({
+          id,
+          from: { version: "1", sha256: "a".repeat(64) },
+          to: { version: "2", sha256: "b".repeat(64) },
+          automatic,
+        }),
+      ).rejects.toThrow("A mod was blocked");
+    expect(update).not.toHaveBeenCalled();
+    await expect(app.editorEdition(id)).rejects.toThrow("A mod was blocked");
+    original = true;
+    await expect(app.editorEdition(id)).resolves.toMatchObject({ id: "stock" });
+  } finally {
+    await app.dispose();
+  }
 });
 
 it("reports automatic replay failures without prompting, so the schedule can retry", async () => {
@@ -3314,31 +3444,40 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
   };
   let body = JSON.stringify(hosted);
   const revoked: string[] = [];
+  const revision = "c".repeat(40);
+  let head = revision;
   vi.stubGlobal("fetch", async (url: string) =>
     url === "https://api.github.com/repos/example/linked/commits/HEAD"
-      ? new Response("c".repeat(40))
-      : url ===
-          "https://raw.githubusercontent.com/example/linked/" + "c".repeat(40) + "/mod.t3mod.json"
+      ? new Response(head)
+      : url === "https://raw.githubusercontent.com/example/linked/" + head + "/mod.t3mod.json"
         ? new Response(body)
         : new Response("", { status: 404 }),
   );
-  const linked = createSourceLauncher(
-    NodePath.join(tmp.path, "linked"),
-    "t3code://app",
-    () => undefined,
-    true,
-    undefined,
-    undefined,
-    async () => ({ status: 200, json: { revoked } }),
-    undefined,
-    editorOpts,
-  );
+  const launch = () =>
+    createSourceLauncher(
+      NodePath.join(tmp.path, "linked"),
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      async () => ({ status: 200, json: { revoked } }),
+      undefined,
+      editorOpts,
+    );
+  let linked = launch();
   try {
     const owner = { isDestroyed: () => false } as Electron.WebContents;
-    const { modUrl } = (await linked.handle(
-      { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
-      owner,
-    )) as { modUrl: { digest: string; title: string } };
+    const preview = {
+      action: "modUrlPreview",
+      modUrl: "https://github.com/example/linked",
+    } as const;
+    revoked.push(revision);
+    await expect(linked.handle(preview, owner)).rejects.toThrow("was blocked");
+    revoked.length = 0;
+    const { modUrl } = (await linked.handle(preview, owner)) as {
+      modUrl: { digest: string; title: string };
+    };
     expect(modUrl.title).toBe("Linked");
     const request = {
       action: "editorStageUrl" as const,
@@ -3350,13 +3489,35 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
     await expect(linked.handle(request, owner)).rejects.toThrow("changed on GitHub");
     await expect(linked.handle({ ...request, id: "t3" }, owner)).rejects.toThrow();
     body = JSON.stringify(hosted);
+    // The branch can move while keeping exactly the same package bytes.
+    head = "d".repeat(40);
+    await expect(linked.handle(request, owner)).rejects.toThrow("changed on GitHub");
+    head = revision;
     await expect(
       linked.handle(request, { isDestroyed: () => true } as Electron.WebContents),
     ).rejects.toThrow("Review the mod");
+    revoked.push(revision);
+    await expect(linked.handle(request, owner)).rejects.toThrow("was blocked");
+    revoked.length = 0;
     await expect(linked.handle(request, owner)).resolves.toMatchObject({ patch: hosted.patch });
     // A blocked patch is refused before the draft changes, whatever the person approved.
     revoked.push(NodeCrypto.hash("sha256", hosted.patch));
     await expect(linked.handle(request, owner)).rejects.toThrow("was blocked");
+    revoked[0] = revision;
+    const trial = { action: "editorPreview", id: "squoosh", reviewedPatch: hosted.patch } as const;
+    await expect(linked.handle(trial, owner)).rejects.toThrow("was blocked");
+    revoked.length = 0;
+    await linked.handle(trial, owner);
+    await linked.handle({ action: "editorSave", id: "squoosh" }, owner);
+    await linked.dispose();
+    linked = launch();
+    revoked.push(revision);
+    await expect(linked.editorEdition("squoosh")).rejects.toThrow("A mod was blocked");
+    await expect(
+      linked.handle({ action: "modRevoked", id: "squoosh" }, owner),
+    ).resolves.toMatchObject({
+      revoked: [{ title: "Linked", latest: true }],
+    });
   } finally {
     vi.unstubAllGlobals();
     await linked.dispose();
