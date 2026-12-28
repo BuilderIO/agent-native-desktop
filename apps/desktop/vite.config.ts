@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Desktop bundling verifies pinned files on disk.
 import "vite-plus/test/config";
+import { packDrawDB } from "./scripts/pack-drawdb.ts";
 import { readModPackage } from "../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 import * as NodePath from "node:path";
 import * as NodeFS from "node:fs";
@@ -137,6 +138,13 @@ export default defineConfig({
       outputOptions: { codeSplitting: false },
       entry: ["src/main.ts"],
       plugins: [
+        {
+          name: "desktop:drawdb",
+          writeBundle({ dir }) {
+            if (!dir) throw new Error("Missing Desktop output directory");
+            packDrawDB(NodePath.join(dir, "drawdb"));
+          },
+        },
         {
           name: "desktop:packaged-patch",
           buildStart() {
