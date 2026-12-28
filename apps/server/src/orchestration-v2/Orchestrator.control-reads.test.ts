@@ -4,6 +4,7 @@ import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failu
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
+  ComposerContextId,
   EnvironmentId,
   MessageId,
   EventId,
@@ -4051,4 +4052,216 @@ it.effect.each(["remote completion", "interrupt", "cancel wake", "child follow-u
       assert.deepEqual(saved?.completedAt, now);
     }).pipe(Effect.provide(layer));
   },
+);
+
+const connectionRetryCases = [
+  "ordinary",
+  "canvas",
+  "delivered ancestor",
+  "failed Store turn",
+  "ordinary turn after Store Get",
+  "delegated helper",
+] as const;
+
+it.effect.each(connectionRetryCases)(
+  "checks the manual connection retry at dispatch for %s",
+  (kind) =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = ThreadId.make(
+        kind === "canvas" ? "assistant-discussion-canvas-read-one" : "thread:connection",
+      );
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        threadId,
+        commandId: CommandId.make("create"),
+        projectId: ProjectId.make("project"),
+        title: "Continue",
+        createdBy: "user",
+        creationSource: "web",
+        modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "plan",
+        branch: null,
+        worktreePath: null,
+      });
+      const dispatch = {
+        type: "message.dispatch" as const,
+        threadId,
+        createdBy: "user" as const,
+        creationSource: "web" as const,
+        text: "Continue",
+        attachments: [],
+      };
+      yield* orchestrator.dispatch({
+        ...dispatch,
+        ...(kind === "failed Store turn" || kind === "ordinary turn after Store Get"
+          ? {
+              context: {
+                version: 1,
+                records: [
+                  {
+                    version: 1,
+                    kind: "app-view",
+                    contextId: ComposerContextId.make("app-view_install"),
+                    label: "Install",
+                    payload: { mod: true, installAppId: "photocraft" },
+                  },
+                ],
+              },
+            }
+          : {}),
+        commandId: CommandId.make("first"),
+        messageId: MessageId.make("first"),
+        dispatchMode: { type: "defer_start" },
+      });
+      const original = (yield* store.getThreadProjection(threadId)).runs[0]!;
+      const now = yield* DateTime.now;
+      const providerThreadId = ProviderThreadId.make("provider-thread");
+      const providerTurnId = ProviderTurnId.make("provider-turn");
+      yield* store.apply({
+        id: EventId.make("failed"),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: { ...original, status: "failed", startedAt: now, completedAt: now },
+      });
+      let source = original;
+      if (kind === "ordinary turn after Store Get") {
+        yield* orchestrator.dispatch({
+          ...dispatch,
+          commandId: CommandId.make("next"),
+          messageId: MessageId.make("next"),
+          dispatchMode: { type: "defer_start" },
+        });
+        source = (yield* store.getThreadProjection(threadId)).runs.at(-1)!;
+        yield* store.apply({
+          id: EventId.make("next-failed"),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...source, status: "failed", startedAt: now, completedAt: now },
+        });
+      }
+      if (kind === "delegated helper") {
+        const { thread } = yield* store.getThreadProjection(threadId);
+        yield* store.apply({
+          id: EventId.make("delegate"),
+          type: "thread.metadata-updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            ...thread,
+            lineage: {
+              ...thread.lineage,
+              parentThreadId: ThreadId.make("parent"),
+              relationshipToParent: "subagent",
+            },
+          },
+        });
+      }
+      if (kind === "delivered ancestor") {
+        const attempt = (yield* store.getThreadProjection(threadId)).attempts[0]!;
+        yield* store.apply({
+          id: EventId.make("session"),
+          type: "provider-session.attached",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: ProviderSessionId.make("session"),
+            driver: adapter.driver,
+            providerInstanceId: instanceId,
+            status: "ready",
+            cwd: "/repo",
+            model: modelSelection.model,
+            capabilities: {
+              ...CodexProviderCapabilities,
+              turns: { ...CodexProviderCapabilities.turns, supportsNativeResume: false },
+            },
+            createdAt: now,
+            updatedAt: now,
+            lastError: null,
+          },
+        });
+        yield* store.apply({
+          id: EventId.make("delivered"),
+          type: "provider-turn.updated",
+          threadId,
+          occurredAt: now,
+          payload: {
+            id: providerTurnId,
+            providerThreadId: attempt.providerThreadId,
+            nodeId: attempt.rootNodeId,
+            runAttemptId: attempt.id,
+            nativeTurnRef: null,
+            ordinal: 1,
+            status: "completed",
+            startedAt: now,
+            completedAt: now,
+          },
+        });
+        source = {
+          ...original,
+          id: RunId.make("followup"),
+          ordinal: 2,
+          manualContinuationOfRunId: original.id,
+          status: "failed",
+          startedAt: now,
+          completedAt: now,
+        };
+        yield* store.apply({
+          id: EventId.make("followup"),
+          type: "run.created",
+          threadId,
+          occurredAt: now,
+          payload: source,
+        });
+      }
+      yield* store.apply({
+        id: EventId.make("error"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: makeProviderFailureTurnItem({
+          driver: adapter.driver,
+          threadId,
+          runId: source.id,
+          nodeId: source.rootNodeId,
+          providerThreadId,
+          providerTurnId,
+          itemOrdinal: 2,
+          failure: {
+            class: "transport_error",
+            code: null,
+            message: "Connection error.",
+            retryable: false,
+          },
+          occurredAt: now,
+        }),
+      });
+      const result = yield* Effect.result(
+        orchestrator.dispatch({
+          ...dispatch,
+          commandId: CommandId.make("retry"),
+          messageId: MessageId.make("retry"),
+          manualContinuationOfRunId: source.id,
+          dispatchMode: { type: "start_immediately" },
+        }),
+      );
+      if (kind === "ordinary" || kind === "ordinary turn after Store Get") {
+        assert.isTrue(Result.isSuccess(result));
+        assert.equal(
+          (yield* store.getThreadProjection(threadId)).runs.at(-1)?.manualContinuationOfRunId,
+          source.id,
+        );
+      } else {
+        assert.isTrue(Result.isFailure(result));
+        if (Result.isFailure(result))
+          assert.deepInclude(result.failure, {
+            cause: "This thread can no longer be resumed from that run.",
+          });
+        assert.equal((yield* store.getThreadProjection(threadId)).runs.at(-1)?.id, source.id);
+      }
+    }).pipe(Effect.provide(layerTest)),
 );
