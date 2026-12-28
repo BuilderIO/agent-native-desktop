@@ -15,6 +15,14 @@ import {
   OPENWHISPR_NATIVE_MANIFEST,
   openWhisprStart,
 } from "./OpenWhisprSupport.ts";
+import { readLibraryClaim } from "./NativeLibrary.ts";
+import {
+  earlierOpenWhisprData,
+  checkOpenWhisprLibrary,
+  claimOpenWhisprLibrary,
+  openWhisprLibrary,
+  type OpenWhisprPlace,
+} from "./OpenWhisprLibrary.ts";
 import {
   HANDY_NATIVE_MANIFEST,
   checkHandyLibrary,
@@ -153,6 +161,7 @@ export interface NativeExternalRunner {
     env: NodeJS.ProcessEnv,
   ) => NativeExternalSpawnedProcess;
   readonly fetchImpl: typeof fetch;
+  /** The signed-in account's real home. Tests replace it. */
   readonly accountHome?: string;
   readonly systemSearchPaths?:
     | Partial<Readonly<Record<NativeExternalAppId, readonly string[]>>>
@@ -2672,6 +2681,41 @@ function createSingleNativeExternalApp(
     }
   }
 
+  const accountHome = runner.accountHome ?? NodeOS.userInfo().homedir;
+  // Keep discoveries separate from profile-version: the latter also identifies
+  // a legacy private install, while a refused first Get has no install at all.
+  const observedVersion = NodePath.join(base, "observed-version");
+  const openWhisprPlace: OpenWhisprPlace = {
+    async observeCopy(path) {
+      const before = await readAppMetadata(path, manifest.executableName);
+      const version = manifest.normalizeVersion?.(before?.version ?? null);
+      if (
+        !version ||
+        before?.bundleId !== manifest.bundleId ||
+        isVersionAtLeast(manifest.version, version)
+      )
+        return;
+      const prior = await readLibraryClaim(observedVersion);
+      if (prior && isVersionAtLeast(prior, version)) return;
+      if (!(await verifyCodeSignature(path, manifest, runner)).verified) return;
+      const after = await readAppMetadata(path, manifest.executableName);
+      if (
+        after?.bundleId === before.bundleId &&
+        after.version === before.version &&
+        after.mtimeMs === before.mtimeMs
+      )
+        await atomicWriteFile(observedVersion, version);
+    },
+    execFile: (file, args) => runner.execFile(file, args),
+    bundleId: manifest.bundleId,
+    base,
+    accountHome,
+    applications: runner.systemSearchPaths?.openwhispr ?? [
+      NodePath.join("/Applications", manifest.bundleName),
+      NodePath.join(accountHome, "Applications", manifest.bundleName),
+    ],
+  };
+
   async function readState(): Promise<StoredState> {
     try {
       const parsed = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as Partial<StoredState>;
@@ -2965,7 +3009,14 @@ function run([id]) {
           parsed.source !== "managed" ||
           parsed.appPath !== managedAppPath ||
           typeof parsed.started !== "string" ||
-          parsed.started !== (await openWhisprStart(runner, parsed.pid, managedAppPath, profileDir))
+          parsed.started !==
+            (await openWhisprStart(
+              runner,
+              parsed.pid,
+              managedAppPath,
+              profileDir,
+              await openWhisprLibrary(base, accountHome),
+            ))
         )
           return null;
       } else if (manifest.id === "handy") {
@@ -3107,7 +3158,6 @@ function run([id]) {
     running: Awaited<ReturnType<typeof readRunningLaunch>>,
   ) {
     await enforceOpenWhisprToolVersion(detected?.version);
-    await checkOpenWhisprOwner(runner, running?.pid);
     if (
       !detected &&
       (running || (await inspectDirectoryRoot(managedAppPath, "OpenWhispr")) !== "missing")
@@ -3115,6 +3165,17 @@ function run([id]) {
       throw new Error(
         "Could not verify OpenWhispr. Both tools are off. Check the app before continuing.",
       );
+    const library = await checkOpenWhisprLibrary(openWhisprPlace, !detected);
+    if (library) {
+      const seen = await readLibraryClaim(observedVersion).catch(() => {
+        throw new Error("Could not check for other copies of OpenWhispr.");
+      });
+      if (seen && !isVersionAtLeast(detected?.version ?? manifest.version, seen)) {
+        await enforceOpenWhisprToolVersion(null);
+        throw new Error("This profile needs a newer version of OpenWhispr. Both tools are off.");
+      }
+    }
+    await checkOpenWhisprOwner(runner, running?.pid, undefined, Boolean(library));
     await protectOpenWhisprProfile(detected?.version ?? null);
   }
 
@@ -3131,6 +3192,19 @@ function run([id]) {
       const saved = await handyLibrary().catch(() => null);
       if (saved && saved !== detected.version && isVersionAtLeast(detected.version, saved))
         await protectHandy(detected.version, true);
+    }
+    // Finder can update the signed bundle without a Desktop launch. Remember
+    // that version even if the user later removes the bundle in Finder.
+    if (
+      manifest.id === "openwhispr" &&
+      detected?.source === "managed" &&
+      detected.version &&
+      detected.version !== manifest.version
+    ) {
+      const saved = await openWhisprFloor();
+      if (saved && saved !== detected.version && isVersionAtLeast(detected.version, saved)) {
+        await protectOpenWhisprProfile(detected.version);
+      }
     }
     const compatible =
       manifest.id !== "openwhispr" || (await enforceOpenWhisprToolVersion(detected?.version));
@@ -3155,6 +3229,11 @@ function run([id]) {
         detected &&
         (await handyLibrary().catch(() => null)) &&
         (await hasHandyData(profileDir).catch(() => false)) && { earlierLibrary: true }),
+      ...(manifest.id === "openwhispr" &&
+        detected &&
+        (await earlierOpenWhisprData(base, accountHome).catch(() => false)) && {
+          earlierLibrary: true,
+        }),
       hasProfileChanges: canRollbackEdit && (await profileChanged().catch(() => false)),
       ...(state.profileEditId && { profileEditId: state.profileEditId }),
       ...(state.restoredEditId && { restoredEditId: state.restoredEditId }),
@@ -3368,6 +3447,8 @@ function run([id]) {
             throw new Error(handyChanged);
           await protectHandy(manifest.version, true);
         }
+        if (manifest.id === "openwhispr")
+          await claimOpenWhisprLibrary(openWhisprPlace, manifest.version);
         if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
         try {
           await NodeFSP.rename(stagedApp, managedAppPath);
@@ -3413,7 +3494,12 @@ function run([id]) {
       if (!(await enforceOpenWhisprToolVersion(current?.version))) return;
       const guest = await readRecordedLaunch();
       if (guest?.pid !== pid) throw new Error("OpenWhispr closed or changed while opening.");
-      await checkOpenWhisprOwner(runner, pid);
+      await checkOpenWhisprOwner(
+        runner,
+        pid,
+        undefined,
+        Boolean(await openWhisprLibrary(base, accountHome)),
+      );
     }
     for (const [id, menuTool] of menuTools) {
       if (!mods.includes(id)) continue;
@@ -4097,7 +4183,13 @@ function run([id]) {
       if (manifest.id === "openwhispr") {
         if (detected.source !== "managed" || detected.appPath !== managedAppPath)
           throw new Error("Open OpenWhispr from Agent-Native.");
-        const guest = await launchOpenWhispr(runner, managedAppPath, profileDir);
+        const guest = await launchOpenWhispr(
+          runner,
+          managedAppPath,
+          profileDir,
+          accountHome,
+          await openWhisprLibrary(base, accountHome),
+        );
         await recordLaunch(guest.pid, detected, synced.enabledMods, guest.started);
         return statusImpl();
       }
@@ -4186,8 +4278,11 @@ function run([id]) {
       }
       if (manifest.id === "anarlog") await requireAnarlogClosed("removing");
       const state = await readState();
+      const ordinary =
+        manifest.id === "openwhispr" &&
+        Boolean(await openWhisprLibrary(base, accountHome).catch(() => undefined));
       if (manifest.id === "openwhispr") {
-        await checkOpenWhisprOwner(runner, undefined, managedAppPath);
+        await checkOpenWhisprOwner(runner, undefined, managedAppPath, ordinary);
         const existing = await detectInstall();
         // A failed signature check blocks use, but a receipt still identifies the
         // managed installation. Never infer a profile version from an untrusted plist.
@@ -4250,7 +4345,7 @@ function run([id]) {
       }
       // Preserve profileDir so user workspaces, extensions and personal overrides survive removal.
       if (manifest.id === "openwhispr")
-        await checkOpenWhisprOwner(runner, undefined, managedAppPath);
+        await checkOpenWhisprOwner(runner, undefined, managedAppPath, ordinary);
       await NodeFSP.rm(backupDir, { recursive: true, force: true }).catch(() => {});
       await NodeFSP.rm(runtimeDir, { recursive: true, force: true }).catch(() => {});
       if (manifest.id === "anarlog") await requireAnarlogClosed("removing");

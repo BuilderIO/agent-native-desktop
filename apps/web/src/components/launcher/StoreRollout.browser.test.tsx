@@ -96,6 +96,46 @@ it("shows where earlier Handy files remain after a rollback", async () => {
   }
 });
 
+it("shows where earlier OpenWhispr files remain after a rollback", async () => {
+  const app = editors.find((entry) => entry.id === "openwhispr")!;
+  source.mockReset().mockImplementation(async ({ id }) =>
+    id === app.id
+      ? {
+          nativeExternal: {
+            id,
+            installed: true,
+            supported: true,
+            verified: true,
+            source: "managed",
+            version: "1.12.8",
+            running: false,
+            earlierLibrary: true,
+            mods: [],
+            enabledMods: [],
+          },
+        }
+      : { apps: [] },
+  );
+  try {
+    await acquire(app, { action: "get", direct: true, current: () => true, reportIssue: vi.fn() });
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <EditorModStore tab={liveTab(app.id)!} />
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    await expect.element(screen.getByText(/Older OpenWhispr files stay/)).toBeVisible();
+    await expect
+      .element(screen.getByRole("button", { name: "Open OpenWhispr", exact: true }))
+      .toBeEnabled();
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    source.mockReset().mockResolvedValue({ apps: [] });
+  }
+});
+
 it("shows Copy recording above the mods immediately after a direct Meetily Get and after Open", async () => {
   const app = editors.find((entry) => entry.id === "meetily")!;
   let running = false;

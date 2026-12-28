@@ -37,7 +37,9 @@ export function useNativeExternalCards(appId: string, state: NativeExternalAppSt
           ? gt`Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.`
           : appId === "handy"
             ? gt`On`
-            : gt`Active in your isolated ${{ name: appName }} profile.`;
+            : appId === "openwhispr"
+              ? gt`Active in OpenWhispr.`
+              : gt`Active in your isolated ${{ name: appName }} profile.`;
     return {
       id: mod.id,
       name,
