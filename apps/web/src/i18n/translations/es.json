@@ -25050,6 +25050,8 @@
   "28fb301aa7e1fe31": "Save or discard your unsaved edits in Custom mods first.",
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["Cierra ", ["name"], " y luego desinstala la aplicación."],
+  "05838d3e84986b19": "Immich necesita un equipo con al menos 6 GB de memoria.",
+  "94fd514f1b55380c": "Immich no pudo terminar la descarga. Comprueba tu conexión a internet e inténtalo de nuevo.",
   "04ba6564118b5d5a": "Compositor necesita 40 MB de espacio libre en disco. Libera espacio y vuelve a intentarlo.",
   "a3a630f9d37544ed": "Actualiza Agent-Native. Tus proyectos necesitan una versión más reciente de Compositor.",
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],

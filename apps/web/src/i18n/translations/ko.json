@@ -23864,6 +23864,8 @@
   "28fb301aa7e1fe31": "Save or discard your unsaved edits in Custom mods first.",
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["먼저 ", ["name"], " 앱을 종료한 다음 삭제하세요."],
+  "05838d3e84986b19": "Immich를 사용하려면 메모리가 6GB 이상인 컴퓨터가 필요합니다.",
+  "94fd514f1b55380c": "Immich 다운로드를 완료하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.",
   "04ba6564118b5d5a": "Compositor에는 40MB의 디스크 여유 공간이 필요합니다. 공간을 확보한 후 다시 시도하세요.",
   "a3a630f9d37544ed": "Agent-Native를 업데이트하세요. 프로젝트에 더 최신 버전의 Compositor가 필요합니다.",
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
