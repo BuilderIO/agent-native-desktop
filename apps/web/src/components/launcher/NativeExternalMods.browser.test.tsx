@@ -398,6 +398,14 @@ it("shows native app mods with their pictures and independent toggles", async ()
         ["document-vocabulary", "Vocabulary from writing"],
       ],
     ],
+    [
+      "handy",
+      "Handy",
+      [
+        ["spoken-formatting", "Spoken formatting"],
+        ["voice-snippets", "Voice snippets"],
+      ],
+    ],
     ["helio", "Helio", [["arpeggio-patterns", "Arpeggio patterns"]]],
   ] as const) {
     source.mockReset();
@@ -667,20 +675,26 @@ const handy = {
 const original = "One. New paragraph. Two. Sign off.";
 const edited = "One.\n\nTwo. Sign off.";
 
-async function editedHandyCopy(screen: Screen) {
+async function editedHandyCopy(screen: Screen, from: "json" | "dictation" = "json") {
   source.mockReset().mockResolvedValue({ nativeExternal: handy });
-  const json = JSON.stringify({
-    model: "small",
-    audio_secs: 4,
-    load_ms: 1,
-    transcribe_ms: [12],
-    text: original,
-  });
   const input = screen.container.querySelector<HTMLInputElement>('input[type="file"]')!;
-  await userEvent.upload(input, new File([json], "handy.json", { type: "application/json" }));
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  if (from === "json") {
+    const json = JSON.stringify({
+      model: "small",
+      audio_secs: 4,
+      load_ms: 1,
+      transcribe_ms: [12],
+      text: original,
+    });
+    await userEvent.upload(input, new File([json], "handy.json", { type: "application/json" }));
+  } else {
+    await screen.getByLabelText("Handy dictation").fill(original);
+    expect(source).not.toHaveBeenCalled();
+    await button("Edit a copy").click();
+  }
   const text = screen.getByLabelText("Transcript text");
   await expect.element(text).toHaveValue(original);
-  const button = (name: string) => screen.getByRole("button", { name, exact: true });
   await screen.getByLabelText("Spoken phrase").fill("Sign off");
   await screen.getByLabelText("Replacement text").fill("Thanks!");
   await button("Save phrase").click();
@@ -696,6 +710,51 @@ async function editedHandyCopy(screen: Screen) {
   await expect.element(text).toHaveValue(edited);
   return { text, input, button, select };
 }
+
+it("edits explicitly supplied Handy dictation on a copy without sending it to the host", async () => {
+  await using screen = await render(<HandyTranscriptTools status={handy} />);
+  const { text, button, select } = await editedHandyCopy(screen, "dictation");
+  select(edited.indexOf("Sign"));
+  await button("Expand selection").click();
+  await expect.element(screen.getByText("Thanks!")).toBeVisible();
+  await button("Cancel").click();
+  await expect.element(text).toHaveValue(edited);
+  await button("Expand selection").click();
+  await button("Apply to copy").click();
+  await expect.element(text).toHaveValue("One.\n\nTwo. Thanks!");
+  await button("Undo").click();
+  await expect.element(text).toHaveValue(edited);
+  await button("Undo").click();
+  await expect.element(text).toHaveValue(original);
+  await button("Clear transcript").click();
+  await expect.element(screen.getByLabelText("Handy dictation")).toHaveValue("");
+  await expect.element(button("Choose Handy JSON")).toBeEnabled();
+  for (const [request] of source.mock.calls)
+    expect(request).toEqual({ action: "nativeExternalStatus", id: "handy" });
+});
+
+it("preserves Handy dictation on a failed check and invalidates a stale retry", async () => {
+  source.mockReset().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({
+    nativeExternal: handy,
+  });
+  await using screen = await render(<HandyTranscriptTools status={handy} />);
+  const draft = screen.getByLabelText("Handy dictation");
+  const button = (name: string) => screen.getByRole("button", { name, exact: true });
+  await draft.fill("  ");
+  await expect.element(button("Edit a copy")).toBeDisabled();
+  await draft.fill(original);
+  await expect.element(button("Choose Handy JSON")).toBeDisabled();
+  await button("Edit a copy").click();
+  await expect.element(button("Try again")).toBeVisible();
+  await expect.element(draft).toHaveValue(original);
+  await draft.fill("Updated text");
+  expect(button("Try again").query()).toBeNull();
+  source.mockResolvedValueOnce({ nativeExternal: { ...handy, profileDir: "/other" } });
+  await button("Edit a copy").click();
+  await expect.element(screen.getByText(/Handy changed/)).toBeVisible();
+  await expect.element(draft).toHaveValue("");
+  expect(screen.getByLabelText("Transcript text").query()).toBeNull();
+});
 
 it("keeps the Handy copy, undo and phrases through failed status checks and retries the same edit", async () => {
   await using screen = await render(<HandyTranscriptTools status={handy} />);

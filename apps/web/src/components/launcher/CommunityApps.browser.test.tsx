@@ -1619,11 +1619,14 @@ it("offers Get for tested and untested mods, and ignores a late result after lea
       reviewedPatch: "-old\n+new",
     }),
   );
-  expect(
-    source.mock.calls
-      .map(([request]) => request.action)
-      .filter((action) => action !== "modRevoked"),
-  ).toEqual(["modDirectory", "editorStageCommunity", "modCheck"]);
+  await vi.waitFor(() =>
+    expect(source).toHaveBeenCalledWith({
+      action: "editorDiscard",
+      id: "squoosh",
+      reviewedPatch: "-old\n+new",
+    }),
+  );
+  expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "editorPreview" }));
 });
 
 it("retries an offline Community mod directory without losing the search or showing a late error", async () => {

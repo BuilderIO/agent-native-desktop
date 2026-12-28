@@ -47,6 +47,7 @@ export interface NativeExternalAppStatus {
   readonly editableWorkspace: string;
   readonly canRollbackEdit: boolean;
   readonly hasProfileChanges?: boolean;
+  readonly earlierLibrary?: boolean;
   readonly profileEditId?: string;
   readonly restoredEditId?: string;
   readonly enabledMods: readonly string[];
@@ -208,7 +209,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://handy.computer/",
     summary: msg("Dictate into any text field with speech recognition on your Mac."),
     category: msg("Audio"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: handyToolListings,
   },
   {

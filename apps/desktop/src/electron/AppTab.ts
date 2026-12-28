@@ -938,8 +938,8 @@ export function createAppTab(app: TabApp) {
       const contents = current.tab.view.webContents;
       return contents.isDestroyed() ? undefined : { contents, title };
     },
-    /** Checks for edits without showing a dialog; true if the app objects or hangs. */
-    async checkUnsaved(): Promise<boolean> {
+    /** Checks for edits without showing a dialog; true if the app objects, undefined if it hangs. */
+    async checkUnsaved(): Promise<boolean | undefined> {
       if (!watchesEdits || !current?.loaded || !current.tab) return false;
       const contents = current.tab.view.webContents;
       if (contents.isDestroyed()) return false;
