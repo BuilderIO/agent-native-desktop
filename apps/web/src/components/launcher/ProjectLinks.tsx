@@ -87,6 +87,12 @@ const websites = new Map([
   ["firefox", "https://www.firefox.com/en-US/"],
   ["chartdb", "https://chartdb.io/"],
   ["mazanoke", "https://github.com/civilblur/mazanoke"],
+  ["jan", "https://jan.ai/"],
+  ["emdash", "https://emdash.com/"],
+  ["yogurt", "https://yogurt.so/"],
+  ["opensky", "https://github.com/saadkamal/opensky"],
+  ["invokeai", "https://invoke.ai/"],
+  ["cap", "https://cap.so/"],
 ]);
 const craftPages = new Set([
   "figcraft",

@@ -66,6 +66,12 @@ import zed from "./icons/hosted/zed.png";
 import firefox from "./icons/hosted/firefox.svg";
 import chartdb from "./icons/hosted/chartdb.png";
 import mazanoke from "./icons/hosted/mazanoke.png";
+import jan from "./icons/hosted/jan.png";
+import emdash from "./icons/hosted/emdash.png";
+import yogurt from "./icons/hosted/yogurt.png";
+import opensky from "./icons/hosted/opensky.png";
+import invokeai from "./icons/hosted/invokeai.png";
+import cap from "./icons/hosted/cap.png";
 
 // For each new listing, check redistribution terms for the build we deliver, artwork
 // permissions and trademark rules separately. Record the sources and notices in gallery/CREDITS.txt.
@@ -138,6 +144,12 @@ const artwork = new Map([
   ["firefox", firefox],
   ["chartdb", chartdb],
   ["mazanoke", mazanoke],
+  ["jan", jan],
+  ["emdash", emdash],
+  ["yogurt", yogurt],
+  ["opensky", opensky],
+  ["invokeai", invokeai],
+  ["cap", cap],
 ]);
 
 export function openAppArtwork(id: string) {

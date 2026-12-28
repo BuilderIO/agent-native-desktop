@@ -31,6 +31,12 @@ function scope(app: Listing) {
   if (isNativeApp(app)) {
     if (app.id === "zen" || app.id === "brave") return "browser";
     if (app.id === "firefox") return "firefox";
+    if (app.id === "jan") return "jan";
+    if (app.id === "emdash") return "emdash";
+    if (app.id === "yogurt") return "yogurt";
+    if (app.id === "opensky") return "opensky";
+    if (app.id === "invokeai") return "invokeai";
+    if (app.id === "cap") return "cap";
     if (app.id === "zed") return "zed";
     if (app.id === "ghostty") return "ghostty";
     if (app.id === "musescore") return "musescore";
@@ -95,6 +101,18 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Opens in a separate browser window. Mods change settings in its dedicated profile. They don’t rebuild the browser.`;
       case "firefox":
         return gt`Firefox opens in its own window with a separate profile. Your personal Firefox bookmarks, tabs and settings stay untouched.`;
+      case "jan":
+        return gt`Jan opens in its own window with a separate data folder. Your existing Jan chats, models and settings stay untouched.`;
+      case "emdash":
+        return gt`Emdash needs an Apple silicon Mac with macOS 13 or later. It opens in its own window with a separate profile while keeping your local Git repositories and installed coding agents available.`;
+      case "yogurt":
+        return gt`Yogurt needs an Apple silicon Mac with macOS 14.4 or later. It opens in its own window with a separate data and model folder. Recording live calls requires Microphone and Screen Recording access, and first-time setup downloads local speech and summary models.`;
+      case "opensky":
+        return gt`Opensky needs an Apple silicon Mac with macOS 13 or later. It opens in its own window with a separate profile. Driving apps on screen requires Accessibility and Screen Recording access, plus Microphone access for voice commands.`;
+      case "invokeai":
+        return gt`InvokeAI needs an Apple silicon Mac with macOS 11 or later. It opens in its own window with a separate profile and installs its Python runtime and any models you choose inside that isolated folder.`;
+      case "cap":
+        return gt`Cap needs an Apple silicon Mac with macOS 12.3 or later. It opens in its own window with a separate data and recordings folder. Screen capture requires Screen Recording, Microphone and Camera access. Cap’s official desktop build requires a paid license for work or commercial use.`;
       case "zed":
         return gt`Zed opens in its own native window with an isolated Agent-Native profile. Your personal Zed install and settings are never touched. Check the Mods tab for optional profile tweaks.`;
       case "ghostty":

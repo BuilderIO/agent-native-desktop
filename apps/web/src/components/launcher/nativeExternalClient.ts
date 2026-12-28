@@ -26,7 +26,13 @@ export type NativeExternalAppId =
   | "audacity"
   | "kdenlive"
   | "mixxx"
-  | "firefox";
+  | "firefox"
+  | "jan"
+  | "emdash"
+  | "yogurt"
+  | "opensky"
+  | "invokeai"
+  | "cap";
 
 export interface NativeExternalModStatus {
   readonly id: string;
@@ -605,6 +611,78 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     summary: msg("Browse the web privately in a separate Firefox profile."),
     alternative: "Google Chrome",
     category: msg("Browser"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "jan",
+    name: "Jan",
+    version: "0.8.8",
+    source: "https://github.com/janhq/jan",
+    website: "https://jan.ai/",
+    summary: msg("Chat with local AI models offline in a separate Jan profile."),
+    alternative: "ChatGPT",
+    category: msg("AI chat"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "emdash",
+    name: "Emdash",
+    version: "1.2.29",
+    source: "https://github.com/generalaction/emdash",
+    website: "https://emdash.com/",
+    summary: msg("Run coding agents in isolated Git worktrees on an Apple silicon Mac."),
+    alternative: "Conductor",
+    category: msg("Developer tools"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "yogurt",
+    name: "Yogurt",
+    version: "0.3.127",
+    source: "https://github.com/FrigadeHQ/yogurt",
+    website: "https://yogurt.so/",
+    summary: msg("Record, transcribe and summarize meetings locally on Apple silicon."),
+    alternative: "Granola",
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "opensky",
+    name: "Opensky",
+    version: "0.9.19",
+    source: "https://github.com/saadkamal/opensky",
+    website: "https://github.com/saadkamal/opensky",
+    summary: msg("Control your Mac by voice or text with local or cloud AI models."),
+    alternative: "OpenAI Skydive",
+    category: msg("Productivity"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "invokeai",
+    name: "InvokeAI",
+    version: "1.9.0-post.1",
+    source: "https://github.com/invoke-ai/InvokeAI",
+    website: "https://invoke.ai/",
+    summary: msg("Generate and edit images locally on a layered canvas on Apple silicon."),
+    alternative: "Midjourney",
+    category: msg("Design"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "cap",
+    name: "Cap",
+    version: "0.7.1",
+    source: "https://github.com/CapSoftware/Cap",
+    website: "https://cap.so/",
+    summary: msg("Record and edit screen walkthroughs locally on an Apple silicon Mac."),
+    alternative: "Loom",
+    category: msg("Video"),
     storeEnabled: true,
     mods: [],
   },

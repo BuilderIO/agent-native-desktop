@@ -294,7 +294,10 @@ it("serves drawDB's SQL editor, workers and icon fonts locally under the existin
 it("serves ChartDB local config and SPA routes while keeping cloud and analytics off", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "chartdb-"));
   const editor = staticEditors.find((entry) => entry.id === "chartdb")!;
-  await NodeFSP.writeFile(NodePath.join(root.path, editor.page), "<html><body>chartdb</body></html>");
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, editor.page),
+    "<html><body>chartdb</body></html>",
+  );
   const config = await editorFile(editor, root.path, "/config.js", false);
   expect(config?.type).toBe("text/javascript; charset=utf-8");
   expect(config?.data.toString("utf8")).toContain('HIDE_CHARTDB_CLOUD: "true"');

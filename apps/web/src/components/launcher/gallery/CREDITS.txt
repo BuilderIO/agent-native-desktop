@@ -2554,3 +2554,32 @@ https://github.com/chartdb/chartdb
 MAZANOKE · ../icons/hosted/mazanoke.png, mazanoke-1.webp, mazanoke-2.webp
 Official MAZANOKE icon and screenshots captured by us in MAZANOKE (GPL-3.0). Sample owl photo in mazanoke-1.webp: "Bubo bubo portrait" by indygnome (CC BY 2.0), https://commons.wikimedia.org/wiki/File:Bubo_bubo_portrait.jpg. Not endorsed by MAZANOKE.
 https://github.com/civilblur/mazanoke
+
+Jan · ../icons/hosted/jan.png, jan-1.webp, jan-2.webp
+Official Jan icon and screenshots captured by us in Jan (Apache-2.0). Pinned official macOS release: 0.8.8 (Jan_0.8.8_universal.dmg, SHA-256 7467b2c06ab1d2e0812b36ca73aebcbe8377c2d89207edaba266a2a0e39f404b, Apple Developer Team ID F8AH6NHVY5). Downloaded directly from upstream when requested and not redistributed here. Not endorsed by Jan.
+https://jan.ai/
+https://github.com/janhq/jan
+
+Emdash · ../icons/hosted/emdash.png, emdash-1.webp, emdash-2.webp
+Official Emdash icon and staged example screenshots captured by us in Emdash (Apache-2.0). Pinned official Apple silicon release: 1.2.29 (emdash-arm64.dmg, SHA-256 64d90ccf1fd6648f24efca7181fc1881a59db82682b924a2e42246884f0ab62d, Apple Developer Team ID 2AZ6648627). Downloaded directly from upstream when requested and not redistributed here. Not endorsed by Emdash.
+https://emdash.com/
+https://github.com/generalaction/emdash
+
+Yogurt · ../icons/hosted/yogurt.png, yogurt-1.webp, yogurt-2.webp
+Official Yogurt icon and made-up call screenshots captured by us in Yogurt (MIT). Pinned official Apple silicon release: 0.3.127 (Yogurt-mac-arm64.dmg, SHA-256 95ccfa50dca21e001dd0d073d81c79bd1562b6667b314b8f075b3f8aaef72070, Apple Developer Team ID 2JNSQVN3N8). Downloaded directly from upstream when requested and not redistributed here. Not endorsed by Yogurt.
+https://yogurt.so/
+https://github.com/FrigadeHQ/yogurt
+
+Opensky · ../icons/hosted/opensky.png, opensky-1.webp, opensky-2.webp
+Official Opensky icon and made-up form screenshots captured by us in Opensky (MIT). Pinned official Apple silicon release: 0.9.19 (Opensky-0.9.19-mac-arm64.dmg, SHA-256 543dbcbd8f511cc47e9b192ff2945a16074c9c3efc6d36193d1ab7bf0cc86625, Apple Developer Team ID 5X6Q328GUD). Downloaded directly from upstream when requested and not redistributed here. Not endorsed by Opensky.
+https://github.com/saadkamal/opensky
+
+InvokeAI · ../icons/hosted/invokeai.png, invokeai-1.webp, invokeai-2.webp
+Official InvokeAI icon and kettle/canvas screenshots captured by us in InvokeAI (Apache-2.0). Pinned official Apple silicon launcher release: 1.9.0-post.1 (Invoke-Community-Edition-1.9.0-post.1-arm64.dmg, SHA-256 3f0112302ff0bc57cc87f4858e7644d59d1f7b21b61a416c65a2ec4b495a3121, Apple Developer Team ID 2RGH26SB2H). Downloaded directly from upstream when requested and not redistributed here. Not endorsed by InvokeAI.
+https://invoke.ai/
+https://github.com/invoke-ai/InvokeAI
+
+Cap · ../icons/hosted/cap.png, cap-1.webp, cap-2.webp
+Official Cap icon and made-up market recording screenshots captured by us in Cap (AGPL-3.0). Pinned official Apple silicon release: 0.7.1 (SHA-256 aceaec9f1fdcda7ab1a16574b58db0ce29ab90c64481c09263cd8c4fb9a07366, Apple Developer Team ID 47B7FCLL43). Downloaded directly from upstream when requested and not redistributed here. Official desktop builds require a paid license for commercial or work use. Not endorsed by Cap.
+https://cap.so/
+https://github.com/CapSoftware/Cap

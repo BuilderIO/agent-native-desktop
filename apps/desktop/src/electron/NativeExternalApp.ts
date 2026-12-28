@@ -64,6 +64,7 @@ import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
 import { KDENLIVE_NATIVE_MANIFEST } from "./KdenliveSupport.ts";
 import { FIREFOX_NATIVE_MANIFEST } from "./FirefoxSupport.ts";
+import { CATALOG_NATIVE_MANIFESTS, type CatalogNativeAppId } from "./CatalogNativeSupport.ts";
 import { ANARLOG_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/AnarlogSupport.ts";
 import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
@@ -126,7 +127,7 @@ import type {
   ManagedJsonParentRecord,
   NativeExternalManifest as UpstreamNativeExternalManifest,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
-export type NativeExternalAppId = UpstreamNativeExternalAppId | "firefox";
+export type NativeExternalAppId = UpstreamNativeExternalAppId | "firefox" | CatalogNativeAppId;
 export type NativeExternalAppStatus = Omit<UpstreamNativeExternalAppStatus, "id"> & {
   readonly id: NativeExternalAppId;
 };
@@ -260,6 +261,9 @@ const OWN_PERMISSION_APPS: ReadonlySet<NativeExternalAppId> = new Set([
   "mixxx",
   "zen",
   "firefox",
+  "yogurt",
+  "opensky",
+  "cap",
 ]);
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
@@ -2524,6 +2528,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   meetily: meetilyManifest(meetilyToolListings),
   ...NATIVE_BROWSER_MANIFESTS,
   firefox: FIREFOX_NATIVE_MANIFEST,
+  ...CATALOG_NATIVE_MANIFESTS,
 };
 
 export function isNativeExternalAppId(id: string): id is NativeExternalAppId {
@@ -3205,6 +3210,8 @@ function run([id]) {
         manifest.id === "musescore" ||
         manifest.id === "helio" ||
         manifest.id === "kdenlive" ||
+        manifest.id === "jan" ||
+        manifest.id === "cap" ||
         manifest.id === "hex"
       ) {
         const executable = NodePath.join(
@@ -4477,7 +4484,13 @@ function run([id]) {
                 );
               })()
             : {}
-          : await resolveBrowserLaunchOptions(manifest.id, manifest.name, options);
+          : Object.hasOwn(CATALOG_NATIVE_MANIFESTS, manifest.id)
+            ? {}
+            : await resolveBrowserLaunchOptions(
+                manifest.id as UpstreamNativeExternalAppId,
+                manifest.name,
+                options,
+              );
       await recoverCompositor();
       let unverified = false;
       const detected = await detectInstall(() => {
@@ -4529,6 +4542,12 @@ function run([id]) {
         "anarlog",
         "kdenlive",
         "firefox",
+        "jan",
+        "emdash",
+        "yogurt",
+        "opensky",
+        "invokeai",
+        "cap",
       ].includes(manifest.id);
       if (
         running &&

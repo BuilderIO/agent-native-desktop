@@ -809,6 +809,24 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   mazanoke: msg(
     "MAZANOKE is an open-source image optimizer that shrinks and converts batches of photos directly on your Mac. Adjust quality, limit dimensions and convert JPG, PNG, WebP, HEIC or ICO files offline with nothing uploaded.",
   ),
+  jan: msg(
+    "Jan is an open-source desktop AI chat app for running local open-weight models offline or connecting cloud providers with your own API key. Organize documents into projects and keep chats in a dedicated profile separate from any existing Jan install.",
+  ),
+  emdash: msg(
+    "Emdash is an open-source desktop workspace for running coding agents in parallel, giving each task its own isolated Git worktree, diff view and pull request flow. It runs the verified official Apple silicon release in a separate profile.",
+  ),
+  yogurt: msg(
+    "Yogurt is a local-first meeting recorder and note taker that captures calls, transcribes audio and writes summaries on your Mac without an account or meeting bot. Import past Granola notes and keep every recording and model in a separate profile.",
+  ),
+  opensky: msg(
+    "Opensky is an open-source desktop screen and voice assistant that can click, type and navigate apps on your Mac using a private local vision model, an API key or ChatGPT. Built-in commands work offline in an isolated profile.",
+  ),
+  invokeai: msg(
+    "InvokeAI is an open-source image generation studio with a prompt workspace and a layered canvas for inpainting, outpainting and local refinements. Every saved image carries its generation settings, and all runtimes and models stay in an isolated profile.",
+  ),
+  cap: msg(
+    "Cap is an open-source screen recorder and Studio editor for capturing walkthroughs, trimming clips, adding blur masks and exporting high-resolution video locally on your Mac. Recordings and settings stay in a separate profile.",
+  ),
 };
 // Mac App Store style key features: a few scannable lines per app, shown under its overview.
 const bullets: Readonly<Record<string, readonly string[]>> = {
@@ -1472,6 +1490,42 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Compare file size savings and download images individually or together"),
     msg("Runs offline with no sign-up and no uploads"),
   ],
+  jan: [
+    msg("Run local open-weight models offline or connect your own cloud API keys"),
+    msg("Browse Jan Hub with memory fit indicators for your Mac"),
+    msg("Upload documents into Projects so every chat can reference the same files"),
+    msg("Separate data folder that never touches an existing Jan install"),
+  ],
+  emdash: [
+    msg("Give each coding task its own Git worktree, terminal and diff panel"),
+    msg("Run installed coding agents side by side without editing the same files"),
+    msg("Review branch changes and open pull requests from one workspace"),
+    msg("Runs the verified official Apple silicon release in a separate profile"),
+  ],
+  yogurt: [
+    msg("Record live calls or import audio files without a bot joining meetings"),
+    msg("Transcribe speech and generate local summaries with no account needed"),
+    msg("Bring over existing Granola history via CSV or direct import"),
+    msg("Keeps recordings, database and downloaded models in a separate profile"),
+  ],
+  opensky: [
+    msg("Drive Mac apps by voice or text with on-device speech recognition"),
+    msg("Choose a local vision model, your own API key or ChatGPT"),
+    msg("Run built-in desktop commands offline before connecting any model"),
+    msg("Runs the verified official Apple silicon release in a separate profile"),
+  ],
+  invokeai: [
+    msg("Generate images from a prompt workspace or node workflow locally"),
+    msg("Paint masks to inpaint, outpaint and refine selected areas on layers"),
+    msg("Recall prompts, seeds and model settings saved inside generated files"),
+    msg("Keeps the Python runtime, models and outputs in a separate profile"),
+  ],
+  cap: [
+    msg("Record screen, camera and microphone locally in Studio Mode"),
+    msg("Trim clips, split scenes and add blur masks before exporting video"),
+    msg("Export up to 4K locally or share links when signed in"),
+    msg("Keeps recordings and settings in a separate profile on your Mac"),
+  ],
 };
 // A caveat that must stay visible beside the listing, such as an unofficial build or a required account.
 const notes: Readonly<Record<string, string>> = {
@@ -1614,8 +1668,24 @@ const notes: Readonly<Record<string, string>> = {
   chartdb: msg(
     "Runs locally in a private tab with no account sign-in, cloud prompts or analytics.",
   ),
-  mazanoke: msg(
-    "Processes every image locally in your private tab with no network uploads.",
+  mazanoke: msg("Processes every image locally in your private tab with no network uploads."),
+  jan: msg(
+    "Runs the verified official release (Apache-2.0) in a separate data folder with no modified binary. Not endorsed by Jan.",
+  ),
+  emdash: msg(
+    "Runs the verified official Apple silicon release (Apache-2.0) in a separate profile with no modified binary. Requires macOS 13 or later. Not endorsed by Emdash.",
+  ),
+  yogurt: msg(
+    "Runs the verified official Apple silicon release (MIT) in a separate profile with no modified binary. Requires macOS 14.4 or later. First launch downloads local models. Not endorsed by Yogurt.",
+  ),
+  opensky: msg(
+    "Runs the verified official Apple silicon release (MIT) in a separate profile with no modified binary. Requires macOS 13 or later. Not endorsed by Opensky.",
+  ),
+  invokeai: msg(
+    "Runs the verified official Apple silicon launcher (Apache-2.0) in a separate profile with no modified binary. Requires macOS 11 or later. Not endorsed by InvokeAI.",
+  ),
+  cap: msg(
+    "Runs the verified official Apple silicon release (AGPL-3.0) in a separate profile with no modified binary. Requires macOS 12.3 or later. Cap’s official desktop build requires a paid license for work or commercial use. Not endorsed by Cap.",
   ),
 };
 // One line for rows, featured cards and detail headers. `descriptions` keeps the longer text.

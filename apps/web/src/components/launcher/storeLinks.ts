@@ -62,6 +62,12 @@ const apps = new Map([
     "firefox",
     "chartdb",
     "mazanoke",
+    "jan",
+    "emdash",
+    "yogurt",
+    "opensky",
+    "invokeai",
+    "cap",
   ].map((id) => [id, id] as const),
   ...firstPartyStoreApps,
 ]);

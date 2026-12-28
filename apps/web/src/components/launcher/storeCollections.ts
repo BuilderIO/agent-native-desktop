@@ -37,6 +37,7 @@ const collections = [
       "jspaint",
       "compositor",
       "mazanoke",
+      "invokeai",
     ],
   },
   {
@@ -58,6 +59,7 @@ const collections = [
       "merge-2",
       "plannotator",
       "marimo",
+      "emdash",
     ],
   },
   {
@@ -81,6 +83,8 @@ const collections = [
       "effectcraft",
       "loopcraft",
       "anicraft",
+      "yogurt",
+      "cap",
     ],
   },
   {
@@ -122,7 +126,17 @@ const collections = [
   {
     id: "utilities",
     title: msg("Browsers and utilities"),
-    apps: ["zen", "brave", "firefox", "rustyfiles", "syncthing", "open-webui", "worldmonitor"],
+    apps: [
+      "zen",
+      "brave",
+      "firefox",
+      "jan",
+      "opensky",
+      "rustyfiles",
+      "syncthing",
+      "open-webui",
+      "worldmonitor",
+    ],
   },
   {
     id: "communication",

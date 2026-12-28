@@ -844,6 +844,17 @@ export function decodeEditionSwitch(request: typeof sourceRequest.Type) {
   return { tag: "Commit", id, switchId, expiresAt, frames, consented, enabled } as const;
 }
 
+const UNTILED_NATIVE_APPS = new Set([
+  "kdenlive",
+  "firefox",
+  "jan",
+  "emdash",
+  "yogurt",
+  "opensky",
+  "invokeai",
+  "cap",
+]);
+
 export function createSourceLauncher(
   root: string,
   origin = "t3code://app",
@@ -1009,14 +1020,16 @@ export function createSourceLauncher(
             id !== "meetily" &&
             id !== "openwhispr" &&
             id !== "anarlog" &&
-            id !== "kdenlive",
+            id !== "kdenlive" &&
+            id !== "yogurt" &&
+            id !== "cap",
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
             await nativeExternalApps.launch(id);
             const pid = await nativeExternalApps.runningPid(id);
-            // Placing a window asks to control System Events; Kdenlive's and Firefox's stay where they open.
-            if (pid && id !== "kdenlive" && id !== "firefox")
+            // Placing a window asks to control System Events; these stay where they open.
+            if (pid && !UNTILED_NATIVE_APPS.has(id))
               tileNativeApp(owner as Electron.WebContents | undefined, pid, nativeExternalTile);
           },
         },
@@ -3430,8 +3443,7 @@ export function createSourceLauncher(
         // Records the fingerprint of what just launched, so later edits read as changes to reload.
         await nativeAppReload.status(id).catch(() => undefined);
         const pid = await nativeExternalApps.runningPid(id);
-        if (pid && id !== "kdenlive" && id !== "firefox")
-          tileNativeApp(owner, pid, nativeExternalTile);
+        if (pid && !UNTILED_NATIVE_APPS.has(id)) tileNativeApp(owner, pid, nativeExternalTile);
         return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {

@@ -37,6 +37,12 @@ const desktopPitches = {
   firefox: msg("Browse privately in a separate Firefox profile."),
   chartdb: msg("Design database diagrams and export SQL locally."),
   mazanoke: msg("Shrink and convert images offline in your browser."),
+  jan: msg("Chat with local AI models offline in a private profile."),
+  emdash: msg("Run coding agents side by side in separate Git worktrees."),
+  yogurt: msg("Record, transcribe and summarize calls locally on your Mac."),
+  opensky: msg("Control apps on your Mac by voice or text with local AI."),
+  invokeai: msg("Generate and inpaint images locally on a layered canvas."),
+  cap: msg("Record your screen and edit walkthroughs locally on Mac."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);

@@ -45,7 +45,9 @@ async function fixture(manifest: NativeExternalManifest) {
       if (file === "/bin/ps") {
         const last = launches.at(-1);
         const command = last ? [last.file, ...last.args].join(" ") : "";
-        const shownCommand = personal ? "/Applications/Firefox.app/Contents/MacOS/firefox" : command;
+        const shownCommand = personal
+          ? "/Applications/Firefox.app/Contents/MacOS/firefox"
+          : command;
         const stdout = running ? `S ${shownCommand}` : "";
         return { stdout, stderr: "" };
       }
@@ -91,7 +93,7 @@ async function fixture(manifest: NativeExternalManifest) {
 }
 
 describe("Firefox", () => {
-  it("installs verified official release, launches in an isolated profile and uninstalls cleanly", async () => {
+  it("installs official Firefox, launches in an isolated profile and uninstalls cleanly", async () => {
     expect(isNativeExternalAppId("firefox")).toBe(true);
     expect(firefox.systemAppNames).toEqual([]);
     expect(firefox.teamId).toBe("43AQ936H96");
