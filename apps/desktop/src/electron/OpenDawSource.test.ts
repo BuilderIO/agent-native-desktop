@@ -22,6 +22,7 @@ it("isolates Studio and its worklets and serves only verified edition bytes", as
   for (const [name, text] of files) await NodeFSP.writeFile(NodePath.join(tmp.path, name), text);
   const edition = {
     ...dist,
+    unmodified: true,
     verifyAsset: (name: string, bytes: Uint8Array) =>
       files.get(name) === new TextDecoder().decode(bytes),
   };
@@ -39,10 +40,18 @@ it("isolates Studio and its worklets and serves only verified edition bytes", as
     expect(headers.get("Cross-Origin-Embedder-Policy")).toBe("require-corp");
     expect(headers.get("Cross-Origin-Resource-Policy")).toBe("same-origin");
     expect(headers.get("Permissions-Policy")).toContain("cross-origin-isolated=(self)");
-    expect(headers.get("Permissions-Policy")).toContain("microphone=()");
+    expect(headers.get("Permissions-Policy")).toContain("microphone=(self)");
+    expect(headers.get("Permissions-Policy")).toContain("midi=()");
+    expect(headers.get("Permissions-Policy")).toContain("camera=()");
+    expect(headers.get("Permissions-Policy")).toContain("display-capture=()");
     expect(headers.get("Content-Security-Policy")).toContain("'wasm-unsafe-eval'");
     expect(headers.get("Content-Security-Policy")).not.toContain("https:");
     expect(headers.get("Cache-Control")).toBe("no-store");
+  }
+  for (const changes of [{ preview: true }, { unmodified: false }]) {
+    const response = await serveOpenDaw(new Request(openDawOrigin), { ...edition, ...changes });
+    expect(response.headers.get("Permissions-Policy")).toContain("microphone=()");
+    expect(response.headers.get("Permissions-Policy")).toContain("midi=()");
   }
   const reload = new Request(openDawOrigin + "/create", { headers: { accept: "text/html" } });
   expect(await (await serveOpenDaw(reload, edition)).text()).toBe(files.get("index.html"));

@@ -1,6 +1,12 @@
-import { serveStudioFile } from "./IsolatedEditorSource.ts";
+import { serveStudioFile, studioHeaders } from "./IsolatedEditorSource.ts";
 import type { EditorActiveDist } from "./EditorSourceEditions.ts";
 export const openDawOrigin = "https://opendaw.invalid";
+
+const inputHeaders = {
+  ...studioHeaders("audio"),
+  "Permissions-Policy":
+    "cross-origin-isolated=(self), microphone=(self), camera=(), display-capture=(), midi=()",
+};
 
 export function openDawRequest(url: URL, method: string) {
   if (method !== "GET" && method !== "HEAD") return false;
@@ -41,5 +47,10 @@ export async function serveOpenDaw(request: Request, edition: EditorActiveDist) 
   } catch {
     return new Response(null, { status: 400 });
   }
-  return serveStudioFile(request, edition, name);
+  return serveStudioFile(
+    request,
+    edition,
+    name,
+    edition.unmodified && !edition.preview ? inputHeaders : undefined,
+  );
 }

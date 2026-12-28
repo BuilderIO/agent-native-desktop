@@ -254,17 +254,19 @@ MainActor.assumeIsolated {
         print("pending " + birth)
         exit(0)
     }
-    if args.count == 4 && args[1] == "--meetily-start" {
+    if args.count == 4 && ["--meetily-start", "--hex-start", "--hex-status"].contains(args[1]) {
+        let identifier = args[1] == "--meetily-start" ? "com.meetily.ai" : "anomaly.hex"
         guard let pid = pid_t(args[2]), pid > 0 else { exit(2) }
-        for _ in 0..<30 {
+        let attempts = args[1] == "--hex-status" ? 1 : 30
+        for attempt in 0..<attempts {
             if let host = NSRunningApplication(processIdentifier:pid), !host.isTerminated,
-               host.bundleIdentifier == "com.meetily.ai",
+               host.bundleIdentifier == identifier,
                host.bundleURL?.resolvingSymlinksInPath().path == URL(fileURLWithPath:args[3]).resolvingSymlinksInPath().path,
                let started = NativeGuestWindow.start(pid) {
                 print(started)
                 exit(0)
             }
-            RunLoop.current.run(until:Date(timeIntervalSinceNow:0.1))
+            if attempt + 1 < attempts { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
         }
         exit(2)
     }

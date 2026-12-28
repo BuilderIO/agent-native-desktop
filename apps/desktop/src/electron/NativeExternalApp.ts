@@ -346,39 +346,103 @@ function zedAgentTasks(profileDir: string) {
 
 // Launch Services can select a personal window when the same app has several profiles.
 // Prints how many windows are on screen, waiting a moment for one to unhide or change Space.
-// No window titles or Screen Recording permission needed. For the two tray apps only,
-// hold the NSRunningApplication across activation and a possible PID-addressed reopen.
+// No window titles or Screen Recording permission needed. For a PID-addressed reopen,
+// hold the NSRunningApplication across activation and delivery.
 const activateProfileWindow = `
 ObjC.import("AppKit");
 ObjC.import("CoreGraphics");
 function run([pid, executable, bundle, identifier]) {
   const lookup = () => $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid));
   const app = lookup();
+  const resolve = (url) => ObjC.unwrap(url.URLByResolvingSymlinksInPath.path);
+  const expected = resolve($.NSURL.fileURLWithPath(executable));
+  const directory = bundle && resolve($.NSURL.fileURLWithPath(bundle));
   function verify() {
-    if (!app || ObjC.unwrap(app.executableURL.path) !== executable ||
-        (bundle && (!app.isEqual(lookup()) || ObjC.unwrap(app.bundleURL.path) !== bundle ||
+    if (app.isNil() || !app.isEqual(lookup()) || resolve(app.executableURL) !== expected ||
+        (bundle && (resolve(app.bundleURL) !== directory ||
           ObjC.unwrap(app.bundleIdentifier) !== identifier)))
       throw new Error("The running app changed.");
   }
-  const count = () =>
-    ObjC.deepUnwrap(ObjC.castRefToObject(
-      $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID),
-    )).filter((w) => w.kCGWindowOwnerPID === Number(pid) && w.kCGWindowLayer === 0 &&
-      (!bundle || (w.kCGWindowAlpha > 0 && w.kCGWindowBounds.Width > 1 &&
-        w.kCGWindowBounds.Height > 1))).length;
+  verify();
+  const screens = $.NSScreen.screens;
+  if (Number(screens.count) === 0) return "no-display";
+  const height = screens.objectAtIndex(0).frame.size.height;
+  const displays = Array.from({ length: screens.count }, (_, i) => {
+    const { origin, size } = screens.objectAtIndex(i).frame;
+    return { x: origin.x, y: height - origin.y - size.height, width: size.width, height: size.height };
+  });
+  function count() {
+    const rows = ObjC.deepUnwrap(ObjC.castRefToObject(
+      $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID)));
+    return rows.filter((w) => {
+      if (w.kCGWindowOwnerPID !== Number(pid) || w.kCGWindowLayer !== 0 || !(w.kCGWindowAlpha > 0))
+        return false;
+      const { X, Y, Width, Height } = w.kCGWindowBounds;
+      if (!(Width > 1 && Height > 1)) return false;
+      return w.kCGWindowIsOnscreen && displays.some((d) =>
+        Math.min(X + Width, d.x + d.width) - Math.max(X, d.x) > 1 &&
+        Math.min(Y + Height, d.y + d.height) - Math.max(Y, d.y) > 1);
+    }).length;
+  }
+  function restoreExistingWindow() {
+    ObjC.import("ApplicationServices");
+    if (!$.AXIsProcessTrusted()) return false;
+    const owner = $.AXUIElementCreateApplication(Number(pid));
+    $.AXUIElementSetMessagingTimeout(owner, 0.4);
+    const result = Ref();
+    if ($.AXUIElementCopyAttributeValue(owner, $("AXWindows"), result) !== 0) return false;
+    const list = ObjC.castRefToObject(result[0]);
+    let found = false;
+    const deadline = Date.now() + 800;
+    for (let i = 0; i < list.count && Date.now() < deadline; i++) {
+      const window = list.objectAtIndex(i);
+      $.AXUIElementSetMessagingTimeout(window, 0.4);
+      const minimized = Ref();
+      if ($.AXUIElementCopyAttributeValue(window, $("AXMinimized"), minimized) !== 0) continue;
+      const isMinimized = ObjC.unwrap(ObjC.castRefToObject(minimized[0]));
+      if (!isMinimized) {
+        const role = Ref();
+        if ($.AXUIElementCopyAttributeValue(window, $("AXSubrole"), role) !== 0 ||
+            ObjC.unwrap(ObjC.castRefToObject(role[0])) !== "AXStandardWindow") continue;
+      }
+      verify();
+      found = true;
+      if (isMinimized)
+        $.AXUIElementSetAttributeValue(window, $("AXMinimized"), $.kCFBooleanFalse);
+      if ($.AXUIElementPerformAction(window, $("AXRaise")) === 0) break;
+    }
+    return found;
+  }
+  const tick = () => $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
   function waitForWindow(tries) {
     let windows = count();
     while (!windows && tries-- > 0) {
-      delay(0.1);
+      tick();
       windows = count();
     }
     return windows;
   }
+  function activate() {
+    verify();
+    return app.activateWithOptions(
+      $.NSApplicationActivateIgnoringOtherApps | $.NSApplicationActivateAllWindows);
+  }
+  let attempts = 20;
+  while (bundle && !app.isFinishedLaunching && !count() && attempts-- > 0) tick();
+  if (bundle && !app.isFinishedLaunching && !count()) return "starting";
   verify();
-  const activated = app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);
-  if (!activated && !bundle) throw new Error("Could not activate the custom app window.");
-  let windows = waitForWindow(10);
-  if (!activated && windows) throw new Error("Could not activate the custom app window.");
+  if (app.isHidden) app.unhide;
+  const activated = activate();
+  let windows = waitForWindow(8);
+  if (windows && !activated && !activate()) throw new Error("Could not activate the custom app window.");
+  // CoreGraphics includes permanent hidden helper windows. Only AX can confirm a user window.
+  if (!windows && restoreExistingWindow()) {
+    activate();
+    windows = waitForWindow(10);
+    verify();
+    if (!windows) return "offscreen";
+    if (!activate()) throw new Error("Could not activate the restored window.");
+  }
   if (bundle && !windows) {
     // kCoreEventClass / kAEReopenApplication, never a URL or bundle-id target.
     const descriptor = $.NSAppleEventDescriptor;
@@ -388,11 +452,24 @@ function run([pid, executable, bundle, identifier]) {
       0x61657674, 0x72617070, target, -1, 0);
     if (!count()) {
       verify();
-      event.sendEventWithOptionsTimeoutError(0x11, 1, null); // no reply, never interact
+      const error = $();
+      const reply = event.sendEventWithOptionsTimeoutError(
+        $.NSAppleEventSendWaitForReply | $.NSAppleEventSendCanInteract, 60, error);
+      // A successful send can carry a refusal in the reply's keyErrorNumber ('errn').
+      let status = error.isNil() ? 0 : Number(error.code);
+      if (!reply.isNil()) {
+        const number = reply.paramDescriptorForKeyword(0x6572726e);
+        if (!number.isNil()) status = Number(number.int32Value);
+      }
+      if (status === -1712) return "timeout";
+      if (status === -1743 || status === -1744) return "denied";
+      if (reply.isNil() || status !== 0) throw new Error("Could not send reopen.");
     }
-    windows = waitForWindow(30);
+    windows = waitForWindow(15);
+    verify();
+    if (windows && !activate()) throw new Error("Could not activate the reopened window.");
   }
-  if (bundle) verify();
+  verify();
   return String(windows);
 }`;
 
@@ -2904,6 +2981,14 @@ function createSingleNativeExternalApp(
     return recorded;
   }
 
+  async function hexStart(pid: number, mode: "start" | "status") {
+    const tool = await (runner.storeToolPath ?? storeToolPath)();
+    const { stdout } = await runner.execFile(tool, [`--hex-${mode}`, String(pid), managedAppPath]);
+    const stamp = stdout.trim();
+    if (!/^\d{9,12}\.\d{6}$/.test(stamp)) throw new Error("Could not verify the Hex process.");
+    return stamp;
+  }
+
   async function anarlogStart(pid: number, mode: "start" | "status") {
     try {
       const tool = await (runner.storeToolPath ?? storeToolPath)();
@@ -3059,7 +3144,9 @@ function run([id]) {
           parsed.source !== "managed" ||
           parsed.appPath !== managedAppPath ||
           (manifest.id === "hex"
-            ? command !== executable + " app"
+            ? command !== executable + " app" ||
+              (parsed.started !== undefined &&
+                parsed.started !== (await hexStart(parsed.pid, "status")))
             : command !== executable && !command.startsWith(executable + " "))
         ) {
           return null;
@@ -3994,6 +4081,7 @@ function run([id]) {
         appPath: detected.appPath,
         ...(started ? { started } : {}),
         ...(manifest.id === "meetily" ? { started: await meetingStart(pid, managedAppPath) } : {}),
+        ...(manifest.id === "hex" ? { started: await hexStart(pid, "start") } : {}),
         ...(anarlog ? { started: anarlog.started } : {}),
       }),
     );
@@ -4075,10 +4163,6 @@ function run([id]) {
 
       // Check running state before syncing profile so live browser writes never race a running
       // instance, and a second Open on a system browser never spawns a duplicate profile run.
-      if (running && manifest.id === "handy") {
-        await handySession(runner, managedAppPath, "show", running.pid + ":" + running.started);
-        return statusImpl();
-      }
       if (
         running &&
         resolvedOptions.localExtensionDirs &&
@@ -4109,8 +4193,7 @@ function run([id]) {
         await attachLaunchTools(running.pid, running.appPath, currentState.enabledMods);
         // A bare Launch Services retry can race process exit and reopen the personal profile.
         if (isolatedProfile) {
-          const tray =
-            manifest.id === "meetily" || manifest.id === "openwhispr" || manifest.id === "anarlog";
+          const tray = ["handy", "meetily", "openwhispr", "anarlog"].includes(manifest.id);
           const verifyTrayProcess = async () => {
             const current = await readRecordedLaunch();
             if (
@@ -4124,9 +4207,17 @@ function run([id]) {
               throw new Error(`${manifest.name} closed or changed while opening.`);
           };
           if (tray) await verifyTrayProcess();
-          const showError = () => new Error(`Could not show the running ${manifest.name} window.`);
+          const recovery = `Open ${manifest.name} from the menu bar, or quit it and try again.`;
+          const showError = () =>
+            new Error(`Could not show the running ${manifest.name} window. ${recovery}`);
           let stdout: string;
           try {
+            if (manifest.id === "hex") {
+              const run = await hexCommand(running.appPath, profileDir);
+              if (!(await sameHexProcess(run, running.pid))) throw showError();
+              await run(["window", "show"]);
+              if (!(await sameHexProcess(run, running.pid))) throw showError();
+            }
             ({ stdout } = await runner.execFile("/usr/bin/osascript", [
               "-l",
               "JavaScript",
@@ -4137,13 +4228,32 @@ function run([id]) {
               ...(tray ? [detected.appPath, manifest.bundleId] : []),
             ]));
           } catch (error) {
-            if (!tray) throw error;
+            if (!tray && manifest.id !== "hex") throw error;
             // The command contains the private executable and bundle paths.
             throw showError();
           }
+          if (stdout.trim() === "no-display")
+            throw new Error(`Connect a display, then click Show ${manifest.name}.`);
+          if (stdout.trim() === "offscreen") {
+            if (tray) await verifyTrayProcess();
+            throw new Error(
+              `Restore the minimized ${manifest.name} window or switch to its Space, then click Show ${manifest.name}.`,
+            );
+          }
+          if (manifest.id === "hex" && !/^[1-9]\d*$/.test(stdout.trim())) throw showError();
           if (tray) {
             const status = await statusImpl();
             await verifyTrayProcess();
+            if (stdout.trim() === "timeout")
+              throw new Error(
+                "macOS may be asking for permission. Answer it, then click Show again.",
+              );
+            if (stdout.trim() === "denied")
+              throw new Error(
+                `macOS refused to reopen ${manifest.name}. Check System Settings → Privacy & Security → Automation. ${recovery}`,
+              );
+            if (stdout.trim() === "starting")
+              throw new Error(`${manifest.name} is still starting. Try Show again in a moment.`);
             if (!status.verified || !status.running || !/^[1-9]\d*$/.test(stdout.trim()))
               throw showError();
             return status;
