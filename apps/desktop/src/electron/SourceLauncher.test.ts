@@ -37,6 +37,7 @@ import { ReviewedConflict } from "./ReviewedTransaction.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
 import * as EditorStock from "./EditorStock.ts";
 import { checkBundledStock, writeStockManifest } from "./EditorStock.ts";
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import { createSourceLauncher, resolveBundledEditorDir, sourceRequest } from "./SourceLauncher.ts";
 import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
 
@@ -2273,7 +2274,7 @@ it("uses the advertised picker capability for catalog discovery", async () => {
   expect(catalogFactory).toHaveBeenCalledWith(
     expect.any(String),
     undefined,
-    undefined,
+    fetchStoreDownload,
     expect.arrayContaining(["guest-preview-picker-v1"]),
   );
   expect(status).toMatchObject({
