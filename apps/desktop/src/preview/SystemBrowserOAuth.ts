@@ -109,8 +109,9 @@ export function divertGoogleConsent(
     !state ||
     stateHandoffScheme(state) !== config.scheme ||
     redirectUri === null ||
-    (redirectUri.protocol !== "https:" &&
-      !(redirectUri.protocol === "http:" && redirectUri.hostname === "127.0.0.1"))
+    redirectUri.protocol !== "https:" ||
+    redirectUri.username !== "" ||
+    redirectUri.password !== ""
   )
     return false;
   const view = webContents.fromId(webContentsId);
@@ -122,11 +123,12 @@ export function divertGoogleConsent(
   const root = new URL(app).origin;
   const callback = redirectUri.href;
   const suffix = "/_agent-native/google/callback";
+  const workspaceRelay = isConnectedWorkspaceOrigin(root) && callback === LABS_ORIGIN + suffix;
   if (
     !start ||
     start.app !== app ||
     start.expiresAt <= now ||
-    (callback !== root + suffix && callback !== app.replace(/\/$/, "") + suffix)
+    (!workspaceRelay && callback !== root + suffix && callback !== app.replace(/\/$/, "") + suffix)
   )
     return false;
   // A pane runs one consent per callback at a time: a retry replaces the attempt it abandoned, so

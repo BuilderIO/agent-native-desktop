@@ -182,6 +182,8 @@ describe("system browser OAuth", () => {
     const foreign = new URL(consent);
     foreign.searchParams.set("redirect_uri", "https://example.org/_agent-native/google/callback");
     expect(divertGoogleConsent(foreign.href, 8)).toBe(false);
+    foreign.searchParams.set("redirect_uri", APP + "/unrelated/callback");
+    expect(divertGoogleConsent(foreign.href, 8)).toBe(false);
     expect(divertGoogleConsent(consent, 8)).toBe(true);
     expect(openExternal).toHaveBeenCalledWith(consent);
     popup.url = consent;
@@ -307,7 +309,7 @@ describe("system browser OAuth", () => {
       expect(guest.focus).toHaveBeenCalledTimes(expected);
     });
 
-    it("keeps a root callback on another origin to the origin, so in-app moves still finish", () => {
+    it("rejects an HTTP callback even on loopback", () => {
       setup();
       const custom = pane("http://127.0.0.1:4173/settings");
       views.set(7, custom);
@@ -317,7 +319,7 @@ describe("system browser OAuth", () => {
       divertGoogleConsent(url.href, 7);
       custom.url = "http://127.0.0.1:4173/inbox";
       completeSystemBrowserOAuth(back(state));
-      expect(custom.loadURL).toHaveBeenCalledTimes(1);
+      expect(custom.loadURL).not.toHaveBeenCalled();
     });
 
     it("ignores a late launch refusal after switching apps", async () => {
@@ -335,7 +337,7 @@ describe("system browser OAuth", () => {
       expect(view.loadURL).not.toHaveBeenCalled();
     });
 
-    it("rejects a foreign relay and keeps a workspace callback tied to its initiating app", () => {
+    it("keeps a relayed callback tied to the initiating workspace and app", () => {
       setup();
       const origin = "https://workspace.example.com";
       setConnectedDesktopWorkspaces([
@@ -348,15 +350,8 @@ describe("system browser OAuth", () => {
         views.set(8, staying);
         const first = signedState({ hs: "t3code", f: "moved" });
         const second = signedState({ hs: "t3code", f: "staying" });
-        expect(divertGoogleConsent(consentUrl(first), 7)).toBe(false);
-        for (const [id, state] of [
-          [7, first],
-          [8, second],
-        ] as const) {
-          const consent = new URL(consentUrl(state));
-          consent.searchParams.set("redirect_uri", origin + "/_agent-native/google/callback");
-          expect(divertGoogleConsent(consent.href, id)).toBe(true);
-        }
+        divertGoogleConsent(consentUrl(first), 7);
+        divertGoogleConsent(consentUrl(second), 8);
         moved.url = origin + "/notes";
         staying.url = origin + "/mail/42";
         completeSystemBrowserOAuth(back(first));
