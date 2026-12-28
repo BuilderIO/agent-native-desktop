@@ -3297,10 +3297,12 @@ export function WorkspaceAppSurface({
   const settingsOpen =
     settingsState.open &&
     (settingsState.generation === null || settingsState.generation === selectionRequest);
+  const [connectingKey, setConnectingKey] = useState<string | null>(null);
   const [seenActive, setSeenActive] = useState(active);
   const [seenVisible, setSeenVisible] = useState(visible);
   if (seenActive !== active || seenVisible !== visible) {
     const left = (seenActive && !active) || (seenVisible && !visible);
+    if (left) setConnectingKey(null);
     setSeenActive(active);
     setSeenVisible(visible);
     // Adjusted during render so the reset lands in the same commit as the deactivation.
@@ -3381,7 +3383,6 @@ export function WorkspaceAppSurface({
   const retriedUrlRef = useRef<string | null>(null);
   // Close-veto and blocked-navigation notices on a ready guest are non-blocking
   // and dismissible, so they never cover the guest's own save controls.
-  const [connectingKey, setConnectingKey] = useState<string | null>(null);
   const [warning, setWarning] = useState<{
     key: string;
     message: string;
@@ -3915,6 +3916,7 @@ export function WorkspaceAppSurface({
     let lastCrashAt = Number.NEGATIVE_INFINITY;
     const crashedAppKey = guestAppKey();
     const crashed = () => {
+      setConnectingKey(null);
       brokenGuests.add(guest);
       crashedGuests.add(guest);
       crashedByApp.set(crashedAppKey, guest);
@@ -3991,6 +3993,7 @@ export function WorkspaceAppSurface({
       }
     }
     return () => {
+      setConnectingKey(null);
       if (moveWhenReady) guest.removeEventListener("dom-ready", moveWhenReady);
       resumePaintProbe.current = null;
       disposed = true;

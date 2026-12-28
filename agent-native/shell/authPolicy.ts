@@ -200,7 +200,7 @@ export function notifyPopupExternalConsent(
   authorizeUrl?: string,
 ): void {
   const scope = popups.get(session)?.get(id);
-  if (scope?.parentIsValid()) scope.externalConsent?.(opened, authorizeUrl);
+  if (scope && (!opened || scope.parentIsValid())) scope.externalConsent?.(opened, authorizeUrl);
 }
 export function authPopupParentId(session: object, id: number): number | undefined {
   const scope = popups.get(session)?.get(id);

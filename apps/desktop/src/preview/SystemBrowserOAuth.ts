@@ -6,7 +6,7 @@ export const OAUTH_HANDOFF_HEADER = "X-Agent-Native-OAuth-Handoff";
 const GOOGLE_CONNECTION_START =
   /\/_agent-native\/connections\/oauth\/(?:google_[a-z0-9_]+|gmail|bigquery)\/start$/;
 const GOOGLE_SIGN_IN_PATH = "/_agent-native/google/auth-url";
-const PENDING_TTL_MS = 30 * 60_000;
+const PENDING_TTL_MS = 10 * 60_000;
 const GOOGLE_AUTHORIZE_PATHS = new Set(["/o/oauth2/auth", "/o/oauth2/v2/auth"]);
 
 interface PendingConsent {
@@ -60,6 +60,25 @@ export function isOAuthStartRequest(url: string, appOrigin: string): boolean {
   );
 }
 
+const googleStarts = new WeakMap<Electron.WebContents, { app: string; expiresAt: number }>();
+
+export function recordGoogleStart(id: number, url: string): void {
+  const view = webContents.fromId(id);
+  const app = sourceApp(view);
+  if (!app || !view) return;
+  const mount = app.replace(/\/$/, "");
+  const start = new URL(url);
+  if (
+    !isOAuthStartRequest(url, new URL(app).origin) ||
+    !(start.href.startsWith(mount + "/_agent-native/") || start.pathname === GOOGLE_SIGN_IN_PATH)
+  )
+    return;
+  googleStarts.set(view, {
+    app,
+    expiresAt: (config?.now?.() ?? performance.now()) + PENDING_TTL_MS,
+  });
+}
+
 function stateHandoffScheme(state: string): unknown {
   const payload = state.slice(0, state.lastIndexOf("."));
   try {
@@ -98,7 +117,18 @@ export function divertGoogleConsent(
   const app = sourceApp(view);
   if (!view || !app) return false;
   const now = config.now?.() ?? performance.now();
-  const callback = `${redirectUri.origin}${redirectUri.pathname}`;
+  const start = googleStarts.get(view);
+  googleStarts.delete(view);
+  const root = new URL(app).origin;
+  const callback = redirectUri.href;
+  const suffix = "/_agent-native/google/callback";
+  if (
+    !start ||
+    start.app !== app ||
+    start.expiresAt <= now ||
+    (callback !== root + suffix && callback !== app.replace(/\/$/, "") + suffix)
+  )
+    return false;
   // A pane runs one consent per callback at a time: a retry replaces the attempt it abandoned, so
   // that attempt's late return cannot navigate or focus the pane over the new one.
   for (const [key, entry] of pending) {
@@ -119,8 +149,8 @@ export function divertGoogleConsent(
   const failed = () => {
     if (pending.get(state) !== attempt) return;
     pending.delete(state);
+    notifyPopupExternalConsent(view.session, webContentsId, false);
     if (sourceApp(webContents.fromId(webContentsId)) === attempt.sourceApp) {
-      notifyPopupExternalConsent(view.session, webContentsId, false);
       onOpenFailed?.();
     }
   };

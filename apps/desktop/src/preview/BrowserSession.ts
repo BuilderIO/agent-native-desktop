@@ -22,6 +22,7 @@ import { restoreGoogleIdentity, saveGoogleIdentity } from "./GoogleIdentity.ts";
 import {
   divertGoogleConsent,
   isOAuthStartRequest,
+  recordGoogleStart,
   OAUTH_HANDOFF_HEADER,
   systemBrowserOAuthScheme,
 } from "./SystemBrowserOAuth.ts";
@@ -1469,7 +1470,7 @@ ${{ url: truncateForPrompt(url) }}`),
           // Electron adds client hints to subresources only; sites that compare them across a session reject navigations without them.
           browserSession.webRequest.onBeforeSendHeaders(
             { urls: ["http://*/*", "https://*/*"] },
-            ({ url, method, resourceType, requestHeaders }, callback) => {
+            ({ url, method, resourceType, requestHeaders, webContentsId }, callback) => {
               let next = gatewayHeaders({ url, requestHeaders });
               if (
                 (resourceType === "mainFrame" || resourceType === "subFrame") &&
@@ -1480,6 +1481,8 @@ ${{ url: truncateForPrompt(url) }}`),
               }
               if (appOrigin !== undefined && isOAuthStartRequest(url, appOrigin)) {
                 const handoffScheme = systemBrowserOAuthScheme();
+                if (handoffScheme && webContentsId !== undefined && resourceType === "mainFrame")
+                  recordGoogleStart(webContentsId, url);
                 callback({
                   requestHeaders: handoffScheme
                     ? { ...next, [OAUTH_HANDOFF_HEADER]: handoffScheme }

@@ -1422,7 +1422,13 @@ describe("DesktopWindow", () => {
 
         const bigquery = `${labs}/calendar-2/_agent-native/connections/oauth/bigquery/start`;
         const cancelled = yield* openSignIn(58, bigquery);
+        const progressCalls = fakeWindow.executeJavaScript.mock.calls;
+        assert.include(String(progressCalls.at(-1)?.[0]), '"active":true');
+        const beforeRepeat = progressCalls.length;
+        assert.equal(cancelled.retry({ url: bigquery }).action, "deny");
+        assert.equal(progressCalls.length, beforeRepeat);
         notifyPopupExternalConsent(cancelled.child.session, cancelled.child.id, true);
+        assert.include(String(progressCalls.at(-1)?.[0]), "false");
         assert.equal(cancelled.retry({ url: bigquery }).action, "allow");
         assert.equal(cancelled.popup.destroy.mock.calls.length, 1);
         const refused = yield* openSignIn(59, bigquery);

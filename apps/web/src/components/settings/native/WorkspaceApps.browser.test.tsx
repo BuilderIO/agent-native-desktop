@@ -2231,6 +2231,11 @@ it("announces a connection retry in the existing status region and clears it on 
     connecting(false);
   });
   expect(status?.textContent).toBe("");
+  await act(async () => {
+    connecting(true);
+    guest.dispatchEvent(new Event("render-process-gone"));
+  });
+  expect(status?.textContent).toBe("");
 });
 
 it("shows an honest error instead of hanging when the failed guest cannot reload", async () => {
