@@ -32,6 +32,7 @@ export interface NativeExternalModStatus {
   readonly name: string;
   readonly summary: string;
   readonly enabled: boolean;
+  readonly unavailable?: string | undefined;
 }
 
 export interface NativeExternalAppStatus {
@@ -700,16 +701,40 @@ export async function nativeExternalPrepareEdit(id: NativeExternalAppId): Promis
   };
 }
 
-/** Settings-only offers no longer shown to new users. Installed users keep management, undo and support. */
+/** Zen add-on mods cannot load in Zen without changing its signed bundle or signing checks. */
+const unavailableZenMods: ReadonlySet<string> = new Set([
+  "agent-split-view",
+  "ask-my-tabs",
+  "website-redesign",
+  "tab-cleanup",
+  "smart-history",
+  "snooze-tabs",
+  "link-scrolling",
+]);
+
+export function isUnavailableZenMod(appId: string, modId: string): boolean {
+  return appId === "zen" && unavailableZenMods.has(modId);
+}
+
+/** Offers withheld from Store discovery. Installed users keep management, undo and support. */
 const retiredNativeMods: ReadonlyMap<NativeExternalAppId, ReadonlySet<string>> = new Map([
-  ["brave", new Set(["clean-toolbar", "compact-chrome", "vertical-tabs"])],
+  ["brave", new Set(["ask-my-tabs", "clean-toolbar", "compact-chrome", "vertical-tabs"])],
   ["codeedit", new Set(["focused-defaults", "minimal-chrome", "terminal-comfort"])],
   ["compositor", new Set(["follow-system", "navigator"])],
   ["ghostty", new Set(["macos-comfort"])],
   ["lapce", new Set(["focused-defaults", "minimal-chrome", "modal-editing"])],
   ["rustyfiles", new Set(["adaptive-layout", "solid-surface"])],
   ["zed", new Set(["minimal-focus", "quiet-defaults"])],
-  ["zen", new Set(["arc-command-chrome", "compact-sidebar", "dual-toolbar", "right-sidebar"])],
+  [
+    "zen",
+    new Set([
+      ...unavailableZenMods,
+      "arc-command-chrome",
+      "compact-sidebar",
+      "dual-toolbar",
+      "right-sidebar",
+    ]),
+  ],
 ]);
 
 export function isRetiredNativeMod(appId: string, modId: string): boolean {

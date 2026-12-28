@@ -385,7 +385,13 @@ it("never redirects a listed browser mod to the active tab, or mutates for a sta
   host.native = { id: "zen", installed: true, running: true, mods: [shared] };
   showThreadTab(context.threadKey, "editor:zen", true);
   const listed = await appControl({ action: "listMods" }, context);
-  expect(listed.mods?.[0]?.id).toBe(shared.id);
+  expect(listed.mods?.[0]).toMatchObject({
+    id: shared.id,
+    installed: false,
+    configured: true,
+    enabled: false,
+  });
+  expect(listed.state?.installedMods).toEqual([]);
   showThreadTab(context.threadKey, "editor:brave", true);
   const remove = { action: "removeMod", mods: [shared.id] } as const;
   expect((await appControl(remove, context)).status).not.toBe("ok");
