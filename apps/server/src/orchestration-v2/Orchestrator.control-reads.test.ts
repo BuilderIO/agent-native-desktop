@@ -1,4 +1,5 @@
 import * as NodeSqlite from "node:sqlite";
+import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failure";
 
 import { assert, it } from "@effect/vitest";
 import {
@@ -3639,6 +3640,180 @@ it.effect(
       yield* quiescence.awaitIdle;
       assert.equal(markerReads, 2);
       assert.deepEqual(warnings, []);
+    }).pipe(Effect.provide(layer));
+  },
+);
+
+it.effect.each(["completed", "failed"] as const)(
+  "preserves a parent run that %s during failed follow-up cleanup",
+  (outcome) => {
+    const threadId = ThreadId.make("thread:failed-update-followup");
+    const wakeId = RunId.make("run:update-followup");
+    let terminalWrite = Effect.void;
+    const layer = makeTestLayer((store) => ({
+      ...store,
+      getThreadRecords: (id, fields, filter) =>
+        store
+          .getThreadRecords(id, fields, filter)
+          .pipe(
+            Effect.tap(() =>
+              id === threadId && filter?.runIds?.includes(wakeId) && filter.subagentRunIds
+                ? terminalWrite
+                : Effect.void,
+            ),
+          ),
+    }));
+    return Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        threadId,
+        commandId: CommandId.make("create:update-followup"),
+        projectId: ProjectId.make("project:update-followup"),
+        title: "Update T3 Code",
+        createdBy: "user",
+        creationSource: "web",
+        modelSelection,
+        runtimeMode: "approval-required",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        threadId,
+        commandId: CommandId.make("send:update-followup"),
+        messageId: MessageId.make("message:update"),
+        text: "Update T3 Code",
+        attachments: [],
+        createdBy: "user",
+        creationSource: "web",
+        dispatchMode: { type: "defer_start" },
+      });
+      const {
+        runs: [parent],
+        messages: [prompt],
+      } = yield* store.getThreadRecords(threadId, ["runs", "messages"]);
+      assert.isDefined(parent);
+      assert.isDefined(prompt);
+      const now = yield* DateTime.now;
+      const messageId = MessageId.make("message:update-followup");
+      const taskIds = [NodeId.make("task:update")];
+      yield* store.apply({
+        id: EventId.make("event:update-waiting"),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...parent,
+          status: outcome === "completed" ? "waiting" : "running",
+          startedAt: now,
+          delegatedCompletion: {
+            disposition: "open",
+            nextGeneration: 2,
+            delivery: { generation: 1, messageId, taskIds },
+          },
+        },
+      });
+      yield* store.apply({
+        id: EventId.make("event:update-wake"),
+        type: "run.created",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...parent,
+          id: wakeId,
+          ordinal: parent.ordinal + 1,
+          userMessageId: messageId,
+          status: "failed",
+          startedAt: now,
+          completedAt: now,
+        },
+      });
+      yield* store.apply({
+        id: EventId.make("event:update-wake-message"),
+        type: "message.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...prompt,
+          id: messageId,
+          runId: wakeId,
+          delegatedCompletion: { parentRunId: parent.id, generation: 1, taskIds },
+        },
+      });
+      yield* store.apply({
+        id: EventId.make("event:update-connection-error"),
+        type: "turn-item.updated",
+        threadId,
+        occurredAt: now,
+        payload: makeProviderFailureTurnItem({
+          driver: adapter.driver,
+          threadId,
+          runId: wakeId,
+          nodeId: null,
+          providerThreadId: ProviderThreadId.make("provider:update"),
+          providerTurnId: ProviderTurnId.make("turn:update"),
+          itemOrdinal: 2,
+          failure: {
+            class: "transport_error",
+            message: "Connection error.",
+            code: null,
+            retryable: false,
+          },
+          retry: { attempt: 3, maxAttempts: 3, retryDelayMs: null },
+          occurredAt: now,
+        }),
+      });
+      const sink = yield* EventSink.EventSinkV2;
+      const active = yield* store.getRun(threadId, parent.id);
+      assert.isDefined(active);
+      assert.isNotNull(active.activeAttemptId);
+      // Commit the provider result after cleanup reads the parent, before it writes delivery state.
+      terminalWrite = sink
+        .writeIfRunCurrent({
+          threadId,
+          runId: active.id,
+          activeAttemptId: active.activeAttemptId!,
+          expectedStatus: active.status,
+          events: [
+            {
+              id: EventId.make("event:parent-finished"),
+              type: "run.updated",
+              threadId,
+              occurredAt: now,
+              payload: { ...active, status: outcome, completedAt: now },
+            },
+          ],
+        })
+        .pipe(
+          Effect.tap(({ committed }) => Effect.sync(() => assert.isTrue(committed))),
+          Effect.asVoid,
+          Effect.orDie,
+        );
+      yield* orchestrator.recoverDelegatedTask(threadId, { completedRunId: wakeId });
+      assert.deepInclude(yield* store.getThreadShell(threadId), {
+        status: "failed",
+        activeRunId: null,
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.settle",
+        threadId,
+        commandId: CommandId.make("settle:update-followup"),
+      });
+      yield* orchestrator.dispatch({
+        type: "thread.archive",
+        threadId,
+        commandId: CommandId.make("archive:update-followup"),
+      });
+      const { thread, runs } = yield* store.getThreadRecords(threadId, ["runs"]);
+      assert.deepEqual(
+        runs.map((run) => run.status),
+        [outcome, "failed"],
+      );
+      assert.isNull(runs[0]?.delegatedCompletion?.delivery);
+      assert.isNotNull(thread.archivedAt);
     }).pipe(Effect.provide(layer));
   },
 );
