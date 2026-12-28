@@ -46,7 +46,12 @@ async function fixture(manifest: NativeExternalManifest) {
         const shownCommand = personal
           ? `/Applications/${manifest.bundleName}/Contents/MacOS/${manifest.executableName}`
           : command.join(" ");
-        const stdout = running ? `S ${shownCommand}` : "";
+        // Shotcut's window belongs to a child of the process Desktop started.
+        const stdout = args.includes("-axww")
+          ? `${process.pid + 1} ${process.pid} ${shownCommand}`
+          : running
+            ? `S ${shownCommand}`
+            : "";
         return { stdout, stderr: "" };
       }
       return {
@@ -113,7 +118,7 @@ describe.each([kdenlive, shotcut])("$name", (manifest) => {
     // Show brings that one window to the front.
     expect(f.shown).toEqual([
       [
-        String(process.pid),
+        String(manifest.id === "shotcut" ? process.pid + 1 : process.pid),
         NodePath.join(installed.appPath!, "Contents/MacOS", manifest.executableName),
       ],
     ]);
