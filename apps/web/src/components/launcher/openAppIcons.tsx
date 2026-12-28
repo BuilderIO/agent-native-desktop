@@ -2,6 +2,10 @@ import t3 from "../../../../../assets/prod/t3-black-web-apple-touch-180.png";
 import appflowy from "./icons/hosted/appflowy.png";
 import audacity from "./icons/hosted/audacity.png";
 import kdenlive from "./icons/hosted/kdenlive.png";
+import gimp from "./icons/hosted/gimp.svg";
+import inkscape from "./icons/hosted/inkscape.svg";
+import materialMaker from "./icons/hosted/material-maker.png";
+import frescobaldi from "./icons/hosted/frescobaldi.svg";
 import chromeDevtools from "./icons/hosted/chrome-devtools.svg";
 import codeServer from "./icons/hosted/code-server.svg";
 import dbeaver from "./icons/hosted/dbeaver.png";
@@ -97,6 +101,10 @@ const artwork = new Map([
   ["hex", hex],
   ["audacity", audacity],
   ["kdenlive", kdenlive],
+  ["gimp", gimp],
+  ["inkscape", inkscape],
+  ["material-maker", materialMaker],
+  ["frescobaldi", frescobaldi],
   ["mixxx", mixxx],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],

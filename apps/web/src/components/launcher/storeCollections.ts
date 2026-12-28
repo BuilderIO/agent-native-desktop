@@ -36,6 +36,9 @@ const collections = [
       "svgedit",
       "jspaint",
       "compositor",
+      "gimp",
+      "inkscape",
+      "material-maker",
     ],
   },
   {
@@ -80,6 +83,7 @@ const collections = [
       "effectcraft",
       "loopcraft",
       "anicraft",
+      "frescobaldi",
     ],
   },
   {

@@ -25,7 +25,11 @@ export type NativeExternalAppId =
   | "anarlog"
   | "audacity"
   | "kdenlive"
-  | "mixxx";
+  | "mixxx"
+  | "gimp"
+  | "inkscape"
+  | "material-maker"
+  | "frescobaldi";
 
 export interface NativeExternalModStatus {
   readonly id: string;
@@ -70,6 +74,7 @@ export interface NativeExternalListing {
   readonly website: string;
   readonly summary: string;
   readonly category: string;
+  readonly alternative?: string;
   /** List only verified native integrations with a working Get path. */
   readonly storeEnabled: boolean;
   readonly mods: readonly NativeExternalModCopy[];
@@ -594,6 +599,54 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       },
     ],
   },
+  {
+    id: "gimp",
+    name: "GIMP",
+    version: "3.2.8",
+    source: "https://gitlab.gnome.org/GNOME/gimp",
+    website: "https://www.gimp.org/",
+    summary: msg("Retouch photos, paint with layers and build custom filters on your Mac."),
+    category: msg("Photography"),
+    alternative: "Adobe Photoshop",
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "inkscape",
+    name: "Inkscape",
+    version: "1.4.4",
+    source: "https://gitlab.com/inkscape/inkscape",
+    website: "https://inkscape.org/",
+    summary: msg("Draw logos, icons and multipage SVG illustrations on your Mac."),
+    category: msg("Design"),
+    alternative: "Adobe Illustrator",
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "material-maker",
+    name: "Material Maker",
+    version: "1.8",
+    source: "https://github.com/RodZill4/material-maker",
+    website: "https://www.materialmaker.org/",
+    summary: msg("Build procedural textures and 3D materials from connected blocks."),
+    category: msg("3D"),
+    alternative: "Substance Designer",
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "frescobaldi",
+    name: "Frescobaldi",
+    version: "4.0.8",
+    source: "https://github.com/frescobaldi/frescobaldi",
+    website: "https://frescobaldi.org/",
+    summary: msg("Write and preview LilyPond sheet music from plain text on your Mac."),
+    category: msg("Audio"),
+    alternative: "Sibelius",
+    storeEnabled: true,
+    mods: [],
+  },
 ];
 
 const listingById = new Map<string, NativeExternalListing>(
@@ -610,6 +663,7 @@ export const nativeExternalCatalog: readonly ArtcraftApp[] = nativeExternalListi
     get category() {
       return m(entry.category);
     },
+    ...(entry.alternative ? { alternative: entry.alternative } : {}),
     url: "",
     source: entry.source,
   }),

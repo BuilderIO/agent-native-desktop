@@ -34,6 +34,9 @@ const desktopPitches = {
   helio: msg("Open-source music sequencer with exotic scales."),
   audacity: msg("Edit and record multitrack audio offline."),
   kdenlive: msg("Free and open-source video editor."),
+  gimp: msg("Free, open-source photo editor with layers and filters."),
+  "material-maker": msg("Build 3D textures from connected blocks with live previews."),
+  frescobaldi: msg("Write and preview LilyPond sheet music from plain text."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);

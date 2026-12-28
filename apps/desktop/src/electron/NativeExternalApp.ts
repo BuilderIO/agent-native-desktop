@@ -63,6 +63,12 @@ import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
 import { KDENLIVE_NATIVE_MANIFEST } from "./KdenliveSupport.ts";
+import {
+  isPhotoDrawingAppId,
+  PHOTO_DRAWING_APP_IDS,
+  PHOTO_DRAWING_MANIFESTS,
+  type PhotoDrawingAppId,
+} from "./PhotoDrawingSupport.ts";
 import { ANARLOG_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/AnarlogSupport.ts";
 import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
@@ -117,26 +123,32 @@ const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 import type {
   NativeExternalStoredState,
   NativeExternalProfileCleanupResult,
-  NativeExternalAppId,
+  NativeExternalAppId as UpstreamNativeExternalAppId,
   NativeExternalLaunchOptions,
-  NativeExternalAppStatus,
-  NativeExternalEditSession,
+  NativeExternalAppStatus as UpstreamNativeExternalAppStatus,
+  NativeExternalEditSession as UpstreamNativeExternalEditSession,
   ManagedJsonKeyRecord,
   ManagedJsonParentRecord,
-  NativeExternalManifest,
+  NativeExternalManifest as UpstreamNativeExternalManifest,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
 export type {
-  NativeExternalAppId,
   NativeExternalLaunchOptions,
   NativeExternalModSpec,
-  NativeExternalAppStatus,
-  NativeExternalEditSession,
   ManagedJsonKeyRecord,
   ManagedJsonParentRecord,
   NativeExternalStoredState,
   NativeExternalProfileCleanupResult,
-  NativeExternalManifest,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
+export type NativeExternalAppId = UpstreamNativeExternalAppId | PhotoDrawingAppId;
+export type NativeExternalAppStatus = Omit<UpstreamNativeExternalAppStatus, "id"> & {
+  readonly id: NativeExternalAppId;
+};
+export type NativeExternalEditSession = Omit<UpstreamNativeExternalEditSession, "status"> & {
+  readonly status: NativeExternalAppStatus;
+};
+export type NativeExternalManifest = Omit<UpstreamNativeExternalManifest, "id"> & {
+  readonly id: NativeExternalAppId;
+};
 export class MeetilyModelsRequired extends Schema.TaggedError<MeetilyModelsRequired>()(
   "MeetilyModelsRequired",
   { message: Schema.String },
@@ -2494,6 +2506,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   ...NATIVE_CODE_EDITOR_MANIFESTS,
   audacity: AUDACITY_NATIVE_MANIFEST,
   kdenlive: KDENLIVE_NATIVE_MANIFEST,
+  ...PHOTO_DRAWING_MANIFESTS,
   anarlog: {
     ...ANARLOG_NATIVE_MANIFEST,
     mods: anarlogToolListings.map(({ id, name, summary }) => ({
@@ -3193,6 +3206,7 @@ function run([id]) {
         manifest.id === "musescore" ||
         manifest.id === "helio" ||
         manifest.id === "kdenlive" ||
+        isPhotoDrawingAppId(manifest.id) ||
         manifest.id === "hex"
       ) {
         const executable = NodePath.join(
@@ -4511,6 +4525,7 @@ function run([id]) {
         "openwhispr",
         "anarlog",
         "kdenlive",
+        ...PHOTO_DRAWING_APP_IDS,
       ].includes(manifest.id);
       if (
         running &&
