@@ -5554,6 +5554,7 @@ export function createSourceLauncher(
     async editorEdition(id: string, packageVersion?: string) {
       if (isolatedEditions.has(id)) return undefined;
       const editions = packageEditions(id);
+      const spec = editorSourceById(id);
       if (editions.supported(id)) {
         const active = await launchEdition(id, editions).catch((error: unknown) => {
           if (isBlockedMod(error) && !firstDocument.has(id)) firstDocument.set(id, "blocked");
@@ -5569,6 +5570,11 @@ export function createSourceLauncher(
             dir: active.dir,
             id: active.id,
             verifyAsset: active.verifyAsset,
+            // Older saved, original and Undo builds have no generated plugin files.
+            // Keep their code and edits, and fetch the matching stock only on demand.
+            ...(spec?.kind === "node-angular" && spec.stock && active.version === spec.version
+              ? { bundledPlugins: () => stockDownloads.ensure(spec) }
+              : {}),
             handleRuntime: runtimeHandler(id, active.dir),
             bundledFonts:
               id === "photocraft" && photoDefault
@@ -5577,7 +5583,6 @@ export function createSourceLauncher(
           };
         }
       }
-      const spec = editorSourceById(id);
       if (packageVersion && spec && packageVersion !== spec.version) {
         return undefined;
       }
