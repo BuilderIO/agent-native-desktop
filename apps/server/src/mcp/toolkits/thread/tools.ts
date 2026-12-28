@@ -17,6 +17,7 @@ import {
   OrchestratorMcpModelSelection,
   OrchestrationV2DispatchCommandResult,
   ThreadGroup,
+  ThreadCompactionMode,
   ThreadId,
   RunId,
   NonNegativeInt,
@@ -203,15 +204,22 @@ const threadConfiguration = Schema.Struct({
   modelSelection: ModelSelection,
   runtimeMode: RuntimeMode,
   interactionMode: ProviderInteractionMode,
+  compactionMode: ThreadCompactionMode,
 });
 const ThreadConfigureTool = Tool.make("t3_thread_configure", {
   ...commandTool,
   description:
-    "Read a thread's provider, model, and modes, or set its provider, model, and options with `modelSelection`. Omit `threadId` for this thread. Permission modes stay. Values from `orchestrator_capabilities`.",
+    "Read a thread's provider, model, and modes, or set `modelSelection` (values from `orchestrator_capabilities`) or `compactionMode`. Omit `threadId` for this thread. Permission modes stay.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
     modelSelection: Schema.optional(OrchestratorMcpModelSelection),
+    compactionMode: Schema.optional(
+      ThreadCompactionMode.annotate({
+        description:
+          "eager: compact early. stateless: each new turn starts with no history (watchdogs, relays).",
+      }),
+    ),
   }),
   success: Schema.Union([threadConfiguration, OrchestrationV2DispatchCommandResult]),
   dependencies: [...commandTool.dependencies, ProviderRegistry.ProviderRegistry],

@@ -572,6 +572,57 @@ it.effect("a change to a thread's tool overrides waits for its work and replaces
   }).pipe(Effect.provide(layerTest)),
 );
 
+it.effect("a stateless thread starts every later turn in a fresh session", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const projections = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:stateless");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      commandId: CommandId.make("create-stateless"),
+      threadId,
+      projectId: ProjectId.make("project:stateless"),
+      title: "Watchdog",
+      modelSelection,
+      runtimeMode: "full-access",
+      interactionMode: "default",
+      compactionMode: "stateless",
+      branch: null,
+      worktreePath: null,
+      createdBy: "user",
+      creationSource: "web",
+    });
+    const send = (id: string) =>
+      orchestrator.dispatch({
+        type: "message.dispatch",
+        commandId: CommandId.make(`send-${id}`),
+        threadId,
+        messageId: MessageId.make(`message-${id}`),
+        text: "Check the build",
+        attachments: [],
+        dispatchMode: { type: "queue_after_active" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+    yield* send("first");
+    yield* send("second");
+    yield* orchestrator.dispatch({
+      type: "thread.metadata.update",
+      commandId: CommandId.make("back-to-standard"),
+      threadId,
+      compactionMode: "standard",
+    });
+    yield* send("third");
+
+    const { thread, runs } = yield* projections.getThreadProjection(threadId);
+    assert.equal(thread.compactionMode, "standard");
+    assert.deepEqual(
+      runs.toSorted((a, b) => a.ordinal - b.ordinal).map((run) => run.freshContext === true),
+      [false, true, false],
+    );
+  }).pipe(Effect.provide(layerTest)),
+);
+
 it.effect("marks a never-visited thread's first completion unread", () =>
   Effect.gen(function* () {
     const orchestrator = yield* Orchestrator.OrchestratorV2;
