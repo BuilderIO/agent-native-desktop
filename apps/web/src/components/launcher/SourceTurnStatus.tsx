@@ -8,7 +8,7 @@ import { source } from "./sourceClient";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { useGT } from "gt-react";
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import {
@@ -156,6 +156,17 @@ function SourceResult({
   const gt = useGT();
   const [proposal, showProposal] = useState<"existing" | "changed">();
   const baseline = sourceBaseline(messageId, id, workspace);
+  // Read visibility when the check finishes. Closing the pane must not repeat the check.
+  const refreshListing = useEffectEvent((incomplete: boolean) => {
+    if (!baseline) return;
+    // Keep the editor visible for capture, but refresh an open listing even during a retake.
+    const ready =
+      !incomplete &&
+      !failed &&
+      (!baseline.prepared || baseline.listingRequested || baseline.proposalIncomplete);
+    if (listingVisible || ready)
+      showModListing(workspace, messageId, baseline.prepared ? id : undefined);
+  });
   const [check, setCheck] = useState<{
     digest: string | null;
     detail?: string;
@@ -176,14 +187,7 @@ function SourceResult({
               result.proposalStamp &&
               baseline.stamp !== result.proposalStamp;
             showProposal(changed ? "changed" : "existing");
-            // Auto-opening Listing would hide the editor needed for the next capture.
-            if (
-              changed &&
-              !result.proposalIncomplete &&
-              !failed &&
-              (!baseline.prepared || baseline.listingRequested)
-            )
-              showModListing(workspace, messageId, baseline.prepared ? id : undefined);
+            if (changed) refreshListing(!!result.proposalIncomplete);
           }
         }
       },
@@ -194,7 +198,7 @@ function SourceResult({
     return () => {
       current = false;
     };
-  }, [id, workspace, messageId, baseline, failed]);
+  }, [id, workspace, baseline]);
 
   const before = baseline?.digest ?? null;
   const after = check?.digest;

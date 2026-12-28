@@ -816,7 +816,7 @@ it.each([true, false])(
         return {
           draftDigest: "",
           hasProposal: !!title,
-          proposalStamp: title && title + image,
+          proposalStamp: title && title + image + incomplete,
           proposalIncomplete: incomplete,
         };
       if (request.action === "modProposal" && incomplete)
@@ -835,6 +835,7 @@ it.each([true, false])(
       if (request.action === "modProposal")
         return {
           proposalDigest: (title === "Focus mode" ? "a" : image === first ? "b" : "c").repeat(64),
+          destination: { account: "a".repeat(64), repo: "example/mods" },
           modDraft: {
             mod: { app: app.id, base: "a".repeat(40), patch: "-initial\n+focused" },
             listing: {
@@ -897,18 +898,41 @@ it.each([true, false])(
         .element(partial.getByRole("img", { name: /Board theme/ }).first())
         .toHaveAttribute("src", first);
       expect(partial.getByRole("button", { name: /Export|Publish|Submit/ }).query()).toBeNull();
+      await rememberSourceDraft(workspace, "rename", prepared ? app.id : undefined);
+      title = "Board colors";
+      await screen.rerender(view("rename"));
+      await expect.element(partial.getByText("Board colors", { exact: true })).toBeVisible();
+      await expect.element(partial).toMatchTextContent("Add screenshot 2 before publishing.");
       await partial.getByRole("button", { name: "Back to app" }).click();
       await expect.element(board).toBeVisible();
       await expect.element(board).toHaveValue("unsaved sketch");
       await expect(captureVisibleApp(() => true)).resolves.toMatchObject({ data: "AAAA" });
-      await requestListing("one");
+      // The agent may finish the screenshots without explicitly opening the listing.
+      await rememberSourceDraft(workspace, "one", prepared ? app.id : undefined);
       incomplete = false;
       title = "Focus mode";
       await screen.rerender(view("one"));
       await expect.element(screen.getByText("Focus mode", { exact: true })).toBeVisible();
+      const publish = partial.getByRole("button", { name: "Publish on GitHub" });
+      const exportZip = partial.getByRole("button", { name: "Export ZIP" });
+      await expect.element(publish).toBeVisible();
+      await expect.element(exportZip).toBeVisible();
+      await expect
+        .element(partial.getByRole("img", { name: /screenshot 2 of 2/ }).first())
+        .toHaveAttribute("src", second);
+      await requestListing("retake");
+      incomplete = true;
+      await screen.rerender(view("retake"));
+      await expect.element(partial).toMatchTextContent("Add screenshot 2 before publishing.");
+      expect(partial.getByRole("img", { name: /screenshot 2 of 2/ }).query()).toBeNull();
+      expect(publish.query()).toBeNull();
+      expect(exportZip.query()).toBeNull();
       await requestListing("two");
+      incomplete = false;
       title = "Focus panel";
       await screen.rerender(view("two"));
+      await expect.element(publish).toBeVisible();
+      await expect.element(exportZip).toBeVisible();
       const listing = screen.getByRole("article", { name: "Focus panel" });
       await expect.element(listing.getByText("Focus panel", { exact: true })).toBeVisible();
       await expect.element(listing).toMatchTextContent("🔎");

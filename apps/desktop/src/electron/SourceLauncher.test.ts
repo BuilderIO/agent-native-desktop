@@ -124,14 +124,18 @@ vi.mock("electron", () => ({
 }));
 // Lets one test serve a synthetic proposal from disk without a managed source checkout.
 const proposalOnDisk = vi.hoisted(() => ({
-  read: undefined as undefined | ((workspace: string) => Promise<unknown>),
+  read: undefined as
+    | undefined
+    | ((
+        ...args: Parameters<typeof import("./ModProposals.ts").readModProposal>
+      ) => Promise<unknown>),
 }));
 vi.mock("./ModProposals.ts", async (importOriginal) => {
   const real = await importOriginal<typeof import("./ModProposals.ts")>();
   return {
     ...real,
     readModProposal: (...args: Parameters<typeof real.readModProposal>) =>
-      proposalOnDisk.read ? proposalOnDisk.read(args[0]) : real.readModProposal(...args),
+      proposalOnDisk.read ? proposalOnDisk.read(...args) : real.readModProposal(...args),
   };
 });
 const catalogFactory = vi.hoisted(() => vi.fn(() => desktop));
@@ -3940,8 +3944,12 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
       listing: { title: "Synthetic mod", screenshots: ["one"] },
       missingScreenshots: [2],
     };
-    proposalOnDisk.read = async () => ({ ...partial, mod: createSourceModStore().list()[0]! });
+    proposalOnDisk.read = async (...args) => {
+      if (args[5] !== "preview") throw new Error("Missing screenshot");
+      return { ...partial, mod: createSourceModStore().list()[0]! };
+    };
     await expect(open()).resolves.toEqual({ incompleteMod: partial });
+    await expect(submit("a".repeat(64))).rejects.toThrow("Missing screenshot");
     expect(calls).toEqual([]);
     proposalOnDisk.read = complete;
     const first = (await open()) as { proposalDigest: string };
