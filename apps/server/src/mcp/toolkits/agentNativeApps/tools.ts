@@ -6,6 +6,7 @@ import {
   LiveAppModIds,
   LiveAppState,
   DBeaverScriptRequest,
+  EditorCadRequest,
   AppGithubSearchRequest,
   AppImportModRequest,
   AppImportRequest,
@@ -474,6 +475,31 @@ const UpdateElementsTool = Tool.make("agent_native_update_elements", {
   .annotate(Tool.OpenWorld, false)
   .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
 
+const SolidModelTool = Tool.make("agent_native_solid_model", {
+  ...shared,
+  description:
+    "Model in the visible SolidCraft design in the side chat, only when requested. Millimetres, one step per call. box: size [x,y,z], position is its minimum corner. cylinder: diameter, height, position is the base centre, axis X, Y or Z (default Z). cut: a round hole right through the named body: body, diameter, position (any point on the hole's axis), axis. exportStep: fileName (all bodies). body names a new solid or the cut target; read ids with agent_native_read_elements. Each model step is one undo step; a failed step is undone or reported. Only report success on applied=true, and verify with agent_native_read_elements.",
+  parameters: Schema.Struct({
+    action: EditorCadRequest.fields.action,
+    body: EditorCadRequest.fields.body,
+    size: EditorCadRequest.fields.size,
+    diameter: EditorCadRequest.fields.diameter,
+    height: EditorCadRequest.fields.height,
+    position: EditorCadRequest.fields.position,
+    axis: EditorCadRequest.fields.axis,
+    fileName: EditorCadRequest.fields.fileName,
+  }),
+  success: Schema.Struct({
+    applied: Schema.Boolean,
+    reason: Schema.optional(CanvasCreateReason),
+    message: Schema.String,
+  }),
+})
+  .annotate(Tool.Title, "Edit solid model")
+  .annotate(Tool.Destructive, true)
+  .annotate(Tool.OpenWorld, false)
+  .annotate(McpSchema.EnabledWhen, McpInvocationContext.hiddenFromOutsideClients);
+
 const SetCanvasBackgroundTool = Tool.make("agent_native_set_canvas_background", {
   ...shared,
   description:
@@ -787,6 +813,7 @@ export const AgentNativeAppsToolkit = Toolkit.make(
   AppOpenRecentTool,
   AppManageTool,
   DBeaverScriptTool,
+  SolidModelTool,
 );
 
 // Its own toolkit, registered outside `layerTools` like `tool_search`: only the chat a PostHog
