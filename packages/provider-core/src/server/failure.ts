@@ -2,6 +2,7 @@ import { graphemeSegmenter } from "./graphemes.ts";
 
 import {
   GoogleAccountVerificationUrl,
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   type NodeId,
   type OrchestrationV2ProviderFailure,
   type OrchestrationV2ProviderFailureClass,
@@ -114,6 +115,7 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
  */
 function curatedCauseMessages(cause: unknown): {
   readonly code?: string;
+  readonly signInRefused?: boolean;
   readonly known: string | undefined;
   readonly category: string | undefined;
 } {
@@ -220,6 +222,7 @@ function curatedCauseMessages(cause: unknown): {
         case "AcpRequestError":
           if ((cause as Record<string, unknown>).code !== -32000) break;
           return {
+            signInRefused: true,
             known:
               "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
             category: categoryMessage(),
@@ -354,6 +357,11 @@ export function makeProviderFailure(input: {
   readonly cause?: unknown;
   readonly message?: string | undefined;
   readonly code?: string | null | undefined;
+  /**
+   * The AI service refused the account itself: HTTP 401 or the provider's own name for it.
+   * A 403, a limit or a network failure is not one. Replaces `code`, so clients check one code.
+   */
+  readonly signInRefused?: boolean | undefined;
   readonly class?: OrchestrationV2ProviderFailureClass;
   readonly retryable?: boolean | null;
   readonly resetAt?: string | null;
@@ -367,7 +375,12 @@ export function makeProviderFailure(input: {
     ? REQUEST_TOO_LARGE_MESSAGE
     : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
-  const rawCode = input.code ?? stringField(input.cause, "code") ?? null;
+  // A caller that names a code has read the error itself; Kiro uses -32000 for other errors.
+  const signInRefused =
+    input.signInRefused ?? (input.code == null && curated.signInRefused === true);
+  const rawCode = signInRefused
+    ? ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE
+    : (input.code ?? stringField(input.cause, "code") ?? null);
   const code =
     rawCode === null ? null : boundedText(rawCode, MAX_PROVIDER_FAILURE_CODE_LENGTH) || null;
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));
