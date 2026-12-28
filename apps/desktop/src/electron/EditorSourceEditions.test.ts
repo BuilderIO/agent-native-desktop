@@ -158,6 +158,7 @@ async function createTestHarness(
     upstreamDir,
     renderPreimages(patches, {
       "Cargo.toml": "[workspace]\n",
+      "enterprise/LICENSE": "another license\n",
       "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
       "apps/figcraft-web/src/web.rs": `pub const TITLE: &str = "Stock";\n`,
       "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
@@ -218,6 +219,7 @@ async function createTestHarness(
     sha256: string;
     previousPatchIds?: readonly string[];
   }> = [{ name: "Title", description: "Change title", sha256: extra }];
+  let sparseRules: readonly string[] | undefined;
   const resolveSpec = (id: string): EditorSourceSpec | undefined =>
     id === "figcraft"
       ? {
@@ -225,6 +227,7 @@ async function createTestHarness(
           id: "figcraft",
           name: "FigCraft",
           source: currentSource,
+          ...(sparseRules && { sparseRules }),
           version: currentVersion,
           revision: currentRev,
           reviewedPatchSha256: NodeCrypto.hash("sha256", optionalPatch),
@@ -281,6 +284,9 @@ async function createTestHarness(
     },
     revision: () => currentRev,
     extra,
+    leaveOut(rules: readonly string[]) {
+      sparseRules = rules;
+    },
     setRelease(rev: string, version: string, source = upstreamDir) {
       currentSource = source;
       currentRev = rev;
@@ -311,6 +317,32 @@ async function createTestHarness(
     },
   };
 }
+
+it("never writes the folders a sparse source leaves out, including for View original", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const harness = await createTestHarness(tmp.path);
+  harness.leaveOut(["/*", "!/enterprise/"]);
+  const leftOutWritten: boolean[] = [];
+  const mgr = harness.makeManager(async (input) => {
+    const found = await NodeFSP.stat(NodePath.join(input.workspace, "enterprise")).catch(
+      () => null,
+    );
+    leftOutWritten.push(found !== null);
+    await harness.buildCommand(input);
+  });
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  await NodeFSP.writeFile(
+    NodePath.join(workspace, "apps/figcraft-web/src/web.rs"),
+    `pub const TITLE: &str = "Mine";\n`,
+  );
+  await mgr.preview("figcraft", await mgr.diff("figcraft"));
+  await mgr.save("figcraft");
+  const before = leftOutWritten.length;
+  await mgr.ensureOriginal("figcraft");
+  expect(leftOutWritten.length).toBe(before + 1);
+  expect(leftOutWritten).not.toContain(true);
+});
 
 it("validates allowed editor paths and rejects build scripts or Cargo manifests", () => {
   const spec: EditorSourceSpec = {

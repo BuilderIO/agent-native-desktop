@@ -1194,6 +1194,11 @@ export function createEditorSourceEditions(
       }
     }
 
+    // A sparse checkout lacks the files of the folders it leaves out, so another checkout cannot be
+    // fetched from it. Those editors fetch the pinned source again, under the same rules.
+    const fetchFrom = (checkoutDir: string) =>
+      "sparseRules" in spec && spec.sparseRules ? spec.source : checkoutDir;
+
     async function fetchRepo(stage: string, sourceUrl: string, revision: string) {
       const remote =
         sourceUrl.startsWith("http") && !sourceUrl.endsWith(".git")
@@ -2155,6 +2160,14 @@ export function createEditorSourceEditions(
             await NodeFSP.rename(sourceOut, outDir);
             await NodeFSP.rm(ngOut, { recursive: true, force: true });
           } else if (spec.kind === "yarn-workspace" && spec.id === "affine") {
+            // The licensing boundary is the checkout. Refuse to build if a left-out folder appeared.
+            for (const folder of ["packages/backend", "packages/common/native"]) {
+              if ((await exists(NodePath.join(workspace, folder))) !== undefined) {
+                throw new Error(
+                  `${spec.name} source contains a directory that is not MIT licensed.`,
+                );
+              }
+            }
             const yarn = ".yarn/releases/yarn-4.18.0.cjs";
             const env = {
               YARN_ENABLE_IMMUTABLE_INSTALLS: "1",
@@ -2165,18 +2178,38 @@ export function createEditorSourceEditions(
               PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1",
               SENTRYCLI_SKIP_DOWNLOAD: "1",
             };
-            await run(
-              spec,
-              workspace,
-              "node",
-              [yarn, "workspaces", "focus", "@affine/monorepo", "@affine/web", "@affine-tools/cli"],
-              { env, timeout: 900_000 },
-            );
-            await run(spec, workspace, "node", [yarn, "affine", "bundle", "-p", "@affine/web"], {
-              env,
-              timeout: 600_000,
-              ...(latest && { source: { workspace, delta: latest } }),
-            });
+            try {
+              await run(
+                spec,
+                workspace,
+                "node",
+                [
+                  yarn,
+                  "workspaces",
+                  "focus",
+                  "@affine/monorepo",
+                  "@affine/web",
+                  "@affine-tools/cli",
+                ],
+                { env, timeout: 900_000 },
+              );
+              await run(spec, workspace, "node", [yarn, "affine", "bundle", "-p", "@affine/web"], {
+                env,
+                timeout: 600_000,
+                ...(latest && { source: { workspace, delta: latest } }),
+              });
+            } finally {
+              // Without the left-out folders, AFFiNE's install rewrites its workspace lists.
+              await run(spec, workspace, "git", [
+                "checkout",
+                "--quiet",
+                "HEAD",
+                "--",
+                "tsconfig.json",
+                "tools/revert-update/tsconfig.json",
+                "tools/utils/src/workspace.gen.ts",
+              ]);
+            }
             await finalizeWorkspaceDist(spec, NodePath.join(webDir, "dist"), outDir);
           } else if (spec.kind === "yarn-workspace") {
             const yarn = ".yarn/releases/yarn-4.17.1.cjs";
@@ -3026,7 +3059,7 @@ export function createEditorSourceEditions(
       change.signal.throwIfAborted();
       await using temp = await NodeFSP.mkdtempDisposable(NodePath.join(paths.appDir, "reviewed-"));
       const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
-      await fetchRepo(temp.path, repo.workspace, state.active.revision);
+      await fetchRepo(temp.path, fetchFrom(repo.workspace), state.active.revision);
       await writeExcludeAndGuide(temp.path);
       await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
       const stock = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
@@ -4052,10 +4085,12 @@ export function createEditorSourceEditions(
       const untrack = trackLocalModWork(() => true);
       try {
         const sameRevision = state.active.revision === spec.revision;
-        // A sparse checkout may be missing blobs. Otherwise the existing pin is
-        // already local, and replay must also work when upstream is unavailable.
-        const local = sameRevision && !("sparseRules" in spec && spec.sparseRules);
-        await fetchRepo(stage, local ? old.workspace : spec.source, spec.revision);
+        // The existing pin is already local, and replay must also work when upstream is unavailable.
+        await fetchRepo(
+          stage,
+          sameRevision ? fetchFrom(old.workspace) : spec.source,
+          spec.revision,
+        );
         await writeExcludeAndGuide(stage);
         const candidate = checkout(nextRef);
         await candidate.saveBasePatchesCopy(base.patches);
@@ -4913,7 +4948,7 @@ export function createEditorSourceEditions(
             NodePath.join(paths.appDir, "original-"),
           );
           const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
-          await fetchRepo(temp.path, repo.workspace, state.active.revision);
+          await fetchRepo(temp.path, fetchFrom(repo.workspace), state.active.revision);
           await writeExcludeAndGuide(temp.path);
           await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
           const root = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
