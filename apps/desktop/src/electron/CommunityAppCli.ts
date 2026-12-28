@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Hands pinned public GitHub app installs to the an-mod CLI in a separate process group with bounded timeout and abort teardown.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -265,7 +266,7 @@ export function cliError(error: unknown) {
  */
 export function createCommunityAppCli(deps: CommunityAppCliDeps) {
   const exec = deps.exec ?? execCliProcess;
-  const fetcher = deps.fetcher ?? fetch;
+  const fetcher = deps.fetcher ?? fetchStoreDownload;
   const buildEnv = deps.env ?? defaultEnv;
   const controllers = new Set<AbortController>();
   let running = false;
