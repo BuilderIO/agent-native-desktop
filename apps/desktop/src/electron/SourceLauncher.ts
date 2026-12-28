@@ -85,6 +85,7 @@ import {
   createEditorBuildTools,
   EditorPrerequisiteError,
 } from "./EditorBuildTools.ts";
+import { verifyPublicGitHubRevision } from "./GitHubProvenance.ts";
 import { createCommunityAppCli } from "./CommunityAppCli.ts";
 import { cliEnvironment, createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
@@ -828,7 +829,11 @@ export function createSourceLauncher(
   });
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
   const safety = createCommunitySafety(root, transport);
-  const fullSource = createFullSourceImports({ checkRevoked: safety.checkRevoked });
+  const fullSource = createFullSourceImports({
+    checkRevoked: safety.checkRevoked,
+    checkAppRevoked: checkRevokedStrict,
+    trash: async (dir) => (await import("electron")).shell.trashItem(dir),
+  });
   const drafts = privateAppDrafts(NodePath.join(root, "app-review-receipts"), apps, transport);
   const community = createCommunityApps(apps, github, {
     ...(transport ? { transport } : {}),
@@ -1200,6 +1205,7 @@ export function createSourceLauncher(
         return { files: await editorEditions.phoneAssets(id, version), posthog: posthogPhone };
       if (phoneEditors.includes(id))
         return { files: await editorEditions.phoneAssets(id, version) };
+      await github.assertAllowed(id, false);
       return apps.phoneAssets(id, version);
     },
   );
@@ -3308,7 +3314,8 @@ export function createSourceLauncher(
     }
     const currentEdition = (app: string) =>
       app === "t3" ? editions.phoneVersion() : editorEditions.phoneVersion(app);
-    if (action === "modRevoked") return { revoked: await safety.revokedInstalls(currentEdition) };
+    if (action === "modRevoked")
+      return { revoked: await safety.revokedInstalls(currentEdition, id) };
     if (
       action === "productionBuild" ||
       action === "standaloneOpen" ||
@@ -3320,7 +3327,7 @@ export function createSourceLauncher(
       await safety.assertAllowed(id ?? "t3");
     if ((action === "editorRollback" || action === "rollback") && reviewedDigest) {
       const app = action === "rollback" ? "t3" : id;
-      const blocked = await safety.revokedInstalls(currentEdition);
+      const blocked = await safety.revokedInstalls(currentEdition, app);
       if (!blocked.some((item) => item.app === app && item.latest && item.sha === reviewedDigest))
         throw new Error("The saved version changed. Refresh Apps & Mods.");
     }
@@ -3390,6 +3397,7 @@ export function createSourceLauncher(
               cancelId: 1,
             },
             owner,
+            transferSignal,
           ).then(
             (approved) => approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted,
           );
@@ -3556,8 +3564,47 @@ export function createSourceLauncher(
     }
     if (action === "githubImport") {
       if (!repo) throw new Error("Choose a GitHub repository.");
+      async function confirmInstall(target: {
+        repo: string;
+        owner: string;
+        name: string;
+        revision: string;
+      }) {
+        const { m } = await import("../i18n/messages.ts");
+        if (!owner || disposed || owner.isDestroyed() || transferSignal?.aborted) return false;
+        const approved = await showSetupDialog(
+          {
+            type: "warning",
+            message: m(msg`Install “${{ name: target.name }}” from GitHub?`),
+            detail: [
+              target.repo + "@" + target.revision.slice(0, 12),
+              m(
+                msg`Only install if you trust @${{ account: target.owner }}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`,
+              ),
+              m(msg`Setup can install packages and run the app on your computer.`),
+            ].join("\n\n"),
+            buttons: [m(msg("Continue")), m(msg("Cancel"))],
+            defaultId: 1,
+            cancelId: 1,
+          },
+          owner,
+          transferSignal,
+        );
+        return approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted;
+      }
       try {
         const imported = await github.importRepo(repo, revision, {
+          confirmInstall: async (target) => {
+            if (revision && !target.isPrivate)
+              await verifyPublicGitHubRevision(
+                fetch,
+                target.owner,
+                target.name,
+                target.revision,
+                transferSignal ? { signal: transferSignal } : undefined,
+              );
+            return confirmInstall(target);
+          },
           confirmSkippedRevocationCheck,
         });
         transferSignal?.throwIfAborted();
@@ -3580,28 +3627,7 @@ export function createSourceLauncher(
         const result = await communityAppCli.install(repo, {
           ...(transferSignal && { signal: transferSignal }),
           revision: error.revision,
-          confirm: async (target) => {
-            const { m } = await import("../i18n/messages.ts");
-            if (disposed || owner.isDestroyed() || transferSignal?.aborted) return false;
-            const approved = await showSetupDialog(
-              {
-                type: "warning",
-                message: m(msg`Install “${{ name: target.name }}” from GitHub?`),
-                detail: [
-                  target.repo + "@" + target.revision.slice(0, 12),
-                  m(
-                    msg`Only install if you trust @${{ account: target.owner }}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`,
-                  ),
-                  m(msg`Setup can install packages and run the app on your computer.`),
-                ].join("\n\n"),
-                buttons: [m(msg("Continue")), m(msg("Cancel"))],
-                defaultId: 1,
-                cancelId: 1,
-              },
-              owner,
-            );
-            return approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted;
-          },
+          confirm: confirmInstall,
         });
         transferSignal?.throwIfAborted();
         if (result.outcome === "source") {
@@ -3738,6 +3764,7 @@ export function createSourceLauncher(
       const localId = await apps.findByWorkspace(expectedWorkspace);
       if (!localId || (background && id !== localId))
         throw new Error("No local app matches this workspace.");
+      await github.assertAllowed(localId, true);
       const verification = await verifyLocalApp({ apps, id: localId, waitMs, background });
       const caps =
         background &&
@@ -3798,6 +3825,7 @@ export function createSourceLauncher(
         case "localWorkspace":
           return { workspace: await apps.workspace(id) };
         case "localOpen": {
+          await github.assertAllowed(id, false);
           const url = await apps.open(id);
           const caps = await apps.capabilities(id, "saved");
           await usage.opened(id).catch(() => {});
@@ -3808,6 +3836,7 @@ export function createSourceLauncher(
           };
         }
         case "localPreview": {
+          await github.assertAllowed(id, true);
           const url = await apps.preview(id);
           const caps = await apps.capabilities(id, "preview");
           return {
@@ -3823,14 +3852,15 @@ export function createSourceLauncher(
           if (!parsedUrl || !parsedUrl.hostname.startsWith(`${id}-`)) {
             throw new Error("Invalid local app URL.");
           }
+          const isSaved = parsedUrl.hostname === `${id}-saved.localapp.invalid`;
+          await github.assertAllowed(id, !isSaved);
           const head = await apps.serve(new Request(reviewedUrl, { method: "HEAD" }));
           if (!head.ok) throw new Error("Local app edition is unavailable.");
           const caps = await apps.capabilities(id, reviewedUrl);
-          const isSaved = parsedUrl.hostname === `${id}-saved.localapp.invalid`;
           closeLocalAppView(id);
           const tab = createLocalAppView({
             url: reviewedUrl,
-            serve: (request) => apps.serve(request),
+            serve: (request) => apps.serve(request, github.assertAllowed),
             capabilities: caps,
             ...(isSaved ? { storage: NodePath.join(root, "local-app-storage", id) } : {}),
           });
@@ -4200,16 +4230,19 @@ export function createSourceLauncher(
           return withEditionUrl(discarded);
         }
         case "editorRollback": {
+          const before = await currentEdition(id);
+          let restoredPackage = false;
           if (web && packages) {
             packages.holdPage(id);
             const previous = await editorEditions.rollbackVersion(id);
             if (previous && previous !== (await packages.installedVersion(id))) {
               await packages.rollback(id, previous);
-              return withEditionUrl(await editorEditions.status(id));
+              restoredPackage = true;
             }
           }
-          const before = await currentEdition(id);
-          const result = await editorEditions.rollback(id);
+          const result = restoredPackage
+            ? await editorEditions.status(id)
+            : await editorEditions.rollback(id);
           if (before && before !== (await currentEdition(id))) await safety.rolledBack(id, before);
           return withEditionUrl(result);
         }
@@ -5106,7 +5139,7 @@ export function createSourceLauncher(
     handle,
     phoneApps,
     installedPhoneApps,
-    serve: (request: Request) => apps.serve(request),
+    serve: (request: Request) => apps.serve(request, github.assertAllowed),
     async beforeEditorRemove(id: string) {
       if (!editorEditions.supported(id)) {
         await styles.remove(id);

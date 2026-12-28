@@ -24419,7 +24419,7 @@
   "c6fe16f84053cd32": "GitHub mod URL",
   "186c8308fda6a36a": "Public repositories only. Branch and folder links work too.",
   "f31d61f09bc3ba8f": "Escolher ZIP",
-  "2e09c024155e2e42": "Import mod",
+  "2e09c024155e2e42": "Importar mod",
   "e1d323f465b66a91": [
     "Ainda não foi testado na sua versão de ",
     ["app"],
@@ -24640,6 +24640,8 @@
   "596f576ed09b769c": "Could not export this app. Choose another folder and try again.",
   "201db2757c592dfe": "Export source folder…",
   "ebf7007a6653e14c": "Remove from My Apps",
+  "7569a4bcbf733ba7": "Esta versão foi bloqueada por segurança e não pode ser executada.",
+  "18dab4f634c0151e": "Remover app",
   "54c7c113f61de892": "Rename app",
   "42063c3ca406ea3d": "App name",
   "9bdb9ac651b0819b": ["Changes to ", ["name"], " are ready."],
