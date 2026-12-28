@@ -594,6 +594,8 @@ type Library = {
 export type LocalApp = ArtcraftApp & {
   buildThread?: string;
   hasPreview?: boolean;
+  githubImport?: boolean;
+  installChat?: boolean;
   localId: string;
   blocked?: boolean;
   isPrivate?: boolean;
@@ -631,6 +633,8 @@ export async function readLocalApps() {
       const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
       if (app.draft && app.hasPreview) entry.hasPreview = true;
       if (app.buildThread) entry.buildThread = app.buildThread;
+      if (app.githubImport) entry.githubImport = true;
+      if (app.installChat) entry.installChat = true;
       if (app.isPrivate) entry.isPrivate = true;
       return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
     });
@@ -1501,6 +1505,7 @@ export async function startImportedApp(
   const stored = await source({ action: "localDraftState", id });
   if (signal?.aborted) return;
   const app = localApp(id, name?.trim() || m(msg("New app")), false);
+  app.githubImport = true;
   if (stored.buildThread) app.buildThread = stored.buildThread;
   if (stored.reviewedUrl) app.hasPreview = true;
   const tab = await loadLocalTab(app);
@@ -1592,15 +1597,18 @@ export function isBlockedLocalApp(error: unknown) {
 
 async function loadLocalTab(app: LocalApp): Promise<Tab> {
   const tab = { app, url: "", version: "" };
-  if (!app.saved && !app.hasPreview) return { ...tab, buildThread: app.buildThread };
   try {
+    if (!app.saved && !app.hasPreview) {
+      if (app.githubImport) await source({ action: "localCheckImport", id: app.localId });
+      return { ...tab, buildThread: app.buildThread };
+    }
     const edition = await localAppEdition(
       app.saved ? "localOpen" : "localOpenPreview",
       app.localId,
     );
     return { ...tab, ...edition };
   } catch (error) {
-    if (!app.saved) {
+    if (!app.saved && app.hasPreview) {
       // Keep in another window retires the preview while My Apps still lists it.
       const current = (await readLocalApps()).find((item) => item.id === app.id);
       if (current?.saved) return loadLocalTab(current);

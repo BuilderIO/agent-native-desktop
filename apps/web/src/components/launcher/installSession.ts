@@ -346,7 +346,7 @@ export async function importForInstall(thread: ScopedThreadRef, repo: string) {
   if (!authorized(session) || session.active !== item) return { status: "declined" as const };
   let detail: string | undefined;
   const result = await cancellableGet(
-    { action: "githubImport", ...session.repository },
+    { action: "githubImport", ...session.repository, buildThread: scopedThreadKey(thread) },
     session.controller.signal,
   ).catch((error: unknown) => {
     detail = formatLauncherError(error, "") || undefined;
