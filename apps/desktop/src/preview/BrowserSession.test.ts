@@ -1553,9 +1553,18 @@ describe("BrowserSession", () => {
           requestHeaders: Record<string, string>,
         ) => {
           let response: { requestHeaders?: Record<string, string> } | undefined;
-          listener({ url, resourceType, requestHeaders }, (next: typeof response) => {
-            response = next;
-          });
+          fromId.mockImplementation(() => ({
+            id: 71,
+            session,
+            getURL: () => "https://labs.agent-native.com/calendar-2/settings",
+            isDestroyed: () => false,
+          }));
+          listener(
+            { url, resourceType, requestHeaders, webContentsId: 71 },
+            (next: typeof response) => {
+              response = next;
+            },
+          );
           return response;
         };
         const hints = BrowserSession.lowEntropyClientHints(
@@ -1577,6 +1586,16 @@ describe("BrowserSession", () => {
             },
           },
         );
+        for (const [path, type] of [
+          ["/calendar-2/_agent-native/google/auth-url", "subFrame"],
+          ["/calendar-2/_agent-native/google/auth-url", "xhr"],
+          ["/other/_agent-native/google/auth-url", "mainFrame"],
+        ]) {
+          assert.notProperty(
+            send("https://labs.agent-native.com" + path, type, {})?.requestHeaders,
+            OAUTH_HANDOFF_HEADER,
+          );
+        }
         dispose();
       }).pipe(Effect.scoped, Effect.provide(layer)),
   );

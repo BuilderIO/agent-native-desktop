@@ -1481,18 +1481,17 @@ ${{ url: truncateForPrompt(url) }}`),
               }
               if (appOrigin !== undefined && isOAuthStartRequest(url, appOrigin)) {
                 const handoffScheme = systemBrowserOAuthScheme();
-                if (
+                const accepted =
                   handoffScheme &&
                   webContentsId !== undefined &&
                   (resourceType === "mainFrame" ||
                     (resourceType === "xhr" &&
                       frame &&
                       frame === electronWebContents.fromId(webContentsId)?.mainFrame &&
-                      URL.parse(frame.url)?.origin === appOrigin))
-                )
+                      URL.parse(frame.url)?.origin === appOrigin)) &&
                   recordGoogleStart(webContentsId, url);
                 callback({
-                  requestHeaders: handoffScheme
+                  requestHeaders: accepted
                     ? { ...next, [OAUTH_HANDOFF_HEADER]: handoffScheme }
                     : next,
                 });

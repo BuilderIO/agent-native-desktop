@@ -66,21 +66,22 @@ export function isOAuthStartRequest(url: string, appOrigin: string): boolean {
 
 const googleStarts = new WeakMap<Electron.WebContents, { app: string; expiresAt: number }>();
 
-export function recordGoogleStart(id: number, url: string): void {
+export function recordGoogleStart(id: number, url: string): boolean {
   const view = webContents.fromId(id);
   const app = sourceApp(view);
-  if (!app || !view) return;
+  if (!app || !view) return false;
   const mount = app.replace(/\/$/, "");
   const start = new URL(url);
   if (
     !isOAuthStartRequest(url, new URL(app).origin) ||
     !(start.href.startsWith(mount + "/_agent-native/") || start.pathname === GOOGLE_SIGN_IN_PATH)
   )
-    return;
+    return false;
   googleStarts.set(view, {
     app,
     expiresAt: (config?.now?.() ?? performance.now()) + PENDING_TTL_MS,
   });
+  return true;
 }
 
 function stateHandoffScheme(state: string): unknown {
@@ -102,7 +103,7 @@ export function installPaneConsentHandoff(
   const intercept = (event: Electron.Event, url: string) => {
     if (
       URL.parse(view.getURL())?.origin === appOrigin &&
-      divertGoogleConsent(url, view.id, onOpenFailed)
+      divertGoogleConsent(url, view.id, onOpenFailed, true)
     )
       event.preventDefault();
   };
@@ -117,6 +118,7 @@ export function divertGoogleConsent(
   url: string,
   webContentsId: number,
   onOpenFailed?: () => void,
+  paneNavigation = false,
 ): boolean {
   if (!config) return false;
   const parsed = URL.parse(url);
@@ -151,7 +153,7 @@ export function divertGoogleConsent(
     : parentId !== undefined
       ? webContents.fromId(parentId)
       : undefined;
-  const start = owner && googleStarts.get(owner);
+  let start = owner && googleStarts.get(owner);
   const root = new URL(app).origin;
   const callback = redirectUri.href;
   const suffix = "/_agent-native/google/callback";
@@ -165,8 +167,10 @@ export function divertGoogleConsent(
     existing.expiresAt > now &&
     existing.sourceApp === app &&
     existing.authorizeUrl === parsed.href
-  )
-    return true;
+  ) {
+    if (!paneNavigation) return true;
+    start = { app, expiresAt: existing.expiresAt };
+  }
   if (
     !start ||
     start.app !== app ||
@@ -189,7 +193,7 @@ export function divertGoogleConsent(
     authorizeUrl: parsed.href,
     redirectUri: callback,
     sourceApp: app,
-    expiresAt: now + PENDING_TTL_MS,
+    expiresAt: start.expiresAt,
   };
   pending.set(state, attempt);
   notifyPopupExternalConsent(view.session, webContentsId, true, parsed.href);
@@ -203,8 +207,9 @@ export function divertGoogleConsent(
       sourceApp(owner) === app
     )
       googleStarts.set(owner, start);
+    const reportFailure = sourceApp(webContents.fromId(webContentsId)) === attempt.sourceApp;
     notifyPopupExternalConsent(view.session, webContentsId, false);
-    if (sourceApp(webContents.fromId(webContentsId)) === attempt.sourceApp) {
+    if (reportFailure) {
       onOpenFailed?.();
     }
   };

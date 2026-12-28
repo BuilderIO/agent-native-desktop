@@ -99,6 +99,8 @@ describe("system browser OAuth", () => {
       expect(preventDefault).toHaveBeenCalledOnce();
       expect(divert(consentUrl(state), 7)).toBe(true);
       expect(openExternal).toHaveBeenCalledOnce();
+      listener({ preventDefault }, consentUrl(state), false, true);
+      expect(openExternal).toHaveBeenCalledTimes(2);
       expect(view.loadURL).not.toHaveBeenCalled();
       completeSystemBrowserOAuth("t3code://app/oauth-callback?state=" + state);
       expect(view.loadURL).toHaveBeenCalledWith(CALLBACK + "?state=" + state);
@@ -196,6 +198,34 @@ describe("system browser OAuth", () => {
     completeSystemBrowserOAuth(`t3code://app/oauth-callback?state=${encodeURIComponent(state)}`);
     expect(view.loadURL).toHaveBeenCalledTimes(1);
   });
+
+  it.each([false, true])(
+    "reports a failed browser launch once when closing destroys the popup (%s)",
+    async (reject) => {
+      const { view, openExternal } = setup();
+      const session = {};
+      view.session = session;
+      const popup = { session, url: "about:blank", loadURL: vi.fn(), destroyed: false };
+      views.set(8, popup);
+      registerAppSession(session, APP);
+      registerAuthPopup(session, 8, {
+        parentId: 7,
+        parentIsValid: () => !popup.destroyed,
+        externalConsent: (opened) => {
+          if (!opened) popup.destroyed = true;
+        },
+      });
+      const launch = Promise.withResolvers<boolean>();
+      openExternal.mockReturnValueOnce(launch.promise);
+      const failed = vi.fn();
+      expect(divertGoogleConsent(consentUrl(signedState({ hs: "t3code" })), 8, failed)).toBe(true);
+      if (reject) launch.reject(new Error("launch failed"));
+      else launch.resolve(false);
+      await launch.promise.catch(() => false);
+      expect(popup.destroyed).toBe(true);
+      expect(failed).toHaveBeenCalledOnce();
+    },
+  );
 
   it("opens marked BigQuery consent externally and returns to the registered Analytics popup", () => {
     const { view, openExternal } = setup();

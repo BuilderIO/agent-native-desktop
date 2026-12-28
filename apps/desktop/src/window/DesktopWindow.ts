@@ -1028,7 +1028,10 @@ export const make = Effect.gen(function* () {
         const paneOrigin = appAuthOrigin(contents.session);
         if (paneOrigin)
           installPaneConsentHandoff(contents, paneOrigin, () =>
-            reportAppNavigationError("provider-error"),
+            Electron.dialog.showErrorBox(
+              m(msg("Could not open your browser")),
+              m(msg("Check your default browser, then try signing in with Google again.")),
+            ),
           );
         const detachReporter = registerAppNavigationReporter(
           contents.session,
@@ -1203,7 +1206,10 @@ export const make = Effect.gen(function* () {
                 const startUrl = URL.parse(url);
                 const providerStart = "/_agent-native/connections/oauth/";
                 const marker = startUrl?.pathname.indexOf(providerStart) ?? -1;
-                if (initial && startUrl && marker >= 0) {
+                if (
+                  startUrl &&
+                  (marker >= 0 || startUrl.pathname.endsWith("/_agent-native/oauth/popup"))
+                ) {
                   const connecting = (active: boolean) => {
                     if (window.isDestroyed() || contents.isDestroyed()) return;
                     const detail = JSON.stringify({ guestId: contents.id, active });
@@ -1214,7 +1220,7 @@ export const make = Effect.gen(function* () {
                       .catch(() => undefined);
                   };
                   finishConnecting = () => connecting(false);
-                  connecting(true);
+                  if (marker >= 0) connecting(true);
                   child.once("ready-to-show", () => connecting(false));
                   child.once("closed", () => connecting(false));
 
@@ -1229,7 +1235,8 @@ export const make = Effect.gen(function* () {
                         ),
                       ),
                     );
-                  let startupTimer: ReturnType<typeof startTimer> | undefined = startTimer();
+                  let startupTimer: ReturnType<typeof startTimer> | undefined =
+                    marker >= 0 ? startTimer() : undefined;
                   const cancelStartupTimer = () => {
                     if (startupTimer) runFork(Fiber.interrupt(startupTimer));
                     startupTimer = undefined;
@@ -1238,7 +1245,7 @@ export const make = Effect.gen(function* () {
                   child.once("closed", cancelStartupTimer);
 
                   const callbackPath = startUrl.pathname.replace(/\/start$/, "/callback");
-                  const mount = startUrl.pathname.slice(0, marker);
+                  const mount = startUrl.pathname.split("/_agent-native/")[0];
                   let reachedCallback = false;
                   const googleCallback = () =>
                     URL.parse(

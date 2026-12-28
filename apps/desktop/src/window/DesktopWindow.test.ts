@@ -22,6 +22,8 @@ const authPopups = vi.hoisted(() => ({
   created: [] as Array<{
     readonly destroy: ReturnType<typeof vi.fn>;
     readonly listeners: NodeEvents.EventEmitter;
+    visible: boolean;
+    focus: ReturnType<typeof vi.fn>;
     url: string;
   }>,
 }));
@@ -42,14 +44,16 @@ vi.mock("electron", async (importOriginal) => {
           windowEvents.emit("closed");
         }),
         listeners,
+        visible: false,
+        focus: vi.fn(),
         url: "about:blank",
       };
       authPopups.created.push(popup);
       return {
         destroy: popup.destroy,
         hide: vi.fn(),
-        isVisible: vi.fn(() => false),
-        focus: vi.fn(),
+        isVisible: () => popup.visible,
+        focus: popup.focus,
         isDestroyed: () => destroyed,
         on: windowEvents.on.bind(windowEvents),
         once: windowEvents.once.bind(windowEvents),
@@ -1334,7 +1338,7 @@ describe("DesktopWindow", () => {
         const didAttach = fakeWindow.webContentsListeners.get("did-attach-webview");
         if (!didAttach) return yield* Effect.die("did-attach-webview listener was not registered");
 
-        const openSignIn = (id: number, url = `${labs}/_agent-native/oauth/popup`) =>
+        const openSignIn = (id: number, url = `${labs}/_agent-native/oauth/popup`, origin = labs) =>
           Effect.promise(async () => {
             const handlers: Array<
               (details: { url: string }) => {
@@ -1345,13 +1349,13 @@ describe("DesktopWindow", () => {
             let installed!: () => void;
             const ready = new Promise<void>((resolve) => (installed = resolve));
             const guestSession = {};
-            registerAppSession(guestSession, labs);
+            registerAppSession(guestSession, origin);
             const guest = {
               id,
               hostWebContents: fakeWindow.window.webContents,
               session: guestSession,
               getType: () => "webview",
-              getURL: () => `${labs}/calendar-2/settings`,
+              getURL: () => `${origin}/calendar-2/settings`,
               isDestroyed: () => false,
               loadURL: vi.fn(() => Promise.resolve()),
               reload: vi.fn(),
@@ -1425,9 +1429,11 @@ describe("DesktopWindow", () => {
         const cancelled = yield* openSignIn(58, bigquery);
         const progressCalls = fakeWindow.executeJavaScript.mock.calls;
         assert.include(String(progressCalls.at(-1)?.[0]), '"active":true');
+        cancelled.popup.visible = true;
         const beforeRepeat = progressCalls.length;
         assert.equal(cancelled.retry({ url: bigquery }).action, "deny");
         assert.equal(progressCalls.length, beforeRepeat);
+        assert.equal(cancelled.popup.focus.mock.calls.length, 1);
         notifyPopupExternalConsent(cancelled.child.session, cancelled.child.id, true);
         assert.include(String(progressCalls.at(-1)?.[0]), "false");
         assert.equal(cancelled.retry({ url: bigquery }).action, "allow");
@@ -1456,8 +1462,16 @@ describe("DesktopWindow", () => {
         for (const [id, path, status] of [
           [61, "/_agent-native/google/callback", 403],
           [62, "/calendar-2/_agent-native/google/callback", 200],
+          [63, "/_agent-native/google/callback", 403],
+          [64, "/_agent-native/google/callback", 200],
         ] as const) {
-          const declined = yield* openSignIn(id, bigquery);
+          const origin = id >= 63 ? "https://beta.crm-2.agent-native.com" : labs;
+          const declined = yield* openSignIn(
+            id,
+            id >= 63 ? origin + "/_agent-native/oauth/popup" : bigquery,
+            origin,
+          );
+          fakeWindow.executeJavaScript.mockClear();
           const callback = labs + path;
           notifyPopupExternalConsent(
             declined.child.session,
@@ -1465,7 +1479,7 @@ describe("DesktopWindow", () => {
             true,
             authorize + "?redirect_uri=" + encodeURIComponent(callback),
           );
-          declined.popup.listeners.emit("will-redirect", {}, callback, false, true);
+          declined.popup.listeners.emit("did-start-navigation", {}, callback, false, true);
           declined.popup.listeners.emit(
             "did-navigate",
             {},
