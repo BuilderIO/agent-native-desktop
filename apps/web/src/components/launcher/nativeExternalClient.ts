@@ -1,3 +1,4 @@
+import compositor from "../../../../../agent-native/upstream/mods/compositor/source.json";
 import { handyToolListings, nativeToolListings } from "@t3tools/shared/storeModListings";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
@@ -512,7 +513,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
   {
     id: "compositor",
     name: "Compositor",
-    version: "2.2.1",
+    version: compositor.upstream.macosArm64Dmg.shortVersion,
     source: "https://github.com/robbietilton/Compositor",
     website: "https://github.com/robbietilton/Compositor",
     summary: msg(

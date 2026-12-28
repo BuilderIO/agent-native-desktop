@@ -9,13 +9,26 @@ import { NativeRollback } from "./NativeRollback";
 import { Button } from "../ui/button";
 import { useHostMods } from "./hostMods";
 import { useRouter } from "@tanstack/react-router";
-import { acquire, activeEditor, editors, isAppInstalled, setEditor } from "./library";
+import {
+  formatLauncherError,
+  nativeInstallRefusal,
+  nativeInstallRefusalMessage,
+} from "./launcherError";
+import {
+  rememberNativeInstall,
+  acquire,
+  activeEditor,
+  editors,
+  isAppInstalled,
+  setEditor,
+} from "./library";
 import { connectForCustomization } from "./installSession";
 import { startAppInstall } from "./installChat";
 import { MeetingControls } from "./MeetingControls";
 import { NativeMods } from "./NativeMods";
 import {
   nativeExternalPrepareEdit,
+  nativeExternalStatus,
   updateCompositor,
   type NativeExternalAppId,
   type NativeExternalAppStatus,
@@ -39,6 +52,12 @@ export function NativeExternalDetailMods({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const mods = useNativeExternalCards(appId, state);
+
+  function refreshCompositor(next: NativeExternalAppStatus) {
+    setState(next);
+    if (next.installed && next.verified && next.version)
+      rememberNativeInstall("compositor", next.version);
+  }
 
   const customize = state?.editableWorkspace && (
     <NativeCustomizeButton
@@ -82,11 +101,28 @@ export function NativeExternalDetailMods({
                     { confirmLabel: gt`Update to 2.2.1` },
                   )
                 ) {
-                  setState(await updateCompositor());
+                  refreshCompositor(await updateCompositor());
                   setNotice(gt`Compositor updated to 2.2.1.`);
                 }
-              } catch {
-                setError(gt`Could not update Compositor. Quit the app and try again.`);
+              } catch (cause) {
+                const detail = formatLauncherError(cause, "");
+                const refusal = nativeInstallRefusal("compositor", detail);
+                setNotice(
+                  refusal
+                    ? nativeInstallRefusalMessage(refusal)
+                    : /Quit .*Compositor/i.test(detail)
+                      ? gt`Quit Compositor before updating.`
+                      : /offline|network|fetch failed|download returned HTTP|timed out|ENOTFOUND|ERR_INTERNET_DISCONNECTED/i.test(
+                            detail,
+                          )
+                        ? gt`Could not download Compositor. Check your connection and try again.`
+                        : /Compositor changed/i.test(detail)
+                          ? gt`Compositor changed. Reopen the Store to check the installed version.`
+                          : gt`Could not verify or install the Compositor update.`,
+                );
+                await nativeExternalStatus("compositor")
+                  .then(refreshCompositor)
+                  .catch(() => {});
               }
               setBusyEdit(null);
             }}
