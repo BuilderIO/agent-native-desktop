@@ -11,18 +11,18 @@ function connectionError(cause: unknown) {
 }
 
 export const fetchStoreDownload: typeof fetch = async (input, init) => {
-  const options = { ...init, credentials: "omit" as const };
+  const options: RequestInit = { ...init, credentials: "omit", cache: "no-store" };
+  const target = input instanceof URL ? input.href : input;
+  const url = URL.parse(typeof target === "string" ? target : target.url);
   // Native runners also probe their private loopback bridges. Keep those requests off the proxy.
-  if (
-    process.type !== "browser" ||
-    (typeof input === "string" && input.startsWith("http://127.0.0.1:"))
-  ) {
+  const loopback = url?.protocol === "http:" && url.hostname === "127.0.0.1";
+  if (process.type !== "browser" || loopback) {
     // oxlint-disable-next-line effecttsgo/global-fetch -- Node release tooling and private bridge probes use direct connections.
-    return fetch(input, init);
+    return fetch(input, options);
   }
   const { net } = await import("electron");
   try {
-    return await net.fetch(input instanceof URL ? input.href : input, options);
+    return await net.fetch(target, options);
   } catch (cause) {
     options.signal?.throwIfAborted();
     throw new Error(connectionError(cause), { cause });

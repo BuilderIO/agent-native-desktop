@@ -9,6 +9,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it, vi } from "vite-plus/test";
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import {
   createT3Host,
   configureFirstLaunch,
@@ -729,6 +730,29 @@ it("recovers an idle detached guest in one open and protects active and foreign 
     vi.unstubAllGlobals();
     platform.mockRestore();
     architecture.mockRestore();
+  }
+});
+
+it("keeps Store retries out of the web cache and native bridge probes off the proxy", async () => {
+  await using test = await fixture();
+  const { net } = await import("electron");
+  vi.stubGlobal("process", Object.create(process, { type: { value: "browser" } }));
+  const release = new URL("https://downloads.example.org/app.zip");
+  vi.mocked(net.fetch).mockResolvedValueOnce(new Response("release"));
+  await fetchStoreDownload(release, { cache: "force-cache", credentials: "include" });
+  expect(net.fetch).toHaveBeenCalledWith(
+    release.href,
+    expect.objectContaining({ cache: "no-store", credentials: "omit" }),
+  );
+
+  const bridge = new URL("http://127.0.0.1:12345/status");
+  for (const input of [bridge, bridge.href]) {
+    test.download.mockResolvedValueOnce(new Response("ready"));
+    await fetchStoreDownload(input, { cache: "force-cache" });
+    expect(test.download).toHaveBeenLastCalledWith(
+      input,
+      expect.objectContaining({ cache: "no-store" }),
+    );
   }
 });
 
