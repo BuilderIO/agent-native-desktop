@@ -704,6 +704,7 @@ export function createGitHubApps(
       repoInput: string,
       revision?: string,
       callOptions?: GitHubRevocationSkipOptions & {
+        installThread?: string;
         confirmInstall?: (target: {
           repo: string;
           owner: string;
@@ -807,6 +808,10 @@ export function createGitHubApps(
         await NodeFSP.mkdir(join(dir, "github"), { mode: 0o700 });
         await NodeFSP.rename(gitDir, join(dir, "github", "repo.git"));
         const meta: Meta = { repo, revision: sha, pinned: revision !== undefined, isPrivate };
+        if (callOptions?.installThread) {
+          meta.installThread = callOptions.installThread;
+          await drafts.startBuild(id, callOptions.installThread);
+        }
         await drafts.setGithub(id, meta);
         const destination = join(base, id);
         await NodeFSP.rename(dir, destination);
