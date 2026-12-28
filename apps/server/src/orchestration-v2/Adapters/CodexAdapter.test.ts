@@ -1,3 +1,4 @@
+import { isTerminalLoadFailure } from "../ProviderTurnStartService.ts";
 import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as AgentNativeApps from "../../agentNativeApps/AgentNativeApps.ts";
 import * as ServerSettings from "../../serverSettings.ts";
@@ -1264,6 +1265,7 @@ describe("CodexAdapter session lifecycle & initialize", () => {
           "Post a new comment to read the design again.",
         );
         const resumeError = yield* Effect.flip(thread.resume());
+        assert.isTrue(isTerminalLoadFailure(resumeError));
         assert.equal(
           makeProviderFailure({ cause: resumeError }).message,
           "Post a new comment to read the design again.",

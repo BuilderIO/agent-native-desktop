@@ -846,12 +846,14 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       !roster()?.editorRecipients?.length;
     posted.add(deliveryId);
     const pinNumber = app === "figcraft" ? ++latestPin : undefined;
+    const epoch = documentEpoch;
     const departure = chatEpoch;
     const superseded = () => pinNumber !== undefined && pinNumber !== latestPin;
     let delivered = false;
     try {
       const handle = connecting ? await connectRecipient() : requested;
-      if (!handle || superseded()) return false;
+      if (!handle || superseded() || (pinNumber !== undefined && epoch !== documentEpoch))
+        return false;
       const target = roster();
       if (
         !target ||
@@ -910,7 +912,6 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       const editTarget = app !== "figcraft" && typeof selected === "string" ? selected : undefined;
       const documentId = anchor?.documentId ?? layer?.documentId;
       const scene = bridge.sceneId;
-      const epoch = documentEpoch;
       const canvas: CanvasPost | undefined =
         pinned && bridge.canvas && (anchor || layer || drawing)
           ? {
