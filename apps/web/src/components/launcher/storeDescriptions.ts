@@ -623,7 +623,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Open-source VS Code editor powered by code-server. Work in a local folder, run commands in the terminal and review Git changes in a private profile with Open VSX extensions.",
   ),
   openclaw: msg(
-    "OpenClaw is an open-source AI agent gateway and control interface for chatting with agents, inspecting tool runs and managing local sessions. It runs in a private folder on your Mac with external channels, cron jobs and discovery off by default.",
+    "Chat with agents, inspect tool runs, and manage local sessions in OpenClaw. Scheduled tasks, chat app connections, and network discovery are unavailable in this version.",
   ),
   orca: msg(
     "Orca is a desktop workspace for running multiple coding agents in parallel, each with its own Git branch, terminal and conversation. Coordinate work across isolated Git worktrees locally or on remote machines and review every branch diff before merging.",
@@ -1242,7 +1242,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Local session management in the Control UI"),
     msg("Bring-your-own model provider configuration"),
     msg("Private profile folder separate from global settings"),
-    msg("Channels, cron jobs and discovery disabled by default"),
+    msg("Local gateway with network discovery disabled"),
   ],
   orca: [
     msg("Parallel agent workspaces backed by isolated Git worktrees"),

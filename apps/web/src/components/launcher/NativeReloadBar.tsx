@@ -123,9 +123,6 @@ export function NativePaneAction({
                       : gt`Open ${{ name: app.name }}`}
               </Button>
             )}
-            {!preparing && running && (
-              <span className="hidden text-xs text-muted-foreground @2xl/native:inline">{gt`${{ name: app.name }} is open in a separate window`}</span>
-            )}
             {status?.running && !preparing && managed && !manualNativeReload(app.id, status) && (
               <AutoReload checked={status.autoReload} onChange={setAutoReload} />
             )}

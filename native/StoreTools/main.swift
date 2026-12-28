@@ -122,6 +122,39 @@ final class StoreTool: NSObject, NSApplicationDelegate {
     }
 }
 
+// Start a Get app as itself, so macOS asks for the microphone or camera in its name rather than
+// Agent-Native's. SETEXEC keeps this process id for the running-app checks.
+// Desktop asks this first, so that it never hands a start to a helper that cannot do it.
+if CommandLine.arguments.count == 2, CommandLine.arguments[1] == "--own-permissions-check" {
+    print("own-permissions")
+    exit(0)
+}
+
+if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--own-permissions" {
+    typealias Disclaim = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
+    let command = Array(CommandLine.arguments.dropFirst(2))
+    // Only the sandbox, or an app Agent-Native downloaded.
+    let path = URL(fileURLWithPath: command[0]).resolvingSymlinksInPath().path
+    guard path == "/usr/bin/sandbox-exec" ||
+        (path.contains("/native-apps/") && path.contains(".app/Contents/MacOS/")) else { exit(126) }
+    var arguments = command.map { strdup($0) } + [nil]
+    // With SETEXEC a successful spawn never returns.
+    func start(disclaim: Bool) {
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETEXEC))
+        // RTLD_DEFAULT
+        if disclaim, let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_spawnattrs_setdisclaim") {
+            _ = unsafeBitCast(symbol, to: Disclaim.self)(&attributes, 1)
+        }
+        posix_spawn(nil, command[0], nil, &attributes, &arguments, environ)
+        posix_spawnattr_destroy(&attributes)
+    }
+    start(disclaim: true)
+    start(disclaim: false) // macOS refused the private call
+    exit(126)
+}
+
 if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--hex-selection",
    let pid = pid_t(CommandLine.arguments[2]) {
     let text = selectedHexText(pid, path: CommandLine.arguments[3])
@@ -254,17 +287,19 @@ MainActor.assumeIsolated {
         print("pending " + birth)
         exit(0)
     }
-    if args.count == 4 && args[1] == "--meetily-start" {
+    if args.count == 4 && ["--meetily-start", "--hex-start", "--hex-status"].contains(args[1]) {
+        let identifier = args[1] == "--meetily-start" ? "com.meetily.ai" : "anomaly.hex"
         guard let pid = pid_t(args[2]), pid > 0 else { exit(2) }
-        for _ in 0..<30 {
+        let attempts = args[1] == "--hex-status" ? 1 : 30
+        for attempt in 0..<attempts {
             if let host = NSRunningApplication(processIdentifier:pid), !host.isTerminated,
-               host.bundleIdentifier == "com.meetily.ai",
+               host.bundleIdentifier == identifier,
                host.bundleURL?.resolvingSymlinksInPath().path == URL(fileURLWithPath:args[3]).resolvingSymlinksInPath().path,
                let started = NativeGuestWindow.start(pid) {
                 print(started)
                 exit(0)
             }
-            RunLoop.current.run(until:Date(timeIntervalSinceNow:0.1))
+            if attempt + 1 < attempts { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
         }
         exit(2)
     }

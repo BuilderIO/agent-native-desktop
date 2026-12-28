@@ -311,6 +311,26 @@ it("keeps the separate app target when status times out and excludes stale nativ
   ).toBeNull();
 });
 
+it("tells the draw.io chat it can edit the saved diagram file", () => {
+  const note = (id: string) => {
+    const { record, reference } = appViewContextForSend(
+      "Add a shape to route.drawio",
+      null,
+      "local:one",
+      new Set(),
+      { native: { id, name: id }, appState: null },
+    )!;
+    return projectUserMessageForProvider({
+      text: reference,
+      context: { version: 1, records: [record] },
+    });
+  };
+  expect(note("drawio")).toContain("edit that file with your file tools");
+  expect(note("drawio")).toContain("Click here to synchronize");
+  expect(note("drawio")).toContain("never write the whole copy over newer work");
+  expect(note("ghostty")).not.toContain("edit that file with your file tools");
+});
+
 it.each(["stackedit", "drawdb"])(
   "routes screen questions for %s to the visible guest",
   async (id) => {

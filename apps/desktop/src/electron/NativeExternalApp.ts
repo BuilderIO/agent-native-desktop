@@ -162,6 +162,8 @@ export interface NativeExternalRunner {
     env: NodeJS.ProcessEnv,
   ) => NativeExternalSpawnedProcess;
   readonly fetchImpl: typeof fetch;
+  /** Lets `OWN_PERMISSION_APPS` ask macOS for the microphone and camera in their own name. */
+  readonly ownPermissions?: boolean;
   /** The signed-in account's real home. Tests replace it. */
   readonly accountHome?: string;
   readonly systemSearchPaths?:
@@ -209,12 +211,27 @@ export function defaultNativeExternalRunner(
 ): NativeExternalRunner {
   return {
     ...defaultRunner,
+    ownPermissions: true,
     onStage,
     createStoreTool,
     ghosttyTabs: createGhosttyToggleTabs(),
     ghosttyHud: createGhosttyHud(ghosttyHudBackend),
   };
 }
+
+/**
+ * These record or use a camera, so macOS has to ask in their own name. Every other app keeps
+ * what Agent-Native was already granted, which editors and terminals rely on.
+ */
+const OWN_PERMISSION_APPS: ReadonlySet<NativeExternalAppId> = new Set([
+  "anarlog",
+  "audacity",
+  "hex",
+  "meetily",
+  "mixxx",
+  "zen",
+]);
+const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
 const ZED_MOD_PATCHES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   [ZED_CURSOR_MODE_MOD_ID]: ZED_CURSOR_MODE_SETTINGS_PATCH,
@@ -347,39 +364,103 @@ function zedAgentTasks(profileDir: string) {
 
 // Launch Services can select a personal window when the same app has several profiles.
 // Prints how many windows are on screen, waiting a moment for one to unhide or change Space.
-// No window titles or Screen Recording permission needed. For the two tray apps only,
-// hold the NSRunningApplication across activation and a possible PID-addressed reopen.
+// No window titles or Screen Recording permission needed. For a PID-addressed reopen,
+// hold the NSRunningApplication across activation and delivery.
 const activateProfileWindow = `
 ObjC.import("AppKit");
 ObjC.import("CoreGraphics");
 function run([pid, executable, bundle, identifier]) {
   const lookup = () => $.NSRunningApplication.runningApplicationWithProcessIdentifier(Number(pid));
   const app = lookup();
+  const resolve = (url) => ObjC.unwrap(url.URLByResolvingSymlinksInPath.path);
+  const expected = resolve($.NSURL.fileURLWithPath(executable));
+  const directory = bundle && resolve($.NSURL.fileURLWithPath(bundle));
   function verify() {
-    if (!app || ObjC.unwrap(app.executableURL.path) !== executable ||
-        (bundle && (!app.isEqual(lookup()) || ObjC.unwrap(app.bundleURL.path) !== bundle ||
+    if (app.isNil() || !app.isEqual(lookup()) || resolve(app.executableURL) !== expected ||
+        (bundle && (resolve(app.bundleURL) !== directory ||
           ObjC.unwrap(app.bundleIdentifier) !== identifier)))
       throw new Error("The running app changed.");
   }
-  const count = () =>
-    ObjC.deepUnwrap(ObjC.castRefToObject(
-      $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID),
-    )).filter((w) => w.kCGWindowOwnerPID === Number(pid) && w.kCGWindowLayer === 0 &&
-      (!bundle || (w.kCGWindowAlpha > 0 && w.kCGWindowBounds.Width > 1 &&
-        w.kCGWindowBounds.Height > 1))).length;
+  verify();
+  const screens = $.NSScreen.screens;
+  if (Number(screens.count) === 0) return "no-display";
+  const height = screens.objectAtIndex(0).frame.size.height;
+  const displays = Array.from({ length: screens.count }, (_, i) => {
+    const { origin, size } = screens.objectAtIndex(i).frame;
+    return { x: origin.x, y: height - origin.y - size.height, width: size.width, height: size.height };
+  });
+  function count() {
+    const rows = ObjC.deepUnwrap(ObjC.castRefToObject(
+      $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID)));
+    return rows.filter((w) => {
+      if (w.kCGWindowOwnerPID !== Number(pid) || w.kCGWindowLayer !== 0 || !(w.kCGWindowAlpha > 0))
+        return false;
+      const { X, Y, Width, Height } = w.kCGWindowBounds;
+      if (!(Width > 1 && Height > 1)) return false;
+      return w.kCGWindowIsOnscreen && displays.some((d) =>
+        Math.min(X + Width, d.x + d.width) - Math.max(X, d.x) > 1 &&
+        Math.min(Y + Height, d.y + d.height) - Math.max(Y, d.y) > 1);
+    }).length;
+  }
+  function restoreExistingWindow() {
+    ObjC.import("ApplicationServices");
+    if (!$.AXIsProcessTrusted()) return false;
+    const owner = $.AXUIElementCreateApplication(Number(pid));
+    $.AXUIElementSetMessagingTimeout(owner, 0.4);
+    const result = Ref();
+    if ($.AXUIElementCopyAttributeValue(owner, $("AXWindows"), result) !== 0) return false;
+    const list = ObjC.castRefToObject(result[0]);
+    let found = false;
+    const deadline = Date.now() + 800;
+    for (let i = 0; i < list.count && Date.now() < deadline; i++) {
+      const window = list.objectAtIndex(i);
+      $.AXUIElementSetMessagingTimeout(window, 0.4);
+      const minimized = Ref();
+      if ($.AXUIElementCopyAttributeValue(window, $("AXMinimized"), minimized) !== 0) continue;
+      const isMinimized = ObjC.unwrap(ObjC.castRefToObject(minimized[0]));
+      if (!isMinimized) {
+        const role = Ref();
+        if ($.AXUIElementCopyAttributeValue(window, $("AXSubrole"), role) !== 0 ||
+            ObjC.unwrap(ObjC.castRefToObject(role[0])) !== "AXStandardWindow") continue;
+      }
+      verify();
+      found = true;
+      if (isMinimized)
+        $.AXUIElementSetAttributeValue(window, $("AXMinimized"), $.kCFBooleanFalse);
+      if ($.AXUIElementPerformAction(window, $("AXRaise")) === 0) break;
+    }
+    return found;
+  }
+  const tick = () => $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
   function waitForWindow(tries) {
     let windows = count();
     while (!windows && tries-- > 0) {
-      delay(0.1);
+      tick();
       windows = count();
     }
     return windows;
   }
+  function activate() {
+    verify();
+    return app.activateWithOptions(
+      $.NSApplicationActivateIgnoringOtherApps | $.NSApplicationActivateAllWindows);
+  }
+  let attempts = 20;
+  while (bundle && !app.isFinishedLaunching && !count() && attempts-- > 0) tick();
+  if (bundle && !app.isFinishedLaunching && !count()) return "starting";
   verify();
-  const activated = app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);
-  if (!activated && !bundle) throw new Error("Could not activate the custom app window.");
-  let windows = waitForWindow(10);
-  if (!activated && windows) throw new Error("Could not activate the custom app window.");
+  if (app.isHidden) app.unhide;
+  const activated = activate();
+  let windows = waitForWindow(8);
+  if (windows && !activated && !activate()) throw new Error("Could not activate the custom app window.");
+  // CoreGraphics includes permanent hidden helper windows. Only AX can confirm a user window.
+  if (!windows && restoreExistingWindow()) {
+    activate();
+    windows = waitForWindow(10);
+    verify();
+    if (!windows) return "offscreen";
+    if (!activate()) throw new Error("Could not activate the restored window.");
+  }
   if (bundle && !windows) {
     // kCoreEventClass / kAEReopenApplication, never a URL or bundle-id target.
     const descriptor = $.NSAppleEventDescriptor;
@@ -389,11 +470,24 @@ function run([pid, executable, bundle, identifier]) {
       0x61657674, 0x72617070, target, -1, 0);
     if (!count()) {
       verify();
-      event.sendEventWithOptionsTimeoutError(0x11, 1, null); // no reply, never interact
+      const error = $();
+      const reply = event.sendEventWithOptionsTimeoutError(
+        $.NSAppleEventSendWaitForReply | $.NSAppleEventSendCanInteract, 60, error);
+      // A successful send can carry a refusal in the reply's keyErrorNumber ('errn').
+      let status = error.isNil() ? 0 : Number(error.code);
+      if (!reply.isNil()) {
+        const number = reply.paramDescriptorForKeyword(0x6572726e);
+        if (!number.isNil()) status = Number(number.int32Value);
+      }
+      if (status === -1712) return "timeout";
+      if (status === -1743 || status === -1744) return "denied";
+      if (reply.isNil() || status !== 0) throw new Error("Could not send reopen.");
     }
-    windows = waitForWindow(30);
+    windows = waitForWindow(15);
+    verify();
+    if (windows && !activate()) throw new Error("Could not activate the reopened window.");
   }
-  if (bundle) verify();
+  verify();
   return String(windows);
 }`;
 
@@ -2906,6 +3000,14 @@ function createSingleNativeExternalApp(
     return recorded;
   }
 
+  async function hexStart(pid: number, mode: "start" | "status") {
+    const tool = await (runner.storeToolPath ?? storeToolPath)();
+    const { stdout } = await runner.execFile(tool, [`--hex-${mode}`, String(pid), managedAppPath]);
+    const stamp = stdout.trim();
+    if (!/^\d{9,12}\.\d{6}$/.test(stamp)) throw new Error("Could not verify the Hex process.");
+    return stamp;
+  }
+
   async function anarlogStart(pid: number, mode: "start" | "status") {
     try {
       const tool = await (runner.storeToolPath ?? storeToolPath)();
@@ -3066,7 +3168,9 @@ function run([id]) {
           parsed.source !== "managed" ||
           parsed.appPath !== managedAppPath ||
           (manifest.id === "hex"
-            ? command !== executable + " app"
+            ? command !== executable + " app" ||
+              (parsed.started !== undefined &&
+                parsed.started !== (await hexStart(parsed.pid, "status")))
             : command !== executable && !command.startsWith(executable + " "))
         ) {
           return null;
@@ -4003,6 +4107,7 @@ function run([id]) {
         appPath: detected.appPath,
         ...(started ? { started } : {}),
         ...(manifest.id === "meetily" ? { started: await meetingStart(pid, managedAppPath) } : {}),
+        ...(manifest.id === "hex" ? { started: await hexStart(pid, "start") } : {}),
         ...(anarlog ? { started: anarlog.started } : {}),
       }),
     );
@@ -4010,6 +4115,63 @@ function run([id]) {
     // launch must pass every path, argument and identity check before attachment.
     if (anarlog?.pending) throw new Error("Anarlog is still starting. Try Open again.");
     await attachLaunchTools(pid, detected.appPath, mods);
+  }
+
+  /** The helper that starts an app under its own name, or null to start it directly. */
+  async function ownPermissionsTool(source: "managed" | "system") {
+    if (!runner.ownPermissions || source !== "managed" || !OWN_PERMISSION_APPS.has(manifest.id))
+      return null;
+    try {
+      const tool = await (runner.storeToolPath ?? storeToolPath)();
+      // A missing, broken or older helper must never cost the start.
+      const { stdout } = await runner.execFile(tool, ["--own-permissions-check"]);
+      return stdout.trim() === "own-permissions" ? tool : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The helper and the sandbox become the app in the same process. Wait until they have. */
+  async function waitForAppProcess(
+    child: NativeExternalSpawnedProcess,
+    pid: number,
+    starters: readonly string[],
+  ) {
+    const deadline = Date.now() + 10_000;
+    while (child.exitCode == null && child.signalCode == null && Date.now() < deadline) {
+      const { stdout } = await runner
+        .execFile("/bin/ps", ["-ww", "-p", String(pid), "-o", "command="])
+        .catch(() => ({ stdout: "" }));
+      if (!starters.some((starter) => stdout.startsWith(starter + " "))) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  async function startApp(
+    source: "managed" | "system",
+    file: string,
+    args: readonly string[],
+    env: NodeJS.ProcessEnv,
+  ) {
+    const start = async (tool: string | null) => {
+      const child = tool
+        ? runner.spawn(tool, ["--own-permissions", file, ...args], env)
+        : runner.spawn(file, args, env);
+      const starters = [...(tool ? [tool] : []), ...(file === SANDBOX_EXEC ? [file] : [])];
+      // Without a PID the spawn failed, and its error must be heard before anything is awaited.
+      if (child.pid && starters.length) await waitForAppProcess(child, child.pid, starters);
+      return {
+        child,
+        startup: await observeStartupOutcome(child, runner.startupCheckMs ?? 250),
+      };
+    };
+    const tool = await ownPermissionsTool(source);
+    const started = await start(tool);
+    // The helper exits 126 when it cannot start the app. A direct start works or says why.
+    const helperFailed =
+      started.startup.kind === "error" ||
+      (started.startup.kind === "exited" && started.startup.code === 126);
+    return tool && helperFailed ? start(null) : started;
   }
 
   /** The browser is running with no window: start it again on the same profile to open one. */
@@ -4084,10 +4246,6 @@ function run([id]) {
 
       // Check running state before syncing profile so live browser writes never race a running
       // instance, and a second Open on a system browser never spawns a duplicate profile run.
-      if (running && manifest.id === "handy") {
-        await handySession(runner, managedAppPath, "show", running.pid + ":" + running.started);
-        return statusImpl();
-      }
       if (
         running &&
         resolvedOptions.localExtensionDirs &&
@@ -4119,8 +4277,7 @@ function run([id]) {
         await attachLaunchTools(running.pid, running.appPath, currentState.enabledMods);
         // A bare Launch Services retry can race process exit and reopen the personal profile.
         if (isolatedProfile) {
-          const tray =
-            manifest.id === "meetily" || manifest.id === "openwhispr" || manifest.id === "anarlog";
+          const tray = ["handy", "meetily", "openwhispr", "anarlog"].includes(manifest.id);
           const verifyTrayProcess = async () => {
             const current = await readRecordedLaunch();
             if (
@@ -4134,9 +4291,17 @@ function run([id]) {
               throw new Error(`${manifest.name} closed or changed while opening.`);
           };
           if (tray) await verifyTrayProcess();
-          const showError = () => new Error(`Could not show the running ${manifest.name} window.`);
+          const recovery = `Open ${manifest.name} from the menu bar, or quit it and try again.`;
+          const showError = () =>
+            new Error(`Could not show the running ${manifest.name} window. ${recovery}`);
           let stdout: string;
           try {
+            if (manifest.id === "hex") {
+              const run = await hexCommand(running.appPath, profileDir);
+              if (!(await sameHexProcess(run, running.pid))) throw showError();
+              await run(["window", "show"]);
+              if (!(await sameHexProcess(run, running.pid))) throw showError();
+            }
             ({ stdout } = await runner.execFile("/usr/bin/osascript", [
               "-l",
               "JavaScript",
@@ -4147,13 +4312,32 @@ function run([id]) {
               ...(tray ? [detected.appPath, manifest.bundleId] : []),
             ]));
           } catch (error) {
-            if (!tray) throw error;
+            if (!tray && manifest.id !== "hex") throw error;
             // The command contains the private executable and bundle paths.
             throw showError();
           }
+          if (stdout.trim() === "no-display")
+            throw new Error(`Connect a display, then click Show ${manifest.name}.`);
+          if (stdout.trim() === "offscreen") {
+            if (tray) await verifyTrayProcess();
+            throw new Error(
+              `Restore the minimized ${manifest.name} window or switch to its Space, then click Show ${manifest.name}.`,
+            );
+          }
+          if (manifest.id === "hex" && !/^[1-9]\d*$/.test(stdout.trim())) throw showError();
           if (tray) {
             const status = await statusImpl();
             await verifyTrayProcess();
+            if (stdout.trim() === "timeout")
+              throw new Error(
+                "macOS may be asking for permission. Answer it, then click Show again.",
+              );
+            if (stdout.trim() === "denied")
+              throw new Error(
+                `macOS refused to reopen ${manifest.name}. Check System Settings → Privacy & Security → Automation. ${recovery}`,
+              );
+            if (stdout.trim() === "starting")
+              throw new Error(`${manifest.name} is still starting. Try Show again in a moment.`);
             if (!status.verified || !status.running || !/^[1-9]\d*$/.test(stdout.trim()))
               throw showError();
             return status;
@@ -4233,15 +4417,15 @@ function run([id]) {
       }
       if (manifest.id === "anarlog" && !sandboxProfile)
         throw new Error("Could not start Anarlog safely. Open Anarlog from Agent-Native.");
-      const child =
+      const { child, startup } =
         sandboxProfile === undefined
-          ? runner.spawn(detected.execPath, args, env)
-          : runner.spawn(
-              "/usr/bin/sandbox-exec",
+          ? await startApp(detected.source, detected.execPath, args, env)
+          : await startApp(
+              detected.source,
+              SANDBOX_EXEC,
               ["-p", sandboxProfile, detected.execPath, ...args],
               env,
             );
-      const startup = await observeStartupOutcome(child, runner.startupCheckMs ?? 250);
       if (startup.kind === "error") {
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
         throw new Error(

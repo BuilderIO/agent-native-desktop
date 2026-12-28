@@ -6,6 +6,7 @@ import {
   LABS_ORIGIN,
   DESKTOP_ORIGIN_ALLOWLIST,
   desktopWorkspaces,
+  currentWorkspaceAppMode,
   openWorkspaceApp,
   type WorkspaceAppMode,
   resolveWorkspaceApps,
@@ -284,7 +285,7 @@ async function change(app: ArtcraftApp, action: Action, fromUI: boolean): Promis
   const prior = state.library;
   const listing = await list();
   if (listing.status !== "library") {
-    if (fromUI && listing.status === "signed-out") await openSyncAccount();
+    if (fromUI && listing.status === "signed-out") await openSyncAccount(currentWorkspaceAppMode());
     return { status: "unavailable", message: reason(listing) };
   }
   const { library } = listing;

@@ -1,6 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { ProviderInstanceId, type ThreadId } from "@t3tools/contracts";
+import {
+  ChatAttachmentId,
+  ChatFileAttachment,
+  ProviderInstanceId,
+  type ThreadId,
+} from "@t3tools/contracts";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -12,6 +17,63 @@ describe("Spec: Provider turn startup", () => {
     name: "provider-turn-start",
     providers: { codex: { supportsResumeTurn: true } },
   });
+
+  it.effect.each(["refused", "stopped"] as const)(
+    "replays an undelivered %s build with its attachment",
+    (kind) => {
+      const thread = Thread.ref("build");
+      const notes = ChatFileAttachment.make({
+        type: "file",
+        id: ChatAttachmentId.make("build-file-12345678-1234-1234-1234-123456789abc"),
+        name: "notes.txt",
+        mimeType: "text/plain",
+        sizeBytes: 1,
+      });
+      return story(
+        Story.when(Thread.create(thread)),
+        Story.when(Thread.send(thread, "Build Daymark", { attachments: [notes] })),
+        Story.call(Provider.startTurn, { threadId: thread, text: "Build Daymark" }),
+        kind === "refused"
+          ? Story.fail(
+              Provider.startTurn,
+              Provider.startError("Prompt refused", { refusedBeforePrompt: true }),
+            )
+          : [
+              Story.when(
+                Thread.queue(thread, "Discard this follow-up", {
+                  explicitQueue: true,
+                  attachments: [
+                    {
+                      ...notes,
+                      id: ChatAttachmentId.make(
+                        "discard-file-12345678-1234-1234-1234-123456789abc",
+                      ),
+                    },
+                  ],
+                }),
+              ),
+              Story.when(Thread.stop(thread)),
+              Story.runs(thread, ["interrupted", "queued:held"]),
+              Story.advance(Duration.millis(1)),
+              Story.when(Thread.cancelQueued(thread)),
+            ],
+        Story.projection(thread, ({ runs }) => {
+          assert.deepEqual(
+            runs.map((run) => run.status),
+            kind === "refused" ? ["failed"] : ["interrupted", "cancelled"],
+          );
+        }),
+        Story.when(Thread.resumeBuild(thread)),
+        Story.call(Provider.startTurn, {
+          threadId: thread,
+          text: /Build Daymark$/,
+          attachmentIds: [notes.id],
+        }),
+        Story.succeed(Provider.startTurn),
+        Story.emit(Provider.turnRunning(thread)),
+      );
+    },
+  );
 
   it.effect.each([true, false])(
     "continues the original request with native acceptance = %s",

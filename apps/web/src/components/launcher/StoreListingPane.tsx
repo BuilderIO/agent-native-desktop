@@ -37,7 +37,8 @@ import { Input } from "../ui/input";
 import { currentWorkspaceAppMode } from "@agent-native/shell";
 import { openSyncAccount } from "./personalLibrary";
 import { submitPublication } from "./publication";
-import { editors, rememberShownListing, useLibrary } from "./library";
+import { runAdvancedAction } from "./customModAdvanced";
+import { editors, rememberShownListing, showCustomMods, useLibrary } from "./library";
 import { sourceBaseline } from "./sourceTurn";
 import { formatLauncherError } from "./launcherError";
 import { ModCard } from "./ModCard";
@@ -63,6 +64,7 @@ export function StoreListingPane(props: Props) {
 function Listing({ id, workspace, close, preparing }: Props) {
   const gt = useGT();
   const [draft, setDraft] = useState<Draft | null>();
+  const [updatePending, setUpdatePending] = useState(false);
   const [incomplete, setIncomplete] = useState<IncompleteMod>();
   const [receipt, setReceipt] = useState<ReviewReceipt>();
   const [error, setError] = useState("");
@@ -117,6 +119,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
         if (workspace && result.proposalStamp)
           rememberShownListing(workspace, result.proposalStamp);
         const digest = result.proposalDigest;
+        setUpdatePending(!!workspace && !!result.updatePending);
         setIncomplete(result.incompleteMod);
         if (digest && result.modDraft)
           setDraft({
@@ -144,6 +147,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
         setPublicationIssue("unavailable");
         setReceipt(undefined);
         setIncomplete(undefined);
+        setUpdatePending(false);
         if (workspace) setDraft(null);
         const message = formatLauncherError(e, gt`Could not load the listing.`);
         if (!workspace && message === "Add listing.json (at most 16 KiB).") {
@@ -174,6 +178,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
   }
   const local = draft?.kind === "app" && !draft.app.repo;
   const createRepo = local && receipt?.status === "approved" && !receipt.repo;
+  const appName = editors.find((entry) => entry.id === id)?.name ?? id;
   const isMod = draft?.kind === "mod";
   const publishMod = isMod && !receipt?.repo;
   async function saveDetails(data: FormData) {
@@ -495,6 +500,22 @@ function Listing({ id, workspace, close, preparing }: Props) {
                 </p>
               )}
             </>
+          ) : updatePending ? (
+            <div className="space-y-3">
+              <p
+                role="status"
+                className="text-sm"
+              >{gt`Update ${{ name: appName }} before publishing. You can review and keep your changes first.`}</p>
+              <Button
+                disabled={busy}
+                onClick={() => {
+                  close();
+                  if (!runAdvancedAction(id, "review")) showCustomMods();
+                }}
+              >
+                {gt`Update ${{ name: appName }}`}
+              </Button>
+            </div>
           ) : !error ? (
             <p role="status">
               {draft === null ? gt`Ask your agent to prepare a listing.` : gt`Loading listing…`}

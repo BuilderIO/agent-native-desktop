@@ -270,6 +270,8 @@
   "03881846339df35b": "Open Apple’s installer",
   "79c32e1b62187b36": ["Could not load the selected build of ", ["name"], "."],
   "4596eaaece41ed69": "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
+  "a116d701bab19e70": "Close OpenCode? Running agents may be interrupted.",
+  "ff3258fe4fa69e23": "Close Actual Budget? Unsaved changes may be lost.",
   "e1259233057dfa8d": "Build MailCraft for Mac?",
   "346a611e22176a2c": "The first build downloads the source, dependencies and any missing tools. Allow about 2 GB of downloads, 11 GB of free space and up to 40 minutes. After an update or mod, macOS may ask again to use your saved mail passwords.",
   "1a1f6c37865a03ce": "Build",
@@ -358,5 +360,17 @@
   "37ae56b8d455fd5f": "Setup can install packages and run the app on your computer.",
   "8c07620cb9b63c81": "Continue without the latest safety check?",
   "3c254ecc5803d302": "We checked a saved list of blocked apps. Recent removals may be missing. Continue only if you trust this source.",
-  "bc766e3da52d186f": "We couldn’t check whether this app has been blocked. Continue only if you trust this source."
+  "bc766e3da52d186f": "We couldn’t check whether this app has been blocked. Continue only if you trust this source.",
+  "e060a036056d35cb": "Microsoft didn't accept the sign-in. Export your tasks from To Do instead, or try again later.",
+  "c1264cf6d5dd02c4": "Sign-in was cancelled.",
+  "9111f688822fb8ef": "Could not read your Microsoft To Do lists. Try again later.",
+  "0c5b621c8a7db2a8": "A Microsoft sign-in is already in progress.",
+  "2235ab7735d996e7": "The Microsoft To Do import timed out. Try again.",
+  "e15c79c2f5ed0f22": "Choose Sign in with Microsoft to continue.",
+  "07354fa4fd996e21": "Microsoft sign-in failed.",
+  "f96fd64df2ab2651": "Microsoft sign-in is unavailable in this version.",
+  "e6dbcb1f0ba532af": "This sign-in link is not valid.",
+  "767e3b24cdb94f9d": "Sign-in was not completed. You can close this tab.",
+  "648572415646fa97": "Signed in. You can close this tab and return to the app.",
+  "444b911c0f1addfb": "Sign-in took too long. Try again."
 }

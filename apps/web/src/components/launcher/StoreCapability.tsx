@@ -142,7 +142,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         if ("id" in app && app.id === "code-server")
           return gt`Opens only the project folder you choose, with a private profile and Open VSX extensions. No Microsoft account or Marketplace.`;
         if ("id" in app && app.id === "openclaw")
-          return gt`OpenClaw runs a local gateway and web interface in a private folder on this Mac. Channels, cron jobs and discovery stay off until you turn them on.`;
+          return gt`OpenClaw runs in a private folder on this Mac. Scheduled tasks, chat app connections, and network discovery are unavailable in this version.`;
         if (id === "comfyui")
           return gt`Runs on Apple silicon Macs with macOS 14 or later, on the CPU. Your workflows and images stay in a private folder on this Mac, and no models are downloaded for you.`;
         if (id === "open-webui")

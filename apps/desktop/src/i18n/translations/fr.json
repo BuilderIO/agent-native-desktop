@@ -278,6 +278,8 @@
   "03881846339df35b": "Ouvrir le programme d’installation d’Apple",
   "79c32e1b62187b36": ["Could not load the selected build of ", ["name"], "."],
   "4596eaaece41ed69": "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
+  "a116d701bab19e70": "Fermer OpenCode ? Les agents en cours d’exécution risquent d’être interrompus.",
+  "ff3258fe4fa69e23": "Fermer Actual Budget ? Les modifications non enregistrées risquent d’être perdues.",
   "e1259233057dfa8d": "Compiler MailCraft pour Mac ?",
   "346a611e22176a2c": "La première compilation télécharge le code source, les dépendances et les outils manquants. Prévoyez environ 2 Go de téléchargements, 11 Go d’espace libre et jusqu’à 40 minutes. Après une mise à jour ou un mod, macOS peut redemander l’autorisation d’utiliser les mots de passe de messagerie enregistrés.",
   "1a1f6c37865a03ce": "Compiler",
@@ -366,5 +368,17 @@
   "37ae56b8d455fd5f": "La configuration peut installer des paquets et lancer l’application sur votre ordinateur.",
   "8c07620cb9b63c81": "Continuer sans la dernière vérification de sécurité ?",
   "3c254ecc5803d302": "Nous avons consulté une liste enregistrée des applications bloquées. Les blocages récents peuvent en être absents. Continuez uniquement si vous faites confiance à cette source.",
-  "bc766e3da52d186f": "Nous n’avons pas pu vérifier si cette application a été bloquée. Continuez uniquement si vous faites confiance à cette source."
+  "bc766e3da52d186f": "Nous n’avons pas pu vérifier si cette application a été bloquée. Continuez uniquement si vous faites confiance à cette source.",
+  "e060a036056d35cb": "Microsoft a refusé la connexion. Exportez vos tâches depuis To Do ou réessayez plus tard.",
+  "c1264cf6d5dd02c4": "La connexion a été annulée.",
+  "9111f688822fb8ef": "Impossible de lire vos listes Microsoft To Do. Réessayez plus tard.",
+  "0c5b621c8a7db2a8": "Une connexion à Microsoft est déjà en cours.",
+  "2235ab7735d996e7": "Le délai d’importation depuis Microsoft To Do a expiré. Réessayez.",
+  "e15c79c2f5ed0f22": "Sélectionnez « Se connecter avec Microsoft » pour continuer.",
+  "07354fa4fd996e21": "La connexion à Microsoft a échoué.",
+  "f96fd64df2ab2651": "La connexion à Microsoft est indisponible dans cette version.",
+  "e6dbcb1f0ba532af": "Ce lien de connexion est invalide.",
+  "767e3b24cdb94f9d": "La connexion n’a pas abouti. Vous pouvez fermer cet onglet.",
+  "648572415646fa97": "Connexion réussie. Vous pouvez fermer cet onglet et revenir à l’application.",
+  "444b911c0f1addfb": "La connexion a pris trop de temps. Réessayez."
 }
