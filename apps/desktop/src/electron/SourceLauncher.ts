@@ -98,6 +98,7 @@ import {
 import { createLiveSourceMods, sourceModRows } from "./LiveSourceMods.ts";
 import {
   communityAppListingPrompt,
+  communityCaps,
   createCommunityApps,
   slugify,
   type CommunityTransport,
@@ -734,7 +735,7 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.String.check(Schema.isMaxLength(16)),
     }),
   ),
-  receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(communityCaps.listingId))),
   profileEditId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),

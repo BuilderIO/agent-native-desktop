@@ -113,7 +113,10 @@ it("reports the selected mod when a commit contains several listings", async () 
     status: 200,
     json: { mods: ["one", "two"].map((id) => ({ repo, revision, id })) },
   }));
-  await createCommunitySafety("unused", transport).report(repo, revision, "reason", "two");
+  const client = createCommunitySafety("unused", transport);
+  await expect(client.report(repo, revision, "ambiguous")).rejects.toThrow("Could not send");
+  expect(transport).toHaveBeenCalledOnce();
+  await client.report(repo, revision, "reason", "two");
   expect(transport).toHaveBeenCalledWith(
     expect.objectContaining({ method: "POST", body: { id: "two", revision, reason: "reason" } }),
   );

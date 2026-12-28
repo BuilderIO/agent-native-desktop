@@ -407,6 +407,8 @@ it("lists public apps including fallback entries without manifest or artwork, wh
         { ...good, id: "bad4", withdrawn: true },
         { ...good, featured: true },
         { ...good, name: "Duplicate" },
+        { ...good, id: "other", repo: "O/R", revision: "f".repeat(40) },
+        { ...good, id: "x".repeat(101), repo: "example/too-long" },
         { ...bare, featured: "true" },
         { ...good, repo: "../x" },
         { ...good, icon: "data:image/png;base64,!" },

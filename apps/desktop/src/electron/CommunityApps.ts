@@ -19,6 +19,7 @@ export const communityCaps = {
   recipeBytes: 16 * 1024,
   imageBytes: 512 * 1024,
   reason: 500,
+  listingId: 100,
 } as const;
 
 export const communityAppListingPrompt =
@@ -127,6 +128,8 @@ const slugName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const controlChars = /[\p{Cc}\p{Bidi_Control}\uFFFD]/u;
 export const validListingText = (value: unknown, max: number): value is string =>
   typeof value === "string" && !!value.trim() && value.length <= max && !controlChars.test(value);
+export const validListingId = (value: unknown): value is string =>
+  validListingText(value, communityCaps.listingId) && value === value.trim();
 export function publicListing(item: Record<string, unknown>) {
   return (
     (item.status === undefined || item.status === "approved") &&
@@ -205,7 +208,7 @@ function parseListing(value: unknown): CommunityListing | undefined {
   const { id, repo, revision, stars, name, description, icon, tiles, recipe } = item;
   if (
     !publicListing(item) ||
-    !validListingText(id, 128) ||
+    !validListingId(id) ||
     !isValidCommunityRepo(repo) ||
     !isValidCommunityRevision(revision)
   )
@@ -683,10 +686,14 @@ export function createCommunityApps(
       const body = await send({ method: "GET", path: listPath });
       const items = (body as { apps?: unknown } | null)?.apps;
       const seen = new Set<string>();
+      const repos = new Set<string>();
       return Array.isArray(items)
         ? items.flatMap((item) => {
             const listing = parseListing(item);
             if (!listing || seen.has(listing.id)) return [];
+            const repo = listing.repo.toLowerCase();
+            if (repos.has(repo)) return [];
+            repos.add(repo);
             seen.add(listing.id);
             return [listing];
           })
@@ -700,9 +707,7 @@ export function createCommunityApps(
     async report(id: string, revision: string, reason: string): Promise<void> {
       const trimmed = reason.trim();
       if (
-        typeof id !== "string" ||
-        !id.trim() ||
-        id.length > 128 ||
+        !validListingId(id) ||
         !isValidCommunityRevision(revision) ||
         !trimmed ||
         trimmed.length > communityCaps.reason

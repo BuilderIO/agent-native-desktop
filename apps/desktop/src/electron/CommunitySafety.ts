@@ -194,10 +194,12 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
       const failed = "Could not send your report. Check your connection and try again.";
       try {
         const { mods } = ((await request("GET", reviewPath)) ?? {}) as { mods?: unknown };
-        const entry = (Array.isArray(mods) ? mods : []).find(
+        const matches = (Array.isArray(mods) ? mods : []).filter(
           (row: { repo?: unknown; revision?: unknown; id?: unknown }) =>
             row?.repo === repo && row.revision === revision && (id === undefined || row.id === id),
-        ) as { id?: unknown } | undefined;
+        );
+        // Legacy cards without an id cannot disambiguate sibling mods in one commit.
+        const entry = matches.length === 1 ? matches[0] : undefined;
         if (typeof entry?.id !== "string") throw new Error(failed);
         await request("POST", reviewPath + "/report", { id: entry.id, revision, reason });
       } catch (error) {

@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import {
   validImage,
   validListingText,
+  validListingId,
   publicListing,
   isValidCommunityRepo,
   type CommunityTransport,
@@ -28,14 +29,13 @@ function githubSource(value: unknown) {
     typeof folder === "string" && folder.length <= 120 && MOD_PATH.test(folder)
       ? folder
       : undefined;
+  if (folder !== undefined && !path) return;
   return { repo, revision, ...(path ? { path } : {}) };
 }
 function receipt(value: unknown) {
   const { id, status, reason } = (value ?? {}) as Record<string, unknown>;
   if (
-    typeof id !== "string" ||
-    !id ||
-    id.length > 128 ||
+    !validListingId(id) ||
     !(
       status === "pending" ||
       status === "withdrawn" ||
@@ -191,6 +191,7 @@ export function createModReview(root: string, transport?: CommunityTransport) {
         const checks = item.checks as { basic?: unknown; aiScan?: unknown } | undefined;
         if (
           !publicListing(item) ||
+          (id !== undefined && !validListingId(id)) ||
           (checks?.basic !== undefined && checks.basic !== "passed") ||
           (checks?.aiScan !== undefined &&
             checks.aiScan !== "passed" &&
@@ -205,20 +206,20 @@ export function createModReview(root: string, transport?: CommunityTransport) {
           !listing.screenshots.every(validImage)
         )
           return [];
+        const key = source.repo.toLowerCase() + "/" + source.revision + "/" + (source.path ?? "");
+        if (seen.has(key)) return [];
         if ("target" in mod) {
           // Directory metadata is for display only. Review the pinned package
           // through the GitHub importer, never as a patch for the claimed app.
           const target = mod.target as { repo?: unknown; subdir?: unknown } | null;
           if (
             !source.path ||
-            !validListingText(id, 128) ||
+            id === undefined ||
             checks?.basic !== "passed" ||
             target?.subdir !== "." ||
             !isValidCommunityRepo(target.repo)
           )
             return [];
-          const key = source.repo.toLowerCase() + "/" + source.revision + "/" + source.path;
-          if (seen.has(key)) return [];
           seen.add(key);
           linkedMods.push({
             id,
@@ -235,7 +236,22 @@ export function createModReview(root: string, transport?: CommunityTransport) {
           });
           return [];
         }
+        const extras = listing.extras;
+        if (extras !== undefined) {
+          if (!extras || typeof extras !== "object" || Array.isArray(extras)) return [];
+          const fields = Object.entries(extras);
+          if (
+            fields.length > 16 ||
+            fields.some(
+              ([name, value]) =>
+                !/^[a-z][a-zA-Z0-9_-]{0,31}$/.test(name) ||
+                !validListingText(value, name === "icon" ? 64 : 500),
+            )
+          )
+            return [];
+        }
         const clean = validateSourceModPackage(mod);
+        seen.add(key);
         return [
           {
             ...(typeof id === "string" && { id }),

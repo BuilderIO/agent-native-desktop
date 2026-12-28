@@ -452,3 +452,34 @@ it("keeps GitHub targets out of the editor installer and lists only checked, pin
   expect(result.linkedMods[0]?.mod).not.toHaveProperty("patch");
   expect(await client.list()).toEqual([]);
 });
+
+it("keeps the first valid mod per pinned folder, even beside malformed entries", async () => {
+  const entry = { ...proposal, ...github, id: "focus" };
+  const linked = {
+    ...entry,
+    id: "linked",
+    checks: { basic: "passed" },
+    mod: { ...entry.mod, target: { repo: "owner/app", subdir: "." } },
+  };
+  const client = createModReview("unused", async () => ({
+    status: 200,
+    json: {
+      mods: [
+        { ...entry, id: "broken", listing: { ...entry.listing, extras: { icon: 123 } } },
+        { ...entry, id: "bad\u202e" },
+        { ...entry, id: "x".repeat(101) },
+        ...["../other", null, "", 123].map((path) => ({ ...entry, id: "bad-path", path })),
+        entry,
+        { ...entry, id: "duplicate", repo: github.repo.toUpperCase() },
+        linked,
+        { ...linked, path: "mods/linked" },
+        { ...entry, id: "same-as-link", path: "mods/linked" },
+        { ...entry, id: "older", revision: "d".repeat(40) },
+        { ...entry, id: "x".repeat(100), path: undefined },
+      ],
+    },
+  }));
+  const { managed, linkedMods } = await client.directory();
+  expect(managed.map((row) => row.id)).toEqual(["focus", "older", "x".repeat(100)]);
+  expect(linkedMods.map((row) => row.path)).toEqual(["mods/linked"]);
+});
