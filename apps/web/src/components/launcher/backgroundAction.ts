@@ -372,6 +372,15 @@ async function dispatch(
   let receipt: Result | undefined;
   let running: Promise<Result> | undefined;
   let attempts = 0;
+  const stopped = Promise.withResolvers<void>();
+  let ended: Promise<unknown> | undefined;
+  async function finish() {
+    unsubscribe?.();
+    if (thread) active.delete(scopedThreadKey(thread));
+    controller.abort();
+    await running;
+    if (!receipt) save("failed");
+  }
   function claim(): Promise<Result> {
     if (!thread) return Promise.resolve(unavailable);
     if (signal.aborted || liveActionRun(thread)?.userMessageId !== messageId)
@@ -390,8 +399,7 @@ async function dispatch(
         receipt = result;
         save(result.status);
         running = undefined;
-        // The person has to answer first, so don't wait for this chat to wrap up.
-        if (result === held) controller.abort();
+        if (result === held) stopped.resolve();
         return result;
       });
     return running;
@@ -433,7 +441,7 @@ async function dispatch(
     }
     if (!thread) return unavailable;
     const atom = environmentThreadDetails.quietThreadAtom(thread);
-    await waitForAtomValue({
+    ended = waitForAtomValue({
       registry: appAtomRegistry,
       atom,
       signal,
@@ -449,15 +457,14 @@ async function dispatch(
         );
       },
     });
+    await Promise.race([ended, stopped.promise]);
   } catch {
     // A lost provider connection cannot undo a completed and verified tool receipt.
     if (!receipt && !running) return failed;
   } finally {
-    unsubscribe?.();
-    if (thread) active.delete(scopedThreadKey(thread));
-    controller.abort();
-    await running;
-    if (!receipt) save("failed");
+    // The person has to answer first, so return now. The chat stays limited to this app until its run ends.
+    if (receipt === held && ended) void ended.catch(() => {}).then(finish);
+    else await finish();
   }
   return receipt ?? failed;
 }

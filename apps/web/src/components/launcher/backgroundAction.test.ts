@@ -19,8 +19,8 @@ const fake = vi.hoisted(() => ({
   open: vi.fn(),
   deleted: false,
   disconnected: false,
-  /** The agent's run never ends by itself. */
-  hangs: false,
+  /** Set to keep the agent's run going until it resolves. */
+  runEnds: undefined as PromiseWithResolvers<void> | undefined,
   installs: new Map<string, { ref: ScopedThreadRef; hasPendingApprovals: boolean }>(),
   stops: new Map<string, (shell: unknown) => void>(),
   runs: new Map<string, { userMessageId: string; status: string }>(),
@@ -56,13 +56,7 @@ vi.mock("~/rpc/atomRegistry", () => ({
   },
 }));
 vi.mock("~/state/waitForAtomValue", () => ({
-  waitForAtomValue: ({ signal }: { signal: AbortSignal }) =>
-    fake.hangs
-      ? new Promise((_, reject) => {
-          if (signal.aborted) reject(signal.reason);
-          signal.addEventListener("abort", () => reject(signal.reason));
-        })
-      : Promise.resolve(true),
+  waitForAtomValue: () => fake.runEnds?.promise ?? Promise.resolve(true),
 }));
 vi.mock("./modJobGateway", () => ({
   modJobGateway: {
@@ -146,13 +140,21 @@ it("stops an app update at an install waiting for approval and opens that chat",
   const chats = fake.counter;
 
   // An install that is only running doesn't hold the update. The approval can also arrive later.
-  fake.hangs = true;
+  const runEnds = Promise.withResolvers<void>();
+  fake.runEnds = runEnds;
+  const other = { operation: "appControl", app: "photocraft", action: "state" };
+  let updating: ScopedThreadRef | undefined;
   fake.send.mockImplementationOnce(async (chat: ScopedThreadRef) => {
+    updating = chat;
     install.hasPendingApprovals = true;
     await update(chat, "notes");
   });
   expect((await runBackgroundAction(request)).status).toBe("busy");
-  fake.hangs = false;
+  // The chat is still limited to this app until its own run ends.
+  expect(permitsBackgroundTool(updating!, other)).toBe(false);
+  fake.runEnds = undefined;
+  runEnds.resolve();
+  await vi.waitFor(() => expect(permitsBackgroundTool(updating!, other)).toBe(true));
   expect(fake.counter).toBe(chats + 1);
 
   for (const modId of [undefined, "source-edition"])
