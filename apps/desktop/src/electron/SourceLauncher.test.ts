@@ -2306,6 +2306,25 @@ it("skips a reload for an unchanged edition and reports a denied setup", async (
   expect(desktop.stop).not.toHaveBeenCalled();
 });
 
+it("routes a mod listing to update when bundled patches changed at the same revision", async () => {
+  const diff = vi.fn(async () => "work in progress");
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    diff,
+    base: async () => ({
+      base: "a".repeat(40),
+      specRevision: "a".repeat(40),
+      matchesSpec: false,
+      hasSavedEdition: true,
+    }),
+  });
+  await using app = await fixture();
+  await expect(
+    app.handle({ action: "modProposal", id: "squoosh", workspace: app.root }),
+  ).resolves.toEqual({ updatePending: true });
+  expect(diff).toHaveBeenCalledExactlyOnceWith("squoosh", app.root);
+});
+
 it("checks a Squoosh follow-up through the read-only editor diff and returns only its digest", async () => {
   const diff = vi.fn(async () => "private WebP change");
   editorHooks.wrap = (editions) => ({ ...editions, diff });
@@ -5782,7 +5801,14 @@ it("refuses a T3 rebuild with nothing saved without failing", async () => {
 });
 
 it("counts an editor app as rebuildable only when its saved edition has changes", async () => {
-  const saved = { value: { saved: true } as { saved: boolean; rebuildable?: boolean } };
+  const saved = {
+    value: { saved: true } as {
+      saved: boolean;
+      rebuildable?: boolean;
+      updatePending?: boolean;
+      preview?: boolean;
+    },
+  };
   editorHooks.wrap = (editions) => ({
     ...editions,
     status: async (id: string) => ({ ...(await editions.status(id)), ...saved.value }),
@@ -5797,6 +5823,13 @@ it("counts an editor app as rebuildable only when its saved edition has changes"
   await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: false });
   saved.value = { saved: true, rebuildable: true };
   await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: true });
+  saved.value = { saved: true, rebuildable: true, updatePending: true };
+  await expect(app.handle(status)).resolves.toMatchObject({
+    rebuildable: false,
+    updatePending: true,
+  });
+  saved.value = { saved: true, rebuildable: true, preview: true };
+  await expect(app.handle(status)).resolves.toMatchObject({ rebuildable: false });
 });
 
 it("waits for an explicit native patch update even after the former startup timer", async () => {

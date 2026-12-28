@@ -204,6 +204,7 @@ it("round-trips public mod aliases and nested details", () => {
     "photocraft-layer-names",
     "figcraft-pdf-page-order",
     "figcraft-simulate-colorblindness",
+    "figcraft-explode-layers",
     "deckcraft-estimate-pacing",
     "deckcraft-flag-overflow",
     "wordcraft-find-repeats",
@@ -290,7 +291,6 @@ it.each(["compare-answers", "collect-code"])("opens the Open WebUI %s listing", 
 });
 
 it.each([
-  ["figcraft-explode-layers", "figcraft-explode-layers"],
   ["zen:little-browser", "zen-little-browser"],
   ["zen:command-center", "zen-command-center"],
   ["brave:command-center", "brave-command-center"],

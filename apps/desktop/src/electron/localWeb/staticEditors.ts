@@ -32,6 +32,11 @@ export const staticEditors = [
       ],
       ["return(0,Z.jsx)(Lk.Provider", "window.anDiagram=se;"],
       ["return(0,Z.jsx)(xO.Provider", "window.anSelection=s;"],
+      [
+        "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs",
+        "/drawdb/monaco-editor/min/vs",
+        "replace",
+      ],
     ],
   },
   {

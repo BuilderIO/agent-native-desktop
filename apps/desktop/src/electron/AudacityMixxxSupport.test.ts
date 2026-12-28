@@ -30,6 +30,7 @@ const cases = [
 async function fixture(
   manifest: NativeExternalManifest,
   download?: NativeExternalRunner["fetchImpl"],
+  ownPermissions = false,
 ) {
   const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "music studio-"));
   const { id, bundleName, executableName, bundleId, version, teamId } = manifest;
@@ -52,6 +53,7 @@ async function fixture(
     if (file === "/bin/ps" && running) {
       return { stdout: `S ${executable} ${profile}/settings`, stderr: "" };
     }
+    if (args[0] === "--own-permissions-check") return { stdout: "own-permissions\n", stderr: "" };
     return { stdout: "", stderr: "" };
   });
   const apps = createNativeExternalApps(
@@ -61,6 +63,7 @@ async function fixture(
       execFile,
       spawn,
       storeToolPath: async () => "/test/store-tools",
+      ownPermissions,
       fetchImpl:
         download ??
         (async () => {
@@ -179,6 +182,63 @@ describe.each(cases)("$manifest.name Store launch", ({ manifest, mod, extra, fil
       );
       expect(spawn).not.toHaveBeenCalled();
       expect(execFile.mock.calls.some(([command]) => command === "/usr/bin/open")).toBe(false);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("starts the app so macOS asks in the app's own name", async () => {
+    const { apps, root, executable, spawn } = await fixture(manifest, undefined, true);
+    try {
+      await apps.install(id);
+      await apps.launch(id);
+      const [file, args] = spawn.mock.calls[0]!;
+      expect(file).toBe("/test/store-tools");
+      expect(args.slice(0, 3)).toEqual(["--own-permissions", "/usr/bin/sandbox-exec", "-p"]);
+      expect(args[4]).toBe(executable);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it.each(["missing", "older", "failing"])(
+    "starts the app directly with a %s helper",
+    async (kind) => {
+      const { apps, root, spawn, execFile } = await fixture(manifest, undefined, true);
+      try {
+        await apps.install(id);
+        const real = execFile.getMockImplementation()!;
+        execFile.mockImplementation(async (file, args) => {
+          if (args[0] !== "--own-permissions-check") return real(file, args);
+          if (kind === "missing") throw new Error("spawn ENOENT");
+          return { stdout: kind === "older" ? "" : "own-permissions\n", stderr: "" };
+        });
+        if (kind === "failing") spawn.mockReturnValueOnce({ exitCode: 126 });
+        await apps.launch(id);
+        expect(spawn.mock.calls.at(-1)![0]).toBe("/usr/bin/sandbox-exec");
+        expect(spawn).toHaveBeenCalledTimes(kind === "failing" ? 2 : 1);
+      } finally {
+        await NodeFSP.rm(root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it("waits for the helper and sandbox to become the app", async () => {
+    const { apps, root, executable, execFile } = await fixture(manifest, undefined, true);
+    try {
+      await apps.install(id);
+      const real = execFile.getMockImplementation()!;
+      const seen = [
+        "/test/store-tools --own-permissions",
+        "/usr/bin/sandbox-exec -p",
+        executable + " --flag",
+      ];
+      const looks = vi.fn(() => seen.shift() ?? executable);
+      execFile.mockImplementation(async (file, args) =>
+        args.includes("command=") ? { stdout: looks(), stderr: "" } : real(file, args),
+      );
+      await apps.launch(id);
+      expect(looks).toHaveBeenCalledTimes(3);
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }

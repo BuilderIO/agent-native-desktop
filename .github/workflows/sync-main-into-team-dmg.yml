@@ -52,21 +52,32 @@ jobs:
           # mergeable is computed lazily; poll until GitHub has an answer.
           state=null
           for _ in $(seq 1 30); do
-            snapshot=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" \
+            if ! snapshot=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}" \
               --jq 'select(.base.ref == "team-dmg" and .head.ref == "main" and .base.repo.id == .head.repo.id) |
-                [(.mergeable | tostring), .head.sha] | @tsv')
+                [(.mergeable | tostring), .head.sha] | @tsv' 2>&1); then
+              if [[ "$snapshot" != "unexpected end of JSON input" ]]; then
+                printf '%s\n' "$snapshot" >&2
+                exit 1
+              fi
+              echo "::warning::Incomplete GitHub response while reading PR #$pr"
+              snapshot=null
+            fi
             read -r state main_sha <<< "$snapshot"
             [ "$state" != "null" ] && break
             sleep 5
           done
 
-          if [ "$state" != "true" ]; then
+          if [ "$state" = "null" ]; then
+            echo "::error::GitHub did not return mergeability for PR #$pr within 30 attempts"
+            exit 1
+          elif [ "$state" != "true" ]; then
             echo "::error title=team-dmg sync blocked::main does not merge cleanly into team-dmg (mergeable=${state}). PR #${pr} is left open; resolve the conflicts."
             exit 1
           fi
 
           # If main advances before the merge, its queued sync owns the new revision.
           [[ "$main_sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "Merging PR #$pr at $main_sha"
           team_sha=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr}/merge" -X PUT \
             -f merge_method=merge -f sha="$main_sha" --jq 'select(.merged == true) | .sha')
           [[ "$team_sha" =~ ^[0-9a-f]{40}$ ]]

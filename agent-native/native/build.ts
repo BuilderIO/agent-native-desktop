@@ -4,18 +4,23 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import { buildLocalVoiceResources } from "./build-local-voice.ts";
 import { extensionPublicKey } from "../chrome/installation.ts";
+import { assertMinimumMacOS, MINIMUM_MACOS } from "./minimumMacOS.ts";
 const root = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "../..");
 const output = process.argv[2];
 const arch = process.argv[3] ?? process.arch;
 if (arch !== "arm64" && arch !== "x64") throw new Error("Unsupported Mac architecture");
 if (!output) throw new Error("A macOS output directory is required");
 await NodeFSP.mkdir(output, { recursive: true, mode: 0o700 });
+// Without -target, swiftc builds for the build machine's macOS and older Macs refuse to start it.
+const swiftTarget = (version: string) => [
+  "-target",
+  (arch === "x64" ? "x86_64" : "arm64") + "-apple-macosx" + version,
+];
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
     NodePath.join(root, "agent-native/native/PhotoCutout.swift"),
-    "-target",
-    (arch === "x64" ? "x86_64" : "arm64") + "-apple-macosx14.0",
+    ...swiftTarget("14.0"),
     "-Xlinker",
     "-sectcreate",
     "-Xlinker",
@@ -54,6 +59,7 @@ await NodeFSP.cp(extensionOutput, NodePath.join(output, "../chrome-extension"), 
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
+    ...swiftTarget(MINIMUM_MACOS),
     ...[
       "main",
       "Bruno",
@@ -86,6 +92,7 @@ NodeChildProcess.execFileSync(
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
+    ...swiftTarget(MINIMUM_MACOS),
     NodePath.join(root, "agent-native/upstream/mods/ghostty/mods/toggle-tabs/ToggleTabs.swift"),
     "-O",
     "-o",
@@ -96,6 +103,7 @@ NodeChildProcess.execFileSync(
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
+    ...swiftTarget(MINIMUM_MACOS),
     NodePath.join(
       root,
       "agent-native/upstream/mods/ghostty/mods/floating-hud/GhosttyHudHelper.swift",
@@ -109,6 +117,7 @@ NodeChildProcess.execFileSync(
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
+    ...swiftTarget(MINIMUM_MACOS),
     NodePath.join(root, "agent-native/native/audio/Input.swift"),
     "-O",
     "-o",
@@ -133,6 +142,7 @@ const swift = NodePath.join(root, "agent-native/native/dictation/helper");
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
+    ...swiftTarget(MINIMUM_MACOS),
     NodePath.join(swift, "PastePlan.swift"),
     NodePath.join(swift, "HotkeyPlan.swift"),
     NodePath.join(swift, "main.swift"),
@@ -145,6 +155,7 @@ NodeChildProcess.execFileSync(
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
+    ...swiftTarget(MINIMUM_MACOS),
     NodePath.join(root, "agent-native/native/computer/helper/Observe.swift"),
     "-O",
     "-o",
@@ -155,6 +166,7 @@ NodeChildProcess.execFileSync(
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
+    ...swiftTarget(MINIMUM_MACOS),
     NodePath.join(root, "agent-native/native/computer/helper/Control.swift"),
     "-O",
     "-o",
@@ -184,6 +196,7 @@ NodeChildProcess.execFileSync(
 NodeChildProcess.execFileSync(
   "/usr/bin/swiftc",
   [
+    ...swiftTarget(MINIMUM_MACOS),
     NodePath.join(root, "agent-native/native/clips/CompanionIdentity.swift"),
     "-O",
     "-o",
@@ -218,6 +231,7 @@ for (const file of [
     NodePath.join(output, file),
   );
 for (const file of [
+  "agent-native-store-tools",
   "agent-native-cutout",
   "agent-native-input-helper",
   "agent-native-capture-helper",
@@ -225,6 +239,11 @@ for (const file of [
   "agent-native-ghostty-hud",
 ])
   await NodeFSP.chmod(NodePath.join(output, file), 0o755);
+await assertMinimumMacOS(output, (file) =>
+  NodeChildProcess.execFileSync("/usr/bin/xcrun", ["vtool", "-show-build", file], {
+    encoding: "utf8",
+  }),
+);
 console.log("Native helpers staged");
 
 const metadata = JSON.parse(

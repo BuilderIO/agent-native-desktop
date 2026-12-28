@@ -545,6 +545,12 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
         sha256: sourcePackages["figcraft-check-tap-zones"].patchId,
         previousPatchIds: sourcePackages["figcraft-check-tap-zones"].previousPatchIds,
       },
+      {
+        name: sourcePackages["figcraft-explode-layers"].manifest.title,
+        description: sourcePackages["figcraft-explode-layers"].manifest.description,
+        sha256: sourcePackages["figcraft-explode-layers"].patchId,
+        previousPatchIds: sourcePackages["figcraft-explode-layers"].previousPatchIds,
+      },
     ],
     webDir: "apps/figcraft-web",
     cargoBin: "figcraft-web",

@@ -28,7 +28,7 @@ import {
   mailCraftQuitMessage,
   unsupportedSourceChange,
 } from "./launcherError";
-import { editors, noteModChanges, setEditor, showModsDrawer } from "./library";
+import { editors, noteModChanges, setEditor, showCustomMods } from "./library";
 import { formatElapsed } from "./getProgress";
 import { source, type SourceStatus } from "./sourceClient";
 import { useModRequest } from "./useModRequest";
@@ -596,7 +596,7 @@ function SourceSession({
       review={
         status?.prepared || status?.previewing
           ? () => {
-              showModsDrawer();
+              showCustomMods();
               inspect();
             }
           : undefined

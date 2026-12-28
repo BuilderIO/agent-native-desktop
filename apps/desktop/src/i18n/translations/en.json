@@ -360,5 +360,21 @@
   "37ae56b8d455fd5f": "Setup can install packages and run the app on your computer.",
   "8c07620cb9b63c81": "Continue without the latest safety check?",
   "3c254ecc5803d302": "We checked a saved list of blocked apps. Recent removals may be missing. Continue only if you trust this source.",
-  "bc766e3da52d186f": "We couldn’t check whether this app has been blocked. Continue only if you trust this source."
+  "bc766e3da52d186f": "We couldn’t check whether this app has been blocked. Continue only if you trust this source.",
+  "e060a036056d35cb": "Microsoft didn't accept the sign-in. Export your tasks from To Do instead, or try again later.",
+  "c1264cf6d5dd02c4": "Sign-in was cancelled.",
+  "9111f688822fb8ef": "Could not read your Microsoft To Do lists. Try again later.",
+  "0c5b621c8a7db2a8": "A Microsoft sign-in is already in progress.",
+  "2235ab7735d996e7": "The Microsoft To Do import timed out. Try again.",
+  "e15c79c2f5ed0f22": "Choose Sign in with Microsoft to continue.",
+  "07354fa4fd996e21": "Microsoft sign-in failed.",
+  "f96fd64df2ab2651": "Microsoft sign-in is unavailable in this version.",
+  "e6dbcb1f0ba532af": "This sign-in link is not valid.",
+  "767e3b24cdb94f9d": "Sign-in was not completed. You can close this tab.",
+  "648572415646fa97": "Signed in. You can close this tab and return to the app.",
+  "444b911c0f1addfb": "Sign-in took too long. Try again.",
+  "9b94fea37859ad13": "An open app blocked the restart. Save your work and try again.",
+  "c41fac85bb423877": "Desktop stayed open. Save your work and try restarting again.",
+  "d35e15e79ab8b8eb": "Untitled thread",
+  "fb3e75ac436e176f": "Desktop couldn’t install the update. Please try again."
 }
