@@ -5547,7 +5547,8 @@ export function createEditorSourceEditions(
   }
 
   return {
-    buildFiles: async (id: string) => (activeJobs.has(id) ? 0 : appManager(id).buildFiles()),
+    // Waits for a cancelled build to finish stopping before measuring what it left.
+    buildFiles: (id: string) => serial(id, () => appManager(id).buildFiles()),
     removeBuildFiles: (id: string) =>
       serial(id, async () => {
         await appManager(id).removeBuildFiles();

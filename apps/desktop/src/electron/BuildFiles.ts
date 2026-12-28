@@ -2,8 +2,9 @@ import type * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { disk } from "./EditionFs.ts";
 
-/** Downloaded tools and their caches, which live beside the apps built with them. */
-const TOOL_ENTRY = /^(tool-.+|cargo-home|rustup-home|electron-cache|electron-builder-cache)$/;
+/** Downloaded tools, their caches and build scratch folders, which live beside the built apps. */
+const TOOL_ENTRY =
+  /^(tool-.+|cargo-home|rustup-home|electron-cache|electron-builder-cache|fonts|home|tmp)$/;
 
 async function entries(dir: string): Promise<string[]> {
   try {

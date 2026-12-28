@@ -570,7 +570,7 @@ function Detail({
   readonly back: () => void;
   readonly reviewed: ReviewedMods;
 }) {
-  const { busy, library, tabs, installFailures, errorAppId } = useLibrary();
+  const { busy, getting, library, tabs, installFailures, errorAppId } = useLibrary();
   const detailFailure =
     !library.installed[app.id] && errorAppId !== app.id ? installFailures.get(app.id) : undefined;
   const gt = useGT();
@@ -632,7 +632,7 @@ function Detail({
       </div>
       <RequiresAccount app={app} />
       {app.id === "genoffice" && !installed && canLaunch(app) ? (
-        <GenOfficeBuildFiles busy={!!busy} />
+        <GenOfficeBuildFiles busy={!!busy || getting.includes(app.id)} />
       ) : null}
       {detailFailure ? (
         <p role="status" className="text-sm text-foreground">
@@ -681,7 +681,9 @@ function Detail({
                         ? canLaunch(app)
                           ? gt`One local project · No thumbnails`
                           : gt`Requires Agent-Native on an Apple silicon Mac`
-                        : app.id === "appflowy" || (nativeApp && app.id === "mailcraft")
+                        : app.id === "appflowy" ||
+                            app.id === "genoffice" ||
+                            (nativeApp && app.id === "mailcraft")
                           ? canLaunch(app)
                             ? gt`Built on this device · ${{ version: editorSourceById(app.id)?.version ?? "0.15.3" }}`
                             : gt`Requires Agent-Native on an Apple silicon Mac`

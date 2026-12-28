@@ -2940,12 +2940,27 @@ export async function acquire(
     let genOfficeVersion: string | undefined;
     if (app.id === genofficeApp.id) {
       let status = await source({ action: "editorStatus", id: app.id });
+      // The raw reason can name local paths, so the person only sees these sentences.
+      const failed = (cause: unknown) => {
+        const category = installIssue(formatLauncherError(cause, ""), cause);
+        return installFailure(
+          category === "download"
+            ? m(msg`Could not download ${{ name: app.name }}. Check your connection and try again.`)
+            : category === "space"
+              ? m(
+                  msg`Not enough free space to install ${{ name: app.name }}. Free up disk space and try again.`,
+                )
+              : m(msg("Could not install GenOffice.")),
+          cause,
+        );
+      };
       if (!status.nativeReady && action === "get") {
-        status = await installEditor(app.id, signal);
+        status = await installEditor(app.id, signal).catch((cause: unknown) => {
+          throw failed(cause);
+        });
         if (status.setupIssue === "cancelled" || signal?.aborted) return "declined" as const;
       }
-      if (!status.nativeReady && action !== "check")
-        throw new Error(status.setupError || m(msg("Could not install GenOffice.")));
+      if (!status.nativeReady && action !== "check") throw failed(new Error(status.setupError));
       genOfficeVersion =
         status.activeVersion ?? status.version ?? editorSourceById(app.id)?.version;
     }

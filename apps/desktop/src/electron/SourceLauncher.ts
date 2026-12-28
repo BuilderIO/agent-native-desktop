@@ -4281,6 +4281,13 @@ export function createSourceLauncher(
           (error instanceof ReviewedError && error.failure.kind === "mailcraft-running")
         )
           setupError = error.message;
+        // GenOffice's tools are its first download, so say when the network is what failed.
+        if (
+          id === "genoffice" &&
+          error instanceof Error &&
+          /^(?:fetch failed|Could not download build tool \(\d{3}\)\.?)$/.test(error.message)
+        )
+          setupError = error.message;
       };
       const setupReply = (setupIssue: "cancelled" | "failed") => ({
         setupIssue,

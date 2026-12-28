@@ -24945,6 +24945,7 @@
   "aead7529fa3ce884": "Your chats stay in a private folder on this Mac. Open WebUI asks you to create a local account the first time you open it, and connects to nothing until you add a model.",
   "1c5e18087c99b0b8": "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
   "5a584a3afe23017e": "Runs locally in a private folder on this Mac.",
+  "13dd490e2ea2d116": "GenOffice is built on this Mac, then opens in its own window with its own data folder.",
   "34259585b2e2dfc1": "AppFlowy is built on this Mac, then opens separately with its own local workspace.",
   "bcec63f0bebcb908": "Mailspring opens separately. Check the Mods tab for the keyboard palette.",
   "228279028016c507": "DBeaver opens separately. Check the Mods tab to ask an assistant about SQL.",
