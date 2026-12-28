@@ -410,7 +410,6 @@ describe("attachEditorDownloadBridge", () => {
     // Open panel stays up for 2 minutes: Save sheet waits, never times out, and quit counts as unsaved.
     await vi.advanceTimersByTimeAsync(120_000);
     expect(showSaveDialog).not.toHaveBeenCalled();
-    expect(owner.flashFrame.mock.calls).toEqual([[true]]);
     expect(effectExec).not.toHaveBeenCalled();
     expect(NodeFS.existsSync(item.savePath!)).toBe(true);
     expect(await flushWatchedEditors()).toBe(false);
@@ -425,7 +424,6 @@ describe("attachEditorDownloadBridge", () => {
     owner.focusNow();
     await vi.waitFor(() => expect(effectExec).toHaveBeenCalledOnce());
     expect(showSaveDialog).toHaveBeenCalledOnce();
-    expect(owner.flashFrame.mock.calls).toEqual([[true], [false]]);
     expect(showSaveDialog.mock.calls[0]?.[1].defaultPath).toBe("project-a.ecproj");
     expect(await NodeFSP.readFile(oldTarget, "utf8")).toBe("PROJECT-A-EDITS");
     expect(await NodeFSP.readFile(newProjectFile, "utf8")).toBe("PROJECT-B-UNTOUCHED");
@@ -456,10 +454,12 @@ describe("attachEditorDownloadBridge", () => {
     }
     await vi.waitFor(() => expect(owner.listenerCount("focus")).toBe(1));
     expect(showSaveDialog).not.toHaveBeenCalled();
+    expect(owner.flashFrame.mock.calls).toEqual([[true]]);
 
     owner.focused = true; // Cancel on the sheet: focused again, but no event.
     await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(2));
     expect(order).toEqual(["first.ecproj", "second.ecproj"]);
+    expect(owner.flashFrame.mock.calls).toEqual([[true], [false]]);
     for (const name of order) {
       expect(await NodeFSP.readFile(NodePath.join(dir, name), "utf8")).toBe(name);
     }
