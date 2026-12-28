@@ -63,6 +63,9 @@ it("reopens offline from the last validated revocations, installs never do, and 
   // The withdrawal is now known, so offline reopen still honors it.
   mode = "down";
   await expect(client.assertAllowed("t3")).rejects.toThrow("blocked");
+  await expect(client.revokedInstalls(async () => "inbox")).resolves.toMatchObject([
+    { ...origin, latest: true },
+  ]);
   // A malformed fresh answer fails closed instead of falling back to the cache.
   mode = "invalid";
   await expect(client.assertAllowed("t3")).rejects.toThrow("Could not check");

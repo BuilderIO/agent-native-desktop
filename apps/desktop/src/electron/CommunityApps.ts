@@ -6,7 +6,11 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { scanModText } from "@t3tools/shared/modPrivacy";
 import { exportManifest, isPng, manifestFile } from "./CommunityManifest.ts";
-import type { createGitHubApps, GitHubRevocationCheckResult } from "./GitHubApps.ts";
+import type {
+  createGitHubApps,
+  GitHubRevocationCheckResult,
+  GitHubRevocationOptions,
+} from "./GitHubApps.ts";
 import type { createLocalApps } from "./LocalApps.ts";
 
 export const communityCaps = {
@@ -53,6 +57,7 @@ export type CommunityErrorCode =
   | "repo-exists"
   | "github"
   | "unauthorized"
+  | "revoked-update"
   | "revoked"
   | "unavailable";
 
@@ -76,6 +81,7 @@ class CommunityAppsError extends Error {
           ? "Sign in to GitHub with GitHub CLI before publishing."
           : "GitHub could not publish this app. Check repository access and retry.",
       unauthorized: "Sign in to Agent Native to submit your app.",
+      "revoked-update": "This app update was blocked for safety.",
       revoked: "This app revision was blocked and can’t be installed.",
       unavailable: "Apps & Mods could not accept this request. Try again.",
     };
@@ -510,6 +516,10 @@ export function createCommunityApps(
   const revocationFailed = "Could not check for blocked apps. Check your connection and try again.";
   const cacheFile = deps.cacheDir ? NodePath.join(deps.cacheDir, revocationCacheName) : undefined;
   let lastRevoked: Set<string> | undefined;
+  let freshUntil = 0;
+  let requestNumber = 0;
+  let appliedRequest = 0;
+  let opening: Promise<Set<string> | undefined> | undefined;
   let cacheQueue: Promise<unknown> = Promise.resolve();
 
   const parseRevocationList = (value: unknown): Set<string> | undefined => {
@@ -577,6 +587,7 @@ export function createCommunityApps(
   }
 
   async function revocations(): Promise<Set<string>> {
+    const request = ++requestNumber;
     let body: unknown;
     try {
       body = await send({ method: "GET", path: listPath + "/revocations" });
@@ -585,35 +596,65 @@ export function createCommunityApps(
     }
     const blocked = parseRevocationList(body);
     if (!blocked) throw new CommunityAppsError("unavailable", [revocationFailed]);
+    // A slow background request must not overwrite a newer check made at confirmation.
+    if (request < appliedRequest && lastRevoked) return lastRevoked;
+    appliedRequest = request;
     lastRevoked = blocked;
+    freshUntil = performance.now() + 3 * 60_000;
     // Best effort: the fresh list still gates this operation when the cache write fails.
     await persistRevocations(blocked).catch(() => {});
-    return blocked;
+    return lastRevoked;
+  }
+
+  // All opens share one deadline. After it expires the same settled promise serves
+  // subsequent opens until the underlying fetch updates the cache or fails.
+  function forOpen() {
+    if (lastRevoked && performance.now() < freshUntil) return lastRevoked;
+    if (!opening) {
+      opening = new Promise<Set<string> | undefined>((resolve) => {
+        // oxlint-disable-next-line effecttsgo/global-timers -- Bound the wait, not the background refresh.
+        const timer = setTimeout(() => resolve(undefined), 2_000);
+        void revocations()
+          .then(resolve, () => resolve(undefined))
+          .finally(() => {
+            clearTimeout(timer);
+            opening = undefined;
+          });
+      });
+    }
+    return opening;
   }
 
   async function checkRevoked(
     revision: string,
-    options: { readonly failClosed?: boolean } = {},
+    options: GitHubRevocationOptions = {},
   ): Promise<GitHubRevocationCheckResult> {
     if (!revocationToken.test(revision))
       throw new CommunityAppsError("invalid", ["Pin the install to the full 40-character commit."]);
     const normalized = revision.toLowerCase();
-    let blocked: Set<string>;
-    try {
-      blocked = await revocations();
-    } catch (error) {
-      if (
-        options.failClosed !== false ||
-        !(error instanceof CommunityAppsError) ||
-        error.code !== "unavailable"
-      )
-        throw error;
-      const known = lastRevoked ?? (await readCachedRevocations());
-      if (known?.has(normalized)) throw new CommunityAppsError("revoked");
-      return { skipped: true, usedCache: known !== undefined };
+    let blocked: Set<string> | undefined;
+    if (options.mode === "document") blocked = lastRevoked;
+    else if (options.mode === "open") blocked = await forOpen();
+    else {
+      try {
+        blocked = await revocations();
+      } catch (error) {
+        if (
+          options.failClosed !== false ||
+          !(error instanceof CommunityAppsError) ||
+          error.code !== "unavailable"
+        )
+          throw error;
+      }
     }
-    if (blocked.has(normalized)) throw new CommunityAppsError("revoked");
-    return { skipped: false, usedCache: false };
+    const known = blocked ?? lastRevoked ?? (await readCachedRevocations());
+    if (known?.has(normalized))
+      throw new CommunityAppsError(
+        options.updateFrom && !known.has(options.updateFrom.toLowerCase())
+          ? "revoked-update"
+          : "revoked",
+      );
+    return { skipped: !blocked, usedCache: !blocked && known !== undefined };
   }
 
   async function verifyPin(repo: string, revision: string): Promise<void> {
