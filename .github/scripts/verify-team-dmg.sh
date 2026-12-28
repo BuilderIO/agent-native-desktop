@@ -28,10 +28,13 @@ while IFS= read -r path; do
 done < "$RUNNER_TEMP/mach-o"
 for tool in native/agent-native-{input,audio-input,observe,computer,capture}-helper \
             native/agent-native-companion-identity native/local-voice-helper \
+            native/agent-native-store-tools \
             agent-desktop/agent-desktop{,-macos-helper} resource-monitor/t3-resource-monitor \
             apple-speech/t3-apple-speech; do
   grep -Fx "$resources/$tool" "$RUNNER_TEMP/mach-o"
 done
+# Apps that record are started through this helper.
+test -x "$resources/native/agent-native-store-tools"
 grep -Fx "$resources/node_modules/@cursor/sdk-darwin-$arch/bin/rg" "$RUNNER_TEMP/mach-o"
 grep "/@transcribe-cpp/darwin-$arch-.*/libtranscribe\\.dylib$" "$RUNNER_TEMP/mach-o"
 ELECTRON_RUN_AS_NODE=1 "$binary" -e '

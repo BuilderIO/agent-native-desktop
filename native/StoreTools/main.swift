@@ -124,18 +124,34 @@ final class StoreTool: NSObject, NSApplicationDelegate {
 
 // Start a Get app as itself, so macOS asks for the microphone or camera in its name rather than
 // Agent-Native's. SETEXEC keeps this process id for the running-app checks.
+// Desktop asks this first, so that it never hands a start to a helper that cannot do it.
+if CommandLine.arguments.count == 2, CommandLine.arguments[1] == "--own-permissions-check" {
+    print("own-permissions")
+    exit(0)
+}
+
 if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--own-permissions" {
     typealias Disclaim = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
-    var attributes: posix_spawnattr_t?
-    posix_spawnattr_init(&attributes)
-    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETEXEC))
-    // RTLD_DEFAULT
-    if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_spawnattrs_setdisclaim") {
-        _ = unsafeBitCast(symbol, to: Disclaim.self)(&attributes, 1)
-    }
     let command = Array(CommandLine.arguments.dropFirst(2))
+    // Only the sandbox, or an app Agent-Native downloaded.
+    let path = URL(fileURLWithPath: command[0]).resolvingSymlinksInPath().path
+    guard path == "/usr/bin/sandbox-exec" ||
+        (path.contains("/native-apps/") && path.contains(".app/Contents/MacOS/")) else { exit(126) }
     var arguments = command.map { strdup($0) } + [nil]
-    posix_spawn(nil, command[0], nil, &attributes, &arguments, environ)
+    // With SETEXEC a successful spawn never returns.
+    func start(disclaim: Bool) {
+        var attributes: posix_spawnattr_t?
+        posix_spawnattr_init(&attributes)
+        posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETEXEC))
+        // RTLD_DEFAULT
+        if disclaim, let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_spawnattrs_setdisclaim") {
+            _ = unsafeBitCast(symbol, to: Disclaim.self)(&attributes, 1)
+        }
+        posix_spawn(nil, command[0], nil, &attributes, &arguments, environ)
+        posix_spawnattr_destroy(&attributes)
+    }
+    start(disclaim: true)
+    start(disclaim: false) // macOS refused the private call
     exit(126)
 }
 
