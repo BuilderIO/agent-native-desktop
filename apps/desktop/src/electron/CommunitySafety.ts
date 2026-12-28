@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Community install records stay beside the launcher's local editions.
+import * as Schema from "effect/Schema";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -17,10 +18,25 @@ export interface CommunityModOrigin {
   readonly repo?: string;
   readonly hosts?: readonly string[];
 }
+export interface AdaptedDraft {
+  readonly origin: CommunityModOrigin;
+  readonly finalSha: string;
+  readonly remaining?: boolean;
+}
 interface Ledger {
   /** A community change that is in an app's draft and not yet kept. */
   pending: Record<string, CommunityModOrigin>;
   installed: (CommunityModOrigin & { app: string })[];
+  /** Only one active Personal Apps revision per account and app. */
+  personal?: Record<string, { revision: string; origins: readonly CommunityModOrigin[] }>;
+  switching?: {
+    app: string;
+    edition: string | undefined;
+    origins: Origins;
+    consumed?: CommunityModOrigin | undefined;
+  };
+  hadCommunityMods?: boolean;
+  mailSeparated?: boolean;
   /** The last revocation list that passed validation. Reopen may trust it offline; installs never do. */
   lastRevoked?: string[];
 }
@@ -28,18 +44,68 @@ export type CommunityInspection = ReturnType<typeof inspectModPatch>;
 
 export const patchSha = (patch: string) => NodeCrypto.hash("sha256", patch);
 
-export function createCommunitySafety(root: string, transport?: CommunityTransport) {
+export class BlockedModError extends Schema.TaggedError<BlockedModError>()("BlockedModError", {
+  message: Schema.String,
+}) {
+  static blocked(installing = false) {
+    return new BlockedModError({
+      message: installing
+        ? "This mod was blocked and can’t be installed."
+        : "A mod was blocked. Remove it in Apps & Mods before opening this app.",
+    });
+  }
+}
+
+type Origins = readonly CommunityModOrigin[];
+type Version = { id: string; origins?: Origins | undefined };
+
+function select(ledger: Ledger, app: string, origins: Origins, consumed?: CommunityModOrigin) {
+  if (consumed && JSON.stringify(ledger.pending[app]) === JSON.stringify(consumed))
+    delete ledger.pending[app];
+  ledger.installed = ledger.installed.filter((row) => row.app !== app);
+  for (const origin of origins) ledger.installed.push({ ...origin, app });
+}
+
+export function createCommunitySafety(
+  root: string,
+  transport?: CommunityTransport,
+  activeVersion?: (app: string) => Promise<Version | undefined>,
+) {
   const file = NodePath.join(root, "community-mods.json");
   let queue: Promise<unknown> = Promise.resolve();
 
+  let placements: { ledger: Ledger; expires: number } | undefined;
   async function read(): Promise<Ledger> {
     try {
       const value = JSON.parse(await NodeFSP.readFile(file, "utf8")) as Partial<Ledger>;
-      return {
+      const ledger: Ledger = {
         pending: value.pending ?? {},
         installed: value.installed ?? [],
+        ...(value.personal && { personal: value.personal }),
+        ...(value.mailSeparated && { mailSeparated: true }),
         ...(value.lastRevoked !== undefined && { lastRevoked: value.lastRevoked }),
       };
+      // An empty installed list after uninstall is not a never-modded profile.
+      if (
+        value.hadCommunityMods ||
+        ledger.installed.length ||
+        Object.keys(ledger.pending).length ||
+        Object.values(ledger.personal ?? {}).some((item) => item.origins.length) ||
+        value.switching?.origins.length
+      )
+        ledger.hadCommunityMods = true;
+      // A crash between the two renames leaves the edition pointer as the authority.
+      const change = value.switching;
+      if (change && activeVersion) {
+        const saved = await activeVersion(change.app);
+        // A same-tree restore replaces only metadata and retains its edition id.
+        if (
+          saved?.id === change.edition &&
+          JSON.stringify(saved?.origins ?? []) === JSON.stringify(change.origins)
+        )
+          select(ledger, change.app, change.origins, change.consumed);
+      }
+      return ledger;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return { pending: {}, installed: [] };
       // An unreadable ledger must not silently drop what has to be rechecked.
@@ -48,13 +114,18 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
       });
     }
   }
-  function update(change: (ledger: Ledger) => void) {
+  async function persist(ledger: Ledger) {
+    await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
+    await NodeFSP.writeFile(file + ".tmp", JSON.stringify(ledger), { mode: 0o600 });
+    await NodeFSP.rename(file + ".tmp", file);
+    placements = undefined;
+  }
+
+  function update(change: (ledger: Ledger) => void | Promise<void>) {
     const next = queue.then(async () => {
       const ledger = await read();
-      change(ledger);
-      await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
-      await NodeFSP.writeFile(file + ".tmp", JSON.stringify(ledger), { mode: 0o600 });
-      await NodeFSP.rename(file + ".tmp", file);
+      await change(ledger);
+      await persist(ledger);
     });
     queue = next.catch(() => {});
     return next;
@@ -75,7 +146,24 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     value.every((item) => typeof item === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(item))
       ? value
       : undefined;
-  async function revoked() {
+  let reading: Promise<Set<string>> | undefined;
+  let recent: { tokens: Set<string>; expires: number; live: boolean } | undefined;
+  let opening: Promise<Set<string>> | undefined;
+  let generation = 0;
+  function revoked(fresh = false) {
+    if (reading && !fresh) return reading;
+    opening = undefined;
+    recent = undefined;
+    const requestId = ++generation;
+    reading = fetchRevocations(requestId).finally(() => {
+      if (requestId === generation) {
+        reading = undefined;
+        opening = undefined;
+      }
+    });
+    return reading;
+  }
+  async function fetchRevocations(requestId: number) {
     const value = await request("GET", reviewPath + "/revocations").catch((error: unknown) => {
       throw new Error(failed, { cause: error });
     });
@@ -83,20 +171,50 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     // A reachable but malformed answer fails closed. It is never masked by the cached list,
     // which only an unreachable check may fall back to, and only when reopening an app.
     if (!tokens) throw Object.assign(new Error(failed), { invalidRevocations: true });
+    // A late response from a timed-out open must not overwrite a newer publication check.
+    if (requestId !== generation) {
+      if (reading) return reading;
+      if (recent?.live) return recent.tokens;
+      throw new Error(failed);
+    }
     // Best effort: the fresh list still gates this operation when the cache write fails.
     await update((ledger) => void (ledger.lastRevoked = tokens)).catch(() => {});
-    return new Set(tokens);
+    const result = new Set(tokens);
+    if (requestId === generation)
+      recent = { tokens: result, live: true, expires: performance.now() + 60_000 };
+    return result;
   }
-  async function installedRevocations() {
+  async function installedRevocations(fresh = false, legacyLocal = false) {
     try {
-      return await revoked();
+      if (fresh) return await revoked(true);
+      // Share the deadline as well as the fetch. After a timeout the pending fetch
+      // still refreshes the saved list, but further open checks fall back immediately.
+      if (!opening) {
+        const request = revoked();
+        let timer: ReturnType<typeof setTimeout>;
+        const timeout = new Promise<never>((_, reject) => {
+          // oxlint-disable-next-line effecttsgo/global-timers -- Limit the wait for the shared request while allowing the background refresh to finish.
+          timer = setTimeout(() => reject(new Error(failed)), 3000);
+        });
+        opening = Promise.race([request, timeout]).finally(() => clearTimeout(timer));
+      }
+      return await opening;
     } catch (error) {
       // Offline reopen trusts only a previously validated list, so known withdrawals still
       // block. No history, invalid history or a malformed fresh answer never bypasses.
       if ((error as { invalidRevocations?: unknown }).invalidRevocations) throw error;
-      const known = validRevocations((await read()).lastRevoked);
+      const fallbackGeneration = generation;
+      const ledger = await read();
+      // A pre-tracking local edit can predate the first visit to the Store.
+      // Never extend this exception to downloads or remember it as a verified list.
+      if (legacyLocal && !ledger.hadCommunityMods && ledger.lastRevoked === undefined)
+        return new Set<string>();
+      const known = validRevocations(ledger.lastRevoked);
       if (!known) throw error;
-      return new Set(known);
+      const tokens = new Set(known);
+      if (fallbackGeneration === generation && !recent?.live)
+        recent = { tokens, live: false, expires: performance.now() + 60_000 };
+      return tokens;
     }
   }
   const isRevoked = (
@@ -124,23 +242,195 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     return found;
   }
 
+  async function origins(app: string, saved: Version | undefined, draft = false): Promise<Origins> {
+    await queue;
+    const ledger = await read();
+    const rows = saved?.origins ?? ledger.installed.filter((row) => row.app === app);
+    const pending = draft && ledger.pending[app];
+    return pending ? [...rows, pending] : rows;
+  }
+
   async function assertInstalledAllowed(
     installed: readonly Pick<CommunityModOrigin, "sha" | "revision" | "finalSha">[],
+    reuseRecent = false,
   ) {
     if (!installed.length) return;
-    const list = await installedRevocations();
-    if (installed.some((origin) => isRevoked(list, origin)))
-      throw new Error("A mod was blocked. Remove it in Apps & Mods before opening this app.");
+    const list =
+      reuseRecent && recent && performance.now() < recent.expires
+        ? recent.tokens
+        : await installedRevocations();
+    if (installed.some((origin) => isRevoked(list, origin))) throw BlockedModError.blocked();
   }
+
+  async function checkPublication(rows: Origins, installing: boolean) {
+    if (!rows.length) return;
+    // A newly included community draft needs live verification. Existing editions
+    // retain the same validated offline fallback used before the build.
+    const list = installing ? await revoked(true) : await installedRevocations(true);
+    if (rows.some((row) => isRevoked(list, row))) throw BlockedModError.blocked(installing);
+  }
+
   return {
-    check,
+    async checkPreview(app: string, saved: Version | undefined) {
+      const rows = await origins(app, saved);
+      const draft = (await read()).pending[app];
+      await checkPublication(draft ? [...rows, draft] : rows, !!draft);
+    },
+    checkPublication,
     assertInstalledAllowed,
+    origins,
+    async checkAdaptation(app: string, saved: Version | undefined, patch: string) {
+      await assertInstalledAllowed(await origins(app, saved));
+      const origin = (await read()).pending[app];
+      if (!origin) return;
+      await check(patch, origin);
+      return { origin, finalSha: patchSha(patch) };
+    },
+    async snapshot(
+      app: string,
+      old: { saved?: Version | undefined; previous?: Version | undefined } | undefined,
+      next: { saved?: Version | undefined; previous?: Version | undefined },
+      restored?: Origins,
+      keepDraft: boolean | AdaptedDraft = false,
+    ) {
+      const current = await origins(app, old?.saved);
+      if (next.previous && next.previous.id === old?.saved?.id)
+        next.previous = { ...next.previous, origins: current };
+      // An adaptation can include only part of the draft. Record what was built
+      // and clear only the exact pending change that was checked, once fully kept.
+      const adapted = typeof keepDraft === "object" ? keepDraft : undefined;
+      const consumed = adapted
+        ? adapted.remaining
+          ? undefined
+          : adapted.origin
+        : keepDraft
+          ? (await read()).pending[app]
+          : undefined;
+      const included = adapted ? { ...adapted.origin, finalSha: adapted.finalSha } : consumed;
+      const saved = next.saved;
+      if (!saved) return consumed;
+      const undo = saved.id === old?.previous?.id;
+      const rows =
+        restored ??
+        saved.origins ??
+        (undo
+          ? current.filter((row) => row.edition !== old?.saved?.id)
+          : included
+            ? [...current, included]
+            : current);
+      // Recheck after the build, while the old edition and pending draft are intact.
+      // Undo may expose another blocked layer, which must remain removable.
+      if (!undo) await checkPublication(rows, !!included && !restored);
+      next.saved = {
+        ...saved,
+        origins: rows.map((row, index) =>
+          index === rows.length - 1 &&
+          (restored ||
+            !row.edition ||
+            (row.edition === old?.saved?.id && next.previous?.id !== old?.saved?.id))
+            ? { ...row, edition: saved.id }
+            : row,
+        ),
+      };
+      return consumed;
+    },
+    // Write the source list before switching to code that needs it. Serializing the
+    // two file writes also keeps concurrent withdrawal reads off a half-changed app.
+    async publish(
+      app: string,
+      saved: Version | undefined,
+      commit: () => Promise<void>,
+      consumed?: CommunityModOrigin,
+    ) {
+      await queue;
+      const rows = saved?.origins ?? [];
+      const ledger = await read();
+      if (!rows.length && !consumed && !ledger.installed.some((r) => r.app === app))
+        return commit();
+      let committed = false;
+      await update(async (next) => {
+        next.switching = { app, edition: saved?.id, origins: rows, consumed };
+        await persist(next);
+        await commit();
+        committed = true;
+        delete next.switching;
+        select(next, app, rows, consumed);
+      }).catch((error: unknown) => {
+        // The new edition is live. Its durable switch record can finish recovery on read.
+        if (!committed || !activeVersion) throw error;
+      });
+    },
+    async forgetPersonal(owner: string, app: string, revision: string) {
+      await update((ledger) => {
+        const key = owner + ":" + app;
+        if (ledger.personal?.[key]?.revision === revision) delete ledger.personal[key];
+      });
+    },
+    rememberPersonal(owner: string, app: string, revision: string, rows: Origins) {
+      return update((ledger) => {
+        ledger.personal ??= {};
+        const key = owner + ":" + app;
+        ledger.personal[key] = { revision, origins: rows };
+      });
+    },
+    async personalOrigins(owner: string, app: string, revision: string) {
+      await queue;
+      const saved = (await read()).personal?.[owner + ":" + app];
+      return saved?.revision === revision ? saved.origins : undefined;
+    },
+    // The old Mac launcher used one key. Browser saves predate the Mac switch;
+    // editionless legacy rows and the whole stack up to its browser tip belong there.
+    async separateBrowserMail(
+      browser: string,
+      native?: string,
+      previousBrowser?: string,
+      previousNative?: string,
+    ) {
+      await queue;
+      const ledger = await read();
+      if (ledger.mailSeparated || !ledger.installed.some((row) => row.app === "mailcraft")) return;
+      await update((next) => {
+        if (next.mailSeparated) return;
+        const onBrowser = (id: string) => id === browser || id === previousBrowser;
+        const onMac = (id: string) => id === native || id === previousNative;
+        const end = next.installed.findLastIndex(
+          (row) => row.app === "mailcraft" && row.edition && onBrowser(row.edition),
+        );
+        for (const [index, row] of next.installed.entries()) {
+          if (row.app !== "mailcraft") continue;
+          const version = row.edition;
+          if (!version || !native) {
+            row.app = "mailcraft-browser";
+          } else if (onBrowser(version) || (index <= end && !onMac(version))) {
+            if (onMac(version)) next.installed.push({ ...row, app: "mailcraft-browser" });
+            else row.app = "mailcraft-browser";
+          } else if (end < 0 && !onMac(version)) {
+            // Neither retained pointer identifies this older row. Protect both copies.
+            next.installed.push({ ...row, app: "mailcraft-browser" });
+          }
+        }
+        next.mailSeparated = true;
+      });
+    },
+    async checkRestore(patch: string, rows: Origins | undefined, personal: boolean, fresh = false) {
+      if (!patch || (rows?.length === 0 && !personal)) return;
+      const list = await installedRevocations(fresh, !personal && rows === undefined);
+      if (list.has(patchSha(patch)) || rows?.some((row) => isRevoked(list, row)))
+        throw BlockedModError.blocked();
+    },
+    check,
     /** Only the withdrawn-mod list. The full-source route leaves content blocking to an-mod. */
     checkRevoked,
-    async assertAllowed(app: string) {
+    async assertAllowed(app: string, reuseRecent = false) {
       await queue;
-      const installed = (await read()).installed.filter((item) => item.app === app);
-      await assertInstalledAllowed(installed);
+      const ledger =
+        reuseRecent && placements && performance.now() < placements.expires
+          ? placements.ledger
+          : await read();
+      const installed = ledger.installed.filter((item) => item.app === app);
+      if (reuseRecent && (!installed.length || (recent && performance.now() < recent.expires)))
+        placements = { ledger, expires: recent?.expires ?? performance.now() + 60_000 };
+      await assertInstalledAllowed(installed, reuseRecent);
     },
     async pending(app: string) {
       await queue;
@@ -159,6 +449,11 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
           { ...origin, app, ...(edition ? { edition } : {}) },
         ];
       }),
+    removed: (app: string) =>
+      update((ledger) => {
+        delete ledger.pending[app];
+        ledger.installed = ledger.installed.filter((row) => row.app !== app);
+      }),
     rolledBack: (app: string, edition: string) =>
       update((ledger) => {
         ledger.installed = ledger.installed.filter(
@@ -170,12 +465,15 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
       await queue;
       const installed = (await read()).installed.filter((row) => !appId || row.app === appId);
       if (!installed.length) return [];
-      const list = await installedRevocations();
+      // Display and tab placement can share a recent answer. Launch and install check again.
+      const list =
+        recent && performance.now() < recent.expires ? recent.tokens : await installedRevocations();
       const versions = new Map<string, string | undefined>();
       for (const row of installed)
-        if (isRevoked(list, row)) versions.set(row.app, await current(row.app));
+        if (isRevoked(list, row) && !versions.has(row.app))
+          versions.set(row.app, await current(row.app));
       return installed.flatMap((row, index) =>
-        isRevoked(list, row)
+        isRevoked(list, row) && versions.get(row.app)
           ? [
               {
                 app: row.app,
@@ -206,3 +504,17 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     },
   };
 }
+
+export type CommunityVersions = Pick<
+  ReturnType<typeof createCommunitySafety>,
+  | "checkPreview"
+  | "checkPublication"
+  | "assertInstalledAllowed"
+  | "checkAdaptation"
+  | "origins"
+  | "snapshot"
+  | "checkRestore"
+  | "publish"
+  | "discard"
+  | "pending"
+>;

@@ -52,7 +52,12 @@ export function ExcalidrawEditions({
   // A website tab moves to the local edition once one is active. Only the menu choice keeps the website.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fetch the edition actually committed by the host after the queue drains.
   useEffect(() => {
-    if (busy || pending?.has(cancelledTrial) || (hasLocal && (!pending?.size || !refreshLocal)))
+    if (
+      busy ||
+      pending?.has(cancelledTrial) ||
+      pending?.has("source-edition") ||
+      (hasLocal && (!pending?.size || !refreshLocal))
+    )
       return;
     const controller = new AbortController();
     const { signal } = controller;

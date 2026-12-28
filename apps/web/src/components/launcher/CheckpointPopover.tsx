@@ -52,7 +52,9 @@ export type CheckpointList = {
 export type CheckpointHistory = {
   readonly load: () => Promise<CheckpointList>;
   readonly save: () => Promise<string>;
-  readonly restore: (id: string) => Promise<"conflict" | "declined" | { currentId?: string }>;
+  readonly restore: (
+    id: string,
+  ) => Promise<"conflict" | "blocked" | "declined" | { currentId?: string }>;
   readonly restored?: () => void;
   readonly ask: (request: string) => Promise<void>;
 };
@@ -152,7 +154,9 @@ export function CheckpointHistoryHost({
         setFailure(mailCraftQuitMessage());
         return "declined" as const;
       });
-      if (receipt === "declined") {
+      if (receipt === "declined" || receipt === "blocked") {
+        if (receipt === "blocked")
+          setFailure(gt`This version contains a blocked mod. Your current version is unchanged.`);
         setBusy(null);
         return;
       }
@@ -381,6 +385,7 @@ function SourceHistory({
         id: app.id,
         checkpointId,
       });
+      if (reply.restoreBlocked) return "blocked";
       if (reply.conflict) return "conflict";
       if (reply.setupIssue === "cancelled" || reply.cancelled) return "declined";
       if (reply.setupIssue || (t3 ? !reply.applied : typeof reply.saved !== "boolean"))

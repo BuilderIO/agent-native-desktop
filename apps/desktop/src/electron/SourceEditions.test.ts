@@ -10,6 +10,7 @@ import { sourceModKey } from "./SourceModPackage.ts";
 import { simpleSidebar } from "./PackagedT3.ts";
 import { preimages } from "./modPreimages.ts";
 import { createSourceEditions } from "./SourceEditions.ts";
+import { createCommunitySafety, patchSha } from "./CommunitySafety.ts";
 
 const fixture = vi.hoisted(() => ({
   origin: "",
@@ -1330,6 +1331,181 @@ it("never reports a clean history when the private snapshot is locked", async ()
   const reopened = createSourceEditions(root.path, pin);
   expect((await reopened.checkpoints()).dirty).toBe(true);
   expect(await NodeFSP.readFile(css, "utf8")).toContain("blue");
+});
+
+it("retires a withdrawn T3 trial without deleting later edits", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "edited-trial-"),
+  );
+  const { engine, css } = await setup(root.path);
+  const patch = await engine.apply(addition(), true);
+  await engine.preview(patch);
+  await NodeFSP.appendFile(css, "/* my edit */\n");
+  await expect(engine.discard("stale")).rejects.toThrow("changed");
+  expect((await engine.status()).preview).toBe(true);
+  await expect(engine.discard(patch)).resolves.toMatchObject({ dirty: true });
+  expect((await engine.status()).preview).toBe(false);
+  expect(await engine.diff()).toContain("my edit");
+});
+
+it("rejects a T3 preview withdrawn while building and preserves the draft", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "preview-block-"),
+  );
+  const { pin } = await setup(root.path);
+  const revision = "c".repeat(40);
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(root.path, async () => ({ status: 200, json: { revoked } }));
+  const engine = createSourceEditions(root.path, pin, undefined, safety);
+  const patch = await engine.apply(addition(), true);
+  await safety.begin("t3", { title: "Theme", sha: patchSha(patch), revision });
+  await safety.check(patch, (await safety.pending("t3"))!);
+  fixture.beforeBuild.mockImplementationOnce(async () => {
+    revoked = [revision];
+  });
+  await expect(engine.preview(patch)).rejects.toThrow("blocked");
+  expect(await engine.diff()).toBe(patch);
+  expect((await engine.status()).preview).toBe(false);
+});
+
+it.each(["legacy History", "Personal Apps"])(
+  "rejects a withdrawal during a %s restore build",
+  async (kind) => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "restore-block-"),
+    );
+    const { engine, pin } = await setup(root.path);
+    const patch = await engine.apply(addition(), true);
+    await engine.preview(patch);
+    await engine.save();
+    const old = (await engine.checkpoints()).checkpoints[0]!;
+    const personal = await engine.personalEdition();
+    await engine.rollback();
+    let revoked: string[] = [];
+    const safety = createCommunitySafety(root.path, async () => ({
+      status: 200,
+      json: { revoked },
+    }));
+    const upgraded = createSourceEditions(root.path, pin, undefined, safety);
+    fixture.beforeBuild.mockImplementationOnce(async () => {
+      revoked = [patchSha(personal.patch)];
+    });
+    await expect(
+      kind === "legacy History"
+        ? upgraded.restoreCheckpoint(old.id)
+        : upgraded.restorePersonal(personal, ""),
+    ).rejects.toThrow("blocked");
+    expect(await upgraded.diff()).toBe("");
+    expect((await upgraded.personalEdition()).patch).toBe("");
+  },
+);
+
+it("checks the patch of a legacy History entry without a source list", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "legacy-history-"),
+  );
+  // A launcher without community tracking writes the pre-upgrade History format.
+  const { engine, pin, localGit } = await setup(root.path);
+  const patch = await engine.apply(addition(), true);
+  await engine.preview(patch);
+  await engine.save();
+  const old = (await engine.checkpoints()).checkpoints[0]!;
+  expect(localGit("log", "-1", "--format=%B", old.id)).not.toContain("Community-Mods:");
+  const digest = patchSha((await engine.personalEdition()).patch);
+  await engine.rollback();
+  const safety = createCommunitySafety(root.path, async () => ({
+    status: 200,
+    json: { revoked: [digest] },
+  }));
+  const upgraded = createSourceEditions(root.path, pin, undefined, safety);
+  const draft = await upgraded.apply(addition(), true);
+  const before = await upgraded.checkpoints();
+  await expect(upgraded.restoreCheckpoint(old.id)).rejects.toThrow("blocked");
+  expect(await upgraded.checkpoints()).toEqual(before);
+  expect(await upgraded.diff()).toBe(draft);
+});
+
+it("binds unkept and edited checkpoints to their actual commit, even with identical patches", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "draft-history-"),
+  );
+  const { pin, css } = await setup(root.path);
+  const first = "a".repeat(40);
+  const second = "b".repeat(40);
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(root.path, async () => ({ status: 200, json: { revoked } }));
+  const engine = createSourceEditions(root.path, pin, undefined, safety);
+  const stage = async (revision: string) => {
+    const patch = await engine.apply(addition(), true);
+    await safety.begin("t3", { title: "Theme\u2028mod", sha: patchSha(patch), revision });
+    return patch;
+  };
+  await stage(first);
+  await engine.saveCheckpoint();
+  const draft = (await engine.checkpoints()).checkpoints[0]!.id;
+  await engine.restoreCheckpoint("original");
+  await safety.discard("t3");
+  const patch = await stage(second);
+  await engine.preview(patch);
+  await engine.save();
+  await safety.keep("t3", await engine.phoneVersion());
+  const kept = (await engine.checkpoints()).checkpoints[0]!.id;
+  expect(kept).not.toBe(draft);
+  await NodeFSP.writeFile(css, "body { color: red; }\n");
+  await engine.restoreCheckpoint("original");
+  const edited = (await engine.checkpoints()).checkpoints.find(
+    (row) => row.title === "Before restoring Original",
+  )!;
+  revoked = [second];
+  await expect(engine.restoreCheckpoint(kept)).rejects.toThrow("blocked");
+  await expect(engine.restoreCheckpoint(edited.id)).rejects.toThrow("blocked");
+  await engine.restoreCheckpoint(draft);
+  await safety.assertAllowed("t3");
+  revoked = [first];
+  await expect(engine.restoreCheckpoint(draft)).rejects.toThrow("blocked");
+  // Identical files still need the newly selected commit.
+  await safety.begin("t3", { title: "Unrelated", sha: "c".repeat(64) });
+  await engine.restoreCheckpoint(kept);
+  expect(await safety.pending("t3")).toBeUndefined();
+  expect((await engine.checkpoints()).checkpoints.find((entry) => entry.current)?.id).toBe(kept);
+  await safety.assertAllowed("t3");
+  revoked = [second];
+  await expect(safety.assertAllowed("t3")).rejects.toThrow("blocked");
+});
+
+it("checks withdrawn commits before History and Personal Apps restore even after rollback", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "restore-mod-"),
+  );
+  const { pin, cwd } = await setup(root.path);
+  const revision = "d".repeat(40);
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(root.path, async () => ({ status: 200, json: { revoked } }));
+  const reopen = () => createSourceEditions(root.path, pin, undefined, safety);
+  const engine = reopen();
+  const patch = await engine.apply(addition(), true);
+  await safety.begin("t3", { sha: patchSha(patch), title: "First", revision });
+  await engine.preview(patch);
+  await engine.save();
+  await safety.keep("t3", await engine.phoneVersion());
+  const saved = await engine.personalEdition();
+  const first = (await engine.checkpoints()).checkpoints[0]!;
+  await engine.rollback();
+  await safety.removed("t3");
+  revoked = [revision];
+  const restored = reopen();
+  await expect(restored.restoreCheckpoint(first.id)).rejects.toThrow("blocked");
+  await expect(restored.restorePersonal(saved, "")).rejects.toThrow("blocked");
+  await expect(NodeFSP.stat(NodePath.join(cwd, file))).rejects.toMatchObject({ code: "ENOENT" });
+  revoked = [];
+  await restored.restorePersonal(saved, "");
+  revoked = [revision];
+  await expect(safety.assertAllowed("t3")).rejects.toThrow("blocked");
+  await expect(restored.restoreCheckpoint(first.id)).rejects.toThrow("blocked");
+  await restored.restoreCheckpoint("original");
+  await expect(safety.assertAllowed("t3")).resolves.toBeUndefined();
+  await restored.rollback();
+  await expect(safety.assertAllowed("t3")).rejects.toThrow("blocked");
 });
 
 it("records each kept version and restores forward, saving unsaved edits first", async () => {

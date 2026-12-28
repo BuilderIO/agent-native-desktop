@@ -193,6 +193,7 @@ type Request = {
     | "modFitSource"
     | "modReport"
     | "modRevoked"
+    | "modTrialBlocked"
     | "githubImport"
     | "githubStatus"
     | "githubUpdate"
@@ -455,7 +456,7 @@ export type GitHubModPreview = {
   files: string[];
   icon?: string;
   author?: string;
-  source: { repo: string; url: string };
+  source: { repo: string; url: string; revision?: string };
 };
 /** A mod that changes an app's own files beyond what the editor edits. Desktop hands it to an-mod. */
 export type FullSourceReview = {
@@ -502,6 +503,7 @@ export type ReviewReceipt = {
 type Reply = Partial<SourceStatus> & {
   /** bounds with `still`: the app view as a PNG data URL, when it is on screen. */
   still?: string;
+  blocked?: boolean;
   paused?: boolean;
   rebuildable?: boolean;
   cancelled?: boolean;
@@ -633,6 +635,8 @@ type Reply = Partial<SourceStatus> & {
   dirty?: boolean;
   /** The chosen version no longer fits the current app. */
   conflict?: boolean;
+  restoreBlocked?: boolean;
+  blockedBeforeOpen?: boolean;
   /** The unmodified build and the kept edition are both on this computer. */
   canViewOriginal?: boolean;
   viewingOriginal?: boolean;

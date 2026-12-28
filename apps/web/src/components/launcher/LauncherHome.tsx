@@ -1865,7 +1865,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           <div hidden={showingDetail && !inlinePromo} className="flex flex-1 flex-col gap-6">
             {hasSource &&
               (discoverSearch || (inStore && (tab === "mods" || tab === "installed"))) && (
-                <RevokedMods />
+                <RevokedMods key={tab} />
               )}
             {inStore && tab === "installed" ? (
               <ModCollection>

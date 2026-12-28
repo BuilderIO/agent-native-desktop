@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
+import type { AdaptedDraft } from "./CommunitySafety.ts";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import {
   bundleMailCraft,
@@ -156,6 +157,7 @@ export class BuildDiskSpaceError extends ReviewedError {
 }
 
 interface Edition {
+  origins?: PersonalEdition["origins"];
   mailCraftHash?: string;
   personal?: boolean;
   id: string;
@@ -227,6 +229,7 @@ export interface EditorSourceStatus {
 type VerifyAsset = (name: string, data: Uint8Array) => boolean;
 
 export interface EditorActiveDist {
+  readonly original?: boolean;
   readonly verifyAsset?: VerifyAsset;
   readonly dir: string;
   readonly id: string;
@@ -246,6 +249,8 @@ export interface EditorPackageStatusInfo {
 }
 
 export interface EditorSourceEditionsOptions {
+  readonly community?: import("./CommunitySafety.ts").CommunityVersions;
+  readonly browserMail?: boolean;
   readonly keepUnfinishedOnRemove?: boolean;
   readonly servingEdition?: ((id: string, editionId: string) => boolean) | undefined;
   readonly beforeEditionSwitch?: (id: string) => Promise<void>;
@@ -1015,6 +1020,7 @@ export function createEditorSourceEditions(
   function appManager(id: string) {
     const spec = requireSpec(id);
     const paths = appPaths(id);
+    const communityId = options.browserMail ? "mailcraft-browser" : id;
     const nativeMail = spec.kind === "rust-trunk" && spec.build === "mailcraft-mac";
     const history = createModHistory(NodePath.join(paths.appDir, "history"), {
       app: id,
@@ -1112,6 +1118,7 @@ export function createEditorSourceEditions(
     // Names the version the next published save creates. Calls for one app are serialized.
     let checkpointTitle: string | undefined;
     let restoredFrom: string | undefined;
+    let restoring: PersonalEdition["origins"];
     // Every saved version lands in the history. History never blocks a save.
     async function track(old: State | undefined, next: State) {
       const moved = !!old && old.active.id !== next.active.id;
@@ -1132,12 +1139,14 @@ export function createEditorSourceEditions(
           await book.record({
             ...entry,
             tree: await repo.savedTree(old.saved),
+            origins: next.previous?.id === old.saved.id ? next.previous.origins : old.saved.origins,
             personal: old.saved.personal,
             title: "Earlier changes",
           });
         await book.record({
           ...entry,
           tree: await repo.savedTree(next.saved),
+          origins: next.saved?.origins,
           personal: next.saved?.personal,
           title,
           restoredFrom,
@@ -1150,10 +1159,27 @@ export function createEditorSourceEditions(
     async function publish(
       old: State | undefined,
       next: State,
-      opts: { readonly deferCleanup?: boolean } = {},
+      opts: {
+        readonly deferCleanup?: boolean;
+        readonly keepDraft?: boolean | AdaptedDraft | undefined;
+      } = {},
     ) {
       // The app may have reopened while a build was running.
       if (old?.saved && old.saved.id !== next.saved?.id) await options.beforeEditionSwitch?.(id);
+      if (next.preview && next.preview.id !== old?.preview?.id)
+        await options.community?.checkPreview(communityId, old?.saved);
+      const switching =
+        !!options.community &&
+        (old?.saved?.id !== next.saved?.id || old?.saved?.origins !== next.saved?.origins);
+      const consumed = switching
+        ? await options.community?.snapshot(
+            communityId,
+            old,
+            next,
+            next.saved && isStock(next, next.saved) ? [] : restoring,
+            opts.keepDraft,
+          )
+        : undefined;
       // Only later, independent changes can be shared from a private restore.
       if (
         old?.saved?.personal &&
@@ -1177,10 +1203,14 @@ export function createEditorSourceEditions(
       await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
       try {
         await unchanged(old);
-        const commitState = () => NodeFSP.rename(stage, paths.stateFile);
+        const commit = () => NodeFSP.rename(stage, paths.stateFile);
+        const commitState = () =>
+          switching && options.community
+            ? options.community.publish(communityId, next.saved, commit, consumed)
+            : commit();
         if (switchMail) {
           await options.beforeEditionSwitch?.(id);
-          await publishDockBundle(next.saved, commitState);
+          await publishDockBundle(next.saved, commitState, !!opts.keepDraft && !restoring);
         } else await commitState();
       } catch (error) {
         await NodeFSP.rm(stage, { force: true });
@@ -2903,6 +2933,7 @@ export function createEditorSourceEditions(
       draftPatch?: string,
       reverse = false,
       expectedOriginal?: string,
+      adapted?: AdaptedDraft,
     ) {
       if (state.preview || state.pendingTree)
         throw new Error("Finish the current source change first.");
@@ -3099,7 +3130,13 @@ export function createEditorSourceEditions(
         try {
           await repo.replace(latest, projected, pending);
           change.signal.throwIfAborted();
-          await publish(pending, { ...next, draftMods: [...preserved] });
+          await publish(
+            pending,
+            { ...next, draftMods: [...preserved] },
+            {
+              keepDraft: adapted && { ...adapted, remaining: projected !== target },
+            },
+          );
         } catch (error) {
           // Only this exact pre-write rejection proves no Git apply ran. Drop our
           // journal by compare-and-swap, without touching the newer draft.
@@ -3192,6 +3229,19 @@ export function createEditorSourceEditions(
         replacements.includes(false)
       )
         throw new Error("The reviewed patch or editor version changed.");
+      if (
+        options.community &&
+        !addition?.draftPatch &&
+        (change.operation === "install" || change.operation === "update")
+      )
+        await options.community.assertInstalledAllowed(
+          await options.community.origins(communityId, state.saved),
+        );
+      // An overlapping adaptation includes the local changes in the Store patch.
+      // Gate both the normal build and the build on a newer bundled base.
+      const adapted = addition?.draftPatch
+        ? await options.community?.checkAdaptation(communityId, state.saved, addition.patch)
+        : undefined;
       const base = await loadBasePatches(spec, basePatchesDir(id));
       if (state.active.revision === spec.revision && state.active.basePatchDigest !== base.digest) {
         // Never retarget an agent's reviewed snapshot. Undo and removal belong
@@ -3200,7 +3250,7 @@ export function createEditorSourceEditions(
           throw new ReviewedError("draft-changed", "Your changes moved. Try again.");
         if (change.operation === "install" || change.operation === "update") {
           change.signal.throwIfAborted();
-          return upgrade(true, { state, change, addition, expectedOriginal });
+          return upgrade(true, { state, change, addition, expectedOriginal, adapted });
         }
       }
       const repo = checkout(state.active);
@@ -3272,6 +3322,7 @@ export function createEditorSourceEditions(
             draftPatch,
             !!removing,
             expectedOriginal,
+            adapted,
           ))
         ) {
           const recovery =
@@ -3351,7 +3402,11 @@ export function createEditorSourceEditions(
       const saved = await repo.savedTree(state.saved);
       const draft = await repo.snapshot();
       return {
-        checkpoints: await createCheckpoints(repo.git).entries(saved, await repo.baseTree()),
+        checkpoints: await createCheckpoints(repo.git).entries(
+          saved,
+          await repo.baseTree(),
+          state.saved?.origins,
+        ),
         dirty: draft !== saved,
         savedDigest: state.saved
           ? await history.authoredDigest(paths.delta(state.saved)).catch(() => undefined)
@@ -3367,6 +3422,7 @@ export function createEditorSourceEditions(
       const draft = await repo.snapshot();
       await createCheckpoints(repo.git).record({
         tree: draft,
+        origins: await options.community?.origins(communityId, state.saved, draft !== saved),
         personal: state.saved?.personal,
         baseTree: await repo.baseTree(),
         baseRevision: state.active.revision,
@@ -3397,7 +3453,8 @@ export function createEditorSourceEditions(
       if (NodeCrypto.hash("sha256", patch) !== state.saved.sourceDigest)
         throw new Error("The saved source patch is invalid.");
       validatePersonalPatch(patch, (text) => validEditorPatch(spec, text));
-      return { base, patch };
+      const origins = await options.community?.origins(communityId, state.saved);
+      return { base, patch, ...(origins && { origins }) };
     }
 
     async function restoreCheckpoint(target: RestoreTarget) {
@@ -3410,17 +3467,48 @@ export function createEditorSourceEditions(
       const repo = checkout(state.active);
       if (typeof target === "string") await verify(state.saved);
       await restoreSource(target, state, repo, {
+        ...(options.community && {
+          draftOrigins: () => options.community!.origins(communityId, state.saved, true),
+          async sameSource(rows) {
+            if (
+              state.saved &&
+              rows &&
+              JSON.stringify(rows) !== JSON.stringify(state.saved.origins ?? [])
+            ) {
+              restoring = rows;
+              try {
+                await publish(
+                  state,
+                  { ...state, saved: { ...state.saved, origins: rows } },
+                  { keepDraft: true },
+                );
+              } finally {
+                restoring = undefined;
+              }
+            } else if (await options.community?.pending(communityId))
+              await options.community?.discard(communityId);
+          },
+          checkRestore: options.community.checkRestore,
+        }),
         personalEdition: () => personalEdition(state),
         valid: (patch) => validEditorPatch(spec, patch),
         history,
-        async build(patch, personal, title, from) {
+        async build(patch, personal, title, rows, from, recheck) {
+          restoring = rows;
           checkpointTitle = title;
           restoredFrom = from;
           try {
-            return await preview(patch, repo.workspace, undefined, personal ? state : undefined);
+            return await preview(
+              patch,
+              repo.workspace,
+              undefined,
+              personal ? state : undefined,
+              recheck,
+            );
           } finally {
             checkpointTitle = undefined;
             restoredFrom = undefined;
+            restoring = undefined;
           }
         },
       });
@@ -3454,6 +3542,13 @@ export function createEditorSourceEditions(
         };
       },
     });
+
+    function isStock(state: State, edition: Edition) {
+      return (
+        edition.sourceDigest === unmodifiedSource ||
+        edition.sourceDigest === state.stock?.sourceDigest
+      );
+    }
 
     function hasSavedMod(state: State | undefined) {
       return (
@@ -3631,6 +3726,7 @@ export function createEditorSourceEditions(
       applyWorkspace?: string,
       chatSave?: ChatSave,
       personal?: State,
+      recheck?: () => Promise<void>,
     ) {
       await options.beforeEditionSwitch?.(id);
       if (!personal) await prepare();
@@ -3683,6 +3779,7 @@ export function createEditorSourceEditions(
           if (personal) await verify(state.saved);
           if (personal && (await active.stagedFiles()))
             throw new Error("Staged files changed during the build.");
+          await recheck?.();
           await keep(state, personal ? { ...candidate, personal: true } : candidate);
         } else {
           await publish(state, { ...state, preview: candidate });
@@ -3698,11 +3795,22 @@ export function createEditorSourceEditions(
       }
     }
 
-    function publishDockBundle(saved: Edition | undefined, commit: () => Promise<void>) {
+    function publishDockBundle(
+      saved: Edition | undefined,
+      commit: () => Promise<void>,
+      installing = false,
+    ) {
       return publishMailCraft(
         paths.appDir,
         saved && { dist: paths.dist(saved), hash: saved.mailCraftHash },
-        () => options.beforeEditionSwitch?.(id),
+        async () => {
+          if (saved && options.community)
+            await options.community.checkPublication(
+              await options.community.origins(communityId, saved),
+              installing,
+            );
+          await options.beforeEditionSwitch?.(id);
+        },
         commit,
       );
     }
@@ -3845,13 +3953,17 @@ export function createEditorSourceEditions(
       checkpointTitle ??= checkpointTitleForPatch(
         await NodeFSP.readFile(paths.delta(shown), "utf8").catch(() => ""),
       );
-      await publish(state, {
-        active: state.active,
-        ...(state.stock ? { stock: state.stock } : {}),
-        saved: shown,
-        previous: state.saved,
-        skipAutomatic: state.skipAutomatic,
-      });
+      await publish(
+        state,
+        {
+          active: state.active,
+          ...(state.stock ? { stock: state.stock } : {}),
+          saved: shown,
+          previous: state.saved,
+          skipAutomatic: state.skipAutomatic,
+        },
+        { keepDraft: true },
+      );
       await history.unstage().catch(() => undefined);
       await refresh(active.workspace);
     }
@@ -3896,7 +4008,17 @@ export function createEditorSourceEditions(
       const before = await active.snapshot();
       const target = await active.savedTree(state.saved);
       if (reviewedPatch !== undefined && reviewedPatch !== (await active.patch(target, before))) {
-        throw new Error("The draft changed. Review it again before discarding.");
+        // Stop only the build we started. Newer source edits and their safety record stay intact.
+        if (
+          !state.preview ||
+          (await NodeFSP.readFile(paths.delta(state.preview), "utf8").catch(() => undefined)) !==
+            reviewedPatch
+        )
+          throw new Error("The draft changed. Review it again before discarding.");
+        await publish(state, { ...state, preview: undefined });
+        previewing.delete(id);
+        showingOriginal.delete(id);
+        return { ...(await status()), dirty: true };
       }
       await active.replace(before, target, state);
       await publish(state, {
@@ -3969,6 +4091,7 @@ export function createEditorSourceEditions(
         state: State;
         change: ReviewedChange;
         addition?: AdaptedMod | undefined;
+        adapted?: AdaptedDraft | undefined;
         expectedOriginal?: string | undefined;
       },
       signal?: AbortSignal,
@@ -3997,6 +4120,10 @@ export function createEditorSourceEditions(
       }
       if (existing.preview) throw new Error("Keep or discard your preview first.");
       const state = await recoverPending(existing);
+      if (!request && options.community && state.saved)
+        await options.community.assertInstalledAllowed(
+          await options.community.origins(communityId, state.saved),
+        );
       await initialize(paths.appDir);
       // A reviewed install carries unsaved edits onto the new base instead of refusing.
       // The old workspace stays untouched until the new one is published.
@@ -4320,6 +4447,7 @@ export function createEditorSourceEditions(
           ? await commitIsolated(updated, candidate, resolved.change, resolved.mods)
           : updated;
         if (install) installed = next.saved;
+        let adapted = resolved && request?.adapted;
         if (carried) {
           const target = await candidate.savedTree(next.saved);
           let draft = carried.tree;
@@ -4383,6 +4511,7 @@ export function createEditorSourceEditions(
             });
           }
           const withEdits = await candidate.tree();
+          if (adapted && withEdits !== target) adapted = { ...adapted, remaining: true };
           const source = addition?.draftPatch ? (merged ?? patchedBase) : target;
           if (!(await checkedDraft(candidate, expected, draft, source, withEdits)))
             throw new ReviewedConflict({
@@ -4411,7 +4540,7 @@ export function createEditorSourceEditions(
         upgradeSignal.throwIfAborted();
         checkpointTitle = install ? reviewedTitle(install) : `Updated ${spec.name}`;
         install?.beforePublish?.();
-        await publish(state, next);
+        await publish(state, next, { keepDraft: adapted });
       } catch (error) {
         if (installed) await NodeFSP.rm(paths.dir(installed), { recursive: true, force: true });
         if (stock) await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
@@ -4982,7 +5111,7 @@ export function createEditorSourceEditions(
       }
       if (showingOriginal.has(id) && state.saved) {
         const original = await originalDist(state);
-        if (original) return original;
+        if (original) return { ...original, original: true };
         if (!passive) showingOriginal.delete(id);
       }
       if (nativeMail) {
@@ -4991,6 +5120,7 @@ export function createEditorSourceEditions(
           dir: paths.appDir,
           id: state.saved.id,
           preview: false,
+          ...(isStock(state, state.saved) && { original: true }),
           ...(activeVersion ? { version: activeVersion } : {}),
         };
       }
@@ -5032,6 +5162,7 @@ export function createEditorSourceEditions(
             dir: paths.dist(edition),
             id: edition.id,
             preview: false,
+            ...(isStock(state, edition) && { original: true }),
             ...(editionVersion ? { version: editionVersion } : {}),
           };
         }
@@ -5204,6 +5335,12 @@ export function createEditorSourceEditions(
       ensureOriginal,
       activeDist: (passive = false) =>
         nativeMail && !passive ? serial(id, () => activeDist()) : activeDist(passive),
+      async modVersion(previous = false) {
+        const state = await read();
+        const version = previous ? state?.previous : state?.saved;
+        return state && version && !isStock(state, version) ? version.id : undefined;
+      },
+      savedModVersion: async () => (await read())?.saved,
       async phoneVersion() {
         return (await read())?.saved?.id;
       },
@@ -5440,6 +5577,8 @@ export function createEditorSourceEditions(
       originalInFlight.set(id, { controller, promise });
       return promise;
     },
+    modVersion: (id: string, previous = false) => appManager(id).modVersion(previous),
+    savedModVersion: (id: string) => appManager(id).savedModVersion(),
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),
     canLaunchMailCraft: () => appManager("mailcraft").canLaunchMailCraft(),
