@@ -1415,7 +1415,20 @@ describe("DesktopWindow", () => {
         const stalled = yield* openSignIn(55, start);
         const active = yield* openSignIn(56, start);
         active.popup.listeners.emit("did-navigate", {}, "https://zoom.example/signin");
-        yield* TestClock.adjust(20_001);
+        const progressing = yield* openSignIn(57, start);
+        yield* TestClock.adjust(15_000);
+        progressing.popup.listeners.emit(
+          "will-redirect",
+          {},
+          "https://zoom.example/signin",
+          false,
+          true,
+        );
+        yield* TestClock.adjust(5_001);
+        assert.equal(progressing.popup.destroy.mock.calls.length, 0);
+        yield* TestClock.adjust(15_000);
+        assert.equal(progressing.popup.destroy.mock.calls.length, 1);
+        assert.include(JSON.stringify(fakeWindow.executeJavaScript.mock.calls), "timeout");
         assert.equal(stalled.popup.destroy.mock.calls.length, 1);
         assert.equal(stalled.guest.reload.mock.calls.length, 0);
         assert.equal(active.popup.destroy.mock.calls.length, 0);
