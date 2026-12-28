@@ -6,7 +6,23 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { CheckpointHistoryHost, type CheckpointHistory } from "./CheckpointPopover";
+import { setEditor } from "./library";
+import { appControl } from "./liveAppState";
+import { rememberSourceDraft } from "./sourceTurn";
+import { StoreListingPane } from "./StoreListingPane";
+import first from "./gallery/figcraft-1.webp";
+import second from "./gallery/figcraft-2.webp";
 
+const source = vi.hoisted(() => vi.fn());
+vi.mock("./sourceClient", async (original) => ({
+  ...(await original<typeof import("./sourceClient")>()),
+  hasSource: true,
+  source,
+}));
+vi.mock("./useReviewedMods", async (original) => ({
+  ...(await original<typeof import("./useReviewedMods")>()),
+  reviewedModsForAgent: { read: async () => ({ items: [] }) },
+}));
 const track = vi.hoisted(() => vi.fn());
 vi.mock("~/lib/publishIntent", () => ({ trackPublishIntent: track }));
 const recovery = vi.hoisted(() => ({
@@ -223,7 +239,7 @@ it("starts publication for only the current authored change, leaving older versi
   await page.viewport(380, 730);
   const publication = { id: "figcraft", digest: "d".repeat(64) };
   const history = { ...fakeHistory(), load: async () => ({ ...timeline, publication }) };
-  await using _ = await open(history);
+  await using _ = await open(history, publication.id);
   const button = page.getByRole("button", { name: "Publish mod" });
   await expect.element(button).toBeVisible();
   await expect
@@ -239,6 +255,92 @@ it("starts publication for only the current authored change, leaving older versi
   expect(instructions()).toContain("app_open_publish_mod");
   expect(history.ask).not.toHaveBeenCalled();
   expect(history.restore).not.toHaveBeenCalled();
+
+  const digest = turn.mock.calls[0]![6];
+  expect(digest).toBe(publication.digest);
+  const checkout = "/fixture/figcraft";
+  const context = {
+    threadId: "history",
+    threadKey: "local:history",
+    current: () => true,
+    installReviewed: vi.fn(),
+  };
+  const review = () => appControl({ action: "publish", app: id }, context);
+  let stage = "update";
+  source.mockImplementation(async ({ action }) => {
+    if (action === "editorStatus") throw new Error("Status unavailable");
+    if (action === "sourceDraft") return { draftDigest: "unrelated", proposalStamp: "listing" };
+    if (action !== "modProposal") return {};
+    if (stage === "update") return { updatePending: true };
+    if (stage === "screenshots") return { incompleteMod: { missingScreenshots: [2] } };
+    return {
+      proposalDigest: "a".repeat(64),
+      destination: { account: "a".repeat(64), repo: "example/mods" },
+      modDraft: {
+        mod: { app: id, base: "a".repeat(40), patch: "-light\n+dark" },
+        listing: {
+          title: "Dark canvas",
+          summary: "Switch the canvas to dark colors.",
+          extras: { icon: "🌙" },
+          tags: [],
+          screenshots: [first, second],
+        },
+      },
+    };
+  });
+  setEditor(id, true);
+  try {
+    await rememberSourceDraft(
+      checkout,
+      "history-click",
+      id,
+      undefined,
+      context.threadId,
+      true,
+      digest,
+    );
+    expect(await review()).toMatchObject({
+      status: "needs_listing",
+      publishBlockReason: "app_update",
+      message: expect.stringContaining("Update FigCraft"),
+    });
+    const panel = (
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <StoreListingPane id={id} workspace={checkout} close={vi.fn()} />
+        </TooltipProvider>
+      </GTProvider>
+    );
+    {
+      await using _update = await render(panel);
+      await expect.element(page.getByRole("button", { name: "Update FigCraft" })).toBeVisible();
+      expect(page.getByRole("button", { name: "Publish on GitHub" }).query()).toBeNull();
+    }
+    stage = "screenshots";
+    expect(await review()).toMatchObject({
+      status: "needs_listing",
+      publishBlockReason: "screenshots_missing",
+      message: expect.stringContaining("tile-2.png"),
+    });
+    stage = "ready";
+    expect(await review()).toMatchObject({
+      status: "ok",
+      message: expect.stringContaining("Opened the mod listing"),
+    });
+    await using _listing = await render(panel);
+    const publish = page.getByRole("button", { name: "Publish on GitHub" });
+    await expect.element(publish).toBeVisible();
+    await expect.element(publish).toBeEnabled();
+    const requests = source.mock.calls.map(([request]) => request);
+    for (const request of requests.filter((request) => request.action === "modProposal"))
+      expect(request.selectedChange).toBe(digest);
+    expect(requests.some((request) => ["modSubmit", "modPublish"].includes(request.action))).toBe(
+      false,
+    );
+  } finally {
+    setEditor(null);
+    source.mockReset();
+  }
 });
 
 it("reports a running MailCraft without asking for checkpoint repair", async () => {
