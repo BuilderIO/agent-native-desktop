@@ -1,3 +1,7 @@
+import {
+  installGatewayOriginHeader,
+  DESKTOP_GATEWAY_ORIGIN_HEADER,
+} from "../native/DesktopGatewayOrigin.ts";
 import * as CustomAppLocalSession from "./CustomAppLocalSession.ts";
 import {
   DESKTOP_WORKSPACES,
@@ -54,6 +58,7 @@ const { fromWebContents, fromFrame, getMediaAccessStatus, askForMediaAccess, get
     askForMediaAccess: vi.fn<(device: string) => Promise<boolean>>(() => Promise.resolve(true)),
     getSources: vi.fn<() => Promise<ReadonlyArray<unknown>>>(() => Promise.resolve([])),
   }));
+const fromId = vi.hoisted(() => vi.fn<(id: number) => unknown>());
 const mediaStatus = getMediaAccessStatus;
 
 const { appListeners } = vi.hoisted(() => ({
@@ -90,13 +95,17 @@ vi.mock("electron", () => ({
     fromPartition,
   },
   systemPreferences: { getMediaAccessStatus, askForMediaAccess },
-  webContents: { fromFrame },
+  webContents: { fromFrame, fromId },
 }));
 
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronDialog from "../electron/ElectronDialog.ts";
 import * as BrowserSession from "./BrowserSession.ts";
-import { configureSystemBrowserOAuth, OAUTH_HANDOFF_HEADER } from "./SystemBrowserOAuth.ts";
+import {
+  completeSystemBrowserOAuth,
+  configureSystemBrowserOAuth,
+  OAUTH_HANDOFF_HEADER,
+} from "./SystemBrowserOAuth.ts";
 import {
   prepareDisplayCaptureIntent,
   isClipsCaptureSession,
@@ -266,6 +275,7 @@ describe("BrowserSession", () => {
     storage.root = "";
     showErrorBox.mockReset();
     fromPartition.mockReset();
+    fromId.mockReset();
     fromFrame.mockReset();
     fromFrame.mockImplementation(() => undefined);
     fromPartition.mockImplementation((partition: string) => {
@@ -1526,11 +1536,16 @@ describe("BrowserSession", () => {
           () => Effect.sync(() => configureSystemBrowserOAuth(undefined)),
         );
         const browserSessions = yield* BrowserSession.BrowserSession;
-        const scope = JSON.stringify(["local", encodeAppProfileId("beta", "dispatch")]);
+        const scope = JSON.stringify(["local", encodeAppProfileId("beta", "calendar-2")]);
         const partition = yield* browserSessions.getPartition(scope, true, "agent-native-app");
-        yield* browserSessions.getSession(scope, true, "agent-native-app");
-        const [, listener] =
-          sessions.get(partition)?.webRequest.onBeforeSendHeaders.mock.calls[0] ?? [];
+        const session = yield* browserSessions.getSession(scope, true, "agent-native-app");
+        const dispose = installGatewayOriginHeader(session, {
+          origins: ["https://labs.agent-native.com"],
+          boundPort: () => 41234,
+        });
+        const [, listener] = sessions
+          .get(partition)!
+          .webRequest.onBeforeSendHeaders.mock.calls.at(-1)!;
         const send = (
           url: string,
           resourceType: string,
@@ -1548,7 +1563,7 @@ describe("BrowserSession", () => {
         );
         assert.deepStrictEqual(
           send(
-            "https://labs.agent-native.com/dispatch/_agent-native/google/auth-url?desktop=1",
+            "https://labs.agent-native.com/calendar-2/_agent-native/connections/oauth/google_calendar/start?scope=user",
             "mainFrame",
             { Accept: "text/html" },
           ),
@@ -1557,9 +1572,81 @@ describe("BrowserSession", () => {
               Accept: "text/html",
               ...hints,
               [OAUTH_HANDOFF_HEADER]: "t3code",
+              [DESKTOP_GATEWAY_ORIGIN_HEADER]: "http://127.0.0.1:41234",
             },
           },
         );
+        dispose();
+      }).pipe(Effect.scoped, Effect.provide(layer)),
+  );
+
+  it.effect(
+    "hands BigQuery popup consent to the system browser using its outgoing start header",
+    () =>
+      Effect.gen(function* () {
+        const openExternal = vi.fn(async (_url: string) => true);
+        yield* Effect.acquireRelease(
+          Effect.sync(() => configureSystemBrowserOAuth({ scheme: "t3code", openExternal })),
+          () => Effect.sync(() => configureSystemBrowserOAuth(undefined)),
+        );
+        const origin = "https://labs.agent-native.com";
+        const sessionsApi = yield* BrowserSession.BrowserSession;
+        const scope = JSON.stringify(["local", encodeAppProfileId("beta", "analytics-2")]);
+        const partition = yield* sessionsApi.getPartition(scope, true, "agent-native-app");
+        const session = yield* sessionsApi.getSession(scope, true, "agent-native-app");
+        const dispose = installGatewayOriginHeader(session, {
+          origins: [origin],
+          boundPort: () => 41234,
+        });
+        const parent = {
+          id: 71,
+          session,
+          isDestroyed: () => false,
+          getURL: () => origin + "/analytics-2/data",
+        };
+        const popup = {
+          id: 72,
+          session,
+          isDestroyed: () => false,
+          getURL: () => "about:blank",
+          loadURL: vi.fn(async (_url: string) => {}),
+          focus: vi.fn(),
+        };
+        fromId.mockImplementation((id) =>
+          id === parent.id ? parent : id === popup.id ? popup : undefined,
+        );
+        assert.isTrue(
+          registerAuthPopup(session, popup.id, { parentId: parent.id, parentIsValid: () => true }),
+        );
+        const hooks = sessions.get(partition)!.webRequest;
+        const request = {
+          url: origin + "/analytics-2/_agent-native/connections/oauth/bigquery/start?scope=user",
+          method: "GET",
+          resourceType: "mainFrame",
+          webContentsId: popup.id,
+          requestHeaders: {},
+        };
+        let scheme: string | undefined;
+        hooks.onBeforeSendHeaders.mock.calls.at(-1)![1](
+          request,
+          (result: { requestHeaders: Record<string, string> }) => {
+            scheme = result.requestHeaders[OAUTH_HANDOFF_HEADER];
+          },
+        );
+        const callback = origin + "/_agent-native/google/callback";
+        const state =
+          Buffer.from(JSON.stringify({ hs: scheme, r: callback, p: "bigquery" })).toString(
+            "base64url",
+          ) + ".fixture";
+        const consent = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+        consent.searchParams.set("redirect_uri", callback);
+        consent.searchParams.set("state", state);
+        hooks.onBeforeRequest.mock.calls.at(-1)![0]({ ...request, url: consent.href }, vi.fn());
+        assert.deepStrictEqual(openExternal.mock.calls, [[consent.href]]);
+        completeSystemBrowserOAuth("t3code://app/oauth-callback?state=" + state);
+        assert.deepStrictEqual(popup.loadURL.mock.calls, [[callback + "?state=" + state]]);
+        unregisterAuthPopup(session, popup.id);
+        dispose();
       }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
