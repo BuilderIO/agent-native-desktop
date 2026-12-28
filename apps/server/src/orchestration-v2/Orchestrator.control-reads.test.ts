@@ -1,4 +1,5 @@
 import * as NodeSqlite from "node:sqlite";
+import { latestBuildRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failure";
 
 import { assert, it } from "@effect/vitest";
@@ -4052,6 +4053,177 @@ it.effect.each(["remote completion", "interrupt", "cancel wake", "child follow-u
       assert.deepEqual(saved?.completedAt, now);
     }).pipe(Effect.provide(layer));
   },
+);
+
+const setupFirstBuild = Effect.gen(function* () {
+  const orchestrator = yield* Orchestrator.OrchestratorV2;
+  const store = yield* ProjectionStore.ProjectionStoreV2;
+  const threadId = ThreadId.make("thread:cancelled-build");
+  yield* orchestrator.dispatch({
+    type: "thread.create",
+    threadId,
+    commandId: CommandId.make("create"),
+    projectId: ProjectId.make("project"),
+    title: "Daymark",
+    createdBy: "user",
+    creationSource: "web",
+    modelSelection,
+    runtimeMode: "approval-required",
+    interactionMode: "default",
+    branch: null,
+    worktreePath: null,
+  });
+  const request = (id: string) => ({
+    type: "message.dispatch" as const,
+    threadId,
+    createdBy: "user" as const,
+    creationSource: "web" as const,
+    commandId: CommandId.make(id),
+    messageId: MessageId.make(id),
+    text: "Continue",
+    attachments: [],
+    dispatchMode: { type: "start_immediately" as const },
+  });
+  yield* orchestrator.dispatch({ ...request("first"), dispatchMode: { type: "defer_start" } });
+  const original = (yield* store.getThreadProjection(threadId)).runs[0]!;
+  return { orchestrator, store, threadId, original, request };
+});
+
+it.effect.each(["cancelled", "interrupted", "failed", "completed"] as const)(
+  "never resumes a cancelled queue entry after a %s build and rejects stale windows",
+  (status) =>
+    Effect.gen(function* () {
+      const { orchestrator, store, threadId, original, request } = yield* setupFirstBuild;
+      yield* orchestrator.dispatch({
+        ...request("follow-up"),
+        dispatchMode: { type: "queue_after_active" },
+      });
+      const queued = (yield* store.getThreadProjection(threadId)).runs.find(
+        (run) => run.status === "queued",
+      )!;
+      if (status !== "completed") {
+        yield* orchestrator.dispatch({
+          ...request("still-waiting"),
+          dispatchMode: { type: "queue_after_active" },
+        });
+      }
+      const now = DateTime.subtract(yield* DateTime.now, { milliseconds: 1 });
+      for (const held of (yield* store.getThreadProjection(threadId)).runs.filter(
+        (run) => run.status === "queued",
+      )) {
+        yield* store.apply({
+          id: EventId.make("hold-" + held.id),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...held, queueHeld: true },
+        });
+      }
+      yield* store.apply({
+        id: EventId.make("cancel"),
+        type: "run.updated",
+        threadId,
+        occurredAt: now,
+        payload: {
+          ...original,
+          status,
+          startedAt: status === "cancelled" ? null : now,
+          completedAt: now,
+        },
+      });
+      if (status === "failed") {
+        yield* store.apply({
+          id: EventId.make("error"),
+          type: "turn-item.updated",
+          threadId,
+          occurredAt: now,
+          payload: makeProviderFailureTurnItem({
+            driver: adapter.driver,
+            threadId,
+            runId: original.id,
+            nodeId: original.rootNodeId,
+            providerThreadId: ProviderThreadId.make("provider-thread"),
+            providerTurnId: ProviderTurnId.make("provider-turn"),
+            itemOrdinal: 2,
+            failure: {
+              class: "usage_limit",
+              code: null,
+              message: "Usage limit reached",
+              retryable: false,
+            },
+            occurredAt: now,
+          }),
+        });
+      }
+      yield* orchestrator.dispatch({
+        type: "queued-run.cancel",
+        threadId,
+        commandId: CommandId.make("drop"),
+        runId: queued.id,
+      });
+      const projection = yield* store.getThreadProjection(threadId);
+      assert.equal(latestBuildRun(projection)?.id, original.id);
+      const discarded = yield* Effect.result(
+        orchestrator.dispatch({ ...request("discarded"), expectedStoppedRunId: queued.id }),
+      );
+      assert.isTrue(Result.isFailure(discarded));
+      if (status === "completed") {
+        const plan = yield* Effect.result(
+          orchestrator.dispatch({ ...request("plan"), expectedStoppedRunId: original.id }),
+        );
+        assert.isTrue(Result.isFailure(plan));
+        return;
+      }
+      const stale = yield* Effect.result(
+        orchestrator.dispatch({ ...request("stale"), expectedStoppedRunId: null }),
+      );
+      assert.isTrue(Result.isFailure(stale));
+      yield* orchestrator.dispatch({
+        ...request("window-a"),
+        ...(status !== "cancelled" ? { manualContinuationOfRunId: original.id } : {}),
+        expectedStoppedRunId: original.id,
+      });
+      const second = yield* Effect.result(
+        orchestrator.dispatch({ ...request("window-b"), expectedStoppedRunId: original.id }),
+      );
+      assert.isTrue(Result.isFailure(second));
+      const { runs } = yield* store.getThreadProjection(threadId);
+      assert.lengthOf(runs, 4);
+      assert.equal(runs.find((run) => run.id === queued.id)?.status, "cancelled");
+      assert.equal(runs.find((run) => run.status === "queued")?.queueHeld, false);
+      assert.equal(runs.at(-1)?.manualContinuationOfRunId, original.id);
+    }).pipe(Effect.provide(layerTest)),
+);
+
+it.effect("starts a held first message with the newly connected provider", () =>
+  Effect.gen(function* () {
+    const { orchestrator, store, threadId, original } = yield* setupFirstBuild;
+    const now = yield* DateTime.now;
+    const disconnected = ProviderInstanceId.make("disconnected");
+    yield* store.apply({
+      id: EventId.make("hold"),
+      type: "run.updated",
+      threadId,
+      occurredAt: now,
+      payload: {
+        ...original,
+        status: "queued",
+        queueHeld: true,
+        providerInstanceId: disconnected,
+        modelSelection: { ...modelSelection, instanceId: disconnected },
+      },
+    });
+    yield* orchestrator.dispatch({
+      type: "queued-run.start",
+      threadId,
+      commandId: CommandId.make("resume"),
+      runId: original.id,
+      modelSelection,
+    });
+    const run = yield* store.getRun(threadId, original.id);
+    assert.equal(run?.providerInstanceId, instanceId);
+    assert.deepEqual(run?.modelSelection, modelSelection);
+  }).pipe(Effect.provide(layerTest)),
 );
 
 const connectionRetryCases = [
