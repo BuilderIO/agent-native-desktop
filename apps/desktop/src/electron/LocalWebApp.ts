@@ -172,7 +172,7 @@ async function buildStaticWebSite(
     await directory(NodePath.join(root, ".build-tools")),
     process.env,
   );
-  await tools.ensure(false, async () => true);
+  await tools.ensure(false, async () => true, cancel);
   const { program, env } = await tools.command("pnpm");
   const runEnv = {
     ...env,
@@ -254,7 +254,7 @@ async function install(
   } catch {
     // Open is independent of Get/Update. Never block an existing compatible
     // export on a network download, or report it as the new version.
-    const previous = manifest.staticSite?.previousVersion;
+    const previous = manifest.staticSite?.previous?.version;
     if (opening && previous) {
       const old = inside(runtime, intelMac ? previous + "-x64" : previous);
       const entry = inside(old, release.entry);
@@ -583,7 +583,10 @@ export function createLocalWebApp(
               },
             });
         let gatewayClose: (() => Promise<void>) | undefined;
+        let upgrade: Promise<string | undefined> | undefined;
+        const cancelUpgrade = new AbortController();
         async function stop() {
+          cancelUpgrade.abort();
           reviews?.close();
           const closeGateway = gatewayClose;
           gatewayClose = undefined;
@@ -595,6 +598,7 @@ export function createLocalWebApp(
               if (sockets) await NodeFSP.rm(sockets.folder, { recursive: true, force: true });
             },
           });
+          await upgrade;
         }
         try {
           if (reviewSocket) reviews = await startCodeReviews(reviewSocket, forward);
@@ -638,6 +642,20 @@ export function createLocalWebApp(
           );
           gatewayClose = gateway.close;
           signal.throwIfAborted();
+          // Serve the working copy for this entire session. Build beside it and
+          // retry on the next launch if the network or build was unavailable.
+          const previous = manifest.staticSite?.previous;
+          const legacy = previous?.version === version;
+          const allowedReadOrigins = legacy
+            ? previous.allowedReadOrigins
+            : manifest.guest?.allowedReadOrigins;
+          if (legacy) {
+            upgrade = installLocalWebRuntime(
+              manifest,
+              root,
+              AbortSignal.any([signal, cancelUpgrade.signal]),
+            ).catch(() => undefined);
+          }
           return {
             ...(reviews ? { reviewReply: reviews.reply } : {}),
             origin: gateway.origin,
@@ -670,9 +688,7 @@ export function createLocalWebApp(
                     exportExtensions: manifest.guest.saveExtensions,
                   }
                 : {}),
-              ...(manifest.guest?.allowedReadOrigins?.length
-                ? { allowedReadOrigins: manifest.guest.allowedReadOrigins }
-                : {}),
+              ...(allowedReadOrigins?.length ? { allowedReadOrigins } : {}),
             },
             stop,
           };

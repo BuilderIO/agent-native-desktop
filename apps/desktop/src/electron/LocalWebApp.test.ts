@@ -683,7 +683,7 @@ it("refuses opt-in loopback apps without per-launch upstream authentication", as
   );
 });
 
-it("builds a source-only app on its first install", async () => {
+async function fakeBuildTools() {
   // Stand-ins for the tools the build finds on the person's Mac.
   const bin = NodePath.join(NodePath.dirname(base), "bin");
   await NodeFSP.mkdir(bin);
@@ -692,12 +692,15 @@ it("builds a source-only app on its first install", async () => {
     node: 'echo "v26.1.0"',
     pnpm: [
       'if [ "$1" = "--version" ]; then echo "12.26.0"; fi',
-      'if [ "$3" = "build" ]; then /bin/mkdir -p out; echo built > out/index.html; fi',
+      'if [ "$3" = "build" ]; then /bin/mkdir -p out; echo built > out/index.html; echo updated > out/editor.html; fi',
     ].join("\n"),
   };
   for (const [name, body] of Object.entries(tools))
     await NodeFSP.writeFile(NodePath.join(bin, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
   vi.stubEnv("PATH", bin);
+}
+it("builds a source-only app on its first install", async () => {
+  await fakeBuildTools();
   vi.mocked(unpackPinnedTool).mockImplementation(async (stage) => {
     await NodeFSP.mkdir(NodePath.join(stage, "source"));
   });
@@ -784,7 +787,14 @@ it("serves staticSite local web apps over a private socket, injects enabled mods
 
 it("opens the existing JSON Crack export offline until a replacement is installed", async () => {
   const { jsoncrack } = await import("./localWeb/jsoncrack.ts");
-  const app = createLocalWebApp(base, jsoncrack);
+  await fakeBuildTools();
+  const app = createLocalWebApp(base, {
+    ...jsoncrack,
+    staticSite: {
+      ...jsoncrack.staticSite!,
+      build: { sourceRoot: "source", buildFilter: "www", outputDir: "out" },
+    },
+  });
   const put = async (version: string) => {
     const site = NodePath.join(base, "runtime", version, "site");
     await NodeFSP.mkdir(site, { recursive: true });
@@ -799,15 +809,50 @@ it("opens the existing JSON Crack export offline until a replacement is installe
   await NodeFSP.writeFile(NodePath.join(profile, "saved.json"), "saved");
   const mod = jsoncrack.mods![0]!.id;
   await app.setMod(mod, true);
-  vi.mocked(unpackPinnedTool).mockRejectedValue(new Error("offline"));
-  expect(await page(await start(app))).toContain("5.0.0</body>");
-  expect(unpackPinnedTool).not.toHaveBeenCalled();
-  await expect(
-    installLocalWebRuntime(jsoncrack, base, new AbortController().signal),
-  ).rejects.toThrow("offline");
-  expect(await page(await start(app))).toContain("5.0.0</body>");
-  await put(jsoncrack.version);
-  expect(await page(await start(app))).toContain(jsoncrack.version);
+  const custom = NodePath.join(base, "custom", "mod.css");
+  await NodeFSP.mkdir(NodePath.dirname(custom));
+  await NodeFSP.writeFile(custom, "body{color:red}");
+  vi.mocked(unpackPinnedTool).mockRejectedValueOnce(new Error("offline"));
+  const legacy = await start(app);
+  expect(await page(legacy)).toContain("5.0.0</body>");
+  expect(legacy.guest.allowedReadOrigins).toEqual(["https://unpkg.com"]);
+  await vi.waitFor(() => expect(unpackPinnedTool).toHaveBeenCalledTimes(1));
+  await legacy.stop();
+  vi.mocked(unpackPinnedTool)
+    .mockClear()
+    .mockImplementationOnce(async (_stage, _spec, _files, signal) => {
+      await new Promise<void>((resolve) =>
+        signal.addEventListener("abort", () => resolve(), { once: true }),
+      );
+      signal.throwIfAborted();
+    });
+  const interrupted = await start(app);
+  await vi.waitFor(() => expect(unpackPinnedTool).toHaveBeenCalledOnce());
+  await interrupted.stop();
+  expect(await NodeFSP.readdir(NodePath.join(base, "runtime"))).toEqual(["5.0.0"]);
+  const gate = Promise.withResolvers<void>();
+  vi.mocked(unpackPinnedTool).mockImplementationOnce(async (stage) => {
+    await gate.promise;
+    await NodeFSP.mkdir(NodePath.join(stage, "source"));
+  });
+  const online = await start(app);
+  try {
+    expect(await page(online)).toContain("5.0.0</body>");
+    await vi.waitFor(() => expect(unpackPinnedTool).toHaveBeenCalledTimes(2));
+  } finally {
+    gate.resolve();
+  }
+  const next = NodePath.join(base, "runtime", jsoncrack.version, "site", "editor.html");
+  await vi.waitFor(async () => expect(await NodeFSP.readFile(next, "utf8")).toContain("updated"), {
+    timeout: 5000,
+  });
+  expect(await page(online)).toContain("5.0.0</body>");
+  await online.stop();
+  const current = await start(app);
+  expect(current.guest.allowedReadOrigins).toBeUndefined();
+  expect(await page(current)).toContain("updated");
+  expect(unpackPinnedTool).toHaveBeenCalledTimes(2);
+  expect(await NodeFSP.readFile(custom, "utf8")).toBe("body{color:red}");
   expect(await NodeFSP.readFile(NodePath.join(profile, "saved.json"), "utf8")).toBe("saved");
   expect(await app.mods()).toContainEqual(expect.objectContaining({ id: mod, enabled: true }));
 });

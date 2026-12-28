@@ -52,7 +52,7 @@ export const jsoncrack: LocalWebManifest = {
   },
   staticSite: {
     root: "site",
-    previousVersion: "5.0.0",
+    previous: { version: "5.0.0", allowedReadOrigins: ["https://unpkg.com"] },
     build: {
       sourceRoot: sourceFolder,
       prereqFilters: ["jsoncrack-react"],
