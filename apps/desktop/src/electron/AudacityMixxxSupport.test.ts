@@ -30,6 +30,7 @@ const cases = [
 async function fixture(
   manifest: NativeExternalManifest,
   download?: NativeExternalRunner["fetchImpl"],
+  ownPermissions = false,
 ) {
   const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "music studio-"));
   const { id, bundleName, executableName, bundleId, version, teamId } = manifest;
@@ -61,6 +62,7 @@ async function fixture(
       execFile,
       spawn,
       storeToolPath: async () => "/test/store-tools",
+      ownPermissions,
       fetchImpl:
         download ??
         (async () => {
@@ -179,6 +181,20 @@ describe.each(cases)("$manifest.name Store launch", ({ manifest, mod, extra, fil
       );
       expect(spawn).not.toHaveBeenCalled();
       expect(execFile.mock.calls.some(([command]) => command === "/usr/bin/open")).toBe(false);
+    } finally {
+      await NodeFSP.rm(root, { recursive: true, force: true });
+    }
+  });
+
+  it("starts the app so macOS asks in the app's own name", async () => {
+    const { apps, root, executable, spawn } = await fixture(manifest, undefined, true);
+    try {
+      await apps.install(id);
+      await apps.launch(id);
+      const [file, args] = spawn.mock.calls[0]!;
+      expect(file).toBe("/test/store-tools");
+      expect(args.slice(0, 3)).toEqual(["--own-permissions", "/usr/bin/sandbox-exec", "-p"]);
+      expect(args[4]).toBe(executable);
     } finally {
       await NodeFSP.rm(root, { recursive: true, force: true });
     }

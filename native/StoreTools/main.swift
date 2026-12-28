@@ -122,6 +122,23 @@ final class StoreTool: NSObject, NSApplicationDelegate {
     }
 }
 
+// Start a Get app as itself, so macOS asks for the microphone or camera in its name rather than
+// Agent-Native's. SETEXEC keeps this process id for the running-app checks.
+if CommandLine.arguments.count > 2, CommandLine.arguments[1] == "--own-permissions" {
+    typealias Disclaim = @convention(c) (UnsafeMutablePointer<posix_spawnattr_t?>, Int32) -> Int32
+    var attributes: posix_spawnattr_t?
+    posix_spawnattr_init(&attributes)
+    posix_spawnattr_setflags(&attributes, Int16(POSIX_SPAWN_SETEXEC))
+    // RTLD_DEFAULT
+    if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "responsibility_spawnattrs_setdisclaim") {
+        _ = unsafeBitCast(symbol, to: Disclaim.self)(&attributes, 1)
+    }
+    let command = Array(CommandLine.arguments.dropFirst(2))
+    var arguments = command.map { strdup($0) } + [nil]
+    posix_spawn(nil, command[0], nil, &attributes, &arguments, environ)
+    exit(126)
+}
+
 if CommandLine.arguments.count == 4, CommandLine.arguments[1] == "--hex-selection",
    let pid = pid_t(CommandLine.arguments[2]) {
     let text = selectedHexText(pid, path: CommandLine.arguments[3])

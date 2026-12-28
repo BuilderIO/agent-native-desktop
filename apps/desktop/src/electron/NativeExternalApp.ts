@@ -161,6 +161,8 @@ export interface NativeExternalRunner {
     env: NodeJS.ProcessEnv,
   ) => NativeExternalSpawnedProcess;
   readonly fetchImpl: typeof fetch;
+  /** Start Get apps so macOS asks for the microphone and camera in their own name. */
+  readonly ownPermissions?: boolean;
   /** The signed-in account's real home. Tests replace it. */
   readonly accountHome?: string;
   readonly systemSearchPaths?:
@@ -208,6 +210,7 @@ export function defaultNativeExternalRunner(
 ): NativeExternalRunner {
   return {
     ...defaultRunner,
+    ownPermissions: true,
     onStage,
     createStoreTool,
     ghosttyTabs: createGhosttyToggleTabs(),
@@ -4003,6 +4006,12 @@ function run([id]) {
     await attachLaunchTools(pid, detected.appPath, mods);
   }
 
+  async function spawnApp(file: string, args: readonly string[], env: NodeJS.ProcessEnv) {
+    if (!runner.ownPermissions) return runner.spawn(file, args, env);
+    const tool = await (runner.storeToolPath ?? storeToolPath)();
+    return runner.spawn(tool, ["--own-permissions", file, ...args], env);
+  }
+
   /** The browser is running with no window: start it again on the same profile to open one. */
   async function reopenWindow(
     runningPid: number,
@@ -4016,7 +4025,7 @@ function run([id]) {
   ) {
     const built = manifest.buildLaunch(profileDir, process.env, options, mods);
     const { args, env } = reopenLaunch(built.args, built.env);
-    const child = runner.spawn(detected.execPath, args, env);
+    const child = await spawnApp(detected.execPath, args, env);
     // It normally hands over and exits in under half a second.
     for (let tries = 0; tries < 40; tries++) {
       const outcome = await observeStartupOutcome(child, runner.startupCheckMs ?? 250);
@@ -4225,8 +4234,8 @@ function run([id]) {
         throw new Error("Could not start Anarlog safely. Open Anarlog from Agent-Native.");
       const child =
         sandboxProfile === undefined
-          ? runner.spawn(detected.execPath, args, env)
-          : runner.spawn(
+          ? await spawnApp(detected.execPath, args, env)
+          : await spawnApp(
               "/usr/bin/sandbox-exec",
               ["-p", sandboxProfile, detected.execPath, ...args],
               env,
