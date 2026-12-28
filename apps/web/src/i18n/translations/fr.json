@@ -27404,16 +27404,22 @@
   "8ea6a6199fa475b8": "Inclinez le cadre actif en 3D sur le canevas et espacez ses calques avec des ombres douces pour inspecter et sélectionner des calques enfouis sans modifier le document. Shift+U fait la même chose que Shift+3 sur les claviers Mac où Shift+3 a déjà un autre rôle (hongrois, bulgare – Standard, canadien – PC, thaï – Pattachote, polonais – QWERTZ et Dvorak – Main gauche).",
   "a17c0436f0d83746": "Préparation du redémarrage…",
   "25352933ee9dfcd2": "Kdenlive s’ouvre dans sa propre fenêtre avec ses propres réglages. Les fenêtres Ouvrir et Enregistrer de macOS partagent toujours le dernier dossier et la taille avec tout autre Kdenlive. Enregistrez d’abord. Les mods travaillent sur une copie du dernier projet enregistré. Choisissez Fichier > Ouvrir pour voir la copie. Si Kdenlive signale des modifications non enregistrées, choisissez Annuler pour les garder à l’écran.",
+  "3c8ed6524a082b64": "Shotcut s’ouvre dans sa propre fenêtre avec ses propres réglages. Enregistrez d’abord. Les mods travaillent sur une copie du dernier projet enregistré. Choisissez Fichier > Ouvrir pour voir la copie. Si Shotcut propose d’enregistrer les modifications, choisissez Annuler pour les garder à l’écran.",
   "42846fd7bbdcb49b": "Montez une vidéo sur plusieurs pistes sur un Mac à puce Apple.",
   "c8740767a77c804d": "Couper les pauses",
   "2c69e81b64d4ded7": "Créez une copie plus courte du montage en supprimant les silences.",
   "edd1962b4988866f": "Créer une copie verticale",
   "b1f037932c9dcaec": "Transformez un projet horizontal en copie 9:16 ajustable plan par plan.",
+  "a112c21078df9e95": "Coupez et mixez des vidéos sur une timeline simple, sur un Mac avec puce Apple.",
   "a07132fa3b2c1661": "Kdenlive est un logiciel de montage vidéo multipiste libre et gratuit. Enregistrez d’abord pour que les mods facultatifs puissent couper les pauses ou créer une vidéo verticale à partir d’une copie du dernier projet enregistré.",
+  "29e2bcc91699dd34": "Shotcut est un éditeur vidéo gratuit et open source. Enregistrez d’abord pour que les mods facultatifs puissent supprimer les pauses ou créer une vidéo verticale à partir d’une copie du dernier projet enregistré.",
   "51b0e8bf15ef30b4": "Montez le son et la vidéo sur plusieurs pistes",
   "7ca5deff89c737eb": "Les mods facultatifs coupent les silences ou créent une copie verticale",
   "9caf8088ce29a350": "Les mods travaillent sur une copie sans modifier le montage ouvert",
   "318f6ac76346f8d0": "Vérifiez les changements en ouvrant le nouveau projet via Fichier > Ouvrir",
+  "743aada91bea54de": "Coupez, rognez et superposez vidéo et audio sur une timeline",
   "fb9d47fb9ac59e04": "Utilise la version officielle vérifiée pour puce Apple (GPL-3.0), sans modification du binaire ni modèle vocal. Sans aval de KDE.",
-  "710b1c608d7fbc3d": "Logiciel de montage vidéo libre et gratuit."
+  "aa38a97880e54577": "Utilise la version officielle vérifiée pour puce Apple (GPL-3.0), sans modifier le programme. Non approuvée par Meltytech.",
+  "710b1c608d7fbc3d": "Logiciel de montage vidéo libre et gratuit.",
+  "7c7e3359c614db59": "Éditeur vidéo simple qui ouvre presque tous les fichiers."
 }

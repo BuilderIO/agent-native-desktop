@@ -28944,16 +28944,22 @@
   "8ea6a6199fa475b8": "Przechyl bieżącą ramkę w 3D na płótnie i rozsuń jej warstwy z miękkimi cieniami, aby obejrzeć i zaznaczyć ukryte warstwy bez zmieniania dokumentu. Shift+U działa tak samo jak Shift+3 w układach klawiatury Mac, w których Shift+3 ma już inne zadanie (węgierski, bułgarski – standardowy, kanadyjski – PC, tajski – Pattachote, polski – QWERTZ oraz Dvorak – dla leworęcznych).",
   "a17c0436f0d83746": "Przygotowywanie do ponownego uruchomienia…",
   "25352933ee9dfcd2": "Kdenlive otwiera się we własnym oknie i z własnymi ustawieniami. Okna otwierania i zapisywania w macOS nadal dzielą ostatni folder i rozmiar z każdym innym Kdenlive. Najpierw zapisz projekt. Mody pracują na kopii ostatniej zapisanej wersji. Wybierz Plik > Otwórz, aby zobaczyć kopię. Jeśli Kdenlive zapyta o niezapisane zmiany, wybierz Anuluj, aby zachować je na ekranie.",
+  "3c8ed6524a082b64": "Shotcut otwiera się we własnym oknie z własnymi ustawieniami. Najpierw zapisz projekt. Mody pracują na kopii ostatnio zapisanego projektu. Wybierz Plik > Otwórz, aby zobaczyć kopię. Jeśli Shotcut zapyta o zapisanie zmian, wybierz Anuluj, aby zostały na ekranie.",
   "42846fd7bbdcb49b": "Montuj wideo na wielu ścieżkach na Macu z układem Apple.",
   "c8740767a77c804d": "Wytnij pauzy",
   "2c69e81b64d4ded7": "Utwórz krótszą kopię osi czasu bez fragmentów ciszy.",
   "edd1962b4988866f": "Utwórz pionową kopię",
   "b1f037932c9dcaec": "Z poziomego projektu utwórz kopię 9:16 z możliwością dopasowania każdego klipu.",
+  "a112c21078df9e95": "Tnij i miksuj wideo na prostej osi czasu na Macu z czipem Apple.",
   "a07132fa3b2c1661": "Kdenlive to bezpłatny wielościeżkowy edytor wideo z otwartym kodem. Najpierw zapisz projekt, aby opcjonalne mody mogły wyciąć pauzy lub utworzyć pionowy film na podstawie kopii ostatniej zapisanej wersji.",
+  "29e2bcc91699dd34": "Shotcut to darmowy edytor wideo o otwartym kodzie. Najpierw zapisz projekt, aby opcjonalne mody mogły skrócić pauzy lub utworzyć pionowe wideo z kopii ostatnio zapisanego projektu.",
   "51b0e8bf15ef30b4": "Montuj wideo i dźwięk na wielu ścieżkach",
   "7ca5deff89c737eb": "Opcjonalne mody usuwają ciszę lub tworzą pionową kopię",
   "9caf8088ce29a350": "Mody pracują na kopii i nie zmieniają otwartej osi czasu",
   "318f6ac76346f8d0": "Sprawdź zmiany, otwierając nowy projekt przez Plik > Otwórz",
+  "743aada91bea54de": "Tnij, przycinaj i nakładaj wideo oraz dźwięk na osi czasu",
   "fb9d47fb9ac59e04": "Korzysta ze zweryfikowanej oficjalnej wersji dla układów Apple (GPL-3.0), bez zmian w pliku wykonywalnym i bez modeli mowy. Bez rekomendacji KDE.",
-  "710b1c608d7fbc3d": "Bezpłatny edytor wideo z otwartym kodem."
+  "aa38a97880e54577": "Uruchamia zweryfikowane oficjalne wydanie dla czipów Apple (GPL-3.0) bez zmian w programie. Bez rekomendacji Meltytech.",
+  "710b1c608d7fbc3d": "Bezpłatny edytor wideo z otwartym kodem.",
+  "7c7e3359c614db59": "Prosty edytor wideo, który otworzy niemal każdy plik."
 }

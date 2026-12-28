@@ -112,7 +112,10 @@ describe.each([kdenlive, shotcut])("$name", (manifest) => {
     });
     // Show brings that one window to the front.
     expect(f.shown).toEqual([
-      [String(process.pid), NodePath.join(installed.appPath!, "Contents/MacOS", manifest.executableName)],
+      [
+        String(process.pid),
+        NodePath.join(installed.appPath!, "Contents/MacOS", manifest.executableName),
+      ],
     ]);
     expect(f.bareOpens()).toBe(0);
     const loaded = await f.apps.reloadFingerprint(manifest.id);

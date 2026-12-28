@@ -4514,6 +4514,7 @@ function run([id]) {
         "openwhispr",
         "anarlog",
         "kdenlive",
+        "shotcut",
       ].includes(manifest.id);
       if (
         running &&
