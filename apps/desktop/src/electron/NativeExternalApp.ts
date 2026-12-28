@@ -28,10 +28,13 @@ import {
   checkHandyLibrary,
   handyChanged,
   hasHandyData,
+  handyPersonal,
   handyQuit,
   handySession,
 } from "./HandySupport.ts";
 import { createStoreTool, readHexSelection, storeToolPath } from "./StoreTool.ts";
+import { disableLiveSnippets, enableLiveSnippets, liveSnippetState } from "./HandyLiveSnippets.ts";
+import type { Snippet } from "../../../../agent-native/upstream/packages/mods/desktop/handyTranscript.ts";
 import { hexCommand, sameHexProcess, setHexSounds } from "./HexControl.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -144,6 +147,11 @@ export interface NativeExternalSpawnedProcess {
   readonly signalCode?: NodeJS.Signals | null | undefined;
   readonly once?: (event: "exit" | "error", listener: (...args: unknown[]) => void) => unknown;
   readonly off?: (event: "exit" | "error", listener: (...args: unknown[]) => void) => unknown;
+}
+
+export interface LiveSnippetChange {
+  readonly snippets?: readonly Snippet[] | undefined;
+  readonly on?: boolean | undefined;
 }
 
 export interface NativeExternalRunner {
@@ -3727,6 +3735,70 @@ function run([id]) {
     }
   }
 
+  // Handy keeps its data in the account library, shared with copies opened from Finder.
+  const handyData = NodePath.join(accountHome, "Library", "Application Support", "com.pais.handy");
+
+  // Our own copy of the list, beside the profile: it outlives Turn off, the mod and Handy.
+  const savedSnippetsPath = NodePath.join(base, "snippets.json");
+
+  async function savedSnippets(): Promise<readonly Snippet[]> {
+    const text = await NodeFSP.readFile(savedSnippetsPath, "utf8").catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code === "ENOENT") return "[]";
+        throw error;
+      },
+    );
+    return JSON.parse(text) as Snippet[];
+  }
+
+  /** Why Handy cannot be changed right now, or null when it can. */
+  async function handyBusy() {
+    try {
+      await checkHandy();
+      return null;
+    } catch (cause) {
+      const message = cause instanceof Error ? cause.message : "";
+      if (message === handyQuit) return "running";
+      if (message === handyPersonal) return "personal";
+      throw cause;
+    }
+  }
+
+  async function changeHook(on: boolean, snippets: readonly Snippet[]) {
+    if (on) {
+      const { enabledMods } = await readState();
+      if (!enabledMods.includes("voice-snippets") || (await detectInstall())?.source !== "managed")
+        throw new Error("Add Voice snippets to Handy first.");
+    }
+    const busy = await handyBusy();
+    if (busy) return busy;
+    if (!on) {
+      const result = await disableLiveSnippets(handyData);
+      return result === "edited-snippets" ? "off-edited" : result;
+    }
+    // Handy creates its data folder the first time it opens.
+    if (!(await NodeFSP.stat(handyData).catch(() => null))?.isDirectory()) return "no-data";
+    return enableLiveSnippets(handyData, snippets);
+  }
+
+  /**
+   * Replace a whole dictation with its snippet, through Handy's own transcription hook.
+   * Saves `snippets` when given, turns the hook on or off when `on` is given, and reports both.
+   */
+  async function liveSnippets(change?: LiveSnippetChange) {
+    return serialize(async () => {
+      if (change?.snippets)
+        await atomicWriteFile(savedSnippetsPath, JSON.stringify(change.snippets));
+      const snippets = await savedSnippets();
+      const result = change?.on === undefined ? undefined : await changeHook(change.on, snippets);
+      return {
+        state: await liveSnippetState(handyData),
+        ...(result && result !== "on" && result !== "off" ? { problem: result } : {}),
+        snippets,
+      };
+    });
+  }
+
   async function setMod(modId: string, enabled: boolean): Promise<NativeExternalAppStatus> {
     if (!supported) {
       throw new Error(`${manifest.name} mods require an Apple silicon Mac.`);
@@ -3736,7 +3808,9 @@ function run([id]) {
     }
     return serialize(async () => {
       const state = await readState();
-      if (manifest.id === "handy" && enabled) await checkHandy();
+      const snippetsOff = manifest.id === "handy" && modId === "voice-snippets" && !enabled;
+      if (manifest.id === "handy" && (enabled || snippetsOff)) await checkHandy();
+      if (snippetsOff) await disableLiveSnippets(handyData);
       const nextMods = enabled
         ? [...new Set([...state.enabledMods, modId])]
         : state.enabledMods.filter((id) => id !== modId);
@@ -4597,6 +4671,8 @@ function run([id]) {
         }
         if (highest && highest !== saved) await atomicWriteFile(profileVersion, highest);
       }
+      // Handy's data outlives the app, so its hook has to go first.
+      if (manifest.id === "handy") await disableLiveSnippets(handyData);
       ghosttyTabs?.stop();
       ghosttyHud?.stop();
       for (const tool of menuTools.values()) tool?.stop();
@@ -4687,6 +4763,7 @@ function run([id]) {
     profileDir,
     readRunningLaunch,
     hexTarget,
+    liveSnippets,
     async meeting(command: MeetingCommand) {
       return serialize(async () => {
         const guest = await readRunningLaunch();
@@ -4767,6 +4844,7 @@ export function createNativeExternalApps(
     profileDir: (id: NativeExternalAppId) => resolve(id).profileDir,
     runningPid: async (id: NativeExternalAppId) => (await resolve(id).readRunningLaunch())?.pid,
     meeting: (command: MeetingCommand) => resolve("meetily").meeting(command),
+    handyLiveSnippets: (change?: LiveSnippetChange) => resolve("handy").liveSnippets(change),
     async setHexSounds(value: boolean, verifyTurn: () => Promise<boolean>) {
       try {
         const target = await resolve("hex").hexTarget();
