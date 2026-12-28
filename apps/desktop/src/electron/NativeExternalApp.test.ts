@@ -654,13 +654,14 @@ describe("createNativeExternalApps", () => {
       const address = vi.fn(() => target);
       let refusal = 0;
       const nil = { isNil: (): boolean => true };
+      let sendError: { isNil: () => boolean; code?: string } = nil;
       const send = vi.fn(() => {
         if (!refusal) onSend();
         return {
           isNil: (): boolean => false,
           paramDescriptorForKeyword: (keyword: number) =>
             keyword === 0x6572726e && refusal
-              ? { isNil: (): boolean => false, int32Value: String(refusal) }
+              ? { isNil: (): boolean => false, int32Value: refusal }
               : nil,
         };
       });
@@ -725,12 +726,12 @@ describe("createNativeExternalApps", () => {
             castRefToObject: identity,
             deepUnwrap: identity,
           },
-          $: Object.assign((value?: unknown) => value ?? nil, {
+          $: Object.assign((value?: unknown) => value ?? sendError, {
             kCGWindowListOptionOnScreenOnly: 1,
             kCGWindowListOptionAll: 0,
             NSScreen: {
               screens: {
-                count: display ? 1 : 0,
+                count: display ? "1" : "0",
                 objectAtIndex: () => ({
                   frame: { origin: { x: 0, y: 0 }, size: { width: 1512, height: 982 } },
                 }),
@@ -746,7 +747,7 @@ describe("createNativeExternalApps", () => {
             AXUIElementCopyAttributeValue: (_: unknown, key: string, result: unknown[]) => {
               result.push(
                 key === "AXWindows"
-                  ? { count: minimized || elsewhere ? 1 : 0, objectAtIndex: () => window }
+                  ? { count: minimized || elsewhere ? "1" : "0", objectAtIndex: () => window }
                   : key === "AXSubrole"
                     ? "AXStandardWindow"
                     : minimized,
@@ -854,7 +855,7 @@ describe("createNativeExternalApps", () => {
         expect((await apps.launch(id)).running).toBe(true);
         expect(address).toHaveBeenCalledExactlyOnceWith(process.pid);
         expect(event).toHaveBeenCalledExactlyOnceWith(0x61657674, 0x72617070, target, -1, 0);
-        expect(send).toHaveBeenCalledExactlyOnceWith(0x23, 5, nil);
+        expect(send).toHaveBeenCalledExactlyOnceWith(0x23, 60, nil);
         expect(guest.activateWithOptions.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
           send.mock.invocationCallOrder[0]!,
         );
@@ -906,14 +907,21 @@ describe("createNativeExternalApps", () => {
           );
         }
         refusal = 0;
-        send.mockReturnValueOnce({ ...nil, paramDescriptorForKeyword: () => nil });
+        const emptyReply = { ...nil, paramDescriptorForKeyword: () => nil };
+        sendError = { isNil: () => false, code: "-1712" };
+        send.mockReturnValueOnce(emptyReply);
+        await expect(apps.launch(id)).rejects.toThrow(
+          /macOS may be asking for permission.*Show again/,
+        );
+        sendError = nil;
+        send.mockReturnValueOnce(emptyReply);
         await expect(apps.launch(id)).rejects.toThrow(/Could not show/);
         onSend = () => {
           visible = true;
           started = "123456790.234567";
         };
         await expect(apps.launch(id)).rejects.toThrow(/closed or changed/i);
-        expect(send).toHaveBeenCalledTimes(6);
+        expect(send).toHaveBeenCalledTimes(7);
         expect(spawn).not.toHaveBeenCalled();
         expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
         expect(JSON.parse(await NodeFSP.readFile(marker, "utf8"))).toEqual(record);

@@ -363,8 +363,9 @@ function run([pid, executable, bundle, identifier]) {
           ObjC.unwrap(app.bundleIdentifier) !== identifier)))
       throw new Error("The running app changed.");
   }
+  verify();
   const screens = $.NSScreen.screens;
-  if (!screens.count) return "no-display";
+  if (Number(screens.count) === 0) return "no-display";
   const height = screens.objectAtIndex(0).frame.size.height;
   const displays = Array.from({ length: screens.count }, (_, i) => {
     const { origin, size } = screens.objectAtIndex(i).frame;
@@ -426,7 +427,6 @@ function run([pid, executable, bundle, identifier]) {
     return app.activateWithOptions(
       $.NSApplicationActivateIgnoringOtherApps | $.NSApplicationActivateAllWindows);
   }
-  verify();
   let attempts = 20;
   while (bundle && !app.isFinishedLaunching && !count() && attempts-- > 0) tick();
   if (bundle && !app.isFinishedLaunching && !count()) return "starting";
@@ -454,13 +454,14 @@ function run([pid, executable, bundle, identifier]) {
       verify();
       const error = $();
       const reply = event.sendEventWithOptionsTimeoutError(
-        $.NSAppleEventSendWaitForReply | $.NSAppleEventSendCanInteract, 5, error);
+        $.NSAppleEventSendWaitForReply | $.NSAppleEventSendCanInteract, 60, error);
       // A successful send can carry a refusal in the reply's keyErrorNumber ('errn').
       let status = error.isNil() ? 0 : Number(error.code);
       if (!reply.isNil()) {
         const number = reply.paramDescriptorForKeyword(0x6572726e);
         if (!number.isNil()) status = Number(number.int32Value);
       }
+      if (status === -1712) return "timeout";
       if (status === -1743 || status === -1744) return "denied";
       if (reply.isNil() || status !== 0) throw new Error("Could not send reopen.");
     }
@@ -4243,6 +4244,10 @@ function run([id]) {
           if (tray) {
             const status = await statusImpl();
             await verifyTrayProcess();
+            if (stdout.trim() === "timeout")
+              throw new Error(
+                "macOS may be asking for permission. Answer it, then click Show again.",
+              );
             if (stdout.trim() === "denied")
               throw new Error(
                 `macOS refused to reopen ${manifest.name}. Check System Settings → Privacy & Security → Automation. ${recovery}`,
