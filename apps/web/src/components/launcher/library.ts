@@ -580,6 +580,7 @@ type Library = {
 };
 export type LocalApp = ArtcraftApp & {
   localId: string;
+  blocked?: boolean;
   isPrivate?: boolean;
   cliMods?: readonly { id: string; name: string }[];
   saved: boolean;
@@ -868,21 +869,30 @@ export function visibleChatEditor() {
 export function visibleSourceWorkspace() {
   return visibleChatEditor() && session.sourceChat ? session.styleWorkspace : null;
 }
+export const editorPaneHidden = () =>
+  session.appPaneHidden ||
+  session.pickerOpen ||
+  session.panel === "mods" ||
+  Boolean(
+    session.panel === "chat" &&
+    session.active &&
+    session.proposalMessage &&
+    session.proposalWorkspace,
+  );
 export function subscribeEditorDeparture(id: string, leave: () => void) {
   let chat = activeEditorChat();
   let active = activeEditor();
-  const paneHidden = () => session.appPaneHidden || session.pickerOpen;
-  let hidden = paneHidden();
+  let hidden = editorPaneHidden();
   return subscribe(() => {
     if (
       (active === id && activeEditor() !== id) ||
       (chat === id && activeEditorChat() !== id) ||
-      (!hidden && paneHidden())
+      (!hidden && editorPaneHidden())
     )
       leave();
     active = activeEditor();
     chat = activeEditorChat();
-    hidden = paneHidden();
+    hidden = editorPaneHidden();
   });
 }
 export function activeEditorChat() {
@@ -970,8 +980,6 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     next.appPaneHidden ??= false;
     // A saved app keeps its placeholder until its own tab takes over.
     if (session.opening && next.active !== session.opening.app.id) next.opening = null;
-    next.proposalMessage = undefined;
-    next.proposalWorkspace = undefined;
   }
   if (next.library) {
     try {
@@ -984,7 +992,12 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
       next.error = m(msg("Could not save your app preferences on this device."));
     }
   }
-  session = { ...session, ...next };
+  const updated = { ...session, ...next };
+  if ("active" in next || (isChatShown(session) && !isChatShown(updated))) {
+    updated.proposalMessage = undefined;
+    updated.proposalWorkspace = undefined;
+  }
+  session = updated;
   for (const fn of subscribers) fn();
 }
 export function showModListing(workspace: string, messageId?: string, preparedApp?: string) {
@@ -1494,16 +1507,25 @@ export function subscribeVerifiedLocalPreview(
   };
 }
 
+// Electron keeps the error message but drops CommunityAppsError.code.
+export function isBlockedLocalApp(error: unknown) {
+  return formatLauncherError(error, "").endsWith(
+    "This app revision was blocked and can’t be installed.",
+  );
+}
+
 async function loadLocalTab(app: LocalApp): Promise<Tab> {
   const edition = app.saved
     ? await localAppEdition("localOpen", app.localId).catch(async (error) => {
+        if (isBlockedLocalApp(error))
+          return { url: "", crossOriginIsolated: false, downloads: false, blocked: true };
         const { workspace } = await source({ action: "localWorkspace", id: app.localId });
         if (!workspace) throw error;
         return { url: "", crossOriginIsolated: false, downloads: false };
       })
     : { url: "", crossOriginIsolated: false, downloads: false };
   return {
-    app,
+    app: "blocked" in edition ? { ...app, blocked: true } : app,
     url: edition.url,
     version: "",
     ...(edition.crossOriginIsolated ? { crossOriginIsolated: true } : {}),

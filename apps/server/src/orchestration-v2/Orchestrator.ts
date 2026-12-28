@@ -2608,7 +2608,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             ),
             taskIds: pendingTaskIds,
           };
-    const emitEvent = emit(input.events, input.command);
+    const emitEvent = emit(input.events, input.command, parentRun.id);
     const acceptedIds = new Set(delivery.taskIds);
     const pendingIds = new Set(pendingTaskIds);
     for (const task of projection.subagents) {
