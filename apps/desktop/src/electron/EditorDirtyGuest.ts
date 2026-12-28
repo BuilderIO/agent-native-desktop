@@ -1,4 +1,5 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { injectedDirtyEditors } from "@agent-native/shell/unsavedEditors";
 import { catalogFrame } from "./EditorThemeGuest.ts";
 
 type Editor = {
@@ -6,6 +7,10 @@ type Editor = {
   request(method: string, args: object): Promise<unknown>;
   uiInspect?(): Promise<{
     documents?: unknown;
+    editor?: unknown;
+    dialog?: unknown;
+    scriptRunning?: unknown;
+    background?: unknown;
     home?: unknown;
     presenting?: unknown;
     viewOnly?: unknown;
@@ -29,7 +34,8 @@ function installDirty(origin: string, id: string) {
     Array.isArray(list) && list.every((item) => typeof item?.dirty === "boolean")
       ? list.some((item: { dirty: boolean }) => item.dirty)
       : undefined;
-  // MailCraft, SolidCraft and PdfCraft keep this to their own "leave this page?" question.
+  const editingText = () =>
+    document.activeElement?.matches("input, textarea, [contenteditable=true]");
   const leaving = async () =>
     !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
   // FilmCraft, EffectCraft and LightCraft bring their work back after a restart, but only what
@@ -125,6 +131,9 @@ function installDirty(origin: string, id: string) {
     });
     return own ? { details: stored[0]!, project: stored[1]! } : undefined;
   };
+  // WordCraft rejects view.switchWindows on its start screen. The inspector lists every
+  // document there too, including unsaved work behind the active document.
+  const documents = async (api: Editor) => any((await api.uiInspect?.())?.documents);
   const readers: Record<string, (api: Editor) => Promise<unknown>> = {
     // The same reading as FigCraft's unified tab strip: its own tabs, only while a file is open
     // for editing with exactly one active tab.
@@ -140,10 +149,36 @@ function installDirty(origin: string, id: string) {
       const active = Array.isArray(tabs) && tabs.filter((tab) => tab?.active === true).length === 1;
       return editing && active ? any(tabs) : undefined;
     },
-    deckcraft: async (api) => any((await api.uiInspect?.())?.documents),
-    gridcraft: async (api) => any(await api.request("window.list", {})),
-    wordcraft: async (api) =>
-      any(((await api.execute("view.switchWindows", {})) as { documents?: unknown }).documents),
+    wordcraft: async (api) => {
+      const dirty = await documents(api);
+      // WordCraft's leave guard also covers comment and reply drafts outside the document list.
+      if (dirty || (await leaving())) return true;
+      return editingText() ? undefined : dirty;
+    },
+    deckcraft: documents,
+    vectorcraft: async (api) => {
+      const ui = await api.uiInspect?.();
+      const dirty = any(ui?.documents);
+      // A tool can still be committing its gesture. The inspector has no tool-editing flag.
+      if (dirty || !ui) return dirty;
+      return ui.scriptRunning === false &&
+        Array.isArray(ui.background) &&
+        !ui.background.length &&
+        Array.isArray(ui.documents) &&
+        !ui.documents.length &&
+        !editingText()
+        ? false
+        : undefined;
+    },
+    soundcraft: async (api) =>
+      ((await api.request("session.inspect", {})) as { dirty?: unknown }).dirty,
+    gridcraft: async (api) => {
+      const ui = await api.uiInspect?.();
+      const dirty = any(ui?.documents);
+      // Cell edits and the macro editor's draft have not reached the workbook yet.
+      if (dirty) return true;
+      return ui?.editor === null && ui.dialog === null && !editingText() ? dirty : undefined;
+    },
     filmcraft: async (api) => {
       const project = (await api.execute("project.inspect", {})) as {
         dirty?: unknown;
@@ -196,6 +231,7 @@ export function editorDirtyScript(
   url: URL,
   app: { version: string; sha256: string },
   origin: string,
+  edition?: { readonly id: string },
 ): string {
   // MailCraft and SolidCraft use the browser's beforeunload event even on older releases.
   // An open page can outlive an update. Keep version-specific editor APIs pinned.
@@ -204,19 +240,9 @@ export function editorDirtyScript(
       (id === "mailcraft" || id === "solidcraft") && url.host === id + ".artcraft.invalid",
   )?.web;
   const editor = catalogFrame(url, release ?? app, origin);
-  const reports = [
-    "wordcraft",
-    "deckcraft",
-    "gridcraft",
-    "figcraft",
-    "mailcraft",
-    "solidcraft",
-    "pdfcraft",
-    "filmcraft",
-    "effectcraft",
-    "lightcraft",
-  ];
-  if (!editor || !reports.includes(editor.id)) return "";
+  if (!editor || !injectedDirtyEditors.has(editor.id)) return "";
+  // The archive pin describes the installed base even when a different build supplies the page.
+  if (edition && (editor.id === "vectorcraft" || editor.id === "soundcraft")) return "";
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
   return `<script>(${installDirty.toString()})(${target},${JSON.stringify(editor.id)});</script>`;
 }
