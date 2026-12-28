@@ -395,6 +395,32 @@ export function LauncherSurface({
     const verify = () => {
       if (!agent) return "unverified";
       const edition = liveTab(id);
+      // Returning to the still-mounted website does not reload its document.
+      // Check that the local guest is gone and the original board is visible.
+      if (
+        id === "excalidraw" &&
+        edition?.url === "https://excalidraw.com/" &&
+        original?.getElement
+      ) {
+        const previous = original.getElement();
+        return new Promise<ReloadOutcome>((resolve) => {
+          requestAnimationFrame(() => {
+            const next = target();
+            const frame = next?.getElement?.()?.querySelector("iframe");
+            resolve(
+              agent() &&
+                tabGeneration(id) === generation &&
+                next !== original &&
+                next?.appId === id &&
+                !previous?.isConnected &&
+                frame?.src === edition.url &&
+                frame.getClientRects().length > 0
+                ? "reopened"
+                : "unverified",
+            );
+          });
+        });
+      }
       return waitForReloadPaint(id, (frame) => {
         const next = target();
         return (

@@ -26536,12 +26536,11 @@
   ],
   "0e4c8e0c29314ae1": "Wyślij i dostosuj",
   "1aa42cc69c9edd9a": "Podstawowe sprawdzenia znalazły rzeczy, o których warto wiedzieć:",
-  "ca8ca5212e916b64": "Podstawowe sprawdzenia niczego nie zablokowały.",
   "0cd92fe28a45ab41": ["Łączy się z ", ["hosts"]],
   "6fee8b3ea1781f8f": [["name"], " znalazł poważny problem: ", ["summary"]],
+  "0dc3c50e784a610c": "AI nie wykryła w kodzie żadnych oczywistych problemów z bezpieczeństwem.",
   "e38e688202faebb4": [["name"], " sprawdził go: ", ["summary"]],
   "fe6cafeb6cd951e9": [["name"], " sprawdza kod…"],
-  "d6402d1034afae0a": "Nie uruchomiono sprawdzania AI. Połącz Claude, aby je dodać.",
   "fa1f038da0691aa6": ["Nie sprawdzono. ", ["name"], " nie ukończył sprawdzania."],
   "8cbfc095d9631275": [
     ["name"],
@@ -26555,7 +26554,6 @@
   "b9d10c4da9c425df": ["Kontynuuj tylko wtedy, gdy ufasz ", ["author"], "."],
   "226daa4fb2fc797c": "Kontynuuj tylko wtedy, gdy ufasz jego autorowi.",
   "08b4cfabaa24b1e7": "Wypróbuj zmianę w aplikacji, a potem ją zachowaj lub anuluj.",
-  "85b1fc3af2da8734": "Wypróbuj bez kontroli AI",
   "434e56cd74e98446": "Pause",
   "201d23b39a70d0df": "Resume",
   "885ca294f14a1aa3": "Uninstall mod",
@@ -28828,5 +28826,6 @@
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Wypełnij adres localhost dla Vite, Next.js, Astro lub Storybook jednym kliknięciem. Nie skanuje to twoich portów.",
   "35c494ce59241844": "Dopasuj JPEG do limitu rozmiaru, na przykład 50 KB, bez zgadywania przy suwaku jakości.",
-  "cd77838e7bccb0ef": "Najpierw zamknij MailCraft, aby zapisać pracę."
+  "cd77838e7bccb0ef": "Najpierw zamknij MailCraft, aby zapisać pracę.",
+  "5fec83414b289652": "Anulowany mod może nadal działać. Zapisz pracę i ponownie otwórz aplikację."
 }

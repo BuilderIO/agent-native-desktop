@@ -23703,12 +23703,11 @@
   ],
   "0e4c8e0c29314ae1": "전송하고 조정",
   "1aa42cc69c9edd9a": "기본 검사에서 알아야 할 사항을 발견했습니다:",
-  "ca8ca5212e916b64": "기본 검사에서 차단된 항목은 없습니다.",
   "0cd92fe28a45ab41": [["hosts"], "에 연결됩니다"],
   "6fee8b3ea1781f8f": [["name"], "이(가) 심각한 문제를 발견했습니다: ", ["summary"]],
+  "0dc3c50e784a610c": "AI가 코드에서 뚜렷한 보안 문제를 발견하지 못했습니다.",
   "e38e688202faebb4": [["name"], "이(가) 확인했습니다: ", ["summary"]],
   "fe6cafeb6cd951e9": [["name"], "이(가) 코드를 확인하고 있습니다…"],
-  "d6402d1034afae0a": "AI 검사가 실행되지 않았습니다. Claude를 연결하면 검사를 추가할 수 있습니다.",
   "fa1f038da0691aa6": ["확인되지 않음. ", ["name"], "이(가) 검사를 완료하지 못했습니다."],
   "8cbfc095d9631275": [
     ["name"],
@@ -23722,7 +23721,6 @@
   "b9d10c4da9c425df": [["author"], "을(를) 신뢰하는 경우에만 계속하세요."],
   "226daa4fb2fc797c": "작성자를 신뢰하는 경우에만 계속하세요.",
   "08b4cfabaa24b1e7": "앱에서 변경 사항을 사용해 보고 유지하거나 취소하세요.",
-  "85b1fc3af2da8734": "AI 검사 없이 사용해 보기",
   "434e56cd74e98446": "Pause",
   "201d23b39a70d0df": "Resume",
   "885ca294f14a1aa3": "Uninstall mod",
@@ -25995,5 +25993,6 @@
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Vite, Next.js, Astro 또는 Storybook의 localhost 주소를 한 번의 클릭으로 채웁니다. 포트를 검사하지 않습니다.",
   "35c494ce59241844": "50 KB 같은 용량 한계에 JPEG를 맞추고 품질 슬라이더를 추측하지 않습니다.",
-  "cd77838e7bccb0ef": "작업을 저장할 수 있도록 먼저 MailCraft를 종료하세요."
+  "cd77838e7bccb0ef": "작업을 저장할 수 있도록 먼저 MailCraft를 종료하세요.",
+  "5fec83414b289652": "취소한 모드가 아직 실행 중일 수 있습니다. 작업을 저장한 다음 앱을 다시 여세요."
 }
