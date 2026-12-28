@@ -1240,6 +1240,40 @@ function setupConnectedPlans() {
   return bridge;
 }
 
+it.each([
+  ["chatgpt", codexId],
+  ["claude", claudeId],
+] as const)("requires fresh %s sign-in despite cached ready status", async (plan, instanceId) => {
+  using _bridge = stubGlobal("desktopBridge", setupConnectedPlans());
+  const started = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<void>();
+  const onDone = vi.fn(() => finished.resolve());
+  const login = Promise.withResolvers<unknown>();
+  mocks.start.mockImplementationOnce(() => {
+    started.resolve();
+    return login.promise;
+  });
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SimpleOnboardingPage
+        embedded
+        environmentId={environmentId}
+        onDone={onDone}
+        reconnect={{ plan, instanceId }}
+      />
+    </AppAtomRegistryProvider>,
+  );
+  await started.promise;
+  await expect.element(screen.getByText("Connected", { exact: true })).not.toBeInTheDocument();
+  expect(mocks.start).toHaveBeenCalledTimes(1);
+  expect(mocks.start.mock.calls[0]?.[0].input.instanceId).toBe(instanceId);
+  expect(onDone).not.toHaveBeenCalled();
+  login.resolve({ _tag: "Success", value: { instanceId, flowId: "fresh", phase: "succeeded" } });
+  await finished.promise;
+  expect(onDone).toHaveBeenCalledTimes(1);
+  expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ plan, instanceId }));
+});
+
 it("shows Continue on both connected plans and retries a failed store transition", async () => {
   using analytics = captureOnboarding();
   using _bridge = stubGlobal("desktopBridge", setupConnectedPlans());

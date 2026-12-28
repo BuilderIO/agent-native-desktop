@@ -326,6 +326,8 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
         const shadowHome = path.join(shadowRoot, "shadow");
         yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "gpt-5-codex"\n');
         yield* writeTextFile(path.join(sharedHome, "installation_id"), "shared\n");
+        yield* writeTextFile(path.join(sharedHome, "auth.json"), '{"access_token":"other"}');
+        yield* writeTextFile(path.join(shadowHome, "auth.json"), '{"access_token":"expired"}');
         // Codex created its own copy after an earlier pass could not link the shared one.
         yield* writeTextFile(path.join(shadowHome, "installation_id"), "shadow\n");
 
@@ -338,6 +340,9 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
 
         yield* onWindowsWithoutSymlinks(materializeCodexShadowHome(layout));
 
+        expect(yield* fileSystem.readFileString(path.join(shadowHome, "auth.json"))).toBe(
+          '{"access_token":"expired"}',
+        );
         expect(yield* fileSystem.exists(path.join(shadowHome, "config.toml"))).toBe(false);
         expect(yield* fileSystem.readFileString(path.join(shadowHome, "installation_id"))).toBe(
           "shadow\n",

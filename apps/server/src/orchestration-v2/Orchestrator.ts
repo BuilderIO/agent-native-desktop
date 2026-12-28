@@ -18,6 +18,7 @@ import {
   runRanAfter,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
+import { ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE } from "@t3tools/contracts";
 import {
   manualContinuationRunId,
   unsentManualContinuationSource,
@@ -8464,7 +8465,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const source = latestExecutedRun(projection.runs);
       const failure = latestRootProviderFailure(source, projection.turnItems);
       const eligible =
-        failure?.class === "transport_error"
+        failure?.class === "transport_error" ||
+        failure?.code === ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE
           ? manualContinuationRunId(
               projection,
               threadShellFromProjection(projection).lastErrorClass ?? null,

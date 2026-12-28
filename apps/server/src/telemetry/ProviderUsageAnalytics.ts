@@ -4,7 +4,9 @@
  *
  * @module ProviderUsageAnalytics
  */
+import { ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE } from "@t3tools/contracts";
 import type {
+  OrchestrationV2ProviderFailure,
   ModelSelection,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
@@ -72,13 +74,38 @@ export interface ProviderTurnAnalyticsContext {
   readonly restartContinuation?: boolean;
 }
 
+export function replyFailureReason(failure: OrchestrationV2ProviderFailure, rateLimited = false) {
+  const { code, message } = failure;
+  if (code === ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE) return "auth_expired";
+  if (rateLimited || failure.class === "usage_limit" || code === "api_error_429")
+    return "rate_limit";
+  if (
+    code === "process_exited_nonzero" ||
+    code === "process_killed_by_signal" ||
+    /\b(?:process exited|exit code)\b/i.test(message)
+  )
+    return "process_exit";
+  if (/\b(?:timeout|timed out|ETIMEDOUT)\b/i.test(message)) return "timeout";
+  if (
+    failure.class === "transport_error" ||
+    /\b(?:ENOTFOUND|ECONNRESET|ECONNREFUSED|network error|fetch failed)\b/i.test(message)
+  )
+    return "network";
+  if (failure.class === "permission_error" || code === "api_error_403") return "permission";
+  return "unknown";
+}
+
+type ReplyFailureReason = ReturnType<typeof replyFailureReason>;
+
 export interface ProviderTurnReport {
+  readonly failureReason?: ReplyFailureReason;
   readonly driver: string;
   readonly providerTurn: OrchestrationV2ProviderTurn;
   readonly context?: ProviderTurnAnalyticsContext;
 }
 
 export interface RunSettledReport {
+  readonly failureReason?: ReplyFailureReason;
   readonly runId: RunId;
   readonly status: OrchestrationV2ProviderTurn["status"];
   readonly completedAt: DateTime.Utc;
@@ -264,6 +291,8 @@ export function providerTurnProperties(
     reportVersion: REPORT_VERSION,
     provider: report.driver,
     terminalStatus: providerTurn.status,
+    failureReason:
+      providerTurn.status === "failed" ? (report.failureReason ?? "unknown") : undefined,
     usageStatus: usage?.usageStatus ?? "unavailable",
     usageScope: usage?.usageScope ?? "main_agent",
     usageReported: usage !== undefined,
@@ -442,7 +471,11 @@ export class RequestUsageLedger {
     if (this.settled.has(report.runId)) return undefined;
     this.settled.add(report.runId);
     evictOldest(this.settled);
-    const entry = this.open.get(report.runId);
+    const entry =
+      this.open.get(report.runId) ??
+      (report.status === "failed" && report.failureReason
+        ? newEntry(undefined, undefined, false)
+        : undefined);
     this.open.delete(report.runId);
     this.itemsBeforeStart.delete(report.runId);
     if (entry === undefined) return undefined;
@@ -481,6 +514,7 @@ export class RequestUsageLedger {
       requestKind: requestKind(entry.context?.origin),
       restartContinuation: entry.context?.restartContinuation === true ? true : undefined,
       terminalStatus: report.status,
+      failureReason: report.status === "failed" ? (report.failureReason ?? "unknown") : undefined,
       lifecycleObserved,
       ...selectionProperties(entry.context, label),
       providerTurns: root.length,
