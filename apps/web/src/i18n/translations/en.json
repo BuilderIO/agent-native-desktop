@@ -14,7 +14,7 @@
   "00b3bcbd7f9c1a05": "Quit Handy and move native-apps/handy/profile to a safe place to keep your earlier files. Then try again.",
   "58d9e3bdf204399f": "A newer Handy used this library. Update Agent-Native or install the latest Handy from its publisher.",
   "f7a515d86a8ec719": "Handy has changed. Keep your current version and update Agent-Native.",
-  "6bfcff43a468feb1": "This removes Handy and its mods. Your history, settings, models and chats stay on this Mac.",
+  "a13c23c90e6acb46": "This removes Handy and its mods. Your history, settings, models and chats stay on this Mac. To remove Handy from Login Items, turn off Launch on Startup in Handy’s Advanced settings first.",
   "a777605d848991b0": "Download a speech model once to dictate offline or transcribe audio files on your Mac with Handy. Paste a result from History or choose a Handy JSON file to edit a copy.",
   "94e157fe32cd2e05": "Turn a meeting recording into a transcript and a summary on your Mac. Export the summary, transcript and memo together as Markdown to use both review tools.",
   "df1eec220dd9c9ec": "Transcribe a recording with Apple Speech",
