@@ -72,7 +72,9 @@ found = try ends(s + t + line("source=\"s\" target=\"t\""))
 precondition(found.map(\.title) == ["Start not connected", "End not connected"])
 precondition(found.allSatisfy { $0.before == "Not connected" && $0.after == "Not connected" })
 // Shapes inside a group keep their near-shape hint.
-let group = box("g", "", 200, 200, width: 300, height: 100) + box("c", "C", 100, 0, parent: "g")
+let container = box("g", "", 200, 200, width: 300, height: 100)
+    .replacingOccurrences(of: "vertex=\"1\"", with: "vertex=\"1\" style=\"group\" connectable=\"0\"")
+let group = container + box("c", "C", 100, 0, parent: "g")
 found = try ends(a + group + line("source=\"a\"", [("targetPoint", 290, 220)]))
 precondition(found.map(\.title) == ["End near C"] && found[0].detail.contains("10 units"))
 // The 12-unit hint boundary.
@@ -84,4 +86,47 @@ precondition(found.map(\.title) == ["End not connected"])
 let before = original.pages.map { $0.cells.values.map { "\($0)" }.sorted() }
 _ = try original.looseEnds()
 precondition(original.pages.map { $0.cells.values.map { "\($0)" }.sorted() } == before)
+
+func hide(_ cell: String) -> String { cell.replacingOccurrences(of: " parent=", with: " visible=\"0\" parent=") }
+let free = [("sourcePoint", 500.0, 500.0), ("targetPoint", 700.0, 500.0)]
+// Hidden layers, hidden groups and hidden shapes.
+let layer = "<mxCell id=\"layer\" parent=\"0\" visible=\"0\"/>"
+found = try ends(layer + line("", free, parent: "layer"))
+precondition(found.isEmpty)
+found = try ends(hide(container) + line("", free, parent: "g"))
+precondition(found.isEmpty)
+found = try ends(hide(line("", free)))
+precondition(found.isEmpty)
+found = try ends(a + hide(b) + line("source=\"a\"", [("targetPoint", 295, 20)]))
+precondition(found.map(\.title) == ["End not connected"])
+// Group containers are not shapes.
+found = try ends(a + group + line("source=\"a\"", [("targetPoint", 210, 280)]))
+precondition(found.map(\.title) == ["End not connected"])
+// No point, an empty id and a deleted id are all free ends.
+for attributes in ["source=\"a\"", "source=\"a\" target=\"\"", "source=\"a\" target=\"gone\""] {
+    found = try ends(a + line(attributes))
+    precondition(found.map(\.title) == ["End not connected"] && found[0].detail == "Line #e")
+}
+// Long lists are capped, near ends first, and large pages are not refused.
+func report(_ cells: String) throws -> (findings: [Diagram.Finding], omitted: Int) {
+    try Diagram(Data("<mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>\(cells)</root></mxGraphModel>".utf8))
+        .looseEndReport()
+}
+let boxes = (0..<2000).map { box("n\($0)", "N\($0)", ($0 % 50) * 300, ($0 / 50) * 200) }.joined()
+let lines = (0..<1300).map { line("", [("sourcePoint", -5000, -5000), ("targetPoint", -6000, -6000)])
+    .replacingOccurrences(of: "id=\"e\"", with: "id=\"l\($0)\"") }.joined()
+let close = line("", [("sourcePoint", -9000, -9000), ("targetPoint", -5, 20)])
+    .replacingOccurrences(of: "id=\"e\"", with: "id=\"z\"")
+let many = try report(boxes + lines + close)
+precondition(many.findings.count == 500 && many.omitted == 2102)
+precondition(many.findings[0].title == "End near N0" && many.findings[0].before == "Not connected")
+// Long names are shortened and the position comes first.
+let long = String(repeating: "x", count: 5000)
+found = try ends(box("a", long, 0, 0) + line("source=\"a\" value=\"\(long)\"", [("targetPoint", 700, 500)]))
+precondition(found[0].before.count == 80 && found[0].detail.count < 120 && found[0].detail.hasPrefix("(700, 500)"))
+// HTML labels decode their entities.
+let html = box("a", "R&amp;amp;D &amp;lt;x&amp;gt; &amp;quot;q&amp;quot; &amp;#39;s", 0, 0)
+    .replacingOccurrences(of: "vertex=\"1\"", with: "vertex=\"1\" style=\"rounded=0;html=1;\"")
+found = try ends(html + line("source=\"a\"", [("targetPoint", 700, 500)]))
+precondition(found[0].before == "R&D <x> \"q\" 's")
 print("Diagram review passed")
