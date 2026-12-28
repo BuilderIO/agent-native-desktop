@@ -1327,6 +1327,16 @@ export function createEditorSourceEditions(
       await NodeFSP.writeFile(readyMarker, `${spec.revision}\n`);
     }
 
+    async function angularPackageScript(packages: string) {
+      const source = await NodeFSP.readFile(NodePath.join(packages, "build-packages.js"), "utf8");
+      const safe = source.replace(
+        "execAsync(`cd ${pluginPath} && ${plugin.buildCommand}`)",
+        "execAsync(plugin.buildCommand, { cwd: pluginPath })",
+      );
+      if (safe === source) throw new Error("Check the Super Productivity package build command.");
+      return safe;
+    }
+
     async function angularReady(workspace: string) {
       const marker = NodePath.join(workspace, ".agent-native-angular-prereqs-ready");
       return (
@@ -1367,22 +1377,18 @@ export function createEditorSourceEditions(
       npmEnv.PATH = [bin.path, npm.env.PATH].join(NodePath.delimiter);
 
       // Upstream interpolates an unquoted absolute path into a shell command.
-      // Run a sibling copy with cwd instead so Application Support and other
-      // user-chosen paths never become shell syntax. Leave the checkout intact.
+      // Keep the runner outside the checkout even if the process is killed.
+      // Its only relative dependency and __dirname lookup are in plugin-dev.
       const packages = NodePath.join(workspace, "packages");
-      const source = await NodeFSP.readFile(NodePath.join(packages, "build-packages.js"), "utf8");
-      const script = NodePath.join(packages, `.build-${NodeCrypto.randomUUID()}.cjs`);
-      const safe = source.replace(
-        "execAsync(`cd ${pluginPath} && ${plugin.buildCommand}`)",
-        "execAsync(plugin.buildCommand, { cwd: pluginPath })",
+      const script = NodePath.join(bin.path, "runner", "build-packages.cjs");
+      await NodeFSP.mkdir(NodePath.dirname(script));
+      await NodeFSP.symlink(
+        NodePath.join(packages, "plugin-dev"),
+        NodePath.join(NodePath.dirname(script), "plugin-dev"),
+        "dir",
       );
-      if (safe === source) throw new Error("Check the Super Productivity package build command.");
-      await NodeFSP.writeFile(script, safe, { flag: "wx" });
-      try {
-        await run(spec, workspace, "node", [script], { env: npmEnv, timeout: 900_000 });
-      } finally {
-        await NodeFSP.rm(script, { force: true });
-      }
+      await NodeFSP.writeFile(script, await angularPackageScript(packages), { flag: "wx" });
+      await run(spec, workspace, "node", [script], { env: npmEnv, timeout: 900_000 });
       await NodeFSP.writeFile(readyMarker, `plugins:${spec.revision}\n`);
     }
 
@@ -1550,6 +1556,23 @@ export function createEditorSourceEditions(
           .split("\n")
           .filter(Boolean);
         for (const file of [...changed, ...untracked]) {
+          // Recover a killed older build only when the untracked runner still
+          // matches exactly. Leave unrelated files and edits alone.
+          if (
+            spec.kind === "node-angular" &&
+            /^packages\/\.build-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.cjs$/.test(file) &&
+            untracked.includes(file)
+          ) {
+            const path = NodePath.join(workspace, file);
+            if (
+              (await NodeFSP.lstat(path)).isFile() &&
+              (await NodeFSP.readFile(path, "utf8")) ===
+                (await angularPackageScript(NodePath.dirname(path)))
+            ) {
+              await NodeFSP.rm(path, { force: true });
+              continue;
+            }
+          }
           if (!sourcePathAllowed(spec, file, "base")) {
             const allowedLabel =
               spec.kind === "rust-trunk"
