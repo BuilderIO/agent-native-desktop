@@ -829,6 +829,17 @@ export function subscribeActiveEditor(listener: (id: string | null) => void) {
     listener(previous);
   });
 }
+export function subscribeEditorModLoad(id: string, listener: () => void) {
+  let previous = liveTab(id);
+  return subscribe(() => {
+    const tab = liveTab(id);
+    if (tab?.pendingMods === previous?.pendingMods && tab?.loadingMods === previous?.loadingMods)
+      return;
+    previous = tab;
+    listener();
+  });
+}
+
 export function subscribeEditorMod(id: string, mod: string, listener: (enabled: boolean) => void) {
   let previous: boolean | undefined;
   function update() {
