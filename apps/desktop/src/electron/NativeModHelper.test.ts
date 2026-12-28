@@ -29,15 +29,18 @@ it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   },
 );
 
-it.skipIf(HostProcess.Platform.defaultValue() === "win32")("stops trying once it is stopped", async () => {
-  const helper = createNativeModHelper(
-    async () => ({ file: "/usr/bin/false", args: [] }),
-    "Could not start.",
-    5,
-  );
-  const started = helper.start(1, "/App.app");
-  const refused = expect(started).rejects.toThrow("Could not start.");
-  await NodeTimersPromises.setTimeout(50);
-  helper.stop();
-  await refused;
-});
+it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "stops trying once it is stopped",
+  async () => {
+    const helper = createNativeModHelper(
+      async () => ({ file: "/usr/bin/false", args: [] }),
+      "Could not start.",
+      5,
+    );
+    const started = helper.start(1, "/App.app");
+    const refused = expect(started).rejects.toThrow("Could not start.");
+    await NodeTimersPromises.setTimeout(50);
+    helper.stop();
+    await refused;
+  },
+);
