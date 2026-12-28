@@ -25,6 +25,43 @@ async function regular(file: string, limit = 16_384) {
   return NodeFSP.readFile(file, "utf8");
 }
 
+/** A removed full-source folder may leave an an-mod receipt that prevents a fresh install.
+ * Only forget a receipt for the exact missing checkout in this mod's own folder. */
+export async function forgetMissingCliApp(home: string, parent: string, repo: string) {
+  const id =
+    NodePath.basename(repo)
+      .toLowerCase()
+      .replace(/[^a-z0-9-]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "app-" + hash(repo).slice(0, 12);
+  const root = join(parent, id);
+  const file = join(home, ".agent-native/mods/apps", hash(parent + "\n" + id) + ".json");
+  const receipt = await regular(file).catch(() => undefined);
+  if (receipt === undefined) return;
+  try {
+    await NodeFSP.lstat(root);
+    return;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
+  }
+  if ((await regular(file).catch(() => undefined)) !== receipt) return;
+  let saved: { root?: unknown; id?: unknown } | null;
+  try {
+    saved = JSON.parse(receipt);
+  } catch {
+    saved = null;
+  }
+  if (saved?.root === root && saved.id === id) {
+    await NodeFSP.rm(file, { force: true });
+  } else if (!saved?.root && !saved?.id) {
+    // The CLI reads every matching .json before installing. Preserve damaged bytes out of its way.
+    await NodeFSP.rename(file, file + "." + NodeCrypto.randomUUID() + ".invalid").catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      },
+    );
+  }
+}
+
 async function readApp(home: string, key: string) {
   if (!/^cli-[a-f0-9]{64}$/.test(key)) throw new Error("Invalid an-mod ID.");
   const file = join(home, ".agent-native/mods/apps", key.slice(4) + ".json");

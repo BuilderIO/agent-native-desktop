@@ -1,4 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Hands pinned public GitHub app installs to the an-mod CLI in a separate process group with bounded timeout and abort teardown.
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFSP from "node:fs/promises";
@@ -231,7 +233,12 @@ export function cliError(error: unknown) {
     return "This install needs an-mod 0.2.7 or a compatible update. That version is unavailable from npm. Try again later.";
   const out = (error as { stdout?: unknown } | null)?.stdout;
   try {
-    const message = (JSON.parse(typeof out === "string" ? out : "") as { error?: unknown }).error;
+    const { state, error: message } = JSON.parse(typeof out === "string" ? out : "") as {
+      state?: unknown;
+      error?: unknown;
+    };
+    if (state === "needs_resolution")
+      return m(msg("This mod doesn’t fit this version of the app. Ask your agent to adapt it."));
     if (typeof message === "string" && message.trim()) {
       const text = message
         .replace(/[\p{Cc}\p{Bidi_Control}]+/gu, " ")
