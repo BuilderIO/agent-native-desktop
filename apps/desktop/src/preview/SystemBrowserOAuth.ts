@@ -4,7 +4,7 @@ import { webContents } from "electron";
 
 export const OAUTH_HANDOFF_HEADER = "X-Agent-Native-OAuth-Handoff";
 const GOOGLE_CONNECTION_START =
-  /\/_agent-native\/connections\/oauth\/(?:gmail|google_calendar|google_docs|google_drive|bigquery|google_sheets|google_slides)\/start$/;
+  /\/_agent-native\/connections\/oauth\/(?:google_[a-z0-9_]+|gmail|bigquery)\/start$/;
 const GOOGLE_SIGN_IN_PATH = "/_agent-native/google/auth-url";
 const PENDING_TTL_MS = 30 * 60_000;
 const GOOGLE_AUTHORIZE_PATHS = new Set(["/o/oauth2/auth", "/o/oauth2/v2/auth"]);
