@@ -17,7 +17,66 @@ export const appFlowyMentionsSha256 =
 export const appFlowyMarkdownSha256 =
   "f8aa82eedfb68e8724a56140454dd56f05ecde3b4b4885a428148eba147d6e66";
 
+/**
+ * An app built from source on this Mac and published as its own app bundle.
+ * `{profileDir}`, `{appDir}` and `{service}` in build environment values are filled in by Desktop.
+ */
+export interface NativeApp {
+  /** Folder for the source and built editions, beside the other editors. */
+  readonly dataDir: string;
+  /** Folder for the running app's own data, beside the editor source folder. */
+  readonly profileDir: string;
+  readonly name: string;
+  /** Name of the published bundle and of the executable inside it. */
+  readonly executable: string;
+  readonly bundleId: string;
+  /** Field of the saved edition that records the published executable. */
+  readonly hashKey: "mailCraftHash";
+  readonly build: {
+    readonly tool: "cargo";
+    readonly args: readonly string[];
+    /** Relative to the Cargo target folder. */
+    readonly binary: string;
+    readonly env: Readonly<Record<string, string>>;
+    readonly timeoutMs: number;
+  };
+  /** Checked-in property list template, relative to the source checkout. */
+  readonly infoPlist: {
+    readonly template: string;
+    readonly upstreamBundleId: string;
+    /** Removed so the private build does not register for the system's files or links. */
+    readonly handlers: RegExp;
+  };
+  readonly icon: { readonly from: string; readonly to: string };
+  /** The source file every checkout must have, relative to the overridden `webDir`. */
+  readonly entryFile: string;
+  /** What the first build asks the user to accept. */
+  readonly notice: {
+    readonly downloadGB: number;
+    readonly freeGB: number;
+    readonly minutes: number;
+  };
+  /** Lines of the workspace guide an agent reads before editing. */
+  readonly guide: { readonly editing: string; readonly keep: string };
+  /** Source fields that differ from the same app's browser build. */
+  readonly overrides: {
+    readonly webDir: string;
+    readonly editableRoots: readonly string[];
+    readonly baseOnlyPaths: readonly string[];
+  };
+}
+
+/** The spec for an app's Mac build: native fields replace those of its browser build. */
+export function nativeAppSpec<Spec extends { readonly macApp?: NativeApp }>(spec: Spec): Spec {
+  const app = spec.macApp;
+  return app ? { ...spec, ...app.overrides, native: app, requiresLocalEdition: true } : spec;
+}
+
 interface EditorCapabilities {
+  /** Set only on the resolved Mac spec. See `nativeAppSpec`. */
+  readonly native?: NativeApp;
+  /** How the app is built on a Mac, when that differs from the browser build. */
+  readonly macApp?: NativeApp;
   readonly extraExtensions?: readonly string[];
   readonly baseOnlyPaths?: readonly string[];
   readonly isolate?: boolean;
@@ -39,7 +98,7 @@ export const drawingCapabilities = {
   finalize: "localFonts",
 } as const satisfies EditorCapabilities;
 
-export interface RustTrunkEditorSourceSpec {
+export interface RustTrunkEditorSourceSpec extends EditorCapabilities {
   readonly kind: "rust-trunk";
   readonly id:
     | "figcraft"
@@ -69,7 +128,7 @@ export interface RustTrunkEditorSourceSpec {
   readonly cargoProfile: string;
   readonly cargoFeatures?: readonly string[];
   /** Defaults to `trunk build`. `xtask-web` runs the repository's own `cargo xtask web --dev` bundler. */
-  readonly build?: "xtask-web" | "mailcraft-mac";
+  readonly build?: "xtask-web";
   readonly wasmBindgen: "0.2.129" | "0.2.130";
   readonly minRustMinor: number;
   /** Its build scripts link Apple's own libraries, which the bundled linker does not have. */
@@ -996,6 +1055,43 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "mailcraft_canvas",
     editableRoots: ["apps/mailcraft-web/", "crates/"],
+    macApp: {
+      dataDir: "mailcraft-mac",
+      profileDir: "mailcraft",
+      name: "MailCraft",
+      executable: "MailCraft",
+      bundleId: "com.agentnative.mailcraft.edition",
+      hashKey: "mailCraftHash",
+      build: {
+        tool: "cargo",
+        args: ["build", "--release", "--locked", "-p", "mailcraft"],
+        binary: "release/mailcraft",
+        env: {
+          MAILCRAFT_EDITION_ROOT: "{profileDir}",
+          MAILCRAFT_APP_DIR: "{appDir}",
+          MAILCRAFT_KEYCHAIN_SERVICE: "{service}",
+          MACOSX_DEPLOYMENT_TARGET: "11.0",
+        },
+        timeoutMs: 3_600_000,
+      },
+      infoPlist: {
+        template: "packaging/macos/Info.plist.in",
+        upstreamBundleId: "io.github.billsecond.mailcraft",
+        handlers: /<!-- Files MailCraft opens:[\s\S]*?(?=<\/dict>\s*<\/plist>)/,
+      },
+      icon: { from: "assets/app-icon/mailcraft.icns", to: "MailCraft.icns" },
+      entryFile: "main.rs",
+      notice: { downloadGB: 2, freeGB: 11, minutes: 40 },
+      guide: {
+        editing: "You are editing upstream Rust for the macOS app.",
+        keep: "- Keep the native mailbox and sign-in behavior intact.",
+      },
+      overrides: {
+        webDir: "apps/mailcraft/src",
+        editableRoots: ["apps/mailcraft/src/", "crates/"],
+        baseOnlyPaths: ["apps/mailcraft/Cargo.toml"],
+      },
+    },
   },
   {
     kind: "rust-trunk",

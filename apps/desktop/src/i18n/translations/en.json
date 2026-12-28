@@ -272,8 +272,6 @@
   "4596eaaece41ed69": "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
   "a116d701bab19e70": "Close OpenCode? Running agents may be interrupted.",
   "ff3258fe4fa69e23": "Close Actual Budget? Unsaved changes may be lost.",
-  "e1259233057dfa8d": "Build MailCraft for Mac?",
-  "346a611e22176a2c": "The first build downloads the source, dependencies and any missing tools. Allow about 2 GB of downloads, 11 GB of free space and up to 40 minutes. After an update or mod, macOS may ask again to use your saved mail passwords.",
   "1a1f6c37865a03ce": "Build",
   "580774b29b1a5a39": ["Try “", ["title"], "” in your app?"],
   "e2fba3a4956129df": "This mod has not been tested with your version. Its code can use the app’s access to your files and data. You check the change before keeping it.",
@@ -342,7 +340,6 @@
   "47e42d183b693f86": "Allow once",
   "73b20759b4476933": "A local process requested this change through the Claude Desktop connector.",
   "d77c43c169931811": "This app can’t save this file in Agent-Native yet.",
-  "cd77838e7bccb0ef": "Quit MailCraft first so it can save your work.",
   "958706a073deea9e": "MailCraft is already opening.",
   "8a90c5a0c0eaa0d4": "Quit MailCraft before choosing a mailbox.",
   "fc32d5aee9d67144": "The previous mailbox could not be found.",
@@ -372,5 +369,17 @@
   "e6dbcb1f0ba532af": "This sign-in link is not valid.",
   "767e3b24cdb94f9d": "Sign-in was not completed. You can close this tab.",
   "648572415646fa97": "Signed in. You can close this tab and return to the app.",
-  "444b911c0f1addfb": "Sign-in took too long. Try again."
+  "444b911c0f1addfb": "Sign-in took too long. Try again.",
+  "121929dbba12f444": "After an update or mod, macOS may ask again to use your saved mail passwords.",
+  "a5d9f73400130316": ["Build ", ["app"], " for Mac?"],
+  "7c99c1eef37c2de3": [
+    "The first build downloads the source, dependencies and any missing tools. Allow about ",
+    ["download"],
+    " GB of downloads, ",
+    ["free"],
+    " GB of free space and up to ",
+    ["minutes"],
+    " minutes."
+  ],
+  "44d396306ac993a1": ["Quit ", ["app"], " first so it can save your work."]
 }
