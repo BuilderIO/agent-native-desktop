@@ -1,5 +1,6 @@
 import AppKit
 import CoreAudio
+import CoreMIDI
 
 struct AudioFailure: LocalizedError {
   let message: String
@@ -92,6 +93,66 @@ func audioSnapshot() throws -> [String: Any] {
     "inputId": current, "input": current == kAudioObjectUnknown ? "No input" : try name(current),
     "devices": devices,
   ]
+}
+
+// Deliver only MIDI 1 channel voice messages. No output port or system messages.
+// Bound work on the CoreMIDI callback thread. On overrun, disconnect so the
+// guest releases held keys and the sustain pedal instead of losing note-offs.
+private let keyboardSlots = DispatchSemaphore(value: 1024)
+@available(macOS 12, *)
+func receiveKeyboard(_ events: UnsafePointer<MIDIEventList>) {
+  MIDIEventListForEachEvent(events, { _, _, message in
+    guard message.type.rawValue == 2 else { return }
+    let voice = message.channelVoice1
+    let kind = UInt8(voice.status.rawValue)
+    let status = (kind << 4) | voice.channel
+    let bytes: [UInt8]
+    switch kind {
+    case 0x8, 0x9: bytes = [status, voice.note.number, voice.note.velocity]
+    case 0xA: bytes = [status, voice.polyPressure.noteNumber, voice.polyPressure.pressure]
+    case 0xB: bytes = [status, voice.controlChange.index, voice.controlChange.data]
+    case 0xC: bytes = [status, voice.program]
+    case 0xD: bytes = [status, voice.channelPressure]
+    case 0xE: bytes = [status, UInt8(voice.pitchBend & 127), UInt8(voice.pitchBend >> 7)]
+    default: return
+    }
+    guard keyboardSlots.wait(timeout: .now()) == .success else { _exit(1) }
+    DispatchQueue.main.async {
+      defer { keyboardSlots.signal() }
+      print(bytes.map(String.init).joined(separator: " "))
+      fflush(stdout)
+    }
+  }, nil)
+}
+
+if CommandLine.arguments.contains("--midi-input") {
+  guard #available(macOS 12, *) else { exit(1) }
+  var client = MIDIClientRef()
+  var port = MIDIPortRef()
+  var sources = Set<MIDIEndpointRef>()
+  func connectInputs() {
+    let live = Set((0..<MIDIGetNumberOfSources()).map { MIDIGetSource($0) })
+    sources.formIntersection(live)
+    for input in live.subtracting(sources) where MIDIPortConnectSource(port, input, nil) == noErr {
+      sources.insert(input)
+    }
+  }
+  guard MIDIClientCreateWithBlock("openDAW" as CFString, &client, { _ in
+    DispatchQueue.main.async { connectInputs() }
+  }) == noErr,
+    MIDIInputPortCreateWithProtocol(client, "Keyboard" as CFString, ._1_0, &port, { events, _ in
+      receiveKeyboard(events)
+    }) == noErr
+  else { exit(1) }
+  connectInputs()
+  print("ready")
+  fflush(stdout)
+  DispatchQueue.global().async {
+    _ = readLine()
+    exit(0)
+  }
+  RunLoop.main.run()
+  exit(0)
 }
 
 if CommandLine.arguments.contains("--inspect") {

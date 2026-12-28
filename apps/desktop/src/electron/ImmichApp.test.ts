@@ -5,7 +5,12 @@ import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { createImmichApp } from "./ImmichApp.ts";
-import { immichCompose, missingImmichVolumes, startImmichRuntime } from "./ImmichRuntime.ts";
+import {
+  immichCompose,
+  missingImmichVolumes,
+  retryDownload,
+  startImmichRuntime,
+} from "./ImmichRuntime.ts";
 import { LOCAL_WEB_TOKEN_HEADER } from "./LocalWebGateway.ts";
 
 vi.mock("./ImmichRuntime.ts", async (original) => ({
@@ -18,6 +23,10 @@ it("keeps Immich isolated, with no published ports, host media mounts or floatin
   const config = immichCompose(id);
   expect(config.networks.default.internal).toBe(true);
   expect(config.services.server.environment.IMMICH_HOST).toBe("127.0.0.1");
+  // Only the one-off model download leaves the private network, without the library.
+  expect(
+    Object.entries(config.services).filter(([, service]) => "networks" in service),
+  ).toMatchObject([["models", { networks: ["download"], volumes: ["models:/cache"] }]]);
   for (const service of Object.values(config.services)) {
     expect(service).not.toHaveProperty("ports");
     expect(service.image).toMatch(/@sha256:[a-f0-9]{64}$/);
@@ -42,6 +51,21 @@ it("refuses foreign volumes and never fills gaps in an initialized library", () 
   expect(() => missingImmichVolumes(id, id + "-database:another", false)).toThrow(
     "could not verify",
   );
+});
+
+it("retries a download that fails for a moment, then gives up or stops when cancelled", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const flaky = async () => {
+    if (++calls < 3) throw new Error("not found");
+    return "pulled";
+  };
+  expect(await retryDownload(flaky, controller.signal, 0)).toBe("pulled");
+  calls = -10;
+  await expect(retryDownload(flaky, controller.signal, 0)).rejects.toThrow("not found");
+  expect(calls).toBe(-5);
+  controller.abort(new Error("cancelled"));
+  await expect(retryDownload(flaky, controller.signal, 0)).rejects.toThrow("cancelled");
 });
 
 it("preserves the library identity, guest storage and independent mod choices on removal", async () => {

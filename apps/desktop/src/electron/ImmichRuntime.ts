@@ -4,6 +4,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { supportsImmich } from "@t3tools/shared/localWebApps";
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
@@ -11,27 +12,48 @@ import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 export const IMMICH_VERSION = "3.4.3";
 const image =
   "ghcr.io/immich-app/immich-server@sha256:28d427a66d98fd2812211fb596639eab213d3450472b458601cf8de8d2e81440";
+const mlImage =
+  "ghcr.io/immich-app/immich-machine-learning@sha256:a8a8c972335745250e80b45d4bbaa5f011c3d66f17729f4ecb0ce9147d07525d";
 const volumes = ["library", "database", "queue", "private"];
+// Downloaded search and face models. A replaceable cache, so it is not part of the library.
+const modelVolume = "models";
 const owner = "com.agent-native.immich.library";
 const passwordFile = "/private/database";
 const databaseSecret = "private:/private:ro";
+const mlEnvironment = { MACHINE_LEARNING_MODEL_REVISION: "v2", HF_HUB_DISABLE_TELEMETRY: "1" };
+// The models Immich's default settings name. Loading them once downloads them.
+const preload = {
+  MACHINE_LEARNING_PRELOAD__CLIP__TEXTUAL: "ViT-B-32__openai",
+  MACHINE_LEARNING_PRELOAD__CLIP__VISUAL: "ViT-B-32__openai",
+  MACHINE_LEARNING_PRELOAD__FACIAL_RECOGNITION__DETECTION: "buffalo_l",
+  MACHINE_LEARNING_PRELOAD__FACIAL_RECOGNITION__RECOGNITION: "buffalo_l",
+  MACHINE_LEARNING_PRELOAD__OCR__DETECTION: "PP-OCRv5_mobile",
+  MACHINE_LEARNING_PRELOAD__OCR__RECOGNITION: "PP-OCRv5_mobile",
+};
+const mlHealthcheck = (retries: number) => ({
+  test: ["CMD", "python3", "healthcheck.py"],
+  interval: "5s",
+  retries,
+});
 
-// Each launch gets fresh containers and a private network. Only the four explicitly owned
+// Each launch gets fresh containers and a private network. Only the explicitly owned
 // volumes survive. The database secret is created and read entirely inside that network.
+// Only the one-off model download can reach the internet, and it never sees the library.
 export function immichCompose(library: string) {
   if (!/^an-immich-[a-f0-9]{32}$/.test(library)) throw new Error("Invalid Immich library.");
   const initialized = { condition: "service_completed_successfully" };
   const healthy = { condition: "service_healthy" };
   return {
-    networks: { default: { internal: true } },
+    networks: { default: { internal: true }, download: {} },
     volumes: Object.fromEntries(
-      volumes.map((name) => [name, { external: true, name: library + "-" + name }]),
+      [...volumes, modelVolume].map((name) => [
+        name,
+        { external: true, name: library + "-" + name },
+      ]),
     ),
     configs: {
       settings: {
         content: JSON.stringify({
-          machineLearning: { enabled: false },
-          map: { enabled: false },
           newVersionCheck: { enabled: false },
           passkey: { enabled: false },
         }),
@@ -77,10 +99,32 @@ export function immichCompose(library: string) {
         volumes: ["queue:/data"],
         healthcheck: { test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"], interval: "3s" },
       },
+      models: {
+        image: mlImage,
+        profiles: ["models"],
+        networks: ["download"],
+        logging: { driver: "none" },
+        environment: {
+          ...mlEnvironment,
+          ...preload,
+          IMMICH_HOST: "127.0.0.1",
+          MACHINE_LEARNING_WORKER_TIMEOUT: "1800",
+        },
+        volumes: ["models:/cache"],
+        healthcheck: mlHealthcheck(360),
+      },
+      // The server finds it under this name.
+      "immich-machine-learning": {
+        image: mlImage,
+        logging: { driver: "none" },
+        environment: mlEnvironment,
+        volumes: ["models:/cache"],
+        healthcheck: mlHealthcheck(60),
+      },
       server: {
         image,
         logging: { driver: "none" },
-        depends_on: { database: healthy, redis: healthy },
+        depends_on: { database: healthy, redis: healthy, "immich-machine-learning": healthy },
         environment: {
           IMMICH_HOST: "127.0.0.1",
           IMMICH_CONFIG_FILE: "/settings.json",
@@ -172,7 +216,7 @@ export async function localImmichDocker(root: string) {
       PATH: [...paths, "/bin"].join(":"),
     },
   };
-  function run(args: string[], signal?: AbortSignal, input?: string) {
+  function run(args: string[], signal?: AbortSignal, input?: string, timeout = 900_000) {
     return new Promise<string>((resolve, reject) => {
       const child = NodeChildProcess.execFile(
         binary,
@@ -180,7 +224,7 @@ export async function localImmichDocker(root: string) {
         {
           ...options,
           signal,
-          timeout: 900_000,
+          timeout,
           maxBuffer: 1024 * 1024,
           encoding: "utf8",
         },
@@ -213,15 +257,107 @@ async function project(base: string, signal: AbortSignal) {
   }
   await engine.run(["version", "--format", "{{.Server.Version}}"], signal);
   const name = "an-immich-run-" + NodeCrypto.randomUUID();
-  const compose = (args: string[], signal?: AbortSignal) =>
-    engine.run(["compose", "--project-name", name, "--file", "-", ...args], signal, config);
+  const compose = (args: string[], signal?: AbortSignal, timeout?: number) =>
+    engine.run(
+      ["compose", "--project-name", name, "--file", "-", ...args],
+      signal,
+      config,
+      timeout,
+    );
   return { root, library, compose, engine };
+}
+
+// Registries sometimes answer "not found" for a pinned image that is there a moment later.
+export async function retryDownload<T>(
+  download: () => Promise<T>,
+  signal: AbortSignal,
+  wait = 3000,
+) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await download();
+    } catch (error) {
+      signal.throwIfAborted();
+      if (attempt === 5) throw error;
+      await NodeTimersPromises.setTimeout(attempt * wait, undefined, { signal });
+    }
+  }
+}
+
+// Nothing is contacted when every image is already on this computer.
+const pullImages = ({ compose }: Awaited<ReturnType<typeof project>>, signal: AbortSignal) =>
+  retryDownload(() => compose(["pull", "--quiet", "--policy", "missing"], signal), signal);
+
+// Runs on Get and again on Open, so a library from an older install gets the models too.
+async function fetchModels(
+  { root, library, compose, engine }: Awaited<ReturnType<typeof project>>,
+  signal: AbortSignal,
+) {
+  const volume = library + "-" + modelVolume;
+  const listed = () =>
+    engine.run(
+      [
+        "volume",
+        "ls",
+        "--filter",
+        "name=^" + volume + "$",
+        "--format",
+        '{{.Name}}:{{.Label "' + owner + '"}}',
+      ],
+      signal,
+    );
+  const before = await listed();
+  if (before && before !== volume + ":" + library) {
+    throw new Error("Immich could not verify the library volumes. Check your local Docker engine.");
+  }
+  const marker = NodePath.join(root, "models-ready");
+  const ready = await NodeFSP.readFile(marker, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return undefined;
+  });
+  if (before && ready === IMMICH_VERSION) return;
+  if (!before) {
+    await engine.run(["volume", "create", "--label", owner + "=" + library, volume], signal);
+  }
+  try {
+    await retryDownload(
+      () =>
+        compose(
+          [
+            "--profile",
+            "models",
+            "up",
+            "--detach",
+            "--quiet-pull",
+            "--wait",
+            "--wait-timeout",
+            "1800",
+            "--pull",
+            "missing",
+            "models",
+          ],
+          signal,
+          1_900_000,
+        ),
+      signal,
+    );
+  } catch (error) {
+    signal.throwIfAborted();
+    throw new Error(
+      "Immich could not download its search and face models. Check your internet connection and try again.",
+      { cause: error },
+    );
+  } finally {
+    await compose(["--profile", "models", "down", "--timeout", "5"]);
+  }
+  await NodeFSP.writeFile(marker, IMMICH_VERSION, { mode: 0o600 });
 }
 
 export async function installImmich(base: string, signal: AbortSignal, beforePublish?: () => void) {
   signal.throwIfAborted();
-  const { compose } = await project(base, signal);
-  await compose(["pull", "--quiet", "--policy", "missing"], signal);
+  const runtime = await project(base, signal);
+  await pullImages(runtime, signal);
+  await fetchModels(runtime, signal);
   signal.throwIfAborted();
   beforePublish?.();
   return IMMICH_VERSION;
@@ -282,6 +418,20 @@ async function prepareVolumes(
   if (!initialized) await NodeFSP.writeFile(marker, library, { flag: "wx", mode: 0o600 });
 }
 
+// Photos added before search and faces were on have neither. Immich only queues new uploads by
+// itself, so ask it for whatever is still missing. Finished photos are skipped.
+const queueMissing = `const { Queue } = require("bullmq");
+const add = async (name, job) => {
+  const queue = new Queue(name, { connection: { host: "redis" }, prefix: "immich_bull" });
+  await queue.add(job, { force: false }, { removeOnComplete: true, removeOnFail: true });
+  await queue.close();
+};
+Promise.all([
+  add("smartSearch", "SmartSearchQueueAll"),
+  add("faceDetection", "AssetDetectFacesQueueAll"),
+  add("ocr", "OcrQueueAll"),
+]).then(() => process.exit(0), () => process.exit(1));`;
+
 // Keep the server unpublished by streaming connections through the exact container.
 const connect = `const socket = require("node:net").connect(2283, "127.0.0.1");
 process.stdin.pipe(socket).pipe(process.stdout);
@@ -333,6 +483,8 @@ export async function startImmichRuntime(root: string, signal: AbortSignal) {
   const runtime = await project(root, signal);
   const { engine, compose } = runtime;
   await prepareVolumes(runtime, signal);
+  await pullImages(runtime, signal);
+  await fetchModels(runtime, signal);
   const attached = await engine.run(
     [
       "ps",
@@ -371,6 +523,10 @@ export async function startImmichRuntime(root: string, signal: AbortSignal) {
     );
     const container = await compose(["ps", "--quiet", "server"], signal);
     if (!/^[a-f0-9]{64}$/.test(container)) throw new Error("Immich did not start.");
+    // A failure here only delays indexing until the next launch.
+    await engine
+      .run(["exec", "-w", "/usr/src/app/server", container, "node", "-e", queueMissing], signal)
+      .catch(() => signal.throwIfAborted());
     bridge = await privateBridge(engine, container);
     signal.throwIfAborted();
     const monitor = engine.stream(["wait", container]);

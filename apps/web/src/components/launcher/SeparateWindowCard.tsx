@@ -56,7 +56,9 @@ export function SeparateWindowCard({
       <AppTile app={app} />
       <div className="space-y-1">
         <h2 className="text-base font-semibold tracking-tight">
-          {gt`${{ name: app.name }} is open in a separate window`}
+          {nativeLauncher(app.id)
+            ? app.name
+            : gt`${{ name: app.name }} is open in a separate window`}
         </h2>
         <p className="text-sm text-muted-foreground">{gt`You can still chat with it here.`}</p>
       </div>
