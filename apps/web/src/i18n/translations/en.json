@@ -40,6 +40,8 @@
   "c0d7dd6fa0aaa327": "Check captions and save WebVTT. SRT times can be inaccurate. The tool preserves them.",
   "8718fddf0088886c": "OpenWhispr needs an Apple silicon Mac with macOS 12 or later. Get downloads the app (376 MB). Setup requires Microphone access, even for file imports. For local transcription, download a speech model in OpenWhispr (about 556 MB for Ribbon 1).",
   "29324e500033b81e": "This profile needs a newer version of OpenWhispr. Both tools are off.",
+  "6001dd92cb7c0e4d": "This mod was blocked and can’t be installed.",
+  "2e900176b4eb0504": "A mod was blocked. Remove it in Apps & Mods before opening this app.",
   "95ba34741e361ff6": "OpenWhispr’s update button can’t install updates here. Update Agent-Native instead.",
   "58eadeec20c78134": "Both copies of OpenWhispr share Keychain items. Erasing local data in either copy can make saved API keys and sign-in unavailable in both.",
   "fac2c43fbd3dcdc6": "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",

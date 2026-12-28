@@ -173,6 +173,10 @@ const launcherErrorPrefix =
 export function formatLauncherError(error: unknown, fallback: string): string {
   if (!(error instanceof Error)) return fallback;
   const cleaned = error.message.trim().replace(launcherErrorPrefix, "").trim();
+  if (cleaned === "This mod was blocked and can’t be installed.")
+    return m(msg("This mod was blocked and can’t be installed."));
+  if (cleaned === "A mod was blocked. Remove it in Apps & Mods before opening this app.")
+    return m(msg("A mod was blocked. Remove it in Apps & Mods before opening this app."));
   return cleaned || fallback;
 }
 

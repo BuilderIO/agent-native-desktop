@@ -24,6 +24,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
+import type { CommunityVersions } from "./CommunitySafety.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -133,6 +134,7 @@ export function createSourceEditions(
   root: string,
   pin: string = t3Guest.revision,
   onWaiting: (waiting: boolean) => void = () => {},
+  community?: CommunityVersions,
 ) {
   const queued = new AbortController();
   if (!commit.test(pin)) throw new Error("Expected a pinned T3 commit.");
@@ -280,6 +282,8 @@ export function createSourceEditions(
   let checkpointTitle: string | undefined;
   let restoredFrom: string | undefined;
   async function publish(old: State, next: State) {
+    if (old.saved && old.saved.id !== next.saved?.id)
+      await community?.archive("t3", old.saved.sourceDigest);
     if (old.saved?.personal && next.saved && next.saved.id !== old.previous?.id)
       next.saved = { ...next.saved, personal: true };
     const stage = NodePath.join(root, NodeCrypto.randomUUID());
@@ -849,6 +853,7 @@ export function createSourceEditions(
       saved: previous,
       skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
     });
+    await community?.restorePrevious("t3", previous);
     return previous ? dist(previous) : undefined;
   }
   async function discard(reviewedPatch?: string) {
@@ -1064,6 +1069,11 @@ export function createSourceEditions(
     const repo = checkout(state.active);
     if (typeof target === "string") await verify(state.saved);
     const client = await restoreSource(target, state, repo, {
+      ...(community && {
+        checkRestore: (patch: string) =>
+          community.checkRestore("t3", patch, state.saved?.sourceDigest),
+        savedId: async () => (await read()).saved?.id,
+      }),
       personalEdition: () => personalEdition(state),
       valid: validPatch,
       history,

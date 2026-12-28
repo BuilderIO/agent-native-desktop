@@ -227,6 +227,7 @@ export interface EditorSourceStatus {
 type VerifyAsset = (name: string, data: Uint8Array) => boolean;
 
 export interface EditorActiveDist {
+  readonly original?: boolean;
   readonly verifyAsset?: VerifyAsset;
   readonly dir: string;
   readonly id: string;
@@ -246,6 +247,7 @@ export interface EditorPackageStatusInfo {
 }
 
 export interface EditorSourceEditionsOptions {
+  readonly community?: import("./CommunitySafety.ts").CommunityVersions;
   readonly keepUnfinishedOnRemove?: boolean;
   readonly servingEdition?: ((id: string, editionId: string) => boolean) | undefined;
   readonly beforeEditionSwitch?: (id: string) => Promise<void>;
@@ -1154,6 +1156,8 @@ export function createEditorSourceEditions(
     ) {
       // The app may have reopened while a build was running.
       if (old?.saved && old.saved.id !== next.saved?.id) await options.beforeEditionSwitch?.(id);
+      if (old?.saved && old.saved.id !== next.saved?.id && !isStock(old, old.saved))
+        await options.community?.archive(id, old.saved.sourceDigest);
       // Only later, independent changes can be shared from a private restore.
       if (
         old?.saved?.personal &&
@@ -3410,6 +3414,11 @@ export function createEditorSourceEditions(
       const repo = checkout(state.active);
       if (typeof target === "string") await verify(state.saved);
       await restoreSource(target, state, repo, {
+        ...(options.community && {
+          checkRestore: (patch: string) =>
+            options.community!.checkRestore(id, patch, state.saved?.sourceDigest),
+          savedId: async () => (await read())?.saved?.id,
+        }),
         personalEdition: () => personalEdition(state),
         valid: (patch) => validEditorPatch(spec, patch),
         history,
@@ -3454,6 +3463,13 @@ export function createEditorSourceEditions(
         };
       },
     });
+
+    function isStock(state: State, edition: Edition) {
+      return (
+        edition.sourceDigest === unmodifiedSource ||
+        edition.sourceDigest === state.stock?.sourceDigest
+      );
+    }
 
     function hasSavedMod(state: State | undefined) {
       return (
@@ -3958,6 +3974,7 @@ export function createEditorSourceEditions(
         saved: previous,
         skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
       });
+      await options.community?.restorePrevious(id, previous);
       previewing.delete(id);
       showingOriginal.delete(id);
       return status();
@@ -4696,6 +4713,8 @@ export function createEditorSourceEditions(
       }
       if (!plan) return;
       const { state, preserve } = plan;
+      if (state?.saved && !isStock(state, state.saved))
+        await options.community?.archive(id, state.saved.sourceDigest);
       // Keep personal source and its Git history out of both the active
       // inventory and the workspace path reused by a subsequent Get.
       const retained = preserve
@@ -4982,7 +5001,7 @@ export function createEditorSourceEditions(
       }
       if (showingOriginal.has(id) && state.saved) {
         const original = await originalDist(state);
-        if (original) return original;
+        if (original) return { ...original, original: true };
         if (!passive) showingOriginal.delete(id);
       }
       if (nativeMail) {
@@ -4991,6 +5010,7 @@ export function createEditorSourceEditions(
           dir: paths.appDir,
           id: state.saved.id,
           preview: false,
+          ...(isStock(state, state.saved) && { original: true }),
           ...(activeVersion ? { version: activeVersion } : {}),
         };
       }
@@ -5032,6 +5052,7 @@ export function createEditorSourceEditions(
             dir: paths.dist(edition),
             id: edition.id,
             preview: false,
+            ...(isStock(state, edition) && { original: true }),
             ...(editionVersion ? { version: editionVersion } : {}),
           };
         }
@@ -5204,6 +5225,10 @@ export function createEditorSourceEditions(
       ensureOriginal,
       activeDist: (passive = false) =>
         nativeMail && !passive ? serial(id, () => activeDist()) : activeDist(passive),
+      async modVersion() {
+        const state = await read();
+        return state?.saved && !isStock(state, state.saved) ? state.saved.id : undefined;
+      },
       async phoneVersion() {
         return (await read())?.saved?.id;
       },
@@ -5440,6 +5465,7 @@ export function createEditorSourceEditions(
       originalInFlight.set(id, { controller, promise });
       return promise;
     },
+    modVersion: (id: string) => appManager(id).modVersion(),
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),
     canLaunchMailCraft: () => appManager("mailcraft").canLaunchMailCraft(),

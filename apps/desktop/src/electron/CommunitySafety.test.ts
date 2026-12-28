@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { createCommunitySafety, patchSha } from "./CommunitySafety.ts";
 
 it("blocks the original, fitted bytes and Git revision across restart until that edition is removed", async () => {
@@ -80,6 +80,54 @@ it("reopens offline from the last validated revocations, installs never do, and 
       throw new Error("offline");
     }).assertAllowed("t3"),
   ).rejects.toThrow("Could not check");
+});
+
+it("retains legacy single-mod commits when a whole stack is removed", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stack-"));
+  const revision = "d".repeat(40);
+  const client = createCommunitySafety(root.path, async () => ({
+    status: 200,
+    json: { revoked: [revision] },
+  }));
+  await client.begin("figcraft", {
+    sha: patchSha("original"),
+    finalSha: patchSha("fitted"),
+    title: "First",
+    revision,
+  });
+  await client.keep("figcraft", "first");
+  await client.begin("figcraft", { sha: patchSha("second"), title: "Second" });
+  await client.keep("figcraft", "second");
+  await client.archive("figcraft", patchSha("both"));
+  await client.removed("figcraft");
+  for (const patch of ["original", "fitted", "both"])
+    await expect(client.checkRestore("figcraft", patch)).rejects.toThrow("blocked");
+  await expect(client.checkRestore("figcraft", "second")).resolves.toBeTypeOf("function");
+});
+
+it("shares withdrawal reads and reuses the answer for banners while new launches check again", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-ledger-"));
+  const origin = { title: "Board", sha: patchSha("board") };
+  let revoked: string[] = [];
+  const fetchList = vi.fn(async () => ({ status: 200, json: { revoked } }));
+  const client = createCommunitySafety(root.path, fetchList);
+  await client.begin("board", origin);
+  await client.keep("board", "saved");
+  const show = () => client.revokedInstalls(async () => "saved", "board");
+  await Promise.all([show(), show()]);
+  await show();
+  expect(fetchList).toHaveBeenCalledTimes(1);
+  revoked = [origin.sha];
+  await expect(client.assertAllowed("board")).rejects.toThrow("A mod was blocked");
+  await expect(show()).resolves.toMatchObject([{ latest: true }]);
+  expect(fetchList).toHaveBeenCalledTimes(2);
+  // A stale row cannot block a reinstalled stock app. Viewing the original temporarily
+  // doesn't change the saved version, which must remain protected when selected again.
+  await expect(client.revokedInstalls(async () => undefined)).resolves.toEqual([]);
+  await expect(show()).resolves.toMatchObject([{ latest: true }]);
+  using _later = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 61_000);
+  await show();
+  expect(fetchList).toHaveBeenCalledTimes(3);
 });
 
 it("shows an undeclared host as a warning but still refuses withdrawn or invalid patches", async () => {

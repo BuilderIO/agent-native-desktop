@@ -454,7 +454,7 @@ export type GitHubModPreview = {
   files: string[];
   icon?: string;
   author?: string;
-  source: { repo: string; url: string };
+  source: { repo: string; url: string; revision?: string };
 };
 /** A mod that changes an app's own files beyond what the editor edits. Desktop hands it to an-mod. */
 export type FullSourceReview = {
@@ -501,6 +501,7 @@ export type ReviewReceipt = {
 type Reply = Partial<SourceStatus> & {
   /** bounds with `still`: the app view as a PNG data URL, when it is on screen. */
   still?: string;
+  blocked?: boolean;
   paused?: boolean;
   rebuildable?: boolean;
   cancelled?: boolean;
