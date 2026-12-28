@@ -145,6 +145,15 @@ const ideas = new Map(
         instructions: sourcePackages["figcraft-check-tap-zones"].manifest.metadata.intent,
       },
       {
+        name: msg({ context: "FigCraft View menu command" })`Explode layers`,
+        patchSha256: sourcePackages["figcraft-explode-layers"].patchId,
+        patchSummary: msg(
+          "Tilt the current frame in 3D on the canvas and spread its layers with soft shadows to inspect and select buried layers without changing the document. Shift+U does the same as Shift+3, for Mac keyboard layouts where Shift+3 already has another job (Hungarian, Bulgarian – Standard, Canadian – PC, Thai – Pattachote, Polish – QWERTZ and Dvorak – Left-Handed).",
+        ),
+        icon: LayersIcon,
+        instructions: sourcePackages["figcraft-explode-layers"].manifest.metadata.intent,
+      },
+      {
         name: msg("Linked SVG refresh"),
         icon: RefreshCwIcon,
         instructions:

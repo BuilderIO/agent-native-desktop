@@ -255,6 +255,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "figcraft-check-tap-zones": msg(
     "Highlight undersized prototype hotspots and overlapping hit areas in Dev Mode.",
   ),
+  "figcraft-explode-layers": msg(
+    "Tilt the current frame in 3D on the canvas and spread its layers with soft shadows to inspect and select buried layers without changing the document. Shift+U does the same as Shift+3, for Mac keyboard layouts where Shift+3 already has another job (Hungarian, Bulgarian – Standard, Canadian – PC, Thai – Pattachote, Polish – QWERTZ and Dvorak – Left-Handed).",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
   ),

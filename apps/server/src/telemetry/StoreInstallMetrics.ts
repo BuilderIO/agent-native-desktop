@@ -43,8 +43,6 @@ const PUBLIC_LISTING_UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const REVIEWED_MOD_ID_PATTERN = /^([a-z0-9][a-z0-9-]{0,63}):([0-9a-f]{64})$/;
 
-const WITHHELD_MODS: ReadonlySet<string> = new Set(["figcraft-explode-layers"]);
-
 const MOD_SLUG_ALIASES: ReadonlyMap<string, string> = new Map([
   ["agent-inbox", "inbox"],
   ["figcraft-classic", "figcraft-classic-tools"],
@@ -125,7 +123,7 @@ const PUBLIC_OFFICIAL_MOD_SLUGS: ReadonlySet<string> = new Set(
         ].includes(kind),
       )
       .map(toPublicModSlug),
-  ].filter((slug) => !WITHHELD_MODS.has(slug)),
+  ],
 );
 
 const isTruthyFlag = (value: string | undefined): boolean => {

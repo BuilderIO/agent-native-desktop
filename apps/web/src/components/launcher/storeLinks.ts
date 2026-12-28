@@ -116,6 +116,7 @@ const mods = new Map([
     "figcraft-stress-test-text",
     "figcraft-simulate-colorblindness",
     "figcraft-check-tap-zones",
+    "figcraft-explode-layers",
     "squoosh-presets",
     "squoosh-crop-freely",
     "squoosh-choose-background",
