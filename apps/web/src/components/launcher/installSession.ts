@@ -13,6 +13,7 @@ import {
   type OrchestrationV2TurnItem,
   type InstallRecovery,
   type ProviderInstanceId,
+  type RunId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
@@ -65,6 +66,7 @@ import {
   expireInstall,
   installTimeLeft,
   savedInstallEnd,
+  ownsSavedInstall,
   savedInstalls,
   saveInstall,
   stillChosen,
@@ -158,6 +160,8 @@ type Session = {
   model?: ModelSelection;
   /** The person still has to choose an account, for every Get in here. */
   mustAsk?: boolean;
+  /** Runs being taken back from the server's queue, and whether that worked. */
+  withdrawn?: Map<RunId, Promise<boolean>>;
   account?: ReturnType<typeof account>;
 };
 const sessions = new Map<string, Session>();
@@ -830,6 +834,12 @@ async function earlierTurn(
 ): Promise<{ attach?: MessageId } | null> {
   if (item.messageIds?.length) return {};
   const members = item.members ?? [item];
+  // A restart holds the queue until the person releases it. New turns replace the ones in it.
+  if (
+    members.some((member) => member.saved?.record.resumes) &&
+    !(await withdrawTurns(session, thread, signal))
+  )
+    return null;
   const messageIds = new Set(members.flatMap((member) => member.saved?.record.messageId ?? []));
   const atom = environmentThreadDetails.quietThreadAtom(thread);
   const until = (done: () => boolean, stop: AbortSignal, timeoutMs: number) =>
@@ -847,29 +857,6 @@ async function earlierTurn(
         ?.projection?.runs.find((entry) => entry.userMessageId === messageId);
       return run && LIVE_RUN.includes(run.status) ? run : undefined;
     };
-    const held = () => {
-      const run = live();
-      return run?.status === "queued" && run.queueHeld ? run : undefined;
-    };
-    const waiting = held();
-    if (waiting) {
-      // A restart holds the queue until the person releases it. A new turn replaces this one.
-      const refused = new AbortController();
-      void runAtomCommand(
-        appAtomRegistry,
-        threadEnvironment.cancelQueuedRun,
-        {
-          environmentId: thread.environmentId,
-          input: { threadId: thread.threadId, runId: waiting.id },
-        },
-        { reportFailure: false },
-      ).then((result) => {
-        // It may be refused because the run just moved on. That shows in the chat shortly.
-        if (result._tag !== "Success") setTimeout(() => refused.abort(), 2_000);
-      });
-      if (!(await until(() => !held(), AbortSignal.any([signal, refused.signal]), 30_000)))
-        return null;
-    }
     if (!live()) continue;
     const sent = storeInstallSelection(
       appAtomRegistry.get(atom)?.projection?.messages.find((message) => message.id === messageId)
@@ -889,6 +876,110 @@ async function earlierTurn(
   return {};
 }
 
+/**
+ * Takes this chat's Gets back out of the server's queue. A refused turn or a restart holds that
+ * queue, and anything sent after it would wait there too. False when one could not be taken back.
+ */
+async function withdrawTurns(
+  session: Session,
+  thread: ScopedThreadRef,
+  signal: AbortSignal,
+  onlyHeld = true,
+) {
+  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  const withdrawn = (session.withdrawn ??= new Map());
+  const asked = new Map<RunId, Promise<boolean>>();
+  const refused = new AbortController();
+  const cleared = () => {
+    const projection = appAtomRegistry.get(atom)?.projection;
+    if (!projection) return false;
+    // Another window's Get is not in here. It would take its own turn's end for a cancel.
+    const ours = new Set<string>([
+      ...session.items.flatMap((item) => item.messageId ?? []),
+      ...savedInstalls().flatMap((row) =>
+        !row.ended &&
+        row.environmentId === thread.environmentId &&
+        row.threadId === thread.threadId &&
+        ownsSavedInstall(row.id)
+          ? (row.messageId ?? [])
+          : [],
+      ),
+    ]);
+    const queued = projection.runs.filter(
+      (run) =>
+        run.status === "queued" && (run.queueHeld || !onlyHeld) && ours.has(run.userMessageId),
+    );
+    for (const { id, userMessageId } of queued) {
+      if (asked.has(id)) continue;
+      const taken = withdrawn.get(id) ?? withdrawTurn(session, thread, id, userMessageId);
+      asked.set(id, taken);
+      withdrawn.set(id, taken);
+      void taken.then((ok) => {
+        if (ok) return;
+        withdrawn.delete(id);
+        // It may be refused because the run just moved on. That shows in the chat shortly.
+        setTimeout(() => refused.abort(), 2_000);
+      });
+    }
+    return !queued.length;
+  };
+  const done =
+    cleared() ||
+    (await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      signal: AbortSignal.any([signal, refused.signal]),
+      timeoutMs: 30_000,
+      predicate: cleared,
+    }));
+  // The chat can show the end before the server's answer says whose it was.
+  if (done) await Promise.all(withdrawn.values());
+  for (const [id, taken] of done ? asked : []) {
+    if (await taken) continue;
+    const run = appAtomRegistry.get(atom)?.projection?.runs.find((entry) => entry.id === id);
+    // The person took it out of the queue first, also when its Get has not resumed yet.
+    if (run?.status !== "cancelled") continue;
+    for (const item of session.items)
+      if ((item.messageId ?? item.saved?.record.messageId) === run.userMessageId) item.cancel();
+    for (const row of savedInstalls())
+      if (!row.ended && row.messageId === run.userMessageId && ownsSavedInstall(row.id))
+        forgetSavedInstall(row.id);
+  }
+  return done;
+}
+
+/** True once the server took this turn back for us, and not for the person or because it began. */
+async function withdrawTurn(
+  session: Session,
+  thread: ScopedThreadRef,
+  runId: RunId,
+  messageId: MessageId,
+) {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.cancelQueuedRun,
+    { environmentId: thread.environmentId, input: { threadId: thread.threadId, runId } },
+    { reportFailure: false },
+  );
+  if (result._tag !== "Success") return false;
+  // Not before the answer: until then the turn can still start, and its tool call must count.
+  for (const item of session.items)
+    if (item.messageId === messageId && item.state === "starting") item.state = "connecting";
+  notify(session);
+  return true;
+}
+
+/** The first request may still act, so a second one could install twice. Say it stopped. */
+function stopUnsent(item: Item) {
+  quitUnder(item);
+  for (const { saved, signal, lost } of item.members ?? [item]) {
+    if (!saved || signal.aborted || lost) continue;
+    saved.ended ??= "stopped";
+    writeSavedInstall({ ...saved.record, ended: saved.ended });
+  }
+  item.cancel();
+}
+
 async function dispatch(
   session: Session,
   item: Item,
@@ -902,10 +993,7 @@ async function dispatch(
   const atom = environmentThreadDetails.quietThreadAtom(thread);
   const earlier = await earlierTurn(thread, session, item, signal);
   if (!earlier) {
-    // The first request may still act, so a second one could install twice. Say it stopped.
-    for (const member of item.members ?? [item])
-      if (member.saved && !member.signal.aborted) member.saved.ended ??= "stopped";
-    item.cancel();
+    stopUnsent(item);
     return false;
   }
   const surviving = earlier.attach;
@@ -928,6 +1016,10 @@ async function dispatch(
     return false;
   }
   if (!surviving) await firstCheck(session, signal);
+  // One picked after an account change can still follow a mod that is about to be sent again. While
+  // the person has to choose an account, it asks along with the others instead.
+  if (item.nativeMod && !surviving && !session.mustAsk && authorized(session))
+    await earlierPicks(session, item, signal);
   // The wait can outlast the choice. Only a turn that already carries it goes on. A new one, also
   // after a reply, a new model or a new sign-in, asks for what is still in time.
   if (!surviving) {
@@ -1077,6 +1169,7 @@ async function dispatch(
     sent = true;
     let failure = false;
     let stopped = false;
+    let cancelled: RunId | undefined;
     // A connected install can legitimately outlast a turn's idle budget. Only the
     // current request inside the host transfer may extend it, never a consent dialog.
     let terminal: boolean;
@@ -1091,12 +1184,15 @@ async function dispatch(
           if (!run) return false;
           failure = run.status === "failed";
           stopped = ["cancelled", "interrupted", "rolled_back"].includes(run.status);
+          cancelled = run.status === "cancelled" ? run.id : undefined;
           return ["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(
             run.status,
           );
         },
       });
     } while (!terminal && !signal.aborted && item.claimed && nativeTransferActive(item.signal));
+    if (cancelled && (await session.withdrawn?.get(cancelled)) && !signal.aborted)
+      return await reconnect(session, item, signal, !session.mustAsk && authorized(session));
     if (stopped || !terminal) {
       if (!terminal && !signal.aborted) {
         item.failureCategory = "timeout";
@@ -1128,7 +1224,21 @@ async function dispatch(
     if (item.repair && !repairing && !item.claimed && !failure && !signal.aborted)
       return await dispatch(session, item, signal);
     const projection = appAtomRegistry.get(atom)?.projection;
-    const run = failure ? projection?.runs.find((r) => r.userMessageId === messageId) : undefined;
+    const ended = projection?.runs.find((r) => r.userMessageId === messageId);
+    // An unanswered or declined approval still decides for the person.
+    const decided = !!projection?.runtimeRequests?.some(
+      (request) => request.nodeId === ended?.rootNodeId,
+    );
+    // It ran for the account from before the person chose another, so its tool call was refused and
+    // its own refusal says nothing about the new one.
+    const outdated = () =>
+      !!item.modId &&
+      item.connection !== session.connection &&
+      !item.claimed &&
+      !item.repair &&
+      !signal.aborted &&
+      !decided;
+    const run = failure ? ended : undefined;
     const items = run
       ? projection?.turnItems.filter(
           (entry) => entry.runId === run.id && entry.type !== "user_message",
@@ -1136,16 +1246,19 @@ async function dispatch(
       : undefined;
     const error = items?.findLast((entry) => entry.type === "error")?.failure;
     // A saved sign-in can look connected until its first request is refused.
+    const refused = failure && error?.code === "api_error_401";
+    if (refused && !outdated() && !item.claimed && !item.repair && !signal.aborted)
+      await recheckConnection(session, signal);
+    // The person can also choose another account during that check.
+    if (outdated())
+      return await reconnect(session, item, signal, !session.mustAsk && authorized(session));
+    // A refused account can still count as connected. Only a plain Get can go on without it.
     if (
-      failure &&
-      error?.code === "api_error_401" &&
+      (!authorized(session) || (refused && !item.catalog && !decided)) &&
       !item.claimed &&
       !item.repair &&
       !signal.aborted
     ) {
-      await recheckConnection(session, signal);
-    }
-    if (!authorized(session) && !item.claimed && !item.repair && !signal.aborted) {
       return await reconnect(session, item, signal);
     }
     if (failure && !item.claimed && !item.repair && !signal.aborted) {
@@ -1374,9 +1487,29 @@ function expireWaiting(session: Session) {
   return () => clearTimeout(timer);
 }
 
-async function reconnect(session: Session, item: Item, signal: AbortSignal) {
-  if (!(await askForAI(session, item, signal))) return false;
-  await earlierPicks(session, item, signal);
+async function reconnect(session: Session, item: Item, signal: AbortSignal, chosen = false) {
+  const thread = session.ref;
+  if (!thread) return false;
+  // Unwatched, a chat drops its runs, and a turn still in the queue would look gone.
+  const unwatch = appAtomRegistry.subscribe(
+    environmentThreadDetails.quietThreadAtom(thread),
+    () => {},
+  );
+  try {
+    if (!chosen) {
+      // Gets queued behind a refused one need the same account, so they ask along with it.
+      void withdrawTurns(session, thread, signal, false);
+      if (!(await askForAI(session, item, signal))) return false;
+    }
+    if (!(await withdrawTurns(session, thread, signal))) {
+      stopUnsent(item);
+      return false;
+    }
+    // Last, because one just taken back may have been picked before this one.
+    await earlierPicks(session, item, signal);
+  } finally {
+    unwatch();
+  }
   item.firstRecovery ??= "reconnect";
   return dispatch(session, item, signal, true);
 }
@@ -1384,7 +1517,15 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal) {
 /** Sends in the order of the clicks. An installer can wait for the one picked before it. */
 async function earlierPicks(session: Session, item: Item, signal: AbortSignal) {
   const index = session.items.indexOf(item.members?.[0] ?? item);
-  const sent = () => !session.items.slice(0, index).some((other) => other.state === "connecting");
+  const sent = () =>
+    !session.items.slice(0, index).some(
+      (other) =>
+        other.state === "connecting" ||
+        // Its turn still runs for the previous account, so it is about to be sent again.
+        (other.state === "starting" &&
+          other.connection !== undefined &&
+          other.connection !== session.connection),
+    );
   if (signal.aborted || sent()) return;
   const { promise, resolve } = Promise.withResolvers<void>();
   const done = () => resolve();
