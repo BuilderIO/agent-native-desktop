@@ -37,10 +37,19 @@ describe("resolvePublicGitHubHead", () => {
     expect(fetcher).toHaveBeenCalledWith(
       "https://api.github.com/repos/acme/studio/commits/HEAD",
       expect.objectContaining({
-        redirect: "error",
+        redirect: "manual",
         headers: expect.objectContaining({ Accept: "application/vnd.github.sha" }),
       }),
     );
+  });
+
+  it("explains a moved repository without following it to another owner", async () => {
+    const moved = vi.fn<GitHubFetcher>(async () => textResponse("", 301));
+    await expect(resolvePublicGitHubHead(moved, "old", "studio")).rejects.toThrow(
+      "current GitHub URL",
+    );
+    expect(moved).toHaveBeenCalledOnce();
+    expect(moved.mock.calls[0]?.[1].redirect).toBe("manual");
   });
 
   it("rejects missing, invalid or rate-limited responses", async () => {
@@ -69,7 +78,7 @@ describe("verifyPublicGitHubRevision", () => {
     expect(await verifyPublicGitHubRevision(identical, "acme", "studio", headSha)).toBe(headSha);
     expect(identical).toHaveBeenCalledWith(
       `https://api.github.com/repos/acme/studio/compare/HEAD...${headSha}?per_page=1`,
-      expect.objectContaining({ redirect: "error" }),
+      expect.objectContaining({ redirect: "manual" }),
     );
 
     const behind: GitHubFetcher = async () =>
