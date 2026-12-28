@@ -54,7 +54,7 @@ export function ReviewedActivation({
   }, [appId, busy, pending, onReload]);
   return (
     <>
-      {appId === "excalidraw" && !pending.has(cancelledTrial) && (
+      {appId === "excalidraw" && !pending.has(cancelledTrial) && !pending.has("source-edition") && (
         <LocalRefresh pending={pending} busy={busy} />
       )}
       {/* Apps the host cannot reload safely keep unsaved work until the user chooses Reopen. */}
