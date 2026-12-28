@@ -1351,6 +1351,7 @@ async function recheckConnection(session: Session, signal: AbortSignal) {
 
 /** Keeps the choice of account with the person, also for Gets queued behind this one. */
 function saveNeedsAI(session: Session, needsAI: boolean) {
+  session.mustAsk = needsAI;
   for (const { saved, state } of session.items) {
     if (!saved || !!saved.record.needsAI === needsAI) continue;
     if (state !== "connecting" && state !== "queued") continue;
@@ -1403,16 +1404,18 @@ async function askForAI(session: Session, item: Item, signal: AbortSignal) {
       timeoutMs: 60 * 60_000,
     }).then((ready) => ready && item.proceed?.());
   const asked = pause(session, item, "connecting", signal);
-  if (!restarted) {
-    session.mustAsk = true;
-    saveNeedsAI(session, true);
-  }
+  if (!restarted) saveNeedsAI(session, true);
   const stopExpiry = expireWaiting(session);
   try {
     await asked;
     paused.abort();
     if (signal.aborted) return false;
-    const provider = (restarted && selection()?.instanceId) || (await connect(session));
+    let provider = restarted ? selection()?.instanceId : undefined;
+    if (!provider) {
+      // From here the picker decides, also after another restart.
+      saveNeedsAI(session, true);
+      provider = await connect(session);
+    }
     const model = provider && selection(provider);
     if (!model) {
       for (const request of session.items) request.cancel();
@@ -1423,7 +1426,6 @@ async function askForAI(session: Session, item: Item, signal: AbortSignal) {
     if (!sameAccount(session.account, next)) session.connection++;
     session.account = next;
     // The choice counts for the whole queue, even if this Get was cancelled meanwhile.
-    session.mustAsk = false;
     saveNeedsAI(session, false);
     return !signal.aborted;
   } finally {

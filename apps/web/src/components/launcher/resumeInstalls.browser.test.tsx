@@ -689,6 +689,7 @@ it("ends a Get that waits for AI when its hour is over, and lets go of it", asyn
   // Neither an open picker nor a newer Get behind it keeps the old one.
   await using screen = await render(<Notices id="chat-squoosh" />);
   await screen.getByRole("button", { name: "Connect AI" }).click();
+  await vi.waitFor(() => expect(savedInstalls()[0]?.needsAI).toBe(true));
   const newer = startAppInstall("squoosh", () => false, { modId: "newer", name: "Newer" });
   vi.setSystemTime(now + 2_000);
   await vi.waitFor(() => expect(outcome("squoosh")).toBe("expired"), { timeout: 5_000 });
