@@ -111,6 +111,7 @@ import {
   isClipsCaptureSession,
 } from "../native/DisplayCaptureIntent.ts";
 import {
+  registerAppNavigationReporter,
   registerAuthPopup,
   unregisterAuthPopup,
   allowGoogleNavigation,
@@ -1618,6 +1619,7 @@ describe("BrowserSession", () => {
         fromId.mockImplementation((id) =>
           id === parent.id ? parent : id === popup.id ? popup : undefined,
         );
+        const detachReporter = registerAppNavigationReporter(session, parent.id, vi.fn());
         assert.isTrue(
           registerAuthPopup(session, popup.id, { parentId: parent.id, parentIsValid: () => true }),
         );
@@ -1669,6 +1671,7 @@ describe("BrowserSession", () => {
         }
         assert.equal(openExternal.mock.calls.length, 3);
         assert.equal(popup.loadURL.mock.calls.length, 2);
+        detachReporter();
         unregisterAuthPopup(session, popup.id);
         dispose();
       }).pipe(Effect.scoped, Effect.provide(layer)),
