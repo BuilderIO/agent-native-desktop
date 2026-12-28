@@ -39,3 +39,26 @@ export function unsentManualContinuationSource(
   }
   return undefined;
 }
+
+export function canContinueProviderRun(
+  projection: Pick<
+    OrchestrationV2ThreadProjection,
+    "providerThreads" | "providerSessions" | "runs" | "attempts" | "providerTurns"
+  >,
+  run: OrchestrationV2Run,
+) {
+  const sessionId = projection.providerThreads.find(
+    (thread) => thread.id === run.providerThreadId,
+  )?.providerSessionId;
+  const session =
+    sessionId == null
+      ? projection.providerSessions.findLast(
+          (session) => session.providerInstanceId === run.providerInstanceId,
+        )
+      : projection.providerSessions.find((session) => session.id === sessionId);
+  // Without native resume, only prompts that never reached the provider can be replayed.
+  return (
+    session?.capabilities.turns.supportsNativeResume !== false ||
+    unsentManualContinuationSource({ manualContinuationOfRunId: run.id }, projection) !== undefined
+  );
+}

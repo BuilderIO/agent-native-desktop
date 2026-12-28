@@ -1182,6 +1182,10 @@ export default function ChatView(props: ChatViewProps) {
       : deriveResumableRunId(serverProjection, serverRuntime);
   const canResume =
     serverProjection !== null &&
+    serverProjection.thread.archivedAt === null &&
+    serverProjection.thread.deletedAt === null &&
+    serverProjection.thread.handoff?.state !== "departing" &&
+    serverProjection.thread.handoff?.state !== "departed" &&
     canResumeThread(serverProjection, resumableRunId, hasHeldQueuedRuns);
   const parentSubagentThreadId =
     activeThread?.lineage.relationshipToParent === "subagent"
@@ -4791,6 +4795,21 @@ export default function ChatView(props: ChatViewProps) {
               }
               threadErrorCode={
                 threadErrorIsServerRuntimeError ? (serverRuntime?.lastErrorCode ?? null) : null
+              }
+              onRetry={
+                threadErrorIsServerRuntimeError &&
+                serverRuntime?.lastErrorClass === "transport_error" &&
+                resumableRunId !== null &&
+                canResume &&
+                canOperateThread &&
+                !isSendBusy &&
+                !isResuming &&
+                !isRevertingCheckpoint &&
+                !threadDetailLoading &&
+                !activeEnvironmentUnavailable &&
+                missingWorkspace === null
+                  ? onComposerResumeStable
+                  : undefined
               }
               threadErrorBannerKey={threadErrorBannerKey}
               setThreadError={setThreadError}
