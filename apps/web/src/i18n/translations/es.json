@@ -27246,5 +27246,18 @@
   "9ac896a5565fa8d9": "Rellena la dirección de localhost para Vite, Next.js, Astro o Storybook con un clic. No analiza tus puertos.",
   "35c494ce59241844": "Ajusta un JPEG a un límite de tamaño, como 50 KB, sin jugar con el control de calidad.",
   "cd77838e7bccb0ef": "Cierra MailCraft primero para que guarde tu trabajo.",
-  "5fec83414b289652": "Es posible que el mod cancelado siga ejecutándose. Guarda tu trabajo y vuelve a abrir la app."
+  "5fec83414b289652": "Es posible que el mod cancelado siga ejecutándose. Guarda tu trabajo y vuelve a abrir la app.",
+  "25352933ee9dfcd2": "Kdenlive se abre en su propia ventana y con sus propios ajustes. Las ventanas Abrir y Guardar de macOS siguen compartiendo la última carpeta y el tamaño con cualquier otro Kdenlive. Guarda primero. Los mods trabajan sobre una copia del último proyecto guardado. Elige Archivo > Abrir para ver la copia. Si Kdenlive pregunta por cambios sin guardar, elige Cancelar para mantenerlos en pantalla.",
+  "42846fd7bbdcb49b": "Edita vídeo en varias pistas en un Mac con chip de Apple.",
+  "c8740767a77c804d": "Cortar las pausas",
+  "2c69e81b64d4ded7": "Crea una copia más corta de la línea de tiempo sin silencios.",
+  "edd1962b4988866f": "Crear una copia vertical",
+  "b1f037932c9dcaec": "Convierte un proyecto horizontal en una copia 9:16 que puedes ajustar clip a clip.",
+  "a07132fa3b2c1661": "Kdenlive es un editor de vídeo multipista gratuito y de código abierto. Guarda primero para que los mods opcionales puedan recortar pausas o crear un vídeo vertical a partir de una copia del último proyecto guardado.",
+  "51b0e8bf15ef30b4": "Edita vídeo y audio en varias pistas",
+  "7ca5deff89c737eb": "Los mods opcionales eliminan silencios o crean una copia vertical",
+  "9caf8088ce29a350": "Los mods trabajan en una copia sin cambiar la línea de tiempo abierta",
+  "318f6ac76346f8d0": "Revisa los cambios abriendo el nuevo proyecto en Archivo > Abrir",
+  "fb9d47fb9ac59e04": "Usa la versión oficial verificada para chips de Apple (GPL-3.0), con el ejecutable intacto y sin modelos de voz. Sin aval de KDE.",
+  "710b1c608d7fbc3d": "Editor de vídeo gratuito y de código abierto."
 }
