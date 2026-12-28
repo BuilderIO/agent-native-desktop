@@ -17,6 +17,7 @@ import {
 } from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
 import {
   createAbortError,
+  rejectGitHubRedirect,
   isGitHubProvenanceError,
   resolvePublicGitHubRef,
 } from "./GitHubProvenance.ts";
@@ -194,7 +195,7 @@ export async function fetchFile(
 ) {
   if (signal?.aborted) throw createAbortError(signal.reason);
   const response = await fetcher(url, {
-    redirect: "error",
+    redirect: "manual",
     signal: signal
       ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
       : AbortSignal.timeout(timeoutMs),
@@ -202,6 +203,7 @@ export async function fetchFile(
     if (signal?.aborted) throw createAbortError(signal.reason);
     throw new Error("Could not reach GitHub. Check your connection and try again.");
   });
+  rejectGitHubRedirect(response.status);
   if (response.status === 404) return undefined;
   if (!response.ok) throw new Error("GitHub did not return this mod. Try again later.");
   return readCapped(response, limit);
