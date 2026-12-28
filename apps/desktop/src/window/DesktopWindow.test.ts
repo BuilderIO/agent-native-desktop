@@ -1429,7 +1429,16 @@ describe("DesktopWindow", () => {
         notifyPopupExternalConsent(refused.child.session, refused.child.id, false);
         assert.equal(refused.popup.destroy.mock.calls.length, 1);
         const completed = yield* openSignIn(60, bigquery);
-        notifyPopupExternalConsent(completed.child.session, completed.child.id, true);
+        const authorize = "https://accounts.google.com/o/oauth2/v2/auth";
+        notifyPopupExternalConsent(completed.child.session, completed.child.id, true, authorize);
+        completed.popup.listeners.emit(
+          "did-fail-load",
+          {},
+          -20,
+          "ERR_BLOCKED_BY_CLIENT",
+          authorize,
+          true,
+        );
         yield* TestClock.adjust(60_000);
         assert.equal(completed.popup.destroy.mock.calls.length, 0);
         assert.notInclude(JSON.stringify(fakeWindow.executeJavaScript.mock.calls), "timeout");

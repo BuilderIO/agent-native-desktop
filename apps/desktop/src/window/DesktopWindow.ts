@@ -1107,6 +1107,7 @@ export const make = Effect.gen(function* () {
                     nodeIntegration: false,
                   },
                 });
+                let externalAuthorizeUrl: string | undefined;
                 let stopStartupTimer: (() => void) | undefined;
                 popup = child;
                 child.webContents.setWindowOpenHandler(() => {
@@ -1122,11 +1123,16 @@ export const make = Effect.gen(function* () {
                     parentId: contents.id,
                     parentIsValid: valid,
                     gate,
-                    externalConsent: (opened) => {
+                    externalConsent: (opened, authorizeUrl) => {
                       if (!opened) {
                         close();
                         return;
                       }
+                      runFork(Fiber.interrupt(timer));
+                      timer = runFork(
+                        Effect.sleep(30 * 60_000).pipe(Effect.andThen(Effect.sync(close))),
+                      );
+                      externalAuthorizeUrl = authorizeUrl;
                       stopStartupTimer?.();
                       replaceExternalPopup = close;
                       child.hide();
@@ -1162,6 +1168,7 @@ export const make = Effect.gen(function* () {
                 child.webContents.on(
                   "did-fail-load",
                   (_event, code, _description, _url, isMainFrame) => {
+                    if (isMainFrame && code === -20 && _url === externalAuthorizeUrl) return;
                     if (isMainFrame && code !== -3) {
                       reportAppNavigationError();
                       close();
@@ -1199,6 +1206,18 @@ export const make = Effect.gen(function* () {
                     if (next?.origin === expectedOrigin && next.pathname === callbackPath)
                       reachedCallback = true;
                   };
+                  child.webContents.on(
+                    "did-start-navigation",
+                    (_event, target, _inPlace, mainFrame) => {
+                      if (!mainFrame || !externalAuthorizeUrl) return;
+                      const next = URL.parse(target);
+                      if (
+                        next?.origin === expectedOrigin &&
+                        next.pathname === "/_agent-native/google/callback"
+                      )
+                        reachedCallback = true;
+                    },
+                  );
                   child.webContents.on("will-navigate", (_event, target) => noteCallback(target));
                   child.webContents.on("will-redirect", (_event, target, _inPlace, mainFrame) => {
                     if (!mainFrame) return;
@@ -1208,11 +1227,19 @@ export const make = Effect.gen(function* () {
                       startupTimer = startTimer();
                     }
                   });
-                  child.webContents.on("did-navigate", (_event, target) => {
+                  child.webContents.on("did-navigate", (_event, target, status) => {
                     const next = URL.parse(target);
                     if (next?.protocol === "https:" || next?.protocol === "http:")
                       cancelStartupTimer();
                     if (!valid() || !reachedCallback || next?.origin !== expectedOrigin) return;
+                    if (
+                      externalAuthorizeUrl &&
+                      (status >= 400 || next.searchParams.has("oauth_error"))
+                    ) {
+                      reportAppNavigationError("provider-error");
+                      close();
+                      return;
+                    }
                     if (next.pathname !== mount && !next.pathname.startsWith(mount + "/")) return;
                     if (next.pathname.includes("/_agent-native/")) return;
                     if (next.searchParams.has("oauth_error"))
@@ -1230,7 +1257,7 @@ export const make = Effect.gen(function* () {
                   )
                     close();
                 });
-                const timer = runFork(
+                let timer = runFork(
                   Effect.sleep(
                     initial && startUrl?.pathname !== "/_agent-native/oauth/popup"
                       ? 600_000

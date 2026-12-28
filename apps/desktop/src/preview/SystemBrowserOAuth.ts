@@ -31,8 +31,8 @@ function sourceApp(view: Electron.WebContents | undefined): string | undefined {
   if (!view || view.isDestroyed()) return undefined;
   let location = view.getURL();
   // A provider can redirect before its popup commits a document.
-  if (!location || location === "about:blank") {
-    const parentId = authPopupParentId(view.session, view.id);
+  const parentId = authPopupParentId(view.session, view.id);
+  if (parentId !== undefined || !location || location === "about:blank") {
     const parent = parentId === undefined ? undefined : webContents.fromId(parentId);
     if (!parent || parent.isDestroyed() || parent.session !== view.session) return undefined;
     location = parent.getURL();
@@ -115,7 +115,7 @@ export function divertGoogleConsent(
     expiresAt: now + PENDING_TTL_MS,
   };
   pending.set(state, attempt);
-  notifyPopupExternalConsent(view.session, webContentsId, true);
+  notifyPopupExternalConsent(view.session, webContentsId, true, parsed.href);
   const failed = () => {
     if (pending.get(state) !== attempt) return;
     pending.delete(state);
@@ -149,6 +149,7 @@ export function completeSystemBrowserOAuth(link: string): boolean {
   const callback = new URL(entry.redirectUri);
   callback.search = parsed.search;
   void view.loadURL(callback.href).catch(() => undefined);
-  view.focus();
+  const parentId = authPopupParentId(view.session, view.id);
+  (parentId === undefined ? view : webContents.fromId(parentId))?.focus();
   return true;
 }

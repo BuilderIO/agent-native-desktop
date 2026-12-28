@@ -175,6 +175,7 @@ describe("system browser OAuth", () => {
     const consent = consentUrl(state);
     expect(divertGoogleConsent(consent, 8)).toBe(true);
     expect(openExternal).toHaveBeenCalledWith(consent);
+    popup.url = consent;
     completeSystemBrowserOAuth(`t3code://app/oauth-callback?state=${encodeURIComponent(state)}`);
     expect(popup.loadURL).toHaveBeenCalledWith(`${CALLBACK}?state=${encodeURIComponent(state)}`);
     expect(view.loadURL).not.toHaveBeenCalled();
