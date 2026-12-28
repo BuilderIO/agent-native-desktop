@@ -55,7 +55,7 @@ const reviewed = (preview: GitHubModPreview): Reviewed => ({ ...preview, app: pr
 const reviewedFull = (review: FullSourceReview): Reviewed => ({
   ...review,
   digest: review.reviewId,
-  author: undefined,
+  author: review.source.repo ? undefined : review.author,
   label: (
     <a
       target="_blank"
@@ -87,7 +87,7 @@ function Preview({ preview }: { preview: Reviewed }) {
           <StoreTitle className="text-base leading-tight font-semibold tracking-tight">
             {preview.title}
           </StoreTitle>
-          <div className="mt-1 text-xs leading-4 text-muted-foreground">
+          <div className="mt-1 text-xs leading-4 wrap-anywhere text-muted-foreground">
             {preview.label ?? (app && <ModAppLabel app={app.name} />)}
             {preview.author
               ? (app || preview.label ? " · " : "") + gt`by ${{ author: preview.author }}`
@@ -249,7 +249,9 @@ export function ModImportDialog({ initialUrl, close }: { initialUrl: string; clo
     >
       <DialogPopup showCloseButton={!busy || !!full}>
         <DialogHeader>
-          <DialogTitle>{gt`Import mod from GitHub`}</DialogTitle>
+          <DialogTitle>
+            {full && !full.source.repo ? gt`Import mod` : gt`Import mod from GitHub`}
+          </DialogTitle>
           {full ? (
             <DialogDescription>
               {full.source.repo ? (

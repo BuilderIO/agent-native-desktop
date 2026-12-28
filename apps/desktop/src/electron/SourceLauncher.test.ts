@@ -3346,6 +3346,34 @@ it("sends a mod for an app the editor cannot take to the full-source review", as
     await expect(
       linked.handle({ ...request, reviewedDigest: "0".repeat(32) }, owner),
     ).rejects.toThrow("Review this mod again");
+    const { BrowserWindow } = await import("electron");
+    const parent = {
+      isDestroyed: () => false,
+      isFocusable: () => true,
+      isVisible: () => true,
+      isMinimized: () => false,
+      show: vi.fn(),
+      focus: vi.fn(),
+    };
+    vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce(
+      parent as unknown as Electron.BrowserWindow,
+    );
+    const dialog = Promise.withResolvers<{ response: number }>();
+    desktop.showMessageBox.mockClear().mockReturnValueOnce(dialog.promise);
+    const pending = linked.handle(request, owner);
+    try {
+      await vi.waitFor(() => expect(desktop.showMessageBox).toHaveBeenCalledOnce());
+      await expect(
+        linked.handle({ action: "cancelOpen", requestId: request.requestId }, owner),
+      ).resolves.toMatchObject({ cancelled: true });
+      await expect(pending).resolves.toMatchObject({ setupIssue: "cancelled" });
+      expect(desktop.showMessageBox).toHaveBeenCalledWith(
+        parent,
+        expect.objectContaining({ signal: expect.objectContaining({ aborted: true }) }),
+      );
+    } finally {
+      dialog.resolve({ response: 1 });
+    }
   } finally {
     vi.unstubAllGlobals();
     await linked.dispose();

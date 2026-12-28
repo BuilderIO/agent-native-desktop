@@ -24,6 +24,7 @@ import { usePendingAppInstall, viewAppInstall } from "./AppGetProgress";
 import { AppGet } from "./AppGet";
 import { useStoreDirectory } from "./StoreDirectory";
 import { editorRecommendations } from "./EditorRecommendations";
+import { RevokedMods } from "./RevokedMods";
 import { CommunityMods } from "./CommunityMods";
 import { GitHubGet, GitHubImport, CommunityApps } from "./CommunityApps";
 import { GitHubModImport } from "./GitHubModImport";
@@ -1862,6 +1863,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           )}
           {/* Keep the listing and sticky download notices in the same scroll boundary. */}
           <div hidden={showingDetail && !inlinePromo} className="flex flex-1 flex-col gap-6">
+            {hasSource &&
+              (discoverSearch || (inStore && (tab === "mods" || tab === "installed"))) && (
+                <RevokedMods />
+              )}
             {inStore && tab === "installed" ? (
               <ModCollection>
                 <InstalledApps

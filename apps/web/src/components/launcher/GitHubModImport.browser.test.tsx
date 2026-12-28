@@ -421,6 +421,30 @@ it.each([false, true])(
   },
 );
 
+it("credits a ZIP author without treating the name as a GitHub account", async () => {
+  reset();
+  source.mockResolvedValue({
+    fullSource: {
+      reviewId: "f".repeat(32),
+      appRevision: "a".repeat(40),
+      repo: "upstream/other-editor",
+      app: "other-editor",
+      title: "Server change",
+      summary: "Changes the server.",
+      author: "Maya Chen",
+      files: ["server/main.ts"],
+      notes: [],
+      source: { repo: "", url: "" },
+    },
+  });
+  await using screen = await mount();
+  await screen.getByRole("button", { name: "Import mod" }).click();
+  await screen.getByRole("button", { name: "Choose ZIP" }).click();
+  await expect.element(screen.getByText(/by Maya Chen/)).toBeVisible();
+  await expect.element(screen.getByRole("link", { name: /Maya/ })).not.toBeInTheDocument();
+  await expect.element(screen.getByText(/trust the person who shared/)).toBeVisible();
+});
+
 it.each([true, false])(
   "reviews a whole-app change and scopes cancellation to its transfer (cancel %s)",
   async (cancel) => {
