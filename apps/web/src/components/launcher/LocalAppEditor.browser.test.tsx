@@ -219,22 +219,27 @@ it.each(["localOpen", "localPreview", "localSave"])(
   },
 );
 
-it.each(["preview", "save", "auto-save", "saved version"])(
+it.each(["preview", "save", "auto-save", "saved version", "build recovery"])(
   "preserves the live document after a withdrawal during %s",
   async (step) => {
     using fixture = setup();
     fixture.state.saved = 1;
-    fixture.state.ready = true;
+    fixture.state.ready = step !== "build recovery";
+    if (step === "build recovery")
+      mocks.recover.mockImplementationOnce(({ execute }) => execute(new AbortController().signal));
     if (step === "auto-save") {
       mocks.route = { kind: "server", threadRef: { environmentId: "local", threadId: "reading" } };
       mocks.turn = { mode: "auto", running: true, runId: "blocked-update" };
     }
     const original = mocks.source.getMockImplementation()!;
+    const blockedAction =
+      step === "build recovery"
+        ? "localVerify"
+        : step === "preview" || step === "saved version"
+          ? "localPreview"
+          : "localSave";
     mocks.source.mockImplementation(async (request) => {
-      if (
-        request.action ===
-        (step === "preview" || step === "saved version" ? "localPreview" : "localSave")
-      )
+      if (request.action === blockedAction)
         throw new Error(
           step === "saved version"
             ? "CommunityAppsError: This app revision was blocked and can’t be installed."
@@ -273,10 +278,40 @@ it.each(["preview", "save", "auto-save", "saved version"])(
     }
     expect(screen.container.querySelector("iframe")).toBe(saved);
     expect(saved.contentDocument!.querySelector("input")?.value).toBe("Unsaved note");
-    expect(mocks.recover).not.toHaveBeenCalled();
+    expect(mocks.recover).toHaveBeenCalledTimes(step === "build recovery" ? 1 : 0);
     expect(fixture.state.saved).toBe(1);
   },
 );
+
+it("restores editing and publishing only after Undo opens a clean version", async () => {
+  using fixture = setup();
+  fixture.state.saved = 2;
+  fixture.state.ready = true;
+  const original = mocks.source.getMockImplementation()!;
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "githubStatus") return { github: { update: "a".repeat(40) } };
+    if (request.action === "localPreview" && fixture.state.saved === 2)
+      throw new Error("This app revision was blocked and can’t be installed.");
+    return original(request);
+  });
+  await using screen = await renderLauncher();
+  await screen.getByRole("button", { name: "Reading list", exact: true }).click();
+  await option("Edit with agent");
+  await option("Refresh preview");
+  const warning = screen.getByText(/Save or export your work/);
+  await expect.element(warning).toBeVisible();
+  await options().click();
+  expect(item("Publish app").query()).toBeNull();
+  expect(item("Update from GitHub").query()).toBeNull();
+  await item("Undo last save").click();
+  await expect.element(warning).not.toBeInTheDocument();
+  await options().click();
+  await expect.element(item("Publish app")).toBeEnabled();
+  await expect.element(item("Update from GitHub")).toBeEnabled();
+  await item("Refresh preview").click();
+  await options().click();
+  await expect.element(item("Save changes")).toBeEnabled();
+});
 
 it("closes only the isolated update window on a blocked save", async () => {
   using fixture = setup();
