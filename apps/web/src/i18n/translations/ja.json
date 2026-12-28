@@ -23850,12 +23850,11 @@
   ],
   "0e4c8e0c29314ae1": "送信して調整",
   "1aa42cc69c9edd9a": "基本チェックで注意点が見つかりました:",
-  "ca8ca5212e916b64": "基本チェックではブロックされたものはありませんでした。",
   "0cd92fe28a45ab41": [["hosts"], "に接続します"],
   "6fee8b3ea1781f8f": [["name"], "が重大な問題を発見しました: ", ["summary"]],
+  "0dc3c50e784a610c": "AI はコードに明らかなセキュリティ上の問題を検出しませんでした。",
   "e38e688202faebb4": [["name"], "が確認しました: ", ["summary"]],
   "fe6cafeb6cd951e9": [["name"], "がコードを確認中…"],
-  "d6402d1034afae0a": "AIチェックは実行されませんでした。Claudeを接続すると、チェックを追加できます。",
   "fa1f038da0691aa6": ["未確認です。", ["name"], "は確認を完了しませんでした。"],
   "8cbfc095d9631275": [
     ["name"],
@@ -23869,7 +23868,6 @@
   "b9d10c4da9c425df": [["author"], "を信頼できる場合にのみ続行してください。"],
   "226daa4fb2fc797c": "その作成者を信頼できる場合にのみ続行してください。",
   "08b4cfabaa24b1e7": "アプリで変更を試し、その後保持するかキャンセルしてください。",
-  "85b1fc3af2da8734": "AIチェックなしで試す",
   "434e56cd74e98446": "Pause",
   "201d23b39a70d0df": "Resume",
   "885ca294f14a1aa3": "Uninstall mod",
@@ -26147,5 +26145,6 @@
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Vite、Next.js、Astro、Storybook の localhost アドレスをワンクリックで入力できます。ポートはスキャンされません。",
   "35c494ce59241844": "50 KB などのサイズ制限に合わせて JPEG を調整し、品質スライダーを当てっこにしません。",
-  "cd77838e7bccb0ef": "作業内容を保存するため、先に MailCraft を終了してください。"
+  "cd77838e7bccb0ef": "作業内容を保存するため、先に MailCraft を終了してください。",
+  "5fec83414b289652": "キャンセルしたModがまだ動作している可能性があります。作業を保存してから、アプリを開き直してください。"
 }

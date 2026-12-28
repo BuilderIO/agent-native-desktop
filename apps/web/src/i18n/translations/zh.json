@@ -23322,12 +23322,11 @@
   ],
   "0e4c8e0c29314ae1": "发送并适配",
   "1aa42cc69c9edd9a": "基本检查发现需要注意的事项:",
-  "ca8ca5212e916b64": "基本检查未发现被拦截的内容。",
   "0cd92fe28a45ab41": ["连接到 ", ["hosts"]],
   "6fee8b3ea1781f8f": [["name"], " 发现了一个严重问题：", ["summary"]],
+  "0dc3c50e784a610c": "AI 未发现代码中存在明显的安全问题。",
   "e38e688202faebb4": [["name"], " 已检查：", ["summary"]],
   "fe6cafeb6cd951e9": [["name"], " 正在检查代码…"],
-  "d6402d1034afae0a": "未运行 AI 检查。连接 Claude 即可添加检查。",
   "fa1f038da0691aa6": ["未检查。", ["name"], " 未完成检查。"],
   "8cbfc095d9631275": [
     ["name"],
@@ -23341,7 +23340,6 @@
   "b9d10c4da9c425df": ["仅当你信任 ", ["author"], " 时才继续。"],
   "226daa4fb2fc797c": "仅当你信任其作者时才继续。",
   "08b4cfabaa24b1e7": "在应用中试用此更改，然后保留或取消。",
-  "85b1fc3af2da8734": "跳过 AI 检查并试用",
   "434e56cd74e98446": "Pause",
   "201d23b39a70d0df": "Resume",
   "885ca294f14a1aa3": "Uninstall mod",
@@ -25610,5 +25608,6 @@
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "一键填入 Vite、Next.js、Astro 或 Storybook 的 localhost 地址。不会扫描你的端口。",
   "35c494ce59241844": "将 JPEG 压缩到例如 50 KB 的大小限制内，无需猜测质量滑块。",
-  "cd77838e7bccb0ef": "请先退出 MailCraft，以便保存你的工作。"
+  "cd77838e7bccb0ef": "请先退出 MailCraft，以便保存你的工作。",
+  "5fec83414b289652": "已取消的模组可能仍在运行。请保存工作，然后重新打开应用。"
 }

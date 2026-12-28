@@ -18,7 +18,7 @@ import { reportReloadPaint } from "./appRestarts";
 import { onFramePainted } from "@t3tools/shared/framePaint";
 import { flushSync } from "react-dom";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
-import { trackLocalModRefresh } from "./localModRefresh";
+import { cancelledTrial, trackLocalModRefresh } from "./localModRefresh";
 import { isClassicTools, refreshFigcraft } from "./figcraftRefresh";
 import { forgetEditorChats } from "./useEditorChat";
 import { attachEditorBridge, isDrawingFrame } from "./editorBridge";
@@ -478,6 +478,7 @@ export function EditorFrame({
       suspended ||
       !pending?.size ||
       pending.has("source-edition") ||
+      pending.has(cancelledTrial) ||
       busy ||
       frozen
     )

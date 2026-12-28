@@ -652,6 +652,7 @@ export const sourceRequest = Schema.Struct({
   waitMs: Schema.optional(Schema.Finite),
   retryStartup: Schema.optional(Schema.Boolean),
   reviewedPatch: Schema.optional(text),
+  inactivePreviewId: Schema.optional(text),
   chatSave: Schema.optional(
     Schema.Struct({
       thread: Schema.NonEmptyString.check(Schema.isMaxLength(2048)),
@@ -2282,6 +2283,7 @@ export function createSourceLauncher(
       page,
       retryStartup,
       reviewedPatch,
+      inactivePreviewId,
       chatSave,
       reviewedUrl,
       displayName,
@@ -3873,7 +3875,15 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus": {
-          const status = await editorEditions.status(id);
+          const edition = await editorEditions.status(id);
+          // The draft name is optional. Install and launch still enforce the safety record.
+          const pending = edition.preview
+            ? await safety.pending(id).catch(() => undefined)
+            : undefined;
+          const status = {
+            ...edition,
+            ...(pending?.title && { communityDraftTitle: pending.title }),
+          };
           // An earlier Desktop could publish the edition without updating its package.
           if (
             web &&
@@ -3956,8 +3966,11 @@ export function createSourceLauncher(
           return withEditionUrl(saved);
         }
         case "editorDiscard": {
-          const discarded = await editorEditions.discard(id, reviewedPatch);
-          await safety.discard(id);
+          const discarded =
+            inactivePreviewId !== undefined
+              ? await editorEditions.discardInactivePreview(id, inactivePreviewId)
+              : await editorEditions.discard(id, reviewedPatch);
+          if (!("dirty" in discarded && discarded.dirty)) await safety.discard(id);
           return withEditionUrl(discarded);
         }
         case "editorRollback": {
