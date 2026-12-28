@@ -11,6 +11,13 @@ type Editor = {
     dialog?: unknown;
     scriptRunning?: unknown;
     background?: unknown;
+    opening?: unknown;
+    placing?: unknown;
+    dialogs?: unknown;
+    fileDialog?: unknown;
+    focus?: { keyboardInput?: unknown };
+    session?: { documents?: unknown; running?: unknown };
+    closePrompt?: unknown;
     home?: unknown;
     presenting?: unknown;
     viewOnly?: unknown;
@@ -26,7 +33,7 @@ type Editor = {
 // Serialized into the offline guest. On each host flush the frame answers whether its
 // documents hold unsaved changes. A failed or unreadable answer sends nothing, so the
 // host keeps treating the frame as possibly unsaved.
-function installDirty(origin: string, id: string) {
+function installDirty(origin: string, id: string, original: boolean) {
   if (window.parent === window) return;
   const channel = "agent-native:dirty";
   const globals = window as unknown as Record<string, Editor | undefined>;
@@ -34,10 +41,19 @@ function installDirty(origin: string, id: string) {
     Array.isArray(list) && list.every((item) => typeof item?.dirty === "boolean")
       ? list.some((item: { dirty: boolean }) => item.dirty)
       : undefined;
-  const editingText = () =>
-    document.activeElement?.matches("input, textarea, [contenteditable=true]");
-  const leaving = async () =>
-    !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+  const editingText = () => {
+    const active = document.activeElement;
+    return (
+      active?.matches("input, textarea") ||
+      (active && "isContentEditable" in active && active.isContentEditable === true)
+    );
+  };
+  const leaving = async () => {
+    const event = document.createEvent("BeforeUnloadEvent");
+    event.initEvent("beforeunload", false, true);
+    window.dispatchEvent(event);
+    return event.defaultPrevented || event.returnValue !== "";
+  };
   // FilmCraft, EffectCraft and LightCraft bring their work back after a restart, but only what
   // reached browser storage. EffectCraft and LightCraft hand a change over within a second.
   let changed = -Infinity;
@@ -53,7 +69,46 @@ function installDirty(origin: string, id: string) {
       },
       true,
     );
+  // These pinned builds start with an empty session and have no complete dirty query.
+  // TextureCraft can lag one frame behind a dab. Never infer clean again after input.
+  const startupOnly = ["texturecraft", "designcraft", "materialcraft"].includes(id);
+  if (startupOnly) {
+    for (const type of [
+      "pointerdown",
+      "beforeinput",
+      "input",
+      "compositionstart",
+      "cut",
+      "change",
+      "wheel",
+      "agentNative.download",
+    ])
+      window.addEventListener(
+        type,
+        () => {
+          changed = performance.now();
+        },
+        true,
+      );
+  }
+  const startup = async () => {
+    await new Promise(requestAnimationFrame);
+    if (await leaving()) return true;
+    const canvas = document.getElementById(id + "_canvas");
+    if (
+      !canvas ||
+      canvas.style.visibility === "hidden" ||
+      document.getElementById(id + "_loading") ||
+      location.search ||
+      changed !== -Infinity
+    )
+      return undefined;
+    return false;
+  };
   const pages: Record<string, () => Promise<unknown>> = {
+    texturecraft: startup,
+    materialcraft: startup,
+    designcraft: startup,
     mailcraft: leaving,
     solidcraft: leaving,
     pdfcraft: leaving,
@@ -152,23 +207,48 @@ function installDirty(origin: string, id: string) {
     wordcraft: async (api) => {
       const dirty = await documents(api);
       // WordCraft's leave guard also covers comment and reply drafts outside the document list.
-      if (dirty || (await leaving())) return true;
-      return editingText() ? undefined : dirty;
+      return (await leaving()) || dirty;
     },
     deckcraft: documents,
-    vectorcraft: async (api) => {
+    cadcraft: async (api) => {
       const ui = await api.uiInspect?.();
-      const dirty = any(ui?.documents);
-      // A tool can still be committing its gesture. The inspector has no tool-editing flag.
-      if (dirty || !ui) return dirty;
-      return ui.scriptRunning === false &&
-        Array.isArray(ui.background) &&
-        !ui.background.length &&
-        Array.isArray(ui.documents) &&
-        !ui.documents.length &&
-        !editingText()
-        ? false
+      const dirty = any(ui?.session?.documents);
+      // MTEXT and TEXTEDIT hold input outside the drawing until OK.
+      if (dirty) return true;
+      return ui?.session?.running === null &&
+        ui.focus?.keyboardInput === false &&
+        ui.closePrompt === null
+        ? dirty
         : undefined;
+    },
+    vectorcraft: async (api) => {
+      if (!api.uiInspect) return undefined;
+      let ui = await api.uiInspect();
+      const dirty = any(ui.documents);
+      if (dirty !== false || !Array.isArray(ui.documents)) return dirty;
+      if (ui.scriptRunning !== false || editingText()) return undefined;
+      if (ui.documents.length) {
+        // Unlike ui.inspect, document.find waits for pending tool edits. Don't select the matches.
+        const result = await api.execute("document.find", {
+          kind: "Layer",
+          limit: 0,
+          select: false,
+        });
+        if (
+          !result ||
+          typeof result !== "object" ||
+          !("total" in result) ||
+          !Number.isSafeInteger(result.total)
+        )
+          return undefined;
+        ui = await api.uiInspect();
+      }
+      const current = any(ui.documents);
+      if (current) return true;
+      const idle = [ui.background, ui.opening, ui.placing, ui.dialogs].every(
+        (jobs) => Array.isArray(jobs) && jobs.length === 0,
+      );
+      return idle && ui.fileDialog === null && ui.scriptRunning === false ? current : undefined;
     },
     soundcraft: async (api) =>
       ((await api.request("session.inspect", {})) as { dirty?: unknown }).dirty,
@@ -177,7 +257,7 @@ function installDirty(origin: string, id: string) {
       const dirty = any(ui?.documents);
       // Cell edits and the macro editor's draft have not reached the workbook yet.
       if (dirty) return true;
-      return ui?.editor === null && ui.dialog === null && !editingText() ? dirty : undefined;
+      return ui?.editor === null && ui.dialog === null ? dirty : undefined;
     },
     filmcraft: async (api) => {
       const project = (await api.execute("project.inspect", {})) as {
@@ -219,8 +299,8 @@ function installDirty(origin: string, id: string) {
       (dirty) => {
         // A save the person cancelled looks finished to the editor. EditorSaveGuest holds its file.
         const held = document.querySelector("[data-agent-native-not-saved]") !== null;
-        if (typeof dirty === "boolean")
-          window.parent.postMessage({ channel, syncId, dirty: dirty || held }, origin);
+        if (held || dirty === true || (original && dirty === false && !editingText()))
+          window.parent.postMessage({ channel, syncId, dirty: held || dirty === true }, origin);
       },
       () => {},
     );
@@ -231,7 +311,7 @@ export function editorDirtyScript(
   url: URL,
   app: { version: string; sha256: string },
   origin: string,
-  edition?: { readonly id: string },
+  edition?: { readonly id: string; readonly original?: boolean },
 ): string {
   // MailCraft and SolidCraft use the browser's beforeunload event even on older releases.
   // An open page can outlive an update. Keep version-specific editor APIs pinned.
@@ -242,7 +322,7 @@ export function editorDirtyScript(
   const editor = catalogFrame(url, release ?? app, origin);
   if (!editor || !injectedDirtyEditors.has(editor.id)) return "";
   // The archive pin describes the installed base even when a different build supplies the page.
-  if (edition && (editor.id === "vectorcraft" || editor.id === "soundcraft")) return "";
+  const original = !edition || edition.original === true;
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
-  return `<script>(${installDirty.toString()})(${target},${JSON.stringify(editor.id)});</script>`;
+  return `<script>(${installDirty.toString()})(${target},${JSON.stringify(editor.id)},${original});</script>`;
 }

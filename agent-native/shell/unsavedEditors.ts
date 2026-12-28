@@ -45,14 +45,14 @@ export const injectedDirtyEditors = new Set([
   "filmcraft",
   "effectcraft",
   "lightcraft",
-]);
-
-const SILENT = new Set([
-  ...injectedDirtyEditors,
   "materialcraft",
   "designcraft",
   "cadcraft",
   "texturecraft",
+]);
+
+const SILENT = new Set([
+  ...injectedDirtyEditors,
   "photocraft",
   "notecraft",
   "openpencil",
