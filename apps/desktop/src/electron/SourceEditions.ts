@@ -24,7 +24,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
-import type { CommunityVersions } from "./CommunitySafety.ts";
+import type { CommunityModOrigin, CommunityVersions } from "./CommunitySafety.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -288,13 +288,14 @@ export function createSourceEditions(
     next: State,
     keepDraft = false,
     beforeCommit?: () => Promise<void>,
+    removed?: readonly string[],
   ) {
     if (next.preview && next.preview.id !== old?.preview?.id)
       await community?.checkPreview("t3", old.saved);
     const switching =
       old.saved?.id !== next.saved?.id || old.saved?.origins !== next.saved?.origins;
     const consumed = switching
-      ? await community?.snapshot("t3", old, next, restoring, keepDraft)
+      ? await community?.snapshot("t3", old, next, restoring, keepDraft, removed)
       : undefined;
     if (old.saved?.personal && next.saved && next.saved.id !== old.previous?.id)
       next.saved = { ...next.saved, personal: true };
@@ -908,6 +909,7 @@ export function createSourceEditions(
     }
     await active.replace(before, saved, state);
     await publish(state, { ...state, preview: undefined, pendingTree: undefined });
+    await community?.discard("t3");
     await history.unstage().catch(() => undefined);
   }
 
@@ -1235,7 +1237,16 @@ export function createSourceEditions(
     checkpointTitle = reviewedTitle(change);
     await commitReviewed<Edition, State>(state, repo, resolved.change, {
       verify,
-      publish,
+      publish: (old, next) =>
+        publish(
+          old,
+          next,
+          false,
+          undefined,
+          change.operation === "remove"
+            ? change.patches.map((item) => NodeCrypto.hash("sha256", item.patch))
+            : undefined,
+        ),
       build: async (tree, delta) => ({
         ...(await repo.build(tree, delta, resolved.mods, change.signal)),
         order: [...new Set(order)],
@@ -1300,7 +1311,12 @@ export function createSourceEditions(
     installedPatches: serial(installedPatches),
     shareDiff: serial(shareDiff),
     teamUpdatePatch: serial(teamUpdatePatch),
-    apply: mutation(apply),
+    apply: mutation(
+      (input: string, requireClean?: boolean, threeWay?: boolean, origin?: CommunityModOrigin) => {
+        const land = () => apply(input, requireClean, threeWay);
+        return origin && community ? community.stage("t3", origin, land) : land();
+      },
+    ),
     rebuild: mutation(async () => {
       const state = await read();
       if (!state.saved || state.preview || state.pendingTree || state.active.revision !== pin)
@@ -1343,8 +1359,10 @@ export function createSourceEditions(
             () => true,
             () => false,
           ))
-        )
+        ) {
+          if (edition === previous && saved) await community?.checkFallback("t3", edition, saved);
           return dist(edition);
+        }
       }
       return undefined;
     },

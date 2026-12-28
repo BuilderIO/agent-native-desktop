@@ -260,9 +260,40 @@ export function createCommunitySafety(
   async function origins(app: string, saved: Version | undefined, draft = false): Promise<Origins> {
     await queue;
     const ledger = await read();
-    const rows = saved?.origins ?? ledger.installed.filter((row) => row.app === app);
+    const rows =
+      saved?.origins ??
+      (saved?.sourceDigest === patchSha("")
+        ? []
+        : ledger.installed.filter((row) => row.app === app));
     const pending = draft && ledger.pending[app];
     return pending ? [...rows, pending] : rows;
+  }
+
+  // A backup may be launched or restored long after the active record changed.
+  // Never substitute the current version's mod list for the requested backup.
+  async function previousOrigins(
+    app: string,
+    previous: Version,
+    saved?: Version,
+  ): Promise<Origins> {
+    if (previous.origins) return previous.origins;
+    await queue;
+    const ledger = await read();
+    const digest = previous.sourceDigest;
+    if (digest === patchSha("")) return [];
+    const known = ledger.legacy?.filter((row) => row.app === app) ?? [];
+    const index = known.findLastIndex((row) => row.edition === previous.id);
+    if (index >= 0) return known.slice(0, index + 1);
+    if (digest) {
+      const exact = ledger.legacyStacks?.[app + ":" + digest];
+      if (exact) return exact;
+      const matches = known.filter((row) => row.finalSha === digest || row.sha === digest);
+      if (matches.length) return matches;
+    }
+    const retained = ledger.installed.filter((row) => row.app === app && row.edition !== saved?.id);
+    if (digest && ledger.hadCommunityMods && !retained.length)
+      return [{ sha: digest, title: "Earlier changes" }];
+    return retained;
   }
 
   async function assertInstalledAllowed(
@@ -286,12 +317,40 @@ export function createCommunitySafety(
   }
 
   return {
+    // Called inside the edition writer queue so a save cannot see the next
+    // import's origin, even if the two requests arrive during the same build.
+    async stage<T>(app: string, origin: CommunityModOrigin, land: () => Promise<T>) {
+      let previous: CommunityModOrigin | undefined;
+      await update((ledger) => {
+        previous = ledger.pending[app];
+        ledger.pending[app] = origin;
+      });
+      try {
+        return await land();
+      } catch (error) {
+        await update((ledger) => {
+          if (previous) ledger.pending[app] = previous;
+          else delete ledger.pending[app];
+        });
+        throw error;
+      }
+    },
+    checked(app: string, origin: CommunityModOrigin, patch: string) {
+      return update((ledger) => {
+        if (JSON.stringify(ledger.pending[app]) !== JSON.stringify(origin))
+          throw new Error("The draft changed. Review it again before saving.");
+        ledger.pending[app] = { ...origin, finalSha: patchSha(patch) };
+      });
+    },
     async checkPreview(app: string, saved: Version | undefined) {
       const rows = await origins(app, saved);
       const draft = (await read()).pending[app];
       await checkPublication(draft ? [...rows, draft] : rows, !!draft);
     },
     checkPublication,
+    async checkFallback(app: string, previous: Version, saved: Version) {
+      await assertInstalledAllowed(await previousOrigins(app, previous, saved));
+    },
     assertInstalledAllowed,
     origins,
     async checkAdaptation(app: string, saved: Version | undefined, patch: string) {
@@ -307,6 +366,7 @@ export function createCommunitySafety(
       next: { saved?: Version | undefined; previous?: Version | undefined },
       restored?: Origins,
       keepDraft: boolean | AdaptedDraft = false,
+      removed?: readonly string[],
     ) {
       const current = await origins(app, old?.saved);
       // Retain the two exact source trees available at upgrade, even if the
@@ -342,23 +402,34 @@ export function createCommunitySafety(
         restored ??
         saved.origins ??
         (undo
-          ? current.filter((row) => row.edition !== old?.saved?.id)
+          ? await previousOrigins(app, saved, old?.saved)
           : included
             ? [...current, included]
-            : current);
+            : removed?.length
+              ? current.filter(
+                  (row) =>
+                    !removed.includes(row.sha) && !(row.finalSha && removed.includes(row.finalSha)),
+                )
+              : current);
       // Recheck after the build, while the old edition and pending draft are intact.
       // Undo may expose another blocked layer, which must remain removable.
-      const added = undo
-        ? rows.filter(
-            (row) =>
-              !current.some(
-                (existing) =>
-                  row.sha === existing.sha &&
-                  row.revision === existing.revision &&
-                  row.finalSha === existing.finalSha,
-              ),
-          )
-        : rows;
+      // An old installed row may outlive Restore Original. Only an actual
+      // edition match proves that Undo is peeling an existing blocked stack.
+      const knownCurrent =
+        old?.saved?.origins !== undefined ||
+        current.some((row) => row.edition === old?.saved?.id && !!old?.saved);
+      const added =
+        undo && knownCurrent
+          ? rows.filter(
+              (row) =>
+                !current.some(
+                  (existing) =>
+                    row.sha === existing.sha &&
+                    row.revision === existing.revision &&
+                    row.finalSha === existing.finalSha,
+                ),
+            )
+          : rows;
       await checkPublication(added, !!included && !restored);
       next.saved = {
         ...saved,
@@ -558,6 +629,8 @@ export function createCommunitySafety(
 
 export type CommunityVersions = Pick<
   ReturnType<typeof createCommunitySafety>,
+  | "stage"
+  | "checkFallback"
   | "checkPreview"
   | "checkPublication"
   | "assertInstalledAllowed"

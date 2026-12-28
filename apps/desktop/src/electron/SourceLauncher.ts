@@ -1139,7 +1139,7 @@ export function createSourceLauncher(
     )
       return;
     try {
-      await safety.assertAllowed(app);
+      await safety.assertAllowed(app, false, editorEditions.previewActive(app));
     } catch (error) {
       if (!isBlockedMod(error) || running.sessionToken?.() !== token) return;
       blockedSessions.set(app, token);
@@ -2637,21 +2637,6 @@ export function createSourceLauncher(
       await safety.check(fitPatch, origin);
       return fitPatch;
     }
-    /** Records the community origin before the draft changes, so later builds are rechecked. */
-    async function stageCommunityDraft<T>(
-      app: string,
-      origin: CommunityModOrigin,
-      stage: () => Promise<T>,
-    ) {
-      const previous = await safety.pending(app);
-      await safety.begin(app, origin);
-      try {
-        return await stage();
-      } catch (error) {
-        await (previous ? safety.begin(app, previous) : safety.discard(app));
-        throw error;
-      }
-    }
     /** The final diff is what runs. It passes the fixed checks again right before that. */
     async function recheckCommunity(app: string, patch: () => Promise<string> | string) {
       const origin = await safety.pending(app);
@@ -2659,7 +2644,7 @@ export function createSourceLauncher(
       if (origin) {
         const finalPatch = await patch();
         await safety.check(finalPatch, origin);
-        await safety.begin(app, { ...origin, finalSha: patchSha(finalPatch) });
+        await safety.checked(app, origin, finalPatch);
       }
       return !!origin;
     }
@@ -4432,11 +4417,10 @@ export function createSourceLauncher(
         case "editorApplyDraft": {
           if (!expectedWorkspace || !reviewedPatch || installer.active(id))
             throw new Error("Review the changes before building.");
-          const community = await recheckCommunity(id, () => reviewedPatch);
+          await recheckCommunity(id, () => reviewedPatch);
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
           await editorEditions.applyDraft(id, expectedWorkspace, reviewedPatch, chatSave);
-          if (community) await safety.keep(id, await currentEdition(id));
           return { applied: true };
         }
         case "editorPreview": {
@@ -4452,18 +4436,17 @@ export function createSourceLauncher(
           });
         }
         case "editorSave": {
-          const community = await recheckCommunity(id, () => editorEditions.diff(id));
+          await recheckCommunity(id, () => editorEditions.diff(id));
           const saved = await editorEditions.save(id);
-          if (community) await safety.keep(id, await currentEdition(id));
           return withEditionUrl(saved);
         }
         case "editorDiscard": {
           const activeTrial = editorEditions.previewActive(id) && !!(await safety.pending(id));
+          if (activeTrial) await protectRunningTab(id);
           const discarded =
             inactivePreviewId !== undefined
               ? await editorEditions.discardInactivePreview(id, inactivePreviewId)
               : await editorEditions.discard(id, reviewedPatch, trialId);
-          if (!("dirty" in discarded && discarded.dirty)) await safety.discard(id);
           return withEditionUrl({ ...discarded, ...(activeTrial && { trialEnded: true }) });
         }
         case "editorRollback": {
@@ -4530,8 +4513,13 @@ export function createSourceLauncher(
           const origin = originOf(item as SourceModPackage);
           await safety.check(item.patch, origin);
           if (!(await allowUntested(id, origin, owner))) return setupReply("cancelled");
-          const patch = await stageCommunityDraft(id, origin, () =>
-            editorEditions.stageImported(id, item.patch, item.base),
+          const patch = await editorEditions.stageImported(
+            id,
+            item.patch,
+            item.base,
+            undefined,
+            false,
+            origin,
           );
           return { item, patch };
         }
@@ -4558,8 +4546,13 @@ export function createSourceLauncher(
           if (owner.isDestroyed()) return setupReply("cancelled");
           const { mod: item, origin } = await chosenCommunityMod(id);
           const input = await communityInput(item, origin);
-          const patch = await stageCommunityDraft(id, origin, () =>
-            editorEditions.stageImported(id, input, item.base, undefined, fit),
+          const patch = await editorEditions.stageImported(
+            id,
+            input,
+            item.base,
+            undefined,
+            fit,
+            origin,
           );
           return { item, patch };
         }
@@ -4591,10 +4584,13 @@ export function createSourceLauncher(
           await safety.check(pkg.patch, origin);
           if (!(await allowUntested(id, origin, owner))) return setupReply("cancelled");
           await requireCurrent();
-          const result = await stageCommunityDraft(id, origin, () =>
-            editorEditions.stageTeam(id, pkg.patch, pkg.base, teamUpdate(entry)),
+          const result = await editorEditions.stageTeam(
+            id,
+            pkg.patch,
+            pkg.base,
+            teamUpdate(entry),
+            origin,
           );
-          if (result.tag !== "Staged") await safety.discard(id);
           return {
             item: pkg,
             patch: result.patch,
@@ -5167,9 +5163,7 @@ export function createSourceLauncher(
           installing = undefined;
           const origin = current?.origin ?? unlisted;
           const expected = origin
-            ? await stageCommunityDraft("t3", origin, () =>
-                current && fit ? editions.apply(input, true, true) : editions.apply(input, true),
-              )
+            ? await editions.apply(input, true, !!(current && fit), origin)
             : await editions.apply(input, true);
           const patch = await editions.diff();
           if (gitDir && patch === expected && reviewed?.some((entry) => entry.patch === item.patch))
@@ -5197,13 +5191,12 @@ export function createSourceLauncher(
             installer.active("t3")
           )
             throw new Error("Review the changes before building.");
-          const community = await recheckCommunity("t3", () => reviewedPatch);
+          await recheckCommunity("t3", () => reviewedPatch);
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
           const clientDir = await editions.applyDraft(expectedWorkspace, reviewedPatch);
           await publishT3Client(clientDir);
           appliedDraft = true;
-          if (community) await safety.keep("t3", await currentEdition("t3"));
           return { applied: true };
         }
         case "preview": {
@@ -5225,9 +5218,8 @@ export function createSourceLauncher(
         }
         case "save":
           if (!previewing) throw new Error("Preview this change before saving.");
-          const community = await recheckCommunity("t3", () => editions.diff());
+          await recheckCommunity("t3", () => editions.diff());
           await editions.save();
-          if (community) await safety.keep("t3", await currentEdition("t3"));
           await refreshStandalone(true);
           if (installing) await team.installed(installing.item);
           installing = undefined;
@@ -5269,7 +5261,6 @@ export function createSourceLauncher(
         }
         case "discard": {
           const discarded = await editions.discard(reviewedPatch);
-          if (!discarded?.dirty) await safety.discard("t3");
           installing = undefined;
           if (previewing) await production();
           if (discarded?.dirty) return { ...(await details()), dirty: true };

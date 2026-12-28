@@ -4780,6 +4780,47 @@ it("names the conflicting files and leaves the old workspace alone when unsaved 
   expect(await mgr1.prepare(id)).toBe(wsDir);
 });
 
+it("removes the linked Excalidraw origin with its code and guards the damaged-build fallback", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-stack-"));
+  const { makeMgr, wsDir, change, rev } = await excalidrawFixture(tmp.path);
+  const id = "excalidraw";
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(tmp.path, async () => ({ status: 200, json: { revoked } }));
+  const editor = makeMgr(safety);
+  const lower: string[] = [];
+  for (const name of ["Footer", "Help"]) {
+    await NodeFSP.appendFile(
+      NodePath.join(wsDir, "excalidraw-app/index.html"),
+      "<!-- " + name + " -->\n",
+    );
+    const patch = await editor.diff(id);
+    const sha = patchSha(patch);
+    lower.push(sha);
+    await safety.begin(id, { title: name, sha });
+    await editor.preview(id, patch);
+    await editor.save(id);
+  }
+  const raw = change.patches[0]!.patch;
+  const revision = "b".repeat(40);
+  const patch = await editor.stageImported(id, raw, rev, undefined, false, {
+    title: "Code window",
+    revision,
+    sha: patchSha(raw),
+  });
+  await editor.preview(id, patch);
+  await editor.save(id);
+  expect((await editor.personalEdition(id)).origins?.at(-1)?.revision).toBe(revision);
+  await editor.applyReviewed(id, { ...change, operation: "remove" });
+  const cold = makeMgr(safety);
+  expect((await cold.personalEdition(id)).origins?.map((row) => row.sha)).toEqual(lower);
+  expect((await cold.batchPatch(id))?.installed).toBe(false);
+  revoked = [revision];
+  await safety.assertAllowed(id);
+  await expect(cold.rollback(id)).rejects.toThrow("blocked");
+  const clean = await cold.activeDist(id);
+  await NodeFSP.writeFile(NodePath.join(clean!.dir, "index.html"), "damaged");
+  await expect(makeMgr(safety).activeDist(id)).rejects.toThrow("blocked");
+});
 it("keeps a staged community mod separate across a Store install and removal", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-staged-"));
   const id = "excalidraw";

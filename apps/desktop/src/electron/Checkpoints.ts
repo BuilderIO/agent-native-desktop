@@ -345,6 +345,32 @@ export async function restoreSource<
     if (exact) return exact;
     const found: CommunityModOrigin[] = [];
     const layers = await history.list();
+    const checkpoints = await book.list();
+    // The per-edit log is bounded. A retained exact stack can also prove
+    // the version just below its top layer, including a purely local prefix.
+    const newer = checkpoints[checkpoints.findIndex((item) => item.id === entry.id) - 1];
+    if (known.length && newer && newer.baseTree === entry.baseTree && newer.tree !== entry.tree) {
+      const next = await options.legacyOrigins!(
+        patchSha(await repo.patch(entry.baseTree, newer.tree)),
+      );
+      const top = next.exact?.at(-1);
+      if (top && (top.finalSha ?? top.sha) === patchSha(await repo.patch(entry.tree, newer.tree)))
+        return next.exact!.slice(0, -1);
+    }
+    const refuse = async () => {
+      await options.checkRestore?.(patch, undefined, false);
+      throw new CheckpointUnverifiedError();
+    };
+    // "reviewed" was shared by bundled installs, imports and account restores.
+    // Only trust a Store operation for the exact transition recorded by Desktop.
+    const localTransitions = checkpoints.filter(
+      (item) =>
+        item.baseTree === entry.baseTree &&
+        item.baseRevision === entry.baseRevision &&
+        /^(Installed|Removed|Updated) /.test(item.title) &&
+        !item.restoredFrom,
+    );
+    let tree = entry.tree;
     await repo.indexed(["read-tree", entry.tree]);
     for (const layer of layers.reverse()) {
       if (layer.base !== entry.baseRevision || Date.parse(layer.savedAt) >= (entry.at + 1) * 1000)
@@ -357,20 +383,41 @@ export async function restoreSource<
           () => false,
         );
       if (!applied) continue;
-      if (layer.kind === "reviewed" || matches.length) {
-        // An original archive may have different bytes from the applied patch.
-        // Never treat an unmatched import as a local edit.
-        if (!matches.length) {
-          await options.checkRestore?.(patch, undefined, false);
-          throw new CheckpointUnverifiedError();
+      const before = await repo.tree();
+      if (matches.length) found.unshift(...matches);
+      else if (layer.kind === "reviewed") {
+        const account = checkpoints.find(
+          (item) =>
+            item.tree === tree &&
+            item.personal &&
+            item.title === "Restored: My account" &&
+            item.baseTree === entry.baseTree,
+        );
+        if (account) {
+          // Account restores replace the entire tree. Keep the original checksum
+          // even when local edits have since been layered over that version.
+          found.unshift({
+            sha: patchSha(await repo.patch(entry.baseTree, tree)),
+            title: account.title,
+          });
+          return found;
         }
-        found.unshift(...matches);
+        const bundled = localTransitions.some((item) => {
+          const prior = checkpoints[checkpoints.indexOf(item) + 1];
+          return item.tree === tree && (prior ? prior.tree === before : before === entry.baseTree);
+        });
+        if (!bundled) return refuse();
       }
-      if ((await repo.tree()) === entry.baseTree) break;
+      tree = before;
+      if (tree === entry.baseTree) break;
     }
     const digest = patchSha(patch);
     for (const row of known)
       if ((row.finalSha === digest || row.sha === digest) && !found.includes(row)) found.push(row);
+    if (tree !== entry.baseTree) {
+      await options.checkRestore?.(patch, found.length ? found : undefined, false);
+      throw new CheckpointUnverifiedError();
+    }
     return found.length ? found : undefined;
   }
   async function apply(

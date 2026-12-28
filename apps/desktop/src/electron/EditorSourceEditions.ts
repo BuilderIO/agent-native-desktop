@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
-import type { AdaptedDraft } from "./CommunitySafety.ts";
+import type { AdaptedDraft, CommunityModOrigin } from "./CommunitySafety.ts";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import {
   bundleMailCraft,
@@ -1119,6 +1119,7 @@ export function createEditorSourceEditions(
     let checkpointTitle: string | undefined;
     let restoredFrom: string | undefined;
     let restoring: PersonalEdition["origins"];
+    let removingPatches: string[] | undefined;
     // Every saved version lands in the history. History never blocks a save.
     async function track(old: State | undefined, next: State) {
       const moved = !!old && old.active.id !== next.active.id;
@@ -1179,6 +1180,7 @@ export function createEditorSourceEditions(
             next,
             next.saved && isStock(next, next.saved) ? [] : restoring,
             opts.keepDraft,
+            removingPatches,
           )
         : undefined;
       // Only later, independent changes can be shared from a private restore.
@@ -3295,6 +3297,8 @@ export function createEditorSourceEditions(
           addition,
         );
         checkpointTitle = reviewedTitle(change);
+        if (change.operation === "remove")
+          removingPatches = change.patches.map((item) => NodeCrypto.hash("sha256", item.patch));
         const affected = (mod: AdaptedMod) =>
           internalChange.patches.some((item) => item.id === mod.id);
         const combined =
@@ -3372,6 +3376,7 @@ export function createEditorSourceEditions(
         previewing.delete(id);
         showingOriginal.delete(id);
       } finally {
+        removingPatches = undefined;
         untrack();
       }
     }
@@ -4001,7 +4006,10 @@ export function createEditorSourceEditions(
         pendingTree: undefined,
         pendingDraft: undefined,
       });
-      if (!dirty) await history.unstage().catch(() => undefined);
+      if (!dirty) {
+        await options.community?.discard(communityId);
+        await history.unstage().catch(() => undefined);
+      }
       return { ...(await status()), dirty };
     }
 
@@ -4034,6 +4042,7 @@ export function createEditorSourceEditions(
         pendingTree: undefined,
         pendingDraft: undefined,
       });
+      await options.community?.discard(communityId);
       await history.unstage().catch(() => undefined);
       previewing.delete(id);
       showingOriginal.delete(id);
@@ -5157,6 +5166,8 @@ export function createEditorSourceEditions(
           if (verified) failedSelections.delete(id);
           else warn(edition.id + ":" + edition.digest);
         }
+        if (verified && edition === state.previous && state.saved && !isStock(state, edition))
+          await options.community?.checkFallback(communityId, edition, state.saved);
         if (
           !passive &&
           verified &&
@@ -5494,10 +5505,34 @@ export function createEditorSourceEditions(
       serial(id, () => appManager(id).draft(workspace, thread)),
     base: (id: string) => appManager(id).baseInfo(),
     shareDiff: (id: string) => serial(id, () => appManager(id).shareDiff()),
-    stageImported: (id: string, text: string, base: string, team?: TeamUpdate, fit?: boolean) =>
-      serial(id, async () => (await appManager(id).stageImported(text, base, team, fit)).patch),
-    stageTeam: (id: string, text: string, base: string, team: TeamUpdate) =>
-      serial(id, () => appManager(id).stageImported(text, base, team)),
+    stageImported: (
+      id: string,
+      text: string,
+      base: string,
+      team?: TeamUpdate,
+      fit?: boolean,
+      origin?: CommunityModOrigin,
+    ) =>
+      serial(id, async () => {
+        const land = () => appManager(id).stageImported(text, base, team, fit);
+        return (
+          await (origin && options.community ? options.community.stage(id, origin, land) : land())
+        ).patch;
+      }),
+    stageTeam: (
+      id: string,
+      text: string,
+      base: string,
+      team: TeamUpdate,
+      origin?: CommunityModOrigin,
+    ) =>
+      serial(id, async () => {
+        const land = () => appManager(id).stageImported(text, base, team);
+        if (!origin || !options.community) return land();
+        const result = await options.community.stage(id, origin, land);
+        if (result.tag !== "Staged") await options.community.discard(id);
+        return result;
+      }),
     preview: (id: string, reviewedPatch: string) =>
       serial(id, () => appManager(id).preview(reviewedPatch)),
     /** Stops every running build, so none keeps writing unwatched after Desktop closes. */

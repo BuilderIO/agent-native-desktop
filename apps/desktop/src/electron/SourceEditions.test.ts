@@ -1401,6 +1401,139 @@ it.each(["legacy History", "Personal Apps"])(
   },
 );
 
+it("keeps a queued import out of the save that is still building", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "pending-save-"),
+  );
+  const { pin, cwd } = await setup(root.path);
+  const safety = createCommunitySafety(root.path, async () => ({
+    status: 200,
+    json: { revoked: [] },
+  }));
+  const app = createSourceEditions(root.path, pin, undefined, safety);
+  const a = { sha: patchSha(addition()), title: "First" };
+  const bPatch = addition("apps/web/src/Queued.ts");
+  const b = { sha: patchSha(bPatch), title: "Second" };
+  const first = await app.apply(addition(), true, false, a);
+  let queued: Promise<string> | undefined;
+  fixture.beforeBuild.mockImplementationOnce(async () => {
+    queued = app.apply(bPatch, true, false, b);
+    expect(await safety.pending("t3")).toEqual(a);
+  });
+  await app.applyDraft(cwd, first);
+  await queued;
+  expect((await app.personalEdition()).origins?.map((row) => row.sha)).toEqual([a.sha]);
+  expect(await safety.pending("t3")).toEqual(b);
+});
+it("drops only the removed linked patch and rejects undo after withdrawal", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "linked-uninstall-"),
+  );
+  const { pin } = await setup(root.path);
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(root.path, async () => ({ status: 200, json: { revoked } }));
+  const app = createSourceEditions(root.path, pin, undefined, safety);
+  const layers = [addition("apps/web/src/Lower.ts"), addition()];
+  for (const raw of layers) {
+    const patch = await app.apply(raw, true);
+    await safety.begin("t3", { sha: patchSha(raw), finalSha: patchSha(patch), title: "Theme" });
+    await app.preview(patch);
+    await app.save();
+  }
+  await app.applyReviewed({
+    operation: "remove",
+    patches: [{ id: "theme", name: "Theme", patch: addition() }],
+    signal: new AbortController().signal,
+  });
+  revoked = [patchSha(addition())];
+  expect((await app.personalEdition()).origins?.map((row) => row.sha)).toEqual([
+    patchSha(layers[0]!),
+  ]);
+  await safety.assertAllowed("t3");
+  await expect(app.rollback()).rejects.toThrow("blocked");
+});
+it.each(["Store", "Personal Apps", "unverified"])(
+  "checks pre-tracking %s layers against their actual base",
+  async (kind) => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "old-layer-"),
+    );
+    const { engine, pin, css } = await setup(root.path);
+    if (kind === "Store") {
+      await engine.applyReviewed({
+        operation: "install",
+        patches: [{ id: "inbox", name: "Inbox", patch: addition() }],
+        signal: new AbortController().signal,
+      });
+    } else {
+      await NodeFSP.writeFile(css, "body { color: teal; }\n");
+      await engine.preview(await engine.diff());
+      await engine.save();
+      if (kind === "Personal Apps") {
+        const source = await engine.personalEdition();
+        await engine.rollback();
+        await engine.restorePersonal(source, "");
+      }
+    }
+    const [entry] = (await engine.checkpoints()).checkpoints;
+    await engine.rollback();
+    if (kind === "unverified")
+      await NodeFSP.rm(NodePath.join(root.path, "history"), { force: true, recursive: true });
+    const safety = createCommunitySafety(root.path, async () => ({
+      status: 200,
+      json: { revoked: [] },
+    }));
+    const updated = createSourceEditions(root.path, pin, undefined, safety);
+    if (kind === "unverified")
+      await expect(updated.restoreCheckpoint(entry!.id)).rejects.toThrow("verified");
+    else {
+      await updated.restoreCheckpoint(entry!.id);
+      expect((await updated.personalEdition()).patch).not.toBe("");
+    }
+  },
+);
+it.each(["Undo", "Undo with stale installed record", "fallback"])(
+  "refuses a withdrawn legacy layer on %s from a clean edition",
+  async (kind) => {
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "old-undo-"));
+    const { engine, pin, cwd } = await setup(root.path);
+    const patch = await engine.apply(addition(), true);
+    await engine.preview(patch);
+    const dir = await engine.save();
+    const row = {
+      app: "t3",
+      edition: await engine.phoneVersion(),
+      sha: patchSha(addition()),
+      finalSha: patchSha(patch),
+      title: "Theme",
+    };
+    await engine.restoreCheckpoint("original");
+    await NodeFSP.writeFile(
+      NodePath.join(root.path, "community-mods.json"),
+      JSON.stringify(
+        kind === "Undo with stale installed record"
+          ? { installed: [row], pending: {} }
+          : { legacy: [row], installed: [], pending: {} },
+      ),
+    );
+    const safety = createCommunitySafety(root.path, async () => ({
+      status: 200,
+      json: { revoked: [row.sha] },
+    }));
+    const updated = createSourceEditions(root.path, pin, undefined, safety);
+    const before = await updated.phoneVersion();
+    if (kind !== "fallback") await expect(updated.rollback()).rejects.toThrow("blocked");
+    else {
+      const clean = await updated.current();
+      expect(clean).not.toBe(dir);
+      await NodeFSP.writeFile(NodePath.join(clean!, "index.html"), "damaged");
+      await expect(updated.current()).rejects.toThrow("blocked");
+    }
+    expect(await updated.phoneVersion()).toBe(before);
+    await expect(NodeFSP.stat(NodePath.join(cwd, file))).rejects.toMatchObject({ code: "ENOENT" });
+  },
+);
+
 it.each(["original", "remove", "pruned", "missing records"])(
   "checks each layer in pre-tracking History after %s, including after restart",
   async (action) => {

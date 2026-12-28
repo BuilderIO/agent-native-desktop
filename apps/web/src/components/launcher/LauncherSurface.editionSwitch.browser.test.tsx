@@ -1941,6 +1941,7 @@ it("refreshes the Installed warning when an edition change makes the mod removab
     </GTProvider>,
   );
   await expect.element(screen.getByText(/Shape was blocked/)).toBeVisible();
+  await expect.element(screen.getByText(/Choose Original in History/)).toBeVisible();
   expect(screen.getByRole("button", { name: "Remove mod" }).all()).toHaveLength(0);
   latest = true;
   window.dispatchEvent(new Event("launcher-source-updated"));

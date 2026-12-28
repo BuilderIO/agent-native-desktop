@@ -51,9 +51,7 @@ export function RevokedMods({
     };
   }, [appId]);
   const restoreHint = (mod: Revoked) =>
-    mod.app === "mailcraft"
-      ? gt`Choose Original in History.`
-      : gt`Undo later changes until Remove mod appears, or choose Original in History.`;
+    mod.browser ? gt`Could not restore this version.` : gt`Choose Original in History.`;
   function remove(mod: Revoked) {
     setBusy(mod.sha);
     setFailed(undefined);

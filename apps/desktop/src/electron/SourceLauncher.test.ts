@@ -1028,6 +1028,32 @@ it("distinguishes a blocked history version from a failed restore", async () => 
     ),
   ).resolves.toEqual({ restoreBlocked: true });
 });
+it("hides a withdrawn native preview before its pending record is cleared", async () => {
+  const id = "hyperframes";
+  const sha = "a".repeat(64);
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    previewActive: () => true,
+    discard: async () => editions.status(id),
+  });
+  using studio = vi.spyOn(HyperFrames, "createHyperFrames");
+  await using app = await fixture();
+  const tab = studio.mock.results[0]!.value as ReturnType<typeof HyperFrames.createHyperFrames>;
+  const token = Symbol("preview");
+  using session = vi.spyOn(tab, "sessionToken").mockReturnValue(token);
+  using hide = vi.spyOn(tab, "hideSession");
+  await NodeFSP.writeFile(
+    NodePath.join(app.root, "community-mods.json"),
+    JSON.stringify({
+      installed: [],
+      pending: { [id]: { sha, title: "Theme" } },
+      lastRevoked: [sha],
+    }),
+  );
+  await app.handle({ action: "editorDiscard", id }, windowOwner());
+  expect(session).toHaveBeenCalled();
+  expect(hide).toHaveBeenCalledWith(token);
+});
 it.each(["editorRollback", "editorCheckpointRestore"] as const)(
   "hides the running withdrawn tab on %s without closing unsaved work",
   async (action) => {
@@ -5039,7 +5065,12 @@ it("rechecks a public T3 revision after setup and before staging the reviewed pa
     desktop.diff.mockResolvedValueOnce("").mockResolvedValueOnce("normalized Git diff");
     await expect(app.handle(request, owner)).resolves.toMatchObject({ matchesMod: true });
     expect(desktop.apply).toHaveBeenCalledTimes(1);
-    expect(desktop.apply).toHaveBeenCalledWith(mod.patch, true);
+    expect(desktop.apply).toHaveBeenCalledWith(
+      mod.patch,
+      true,
+      false,
+      expect.objectContaining({ repo: entry.repo, revision: entry.revision }),
+    );
     expect(desktop.preview).not.toHaveBeenCalled();
     expect(desktop.save).not.toHaveBeenCalled();
   } finally {
