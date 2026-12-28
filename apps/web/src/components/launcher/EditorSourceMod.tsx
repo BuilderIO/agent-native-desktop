@@ -1,7 +1,7 @@
 import { connectForCustomization } from "./installSession";
 import { ModArtwork } from "./ModArtwork";
 import { BackgroundChat } from "./BackgroundChat";
-import { runBackgroundAction } from "./backgroundAction";
+import { openWaitingInstall, runBackgroundAction } from "./backgroundAction";
 import { applyEditorUpdate } from "./installedAction";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { LendAdvancedActions } from "./customModAdvanced";
@@ -9,6 +9,7 @@ import { trackDesktopEvent } from "../../lib/analytics";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { recoveryReceipt } from "./sourceRecovery";
 import { useSourceRecovery } from "./useSourceRecovery";
+import { useRouter } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { CheckIcon, LoaderCircleIcon, PlusIcon } from "lucide-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
@@ -127,6 +128,7 @@ function SourceSession({
   onEditionChange,
 }: Props) {
   const gt = useGT();
+  const router = useRouter();
   const chat = useSourceChat(true);
   const recovery = useSourceRecovery(appId, "build");
   const state = useSyncExternalStore(
@@ -421,6 +423,8 @@ function SourceSession({
             execute: (signal) => applyEditorUpdate(appId, signal),
           });
           if (result.status === "declined") return;
+          if (result.status === "busy" && router && (await openWaitingInstall(router, appId)))
+            return;
           if (result.status !== "ok") {
             if (result.status === "unavailable")
               updateSession(appId, { error: gt`Connect AI to continue.` });
