@@ -28402,7 +28402,11 @@
   "258cee0cc2bc883d": "Builder.io sign-in was not finished in time. Try again.",
   "72d227e9ee18b553": "Sign in with your Builder.io account to use its models.",
   "b0418a706a1dcaf2": "Checking your connection.",
-  "ea6b3c16908762d6": "Builder.io models are available in the model picker.",
+  "33de8a9dcd8067df": [
+    "Korzystaj z modeli Builder.io w czatach Agent-Native. ",
+    ["appName"],
+    " ma własne ustawienia agentów."
+  ],
   "54dd6f4888c096f5": "Builder.io is not responding. Reconnect to fix it.",
   "2a3016f25b4e5d34": "Could not connect Builder.io",
   "7d644551f104fe69": "Could not open your browser",
