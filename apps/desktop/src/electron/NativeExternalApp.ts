@@ -161,6 +161,8 @@ export interface NativeExternalRunner {
     env: NodeJS.ProcessEnv,
   ) => NativeExternalSpawnedProcess;
   readonly fetchImpl: typeof fetch;
+  /** Lets `OWN_PERMISSION_APPS` ask macOS for the microphone and camera in their own name. */
+  readonly ownPermissions?: boolean;
   /** The signed-in account's real home. Tests replace it. */
   readonly accountHome?: string;
   readonly systemSearchPaths?:
@@ -208,12 +210,27 @@ export function defaultNativeExternalRunner(
 ): NativeExternalRunner {
   return {
     ...defaultRunner,
+    ownPermissions: true,
     onStage,
     createStoreTool,
     ghosttyTabs: createGhosttyToggleTabs(),
     ghosttyHud: createGhosttyHud(ghosttyHudBackend),
   };
 }
+
+/**
+ * These record or use a camera, so macOS has to ask in their own name. Every other app keeps
+ * what Agent-Native was already granted, which editors and terminals rely on.
+ */
+const OWN_PERMISSION_APPS: ReadonlySet<NativeExternalAppId> = new Set([
+  "anarlog",
+  "audacity",
+  "hex",
+  "meetily",
+  "mixxx",
+  "zen",
+]);
+const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
 const ZED_MOD_PATCHES: Readonly<Record<string, Readonly<Record<string, unknown>>>> = {
   [ZED_CURSOR_MODE_MOD_ID]: ZED_CURSOR_MODE_SETTINGS_PATCH,
@@ -4091,6 +4108,63 @@ function run([id]) {
     await attachLaunchTools(pid, detected.appPath, mods);
   }
 
+  /** The helper that starts an app under its own name, or null to start it directly. */
+  async function ownPermissionsTool(source: "managed" | "system") {
+    if (!runner.ownPermissions || source !== "managed" || !OWN_PERMISSION_APPS.has(manifest.id))
+      return null;
+    try {
+      const tool = await (runner.storeToolPath ?? storeToolPath)();
+      // A missing, broken or older helper must never cost the start.
+      const { stdout } = await runner.execFile(tool, ["--own-permissions-check"]);
+      return stdout.trim() === "own-permissions" ? tool : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The helper and the sandbox become the app in the same process. Wait until they have. */
+  async function waitForAppProcess(
+    child: NativeExternalSpawnedProcess,
+    pid: number,
+    starters: readonly string[],
+  ) {
+    const deadline = Date.now() + 10_000;
+    while (child.exitCode == null && child.signalCode == null && Date.now() < deadline) {
+      const { stdout } = await runner
+        .execFile("/bin/ps", ["-ww", "-p", String(pid), "-o", "command="])
+        .catch(() => ({ stdout: "" }));
+      if (!starters.some((starter) => stdout.startsWith(starter + " "))) return;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  async function startApp(
+    source: "managed" | "system",
+    file: string,
+    args: readonly string[],
+    env: NodeJS.ProcessEnv,
+  ) {
+    const start = async (tool: string | null) => {
+      const child = tool
+        ? runner.spawn(tool, ["--own-permissions", file, ...args], env)
+        : runner.spawn(file, args, env);
+      const starters = [...(tool ? [tool] : []), ...(file === SANDBOX_EXEC ? [file] : [])];
+      // Without a PID the spawn failed, and its error must be heard before anything is awaited.
+      if (child.pid && starters.length) await waitForAppProcess(child, child.pid, starters);
+      return {
+        child,
+        startup: await observeStartupOutcome(child, runner.startupCheckMs ?? 250),
+      };
+    };
+    const tool = await ownPermissionsTool(source);
+    const started = await start(tool);
+    // The helper exits 126 when it cannot start the app. A direct start works or says why.
+    const helperFailed =
+      started.startup.kind === "error" ||
+      (started.startup.kind === "exited" && started.startup.code === 126);
+    return tool && helperFailed ? start(null) : started;
+  }
+
   /** The browser is running with no window: start it again on the same profile to open one. */
   async function reopenWindow(
     runningPid: number,
@@ -4333,15 +4407,15 @@ function run([id]) {
       }
       if (manifest.id === "anarlog" && !sandboxProfile)
         throw new Error("Could not start Anarlog safely. Open Anarlog from Agent-Native.");
-      const child =
+      const { child, startup } =
         sandboxProfile === undefined
-          ? runner.spawn(detected.execPath, args, env)
-          : runner.spawn(
-              "/usr/bin/sandbox-exec",
+          ? await startApp(detected.source, detected.execPath, args, env)
+          : await startApp(
+              detected.source,
+              SANDBOX_EXEC,
               ["-p", sandboxProfile, detected.execPath, ...args],
               env,
             );
-      const startup = await observeStartupOutcome(child, runner.startupCheckMs ?? 250);
       if (startup.kind === "error") {
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
         throw new Error(

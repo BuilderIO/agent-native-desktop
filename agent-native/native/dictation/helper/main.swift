@@ -247,7 +247,9 @@ private func handle(_ line: String) {
     switch command {
     case "isReady": reply(id, true)
     case "listMicrophones":
-        let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: [.microphone, .external], mediaType: .audio, position: .unspecified)
+        let types: [AVCaptureDevice.DeviceType]
+        if #available(macOS 14.0, *) { types = [.microphone, .external] } else { types = [.builtInMicrophone, .externalUnknown] }
+        let discovery = AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .audio, position: .unspecified)
         reply(id, discovery.devices.map { ["id": $0.uniqueID, "name": $0.localizedName] })
     case "getInputMonitoringStatus": reply(id, CGPreflightListenEventAccess())
     case "requestInputMonitoring": reply(id, CGRequestListenEventAccess())

@@ -596,8 +596,12 @@ async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
     .sort((a, b) => a.localeCompare(b));
   const patches: string[] = [];
   const hash = NodeCrypto.createHash("sha256");
-  for (const name of names) {
-    const file = NodePath.join(dir, name);
+  const files = names.map((name) => NodePath.join(dir, name));
+  if (names.some((name) => name.endsWith("-file-window.patch"))) {
+    files.unshift(NodePath.join(dir, "..", "shared", "001-file-window.patch"));
+  }
+  for (const file of files) {
+    const name = NodePath.basename(file);
     const info = await NodeFSP.lstat(file);
     if (!info.isFile() || info.nlink !== 1 || info.size > maxPatch) {
       throw new Error(`Invalid default mod patch ${name}.`);

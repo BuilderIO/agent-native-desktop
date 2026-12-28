@@ -2209,10 +2209,13 @@ export function createSourceLauncher(
     }
   }
   // A stock app, or one rolled back to stock, has nothing saved to republish.
-  async function rebuildable(id: string) {
-    return id === "t3"
-      ? !!(await editions.status()).saved
-      : !!(await editorEditions.status(id)).rebuildable;
+  async function buildOptions(id: string) {
+    if (id === "t3") return { rebuildable: !!(await editions.status()).saved };
+    const status = await editorEditions.status(id);
+    return {
+      rebuildable: !!status.rebuildable && !status.preview && !status.updatePending,
+      ...(status.updatePending && { updatePending: true }),
+    };
   }
   async function productionBuild(
     id: string,
@@ -2221,7 +2224,7 @@ export function createSourceLauncher(
   ) {
     if (command === "pause" || command === "resume") {
       await builds.setPaused(id, command === "pause");
-    } else if (command === "rebuild" && (await rebuildable(id))) {
+    } else if (command === "rebuild" && (await buildOptions(id)).rebuildable) {
       await builds.rebuild(id, () =>
         withLocalModWork(async () => {
           if (installer.active(id)) throw new Error("Finish installing mods before rebuilding.");
@@ -2234,7 +2237,7 @@ export function createSourceLauncher(
     const status = await builds.status(id);
     return {
       ...status,
-      rebuildable: await rebuildable(id),
+      ...(await buildOptions(id)),
       building:
         status.building ||
         installer.active(id) ||
@@ -3634,6 +3637,10 @@ export function createSourceLauncher(
       if (id === "t3") await editions.diff(expectedWorkspace);
       else await editorEditions.diff(id, expectedWorkspace);
       const editorBase = id === "t3" ? undefined : await editorEditions.base(id);
+      // An app can change its bundled patches without changing its version number.
+      // Keep edits, exports and submissions subject to the original verification.
+      if (action === "modProposal" && !listingEdit && editorBase?.matchesSpec === false)
+        return { updatePending: true };
       const pin = id === "t3" ? base : editorBase?.specRevision;
       if (!pin) throw new Error("Open a supported version.");
       if (
