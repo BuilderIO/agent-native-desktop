@@ -926,22 +926,31 @@ it("opens the mod listing only once this chat's change has one", async () => {
   });
   expect(host.showListing).not.toHaveBeenCalled();
   let signInRequired: "store" | "github" | undefined;
+  let incomplete = true;
   host.source.mockImplementation(({ action }: { action: string }) =>
     Promise.resolve(
       action === "sourceDraft"
         ? { proposalStamp: "saved" }
         : action === "modProposal"
-          ? {
-              modDraft: {},
-              proposalDigest: "verified",
-              ...(signInRequired
-                ? { signInRequired, receiptError: "Do not relay raw errors" }
-                : { destination: { account: "private account" } }),
-            }
+          ? incomplete
+            ? { incompleteMod: { missingScreenshots: [2] } }
+            : {
+                modDraft: {},
+                proposalDigest: "verified",
+                ...(signInRequired
+                  ? { signInRequired, receiptError: "Do not relay raw errors" }
+                  : { destination: { account: "private account" } }),
+              }
           : { prepared: true, saved: true },
     ),
   );
   host.visible = "figcraft";
+  const partial = await appControl({ app: "figcraft", action: "publish" }, context);
+  expect(partial.status).toBe("needs_listing");
+  expect(partial.message).toContain("tile-2.png");
+  expect(partial.message).not.toContain("tile-1.png");
+  expect(host.showListing).not.toHaveBeenCalled();
+  incomplete = false;
   expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
     status: "ok",
     message: expect.stringContaining("Only the person can export a ZIP or publish it"),
