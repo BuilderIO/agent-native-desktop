@@ -81,7 +81,8 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
           const retry = yield* updater.prepareInstall.pipe(
             Effect.forkChild({ startImmediately: true }),
           );
-          assert.equal(checkForUpdates.mock.calls.length, 2);
+          assert.equal(checkForUpdates.mock.calls.length, 1);
+          assert.equal(nativeUpdater.listenerCount("update-downloaded"), before + 1);
           nativeUpdater.emit("update-downloaded");
           yield* Fiber.join(retry);
           assert.equal(nativeUpdater.listenerCount("update-downloaded"), before);
@@ -94,7 +95,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
 
           yield* updater.prepareInstall;
           yield* install;
-          assert.equal(checkForUpdates.mock.calls.length, 2);
+          assert.equal(checkForUpdates.mock.calls.length, 1);
           assert.equal(quitAndInstall.mock.calls.length, 2);
 
           autoUpdater.emit("update-downloaded", {
@@ -106,7 +107,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
             releaseDate: "2026-12-14T00:00:00Z",
           });
           yield* updater.prepareInstall;
-          assert.equal(checkForUpdates.mock.calls.length, 3);
+          assert.equal(checkForUpdates.mock.calls.length, 2);
 
           yield* updater.setAutoInstallOnAppQuit(true);
           checkForUpdates.mockImplementationOnce(() => {
@@ -123,13 +124,13 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
           const preparing = yield* updater.prepareInstall.pipe(
             Effect.forkChild({ startImmediately: true }),
           );
-          assert.equal(checkForUpdates.mock.calls.length, 3, "MacUpdater already started staging");
+          assert.equal(checkForUpdates.mock.calls.length, 2, "MacUpdater already started staging");
           assert.equal(nativeUpdater.listenerCount("update-downloaded"), before + 1);
           nativeUpdater.emit("update-downloaded");
           yield* Fiber.join(preparing);
           yield* updater.prepareInstall;
           yield* install;
-          assert.equal(checkForUpdates.mock.calls.length, 3);
+          assert.equal(checkForUpdates.mock.calls.length, 2);
           assert.equal(quitAndInstall.mock.calls.length, 3);
         }).pipe(Effect.provide(ElectronUpdater.layer)),
     );

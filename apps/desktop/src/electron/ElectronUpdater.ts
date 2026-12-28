@@ -368,7 +368,6 @@ const prepareInstall = (() => {
   type Preparation = Deferred.Deferred<void, ElectronUpdaterQuitAndInstallError>;
   let current: Preparation | undefined;
   let inFlight: Preparation | undefined;
-  let expire: (() => void) | undefined;
   const failure = (cause: unknown) =>
     new ElectronUpdaterQuitAndInstallError({
       channel: autoUpdater.channel,
@@ -387,7 +386,6 @@ const prepareInstall = (() => {
     };
     const cleanup = () => {
       inFlight = undefined;
-      expire = undefined;
       native.removeListener("update-downloaded", ready);
       native.removeListener("update-not-available", unavailable);
       native.removeListener("error", fail);
@@ -401,10 +399,6 @@ const prepareInstall = (() => {
       autoUpdater.removeListener("update-downloaded", invalidate);
       invalidate();
       Deferred.doneUnsafe(staged, Effect.fail(failure(cause)));
-    };
-    expire = () => {
-      squirrelStaging = false;
-      fail(new Error("Timed out preparing the macOS update."));
     };
     const unavailable = () => fail(new Error("The downloaded macOS update is unavailable."));
     // MacUpdater closes its loopback feed on quitAndInstall. Reuse success until a new ZIP arrives.
@@ -422,7 +416,8 @@ const prepareInstall = (() => {
     return staged;
   };
 
-  // A replacement ZIP waits for the prior check to settle or expire.
+  // A timeout ends only this wait. Squirrel has no cancellation API, so retries join
+  // the native check until it reports success, failure or no update.
   return Effect.fn("ElectronUpdater.prepareInstall")(
     function* () {
       if (!(autoUpdater instanceof MacUpdater)) return;
@@ -434,10 +429,7 @@ const prepareInstall = (() => {
     },
     Effect.timeoutOrElse({
       duration: "45 seconds",
-      orElse: () => {
-        expire?.();
-        return Effect.fail(failure(new Error("Timed out preparing the macOS update.")));
-      },
+      orElse: () => Effect.fail(failure(new Error("Timed out preparing the macOS update."))),
     }),
   );
 })();

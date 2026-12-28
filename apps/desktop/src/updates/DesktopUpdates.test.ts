@@ -1693,23 +1693,68 @@ describe("DesktopUpdates", () => {
     }),
   );
 
-  it.effect.each(["win32", "linux"] as const)(
-    "does not restart servers during a slow %s quit",
+  it.effect("reports an installer error from a cancelled editor prompt on the next click", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      using _watched = vi.spyOn(Editors, "hasWatchedEditorWindows").mockReturnValue(true);
+      using prompt = vi.spyOn(Editors, "confirmUnsavedEditorsQuit").mockImplementation(() => {
+        harness.emit("error", new Error("Installer failed during confirmation"));
+        return Promise.resolve(false);
+      });
+      const updates = yield* DesktopUpdates.DesktopUpdates;
+      yield* updates.configure;
+      yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.4" }));
+      assert.isFalse((yield* updates.install).accepted);
+      assert.isNull((yield* updates.getState).errorContext);
+      assert.equal((yield* updates.install).state.errorContext, "install");
+      assert.lengthOf(prompt.mock.calls, 1);
+      assert.equal(harness.quitAndInstalls(), 0);
+    }).pipe(Effect.scoped, Effect.provide(harness.layer));
+  });
+
+  it.effect.each(["darwin", "win32", "linux"] as const)(
+    "allows a slow %s quit but restores the window and servers if it never exits",
     (platform) => {
       const harness = makeHarness({ platform, packageType: "deb" });
       return Effect.gen(function* () {
         const updates = yield* DesktopUpdates.DesktopUpdates;
         const state = yield* DesktopState.DesktopState;
+        const restore = vi.fn<() => void>();
         yield* updates.configure;
         yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.4" }));
         assert.isTrue((yield* updates.install).accepted);
-        state.quit.phase = "waiting";
-        yield* TestClock.adjust("12 seconds");
+        state.quit.phase = "allowed";
+        yield* Ref.set(state.restoreAfterUpdateQuit, Effect.sync(restore));
+        yield* TestClock.adjust("19 seconds");
         assert.notInclude(harness.installSteps, "startBackend");
+        assert.lengthOf(restore.mock.calls, 0);
         assert.isTrue(yield* Ref.get(state.quitting));
+        yield* TestClock.adjust("1 second");
+        assert.include(harness.installSteps, "startBackend");
+        assert.lengthOf(restore.mock.calls, 1);
+        assert.isFalse(yield* Ref.get(state.quitting));
+        assert.isFalse(yield* updates.isActionActive);
+        assert.isTrue((yield* updates.getState).canRetry);
       }).pipe(Effect.scoped, Effect.provide(harness.layer));
     },
   );
+
+  it.effect("waits for pending quit work before recovering a stalled handoff", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      const updates = yield* DesktopUpdates.DesktopUpdates;
+      const state = yield* DesktopState.DesktopState;
+      yield* updates.configure;
+      yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.4" }));
+      yield* updates.install;
+      state.quit.phase = "waiting";
+      yield* TestClock.adjust("21 seconds");
+      assert.notInclude(harness.installSteps, "startBackend");
+      state.quit.phase = "allowed";
+      yield* TestClock.adjust("1 second");
+      assert.include(harness.installSteps, "startBackend");
+    }).pipe(Effect.scoped, Effect.provide(harness.layer));
+  });
 
   it.effect("recovers a blocked quit and offers Restart again", () => {
     const shown = Promise.withResolvers<Electron.MessageBoxOptions>();

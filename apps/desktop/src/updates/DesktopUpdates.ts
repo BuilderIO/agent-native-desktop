@@ -1260,6 +1260,7 @@ export const make = Effect.gen(function* () {
     });
   });
 
+  let deferredInstallError = Option.none<unknown>();
   let preparingInstall: { error: Option.Option<unknown> } | undefined;
   const installDownloadedUpdate = (expectedVersion?: string, automatic = false) =>
     Effect.scoped(
@@ -1279,7 +1280,10 @@ export const make = Effect.gen(function* () {
             if (
               (yield* Ref.get(desktopState.quitting)) ||
               !(yield* Ref.get(updaterConfiguredRef)) ||
-              (automatic && (needsExplicitRetry(state) || !(yield* canAutoApply))) ||
+              (automatic &&
+                (Option.isSome(deferredInstallError) ||
+                  needsExplicitRetry(state) ||
+                  !(yield* canAutoApply))) ||
               !state.enabled ||
               !hasExpectedDownload
             ) {
@@ -1318,7 +1322,8 @@ export const make = Effect.gen(function* () {
             installAttemptRef,
             Option.some({ scope: installScope, version: downloadedVersion }),
           );
-          const preparation = { error: Option.none<unknown>() };
+          const preparation = { error: deferredInstallError };
+          deferredInstallError = Option.none();
           preparingInstall = preparation;
           const reportedFailure = Effect.gen(function* () {
             if (Option.isNone(preparation.error)) return false;
@@ -1326,6 +1331,8 @@ export const make = Effect.gen(function* () {
             return true;
           });
           const withdraw = Effect.gen(function* () {
+            deferredInstallError = preparation.error;
+            preparingInstall = undefined;
             yield* Ref.set(installAttemptRef, Option.none());
             yield* Scope.close(installScope, Exit.void);
             yield* finishUpdateAction("install");
@@ -1333,6 +1340,9 @@ export const make = Effect.gen(function* () {
           });
           const quitting = () =>
             Ref.getUnsafe(desktopState.quitting) || desktopState.quit.phase !== "running";
+          if (yield* reportedFailure) {
+            return { accepted: true, completed: false, failed: true };
+          }
           const prepared = yield* Effect.exit(electronUpdater.prepareInstall);
           if (quitting()) return yield* withdraw;
           yield* prepared;
@@ -1432,22 +1442,21 @@ export const make = Effect.gen(function* () {
             return { accepted: false, completed: false, failed: false };
           }
           // quitAndInstall can return normally even when another listener vetoes quit.
-          const onHandoff = Effect.sleep("7 seconds").pipe(
-            Effect.andThen(
-              Effect.gen(function* () {
-                if (environment.platform !== "darwin" && desktopState.quit.phase !== "running")
-                  return;
-                const attempt = yield* Ref.get(installAttemptRef);
-                if (Option.isSome(attempt) && attempt.value.scope === installScope) {
-                  yield* recoverInstall(
-                    m(msg("Desktop stayed open. Save your work and try restarting again.")),
-                  );
-                }
-              }),
-            ),
-            Effect.forkIn(serviceScope),
-            Effect.asVoid,
-          );
+          const onHandoff = Effect.gen(function* () {
+            yield* Effect.sleep("7 seconds");
+            if (desktopState.quit.phase !== "running") yield* Effect.sleep("13 seconds");
+            while (true) {
+              const attempt = yield* Ref.get(installAttemptRef);
+              if (Option.isNone(attempt) || attempt.value.scope !== installScope) return;
+              const { phase } = desktopState.quit;
+              // An allowed quit can still stall. Never interrupt a prompt or pending cleanup.
+              if (phase === "running" || phase === "allowed") break;
+              yield* Effect.sleep("1 second");
+            }
+            yield* recoverInstall(
+              m(msg("Desktop stayed open. Save your work and try restarting again.")),
+            );
+          }).pipe(Effect.forkIn(serviceScope), Effect.asVoid);
           // confirmPause talks to the stopped backends. Only re-check local activity now.
           let deferredBeforeHandoff = false;
           yield* electronUpdater
@@ -1851,6 +1860,7 @@ export const make = Effect.gen(function* () {
             }
             return;
           }
+          deferredInstallError = Option.none();
           yield* Ref.set(downloadedFileRef, Option.fromNullishOr(info.downloadedFile));
           yield* setState(reduceDesktopUpdateStateOnDownloadComplete(state, info.version));
           yield* logUpdaterInfo("update downloaded", { version: info.version });
