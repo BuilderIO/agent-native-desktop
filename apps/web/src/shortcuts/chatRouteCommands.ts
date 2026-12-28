@@ -14,7 +14,7 @@ import { stackedThreadToast, toastManager } from "~/components/ui/toast";
 import { isPreviewAvailableFor } from "../browser/previewRuntime";
 import { isCommandPaletteOpen, openCommandPalette } from "../commandPaletteBus";
 import { dispatchCommandPalette } from "../commandPaletteStore";
-import { useComposerDraftStore } from "../composerDraftStore";
+import { composerDraftHasUserContent, useComposerDraftStore } from "../composerDraftStore";
 import { dispatchPreviewAction, type PreviewAction } from "../components/preview/previewActionBus";
 import { isAppModalPage } from "../components/sidebar/mainAppLocation";
 import { createBrowserController, readAiBrowserSettings } from "../browser/browserController";
@@ -39,7 +39,7 @@ import { isRightPanelOpen, selectActiveRightPanel, useRightPanelStore } from "..
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { getClientSettings } from "../hooks/useSettings";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
-import { readProjects, readThreadShell } from "../state/entities";
+import { readProject, readProjects, readThreadShell } from "../state/entities";
 import { defaultProjectFallbackReadyAtom } from "../state/projects";
 import { environmentPresentations } from "../state/presentation";
 import { primaryEnvironmentIdAtom } from "../state/primaryEnvironment";
@@ -144,7 +144,21 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       else if (!originApp) revealPlainChat();
       const environmentId = scratch.scratchEnvironmentId(null);
       if (environmentId !== null) {
-        const target = besideApp ? readRouteTarget() : null;
+        const route = readRouteTarget();
+        if (IS_AGENT_NATIVE && !besideApp && route?.kind === "draft") {
+          const drafts = useComposerDraftStore.getState();
+          const draft = drafts.getDraftSession(route.draftId);
+          if (
+            draft?.environmentId === environmentId &&
+            !draft.promotedTo &&
+            !draft.originApp &&
+            !draft.group &&
+            !composerDraftHasUserContent(drafts.getComposerDraft(route.draftId)) &&
+            readProject(draft)?.workspaceRoot === scratch.scratchWorkspaceRootFor(environmentId)
+          )
+            return;
+        }
+        const target = besideApp ? route : null;
         const fromKey = target ? threadAppKeyForRoute(target) : null;
         const sideChat = target ? newSideChatOptions(fromKey, environmentId) : {};
         const tab = fromKey ? launchTab(fromKey) : undefined;

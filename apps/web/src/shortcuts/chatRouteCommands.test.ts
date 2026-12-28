@@ -336,6 +336,35 @@ describe("Agent-Native New Chat", () => {
     },
   );
 
+  it("keeps the current empty scratch chat when New chat is clicked again", () => {
+    using cleanup = new DisposableStack();
+    edition.agentNative = true;
+    cleanup.defer(() => {
+      edition.agentNative = false;
+    });
+    const fixture = project("scratch");
+    const projectRef = { environmentId: fixture.environmentId, projectId: fixture.id };
+    const draftId = DraftId.make("open-scratch");
+    const drafts = useComposerDraftStore.getState();
+    drafts.setLogicalProjectDraftThreadId("local:scratch", projectRef, draftId);
+    cleanup.defer(() => drafts.clearDraftThread(draftId));
+    using _project = vi.spyOn(entities, "readProject").mockReturnValue(fixture);
+    const startScratchThread = vi.fn().mockResolvedValue(undefined);
+    using _scratch = vi.spyOn(scratchProjects, "createScratchProjectActions").mockReturnValue({
+      scratchEnvironmentId: () => fixture.environmentId,
+      scratchWorkspaceRootFor: () => fixture.workspaceRoot,
+      openScratchProject: async () => null,
+      startScratchThread,
+    });
+    const router = { state: { matches: [{ params: { draftId } }] } } as unknown as AnyRouter;
+    cleanup.defer(installChatRouteCommands(router));
+    dispatcher.dispatchMenuAction("chat.new");
+    expect(startScratchThread).not.toHaveBeenCalled();
+    drafts.setPrompt(draftId, "Unsent message");
+    dispatcher.dispatchMenuAction("chat.new");
+    expect(startScratchThread).toHaveBeenCalledOnce();
+  });
+
   it("starts New Chat beside an editable local app in that app's project, once", async () => {
     using cleanup = new DisposableStack();
     edition.agentNative = true;
