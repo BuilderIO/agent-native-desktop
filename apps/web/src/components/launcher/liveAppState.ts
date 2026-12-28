@@ -5,6 +5,7 @@ import { isInstallThread } from "./installSession";
 import type {
   AppControlRequest,
   AppControlResult,
+  ModPublishBlockReason,
   LiveAppJob,
   LiveAppMod,
   LiveAppState,
@@ -718,18 +719,36 @@ async function rebuild(
   );
 }
 
+function publishBlock(
+  publishBlockReason: ModPublishBlockReason,
+  message: string,
+  current?: Snapshot,
+  workspace?: string,
+) {
+  const needsListing =
+    publishBlockReason === "listing_missing" ||
+    publishBlockReason === "listing_invalid" ||
+    publishBlockReason === "screenshots_missing" ||
+    publishBlockReason === "app_update" ||
+    publishBlockReason === "preview_missing";
+  return result(needsListing ? "needs_listing" : "unavailable", message, current, {
+    publishBlockReason,
+    ...(workspace ? { workspace } : {}),
+  });
+}
+
 async function publish(current: Snapshot, threadId: string): Promise<AppControlResult> {
   const { appId, displayName } = current.state;
   if (current.native)
-    return result(
-      "unavailable",
-      `${displayName} profile edits cannot be published as a mod.`,
+    return publishBlock(
+      "profile_only",
+      `${displayName} profile edits cannot be published as a mod. Keep them local or select a saved source change in a source-enabled app's History.`,
       current,
     );
   if (!sourceEditor(appId))
-    return result(
-      "unavailable",
-      `${displayName} does not support publishing source mods.`,
+    return publishBlock(
+      "unsupported_app",
+      `${displayName} does not support publishing source mods. Choose a saved change in a source-enabled app's History.`,
       current,
     );
   let workspace = preparedSourceCheckout(appId, threadId);
@@ -739,6 +758,12 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
         ? { action: "prepare" }
         : { action: "editorPrepare", id: appId, authorized: true },
     ).catch(() => null);
+    if (prepared?.setupIssue === "cancelled")
+      return publishBlock(
+        "workspace_cancelled",
+        "Setup was cancelled. Stop here. The person can reopen History and choose Publish mod when ready.",
+        current,
+      );
     if (prepared?.workspace && !prepared.setupIssue) {
       workspace = prepared.workspace;
       await rememberSourceDraft(
@@ -752,29 +777,30 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
     }
   }
   if (!workspace)
-    return result(
-      "unavailable",
+    return publishBlock(
+      current.saved ? "workspace_unavailable" : "no_change",
       current.saved
-        ? `Could not open ${displayName}'s saved source workspace. Try again from ${displayName}'s chat.`
+        ? `Could not open ${displayName}'s saved source workspace. Open ${displayName} in dev mode, resolve any setup errors, then retry from History.`
         : `No source change of ${displayName} in this chat. Switch to dev mode, make and apply the change, then publish.`,
       current,
     );
   const draft = await source({ action: "sourceDraft", id: appId, workspace });
-  if (!current.saved && draft.draftDigest)
-    return result(
-      "unavailable",
+  const turn = latestSourceTurn(appId, workspace, threadId);
+  // History pins a saved change even if the status read failed. Never ask to apply unrelated edits.
+  if (!current.saved && draft.draftDigest && !turn?.selectedChange)
+    return publishBlock(
+      "unsaved_edits",
       "There are unsaved source edits in this workspace and no saved change yet. Call agent_native_apply_source to build and save the change first, then call app_open_publish_mod again.",
       current,
-      { workspace },
+      workspace,
     );
   if (!draft.hasProposal && !draft.proposalStamp)
-    return result(
-      "needs_listing",
+    return publishBlock(
+      "listing_missing",
       "Read .agent-native-mod-guide.md and .git/agent-native/history/INDEX.json, then write listing.json (specific 2-3 sentence description, concrete title, distinct non-generic emoji icon, selected history entries) plus two real legible before/result screenshots (tile-1.png and tile-2.png, synthetic data only, no fake images, <= 200 KB, metadata stripped) in .agent-native-proposal/, then call app_open_publish_mod again to preview. Never submit or upload it yourself.",
       current,
-      { workspace },
+      workspace,
     );
-  const turn = latestSourceTurn(appId, workspace, threadId);
   const checked = await source({
     action: "modProposal",
     id: appId,
@@ -784,20 +810,36 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
   }).catch((error: unknown) => ({
     problem: error instanceof Error ? error.message : "Check the listing.",
   }));
-  if ("problem" in checked) return result("needs_listing", checked.problem, current, { workspace });
+  if ("problem" in checked)
+    return publishBlock(
+      "listing_invalid",
+      checked.problem +
+        " Read .agent-native-mod-guide.md, resolve the issue for the selected saved change and retry app_open_publish_mod. Ask first if the change is missing or ambiguous. Never upload.",
+      current,
+      workspace,
+    );
+  if (checked.updatePending) {
+    showModListing(workspace, turn?.messageId ?? `publish:${Date.now()}`, appId);
+    return publishBlock(
+      "app_update",
+      `Ask the person to open ${displayName}'s listing, choose Update ${displayName} and review how to keep their changes. After updating, reopen History and choose Publish mod. Do not rewrite the listing or upload anything.`,
+      current,
+      workspace,
+    );
+  }
   if (checked.incompleteMod)
-    return result(
-      "needs_listing",
+    return publishBlock(
+      "screenshots_missing",
       `Keep the saved listing and existing images. With the app visible beside chat, use agent_native_screenshot to capture only ${checked.incompleteMod.missingScreenshots.map((n) => `tile-${n}.png`).join(" and ")} in .agent-native-proposal/ using sample data. Then call app_open_publish_mod again.`,
       current,
-      { workspace },
+      workspace,
     );
   if (!checked.modDraft || !checked.proposalDigest)
-    return result(
-      "needs_listing",
-      "Check the saved change, listing and screenshots locally.",
+    return publishBlock(
+      "preview_missing",
+      "No verified listing preview. Check listing.json and both screenshots against .agent-native-mod-guide.md, then retry app_open_publish_mod. If still missing, update Desktop and reopen History. Do not upload.",
       current,
-      { workspace },
+      workspace,
     );
   showModListing(workspace, turn?.messageId ?? `publish:${Date.now()}`, appId);
   return (
@@ -927,6 +969,11 @@ async function control(
     if (thread && isInstallThread(thread))
       return result("unavailable", "This installation is no longer pending.");
   }
+  if (!hasSource && input.action === "publish")
+    return publishBlock(
+      "desktop_required",
+      "Open the app in Agent-Native Desktop and choose Publish mod in History.",
+    );
   if (!hasSource) return result("unavailable", "Apps are managed only in Agent-Native Desktop.");
   if (input.action === "publishApp") return publishApp(context.threadKey, input.confirmation);
   const guarded = input.action === "removeMod" || input.action === "rebuild";
@@ -937,6 +984,13 @@ async function control(
     const project = (await readLocalApps()).find(
       (item) => item.localId === app && item.saved && item.cliMods,
     );
+    if (input.action === "publish")
+      return publishBlock(
+        project?.cliMods ? "cli_only" : "cli_missing",
+        project?.cliMods
+          ? "This an-mod installation cannot publish from Desktop. Open the source app in Desktop and select a saved change in History."
+          : "This an-mod installation is gone. Open the installed source app in Desktop and choose Publish mod in History.",
+      );
     if (!project?.cliMods)
       return result("unavailable", "This an-mod installation is no longer available.");
     const mods = project.cliMods.map(({ id, name }) => ({
@@ -964,6 +1018,11 @@ async function control(
   const sameTab = () => liveTab(app) === tab && (!tab || target() === original);
   const current = await snapshot(app, context.threadId);
   if (guarded && !context.current()) return staleRequest();
+  if (!current && input.action === "publish")
+    return publishBlock(
+      "app_missing",
+      "Open the intended app in Apps & Mods, then choose Publish mod in its History.",
+    );
   if (!current) return result("unavailable", `No app "${app}" on this desktop.`);
   switch (input.action) {
     case "state":
