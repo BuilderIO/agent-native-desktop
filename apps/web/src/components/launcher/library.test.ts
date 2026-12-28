@@ -418,23 +418,40 @@ it("retries a failed build chat write before attaching the tab", async () => {
   expect(library.liveTab(app.id)?.app).toMatchObject({ buildThread: "local:build" });
 });
 
-it("opens the kept app when another window retired its listed preview", async () => {
+it.each([true, false])(
+  "opens an app kept in another window (listed preview: %s)",
+  async (hasPreview) => {
+    setup();
+    const app = { id: "daymark", name: "Daymark", draft: true, hasPreview };
+    const source = vi.fn(async ({ action }: { action: string }) => {
+      if (action === "localList") return { apps: [app] };
+      if (action === "localOpenPreview") throw new Error("Missing app preview.");
+      return { url: "about:blank#saved" };
+    });
+    vi.stubGlobal("launcherPackages", { source });
+    const library = await import("./library");
+    const [draft] = await library.readLocalApps();
+    app.draft = false;
+    await library.openLocalApp(draft!);
+    expect(library.liveTab("local:daymark")).toMatchObject({
+      app: { saved: true },
+      url: "about:blank#saved",
+    });
+  },
+);
+
+it("does not reopen an unfinished app removed in another window", async () => {
   setup();
-  const app = { id: "daymark", name: "Daymark", draft: true, hasPreview: true };
-  const source = vi.fn(async ({ action }: { action: string }) => {
-    if (action === "localList") return { apps: [app] };
-    if (action === "localOpenPreview") throw new Error("Missing app preview.");
-    return { url: "about:blank#saved" };
-  });
+  const source = vi
+    .fn()
+    .mockResolvedValueOnce({ apps: [{ id: "daymark", name: "Daymark", draft: true }] })
+    .mockResolvedValue({ apps: [] });
   vi.stubGlobal("launcherPackages", { source });
   const library = await import("./library");
   const [draft] = await library.readLocalApps();
-  app.draft = false;
   await library.openLocalApp(draft!);
-  expect(library.liveTab("local:daymark")).toMatchObject({
-    app: { saved: true },
-    url: "about:blank#saved",
-  });
+  expect(library.liveTab("local:daymark")).toBeUndefined();
+  expect(library.activeEditor()).toBeNull();
 });
 
 it("mounts an import only after persistence and recovers the stored chat after a lost reply", async () => {

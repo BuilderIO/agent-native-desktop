@@ -298,6 +298,7 @@ export function LocalAppEditor({
   useEffect(() => {
     if (
       !promotedKey ||
+      blocked ||
       buildThread ||
       app.hasPreview ||
       preview ||
@@ -312,7 +313,7 @@ export function LocalAppEditor({
         title: gt`Couldn’t finish this step. Try again or review your changes.`,
       });
     });
-  }, [app, buildThread, promotedKey, preview, url, gt]);
+  }, [app, blocked, buildThread, promotedKey, preview, url, gt]);
 
   // A completed turn can be a question or a plan. Only a validated snapshot
   // from this draft's own promoted thread may open the preview.
@@ -497,11 +498,11 @@ export function LocalAppEditor({
     [id, acceptVerifiedPreview, withdrawVerifiedPreview],
   );
   const canReveal = active === app.id && panel === "chat" && !appPaneHidden && !pickerOpen;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Import verification can finish before the chat attaches or before its turn ends.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A blocked import needs the removal screen even if verification never produced a preview.
   useEffect(() => {
-    if (preview && buildThread && canReveal && !app.saved && !restricted)
+    if ((blocked || preview) && buildThread && canReveal && !app.saved)
       revealBuiltApp(app.id, buildThread);
-  }, [preview, buildThread, canReveal, app.saved, app.id, restricted]);
+  }, [preview, blocked, buildThread, canReveal, app.saved, app.id]);
   function revealPreview() {
     if (!staged || !buildThread || !revealBuiltApp(app.id, buildThread)) return;
     acceptPreview(staged);

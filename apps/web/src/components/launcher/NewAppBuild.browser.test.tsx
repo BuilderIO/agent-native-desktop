@@ -274,7 +274,7 @@ it("opens the first working preview, respects a closed pane and saves the app", 
   });
 });
 
-it.each(["empty", "plan", "preview"])(
+it.each(["empty", "plan", "preview", "blocked"])(
   "opens a draft with %s in its own chat without a false failure",
   async (kind) => {
     using _fixture = setup();
@@ -282,7 +282,13 @@ it.each(["empty", "plan", "preview"])(
     const ref = { environmentId: ENVIRONMENT_ID, threadId: history.id };
     mock.buildThread = scopedThreadKey(ref);
     mock.hasPreview = kind === "preview";
-    mock.preview.mockRejectedValueOnce(new Error("Create public/index.html to preview this app."));
+    mock.preview.mockRejectedValueOnce(
+      new Error(
+        kind === "blocked"
+          ? "This app revision was blocked and can’t be installed."
+          : "Create public/index.html to preview this app.",
+      ),
+    );
     await using launcher = await renderLocalApp(history);
     using _binding = {
       [Symbol.dispose]: provideEditableAppProject(async () => ({
@@ -297,7 +303,11 @@ it.each(["empty", "plan", "preview"])(
     await vi.waitFor(() =>
       expect(launcher.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${history.id}`),
     );
-    if (kind === "preview") {
+    if (kind === "blocked") {
+      await expect.element(page.getByText(/This version was blocked/)).toBeVisible();
+      await expect.element(launcher.button("Remove app")).toBeEnabled();
+      expect(launcher.app.container.querySelector("[data-style-tab] iframe")).toBeNull();
+    } else if (kind === "preview") {
       await vi.waitFor(() =>
         expect(
           launcher.app.container.querySelector("[data-style-tab] iframe")?.getAttribute("src"),

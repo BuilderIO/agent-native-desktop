@@ -1626,10 +1626,17 @@ export async function openLocalApp(app: LocalApp, publish = false) {
   }
   // A direct open supersedes a pending Recent lookup before its URL is ready.
   const requestedFrom = ++selection;
-  if (!session.tabs.some((t) => t.app.id === app.id)) {
+  const mounted = liveTab(app.id);
+  if (!mounted) {
     patch({ busy: app.id, error: "" });
     try {
-      const tab = await loadLocalTab(app);
+      // Without a preview there is no open request to detect Keep or removal in another window.
+      const current =
+        !app.saved && !app.hasPreview
+          ? (await readLocalApps()).find((item) => item.id === app.id)
+          : app;
+      if (!current || requestedFrom !== selection) return patch({ busy: null });
+      const tab = await loadLocalTab(current);
       if (requestedFrom !== selection) return patch({ busy: null });
       patch({ busy: null, tabs: [...session.tabs, tab] });
     } catch (error) {
@@ -1642,7 +1649,6 @@ export async function openLocalApp(app: LocalApp, publish = false) {
       return;
     }
   }
-  const mounted = liveTab(app.id);
   if (
     mounted &&
     !app.saved &&
