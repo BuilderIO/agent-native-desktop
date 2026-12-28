@@ -3880,11 +3880,13 @@ export function WorkspaceAppSurface({
       const message =
         detail.kind === "timeout"
           ? "Sign-in timed out. Try again."
-          : detail.kind === "preparation"
-            ? "Unable to prepare app sign-in. Reload the app."
-            : detail.host
-              ? `Sign-in stopped at ${detail.host}, which the app doesn't allow yet.`
-              : "App navigation blocked. Try signing in again.";
+          : detail.kind === "provider-error"
+            ? "Sign-in didn’t finish. Try connecting again."
+            : detail.kind === "preparation"
+              ? "Unable to prepare app sign-in. Reload the app."
+              : detail.host
+                ? `Sign-in stopped at ${detail.host}, which the app doesn't allow yet.`
+                : "App navigation blocked. Try signing in again.";
       // A guest that already reported readiness keeps running: warn without a
       // full overlay so its own content and controls stay reachable.
       if (readyKeyRef.current === key || paintedKeyRef.current === key) {
