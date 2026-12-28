@@ -446,6 +446,7 @@ export type ProposedMod = {
     extras: Record<string, string>;
   };
 };
+export type IncompleteMod = Pick<ProposedMod, "listing"> & { missingScreenshots: number[] };
 export type GitHubModPreview = {
   digest: string;
   mod: SourceMod;
@@ -454,7 +455,7 @@ export type GitHubModPreview = {
   files: string[];
   icon?: string;
   author?: string;
-  source: { repo: string; url: string };
+  source: { repo: string; url: string; revision?: string };
 };
 /** A mod that changes an app's own files beyond what the editor edits. Desktop hands it to an-mod. */
 export type FullSourceReview = {
@@ -506,6 +507,8 @@ type Reply = Partial<SourceStatus> & {
   cancelled?: boolean;
   hasProposal?: boolean;
   proposalStamp?: string;
+  proposalIncomplete?: boolean;
+  incompleteMod?: IncompleteMod;
   /** localSave kept a new version rather than the one already saved. */
   changed?: boolean;
   modDraft?: ProposedMod;

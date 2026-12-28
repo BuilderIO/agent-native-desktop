@@ -8,7 +8,7 @@ import { source } from "./sourceClient";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { useGT } from "gt-react";
 
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { showModListing, useLibrary } from "./library";
 import { formatLauncherError, unsupportedSourceChange } from "./launcherError";
 import {
@@ -156,8 +156,23 @@ function SourceResult({
   const gt = useGT();
   const [proposal, showProposal] = useState<"existing" | "changed">();
   const baseline = sourceBaseline(messageId, id, workspace);
+  // Read visibility when the check finishes. Closing the pane must not repeat the check.
+  const refreshListing = useEffectEvent((stamp: string, incomplete: boolean) => {
+    if (!baseline) return;
+    // Keep the editor visible for capture, but refresh an open listing even during a retake.
+    const ready =
+      !incomplete &&
+      !failed &&
+      (!baseline.prepared || baseline.listingRequested || baseline.proposalIncomplete);
+    if (listingVisible || ready)
+      showModListing(workspace, messageId, baseline.prepared ? id : undefined, {
+        stamp,
+        automatic: true,
+      });
+  });
   const [check, setCheck] = useState<{
     digest: string | null;
+    stamp?: string | undefined;
     detail?: string;
     running?: string | null;
   }>();
@@ -169,16 +184,13 @@ function SourceResult({
         // A turn that settles while a build of this checkout runs may join it, if it saves the same edit.
         const running = (await runningSourceBuild(id, workspace)) ?? null;
         if (current) {
-          setCheck({ digest: result.draftDigest ?? null, running });
-          if (result.hasProposal || result.proposalStamp) {
-            const changed =
-              baseline?.digest != null &&
-              result.proposalStamp &&
-              baseline.stamp !== result.proposalStamp;
+          const stamp = result.proposalStamp;
+          setCheck({ digest: result.draftDigest ?? null, running, stamp });
+          if (result.hasProposal || stamp) {
+            const changed = baseline?.digest != null && stamp && baseline.stamp !== stamp;
             showProposal(changed ? "changed" : "existing");
-            if (changed && !failed && (!baseline.prepared || baseline.listingRequested))
-              showModListing(workspace, messageId, baseline.prepared ? id : undefined);
-          }
+            if (changed) refreshListing(stamp, !!result.proposalIncomplete);
+          } else if (baseline?.stamp) refreshListing("", true);
         }
       },
       (error) => {
@@ -188,7 +200,7 @@ function SourceResult({
     return () => {
       current = false;
     };
-  }, [id, workspace, messageId, baseline, failed]);
+  }, [id, workspace, baseline]);
 
   const before = baseline?.digest ?? null;
   const after = check?.digest;
@@ -281,7 +293,11 @@ function SourceResult({
         <Button
           size="sm"
           variant="outline"
-          onClick={() => showModListing(workspace, messageId, baseline?.prepared ? id : undefined)}
+          onClick={() =>
+            showModListing(workspace, messageId, baseline?.prepared ? id : undefined, {
+              stamp: check?.stamp,
+            })
+          }
         >
           {gt`Review mod listing`}
         </Button>

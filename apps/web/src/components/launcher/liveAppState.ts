@@ -779,6 +779,13 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
     problem: error instanceof Error ? error.message : "Check the listing.",
   }));
   if ("problem" in checked) return result("needs_listing", checked.problem, current, { workspace });
+  if (checked.incompleteMod)
+    return result(
+      "needs_listing",
+      `Keep the saved listing and existing images. With the app visible beside chat, use agent_native_screenshot to capture only ${checked.incompleteMod.missingScreenshots.map((n) => `tile-${n}.png`).join(" and ")} in .agent-native-proposal/ using sample data. Then call app_open_publish_mod again.`,
+      current,
+      { workspace },
+    );
   if (!checked.modDraft || !checked.proposalDigest)
     return result(
       "needs_listing",
@@ -786,7 +793,9 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
       current,
       { workspace },
     );
-  showModListing(workspace, turn?.messageId ?? `publish:${Date.now()}`, appId);
+  showModListing(workspace, turn?.messageId ?? `publish:${Date.now()}`, appId, {
+    stamp: draft.proposalStamp,
+  });
   return (
     listingStatus(checked, workspace, current) ??
     result(

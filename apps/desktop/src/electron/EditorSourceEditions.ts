@@ -227,6 +227,7 @@ export interface EditorSourceStatus {
 type VerifyAsset = (name: string, data: Uint8Array) => boolean;
 
 export interface EditorActiveDist {
+  readonly original?: boolean;
   readonly verifyAsset?: VerifyAsset;
   readonly dir: string;
   readonly id: string;
@@ -4982,7 +4983,7 @@ export function createEditorSourceEditions(
       }
       if (showingOriginal.has(id) && state.saved) {
         const original = await originalDist(state);
-        if (original) return original;
+        if (original) return { ...original, original: true };
         if (!passive) showingOriginal.delete(id);
       }
       if (nativeMail) {
