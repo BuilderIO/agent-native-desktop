@@ -21,6 +21,7 @@ import { m } from "~/i18n/messages";
 import { uninstallQuitMessage } from "./launcherError";
 import { toastManager } from "../ui/toast";
 import { confirmDesktopAction } from "../desktopUpdate.toast";
+import { freezeFrames } from "./editionFreeze";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
 import { hasSource, source } from "./sourceClient";
@@ -33,31 +34,49 @@ export function canUninstall(app: ArtcraftApp, installed: boolean) {
   return installed && !isLocalApp(app);
 }
 
-async function unsavedEditor(id: string) {
+async function unsavedWork(id: string): Promise<"known" | "unknown" | undefined> {
   if (hasSource && watchesBeforeUnload(id) && liveTab(id)) {
-    const reply = await source({ action: "checkUnsaved", id }).catch(() => ({ unsaved: true }));
-    if (reply.unsaved) return true;
+    const reply = await source({ action: "checkUnsaved", id }).catch(() => null);
+    if (reply?.unsaved !== false) return reply?.unsaved ? "known" : "unknown";
   }
   const frames = [...document.querySelectorAll<HTMLIFrameElement>("iframe[data-editor-id]")].filter(
     ({ dataset }) =>
       dataset.editorId === id ||
       (id === "photocraft" && dataset.editorId?.startsWith("photo-copy-")),
   );
-  if (!frames.length) return false;
+  if (!frames.length) return undefined;
   const pending: Promise<boolean>[] = [];
   window.dispatchEvent(new CustomEvent(FLUSH_EDITORS_EVENT, { detail: { pending } }));
   const replies = await Promise.allSettled(pending);
   const synced = replies.every((reply) => reply.status === "fulfilled" && reply.value);
-  if (frames.some((frame) => !frame.isConnected)) return true;
-  return (
-    protectedEditors({
-      synced,
-      frames: frames.map((frame) => ({
-        id: frame.dataset.editorId,
-        unsaved: frame.dataset.unsavedChanges ?? null,
-      })),
-    })?.length !== 0
-  );
+  if (frames.some((frame) => !frame.isConnected)) return "unknown";
+  const found = protectedEditors({
+    synced,
+    frames: frames.map(({ dataset }) => ({
+      id: dataset.editorId,
+      unsaved: dataset.unsavedChanges ?? null,
+      synced: dataset.unsavedSync && dataset.unsavedSync === "ok",
+    })),
+  });
+  if (found?.some((editor) => editor.known)) return "known";
+  return found?.length === 0 ? undefined : "unknown";
+}
+
+function unsavedMessage(state: "known" | "unknown", name: string) {
+  return state === "known"
+    ? m(msg`You have unsaved changes in ${{ name }}. Save them before uninstalling.`)
+    : m(
+        msg`Desktop couldn't check ${{ name }} for unsaved changes. Uninstalling may discard them.`,
+      );
+}
+
+function keepUnsaved(state: "known" | "unknown", name: string) {
+  toastManager.add({
+    type: "warning",
+    title: m(msg("Unsaved changes")),
+    description: unsavedMessage(state, name),
+  });
+  return "declined" as const;
 }
 
 type Details = {
@@ -65,6 +84,8 @@ type Details = {
   names: string[] | undefined;
   ids?: string[] | undefined;
   unsaved?: boolean | undefined;
+  /** The person agreed to uninstall although the editor could not be checked. */
+  unchecked?: boolean;
 };
 
 async function uninstallDetails(app: ArtcraftApp): Promise<Details | undefined> {
@@ -191,7 +212,11 @@ async function confirmUninstall(
         current?.macMail !== false
       )
         return "declined";
-      if (current?.unsaved || (await unsavedEditor(appId))) return "declined";
+      // A clean answer stays true only while the editor takes no more input.
+      using _still = { [Symbol.dispose]: freezeFrames(appId) };
+      const unsaved = current?.unsaved ? "known" : await unsavedWork(appId);
+      if (unsaved === "known" || (unsaved && !approved?.unchecked))
+        return keepUnsaved(unsaved, target.name);
       const mods = current?.ids ?? current?.names;
       if (mods?.some((id) => !attached?.includes(id)) || (attached?.length && !mods))
         return "declined";
@@ -241,10 +266,11 @@ async function confirmUninstall(
   }
   const [details, dirty] = await Promise.all([
     uninstallDetails(app).catch(() => undefined),
-    unsavedEditor(app.id),
+    unsavedWork(app.id),
   ]);
   if (currentChat && !currentChat()) return "declined";
-  const unsaved = dirty || details?.unsaved || (isLocalApp(app) && !app.saved);
+  const unsaved = details?.unsaved || (isLocalApp(app) && !app.saved) ? "known" : dirty;
+  if (unsaved === "known") return keepUnsaved(unsaved, app.name);
   const names = details?.names?.every((name) => name?.trim()) ? details.names : undefined;
   const confirmed = await confirmDesktopAction({
     title: m(msg`Uninstall ${{ name: app.name }}?`),
@@ -280,7 +306,7 @@ async function confirmUninstall(
                 ),
               ),
     warning: unsaved
-      ? m(msg`You have unsaved changes in ${{ name: app.name }}. Save them before uninstalling.`)
+      ? unsavedMessage(unsaved, app.name)
       : liveTab(app.id)
         ? m(msg("Save any unsaved changes before uninstalling."))
         : undefined,
@@ -292,7 +318,9 @@ async function confirmUninstall(
     items: names,
     confirm: m(msg("Uninstall")),
   });
-  return confirmed && !unsaved ? uninstallEditor(app, details) : "declined";
+  return confirmed
+    ? uninstallEditor(app, { names: undefined, ...details, unchecked: !!unsaved })
+    : "declined";
 }
 
 export async function showAppMenu(
