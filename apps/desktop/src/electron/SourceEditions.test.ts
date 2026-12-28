@@ -1547,6 +1547,76 @@ it.each([
   expect((await updated.personalEdition()).patch).toContain("export const local");
 });
 
+it("restores the older local edit after a different Personal Apps version", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "local-after-account-"),
+  );
+  const { engine, pin, css } = await setup(root.path);
+  await NodeFSP.writeFile(css, "body { color: teal; }\n");
+  await engine.preview(await engine.diff());
+  await engine.save();
+  const [local] = (await engine.checkpoints()).checkpoints;
+  await engine.restoreCheckpoint("original");
+  await NodeFSP.writeFile(css, "body { color: red; }\n");
+  await engine.preview(await engine.diff());
+  await engine.save();
+  const account = await engine.personalEdition();
+  await engine.restoreCheckpoint("original");
+  await engine.restorePersonal(account, "");
+  await engine.restoreCheckpoint(local!.id);
+  const [restored] = (await engine.checkpoints()).checkpoints;
+  await engine.restoreCheckpoint("original");
+  const safety = createCommunitySafety(root.path, async () => ({
+    status: 200,
+    json: { revoked: [] },
+  }));
+  const updated = createSourceEditions(root.path, pin, undefined, safety);
+  await updated.restoreCheckpoint(restored!.id);
+  expect(await NodeFSP.readFile(css, "utf8")).toContain("teal");
+});
+
+it.each(["legacy account", "pruned linked"])(
+  "refuses a %s stack with missing per-mod history",
+  async (kind) => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "legacy-stack-"),
+    );
+    const { engine, pin } = await setup(root.path);
+    for (const file of ["Footer", "Help"]) {
+      const patch = await engine.apply(addition("apps/web/src/" + file + ".ts"), true);
+      await engine.preview(patch);
+      await engine.save();
+    }
+    let [target] = (await engine.checkpoints()).checkpoints;
+    if (kind === "legacy account") {
+      const account = await engine.personalEdition();
+      // A second machine knows only the combined patch.
+      const other = createSourceEditions(NodePath.join(root.path, "recipient"), pin);
+      await other.ensureTools(async () => true);
+      await other.prepare();
+      await other.restorePersonal(account, "");
+      [target] = (await other.checkpoints()).checkpoints;
+      await other.restoreCheckpoint("original");
+    } else {
+      await engine.applyReviewed({
+        operation: "remove",
+        patches: [{ id: "help", name: "Help", patch: addition("apps/web/src/Help.ts") }],
+        signal: new AbortController().signal,
+      });
+      await engine.restoreCheckpoint("original");
+    }
+    const dir = kind === "legacy account" ? NodePath.join(root.path, "recipient") : root.path;
+    await NodeFSP.rm(NodePath.join(dir, "history"), { recursive: true, force: true });
+    const safety = createCommunitySafety(dir, async () => ({
+      status: 200,
+      json: { revoked: [patchSha(addition("apps/web/src/Footer.ts"))] },
+    }));
+    const updated = createSourceEditions(dir, pin, undefined, safety);
+    await expect(updated.restoreCheckpoint(target!.id)).rejects.toThrow(/verified|blocked/);
+    expect((await updated.personalEdition()).patch).toBe("");
+  },
+);
+
 it.each(["Store", "Personal Apps", "unverified"])(
   "checks pre-tracking %s layers against their actual base",
   async (kind) => {

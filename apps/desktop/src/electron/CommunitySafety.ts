@@ -612,7 +612,7 @@ export function createCommunitySafety(
     /** Kept community mods that were blocked after they were installed. */
     async revokedInstalls(current: (app: string) => Promise<string | undefined>, appId?: string) {
       await queue;
-      const installed = (await read()).installed.filter((row) => !appId || row.app === appId);
+      let installed = (await read()).installed.filter((row) => !appId || row.app === appId);
       if (!installed.length) return [];
       // Display and tab placement can share a recent answer. Launch and install check again.
       const list =
@@ -621,6 +621,9 @@ export function createCommunitySafety(
       for (const row of installed)
         if (isRevoked(list, row) && !versions.has(row.app))
           versions.set(row.app, await current(row.app));
+      if (!versions.size) return [];
+      // Loading the current edition can repair an older uninstall record.
+      installed = (await read()).installed.filter((row) => versions.has(row.app));
       return installed.flatMap((row, index) =>
         isRevoked(list, row) && versions.get(row.app)
           ? [

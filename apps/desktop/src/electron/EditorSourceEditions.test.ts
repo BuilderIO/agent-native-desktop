@@ -4493,9 +4493,10 @@ async function excalidrawFixture(
     entryMarker: "Excalidraw",
   };
 
-  const makeMgr = (community?: ReturnType<typeof createCommunitySafety>) =>
+  const makeMgr = (community?: ReturnType<typeof createCommunitySafety>, original?: string) =>
     createEditorSourceEditions(profileDir, {
       ...(community && { community }),
+      ...(original && { bundledStock: () => ({ dir: original }) }),
       resolveSpec: (id) => (id === "excalidraw" ? spec : undefined),
       basePatchesDir: () => patchesDir,
       env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
@@ -4852,6 +4853,87 @@ it("restores a Store mod installed during upgrade without a mod ledger", async (
   expect((await updated.batchPatch(id))?.installed).toBe(true);
 });
 
+it.each(["exact", "different"])(
+  "recovers an earlier uninstall only with %s source",
+  async (source) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "old-remove-"),
+    );
+    const { makeMgr, wsDir, change, rev, profileDir } = await excalidrawFixture(tmp.path);
+    const id = "excalidraw";
+    const revision = "b".repeat(40);
+    let revoked: string[] = [];
+    const safety = createCommunitySafety(tmp.path, async () => ({
+      status: 200,
+      json: { revoked },
+    }));
+    const editor = makeMgr(safety);
+    const lower: string[] = [];
+    for (const name of ["Footer", "Help"]) {
+      await NodeFSP.appendFile(
+        NodePath.join(wsDir, "excalidraw-app/index.html"),
+        "<!-- " + name + " -->\n",
+      );
+      const patch = await editor.diff(id);
+      lower.push(patchSha(patch));
+      await safety.begin(id, { title: name, sha: patchSha(patch) });
+      await editor.preview(id, patch);
+      await editor.save(id);
+    }
+    const raw = change.patches[0]!.patch;
+    await editor.stageImported(id, raw, rev, undefined, false, {
+      title: "Code window",
+      revision,
+      sha: patchSha(raw),
+    });
+    if (source === "different")
+      await NodeFSP.appendFile(
+        NodePath.join(wsDir, "excalidraw-app/index.html"),
+        "<!-- extra -->\n",
+      );
+    const patch = await editor.diff(id);
+    await safety.checked(id, (await safety.pending(id))!, patch);
+    await editor.preview(id, patch);
+    await editor.save(id);
+    const ledger = NodePath.join(tmp.path, "community-mods.json");
+    const before = await NodeFSP.readFile(ledger);
+    await editor.applyReviewed(id, { ...change, operation: "remove" });
+    // Older releases removed the code but copied both origin lists unchanged.
+    const file = NodePath.join(profileDir, id, "editions.json");
+    const state = JSON.parse(await NodeFSP.readFile(file, "utf8"));
+    state.saved.origins = state.previous.origins;
+    await NodeFSP.writeFile(file, JSON.stringify(state));
+    await NodeFSP.writeFile(ledger, before);
+    revoked = [revision];
+    const restarted = createCommunitySafety(tmp.path, async () => ({
+      status: 200,
+      json: { revoked },
+    }));
+    const cold = makeMgr(restarted);
+    const [active, passive, blocked] = await Promise.all([
+      cold.activeDist(id),
+      cold.activeDist(id, true),
+      restarted.revokedInstalls((app) => cold.modVersion(app), id),
+    ]);
+    expect(active?.id).toBe(state.saved.id);
+    expect(passive?.id).toBe(state.saved.id);
+    expect(blocked).toHaveLength(source === "different" ? 1 : 0);
+    if (source === "different") {
+      await expect(safety.assertAllowed(id)).rejects.toThrow("blocked");
+      return;
+    }
+    await safety.assertAllowed(id);
+    const restored = await makeMgr(safety).personalEdition(id);
+    expect(restored.origins?.map((row) => row.sha)).toEqual(lower);
+    expect(restored.patch).toContain("Footer");
+    expect(restored.patch).toContain("Help");
+    expect(restored.patch).not.toContain("CodeWindow");
+    await expect(cold.rollback(id)).rejects.toThrow("blocked");
+    revoked = [lower[0]!];
+    await expect(safety.assertAllowed(id)).rejects.toThrow("blocked");
+  },
+);
+
 it("removes the linked Excalidraw origin with its code and guards the damaged-build fallback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-stack-"));
   const { makeMgr, wsDir, change, rev } = await excalidrawFixture(tmp.path);
@@ -4890,8 +4972,17 @@ it("removes the linked Excalidraw origin with its code and guards the damaged-bu
   await safety.assertAllowed(id);
   await expect(cold.rollback(id)).rejects.toThrow("blocked");
   const clean = await cold.activeDist(id);
-  await NodeFSP.writeFile(NodePath.join(clean!.dir, "index.html"), "damaged");
-  await expect(makeMgr(safety).activeDist(id)).rejects.toThrow("blocked");
+  await NodeFSP.rm(NodePath.join(clean!.dir, "index.html"));
+  const original = NodePath.join(tmp.path, "original");
+  await NodeFSP.mkdir(original);
+  await NodeFSP.writeFile(NodePath.join(original, "index.html"), "Excalidraw Stock");
+  const recovered = makeMgr(safety, original);
+  for (const passive of [true, false])
+    await expect(recovered.activeDist(id, passive)).resolves.toMatchObject({
+      original: true,
+      dir: original,
+    });
+  await expect(makeMgr(safety).activeDist(id)).resolves.toBeUndefined();
 });
 it("keeps a staged community mod separate across a Store install and removal", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-staged-"));
