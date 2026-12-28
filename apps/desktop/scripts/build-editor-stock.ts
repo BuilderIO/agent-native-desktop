@@ -61,6 +61,34 @@ try {
   if (checkBundledStock(installed.dir, pinned) !== count)
     throw new Error("The installed copy differs from the build.");
 
+  if (spec.kind === "node-angular") {
+    const workspace = await editions.prepare(id);
+    const catalog = NodeFS.readFileSync(
+      NodePath.join(workspace, "src/app/plugins/bundled-plugins.const.ts"),
+      "utf8",
+    );
+    const paths = Array.from(
+      catalog.matchAll(/['"](assets\/bundled-plugins\/[\w-]+)['"]/g),
+      (m) => m[1]!,
+    );
+    if (!paths.length) throw new Error("No bundled plugins found in the app catalog.");
+    for (const path of paths) {
+      const folder = NodePath.join(workspace, "src", path);
+      const files = NodeFS.readdirSync(folder, { recursive: true, withFileTypes: true });
+      const required = new Set(["manifest.json", "plugin.js"]);
+      for (const file of files) {
+        if (file.isFile())
+          required.add(NodePath.relative(folder, NodePath.join(file.parentPath, file.name)));
+      }
+      for (const file of required) {
+        const name = path + "/" + file;
+        const bytes = NodeFS.readFileSync(NodePath.join(installed.dir, name));
+        if (!installed.verifyAsset(name, bytes)) throw new Error(`Missing plugin file: ${name}`);
+      }
+    }
+    console.log("Verified bundled plugins:", paths);
+  }
+
   const record = { id, version: spec.version, revision: spec.revision, files: count, ...pin };
   NodeFS.writeFileSync(
     NodePath.join(out, `${id}-${spec.version}.json`),
