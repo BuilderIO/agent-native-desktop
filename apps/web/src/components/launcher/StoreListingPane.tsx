@@ -1,7 +1,7 @@
 import { SharedModArtwork } from "./ModArtwork";
 import { Tabs } from "@base-ui/react/tabs";
 import { useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { IconBrandGithub } from "@tabler/icons-react";
 import {
   CheckIcon,
@@ -35,7 +35,7 @@ import { toastManager } from "../ui/toast";
 import { BoundedFileView, ModPatchReview, ModPatchSummary, isLargePatch } from "./ModPatchReview";
 import { Input } from "../ui/input";
 import { submitPublication } from "./publication";
-import { editors, useLibrary } from "./library";
+import { editors, rememberShownListing, useLibrary } from "./library";
 import { sourceBaseline } from "./sourceTurn";
 import { formatLauncherError } from "./launcherError";
 import { ModCard } from "./ModCard";
@@ -43,6 +43,7 @@ import {
   source,
   type AppListing,
   type CanonicalModBundlePreview,
+  type IncompleteMod,
   type ProposedMod,
   type ReviewReceipt,
 } from "./sourceClient";
@@ -60,6 +61,7 @@ export function StoreListingPane(props: Props) {
 function Listing({ id, workspace, close, preparing }: Props) {
   const gt = useGT();
   const [draft, setDraft] = useState<Draft | null>();
+  const [incomplete, setIncomplete] = useState<IncompleteMod>();
   const [receipt, setReceipt] = useState<ReviewReceipt>();
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState(false);
@@ -68,14 +70,18 @@ function Listing({ id, workspace, close, preparing }: Props) {
     "submit" | "export" | "withdraw" | "edit" | "refresh"
   >();
   const busy = !!operation;
-  const { proposalMessage } = useLibrary();
+  const { proposalMessage, proposalRevision } = useLibrary();
+  // Null while the edit form owns the draft. Starting it drops pending reads; Save or Cancel reads again.
+  const revision = editing ? null : workspace ? proposalRevision : 0;
+  // Only the newest read may apply.
+  const reads = useRef(0);
   const selectedChange =
     workspace && proposalMessage
       ? sourceBaseline(proposalMessage, id, workspace)?.selectedChange
       : undefined;
 
   const load = useStableCallback(() => {
-    let live = true;
+    const read = ++reads.current;
     void source(
       workspace
         ? {
@@ -88,9 +94,12 @@ function Listing({ id, workspace, close, preparing }: Props) {
         : { action: "communityPreview", id, includeDestination: true },
     ).then(
       (result) => {
-        if (!live) return;
+        if (read !== reads.current) return;
         setOperation(undefined);
+        if (workspace && result.proposalStamp)
+          rememberShownListing(workspace, result.proposalStamp);
         const digest = result.proposalDigest;
+        setIncomplete(result.incompleteMod);
         if (digest && result.modDraft)
           setDraft({
             kind: "mod",
@@ -114,10 +123,12 @@ function Listing({ id, workspace, close, preparing }: Props) {
         setUnconfirmed(!!result.receiptError);
       },
       (e) => {
-        if (!live) return;
+        if (read !== reads.current) return;
         setOperation(undefined);
         setUnconfirmed(true);
         setReceipt(undefined);
+        setIncomplete(undefined);
+        if (workspace) setDraft(null);
         const message = formatLauncherError(e, gt`Could not load the listing.`);
         if (!workspace && message === "Add listing.json (at most 16 KiB).") {
           setDraft(null);
@@ -125,12 +136,15 @@ function Listing({ id, workspace, close, preparing }: Props) {
         } else setError(message);
       },
     );
-    return () => {
-      live = false;
-    };
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the local listing and status when this workspace opens.
-  useEffect(load, [load]);
+  useEffect(() => {
+    if (revision === null) return;
+    load();
+    return () => {
+      reads.current++;
+    };
+  }, [load, revision]);
   const local = draft?.kind === "app" && !draft.app.repo;
   const createRepo = local && receipt?.status === "approved" && !receipt.repo;
   const isMod = draft?.kind === "mod";
@@ -154,6 +168,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
         },
       });
       if (result.proposalDigest && result.modDraft) {
+        if (result.proposalStamp) rememberShownListing(workspace, result.proposalStamp);
         setDraft({
           kind: "mod",
           entry: result.modDraft,
@@ -266,10 +281,10 @@ function Listing({ id, workspace, close, preparing }: Props) {
     }
     setOperation(undefined);
   }
-  const listing = draft?.kind === "mod" ? draft.entry.listing : undefined;
+  const listing = draft?.kind === "mod" ? draft.entry.listing : incomplete?.listing;
   const app = draft?.kind === "app" ? draft.app : undefined;
   const state = receipt?.status;
-  const editable = !!listing && !receipt?.repo && state !== "pending";
+  const editable = isMod && !!listing && !receipt?.repo && state !== "pending";
 
   const publishing = publishMod || createRepo;
   const repo = receipt?.repo;
@@ -315,7 +330,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
         <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-6 py-6">
-          {draft ? (
+          {draft || incomplete ? (
             <>
               {editing && editable ? (
                 <form
@@ -374,24 +389,21 @@ function Listing({ id, workspace, close, preparing }: Props) {
                     </Button>
                   </div>
                 </form>
-              ) : draft.kind === "mod" ? (
+              ) : listing ? (
                 <>
                   <ModCard
                     detailOnly
-                    name={draft.entry.listing.title}
+                    name={listing.title}
                     appName={editors.find((entry) => entry.id === id)?.name}
-                    summary={draft.entry.listing.summary}
+                    summary={listing.summary}
                     icon={
                       <SharedModArtwork
-                        id={"community:" + draft.digest}
-                        glyph={draft.entry.listing.extras.icon}
+                        id={"community:" + (draft?.digest ?? id)}
+                        glyph={listing.extras.icon}
                       />
                     }
                     fallbackGallery={
-                      <AuthorScreenshots
-                        name={draft.entry.listing.title}
-                        images={draft.entry.listing.screenshots}
-                      />
+                      <AuthorScreenshots name={listing.title} images={listing.screenshots} />
                     }
                     action={
                       editable && (
@@ -406,16 +418,21 @@ function Listing({ id, workspace, close, preparing }: Props) {
                       )
                     }
                   />
-                  <section aria-label={gt`Changes included`} className="space-y-2 border-t pt-4">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <h3 className="font-medium text-foreground">{gt`Changes included`}</h3>
-                      <ModPatchSummary patch={draft.entry.mod.patch} />
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      {gt`Check the files for private details before sharing.`}
-                    </p>
-                    <ModPatchReview patch={draft.entry.mod.patch} />
-                  </section>
+                  {!!listing.tags?.length && (
+                    <p className="text-xs text-muted-foreground">{listing.tags.join(" · ")}</p>
+                  )}
+                  {draft?.kind === "mod" && (
+                    <section aria-label={gt`Changes included`} className="space-y-2 border-t pt-4">
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <h3 className="font-medium text-foreground">{gt`Changes included`}</h3>
+                        <ModPatchSummary patch={draft.entry.mod.patch} />
+                      </div>
+                      <p className="text-xs text-muted-foreground">
+                        {gt`Check the files for private details before sharing.`}
+                      </p>
+                      <ModPatchReview patch={draft.entry.mod.patch} />
+                    </section>
+                  )}
                 </>
               ) : app ? (
                 <>
@@ -454,6 +471,19 @@ function Listing({ id, workspace, close, preparing }: Props) {
           <div className="mx-auto flex max-w-3xl flex-col gap-1.5 px-4 py-3">
             {(state || error || showRefresh) && (
               <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1.5 text-sm">
+                {incomplete && (
+                  <>
+                    <span role="status" className="min-w-0 flex-1 text-muted-foreground">
+                      {incomplete.missingScreenshots.length === 2
+                        ? gt`Add both screenshots before publishing.`
+                        : gt`Add screenshot ${{ number: incomplete.missingScreenshots[0] }} before publishing.`}
+                    </span>
+                    <Button size="sm" variant="outline" onClick={close}>
+                      <ChevronLeftIcon />
+                      {gt`Back to app`}
+                    </Button>
+                  </>
+                )}
                 {state && (
                   <span role="status" className="flex items-center gap-2 font-medium">
                     {state === "pending" && <ClockIcon className="size-4" />}
