@@ -247,6 +247,7 @@ export interface EditorPackageStatusInfo {
 }
 
 export interface EditorSourceEditionsOptions {
+  readonly community?: import("./CommunitySafety.ts").CommunityVersions;
   readonly keepUnfinishedOnRemove?: boolean;
   readonly servingEdition?: ((id: string, editionId: string) => boolean) | undefined;
   readonly beforeEditionSwitch?: (id: string) => Promise<void>;
@@ -1155,6 +1156,8 @@ export function createEditorSourceEditions(
     ) {
       // The app may have reopened while a build was running.
       if (old?.saved && old.saved.id !== next.saved?.id) await options.beforeEditionSwitch?.(id);
+      if (old?.saved && old.saved.id !== next.saved?.id && !isStock(old, old.saved))
+        await options.community?.archive(id, old.saved.sourceDigest);
       // Only later, independent changes can be shared from a private restore.
       if (
         old?.saved?.personal &&
@@ -3411,6 +3414,11 @@ export function createEditorSourceEditions(
       const repo = checkout(state.active);
       if (typeof target === "string") await verify(state.saved);
       await restoreSource(target, state, repo, {
+        ...(options.community && {
+          checkRestore: (patch: string) =>
+            options.community!.checkRestore(id, patch, state.saved?.sourceDigest),
+          savedId: async () => (await read())?.saved?.id,
+        }),
         personalEdition: () => personalEdition(state),
         valid: (patch) => validEditorPatch(spec, patch),
         history,
@@ -3966,6 +3974,7 @@ export function createEditorSourceEditions(
         saved: previous,
         skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
       });
+      await options.community?.restorePrevious(id, previous);
       previewing.delete(id);
       showingOriginal.delete(id);
       return status();
@@ -4704,6 +4713,8 @@ export function createEditorSourceEditions(
       }
       if (!plan) return;
       const { state, preserve } = plan;
+      if (state?.saved && !isStock(state, state.saved))
+        await options.community?.archive(id, state.saved.sourceDigest);
       // Keep personal source and its Git history out of both the active
       // inventory and the workspace path reused by a subsequent Get.
       const retained = preserve

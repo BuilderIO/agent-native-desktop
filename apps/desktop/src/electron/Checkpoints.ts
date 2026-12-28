@@ -262,6 +262,8 @@ export async function restoreSource<
     personalEdition(): Promise<PersonalEdition>;
     valid(patch: string): boolean;
     history: { staging(land: () => Promise<void>): Promise<void>; unstage(): Promise<void> };
+    checkRestore?(patch: string): Promise<(edition?: string) => Promise<void>>;
+    savedId?(): Promise<string | undefined>;
     build(patch: string, personal: boolean, title: string, from?: string): Promise<T>;
   },
 ) {
@@ -272,8 +274,10 @@ export async function restoreSource<
     tree: string,
     personal: boolean,
     title: string,
+    sourcePatch: () => Promise<string>,
     from?: string,
   ) {
+    const activate = await options.checkRestore?.(await sourcePatch());
     if (tree === saved) {
       await repo.replace(draft, saved, state);
       return;
@@ -281,8 +285,9 @@ export async function restoreSource<
     const replace = () => repo.replace(draft, tree, state);
     if (personal) await history.staging(replace);
     else await replace();
+    let result: T;
     try {
-      return await options.build(
+      result = await options.build(
         await repo.patch(saved, tree),
         personal,
         `Restored: ${title}`,
@@ -296,6 +301,8 @@ export async function restoreSource<
         .catch(() => undefined);
       throw error;
     }
+    await activate?.(await options.savedId?.());
+    return result;
   }
 
   if (typeof target !== "string") {
@@ -313,7 +320,7 @@ export async function restoreSource<
     const tree = await repo.tree();
     if ((await repo.patch(baseTree, tree)) !== patch)
       throw new Error("The source changes do not match the saved version.");
-    return apply(saved, saved, tree, true, "My account");
+    return apply(saved, saved, tree, true, "My account", async () => patch);
   }
 
   const baseTree = await repo.savedTree();
@@ -332,5 +339,13 @@ export async function restoreSource<
       title: `Before restoring ${title}`,
     });
   const tree = entry ? await book.replay(entry, baseTree) : baseTree;
-  return apply(draft, saved, tree, !!entry?.personal || !!state.saved?.personal, title, target);
+  return apply(
+    draft,
+    saved,
+    tree,
+    !!entry?.personal || !!state.saved?.personal,
+    title,
+    async () => (entry ? repo.patch(entry.baseTree, entry.tree) : ""),
+    target,
+  );
 }

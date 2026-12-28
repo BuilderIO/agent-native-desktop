@@ -82,6 +82,29 @@ it("reopens offline from the last validated revocations, installs never do, and 
   ).rejects.toThrow("Could not check");
 });
 
+it("retains legacy single-mod commits when a whole stack is removed", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stack-"));
+  const revision = "d".repeat(40);
+  const client = createCommunitySafety(root.path, async () => ({
+    status: 200,
+    json: { revoked: [revision] },
+  }));
+  await client.begin("figcraft", {
+    sha: patchSha("original"),
+    finalSha: patchSha("fitted"),
+    title: "First",
+    revision,
+  });
+  await client.keep("figcraft", "first");
+  await client.begin("figcraft", { sha: patchSha("second"), title: "Second" });
+  await client.keep("figcraft", "second");
+  await client.archive("figcraft", patchSha("both"));
+  await client.removed("figcraft");
+  for (const patch of ["original", "fitted", "both"])
+    await expect(client.checkRestore("figcraft", patch)).rejects.toThrow("blocked");
+  await expect(client.checkRestore("figcraft", "second")).resolves.toBeTypeOf("function");
+});
+
 it("shares withdrawal reads and reuses the answer for banners while new launches check again", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-ledger-"));
   const origin = { title: "Board", sha: patchSha("board") };

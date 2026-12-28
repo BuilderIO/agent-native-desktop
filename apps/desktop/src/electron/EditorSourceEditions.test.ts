@@ -14,6 +14,7 @@ import * as NodeUtil from "node:util";
 import * as NodeZlib from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
+import { createCommunitySafety, patchSha } from "./CommunitySafety.ts";
 import { nativeMailCraftSpec } from "./MailCraftApp.ts";
 import type { GetStage } from "./BackgroundGet.ts";
 import { buildSlots } from "./buildSlots.ts";
@@ -144,6 +145,7 @@ async function createTestHarness(
   basePath: string,
   earlierFooter = "Default",
   patches: string[] = [],
+  community?: EditorSourceEditionsOptions["community"],
 ) {
   const upstreamDir = NodePath.join(basePath, "upstream");
   const fontsDir = NodePath.join(basePath, "fonts");
@@ -296,6 +298,7 @@ async function createTestHarness(
       livePatch?: (spec: EditorSourceSpec, digest: string) => Promise<string | undefined>,
     ) {
       return createEditorSourceEditions(profile, {
+        ...(community && { community }),
         ...(onStage && { onStage }),
         ...(bundledStock && { bundledStock }),
         // Cold Rust builds ask for 10 GiB. Tests never depend on the runner's disk.
@@ -7704,6 +7707,41 @@ it.each(["stdout", "stderr"])(
     expect(await editions.activeDist(spec.id)).toBeUndefined();
   },
 );
+
+it("refuses a withdrawn FigCraft stack from History and Personal Apps after uninstall", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "fig-stack-"));
+  const id = "figcraft";
+  const revision = "d".repeat(40);
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(tmp.path, async () => ({ status: 200, json: { revoked } }));
+  const harness = await createTestHarness(tmp.path, "Default", [], safety);
+  const editor = harness.makeManager();
+  await editor.ensureTools(id, async () => true);
+  const cwd = await editor.prepare(id);
+  const patch = await editor.stageReviewed(id);
+  await editor.preview(id, patch);
+  await editor.save(id);
+  await safety.begin(id, { sha: patchSha(patch), title: "Theme", revision });
+  await safety.keep(id, await editor.modVersion(id));
+  await NodeFSP.appendFile(NodePath.join(cwd, "apps/figcraft-web/src/web.rs"), "// second\n");
+  const next = await editor.diff(id);
+  await editor.preview(id, next);
+  await editor.save(id);
+  await safety.begin(id, { sha: patchSha(next), title: "Shortcuts" });
+  await safety.keep(id, await editor.modVersion(id));
+  const saved = await editor.personalEdition(id);
+  const [last, first] = (await editor.checkpoints(id)).checkpoints;
+  await editor.restoreCheckpoint(id, "original");
+  revoked = [revision];
+  await expect(editor.restoreCheckpoint(id, first!.id)).rejects.toThrow("blocked");
+  await expect(editor.restoreCheckpoint(id, last!.id)).rejects.toThrow("blocked");
+  await editor.remove(id);
+  await safety.removed(id);
+  const cold = harness.makeManager();
+  await cold.ensureTools(id, async () => true);
+  await cold.prepare(id);
+  await expect(cold.restorePersonal(id, saved, "")).rejects.toThrow("blocked");
+});
 
 it("pins personal editions to bundled edits and keeps the restored source private", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(

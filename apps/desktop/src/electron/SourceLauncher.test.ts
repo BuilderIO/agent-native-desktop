@@ -698,6 +698,136 @@ it("can recover an interrupted checkout before checking for an unsaved draft", a
   expect(desktop.apply).not.toHaveBeenCalled();
 });
 
+it("keeps browser MailCraft protected when the Mac edition rolls back", async () => {
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+  const id = "mailcraft";
+  let mac: string | undefined = "native";
+  let web: string | undefined = "browser";
+  editorHooks.wrap = (editions) => {
+    const browser = !editorHooks.options?.resolveSpec;
+    return {
+      ...editions,
+      modVersion: async () => (browser ? web : mac),
+      activeDist: async () => ({
+        id: browser ? "browser" : "native",
+        dir: "fixture",
+        preview: false,
+      }),
+      rollback: async () => {
+        if (browser) web = undefined;
+        else mac = undefined;
+        return editions.status(id);
+      },
+    };
+  };
+  await using app = await fixture();
+  const sha = "f".repeat(64);
+  await NodeFSP.writeFile(
+    NodePath.join(app.root, "community-mods.json"),
+    JSON.stringify({
+      installed: [{ app: id, sha, title: "Compact", edition: "browser" }],
+      lastRevoked: [sha],
+    }),
+  );
+  await app.handle({ action: "editorRollback", id });
+  await expect(app.editorEdition(id)).rejects.toThrow("blocked");
+  await expect(app.handle({ action: "modRevoked", id })).resolves.toMatchObject({
+    revoked: [{ app: id, sha, latest: true }],
+  });
+  await app.handle({ action: "editorRollback", id, reviewedDigest: sha });
+  expect(web).toBeUndefined();
+  await expect(app.handle({ action: "modRevoked", id })).resolves.toEqual({ revoked: [] });
+});
+
+it.each(["opencode", "actual-budget"])(
+  "hides withdrawn %s on tab return without destroying live work",
+  async (id) => {
+    using code = vi.spyOn(OpenCode, "createOpenCode");
+    using isolated = vi.spyOn(Isolated, "createIsolatedEditorTab");
+    await using app = await fixture();
+    const tab = (
+      id === "opencode" ? code.mock.results[0]!.value : isolated.mock.results[0]!.value
+    ) as ReturnType<typeof OpenCode.createOpenCode>;
+    using token = vi.spyOn(tab, "sessionToken").mockReturnValue(Symbol(id));
+    using close = vi.spyOn(tab, "close").mockResolvedValue(true);
+    using bounds = vi.spyOn(tab, "bounds").mockImplementation(() => {});
+    const owner = windowOwner();
+    const sha = "b".repeat(64);
+    const rect = { x: 0, y: 0, width: 800, height: 600 };
+    await app.handle({ action: "bounds", id, rect: null }, owner);
+    await NodeFSP.writeFile(
+      NodePath.join(app.root, "community-mods.json"),
+      JSON.stringify({
+        installed: [{ app: id, sha, title: "Compact" }],
+        lastRevoked: [sha],
+      }),
+    );
+    await expect(app.handle({ action: "bounds", id, rect }, owner)).resolves.toMatchObject({
+      blocked: true,
+    });
+    expect(bounds).not.toHaveBeenCalledWith(owner, rect);
+    await expect(app.handle({ action: "open", id }, owner)).rejects.toThrow("blocked");
+    expect(close).not.toHaveBeenCalled();
+    desktop.showMessageBox
+      .mockResolvedValueOnce({ response: 1 })
+      .mockResolvedValueOnce({ response: 1 });
+    await expect(app.handle({ action: "close", id, reload: true }, owner)).resolves.toEqual({
+      closed: false,
+    });
+    await expect(app.handle({ action: "close", ids: [id] }, owner)).resolves.toEqual({
+      closed: false,
+    });
+    expect(close).not.toHaveBeenCalled();
+    expect(token).toHaveBeenCalled();
+    token.mockReturnValue(Symbol("new session"));
+    await expect(app.handle({ action: "close", id }, owner)).resolves.toEqual({ closed: true });
+    expect(close).toHaveBeenCalledOnce();
+  },
+);
+
+it("does not reveal a tab hidden while its withdrawal check was running", async () => {
+  using studio = vi.spyOn(HyperFrames, "createHyperFrames");
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "tab-restore-"),
+  );
+  const id = "hyperframes";
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, "community-mods.json"),
+    JSON.stringify({
+      installed: [{ app: id, sha: "b".repeat(64), title: "Compact" }],
+    }),
+  );
+  const started = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<{ status: number; json: { revoked: string[] } }>();
+  const app = createSourceLauncher(
+    root.path,
+    "t3code://app",
+    undefined,
+    true,
+    undefined,
+    undefined,
+    async () => {
+      started.resolve();
+      return response.promise;
+    },
+  );
+  try {
+    const tab = studio.mock.results[0]!.value as ReturnType<typeof HyperFrames.createHyperFrames>;
+    using _token = vi.spyOn(tab, "sessionToken").mockReturnValue(Symbol(id));
+    using bounds = vi.spyOn(tab, "bounds").mockImplementation(() => {});
+    const owner = windowOwner();
+    const rect = { x: 0, y: 0, width: 800, height: 600 };
+    const showing = app.handle({ action: "bounds", id, rect }, owner);
+    await started.promise;
+    await app.handle({ action: "bounds", id, rect: null }, owner);
+    response.resolve({ status: 200, json: { revoked: [] } });
+    await showing;
+    expect(bounds).toHaveBeenCalledExactlyOnceWith(owner, null);
+  } finally {
+    await app.dispose();
+  }
+});
+
 it("checks a withdrawn commit before handing saved files to native tabs", async () => {
   let edition: "saved" | "original" | "none" = "saved";
   editorHooks.wrap = (editions) => ({

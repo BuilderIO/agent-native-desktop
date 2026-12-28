@@ -10,6 +10,7 @@ import { sourceModKey } from "./SourceModPackage.ts";
 import { simpleSidebar } from "./PackagedT3.ts";
 import { preimages } from "./modPreimages.ts";
 import { createSourceEditions } from "./SourceEditions.ts";
+import { createCommunitySafety, patchSha } from "./CommunitySafety.ts";
 
 const fixture = vi.hoisted(() => ({
   origin: "",
@@ -1330,6 +1331,41 @@ it("never reports a clean history when the private snapshot is locked", async ()
   const reopened = createSourceEditions(root.path, pin);
   expect((await reopened.checkpoints()).dirty).toBe(true);
   expect(await NodeFSP.readFile(css, "utf8")).toContain("blue");
+});
+
+it("checks withdrawn commits before History and Personal Apps restore even after rollback", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "restore-mod-"),
+  );
+  const { pin, cwd } = await setup(root.path);
+  const revision = "d".repeat(40);
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(root.path, async () => ({ status: 200, json: { revoked } }));
+  const reopen = () => createSourceEditions(root.path, pin, undefined, safety);
+  const engine = reopen();
+  const patch = await engine.apply(addition(), true);
+  await engine.preview(patch);
+  await engine.save();
+  await safety.begin("t3", { sha: patchSha(patch), title: "First", revision });
+  await safety.keep("t3", await engine.phoneVersion());
+  const saved = await engine.personalEdition();
+  const first = (await engine.checkpoints()).checkpoints[0]!;
+  await engine.rollback();
+  await safety.removed("t3");
+  revoked = [revision];
+  const restored = reopen();
+  await expect(restored.restoreCheckpoint(first.id)).rejects.toThrow("blocked");
+  await expect(restored.restorePersonal(saved, "")).rejects.toThrow("blocked");
+  await expect(NodeFSP.stat(NodePath.join(cwd, file))).rejects.toMatchObject({ code: "ENOENT" });
+  revoked = [];
+  await restored.restorePersonal(saved, "");
+  revoked = [revision];
+  await expect(safety.assertAllowed("t3")).rejects.toThrow("blocked");
+  await expect(restored.restoreCheckpoint(first.id)).rejects.toThrow("blocked");
+  await restored.restoreCheckpoint("original");
+  await expect(safety.assertAllowed("t3")).resolves.toBeUndefined();
+  await restored.rollback();
+  await expect(safety.assertAllowed("t3")).rejects.toThrow("blocked");
 });
 
 it("records each kept version and restores forward, saving unsaved edits first", async () => {

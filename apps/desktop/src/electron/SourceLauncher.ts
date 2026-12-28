@@ -1036,6 +1036,7 @@ export function createSourceLauncher(
       })
     : undefined;
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
+    community: safety,
     resolveSpec(id) {
       const spec = editorSourceById(id);
       return mailcraft && spec?.id === "mailcraft" && spec.kind === "rust-trunk"
@@ -1064,8 +1065,46 @@ export function createSourceLauncher(
     id === "mailcraft" && browserMail ? browserMail : editorEditions;
   // Only launch paths use this gate. Status, rollback and the verified original stay available.
   const stockSessions = new Map<string, symbol>();
-  const currentEdition = (app: string) =>
-    app === "t3" ? editions.phoneVersion() : editorEditions.modVersion(app);
+  const blockedSessions = new Map<string, symbol>();
+  const placements = new Map<string, symbol>();
+  async function confirmBlockedClose(id: string, owner?: Electron.WebContents) {
+    if (id !== "opencode" && id !== "actual-budget") return true;
+    const { m } = await import("../i18n/messages.ts");
+    return showSetupDialog(
+      {
+        type: "warning",
+        message:
+          id === "opencode"
+            ? m(msg("Close OpenCode? Running agents may be interrupted."))
+            : m(msg("Close Actual Budget? Unsaved changes may be lost.")),
+        buttons: [m(msg("Continue")), m(msg("Cancel"))],
+        defaultId: 1,
+        cancelId: 1,
+      },
+      owner,
+    );
+  }
+  async function splitMail() {
+    const browser = await browserMail?.modVersion("mailcraft");
+    if (browser)
+      await safety.separateBrowserMail(browser, await editorEditions.modVersion("mailcraft"));
+  }
+  async function currentEdition(app: string) {
+    if (app === "t3") return editions.phoneVersion();
+    if (app === "mailcraft-browser") return browserMail?.modVersion("mailcraft");
+    if (app === "mailcraft") await splitMail();
+    return editorEditions.modVersion(app);
+  }
+  async function revokedMods(id?: string) {
+    if (!id || id === "mailcraft") await splitMail();
+    const blocked = await safety.revokedInstalls(
+      currentEdition,
+      id === "mailcraft" ? undefined : id,
+    );
+    return blocked.filter(
+      (item) => !id || item.app === id || (id === "mailcraft" && item.app === "mailcraft-browser"),
+    );
+  }
   async function checkSavedMods(app: string) {
     if (await currentEdition(app)) await safety.assertAllowed(app);
   }
@@ -1076,7 +1115,10 @@ export function createSourceLauncher(
   }
   async function launchEdition(id: string, editions = editorEditions) {
     const active = await editions.activeDist(id);
-    if (active && !active.original) await safety.assertAllowed(id);
+    if (active && !active.original) {
+      if (id === "mailcraft") await splitMail();
+      await safety.assertAllowed(editions === browserMail ? "mailcraft-browser" : id);
+    }
     return active;
   }
   // A separate request for the original's assets says nothing about the running tab.
@@ -1186,12 +1228,17 @@ export function createSourceLauncher(
   ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   let t3WaitingSince = 0;
-  const editions = createSourceEditions(NodePath.join(root, "t3-source"), undefined, (waiting) => {
-    if (!waiting && !t3WaitingSince) return;
-    // oxlint-disable-next-line effecttsgo/global-date -- The elapsed timer shows wall time since the wait began.
-    t3WaitingSince = waiting ? Date.now() : 0;
-    reportGetStage("t3", waiting ? "waiting" : null, t3WaitingSince);
-  });
+  const editions = createSourceEditions(
+    NodePath.join(root, "t3-source"),
+    undefined,
+    (waiting) => {
+      if (!waiting && !t3WaitingSince) return;
+      // oxlint-disable-next-line effecttsgo/global-date -- The elapsed timer shows wall time since the wait began.
+      t3WaitingSince = waiting ? Date.now() : 0;
+      reportGetStage("t3", waiting ? "waiting" : null, t3WaitingSince);
+    },
+    safety,
+  );
   const phoneEditors = ["excalidraw", "jspaint", ...(posthogPhone ? ["posthog"] : [])];
   // The Store's installed apps live in the window, which reports them here.
   let installedOnMac: ReadonlyArray<string> = [];
@@ -3350,7 +3397,11 @@ export function createSourceLauncher(
       return { fitSource: { patch: mod.patch, files } };
     }
     if (action === "modRevoked")
-      return { revoked: await safety.revokedInstalls(currentEdition, id) };
+      return {
+        revoked: (await revokedMods(id)).map((item) =>
+          item.app === "mailcraft-browser" ? { ...item, app: "mailcraft" } : item,
+        ),
+      };
     if (
       action === "productionBuild" ||
       action === "standaloneOpen" ||
@@ -3362,9 +3413,30 @@ export function createSourceLauncher(
       await checkSavedMods(id ?? "t3");
     if ((action === "editorRollback" || action === "rollback") && reviewedDigest) {
       const app = action === "rollback" ? "t3" : id;
-      const blocked = await safety.revokedInstalls(currentEdition, app);
+      const blocked = await revokedMods(app);
+      if (
+        app === "mailcraft" &&
+        browserMail &&
+        blocked.some(
+          (item) => item.app === "mailcraft-browser" && item.latest && item.sha === reviewedDigest,
+        )
+      ) {
+        const before = await currentEdition("mailcraft-browser");
+        const result = await browserMail.rollback(app);
+        await afterRollback("mailcraft-browser", before);
+        return result;
+      }
       if (!blocked.some((item) => item.app === app && item.latest && item.sha === reviewedDigest))
         throw new Error("The saved version changed. Refresh Apps & Mods.");
+      // Removing a saved mod doesn't change the code in a running native view.
+      // Keep that session hidden until the user agrees to close or reload it.
+      const running = app && tabs.get(app);
+      const token = running && running.sessionToken?.();
+      if (app && running && token && stockSessions.get(app) !== token) {
+        blockedSessions.set(app, token);
+        placements.delete(app);
+        if (owner) running.bounds(owner, null);
+      }
     }
     if (action === "modReport") {
       if (!repo || !revision || !reason?.trim())
@@ -4507,6 +4579,14 @@ export function createSourceLauncher(
           target: entry.unsavedTarget?.(),
         }));
       if (!force && owner && !owner.isDestroyed()) {
+        for (const [app, token] of blockedSessions) {
+          if (
+            ids.includes(app) &&
+            tabs.get(app)?.sessionToken?.() === token &&
+            !(await confirmBlockedClose(app, owner))
+          )
+            return { closed: false };
+        }
         const host = Electron.BrowserWindow.fromWebContents(owner);
         const targets = captured
           .map((item) => item.target)
@@ -4540,6 +4620,14 @@ export function createSourceLauncher(
     const tab = id && tabs.get(id);
     if (tab) {
       if (action === "close") {
+        const token = tab.sessionToken?.();
+        if (
+          !force &&
+          token &&
+          blockedSessions.get(id) === token &&
+          (!(await confirmBlockedClose(id, owner)) || tab.sessionToken?.() !== token)
+        )
+          return { closed: false };
         const closed =
           (await tab.close(
             force
@@ -4552,8 +4640,18 @@ export function createSourceLauncher(
         const token = tab.sessionToken?.();
         if (token && stockSessions.get(id) !== token && editorEditions.supported(id)) {
           try {
+            if (blockedSessions.get(id) === token)
+              throw new Error(
+                "A mod was blocked. Remove it in Apps & Mods before opening this app.",
+              );
             await safety.assertAllowed(id);
           } catch (error) {
+            if (tab.sessionToken?.() !== token) throw error;
+            if (id === "opencode" || id === "actual-budget") {
+              blockedSessions.set(id, token);
+              tab.bounds(owner, null);
+              throw error;
+            }
             // Don't leave a withdrawn guest visible or close a replacement tab. Respect unsaved work.
             if (await tab.close({ confirm: true, expectedSession: token })) {
               const next = await editorEditions.activeDist(id);
@@ -4565,6 +4663,23 @@ export function createSourceLauncher(
         return tab.open(owner);
       } else if (action === "bounds" && owner) {
         if (still) return { still: await pictureOf(tab.capture(owner)) };
+        const token = tab.sessionToken?.();
+        // An old answer must never bring back a tab hidden or replaced during the check.
+        if (!rect) placements.delete(id);
+        else if (token && stockSessions.get(id) !== token && editorEditions.supported(id)) {
+          const placement = Symbol(id);
+          placements.set(id, placement);
+          if (blockedSessions.get(id) === token) return { blocked: true };
+          try {
+            await safety.assertAllowed(id, true);
+          } catch {
+            if (placements.get(id) !== placement || tab.sessionToken?.() !== token) return {};
+            blockedSessions.set(id, token);
+            tab.bounds(owner, null);
+            return { blocked: true };
+          }
+          if (placements.get(id) !== placement || tab.sessionToken?.() !== token) return {};
+        }
         if (separate && id === "code-server") tab.bounds(owner, rect ?? null, true);
         else tab.bounds(owner, rect ?? null);
       } else throw new Error("Invalid app tab request.");
@@ -5221,6 +5336,7 @@ export function createSourceLauncher(
         if (spec) await stockDownloads.remove(spec);
         await packageEditions(id).remove(id);
         await safety.removed(id);
+        if (id === "mailcraft" && browserMail) await safety.removed("mailcraft-browser");
         await styles.remove(id);
       });
     },

@@ -501,6 +501,7 @@ export type ReviewReceipt = {
 type Reply = Partial<SourceStatus> & {
   /** bounds with `still`: the app view as a PNG data URL, when it is on screen. */
   still?: string;
+  blocked?: boolean;
   paused?: boolean;
   rebuildable?: boolean;
   cancelled?: boolean;

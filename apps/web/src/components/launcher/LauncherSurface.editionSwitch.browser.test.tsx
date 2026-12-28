@@ -9,12 +9,21 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 
-const mocks = vi.hoisted(() => ({
-  source: vi.fn(async (_request: Record<string, unknown>) => ({}) as Record<string, unknown>),
-  confirm: vi.fn(async (_message: string) => true),
-  toastAdd: vi.fn(),
-  mountCount: {} as Record<string, number>,
-}));
+const mocks = vi.hoisted(() => {
+  vi.stubGlobal("launcherPackages", {
+    ensure: async (id: string) => ({
+      url: `${location.protocol}//${id}.artcraft.invalid/`,
+      version: "1.0.0",
+      checkedAt: 1,
+    }),
+  });
+  return {
+    source: vi.fn(async (_request: Record<string, unknown>) => ({}) as Record<string, unknown>),
+    confirm: vi.fn(async (_message: string) => true),
+    toastAdd: vi.fn(),
+    mountCount: {} as Record<string, number>,
+  };
+});
 
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
@@ -352,7 +361,7 @@ it("keeps a drawing on failed status, declined reopen and a late answer for a re
     next.dispatchEvent(new Event("load"));
     expect(await approved).toBe("reopened");
   } finally {
-    mocks.confirm.mockResolvedValue(true);
+    mocks.confirm.mockReset().mockResolvedValue(true);
     closeEditor(app.id);
   }
 });
@@ -1413,6 +1422,116 @@ it("keeps an unsaved browser draft mounted when rolling back MailCraft for Mac",
     expect(frame()).toBe(original);
     await expect.element(draft).toHaveValue("Unsent message");
   } finally {
+    closeEditor(app.id);
+  }
+});
+
+it.each(["figcraft", "notecraft", "gridcraft", "pdfcraft", "excalidraw"] as const)(
+  "asks before reloading an open %s editor with unsaved work on Remove mod and offers Reopen when declined",
+  async (id) => {
+    vi.clearAllMocks();
+    mocks.mountCount = {};
+    const app = editors.find((item) => item.id === id)!;
+    const localUrl = `${location.protocol}//${id}.artcraft.invalid/`;
+    const mod = { app: id, title: "Withdrawn mod", sha: "e".repeat(64), latest: true };
+    let removed = false;
+    mocks.source.mockImplementation(async (request) => {
+      if (request.action === "editorRollback") removed = true;
+      if (request.action === "modRevoked") return removed ? { revoked: [] } : { revoked: [mod] };
+      if (request.action === "editorStatus" && id === "excalidraw") {
+        return { editionUrl: localUrl, saved: true, version: "0.18.1", activeVersion: "0.18.1" };
+      }
+      return {};
+    });
+    await acquire(app, "open");
+    if (id === "excalidraw") setTabEdition(id, localUrl, "0.18.1");
+    setEditor(id, true);
+    try {
+      await using screen = await render(
+        <GTProvider translations={{ en: {} }} locale="en">
+          <div className="h-screen">
+            <LauncherSurface>
+              <RevokedMods />
+            </LauncherSurface>
+          </div>
+        </GTProvider>,
+      );
+      const pane = screen.getByRole("region", { name: "Editor" });
+      const board = screen.getByLabelText(`${id} unsaved board`);
+      await board.fill("unsaved edits");
+      await expect.element(pane.getByText(/Withdrawn mod was blocked/)).toBeVisible();
+      const mountsBefore = mocks.mountCount[id]!;
+      mocks.confirm.mockResolvedValueOnce(false);
+      await pane.getByRole("button", { name: "Remove mod" }).click();
+      await expect.element(pane.getByText(/Withdrawn mod was blocked/)).not.toBeInTheDocument();
+      await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+      expect(mocks.mountCount[id]).toBe(mountsBefore);
+      await expect.element(board).toHaveValue("unsaved edits");
+      const reopen = pane.getByRole("button", { name: "Reopen", exact: true });
+      await expect.element(reopen).toBeVisible();
+      mocks.confirm.mockResolvedValueOnce(true);
+      await reopen.click();
+      await vi.waitFor(() => expect(mocks.mountCount[id]).toBe(mountsBefore + 1));
+      await expect.element(reopen).not.toBeInTheDocument();
+    } finally {
+      mocks.confirm.mockReset().mockResolvedValue(true);
+      closeEditor(id);
+    }
+  },
+);
+
+it("lets a blocked PhotoCraft pane reopen after Remove mod even when no renderer answers the dirty probe", async () => {
+  vi.clearAllMocks();
+  mocks.mountCount = {};
+  const app = editors.find((item) => item.id === "photocraft")!;
+  const firstMod = { app: app.id, title: "Blocked filter", sha: "a".repeat(64), latest: true };
+  const secondMod = { app: app.id, title: "Second filter", sha: "b".repeat(64), latest: true };
+  let activeMod: typeof firstMod | null = firstMod;
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "editorRollback") activeMod = null;
+    if (request.action === "modRevoked") return { revoked: activeMod ? [activeMod] : [] };
+    return {};
+  });
+  await acquire(app, "open");
+  setEditor(app.id, true);
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="h-screen">
+          <LauncherSurface>
+            <RevokedMods />
+          </LauncherSurface>
+        </div>
+      </GTProvider>,
+    );
+    const pane = screen.getByRole("region", { name: "Editor" });
+    const board = screen.getByLabelText("photocraft unsaved board");
+    await board.fill("unsaved photo");
+    await expect.element(pane.getByText(/Blocked filter was blocked/)).toBeVisible();
+    // Declining keeps unsaved work intact and leaves a working Reopen button.
+    mocks.confirm.mockResolvedValueOnce(false);
+    await pane.getByRole("button", { name: "Remove mod" }).click();
+    await expect.element(pane.getByText(/Blocked filter was blocked/)).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+    expect(mocks.mountCount.photocraft).toBe(1);
+    await expect.element(board).toHaveValue("unsaved photo");
+    const reopen = pane.getByRole("button", { name: "Reopen", exact: true });
+    await expect.element(reopen).toBeVisible();
+    mocks.confirm.mockResolvedValueOnce(true);
+    await reopen.click();
+    await vi.waitFor(() => expect(mocks.mountCount.photocraft).toBe(2));
+    await expect.element(reopen).not.toBeInTheDocument();
+    // Accepting reloads the blocked pane right away without leaving Reopen behind.
+    activeMod = secondMod;
+    window.dispatchEvent(new Event("launcher-mods-changed"));
+    await expect.element(pane.getByText(/Second filter was blocked/)).toBeVisible();
+    mocks.confirm.mockResolvedValueOnce(true);
+    await pane.getByRole("button", { name: "Remove mod" }).click();
+    await expect.element(pane.getByText(/Second filter was blocked/)).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(mocks.mountCount.photocraft).toBe(3));
+    expect(reopen.query()).toBeNull();
+  } finally {
+    mocks.confirm.mockReset().mockResolvedValue(true);
     closeEditor(app.id);
   }
 });

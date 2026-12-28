@@ -54,6 +54,7 @@ import {
   isChatShown,
   editionTabs,
   liveTab,
+  noteModChanges,
   tabGeneration,
   setTabEdition,
   toggleDrawer,
@@ -379,6 +380,7 @@ export function LauncherSurface({
     id: string,
     automatic?: ReadonlySet<string>,
     agent?: () => boolean,
+    ask?: boolean,
   ): Promise<ReloadOutcome> => {
     const currentTab = liveTab(id);
     const generation = tabGeneration(id);
@@ -437,17 +439,25 @@ export function LauncherSurface({
         );
       });
     };
-    const confirm = async () => {
-      return current() && confirmEditorReopen(id, currentTab.app.name, current);
+    const confirm = async (skipSavedCheck = false) => {
+      return (
+        current() &&
+        confirmEditorReopen(id, currentTab.app.name, current, undefined, skipSavedCheck)
+      );
     };
     // Background activation may only remount the exact saved build the user
     // left open. Never close a native tab, prompt to switch origins or replace
     // an editor that became dirty while the status request was in flight.
     if ((automatic && isAppTab(id)) || id.startsWith("photo-copy-")) return "blocked";
     if (id === "photocraft") {
-      return (await refreshPhotoCraft(() => current() && !hasPendingGets(id)))
-        ? verify()
-        : "blocked";
+      const ready = () => current() && !hasPendingGets(id);
+      if (await refreshPhotoCraft(ready)) return verify();
+      if (!ask || !ready()) return "blocked";
+      if (!(await confirm(true))) return current() ? "declined" : "blocked";
+      if (!ready()) return "blocked";
+      if (currentTab.pendingMods?.size) setTabEdition(id, currentTab.url);
+      setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
+      return verify();
     }
     if (
       isAppTab(id) &&
@@ -558,7 +568,7 @@ export function LauncherSurface({
           }));
           return "declined";
         }
-      } else if (agent && !(await confirm())) return current() ? "declined" : "blocked";
+      } else if ((agent || ask) && !(await confirm())) return current() ? "declined" : "blocked";
       if (!current()) return "blocked";
       setPendingSwitches((prev) => {
         if (!(id in prev)) return prev;
@@ -569,7 +579,7 @@ export function LauncherSurface({
       setTabEdition(id, nextUrl, nextVersion);
     } else {
       if (automatic) return "blocked";
-      if (agent && !(await confirm())) return current() ? "declined" : "blocked";
+      if ((agent || ask) && !(await confirm())) return current() ? "declined" : "blocked";
       if (!current()) return "blocked";
       if (currentTab.pendingMods?.size) setTabEdition(id, currentTab.url);
     }
@@ -587,17 +597,32 @@ export function LauncherSurface({
   );
   const reloadEdition = (id: string, automatic?: ReadonlySet<string>): Promise<void> =>
     trackAppRestart(id, () => queueReload(id, automatic)).then(() => undefined);
+  const restoreEdition = async (id: string) => {
+    const opened = liveTab(id);
+    const generation = tabGeneration(id);
+    const outcome = await trackAppRestart(id, () => queueReload(id, undefined, undefined, true));
+    if (
+      outcome !== "reopened" &&
+      outcome !== "unverified" &&
+      opened &&
+      liveTab(id) === opened &&
+      tabGeneration(id) === generation
+    ) {
+      noteModChanges([{ appId: id, id: "source-edition", update: true }]);
+    }
+  };
   const queueReload = (
     id: string,
     automatic?: ReadonlySet<string>,
     agent?: () => boolean,
+    ask?: boolean,
   ): Promise<ReloadOutcome> => {
     const slot = reloadSlots.current.get(id) ?? {};
     reloadSlots.current.set(id, slot);
     if (slot.queued) return slot.queued;
     if (automatic && slot.running) return slot.running;
     const start = () => {
-      const run = reloadEditionNow(id, automatic, agent)
+      const run = reloadEditionNow(id, automatic, agent, ask)
         .catch(() => "failed" as const)
         .finally(() => {
           if (slot.running === run) slot.running = undefined;
@@ -801,7 +826,7 @@ export function LauncherSurface({
               key={tab.app.id}
               appId={warningApp}
               {...(warningApp === tab.app.id && {
-                onRestored: () => void reloadEdition(warningApp),
+                onRestored: () => void restoreEdition(warningApp),
               })}
             />
           </div>
