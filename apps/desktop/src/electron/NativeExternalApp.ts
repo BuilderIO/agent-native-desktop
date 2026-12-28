@@ -135,6 +135,7 @@ import type {
   NativeExternalProfileCleanupResult,
   NativeExternalAppId as UpstreamNativeExternalAppId,
   NativeExternalLaunchOptions,
+  NativeExternalModSpec,
   NativeExternalAppStatus as UpstreamNativeExternalAppStatus,
   NativeExternalEditSession as UpstreamNativeExternalEditSession,
   ManagedJsonKeyRecord,
@@ -182,6 +183,40 @@ export function isCatalogNativeExternalAppId(id: string): id is CatalogNativeExt
 
 export function supportsLocalWebExtensionLaunch(id: NativeExternalAppId): boolean {
   return !isCatalogNativeExternalAppId(id) && upstreamSupportsLocalWebExtensionLaunch(id);
+}
+
+type DesktopNativeExternalModStatus = NativeExternalModSpec & {
+  readonly enabled: boolean;
+  readonly unavailable?: string | undefined;
+};
+
+type DesktopNativeExternalAppStatus = Omit<NativeExternalAppStatus, "mods"> & {
+  readonly mods: readonly DesktopNativeExternalModStatus[];
+};
+
+const ZEN_UNAVAILABLE_EXTENSION_MOD_IDS = new Set([
+  "agent-split-view",
+  "ask-my-tabs",
+  "website-redesign",
+  "tab-cleanup",
+  "smart-history",
+  "snooze-tabs",
+  "link-scrolling",
+]);
+
+const ZEN_UNAVAILABLE_EXTENSION_MOD_MESSAGE = "This mod isn't available in Zen yet.";
+
+function nativeModUnavailableReason(
+  manifest: NativeExternalManifest,
+  mod: NativeExternalModSpec,
+): string | undefined {
+  if ("unavailable" in mod && typeof mod.unavailable === "string" && mod.unavailable) {
+    return mod.unavailable;
+  }
+  if (manifest.id === "zen" && ZEN_UNAVAILABLE_EXTENSION_MOD_IDS.has(mod.id)) {
+    return ZEN_UNAVAILABLE_EXTENSION_MOD_MESSAGE;
+  }
+  return undefined;
 }
 export class MeetilyModelsRequired extends Schema.TaggedError<MeetilyModelsRequired>()(
   "MeetilyModelsRequired",
@@ -2835,6 +2870,14 @@ function createSingleNativeExternalApp(
       ),
   );
   const validModIds = new Set(manifest.mods.map((mod) => mod.id));
+  const unavailableMods = new Map<string, string>(
+    manifest.mods.flatMap((mod) => {
+      const reason = nativeModUnavailableReason(manifest, mod);
+      return reason ? [[mod.id, reason] as const] : [];
+    }),
+  );
+  const activeModsForSync = (mods: readonly string[]) =>
+    new Set(mods.filter((id) => !unavailableMods.has(id)));
   const systemSearchPaths = manifest.systemAppNames.length
     ? (runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest))
     : [];
@@ -3439,7 +3482,7 @@ function run([id]) {
   }
 
   async function statusImpl(): Promise<
-    NativeExternalAppStatus & { hasProfileChanges: boolean; earlierLibrary?: boolean }
+    DesktopNativeExternalAppStatus & { hasProfileChanges: boolean; earlierLibrary?: boolean }
   > {
     const [state, detected, running, backupExists] = await Promise.all([
       readState(),
@@ -3496,8 +3539,15 @@ function run([id]) {
       hasProfileChanges: canRollbackEdit && (await profileChanged().catch(() => false)),
       ...(state.profileEditId && { profileEditId: state.profileEditId }),
       ...(state.restoredEditId && { restoredEditId: state.restoredEditId }),
-      enabledMods,
-      mods: manifest.mods.map((mod) => ({ ...mod, enabled: enabledSet.has(mod.id) })),
+      enabledMods: enabledMods.filter((id) => !unavailableMods.has(id)),
+      mods: manifest.mods.map((mod) => {
+        const unavailable = unavailableMods.get(mod.id);
+        return {
+          ...mod,
+          enabled: enabledSet.has(mod.id),
+          ...(unavailable ? { unavailable } : {}),
+        };
+      }),
     };
   }
 
@@ -3632,7 +3682,11 @@ function run([id]) {
           if (repairOnly) throw new Error("Quit Meetily before repairing its models.");
           return statusImpl();
         }
-        const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+        const synced = await manifest.syncProfile(
+          profileDir,
+          activeModsForSync(state.enabledMods),
+          state,
+        );
         if (needsModels) await provisionModels(await prepareMeetilyModels(profileDir, signal));
         signal?.throwIfAborted();
         beforePublish?.();
@@ -3646,7 +3700,8 @@ function run([id]) {
       }
 
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
-      if (needsModels) await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+      if (needsModels)
+        await manifest.syncProfile(profileDir, activeModsForSync(state.enabledMods), state);
       const models = needsModels ? await prepareMeetilyModels(profileDir, signal) : undefined;
       if (
         manifest.id === "meetily" ||
@@ -3775,7 +3830,11 @@ function run([id]) {
         // removal outside Desktop before the first launch.
         if (manifest.id === "openwhispr") await protectOpenWhisprProfile(manifest.version);
         if (manifest.id === "compositor") await protectCompositor(manifest.version, true);
-        const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+        const synced = await manifest.syncProfile(
+          profileDir,
+          activeModsForSync(state.enabledMods),
+          state,
+        );
         await writeState({
           ...synced,
           source: "managed",
@@ -3931,12 +3990,16 @@ function run([id]) {
     });
   }
 
-  async function setMod(modId: string, enabled: boolean): Promise<NativeExternalAppStatus> {
+  async function setMod(modId: string, enabled: boolean): Promise<DesktopNativeExternalAppStatus> {
     if (!supported) {
       throw new Error(`${manifest.name} mods require an Apple silicon Mac.`);
     }
     if (!validModIds.has(modId)) {
       throw new Error(`Unknown ${manifest.name} mod.`);
+    }
+    if (enabled) {
+      const reason = unavailableMods.get(modId);
+      if (reason) throw new Error(reason);
     }
     return serialize(async () => {
       const state = await readState();
@@ -3994,7 +4057,7 @@ function run([id]) {
       if (activateShortcut && !installed) {
         throw new Error("Install Ghostty before enabling shortcuts.");
       }
-      const synced = await manifest.syncProfile(profileDir, new Set(nextMods), {
+      const synced = await manifest.syncProfile(profileDir, activeModsForSync(nextMods), {
         ...state,
         enabledMods: nextMods,
       });
@@ -4074,7 +4137,7 @@ function run([id]) {
       const running = manifest.guardWhileRunning ? await readRunningLaunch() : null;
       const synced = running
         ? state
-        : await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+        : await manifest.syncProfile(profileDir, activeModsForSync(state.enabledMods), state);
       await NodeFSP.mkdir(editableWorkspace, { recursive: true, mode: 0o700 });
       const dirKinds: Array<{ readonly name: string; readonly kind: "dir" | "missing" }> = [];
       for (const name of manifest.editableDirs ?? []) {
@@ -4331,7 +4394,7 @@ function run([id]) {
         }
         const synced = await manifest.syncProfile(
           profileDir,
-          new Set(state.enabledMods),
+          activeModsForSync(state.enabledMods),
           manifest.preserveLiveManagedStateOnRollback
             ? {
                 ...state,
@@ -4662,7 +4725,11 @@ function run([id]) {
       }
 
       const state = await readState();
-      const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+      const synced = await manifest.syncProfile(
+        profileDir,
+        activeModsForSync(state.enabledMods),
+        state,
+      );
       if (synced !== state) {
         await writeState(synced);
       }
@@ -4933,7 +5000,9 @@ function run([id]) {
     reloadFingerprint: async () => {
       // Kdenlive loads none of its mods' scripts, so a change to them is never waiting to apply.
       if (manifest.id === "kdenlive") return "";
-      const parts = (await readState()).enabledMods.filter((id) => !menuTools.has(id)).sort();
+      const parts = (await readState()).enabledMods
+        .filter((id) => !menuTools.has(id) && !unavailableMods.has(id))
+        .sort();
       for (const file of manifest.editableFiles) {
         const content = await NodeFSP.readFile(NodePath.join(editableWorkspace, file)).catch(
           () => undefined,
