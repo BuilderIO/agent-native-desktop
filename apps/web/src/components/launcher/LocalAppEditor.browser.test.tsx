@@ -154,6 +154,7 @@ function setup() {
             : [],
       };
     }
+    if (id === "other" && action === "localDraftState") return {};
     if (id !== "reading") throw new Error("Wrong workspace");
     switch (action) {
       case "localDraftState":
