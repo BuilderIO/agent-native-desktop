@@ -33,6 +33,7 @@ const desktopPitches = {
   musescore: msg("Free, open-source software for writing sheet music."),
   helio: msg("Open-source music sequencer with exotic scales."),
   audacity: msg("Edit and record multitrack audio offline."),
+  kdenlive: msg("Free and open-source video editor."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);
