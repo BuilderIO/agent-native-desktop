@@ -7194,20 +7194,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           reason: string | null | undefined,
           approvalId?: string | null,
         ) {
-          const attempt = context.approvalAttempts.get(itemId) ?? 0;
-          context.approvalAttempts.set(itemId, attempt + 1);
           const id = approvalId ?? itemId;
+          const attempt = context.approvalAttempts.get(id) ?? 0;
+          context.approvalAttempts.set(id, attempt + 1);
           const artifacts = yield* buildApprovalRequestArtifacts({
             context,
             nativeItemId: itemId,
             nativeRequestId: attempt === 0 ? id : `${id}:retry:${attempt}`,
             requestKind,
             prompt: prompt ?? null,
-            reason:
-              reason ||
-              (attempt > 0
-                ? "Codex is asking to retry this operation with more access."
-                : undefined),
+            reason,
             options: [
               { decision: "cancel", label: "Cancel" },
               { decision: "decline", label: "Decline" },
@@ -7570,6 +7566,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               "command",
               codexCommandApprovalPrompt({ ...payload, command: payload.command.join(" ") }),
               payload.reason,
+              payload.approvalId,
             );
             return {
               decision: approvalDecisionToLegacyReviewDecision(decision),

@@ -2676,26 +2676,38 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
           client: {
             onTurnStart: ({ threadId, turnId, controller }) =>
               Effect.gen(function* () {
-                for (const [itemId, cwd] of [
-                  ["first", "/workspace"],
-                  ["write", "/workspace"],
-                  ["write", "/workspace"],
-                  ["outside", "/other"],
+                for (const [itemId, cwd, approvalId] of [
+                  ["first", "/workspace", "subcommand-a"],
+                  ["first", "/workspace", "subcommand-b"],
+                  ["write", "/workspace", null],
+                  ["write", "/workspace", null],
+                  ["outside", "/other", null],
                 ] as const) {
                   const command = "printf two >> src/main.tsx";
                   decisions.push(
                     protocol === "modern"
                       ? yield* controller.sendServerRequest(
                           "item/commandExecution/requestApproval",
-                          { threadId, turnId, itemId, cwd, command, startedAtMs: 1 },
+                          { threadId, turnId, itemId, approvalId, cwd, command, startedAtMs: 1 },
                         )
                       : yield* controller.sendServerRequest("execCommandApproval", {
                           conversationId: threadId,
                           callId: itemId,
+                          approvalId,
                           cwd,
                           command: [command],
                           parsedCmd: [],
                         }),
+                  );
+                }
+                if (protocol === "legacy") {
+                  decisions.push(
+                    yield* controller.sendServerRequest("applyPatchApproval", {
+                      conversationId: threadId,
+                      callId: "patch",
+                      fileChanges: {},
+                      grantRoot: "/other",
+                    }),
                   );
                 }
                 yield* controller.completeTurn({ threadId, turnId, status: "completed" });
@@ -2704,7 +2716,10 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         });
         const turn = yield* thread.startTurn("Write to the scratch project.");
         const seen = new Set<string>();
-        for (const decision of ["acceptForSession", "accept", "decline", "decline"] as const) {
+        const answers = ["acceptForSession", "decline", "accept", "decline", "decline"] as const;
+        for (const decision of protocol === "legacy"
+          ? [...answers, "acceptForSession" as const]
+          : answers) {
           const request = yield* turn
             .awaitRequest((r) => !seen.has(r.id))
             .pipe(Effect.raceFirst(turn.awaitTerminal().pipe(Effect.as(null))));
@@ -2716,6 +2731,13 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
             item?.type === "approval_request" && item.options?.map((option) => option.decision),
             ["cancel", "decline", "accept"],
           );
+          if (seen.size < 2) {
+            assert.equal(
+              request.nativeRequestRef?.nativeId,
+              seen.size === 0 ? "subcommand-a" : "subcommand-b",
+            );
+            assert.isUndefined(item?.type === "approval_request" ? item.reason : undefined);
+          }
           seen.add(request.id);
           yield* turn.respond({ requestId: request.id, decision });
         }
@@ -2727,7 +2749,14 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
               ? "decline"
               : { denied: { rejection: "User declined the request." } },
         };
-        assert.deepEqual(decisions, [yes, yes, no, no]);
+        assert.deepEqual(decisions, [
+          yes,
+          no,
+          yes,
+          no,
+          no,
+          ...(protocol === "legacy" ? [yes] : []),
+        ]);
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
