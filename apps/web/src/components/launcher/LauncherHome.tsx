@@ -262,6 +262,7 @@ function AppAction({
 }
 function PackageRestore({ app }: { app: ArtcraftApp }) {
   const gt = useGT();
+  const router = useRouter();
   const { busy, tabs } = useLibrary();
   const running = !!packageTab(tabs, app.id);
   const [history, setHistory] = useState<Awaited<ReturnType<typeof packageHistory>> | null>();
@@ -317,11 +318,16 @@ function PackageRestore({ app }: { app: ArtcraftApp }) {
     );
   async function confirm(version: string) {
     if (await confirmPackageRestore(app, version, history?.sourceVersion, sameVersion)) {
-      await requestPackageChange(app, {
-        version,
-        sha256: history?.previousSha256,
-        sourceVersion: history?.sourceVersion,
-      });
+      await requestPackageChange(
+        app,
+        {
+          version,
+          sha256: history?.previousSha256,
+          sourceVersion: history?.sourceVersion,
+        },
+        undefined,
+        router,
+      );
       setHistory(undefined);
     }
   }
@@ -348,6 +354,7 @@ function InstalledApps({
   readonly open: (app: App) => void;
   readonly describe: (app: App) => string;
 }) {
+  const router = useRouter();
   const { library, busy, tabs } = useLibrary();
   const gt = useGT();
   const [upstream, setUpstream] = useState<Awaited<ReturnType<typeof source>>>({});
@@ -412,7 +419,11 @@ function InstalledApps({
           <>
             <MenuItem
               disabled={!!busy || checking || (!!running && !isT3)}
-              onClick={() => (isT3 ? void check("now") : void requestPackageChange(updatable))}
+              onClick={() =>
+                isT3
+                  ? void check("now")
+                  : void requestPackageChange(updatable, undefined, undefined, router)
+              }
             >
               <RefreshCwIcon />
               {running && !isT3 ? gt`Close the app before checking for updates.` : gt`Check now`}

@@ -10,6 +10,7 @@ import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 import * as Yauzl from "yauzl";
 import { APPFLOWY_EDITION_BUNDLE_ID, type AppFlowyEdition } from "./AppFlowyApp.ts";
+import { buildSlots } from "./buildSlots.ts";
 import { sourcePathAllowed } from "./SourcePathPolicy.ts";
 import { createNativeEditions, type EditionState } from "./NativeRollback.ts";
 
@@ -134,6 +135,7 @@ export interface AppFlowySourceOptions {
     exec: AppFlowySourceExec,
     signal: AbortSignal,
     developerDir?: string,
+    report?: (stage: GetStage) => void,
   ) => Promise<void>;
   /** Folders searched for build tools after PATH. Defaults to the usual install folders. */
   readonly toolDirs?: readonly string[];
@@ -198,6 +200,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
   const editionsDir = NodePath.join(base, "editions");
   const statePath = NodePath.join(base, "editions.json");
   let busy: Promise<unknown> | null = null;
+  let queued = new AbortController();
 
   async function serialize<T>(work: () => Promise<T>): Promise<T> {
     const task = (busy ?? Promise.resolve()).catch(() => {}).then(work);
@@ -458,7 +461,11 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     if (touched.length) await git(repoDir, ["checkout", "HEAD", "--", ...touched]);
   }
 
-  async function build(signal?: AbortSignal): Promise<string> {
+  async function build(
+    signal?: AbortSignal,
+    report: (stage: GetStage) => void = () => {},
+    waiting = signal ?? new AbortController().signal,
+  ): Promise<string> {
     let tools = await probeTools(signal);
     if (
       !signal &&
@@ -466,7 +473,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       !tools.missing.includes("xcode") &&
       tools.missing.length
     ) {
-      await options.prepareTools(exec, new AbortController().signal, tools.env.DEVELOPER_DIR);
+      await options.prepareTools(exec, waiting, tools.env.DEVELOPER_DIR, report);
       tools = await probeTools();
     }
     if (tools.missing.length) {
@@ -484,12 +491,19 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     }
     signal?.throwIfAborted();
     try {
-      await exec.run(tools.cargo!, [...APPFLOWY_SOURCE.buildArgs], {
-        cwd: frontendDir,
-        env: tools.env,
-        timeout: BUILD_TIMEOUT_MS,
-        signal,
-      });
+      await buildSlots.run(
+        () => {
+          report("building");
+          return exec.run(tools.cargo!, [...APPFLOWY_SOURCE.buildArgs], {
+            cwd: frontendDir,
+            env: tools.env,
+            timeout: BUILD_TIMEOUT_MS,
+            signal,
+          });
+        },
+        waiting,
+        () => report("waiting"),
+      );
     } finally {
       await restoreBuildChurn();
     }
@@ -688,7 +702,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
         throw new Error("Review your AppFlowy changes before building a new edition.");
       }
       report("installing");
-      await options.prepareTools?.(exec, signal, tools.env.DEVELOPER_DIR);
+      await options.prepareTools?.(exec, signal, tools.env.DEVELOPER_DIR, report);
       signal.throwIfAborted();
       if ((await head()) !== commit || (await diff()))
         throw new Error("AppFlowy changes moved during setup.");
@@ -730,7 +744,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
         }
       }
       report("building");
-      const built = await build(signal);
+      const built = await build(signal, report);
       const id = NodeCrypto.randomUUID();
       const dir = NodePath.join(editionsDir, id);
       const target = NodePath.join(dir, "AppFlowy.app");
@@ -758,12 +772,13 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
 
   /** Builds the reviewed mod plus your edits as a separate edition; the installed app is not touched. */
   async function preview(reviewedPatch: string): Promise<{ readonly editionId: string }> {
+    const { signal } = queued;
     return serialize(async () => {
       if (!(await checkoutReady())) throw new Error("Set up AppFlowy source editing first.");
       const current = await diff();
       if (current !== reviewedPatch)
         throw new Error("The changes moved after review. Review them again.");
-      const built = await build();
+      const built = await build(undefined, undefined, signal);
       const editionId = NodeCrypto.randomUUID();
       const editions = await readEditions();
       const target = NodePath.join(editionsDir, editionId, "AppFlowy.app");
@@ -819,8 +834,18 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     return editionAt((await readEditions()).preview);
   }
 
+  /** Drops builds that have not started. A running build finishes. */
+  function stopQueuedBuilds() {
+    queued.abort();
+    queued = new AbortController();
+  }
+
   return {
-    remove: () => serialize(() => NodeFSP.rm(base, { recursive: true, force: true })),
+    stopQueuedBuilds,
+    remove() {
+      stopQueuedBuilds();
+      return serialize(() => NodeFSP.rm(base, { recursive: true, force: true }));
+    },
     install,
     plan,
     prepare,

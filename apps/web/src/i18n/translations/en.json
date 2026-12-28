@@ -42,8 +42,15 @@
   "29324e500033b81e": "This profile needs a newer version of OpenWhispr. Both tools are off.",
   "95ba34741e361ff6": "OpenWhispr’s update button can’t install updates here. Update Agent-Native instead.",
   "58eadeec20c78134": "Both copies of OpenWhispr share Keychain items. Erasing local data in either copy can make saved API keys and sign-in unavailable in both.",
-  "2a71c46803fe46d0": "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+  "fac2c43fbd3dcdc6": "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
+  "400eb13f38fd1a8c": "OpenWhispr’s library changed. Restore the original library and its installation records before opening it again.",
+  "1f8d87a76f09d0fb": "Older OpenWhispr files stay in Agent-Native’s OpenWhispr profile. Open uses your Mac’s OpenWhispr library.",
+  "610d8bd696346129": "Could not check for other copies of OpenWhispr.",
+  "7dd5edacd11dcea3": "Active in OpenWhispr.",
+  "4e2904b9e71ff10a": "If you installed OpenWhispr with an earlier Agent-Native version, opening it from Finder or at login can show a different library.",
   "0b686a5799f64cde": "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.",
+  "ac46346d10aa6b96": "Quit OpenWhispr first, then open it from Agent-Native. Keep “Launch at login” off in OpenWhispr.",
+  "191f0105bdb6cec2": "OpenWhispr or its data is already on this Mac. Use your existing copy to keep your notes together.",
   "3f4333494da93eca": "Both tools are off because this version of OpenWhispr hasn’t been tested with Agent-Native.",
   "64772e568b08f463": "Removing OpenWhispr keeps its notes, settings, downloaded models and exported files. Manage Microphone access in System Settings.",
   "0ee8073f9e84a65e": "Choose on-device setup to transcribe without an account. In Speech to Text, set Audio Upload to Local and choose a downloaded model before importing a recording.",
@@ -22926,6 +22933,11 @@
     ["usage"],
     ". macOS can include this in Agent-Native’s memory total."
   ],
+  "d403348d10303b67": [
+    "Installing or running apps and mods uses about ",
+    ["cores"],
+    " of its CPU cores, so agents and builds run slowly."
+  ],
   "e28a7704624db93b": [["target"], " is not online in Agent-Native."],
   "d28e2886615166c0": "Start Agent-Native there, then reconnect to link without a pairing code.",
   "8249fadcbf6442ae": [
@@ -24694,6 +24706,7 @@
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["Quit ", ["name"], ", then uninstall it."],
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
+  "973b53486c9ba186": "Waiting for another install",
   "9b3047496bbd0e99": "Setting up build tools. Happens once.",
   "8c1f23a259caafd5": ["Last build took ", ["duration"], "."],
   "be15433226af9dfc": "Slowest the first time. Then seconds.",
@@ -26210,6 +26223,7 @@
   "f9e25b6f51dc5256": "This removes MailCraft and its mods. Your browser mailbox and chats stay.",
   "a85f376944c2e34d": "All mail stored by MailCraft for Mac is deleted, including imported copies. Mail on the server and saved passwords in Keychain stay.",
   "bf2622d13691b849": "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+  "150970862fcfc7b8": "OpenWhispr and its tools will be removed. Your notes, settings and models stay on this Mac.",
   "9ef52f316071557d": [
     "You have unsaved changes in ",
     ["name"],
@@ -26470,7 +26484,11 @@
   "258cee0cc2bc883d": "Builder.io sign-in was not finished in time. Try again.",
   "72d227e9ee18b553": "Sign in with your Builder.io account to use its models.",
   "b0418a706a1dcaf2": "Checking your connection.",
-  "ea6b3c16908762d6": "Builder.io models are available in the model picker.",
+  "33de8a9dcd8067df": [
+    "Use Builder.io models in Agent-Native chats. ",
+    ["appName"],
+    " has its own agent settings."
+  ],
   "54dd6f4888c096f5": "Builder.io is not responding. Reconnect to fix it.",
   "2a3016f25b4e5d34": "Could not connect Builder.io",
   "7d644551f104fe69": "Could not open your browser",

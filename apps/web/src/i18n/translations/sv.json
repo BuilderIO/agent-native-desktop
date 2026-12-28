@@ -42,8 +42,15 @@
   "29324e500033b81e": "Den här profilen kräver en nyare version av OpenWhispr. Båda verktygen är avstängda.",
   "95ba34741e361ff6": "Uppdateringsknappen i OpenWhispr kan inte installera uppdateringar här. Uppdatera Agent-Native i stället.",
   "58eadeec20c78134": "Båda kopiorna av OpenWhispr delar nyckelringsobjekt. Om du raderar lokala data i den ena kan sparade API-nycklar och inloggningsuppgifter bli otillgängliga i båda.",
-  "2a71c46803fe46d0": "Avsluta först OpenWhispr och avinstallera sedan appen från Agent-Native. Låt ”Launch at login” vara avstängt i OpenWhispr. Om appen startar vid inloggning visas inte anteckningarna du har sparat i Agent-Native.",
+  "fac2c43fbd3dcdc6": "Avsluta först OpenWhispr och avinstallera sedan appen från Agent-Native. Låt ”Launch at login” vara avstängt i OpenWhispr.",
+  "400eb13f38fd1a8c": "OpenWhispr-biblioteket har ändrats. Återställ det ursprungliga biblioteket och installationsuppgifterna innan du öppnar det igen.",
+  "1f8d87a76f09d0fb": "Äldre filer finns kvar i OpenWhisprs profil i Agent-Native. Öppna använder Macens OpenWhispr-bibliotek.",
+  "610d8bd696346129": "Det gick inte att kontrollera om andra kopior av OpenWhispr finns.",
+  "7dd5edacd11dcea3": "Aktiv i OpenWhispr.",
+  "4e2904b9e71ff10a": "Om du installerade OpenWhispr med en äldre version av Agent-Native kan ett annat bibliotek visas när du startar från Finder eller vid inloggning.",
   "0b686a5799f64cde": "Avsluta först OpenWhispr och öppna sedan appen från Agent-Native. Låt ”Launch at login” vara avstängt i OpenWhispr. Om appen startar vid inloggning visas inte anteckningarna du har sparat i Agent-Native.",
+  "ac46346d10aa6b96": "Avsluta först OpenWhispr och öppna sedan appen från Agent-Native. Låt ”Launch at login” vara avstängt i OpenWhispr.",
+  "191f0105bdb6cec2": "OpenWhispr eller dess data finns redan på den här datorn. Använd din befintliga kopia för att hålla ihop dina anteckningar.",
   "3f4333494da93eca": "Båda verktygen är avstängda eftersom den här versionen av OpenWhispr inte har testats med Agent-Native.",
   "64772e568b08f463": "När du tar bort OpenWhispr behålls anteckningar, inställningar, hämtade modeller och exporterade filer. Hantera mikrofonåtkomst i Systeminställningar.",
   "0ee8073f9e84a65e": "Välj konfiguration på enheten för att transkribera utan konto. Under ”Speech to Text” ställer du in ”Audio Upload” på ”Local” och väljer en hämtad modell innan du importerar en inspelning.",
@@ -23071,6 +23078,11 @@
     ["usage"],
     ". macOS kan räkna in detta i minnesanvändningen för Agent-Native."
   ],
+  "d403348d10303b67": [
+    "Installation eller körning av appar och moddar använder ungefär ",
+    ["cores"],
+    " av processorkärnorna, så agenter och byggen går långsamt."
+  ],
   "e28a7704624db93b": [["target"], " is not online in Agent-Native."],
   "d28e2886615166c0": "Start Agent-Native there, then reconnect to link without a pairing code.",
   "8249fadcbf6442ae": [
@@ -24842,6 +24854,7 @@
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["Avsluta ", ["name"], " och avinstallera sedan appen."],
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
+  "973b53486c9ba186": "Väntar på en annan installation",
   "9b3047496bbd0e99": "Setting up build tools. Happens once.",
   "8c1f23a259caafd5": ["Last build took ", ["duration"], "."],
   "be15433226af9dfc": "Slowest the first time. Then seconds.",
@@ -26358,6 +26371,7 @@
   "f9e25b6f51dc5256": "MailCraft och dess moddar tas bort. Din brevlåda i webbläsaren och dina chattar finns kvar.",
   "a85f376944c2e34d": "All e-post som sparats av MailCraft för Mac tas bort, inklusive importerade kopior. E-post på servern och lösenord som sparats i Nyckelring finns kvar.",
   "bf2622d13691b849": "This removes the app, its local files and installed mods. Your chats stay in Recent. Projects and documents stay where you saved them.",
+  "150970862fcfc7b8": "OpenWhispr och dess verktyg tas bort. Dina anteckningar, inställningar och modeller finns kvar på datorn.",
   "9ef52f316071557d": [
     "You have unsaved changes in ",
     ["name"],
@@ -26618,7 +26632,11 @@
   "258cee0cc2bc883d": "Builder.io sign-in was not finished in time. Try again.",
   "72d227e9ee18b553": "Sign in with your Builder.io account to use its models.",
   "b0418a706a1dcaf2": "Checking your connection.",
-  "ea6b3c16908762d6": "Builder.io models are available in the model picker.",
+  "33de8a9dcd8067df": [
+    "Använd Builder.io-modeller i Agent-Native-chattar. ",
+    ["appName"],
+    " har egna agentinställningar."
+  ],
   "54dd6f4888c096f5": "Builder.io is not responding. Reconnect to fix it.",
   "2a3016f25b4e5d34": "Could not connect Builder.io",
   "7d644551f104fe69": "Could not open your browser",

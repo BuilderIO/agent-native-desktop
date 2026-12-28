@@ -579,6 +579,10 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
           "Edge-to-edge canvas under a compact dark header, floating frosted Layers and Color Adjustments cards, and a separate far-right tool rail.",
         sha256: "d99e8de53e5d3501c0e22d0535c591f5b45d1f33977a8bb1758048b35026bf7e",
         previousPatchIds: [
+          "a49274dec89f3a7c32de9f5487e95bd1f9c9bb0d9c6abb97c3d752917f249bcc",
+          "98c30fb15574181e9e13890ef74938d3351b0ab890467ecbea43528047e57d81",
+          "26d6f74768db936f0689cdcc5faeda1ca44d6e15edfea6b02cc91e0defaf9606",
+          "6b6e4f1a4538a1d0352a1af85724a1191f608b3443d7bc4f82927f112a860cf4",
           "0f623def90cec591777470524e8c3c1876a0da2f9cb6178bac42efe303e54729",
           "ba3550b99850438fc8c00ebf0ae41ba035b07a67be2d74eff78221f603653e7b",
         ],

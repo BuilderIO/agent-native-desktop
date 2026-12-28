@@ -1151,7 +1151,13 @@ export function createSourceLauncher(
     ...localWeb.installs,
   ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
-  const editions = createSourceEditions(NodePath.join(root, "t3-source"));
+  let t3WaitingSince = 0;
+  const editions = createSourceEditions(NodePath.join(root, "t3-source"), undefined, (waiting) => {
+    if (!waiting && !t3WaitingSince) return;
+    // oxlint-disable-next-line effecttsgo/global-date -- The elapsed timer shows wall time since the wait began.
+    t3WaitingSince = waiting ? Date.now() : 0;
+    reportGetStage("t3", waiting ? "waiting" : null, t3WaitingSince);
+  });
   const phoneEditors = ["excalidraw", "jspaint", ...(posthogPhone ? ["posthog"] : [])];
   // The Store's installed apps live in the window, which reports them here.
   let installedOnMac: ReadonlyArray<string> = [];
@@ -1581,9 +1587,11 @@ export function createSourceLauncher(
         );
         for (const { patch, entry, isLive, removeToUpdate, undoCard } of rows) {
           const id = spec.id + ":" + patch.sha256;
+          const packageId = "id" in patch ? patch.id : patch.mod?.id;
           result.push({
             appId: spec.id,
             id,
+            ...(packageId && { packageId }),
             name: patch.name,
             description: patch.description,
             patch: entry.text,
@@ -2195,8 +2203,8 @@ export function createSourceLauncher(
       const install = id && supportsRuntime(id) && appInstalls.get(id);
       if (!id || !install) return Promise.reject(new Error("Unsupported background Get."));
       return withLocalModWork(() =>
-        gets.start(id, requestId, owner, (signal, beforePublish) =>
-          install(NodePath.join(root, id), signal, beforePublish),
+        gets.start(id, requestId, owner, (signal, beforePublish, report) =>
+          install(NodePath.join(root, id), signal, beforePublish, report),
         ),
       );
     }
@@ -5231,6 +5239,14 @@ export function createSourceLauncher(
       const draining = gets.dispose();
       clearInterval(appUpdates);
       clearTimeout(standaloneRetry);
+      // Queued builds first, or stopping the running one would start the next.
+      editions.stopQueuedBuilds();
+      appflowySource.stopQueuedBuilds();
+      dbeaverSource.stopQueuedBuilds();
+      // Closing a tab also cancels the runtime build it may be waiting for.
+      const closingTabs = Promise.all(Array.from(tabs.values(), (tab) => tab.close()));
+      // Reported by the final await. Until then a failure must not count as unhandled.
+      closingTabs.catch(() => {});
       editorEditions.stopBuilds();
       await installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
@@ -5247,7 +5263,7 @@ export function createSourceLauncher(
         developerTools.dispose(),
         openDesign.stop(),
         presenton.stop(),
-        ...Array.from(tabs.values(), (tab) => tab.close()),
+        closingTabs,
       ]);
     },
   };

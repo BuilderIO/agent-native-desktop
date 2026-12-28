@@ -24,6 +24,24 @@ async function inspect(
 }
 
 describe("personal app transport", () => {
+  it("distinguishes an expired session and a service error from an unreachable account", async () => {
+    for (const [status, expected] of [
+      [401, "signed-out"],
+      [403, "failed"],
+      [503, "failed"],
+      [200, "failed"],
+      [0, "offline"],
+    ] as const) {
+      const result = await personalApps(
+        { environment: "local", operation: "list" },
+        async () => ({ status, json: {} }),
+        vi.fn(),
+        vi.fn(),
+      );
+      expect(result.status).toBe(expected);
+    }
+  });
+
   it("syncs the PhotoCraft AI Fill switch without accepting a provider grant", () => {
     const input = { ...request, operation: "inspect", app: "photocraft" };
     const accepts = Schema.is(personalRequest);

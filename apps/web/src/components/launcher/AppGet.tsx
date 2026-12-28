@@ -79,7 +79,13 @@ export function AppGet({
       appId={app.id}
       prominent={prominent}
       actionLabel={actionLabel}
-      label={progress?.stage === "approval" ? gt`Waiting for approval` : gt`Preparing…`}
+      label={
+        progress?.stage === "approval"
+          ? gt`Waiting for approval`
+          : progress?.stage === "waiting"
+            ? gt`Waiting for another install`
+            : gt`Preparing…`
+      }
       name={app.name}
       onCancel={
         progress?.stage === "approval"
@@ -155,6 +161,10 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
       outcome === "handyChanged" ||
       outcome === "handyLibrary" ||
       outcome === "openWhisprRunning" ||
+      outcome === "openWhisprRunningShared" ||
+      outcome === "openWhisprConflict" ||
+      outcome === "openWhisprLookup" ||
+      outcome === "openWhisprSeparate" ||
       outcome === "openWhisprNewer"
         ? outcome
         : undefined;

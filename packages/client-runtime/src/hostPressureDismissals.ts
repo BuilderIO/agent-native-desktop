@@ -16,6 +16,13 @@ export function macOSMemoryMessage(
     : msg`Local agents and their tools use about ${{ usage: formatBytes(memory.agentBytes) }}. macOS can include this in Agent-Native’s memory total.`;
 }
 
+/** Names what keeps the CPU busy, when the machine measured it. */
+export function cpuPressureMessage(pressure: HostPressure | null) {
+  return pressure?.appCpuCores
+    ? msg`Installing or running apps and mods uses about ${{ cores: pressure.appCpuCores }} of its CPU cores, so agents and builds run slowly.`
+    : msg("Work waits for a free CPU most of the time, so agents and builds run slowly.");
+}
+
 /** One machine's warning of one kind, hidden on this device. */
 export const HostPressureDismissal = Schema.Struct({
   environmentId: Schema.String,

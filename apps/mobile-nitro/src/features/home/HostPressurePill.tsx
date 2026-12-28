@@ -3,6 +3,7 @@ import { minuteTick } from "@t3tools/client-runtime/clock";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   canHideHostPressureUntilClear,
+  cpuPressureMessage,
   type HostPressureHide,
   hideHostPressure,
   macOSMemoryMessage,
@@ -312,9 +313,7 @@ function kindExplanation(
             msg`${{ free: formatBytes(pressure.diskFreeBytes) }} left where T3 Code keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need.`,
           );
     case "cpu":
-      return resolve(
-        msg("Work waits for a free CPU most of the time, so agents and builds run slowly."),
-      );
+      return resolve(cpuPressureMessage(pressure));
     case "io":
       return resolve(
         msg("Work waits on disk reads and writes most of the time, so agents run slowly."),
@@ -390,6 +389,11 @@ function MachinesDetails(props: {
           {entry.kinds.includes("memory") && entry.pressure.macOSMemory ? (
             <Text fontSize={13} lineHeight={18} color={theme.muted}>
               {m(macOSMemoryMessage(entry.pressure.macOSMemory, formatBytes))}
+            </Text>
+          ) : null}
+          {entry.kinds.includes("cpu") && entry.pressure.appCpuCores ? (
+            <Text fontSize={13} lineHeight={18} color={theme.muted}>
+              {m(cpuPressureMessage(entry.pressure))}
             </Text>
           ) : null}
           <AgentRows entry={entry} onOpenThread={props.onOpenThread} />
