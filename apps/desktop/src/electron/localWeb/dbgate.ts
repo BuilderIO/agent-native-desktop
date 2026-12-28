@@ -9,6 +9,40 @@ const version = "7.4.0";
 const base = `https://github.com/dbgate/dbgate/releases/download/v${version}`;
 const entry = "DbGate.app/Contents/MacOS/DbGate";
 
+// DbGate has no switch for its cloud service, which it calls at every start, so the server
+// processes are not allowed to look its hosts up. Forked processes inherit this.
+const noCloud = `import dns from "node:dns";
+const blocked = (host) => /(^|[.])dbgate[.]cloud[.]?$/i.test(String(host));
+const refuse = (host) => Object.assign(new Error("Blocked: " + host), { code: "ENOTFOUND" });
+const lookup = dns.lookup;
+dns.lookup = (host, options, callback) =>
+  blocked(host)
+    ? process.nextTick(callback ?? options, refuse(host))
+    : lookup(host, options, callback);
+const later = dns.promises.lookup;
+dns.promises.lookup = (host, options) =>
+  blocked(host) ? Promise.reject(refuse(host)) : later(host, options);
+`;
+
+// The private socket asks for this launch's password, which only the gateway adds.
+const login = "agent-native";
+const authorization = (secret: string) => ({
+  authorization: "Basic " + Buffer.from(`${login}:${secret}`).toString("base64"),
+});
+
+// The page asks the blocked service for its file lists and would show those failures as errors,
+// so both requests are answered inside the page with nothing.
+const quietCloud = `(() => {
+  const send = window.fetch.bind(window);
+  const answers = { "cloud/refresh-public-files": { status: "ok" }, "cloud/content-list": [] };
+  window.fetch = (input, init) => {
+    const path = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+    const route = Object.keys(answers).find((name) => path.endsWith("/" + name));
+    if (!route) return send(input, init);
+    return Promise.resolve(Response.json(answers[route]));
+  };
+})();`;
+
 export const dbgate: LocalWebManifest = {
   id: "dbgate",
   name: "DbGate",
@@ -35,18 +69,28 @@ export const dbgate: LocalWebManifest = {
   },
   run: {
     args: ({ runtime }) => [
+      "--import=data:text/javascript," + encodeURIComponent(noCloud),
       NodePath.join(runtime, "DbGate.app/Contents/Resources/app.asar/packages/api/dist/bundle.js"),
       "--listen-api",
     ],
-    env: ({ socket }) => ({
+    env: ({ socket, secret }) => ({
       ELECTRON_RUN_AS_NODE: "1",
       DEVWEB: "1",
-      PROD_DBGATE_CLOUD: "1",
       PORT: socket,
+      USAGE_ANALYTICS: "false",
+      BASIC_AUTH: "1",
+      LOGIN: login,
+      PASSWORD: secret,
     }),
+    upstreamHeaders: ({ secret }) => authorization(secret),
+    readyHeaders: ({ secret }) => authorization(secret),
     ready: "/index.html",
     startPath: () => "/index.html",
   },
+  // Exports are saved files made from the page's own data.
+  guest: { blobUrls: true, saveExtensions: ["csv", "tsv", "json", "jsonl", "xml", "sql", "xlsx"] },
+  pageFix: quietCloud,
+  pageFixEarly: true,
   mods: dbgateMods,
   promptHint:
     "DbGate is a database client. Connections and tables are listed in a left panel, and each table or query opens in a tab with a toolbar at the bottom. Prefer data-testid attributes, roles and labels over generated class names.",
