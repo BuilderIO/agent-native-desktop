@@ -685,6 +685,7 @@ export const sourceRequest = Schema.Struct({
     "nativeExternalPrepareEdit",
     "nativeExternalRollbackEdit",
     "nativeExternalRemove",
+    "nativeExternalHandySnippets",
     "nativeReloadStatus",
     "nativeReload",
     "nativeReloadAuto",
@@ -753,6 +754,14 @@ export const sourceRequest = Schema.Struct({
   ),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(communityCaps.listingId))),
   profileEditId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  snippets: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        phrase: Schema.String.check(Schema.isMaxLength(2000)),
+        value: Schema.String.check(Schema.isMaxLength(2000)),
+      }),
+    ).check(Schema.isMaxLength(100)),
+  ),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
   ),
@@ -2555,6 +2564,7 @@ export function createSourceLauncher(
       listingEdit,
       receiptId,
       profileEditId,
+      snippets,
       checkpointId,
       teamKey,
       teamBase,
@@ -3330,6 +3340,13 @@ export function createSourceLauncher(
         throw new Error("Invalid terminal draft request.");
       const result = await consumeGhosttyDraft(nativeExternalApps.profileDir("ghostty"), slug);
       return { ghosttyPrompt: result.ok ? result.draft.prompt : null };
+    }
+    if (action === "nativeExternalHandySnippets") {
+      return {
+        liveSnippets: await nativeExternalApps.handyLiveSnippets(
+          enabled === false ? "off" : snippets,
+        ),
+      };
     }
     if (
       action === "nativeExternalStatus" ||
