@@ -185,6 +185,7 @@ export async function spawnDrawio(file: string, args: readonly string[], env: No
     busy = false;
     if (ended) close();
   };
+  // oxlint-disable-next-line effecttsgo/global-timers -- Plain Electron main code with no Effect runtime; cleared when draw.io exits.
   const timer = setInterval(() => void sweep(), 2_000);
   timer.unref();
   const end = () => {

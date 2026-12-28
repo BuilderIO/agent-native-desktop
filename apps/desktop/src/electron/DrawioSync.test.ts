@@ -1,4 +1,3 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Runs the page script in an isolated context.
 import * as NodeVM from "node:vm";
 import { expect, it, vi } from "vite-plus/test";
 import { drawioSyncPage } from "./DrawioSync.ts";
