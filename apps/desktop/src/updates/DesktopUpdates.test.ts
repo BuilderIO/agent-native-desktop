@@ -1674,8 +1674,8 @@ describe("DesktopUpdates", () => {
       assert.isFalse(yield* updates.isActionActive);
       assert.isTrue((yield* updates.getState).canRetry);
       const dialog = yield* Effect.promise(() => shown.promise);
-      assert.include(dialog.detail ?? "", "Desktop stayed open");
-      assert.include(dialog.buttons ?? [], "Restart");
+      assert.include(dialog.message, "Desktop stayed open");
+      assert.include(dialog.buttons ?? [], "Try again");
     }).pipe(Effect.scoped, Effect.provide(harness.layer));
   });
 
@@ -1700,7 +1700,10 @@ describe("DesktopUpdates", () => {
         yield* flushCallbacks;
 
         const result = yield* updates.install;
-        assert.include(result.state.message ?? "", "installer refused");
+        assert.equal(
+          result.state.message,
+          "Desktop couldn’t install the update. Please try again.",
+        );
         assert.isTrue(result.state.canRetry);
         assert.isTrue(result.accepted);
         assert.isFalse(yield* Ref.get(desktopState.quitting));

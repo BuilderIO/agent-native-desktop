@@ -76,6 +76,7 @@ export function isMacStagingError(cause: unknown) {
 // looks staged while Squirrel.Mac still replaces the old bundle and an install relaunches the old
 // version. Clear it when the file is handed to Squirrel; Squirrel's own event sets it again.
 // First in line, so no other listener starts an install against the stale flag.
+let squirrelStaging = false;
 const trackSquirrelRestaging = Effect.acquireRelease(
   Effect.sync(() => {
     const mac = autoUpdater as unknown as {
@@ -87,13 +88,23 @@ const trackSquirrelRestaging = Effect.acquireRelease(
     if (!("squirrelDownloadedUpdate" in mac)) return undefined;
     const restage = () => {
       mac.squirrelDownloadedUpdate = false;
+      squirrelStaging = autoUpdater.autoInstallOnAppQuit;
+    };
+    const settled = () => {
+      squirrelStaging = false;
     };
     const failed = (error: Error) => {
+      settled();
       if (!mac.squirrelDownloadedUpdate) stagingErrors.add(error);
     };
+    mac.nativeUpdater?.prependListener("update-downloaded", settled);
+    mac.nativeUpdater?.prependListener("update-not-available", settled);
     mac.nativeUpdater?.prependListener("error", failed);
     mac.prependListener("update-downloaded", restage);
     return () => {
+      settled();
+      mac.nativeUpdater?.removeListener("update-downloaded", settled);
+      mac.nativeUpdater?.removeListener("update-not-available", settled);
       mac.nativeUpdater?.removeListener("error", failed);
       mac.removeListener("update-downloaded", restage);
     };
@@ -392,7 +403,9 @@ const prepareInstall = (() => {
     native.once("update-not-available", unavailable);
     native.once("error", fail);
     try {
-      native.checkForUpdates();
+      // MacUpdater starts its own check just after announcing the ZIP. Squirrel
+      // rejects a second check while it is verifying that download.
+      if (!squirrelStaging) native.checkForUpdates();
     } catch (cause) {
       fail(cause);
     }

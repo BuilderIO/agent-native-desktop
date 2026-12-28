@@ -365,5 +365,6 @@
   "bc766e3da52d186f": "Não foi possível verificar se este app foi bloqueado. Continue apenas se confiar nessa fonte.",
   "9b94fea37859ad13": "Um aplicativo aberto impediu a reinicialização. Salve seu trabalho e tente novamente.",
   "c41fac85bb423877": "O Desktop continuou aberto. Salve seu trabalho e tente reiniciar novamente.",
-  "d35e15e79ab8b8eb": "Thread sem título"
+  "d35e15e79ab8b8eb": "Thread sem título",
+  "fb3e75ac436e176f": "O Desktop não conseguiu instalar a atualização. Tente novamente."
 }

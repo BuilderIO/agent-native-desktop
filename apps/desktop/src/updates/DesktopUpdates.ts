@@ -282,19 +282,21 @@ export const promptRestart = Effect.fn("desktop.updates.promptRestart")(function
   return yield* electronDialog.showMessageBox({
     type: failure ? "warning" : "info",
     title: m(msg("Update ready")),
-    message: failure
-      ? m(msg("The update could not be started."))
-      : version === null
+    message:
+      failure ??
+      (version === null
         ? m(msg`A new version of ${{ appName }} is ready to install.`)
-        : m(msg`${{ appName }} ${{ version }} is ready to install.`),
+        : m(msg`${{ appName }} ${{ version }} is ready to install.`)),
     detail: [
-      failure,
       m(msg`${{ appName }} will restart to install it. Any running tasks will be interrupted.`),
       ...chats.map((title) => title || m(msg("Untitled thread"))),
     ]
       .filter(Boolean)
       .join("\n"),
-    buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
+    buttons: [
+      failure ? m(msg("Try again")) : m(msg({ context: "button, restarts the app" })`Restart`),
+      m(msg("Later")),
+    ],
     defaultId: failure || chats.length ? 1 : 0,
     cancelId: 1,
   });
@@ -1457,7 +1459,7 @@ export const make = Effect.gen(function* () {
             ElectronUpdaterQuitAndInstallError: Effect.fn("desktop.updates.handleInstallFailure")(
               function* (error) {
                 yield* recoverInstall(
-                  error.cause instanceof Error ? redactMessage(error.cause.message) : error.message,
+                  m(msg("Desktop couldn’t install the update. Please try again.")),
                 );
                 yield* logUpdaterError(error.message, {
                   errorTag: error._tag,
@@ -1477,7 +1479,9 @@ export const make = Effect.gen(function* () {
                 return yield* Effect.failCause(cause);
               }
               const error = new DesktopUpdateUnexpectedActionError({ action: "install", cause });
-              yield* recoverInstall(describeUpdateErrorCause(cause));
+              yield* recoverInstall(
+                m(msg("Desktop couldn’t install the update. Please try again.")),
+              );
               yield* logUpdaterError(error.message, {
                 errorTag: error._tag,
                 cause: describeUpdateErrorCause(error.cause),
@@ -1730,9 +1734,7 @@ export const make = Effect.gen(function* () {
       cause,
     });
     if (Option.isSome(activeAction) && activeAction.value === "install") {
-      yield* recoverInstall(
-        error.cause instanceof Error ? redactMessage(error.cause.message) : error.message,
-      );
+      yield* recoverInstall(m(msg("Desktop couldn’t install the update. Please try again.")));
       yield* logUpdaterError(error.message, {
         errorTag: error._tag,
         cause: describeUpdateErrorCause(error.cause),
