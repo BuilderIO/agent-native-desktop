@@ -1,3 +1,4 @@
+import { parseSemver } from "./semver.ts";
 import {
   ALWAYS_ON_DEFAULT_BOT_ID,
   type AlwaysOnFrequency,
@@ -49,11 +50,11 @@ const canvasDiscussionPrefix = `${ASSISTANT_DISCUSSION_THREAD_PREFIX}canvas-`;
 export const isCanvasDiscussion = (id: string) => id.startsWith(canvasDiscussionPrefix);
 // The installed Excalidraw comment mod only has permission to share text and labels.
 export const isCanvasEditor = (app: string) => app === "figcraft" || app === "photocraft";
-/** Off until a canvas turn can run with nothing but its own tools; comments start a normal chat. */
-export const canvasRepliesEnabled = (): boolean => false;
-export const assistantDiscussionThreadPrefix = (app: string) =>
-  canvasRepliesEnabled() && isCanvasEditor(app)
-    ? canvasDiscussionPrefix
+const readPrefix = canvasDiscussionPrefix + "read-";
+export const isCanvasRead = (id: string) => id.startsWith(readPrefix);
+export const assistantDiscussionThreadPrefix = (app: string, isolated = false) =>
+  isolated && app === "figcraft"
+    ? readPrefix
     : app === "posthog"
       ? `${ASSISTANT_DISCUSSION_THREAD_PREFIX}posthog-`
       : ASSISTANT_DISCUSSION_THREAD_PREFIX;
@@ -506,9 +507,12 @@ export const selectExternalAssistantModel = <
 };
 
 export function supportsCanvas(provider: ServerProvider | undefined) {
+  const version = provider?.version && parseSemver(provider.version);
   return (
     !!provider &&
-    ["codex", "claudeAgent"].includes(provider.driver) &&
+    provider.driver === "codex" &&
+    !!version &&
+    (version.major > 0 || version.minor >= 180) &&
     editorRecipients([provider], []).length === 1
   );
 }

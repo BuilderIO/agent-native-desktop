@@ -33,6 +33,7 @@ import {
   TurnItemId,
   type ServerProviderModel,
 } from "@t3tools/contracts";
+import { vi } from "vite-plus/test";
 import { assert, describe, it } from "@effect/vitest";
 import * as CodexError from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";
@@ -1034,6 +1035,133 @@ describe("CodexAdapter session lifecycle & initialize", () => {
         "the session manager must receive process death so it can retire the shared process",
       );
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect("rejects a FigCraft pin when Codex ignores the isolation flag", () =>
+    Effect.gen(function* () {
+      const { harness, controller } = yield* openCodexHarness({
+        scenario: "isolation-unavailable",
+        ensureThread: false,
+      });
+      yield* Effect.flip(
+        harness.ensureThread({
+          threadId: ThreadId.make("assistant-discussion-canvas-read-unavailable"),
+        }),
+      );
+      assert.isFalse(controller.requests().some((r) => r.method === "turn/start"));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect.each(["2025-06-18", "2025-11-25"])(
+    "isolates a FigCraft pin with MCP %s",
+    (protocolVersion) =>
+      Effect.gen(function* () {
+        const pin = ThreadId.make("assistant-discussion-canvas-read-pin");
+        const replies: unknown[] = [];
+        const calls: unknown[] = [];
+        const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+          const request = new Request(input, init);
+          if (request.method === "DELETE") return new Response(null, { status: 204 });
+          const { id, method, params } = (await request.json()) as {
+            id?: string;
+            method: string;
+            params: unknown;
+          };
+          if (method === "tools/call")
+            calls.push({
+              params,
+              auth: request.headers.get("authorization"),
+              version: request.headers.get("mcp-protocol-version"),
+            });
+          return id === undefined
+            ? new Response(null, { status: 202 })
+            : Response.json({
+                jsonrpc: "2.0",
+                id,
+                result:
+                  method === "initialize"
+                    ? {
+                        protocolVersion,
+                        capabilities: {},
+                        serverInfo: { name: "test", version: "1" },
+                      }
+                    : { content: [{ type: "text", text: "three swatches" }] },
+              });
+        });
+        yield* Effect.addFinalizer(() =>
+          Effect.sync(() => {
+            fetch.mockRestore();
+          }),
+        );
+        yield* (yield* McpProviderSessions.McpProviderSessions).set({
+          environmentId: EnvironmentId.make("test"),
+          threadId: pin,
+          providerSessionId: "distinct-credential",
+          providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
+          endpoint: "http://127.0.0.1:43123/mcp",
+          authorizationHeader: "Bearer pin",
+          browserToolsAvailable: false,
+        });
+        const { harness, controller } = yield* openCodexHarness({
+          scenario: "canvas-read",
+          ensureThread: false,
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                for (const native of ["other", threadId]) {
+                  replies.push(
+                    yield* controller.sendServerRequest("item/tool/call", {
+                      threadId: native,
+                      turnId,
+                      callId: "read1",
+                      tool: "agent_native_read_elements",
+                      arguments: {},
+                      namespace: null,
+                    }),
+                  );
+                }
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+            onRequest: (method, _params, _ctrl, fallback) =>
+              method === "thread/start"
+                ? Effect.succeed({
+                    isolatedDynamicTools: true,
+                    thread: { id: "pin-native", createdAt: 1, updatedAt: 1 },
+                  })
+                : fallback(),
+          },
+        });
+        const thread = yield* harness.ensureThread({
+          threadId: ThreadId.make("assistant-discussion-canvas-read-pin"),
+        });
+        const start = controller.requests().find((r) => r.method === "thread/start")?.params;
+        assert.deepInclude(start, {
+          ephemeral: true,
+          isolatedDynamicTools: true,
+          environments: [],
+        });
+        assert.notProperty(start, "config");
+        assert.notProperty(start, "cwd");
+        yield* thread.turn("Count the swatches");
+        assert.deepEqual(calls, [
+          {
+            auth: "Bearer pin",
+            version: protocolVersion,
+            params: {
+              name: "agent_native_read_elements",
+              arguments: {},
+              _meta: { threadId: "pin-native", callId: "read1" },
+            },
+          },
+        ]);
+        assert.deepEqual(replies, [
+          { success: false, contentItems: [] },
+          { success: true, contentItems: [{ type: "inputText", text: "three swatches" }] },
+        ]);
+        const turn = controller.requests().find((r) => r.method === "turn/start")?.params;
+        for (const key of ["cwd", "additionalContext", "sandboxPolicy", "collaborationMode"])
+          assert.notProperty(turn, key);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
   it.effect("sends one initialize when two threads start on a fresh session at once", () =>

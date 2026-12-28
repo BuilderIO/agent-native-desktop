@@ -712,16 +712,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   // Use the same gate for the visible picker and late posts from a mounted guest.
   let mentionsEnabled =
     !drawing && isEditorMentionApp(app) && app !== "figcraft" && app !== "photocraft";
-  const roster = () => {
-    const target = mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null;
-    if (!target || !isCanvasEditor(app) || !target.canvasHandles) return target;
-    const allowed = ({ handle }: { handle: string }) => target.canvasHandles?.has(handle);
-    return {
-      ...target,
-      assistants: target.assistants.filter(allowed),
-      editorRecipients: (target.editorRecipients ?? []).filter(allowed),
-    };
-  };
+  const roster = () => (mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null);
   const sync = () => {
     const target = roster();
     const assistants = target
@@ -853,7 +844,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       )
         return false;
       const anchor = app === "figcraft" && isPin(pin) ? pin : undefined;
-      const pinned = isCanvasEditor(app) && !!target.canvasHandles;
+      const pinned = typeof handle === "string" && target.canvasHandles?.get(app)?.has(handle);
       if (app === "figcraft" && pinned && !anchor) return false;
       if (
         anchor &&
@@ -879,7 +870,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         selection?.metadata.count === 1
           ? selection.metadata.editTarget
           : undefined;
-      const editTarget = typeof selected === "string" ? selected : undefined;
+      const editTarget = app !== "figcraft" && typeof selected === "string" ? selected : undefined;
       const documentId = anchor?.documentId ?? layer?.documentId;
       const scene = bridge.sceneId;
       const epoch = documentEpoch;

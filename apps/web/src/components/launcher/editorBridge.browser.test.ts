@@ -377,7 +377,7 @@ it.each([
     environmentId: EnvironmentId.make("local"),
     editorsOnly: true,
     assistants: [],
-    canvasHandles: new Set(["editor-codex"]),
+    canvasHandles: new Map([[app, new Set(["editor-codex"])]]),
     editorRecipients: [
       { name: "Other", handle: "editor-pi", editorProvider: ProviderInstanceId.make("pi") },
       { name: "Local", handle: "editor-codex", editorProvider: ProviderInstanceId.make("codex") },
@@ -410,7 +410,10 @@ it.each([
     const empty = { type: "assistants", assistants: [] };
     const roster = {
       type: "assistants",
-      assistants: [{ name: "Local", handle: "editor-codex" }],
+      assistants: [
+        { name: "Other", handle: "editor-pi" },
+        { name: "Local", handle: "editor-codex" },
+      ],
     };
     await vi.waitFor(() => expect(received).toContainEqual(empty));
     expect(received).not.toContainEqual(roster);

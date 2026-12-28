@@ -42,7 +42,6 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { primaryServerProvidersAtom } from "~/state/server";
 import {
-  canvasRepliesEnabled,
   editorRecipients,
   selectNativeAssistantModel,
   selectExternalAssistantModel,
@@ -271,7 +270,7 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
       environmentId: activeEnvironmentId,
       assistants,
       editorRecipients: addresses,
-      ...(canvasRepliesEnabled() && { canvasHandles }),
+      canvasHandles: new Map([["figcraft", canvasHandles]]),
       editorsOnly: !enabled,
       deliver: (appId, appKey, mention) => deliver(appId, appKey, mention),
     });

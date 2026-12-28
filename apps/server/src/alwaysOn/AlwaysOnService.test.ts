@@ -338,6 +338,20 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
             slashCommands: [],
             skills: [],
           }),
+          ServerProvider.make({
+            instanceId: ProviderInstanceId.make("codex"),
+            driver: ProviderDriverKind.make("codex"),
+            displayName: "Codex",
+            enabled: true,
+            installed: true,
+            version: "0.180.0",
+            status: "ready",
+            auth: { status: "unknown" },
+            checkedAt: "2026-11-30T15:00:00.000Z",
+            models: [{ slug: "local", name: "Codex", isCustom: false, capabilities: null }],
+            slashCommands: [],
+            skills: [],
+          }),
         ]),
       }),
       Layer.mock(ProviderInstanceRegistry.ProviderInstanceRegistry)({}),
@@ -410,6 +424,21 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         });
       }
       assert.lengthOf(yield* Ref.get(sends), 6);
+      const pin = {
+        ...editor,
+        handle: "editor-codex",
+        editorProvider: ProviderInstanceId.make("codex"),
+      };
+      const isolated = yield* assistants.receiveMention(pin);
+      assert.match(isolated, /^assistant-discussion-canvas-read-[0-9a-f]{64}$/);
+      assert.notStrictEqual(
+        yield* assistants.receiveMention({ ...pin, deliveryId: "reply" }),
+        isolated,
+      );
+      assert.notMatch(
+        yield* assistants.receiveMention({ ...pin, app: "photocraft" }),
+        /^assistant-discussion-canvas-/,
+      );
       yield* Ref.set(launches, []);
       yield* Ref.set(sends, []);
       const bot = yield* assistants.upsertBot({
