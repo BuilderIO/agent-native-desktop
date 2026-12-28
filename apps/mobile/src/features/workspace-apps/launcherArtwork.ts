@@ -3,7 +3,7 @@ import browser from "../../../assets/launcher/browser.png";
 import artworldmonitor from "../../../assets/launcher/worldmonitor.png";
 import artteamchat from "../../../assets/launcher/team-chat.png";
 import arttasks from "../../../assets/launcher/tasks.png";
-import artt3 from "../../../assets/launcher/t3.png";
+import artt3 from "../../../../../assets/prod/t3-black-web-apple-touch-180.png";
 import artsvgedit from "../../../assets/launcher/svgedit.png";
 import artstackedit from "../../../assets/launcher/stackedit.png";
 import artsquoosh from "../../../assets/launcher/squoosh.png";

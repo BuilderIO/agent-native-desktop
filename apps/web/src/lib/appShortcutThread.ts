@@ -18,6 +18,7 @@ type ShortcutThread = Pick<
   | "settledOverride"
   | "createdAt"
 > & {
+  readonly lineage?: EnvironmentThreadShell["lineage"];
   readonly projectId?: ProjectId | undefined;
   readonly latestUserMessageAt?: string | null | undefined;
   readonly latestUserAuthoredMessageAt?: string | null | undefined;
@@ -55,6 +56,8 @@ export function resolveAppShortcutThread(
     environmentId: EnvironmentId;
     appKey: string;
     projectId?: ProjectId;
+    buildThread?: string | null | undefined;
+    savedThread?: string | null | undefined;
     editor?: boolean;
     /** When set, a chat with no meaningful activity in the last 12 hours is not resumed. */
     resumeWindow?: { now: number };
@@ -83,6 +86,39 @@ export function resolveAppShortcutThread(
     const saved = launcherThreads.get(key);
     return saved ? saved.tabs.includes(`workspace:${appKey}`) : input.lastApp(key) === appKey;
   };
+  const appThread = input.buildThread ?? input.savedThread;
+  if ((input.buildThread !== undefined || input.savedThread !== undefined) && input.projectId) {
+    for (const thread of input.threads) {
+      if (
+        thread.environmentId !== environmentId ||
+        thread.projectId !== input.projectId ||
+        thread.deletedAt ||
+        (input.savedThread !== undefined &&
+          (thread.archivedAt || thread.settledOverride === "settled"))
+      )
+        continue;
+      const threadRef = { environmentId, threadId: thread.id };
+      const key = scopedThreadKey(threadRef);
+      const saved = input.savedThread !== undefined;
+      const pinned = saved && thread.pinnedAt != null;
+      if (key !== appThread) {
+        if (thread.lineage?.parentThreadId || (!thread.latestRun && !pinned)) continue;
+        if (saved ? !matches(key, thread.originApp) : appThread != null) continue;
+      }
+      if (best?.pinned && !pinned) continue;
+      const visited = saved
+        ? Math.max(
+            threadMeaningfulActivityAt(thread),
+            launcherThreads.get(key)?.visitedAt ?? 0,
+            thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : 0,
+          )
+        : threadMeaningfulActivityAt(thread);
+      if (!best || best.pinned !== pinned || visited > best.visited)
+        best = { key, target: { kind: "server", threadRef }, pinned, visited };
+    }
+    // A kept app whose original chat was removed can reuse a later launcher chat.
+    if (best || input.buildThread !== undefined) return best;
+  }
   for (const thread of input.threads) {
     if (
       thread.environmentId !== environmentId ||
