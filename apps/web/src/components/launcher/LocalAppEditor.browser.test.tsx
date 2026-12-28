@@ -162,6 +162,8 @@ function setup() {
           ...(state.buildThread ? { buildThread: state.buildThread } : {}),
           ...(state.hasPreview ? { reviewedUrl: "about:blank#blocked" } : {}),
         };
+      case "localCheckImport":
+        break;
       case "localStartBuild":
         state.buildThread = "local:import";
         break;

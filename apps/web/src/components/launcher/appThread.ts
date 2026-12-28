@@ -74,6 +74,7 @@ export function appThread(
 }
 
 type LocalAppChat = {
+  installChat?: boolean | undefined;
   buildThread?: string | null | undefined;
   savedThread?: string | null | undefined;
 };
@@ -84,25 +85,31 @@ async function findOrCreate(
   title: string,
   entry: ShellAppEntry | null,
   matchProjectId: ProjectId | undefined,
-  { buildThread, savedThread }: LocalAppChat,
+  { buildThread, savedThread, installChat }: LocalAppChat,
 ) {
   const { environmentId } = project;
   const store = useComposerDraftStore.getState();
   const editor = launchEditor(tab.slice("editor:".length));
   const originApp = entry && shellAppKey(entry);
   let threads = readThreadShells();
+  let lookupProjectId = matchProjectId;
   if (buildThread !== undefined && matchProjectId) {
     const ref = buildThread && parseScopedThreadKey(buildThread);
+    // The Store creates its Install chat in scratch before the app workspace exists.
+    // Only the exact conversation recorded at import can cross the project boundary.
+    const installId =
+      installChat && ref && ref.environmentId === environmentId ? ref.threadId : undefined;
     if (ref && ref.environmentId === environmentId) {
       const stored = await resolveAppChatThread(ref);
       if (stored === undefined) throw new Error("Could not load the app chat.");
       threads = stored ? [stored] : [];
+      if (stored && stored.id === installId) lookupProjectId = stored.projectId;
     }
     if (
       !threads.some(
         (row) =>
           row.environmentId === environmentId &&
-          row.projectId === matchProjectId &&
+          row.projectId === lookupProjectId &&
           (buildThread || (row.latestRun && !row.lineage.parentThreadId)),
       )
     ) {
@@ -112,8 +119,12 @@ async function findOrCreate(
       const snapshot = await Effect.runPromise(
         AtomRegistry.getResult(appAtomRegistry, atom, { suspendOnWaiting: true }),
       );
+      if (installId) {
+        lookupProjectId =
+          snapshot.threads.find((row) => row.id === installId)?.projectId ?? matchProjectId;
+      }
       threads = snapshot.threads
-        .filter((row) => row.projectId === matchProjectId)
+        .filter((row) => row.projectId === lookupProjectId)
         .map((row) => presentThreadShell(environmentId, row));
     }
   }
@@ -121,7 +132,7 @@ async function findOrCreate(
     source: "launcher",
     environmentId,
     appKey: originApp ?? editor,
-    ...(matchProjectId !== undefined && { projectId: matchProjectId }),
+    ...(lookupProjectId !== undefined && { projectId: lookupProjectId }),
     editor: !entry,
     buildThread,
     savedThread,
