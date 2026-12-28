@@ -1244,10 +1244,9 @@ export function createEditorBuildTools(
       const needed: Record<(typeof missing)[number], string> = {
         linker: linkerRelease.title,
         git: "git 2.38+",
-        rust:
-          spec.native
-            ? `Rust 1.${spec.minRustMinor}+`
-            : `Rust 1.${spec.minRustMinor}+ with wasm32-unknown-unknown target`,
+        rust: spec.native
+          ? `Rust 1.${spec.minRustMinor}+`
+          : `Rust 1.${spec.minRustMinor}+ with wasm32-unknown-unknown target`,
         trunk: "trunk 0.21+",
         "wasm-bindgen": `wasm-bindgen ${spec.wasmBindgen}`,
       };

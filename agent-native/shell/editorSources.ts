@@ -98,7 +98,7 @@ export const drawingCapabilities = {
   finalize: "localFonts",
 } as const satisfies EditorCapabilities;
 
-export interface RustTrunkEditorSourceSpec {
+export interface RustTrunkEditorSourceSpec extends EditorCapabilities {
   readonly kind: "rust-trunk";
   readonly id:
     | "figcraft"

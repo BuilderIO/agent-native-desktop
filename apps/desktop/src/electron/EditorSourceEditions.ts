@@ -2265,7 +2265,7 @@ export function createEditorSourceEditions(
                 value.replace(/\{(profileDir|appDir|service)\}/g, (_, name) => values[name]!),
               ]),
             );
-            await run(spec, workspace, native.build.tool, native.build.args, {
+            await run(spec, workspace, native.build.tool, [...native.build.args], {
               env: { ...buildEnv, ...env },
               timeout: native.build.timeoutMs,
               ...(latest && { source: { workspace, delta: latest } }),

@@ -13,9 +13,7 @@ export const nativeExecutable = (app: NativeApp) =>
 
 /** A per-profile name, so two Desktop profiles never share one Keychain entry. */
 export function nativeService(app: NativeApp, profile: string) {
-  return (
-    app.bundleId + "." + NodeCrypto.hash("sha256", NodePath.resolve(profile)).slice(0, 32)
-  );
+  return app.bundleId + "." + NodeCrypto.hash("sha256", NodePath.resolve(profile)).slice(0, 32);
 }
 
 export async function bundleNativeApp(
@@ -30,10 +28,7 @@ export async function bundleNativeApp(
   const bundle = NodePath.join(dist, nativeBundle(app));
   const contents = NodePath.join(bundle, "Contents");
   const executable = NodePath.join(dist, nativeExecutable(app));
-  const template = await NodeFSP.readFile(
-    NodePath.join(workspace, app.infoPlist.template),
-    "utf8",
-  );
+  const template = await NodeFSP.readFile(NodePath.join(workspace, app.infoPlist.template), "utf8");
   // This private edition does not register as a system handler for files or links.
   const plist = template
     .replace(app.infoPlist.handlers, "")
@@ -53,14 +48,7 @@ export async function bundleNativeApp(
   );
   await NodeFSP.writeFile(NodePath.join(contents, "Info.plist"), plist);
   await exec("/usr/bin/plutil", ["-lint", NodePath.join(contents, "Info.plist")]);
-  await exec("/usr/bin/codesign", [
-    "--force",
-    "--sign",
-    "-",
-    "--identifier",
-    app.bundleId,
-    bundle,
-  ]);
+  await exec("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", app.bundleId, bundle]);
   await exec("/usr/bin/codesign", ["--verify", "--strict", "--deep", bundle]);
 }
 

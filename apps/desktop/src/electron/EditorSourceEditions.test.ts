@@ -8748,6 +8748,9 @@ it("installs MailCraft on retry after low space, a cancel and a failed download"
   expect(app.builds()).toBe(0);
   await nothingPublished();
   app.setFreeBytes(64e9);
+  // Each attempt asks again, as the launcher does before it downloads or builds anything.
+  const approve = () => app.editions.ensureTools("mailcraft", async () => true);
+  await approve();
 
   const cancel = new AbortController();
   app.onBuild((signal) => {
@@ -8757,6 +8760,7 @@ it("installs MailCraft on retry after low space, a cancel and a failed download"
   await expect(app.editions.installBase("mailcraft", cancel.signal)).rejects.toThrow();
   await nothingPublished();
 
+  await approve();
   app.onBuild(() => {
     throw new Error("Could not download a dependency.");
   });
@@ -8764,6 +8768,7 @@ it("installs MailCraft on retry after low space, a cancel and a failed download"
   await nothingPublished();
 
   app.onBuild(undefined);
+  await approve();
   await app.editions.installBase("mailcraft");
   expect(await NodeFSP.readFile(app.executable, "utf8")).toBe("original");
 });

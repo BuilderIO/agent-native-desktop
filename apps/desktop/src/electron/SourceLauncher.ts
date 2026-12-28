@@ -2213,12 +2213,7 @@ export function createSourceLauncher(
         return Promise.reject(new Error("Another T3 operation is in progress."));
       if (id === undefined && t3Supported)
         return withLocalModWork(() => gets.start("t3", requestId, owner, host.install));
-      if (
-        id &&
-        !isNative(id) &&
-        editorSourceById(id)?.kind === "rust-trunk" &&
-        packages
-      ) {
+      if (id && !isNative(id) && editorSourceById(id)?.kind === "rust-trunk" && packages) {
         return withLocalModWork(() =>
           gets.start(id, requestId, owner, async (signal, publish) => {
             const installed = await packages.ensure(id, "manual", {
@@ -4119,7 +4114,7 @@ export function createSourceLauncher(
             isNative(id!) &&
             (action === "editorInstall" || action === "editorPreview" || action === "editorUpgrade")
           ) {
-            if (quiet && !(await editorEditions.status(id)).saved) return "cancelled";
+            if (quiet && !(await editorEditions.status(id!)).saved) return "cancelled";
             if (!quiet && !(await confirmFirstNativeBuild(id!, owner ?? shellWindow, signal)))
               return "cancelled";
           }
@@ -4180,10 +4175,7 @@ export function createSourceLauncher(
           return { setupIssue: "failed" as const, ...(setupError ? { setupError } : {}) };
         }
       }
-      const web =
-        isNative(id!)
-          ? undefined
-          : artcraftCatalog.find((app) => app.id === id)?.web;
+      const web = isNative(id!) ? undefined : artcraftCatalog.find((app) => app.id === id)?.web;
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
         if (isNative(id!))
@@ -4194,7 +4186,7 @@ export function createSourceLauncher(
             nativeReady:
               action === "editorStatus"
                 ? await editorEditions.canLaunchNative(id!)
-                : !!(await editorEditions.activeDist(id)),
+                : !!(await editorEditions.activeDist(id!)),
           };
         if (id === "hyperframes" || id === "opencode" || isolatedEditions.has(id!)) return reply;
         const active =

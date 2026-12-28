@@ -334,10 +334,18 @@ it("does not register mailto or file types", async () => {
   );
   for (const name of ["release/mailcraft", "assets/app-icon/mailcraft.icns"])
     await NodeFSP.writeFile(NodePath.join(dir.path, name), "file");
-  await bundleNativeApp(mailCraft, dir.path, dir.path, dir.path, "0.19.0", "revision", async () => ({
-    stdout: "",
-    stderr: "",
-  }));
+  await bundleNativeApp(
+    mailCraft,
+    dir.path,
+    dir.path,
+    dir.path,
+    "0.19.0",
+    "revision",
+    async () => ({
+      stdout: "",
+      stderr: "",
+    }),
+  );
   expect(
     await NodeFSP.readFile(NodePath.join(dir.path, "MailCraft.app/Contents/Info.plist"), "utf8"),
   ).toBe("<plist><dict><string>com.agentnative.mailcraft.edition</string></dict></plist>");
