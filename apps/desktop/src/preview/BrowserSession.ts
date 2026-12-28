@@ -1,3 +1,4 @@
+import { usePreviewGatewayHeaders } from "../native/DesktopGatewayOrigin.ts";
 import * as CustomAppLocalSession from "./CustomAppLocalSession.ts";
 import {
   customAppNavigationAllowed,
@@ -21,6 +22,7 @@ import { restoreGoogleIdentity, saveGoogleIdentity } from "./GoogleIdentity.ts";
 import {
   divertGoogleConsent,
   isOAuthStartRequest,
+  recordGoogleStart,
   OAUTH_HANDOFF_HEADER,
   systemBrowserOAuthScheme,
 } from "./SystemBrowserOAuth.ts";
@@ -1463,12 +1465,13 @@ ${{ url: truncateForPrompt(url) }}`),
               { useSystemPicker: false },
             );
           }
+          const gatewayHeaders = usePreviewGatewayHeaders(browserSession);
           const clientHints = lowEntropyClientHints(process.versions.chrome, platform);
           // Electron adds client hints to subresources only; sites that compare them across a session reject navigations without them.
           browserSession.webRequest.onBeforeSendHeaders(
             { urls: ["http://*/*", "https://*/*"] },
-            ({ url, method, resourceType, requestHeaders }, callback) => {
-              let next = requestHeaders;
+            ({ url, method, resourceType, requestHeaders, webContentsId, frame }, callback) => {
+              let next = gatewayHeaders({ url, requestHeaders });
               if (
                 (resourceType === "mainFrame" || resourceType === "subFrame") &&
                 !Object.keys(requestHeaders).some((name) => name.toLowerCase() === "sec-ch-ua") &&
@@ -1478,6 +1481,16 @@ ${{ url: truncateForPrompt(url) }}`),
               }
               if (appOrigin !== undefined && isOAuthStartRequest(url, appOrigin)) {
                 const handoffScheme = systemBrowserOAuthScheme();
+                if (
+                  handoffScheme &&
+                  webContentsId !== undefined &&
+                  (resourceType === "mainFrame" ||
+                    (resourceType === "xhr" &&
+                      frame &&
+                      frame === electronWebContents.fromId(webContentsId)?.mainFrame &&
+                      URL.parse(frame.url)?.origin === appOrigin))
+                )
+                  recordGoogleStart(webContentsId, url);
                 callback({
                   requestHeaders: handoffScheme
                     ? { ...next, [OAUTH_HANDOFF_HEADER]: handoffScheme }

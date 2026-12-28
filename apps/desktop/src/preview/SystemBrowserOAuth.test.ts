@@ -1,3 +1,4 @@
+import { registerAppSession, registerAuthPopup } from "@agent-native/shell/authPolicy";
 import {
   connectedWorkspaceId,
   setConnectedDesktopWorkspaces,
@@ -7,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 interface TestView {
   loadURL: ReturnType<typeof vi.fn>;
   url?: string;
+  session?: object;
   destroyed?: boolean;
   focus?: ReturnType<typeof vi.fn>;
 }
@@ -18,12 +20,13 @@ vi.mock("electron", () => ({
     fromId: (id: number) => {
       const view = views.get(id);
       return (
-        view && {
-          ...view,
+        view &&
+        Object.assign(view, {
+          id,
           isDestroyed: () => view.destroyed === true,
           focus: view.focus ?? (() => {}),
           getURL: () => view.url ?? "https://labs.agent-native.com/dispatch",
-        }
+        })
       );
     },
   },
@@ -32,13 +35,20 @@ vi.mock("electron", () => ({
 import {
   completeSystemBrowserOAuth,
   configureSystemBrowserOAuth,
-  divertGoogleConsent,
+  divertGoogleConsent as divert,
+  recordGoogleStart,
   isOAuthStartRequest,
   installPaneConsentHandoff,
 } from "./SystemBrowserOAuth.ts";
 
 const APP = "https://labs.agent-native.com";
 const CALLBACK = `${APP}/_agent-native/google/callback`;
+
+function divertGoogleConsent(url: string, id: number, failed?: () => void) {
+  const origin = new URL(views.get(id)?.url ?? APP).origin;
+  recordGoogleStart(id, (origin === "null" ? APP : origin) + "/_agent-native/google/auth-url");
+  return divert(url, id, failed);
+}
 
 const signedState = (payload: Record<string, unknown>) =>
   `${Buffer.from(JSON.stringify({ n: "nonce", ...payload })).toString("base64url")}.signature`;
@@ -70,6 +80,8 @@ describe("system browser OAuth", () => {
     "preserves the pane on %s until Google returns",
     (eventName) => {
       const { view, openExternal } = setup();
+      view.url = APP + "/calendar-2/settings";
+      recordGoogleStart(7, APP + "/calendar-2/_agent-native/google/auth-url");
       const on = vi.fn();
       installPaneConsentHandoff(
         {
@@ -85,6 +97,7 @@ describe("system browser OAuth", () => {
       const preventDefault = vi.fn();
       listener({ preventDefault }, consentUrl(state), false, true);
       expect(preventDefault).toHaveBeenCalledOnce();
+      expect(divert(consentUrl(state), 7)).toBe(true);
       expect(openExternal).toHaveBeenCalledOnce();
       expect(view.loadURL).not.toHaveBeenCalled();
       completeSystemBrowserOAuth("t3code://app/oauth-callback?state=" + state);
@@ -102,10 +115,21 @@ describe("system browser OAuth", () => {
     expect(
       isOAuthStartRequest(`${APP}/dispatch/_agent-native/google/auth-url?desktop=1`, APP),
     ).toBe(true);
-    expect(isOAuthStartRequest("https://evil.test/_agent-native/google/auth-url", APP)).toBe(false);
+    for (const provider of ["zoom", "slack", "github"])
+      expect(
+        isOAuthStartRequest(
+          `${APP}/calendar-2/_agent-native/connections/oauth/${provider}/start`,
+          APP,
+        ),
+      ).toBe(false);
     expect(
-      isOAuthStartRequest(`${APP}/mail-2/_agent-native/connections/oauth/gmail/callback`, APP),
-    ).toBe(false);
+      isOAuthStartRequest(
+        `${APP}/calendar-2/_agent-native/connections/oauth/google_future/start`,
+        APP,
+      ),
+    ).toBe(true);
+    expect(isOAuthStartRequest("https://evil.test/_agent-native/google/auth-url", APP)).toBe(false);
+    expect(isOAuthStartRequest(`${APP}/mail-2/_agent-native/google/callback`, APP)).toBe(false);
     expect(
       isOAuthStartRequest("https://evil.test/_agent-native/connections/oauth/gmail/start", APP),
     ).toBe(false);
@@ -173,6 +197,39 @@ describe("system browser OAuth", () => {
     expect(view.loadURL).toHaveBeenCalledTimes(1);
   });
 
+  it("opens marked BigQuery consent externally and returns to the registered Analytics popup", () => {
+    const { view, openExternal } = setup();
+    const session = {};
+    view.session = session;
+    view.url = APP + "/analytics-2/settings";
+    const popup = { session, url: "about:blank", loadURL: vi.fn(async () => {}) };
+    views.set(8, popup);
+    registerAppSession(session, APP);
+    registerAuthPopup(session, 8, { parentId: 7, parentIsValid: () => true });
+    const state = signedState({ hs: "t3code", f: "analytics" });
+    const consent = consentUrl(state);
+    expect(divert(consent, 8)).toBe(false);
+    const foreign = new URL(consent);
+    foreign.searchParams.set("redirect_uri", "https://example.org/_agent-native/google/callback");
+    expect(divertGoogleConsent(foreign.href, 8)).toBe(false);
+    foreign.searchParams.set("redirect_uri", APP + "/unrelated/callback");
+    expect(divertGoogleConsent(foreign.href, 8)).toBe(false);
+    foreign.searchParams.set("redirect_uri", APP + "/mail-2/_agent-native/google/callback");
+    expect(divertGoogleConsent(foreign.href, 8)).toBe(false);
+    for (const key of ["state", "redirect_uri"]) {
+      const duplicate = new URL(consent);
+      duplicate.searchParams.append(key, duplicate.searchParams.get(key)!);
+      expect(divertGoogleConsent(duplicate.href, 8)).toBe(false);
+    }
+    recordGoogleStart(7, APP + "/analytics-2/_agent-native/google/auth-url");
+    expect(divert(consent, 8)).toBe(true);
+    expect(openExternal).toHaveBeenCalledWith(consent);
+    popup.url = consent;
+    completeSystemBrowserOAuth(`t3code://app/oauth-callback?state=${encodeURIComponent(state)}`);
+    expect(popup.loadURL).toHaveBeenCalledWith(`${CALLBACK}?state=${encodeURIComponent(state)}`);
+    expect(view.loadURL).not.toHaveBeenCalled();
+  });
+
   it("keeps unmarked consent in the app", () => {
     const { openExternal } = setup();
 
@@ -192,10 +249,7 @@ describe("system browser OAuth", () => {
     const otherPane = signedState({ hs: "t3code", f: "other-pane" });
     const connection = signedState({ hs: "t3code", f: "connection" });
     const connectionUrl = new URL(consentUrl(connection));
-    connectionUrl.searchParams.set(
-      "redirect_uri",
-      `${APP}/mail-2/_agent-native/connections/oauth/gmail/callback`,
-    );
+    connectionUrl.searchParams.set("redirect_uri", `${APP}/mail-2/_agent-native/google/callback`);
     divertGoogleConsent(consentUrl(first), 7);
     divertGoogleConsent(consentUrl(otherPane), 8);
     divertGoogleConsent(connectionUrl.href, 7);
@@ -226,7 +280,7 @@ describe("system browser OAuth", () => {
         `t3code://app/oauth-callback?code=x&state=${signedState({ hs: "t3code", f: "other" })}`,
       ),
     ).toBe(true);
-    now += 31 * 60_000;
+    now += 10 * 60_000;
     expect(
       completeSystemBrowserOAuth(
         `t3code://app/oauth-callback?code=x&state=${encodeURIComponent(state)}`,
@@ -293,7 +347,7 @@ describe("system browser OAuth", () => {
       expect(guest.focus).toHaveBeenCalledTimes(expected);
     });
 
-    it("keeps a root callback on another origin to the origin, so in-app moves still finish", () => {
+    it("rejects an HTTP callback even on loopback", () => {
       setup();
       const custom = pane("http://127.0.0.1:4173/settings");
       views.set(7, custom);
@@ -303,7 +357,7 @@ describe("system browser OAuth", () => {
       divertGoogleConsent(url.href, 7);
       custom.url = "http://127.0.0.1:4173/inbox";
       completeSystemBrowserOAuth(back(state));
-      expect(custom.loadURL).toHaveBeenCalledTimes(1);
+      expect(custom.loadURL).not.toHaveBeenCalled();
     });
 
     it("ignores a late launch refusal after switching apps", async () => {
