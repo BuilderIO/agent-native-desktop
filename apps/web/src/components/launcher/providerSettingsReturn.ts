@@ -1,4 +1,9 @@
-import type { EnvironmentId, ProviderInstanceId, ServerProvider } from "@t3tools/contracts";
+import {
+  ProviderInstanceId,
+  type EnvironmentId,
+  type ProviderInstanceConfig,
+  type ServerProvider,
+} from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { toastManager } from "~/components/ui/toast";
@@ -28,18 +33,20 @@ export function visitProviderSettings({
   answer: (provider: ProviderInstanceId | undefined) => void;
 }) {
   const origin = router.state.location.href;
-  const config = () => appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
-  const enabled = () => config()?.providers.filter((provider) => provider.enabled) ?? [];
-  const setup = (id: ProviderInstanceId) =>
-    JSON.stringify(config()?.settings.providerInstances[id]);
-  const connected = (provider: ServerProvider) =>
-    provider.installed && isProviderConnected(provider);
-  const before = new Map(
-    enabled().map((provider) => [
-      provider.instanceId,
-      { provider, setup: setup(provider.instanceId) },
-    ]),
-  );
+  const read = () => {
+    const config = appAtomRegistry.get(environmentServerConfigsAtom).get(environmentId);
+    return {
+      settings: config?.settings.providerInstances ?? {},
+      accounts: new Map(config?.providers.map((provider) => [provider.instanceId, provider])),
+    };
+  };
+  const setup = (instance: ProviderInstanceConfig | undefined) =>
+    JSON.stringify([instance?.enabled, instance?.environment, instance?.config]);
+  const connected = (provider: ServerProvider | undefined) =>
+    !!provider?.enabled && provider.installed && isProviderConnected(provider);
+  const pending = (provider: ServerProvider | undefined) =>
+    !!provider?.enabled && provider.status === "warning" && provider.auth.status === "unknown";
+  const before = read();
   const leave = () => {
     unsubscribe();
     signal.removeEventListener("abort", leave);
@@ -53,22 +60,27 @@ export function visitProviderSettings({
       toLocation.href !== origin
     )
       return answer(undefined);
-    const fresh = enabled().filter((provider) => {
-      const old = before.get(provider.instanceId);
-      return !old || !connected(old.provider);
+    const now = read();
+    // Settings arrive before the account's new check, so its status can still be the old one.
+    const configured = Object.entries(now.settings).flatMap(([key, instance]) => {
+      const id = ProviderInstanceId.make(key);
+      return instance.enabled !== false && setup(instance) !== setup(before.settings[id])
+        ? [id]
+        : [];
     });
-    const added = fresh.filter(connected);
-    // Added, configured or signed in during this visit, and not checked yet.
-    const checking = fresh.filter(({ instanceId, status, auth }) => {
-      const old = before.get(instanceId);
-      return (
-        status === "warning" &&
-        auth.status === "unknown" &&
-        (old?.provider.auth.status !== "unknown" || old.setup !== setup(instanceId))
-      );
-    });
+    const ids = [...new Set([...now.accounts.keys(), ...configured])];
+    const added = ids.filter(
+      (id) =>
+        connected(now.accounts.get(id)) &&
+        (configured.includes(id) || !connected(before.accounts.get(id))),
+    );
+    const checking = ids.filter(
+      (id) =>
+        configured.includes(id) ||
+        (pending(now.accounts.get(id)) && !pending(before.accounts.get(id))),
+    );
     const found = added.length > 0 ? added : checking;
-    answer(changed() ?? (found.length === 1 ? found[0]?.instanceId : undefined));
+    answer(changed() ?? (found.length === 1 ? found[0] : undefined));
   });
   signal.addEventListener("abort", leave, { once: true });
   void router.navigate({ to: "/settings/providers" }).catch(() => {

@@ -544,7 +544,22 @@ it.each([
     checked: failed,
     notice: "Provider setup failed. Try again.",
   },
-  { name: "stops for an account nobody touched", before: failed, after: checking },
+  {
+    name: "continues when the corrected account still shows its old status",
+    before: failed,
+    after: failed,
+    configured: true,
+    checked: keyless,
+    resumed: true,
+  },
+  {
+    name: "continues with a corrected account that was already connected",
+    before: keyless,
+    after: keyless,
+    configured: true,
+    resumed: true,
+  },
+  { name: "stops for an account nobody touched", before: checking, after: checking },
   {
     name: "stops for a CLI that only might be signed in",
     after: { status: "ready", auth: { status: "unknown" } } as const,
