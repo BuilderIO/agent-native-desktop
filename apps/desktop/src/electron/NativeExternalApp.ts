@@ -4599,6 +4599,8 @@ function run([id]) {
     },
     /** Changes when a mod or an editable profile file changes, which a running instance has not loaded. */
     reloadFingerprint: async () => {
+      // Kdenlive loads none of its mods' scripts, so a change to them is never waiting to apply.
+      if (manifest.id === "kdenlive") return "";
       const parts = (await readState()).enabledMods.filter((id) => !menuTools.has(id)).sort();
       for (const file of manifest.editableFiles) {
         const content = await NodeFSP.readFile(NodePath.join(editableWorkspace, file)).catch(
