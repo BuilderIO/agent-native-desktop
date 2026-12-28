@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Native desktop app verification and isolated launch run inside Electron main.
 // oxlint-disable effecttsgo/global-date -- Imperative Electron process launch records timestamps and polls readiness.
 // oxlint-disable effecttsgo/global-timers -- Imperative Electron process launch polls local readiness.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -153,7 +154,7 @@ const defaultRunner: BlenderRunner = {
     child.unref();
     return child;
   },
-  fetchImpl: fetch,
+  fetchImpl: fetchStoreDownload,
   systemSearchPaths: [
     "/Applications/Blender.app",
     NodePath.join(NodeOS.homedir(), "Applications", "Blender.app"),

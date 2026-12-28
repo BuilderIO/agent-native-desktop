@@ -21,7 +21,11 @@ vi.mock("node:os", { spy: true });
 
 vi.mock("electron", async () => {
   const { EventEmitter } = await import("node:events");
-  return { autoUpdater: new EventEmitter(), dialog: { showMessageBox: vi.fn() } };
+  return {
+    autoUpdater: new EventEmitter(),
+    net: { fetch: vi.fn() },
+    dialog: { showMessageBox: vi.fn() },
+  };
 });
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -730,21 +734,27 @@ it("recovers an idle detached guest in one open and protects active and foreign 
 
 it("releases the custom client profile on updater quit without waiting for host disposal", async () => {
   await using test = await fixture();
-  const { autoUpdater } = await import("electron");
+  const { autoUpdater, net } = await import("electron");
   const { spec, tarball } = await makeRuntimeTarball(test.root, "0.1.16", { profileLock: true });
   const host = createT3Host(test.root, spec);
   const client = NodePath.join(test.root, "custom");
   await NodeFSP.mkdir(client);
   await NodeFSP.writeFile(NodePath.join(client, "index.html"), "kept-mod");
-  test.download.mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
+  vi.mocked(net.fetch).mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
   vi.stubGlobal(
     "process",
     Object.create(process, {
+      type: { value: "browser" },
       versions: { value: { ...process.versions, electron: "fixture" } },
     }),
   );
   try {
     await expect(host.open(client)).resolves.toContain("0.1.16-kept");
+    expect(net.fetch).toHaveBeenCalledWith(
+      spec.archive,
+      expect.objectContaining({ credentials: "omit" }),
+    );
+    expect(test.download).not.toHaveBeenCalled();
     autoUpdater.emit("before-quit-for-update");
     await vi.waitFor(() => expect(host.activeVersion()).toBeUndefined());
     await expect(host.open(client)).resolves.toContain("0.1.16-kept");
