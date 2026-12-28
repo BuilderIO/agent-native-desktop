@@ -155,6 +155,10 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
       outcome === "handyChanged" ||
       outcome === "handyLibrary" ||
       outcome === "openWhisprRunning" ||
+      outcome === "openWhisprRunningShared" ||
+      outcome === "openWhisprConflict" ||
+      outcome === "openWhisprLookup" ||
+      outcome === "openWhisprSeparate" ||
       outcome === "openWhisprNewer"
         ? outcome
         : undefined;
