@@ -305,7 +305,7 @@ function installSaveResult(id: string, canConfirm: boolean) {
     }
   });
 
-  // WordCraft acknowledges the matching save itself. DeckCraft and GridCraft only listen,
+  // WordCraft and PdfCraft acknowledge the matching save themselves. DeckCraft and GridCraft only listen,
   // so acknowledge after their callback runs. Native dispatch still handles once and abort.
   if (id === "deckcraft" || id === "gridcraft") {
     const wrappers = new WeakMap<EventListenerOrEventListenerObject, EventListener>();
@@ -341,7 +341,12 @@ export const SELF_MANAGED_SAVE_EDITORS: ReadonlySet<string> = new Set([
 
 // Their current builds wait for the save window themselves. An installed copy can predate that: a
 // cached release, or a person's own edited build. So each page shows which kind it is.
-const CONFIRMING_EDITORS: ReadonlySet<string> = new Set(["gridcraft", "deckcraft", "wordcraft"]);
+const CONFIRMING_EDITORS: ReadonlySet<string> = new Set([
+  "gridcraft",
+  "deckcraft",
+  "wordcraft",
+  "pdfcraft",
+]);
 
 export function editorSaveScript(
   url: URL,
