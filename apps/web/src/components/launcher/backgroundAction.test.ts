@@ -6,6 +6,7 @@ import {
   manageInstalledApp,
   permitsBackgroundTool,
   openBackgroundAction,
+  openWaitingInstall,
   registerReviewedModUpdate,
   runBackgroundAction,
 } from "./backgroundAction";
@@ -18,12 +19,22 @@ const fake = vi.hoisted(() => ({
   open: vi.fn(),
   deleted: false,
   disconnected: false,
+  /** Set to keep the agent's run going until it resolves. */
+  runEnds: undefined as PromiseWithResolvers<void> | undefined,
+  installs: new Map<string, { ref: ScopedThreadRef; hasPendingApprovals: boolean }>(),
   stops: new Map<string, (shell: unknown) => void>(),
   runs: new Map<string, { userMessageId: string; status: string }>(),
 }));
 vi.mock("~/state/environments", () => ({ readPrimaryEnvironmentId: () => fake.environment }));
 vi.mock("~/state/entities", () => ({
-  readThreadShell: () => ({ source: {}, archivedAt: null, deletedAt: fake.deleted ? "now" : null }),
+  readThreadShell: (ref: ScopedThreadRef) => ({
+    source: {},
+    archivedAt: null,
+    deletedAt: fake.deleted ? "now" : null,
+    hasPendingApprovals: [...fake.installs.values()].some(
+      (install) => install.ref === ref && install.hasPendingApprovals,
+    ),
+  }),
   resolveAppChatThread: async () =>
     fake.disconnected ? undefined : fake.deleted ? null : { archivedAt: null, deletedAt: null },
 }));
@@ -44,7 +55,9 @@ vi.mock("~/rpc/atomRegistry", () => ({
         : { projection: { runs: [fake.runs.get(atom)] } },
   },
 }));
-vi.mock("~/state/waitForAtomValue", () => ({ waitForAtomValue: async () => true }));
+vi.mock("~/state/waitForAtomValue", () => ({
+  waitForAtomValue: () => fake.runEnds?.promise ?? Promise.resolve(true),
+}));
 vi.mock("./modJobGateway", () => ({
   modJobGateway: {
     createThread: async (_title: string, origin: unknown, options: { modelSelection: unknown }) => {
@@ -69,6 +82,9 @@ vi.mock("./sourceAgent", () => ({
     fake.model ? { selection: { instanceId: "local", model: "test" } } : undefined,
 }));
 vi.mock("./modAppChat", () => ({ openModChat: fake.open }));
+vi.mock("./installSession", () => ({
+  pendingInstallThread: (app: string) => fake.installs.get(app)?.ref,
+}));
 const router = {} as AnyRouter;
 const update = (ref: ScopedThreadRef, app: string) =>
   manageInstalledApp(
@@ -113,6 +129,52 @@ it("isolates simultaneous app actions and retains only a locator after the initi
   fake.environment = "local";
   expect(await openBackgroundAction(photo, router)).toBe(true);
   expect(fake.open).toHaveBeenCalledWith(router, ref);
+});
+
+it("stops an app update at an install waiting for approval and opens that chat", async () => {
+  const ref = { environmentId: "local", threadId: "install-notes" } as unknown as ScopedThreadRef;
+  const install = { ref, hasPendingApprovals: false };
+  fake.installs.set("notes", install);
+  const execute = vi.fn(async () => ok);
+  const request = { appId: "notes", title: "Notes", action: "update" as const, execute };
+  const chats = fake.counter;
+
+  // An install that is only running doesn't hold the update. The approval can also arrive later.
+  const runEnds = Promise.withResolvers<void>();
+  fake.runEnds = runEnds;
+  const other = { operation: "appControl", app: "photocraft", action: "state" };
+  let updating: ScopedThreadRef | undefined;
+  fake.send.mockImplementationOnce(async (chat: ScopedThreadRef) => {
+    updating = chat;
+    install.hasPendingApprovals = true;
+    await update(chat, "notes");
+  });
+  expect((await runBackgroundAction(request)).status).toBe("busy");
+  // The chat is still limited to this app until its own run ends.
+  expect(permitsBackgroundTool(updating!, other)).toBe(false);
+  fake.runEnds = undefined;
+  runEnds.resolve();
+  await vi.waitFor(() => expect(permitsBackgroundTool(updating!, other)).toBe(true));
+  expect(fake.counter).toBe(chats + 1);
+
+  for (const modId of [undefined, "source-edition"])
+    expect((await runBackgroundAction({ ...request, modId })).status).toBe("busy");
+  expect(fake.counter).toBe(chats + 1);
+  expect(execute).not.toHaveBeenCalled();
+
+  fake.open.mockClear();
+  const agent = await manageInstalledApp(
+    { environmentId: "local", threadId: "chat" } as unknown as ScopedThreadRef,
+    { operation: "manageApp", target: "installed", app: "notes", action: "update" },
+    () => true,
+    router,
+  );
+  expect(agent).toMatchObject({ status: "busy", message: expect.stringContaining("waiting") });
+  expect(fake.open).toHaveBeenCalledWith(router, ref);
+
+  expect(await openWaitingInstall(router, "notes")).toBe(true);
+  expect(await openWaitingInstall(router, "photocraft")).toBe(false);
+  fake.installs.clear();
 });
 
 it("joins duplicates, retries one failed tool call, and never repeats a decline", async () => {
