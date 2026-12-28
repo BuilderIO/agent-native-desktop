@@ -20,6 +20,8 @@ export type SavedInstall = {
   createdAt: number;
   /** How often a restart has picked it up. */
   resumes: number;
+  /** It waited for the person to choose an account, so no other start may choose for them. */
+  needsAI?: boolean | undefined;
   /** Why it ended without a turn that could say so. Shown in its chat until dismissed. */
   ended?: SavedInstallEnd | undefined;
 };
@@ -52,6 +54,7 @@ function parse(raw: string | null): SavedInstall | undefined {
       (row.revision !== undefined && typeof row.revision !== "string") ||
       (row.modId !== undefined && typeof row.modId !== "string") ||
       (row.messageId !== undefined && typeof row.messageId !== "string") ||
+      (row.needsAI !== undefined && typeof row.needsAI !== "boolean") ||
       (row.ended !== undefined && !ENDS.includes(row.ended))
     )
       return;
@@ -185,6 +188,11 @@ export function expireInstall(held: HeldInstall | undefined) {
   if (!held?.record.resumes || !expired(held.record, Date.now())) return false;
   held.ended = "expired";
   return true;
+}
+
+/** How long a continued Get may still wait, or undefined for one from this start. */
+export function installTimeLeft(held: HeldInstall | undefined) {
+  if (held?.record.resumes) return held.record.createdAt + LIFETIME_MS - Date.now();
 }
 
 /** Asks once more as the install begins. False ends a continued Get that may no longer run. */
