@@ -871,7 +871,11 @@ export function visibleSourceWorkspace() {
 export function subscribeEditorDeparture(id: string, leave: () => void) {
   let chat = activeEditorChat();
   let active = activeEditor();
-  const paneHidden = () => session.appPaneHidden || session.pickerOpen;
+  const paneHidden = () =>
+    session.appPaneHidden ||
+    session.pickerOpen ||
+    session.panel === "mods" ||
+    Boolean(session.proposalMessage && session.proposalWorkspace);
   let hidden = paneHidden();
   return subscribe(() => {
     if (
