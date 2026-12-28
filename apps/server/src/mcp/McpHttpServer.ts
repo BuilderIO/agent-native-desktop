@@ -1337,18 +1337,26 @@ const withToolAnalytics =
           result: McpSchema.CallToolResult | undefined,
           durationMs: number,
           declared: string | undefined,
+          publishDenial: ToolFailures.CallFailure["publishDenial"],
         ) {
           const handoff =
             HANDOFF_TOOLS.has(tool) ||
             isInputTargetHandoff(tool, args) ||
             hasAction(RESULT_TARGET_ACTIONS, tool, args);
           const callOutcome = toolOutcome(result, declared);
-          const task = taskOutcome(tool, args, result, callOutcome);
+          const scope = Option.getOrUndefined(
+            yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+          );
+          const task = taskOutcome(
+            tool,
+            args,
+            result,
+            callOutcome,
+            scope?.client?.access === "read-only" ? "read_only" : publishDenial,
+          );
           const outcome = { ...callOutcome, ...task };
           // Client credentials (no calling thread) report an unknown caller.
-          const invocation = Option.getOrUndefined(
-            yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
-          )?.thread;
+          const invocation = scope?.thread;
           if (
             invocation !== undefined &&
             "errorCode" in outcome &&
@@ -1403,7 +1411,8 @@ const withToolAnalytics =
             yield* analytics.value.record("mcp.tool.invoked", properties);
           }
         },
-        (effect, _tool, _args, _result, _durationMs, _declared) => effect.pipe(Effect.ignoreCause),
+        (effect, _tool, _args, _result, _durationMs, _declared, _publishDenial) =>
+          effect.pipe(Effect.ignoreCause),
       );
     const recordingServer = McpServer.McpServer.of({
       ...server,
@@ -1414,7 +1423,7 @@ const withToolAnalytics =
             /* Request instrumentation already owns the span; keep this helper in that context. */
             Effect.fnUntraced(function* (payload) {
               const startedAt = yield* Clock.currentTimeMillis;
-              const failure: { code?: string } = {};
+              const failure: ToolFailures.CallFailure = {};
               return yield* options.handle(payload).pipe(
                 Effect.provideService(ToolFailures.ToolCallFailure, failure),
                 Effect.onExit((exit) => {
@@ -1427,7 +1436,14 @@ const withToolAnalytics =
                   // Handoff tools look up threads to record; the response must not wait on them.
                   return Clock.currentTimeMillis.pipe(
                     Effect.flatMap((endedAt) =>
-                      record(options.tool.name, payload, result, endedAt - startedAt, declared),
+                      record(
+                        options.tool.name,
+                        payload,
+                        result,
+                        endedAt - startedAt,
+                        declared,
+                        failure.publishDenial,
+                      ),
                     ),
                     Effect.forkDetach,
                     Effect.asVoid,
