@@ -1012,7 +1012,7 @@ export const make = Effect.gen(function* () {
         );
       }
       const reportAppNavigationError = (
-        kind: "blocked" | "preparation" | "timeout" = "blocked",
+        kind: "blocked" | "preparation" | "timeout" | "provider-error" = "blocked",
         host?: string,
       ) => {
         if (window.isDestroyed() || contents.isDestroyed()) return;
@@ -1170,6 +1170,24 @@ export const make = Effect.gen(function* () {
                 const providerStart = "/_agent-native/connections/oauth/";
                 const marker = startUrl?.pathname.indexOf(providerStart) ?? -1;
                 if (initial && startUrl && marker >= 0) {
+                  const startTimer = () =>
+                    runFork(
+                      Effect.sleep(20_000).pipe(
+                        Effect.andThen(
+                          Effect.sync(() => {
+                            if (valid()) reportAppNavigationError("timeout");
+                            close();
+                          }),
+                        ),
+                      ),
+                    );
+                  let startupTimer: ReturnType<typeof startTimer> | undefined = startTimer();
+                  const cancelStartupTimer = () => {
+                    if (startupTimer) runFork(Fiber.interrupt(startupTimer));
+                    startupTimer = undefined;
+                  };
+                  child.once("closed", cancelStartupTimer);
+
                   const callbackPath = startUrl.pathname.replace(/\/start$/, "/callback");
                   const mount = startUrl.pathname.slice(0, marker);
                   let reachedCallback = false;
@@ -1180,13 +1198,22 @@ export const make = Effect.gen(function* () {
                   };
                   child.webContents.on("will-navigate", (_event, target) => noteCallback(target));
                   child.webContents.on("will-redirect", (_event, target, _inPlace, mainFrame) => {
-                    if (mainFrame) noteCallback(target);
+                    if (!mainFrame) return;
+                    noteCallback(target);
+                    if (startupTimer) {
+                      cancelStartupTimer();
+                      startupTimer = startTimer();
+                    }
                   });
                   child.webContents.on("did-navigate", (_event, target) => {
                     const next = URL.parse(target);
+                    if (next?.protocol === "https:" || next?.protocol === "http:")
+                      cancelStartupTimer();
                     if (!valid() || !reachedCallback || next?.origin !== expectedOrigin) return;
                     if (next.pathname !== mount && !next.pathname.startsWith(mount + "/")) return;
                     if (next.pathname.includes("/_agent-native/")) return;
+                    if (next.searchParams.has("oauth_error"))
+                      reportAppNavigationError("provider-error");
                     close();
                   });
                 }
