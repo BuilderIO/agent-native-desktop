@@ -353,6 +353,7 @@ type Request = {
     | "nativeExternalSetMod"
     | "nativeExternalPrepareEdit"
     | "nativeExternalRollbackEdit"
+    | "nativeExternalHandySnippets"
     | "nativeExternalRemove"
     | "captureView";
   change?: AppSetting;
@@ -401,6 +402,7 @@ type Request = {
   listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
   profileEditId?: string;
+  snippets?: readonly { phrase: string; value: string }[];
   checkpointId?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
@@ -633,6 +635,11 @@ type Reply = Partial<SourceStatus> & {
   ghosttyPrompt?: string | null;
   meetilyRepairRequired?: boolean;
   nativeExternal?: NativeExternalAppStatus;
+  liveSnippets?: {
+    state: string;
+    problem?: string;
+    snippets: readonly { phrase: string; value: string }[] | null;
+  };
   nativeReload?: NativeReloadStatus;
   capture?: AppViewCaptureReply;
   personal?: import("@t3tools/shared/personalApps").PersonalReply;

@@ -636,6 +636,21 @@ export const updateCompositor = () =>
 
 export const nativeExternalStatus = (id: NativeExternalAppId) =>
   request("nativeExternalStatus", id);
+/** Saves `snippets` when given, turns live snippets on or off when `on` is given, and reads both. */
+export async function nativeExternalHandySnippets(change?: {
+  snippets?: readonly { phrase: string; value: string }[];
+  on?: boolean;
+}) {
+  const reply = await source({
+    action: "nativeExternalHandySnippets",
+    id: "handy",
+    ...(change?.snippets ? { snippets: change.snippets } : {}),
+    ...(change?.on === undefined ? {} : { enabled: change.on }),
+  });
+  if (!reply.liveSnippets) throw new Error("Missing live snippet state.");
+  return reply.liveSnippets;
+}
+
 export async function nativeExternalSetMod(
   id: NativeExternalAppId,
   modId: string,
