@@ -5,7 +5,7 @@ import { useStoreGet } from "./storeGet";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { modIcon } from "./ModArtwork";
 import { ScreenshotGallery } from "./StoreGallery";
-import { useStoreDirectory } from "./StoreDirectory";
+import type { useStoreDirectory } from "./StoreDirectory";
 import { CommunitySkeleton } from "./StoreSkeleton";
 import { StoreListingPane } from "./StoreListingPane";
 import { DesktopAppActivationPlatform } from "@t3tools/contracts";
@@ -49,7 +49,15 @@ import {
 } from "~/onboarding/simpleOnboarding.logic";
 
 const isPlatform = Schema.is(DesktopAppActivationPlatform);
-function Listing({ app, detail }: { app: CommunityListing; detail?: boolean }) {
+function Listing({
+  app,
+  detail,
+  compact,
+}: {
+  app: CommunityListing;
+  detail?: boolean;
+  compact?: boolean;
+}) {
   const owner = app.repo ? repoOwner(app.repo) : undefined;
   const iconSrc = app.icon || modIcon("community-app:" + (app.repo || app.name));
   const tiles = Array.isArray(app.tiles) ? app.tiles.filter(Boolean) : [];
@@ -88,9 +96,17 @@ function Listing({ app, detail }: { app: CommunityListing; detail?: boolean }) {
           )}
         </div>
       </div>
-      {tiles.length > 0 && <ScreenshotGallery name={app.name} images={tiles} variant="app" />}
+      {!compact && tiles.length > 0 && (
+        <ScreenshotGallery name={app.name} images={tiles} variant="app" />
+      )}
       {app.description && (
-        <p className="max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line">
+        <p
+          className={
+            compact
+              ? "line-clamp-2 text-sm text-muted-foreground wrap-anywhere"
+              : "max-w-prose leading-relaxed wrap-anywhere whitespace-pre-line"
+          }
+        >
           {app.description}
         </p>
       )}
@@ -539,19 +555,25 @@ export function GitHubImport({
 }
 
 export function CommunityApps({
+  directory,
+  featuredOnly = false,
   query,
   sort,
   empty,
   actions,
 }: {
+  directory: ReturnType<typeof useStoreDirectory>;
+  featuredOnly?: boolean;
   query: string;
   sort: "popular" | "name";
   empty?: ReactNode;
   actions?: ReactNode;
 }) {
   const gt = useGT();
-  const { data, failure } = useStoreDirectory("communityList");
-  const apps = data && (data.listings ?? []);
+  const { data, failure } = directory;
+  const apps =
+    data && (data.listings ?? []).filter((app) => !featuredOnly || app.featured === true);
+  if (featuredOnly && !failure && !apps?.length) return null;
   const rows =
     apps &&
     rankStore(
@@ -564,7 +586,9 @@ export function CommunityApps({
   if (query && rows?.length === 0) return empty ?? null;
   return (
     <section className="space-y-3" aria-label={gt`Community apps`}>
-      <StoreSectionTitle action={!query && actions}>{gt`Community apps`}</StoreSectionTitle>
+      <StoreSectionTitle
+        action={!query && (!featuredOnly || !!rows?.length) && actions}
+      >{gt`Community apps`}</StoreSectionTitle>
       {failure ??
         (!apps ? (
           <CommunitySkeleton />
@@ -575,9 +599,9 @@ export function CommunityApps({
         ) : (
           <div className="grid gap-5 @3xl:grid-cols-2">
             {rows.map((app) => (
-              <article key={app.id} className="space-y-3 rounded-xl border p-4">
-                <Listing app={app} />
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+              <article key={app.id} className="flex min-w-0 flex-col gap-3 rounded-xl border p-4">
+                <Listing app={app} compact={!featuredOnly} />
+                <div className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-2">
                   <span className="inline-flex items-center gap-1 text-xs text-muted-foreground">
                     <StarIcon className="size-3" />
                     {app.stars.toLocaleString()}

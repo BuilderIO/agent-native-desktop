@@ -5,6 +5,8 @@ import "~/index.css";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
+import { CommunityMods } from "./CommunityMods";
+import { page } from "vite-plus/test/browser";
 import { ModChatStatus } from "./ModActivity";
 import { GitHubModImport } from "./GitHubModImport";
 
@@ -608,4 +610,53 @@ it("restores an app opened by hand after Try", async () => {
   expect(reload).not.toHaveBeenCalled();
   await screen.getByRole("button", { name: "Cancel" }).click();
   await vi.waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
+});
+
+it("reports the exact mod from the chat when two folders share a commit", async () => {
+  reset();
+  const revision = "c".repeat(40);
+  const repo = "example/mods";
+  const publicMods = ["First", "Second"].map((title) => ({
+    id: title.toLowerCase(),
+    digest: title,
+    repo,
+    revision,
+    path: "mods/" + title.toLowerCase(),
+    mod: { ...preview().mod, name: title },
+    listing: {
+      title,
+      summary: "Shorten the label",
+      screenshots: [],
+      extras: { icon: title === "First" ? 123 : "🎯" },
+    },
+  }));
+  source.mockImplementation(async ({ action }) => {
+    if (action === "modDirectory") return { publicMods };
+    if (action === "editorStageCommunity") return { patch: "-old\n+new" };
+    if (action === "modCheck") return { safety };
+    return {};
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <CommunityMods query="" />
+      <section aria-label="Install chat">
+        <ModChatStatus environmentId="local" threadId="install" />
+      </section>
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Get Second" }).click();
+  const chat = screen.getByRole("region", { name: "Install chat" });
+  await chat.getByRole("button", { name: "Report", exact: true }).click();
+  const form = page.getByRole("dialog", { name: "What is wrong with this mod?" });
+  await form.getByRole("textbox").fill("Wrong files");
+  await form.getByRole("button", { name: "Send report" }).click();
+  await expect.element(chat.getByText("Report sent.")).toBeVisible();
+  await chat.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect(source).toHaveBeenCalledWith({
+    action: "modReport",
+    repo,
+    revision,
+    receiptId: "second",
+    reason: "Wrong files",
+  });
 });

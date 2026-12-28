@@ -401,8 +401,15 @@ it("lists public apps including fallback entries without manifest or artwork, wh
     status: 200,
     json: {
       apps: [
-        good,
-        bare,
+        { ...good, id: "bad1", name: "one\u202etwo" },
+        { ...good, id: "bad2", description: "one\u2066two" },
+        { ...good, id: "bad3", status: "pending" },
+        { ...good, id: "bad4", withdrawn: true },
+        { ...good, featured: true },
+        { ...good, name: "Duplicate" },
+        { ...good, id: "other", repo: "O/R", revision: "f".repeat(40) },
+        { ...good, id: "x".repeat(101), repo: "example/too-long" },
+        { ...bare, featured: "true" },
         { ...good, repo: "../x" },
         { ...good, icon: "data:image/png;base64,!" },
         { ...good, recipe: "x".repeat(16385) },
@@ -412,7 +419,7 @@ it("lists public apps including fallback entries without manifest or artwork, wh
   });
   const community = createCommunityApps(apps, noGitHub, { transport });
   expect(await community.list()).toEqual([
-    good,
+    { ...good, featured: true },
     {
       id: "2",
       repo: "acme/plain-app",

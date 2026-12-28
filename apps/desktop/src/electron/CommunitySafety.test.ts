@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { createCommunitySafety, patchSha } from "./CommunitySafety.ts";
 
 it("blocks the original, fitted bytes and Git revision across restart until that edition is removed", async () => {
@@ -104,4 +104,20 @@ it("shows an undeclared host as a warning but still refuses withdrawn or invalid
   await expect(client.check("not a patch", origin)).rejects.toThrow("No source changes");
   revoked.push(origin.sha);
   await expect(client.check(patch, origin)).rejects.toThrow("blocked");
+});
+
+it("reports the selected mod when a commit contains several listings", async () => {
+  const repo = "owner/mods";
+  const revision = "a".repeat(40);
+  const transport = vi.fn(async () => ({
+    status: 200,
+    json: { mods: ["one", "two"].map((id) => ({ repo, revision, id })) },
+  }));
+  const client = createCommunitySafety("unused", transport);
+  await expect(client.report(repo, revision, "ambiguous")).rejects.toThrow("Could not send");
+  expect(transport).toHaveBeenCalledOnce();
+  await client.report(repo, revision, "reason", "two");
+  expect(transport).toHaveBeenCalledWith(
+    expect.objectContaining({ method: "POST", body: { id: "two", revision, reason: "reason" } }),
+  );
 });

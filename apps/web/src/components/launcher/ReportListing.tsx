@@ -5,7 +5,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Textarea } from "../ui/textarea";
 import { source } from "./sourceClient";
 
-type Target = { revision: string } & ({ id: string } | { repo: string });
+type Target = { revision: string } & ({ id: string } | { repo: string; receiptId?: string });
 export function ReportListing(target: Target) {
   const gt = useGT();
   const field = useId();
