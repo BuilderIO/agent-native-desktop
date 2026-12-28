@@ -214,7 +214,7 @@ final class CompareFolders: NSObject, NSTableViewDataSource, NSTableViewDelegate
 
     func show() {
         let window = ensureWindow()
-        NSApp.activate()
+        if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
         window.makeKeyAndOrderFront(nil)
     }
 
