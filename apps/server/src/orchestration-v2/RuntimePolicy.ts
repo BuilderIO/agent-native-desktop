@@ -215,6 +215,7 @@ export const layerFromProjectStore: Layer.Layer<
           interactionMode: input.thread.interactionMode,
           cwd,
           ...(noProject ? { noProject } : {}),
+          ...(input.thread.compactionMode === "eager" ? { eagerCompaction: true } : {}),
           ...(maxRuntimeMode === undefined ? {} : { maxRuntimeMode }),
           ...(isAlwaysOnThreadId(input.thread.id) && input.thread.runtimeMode === "auto"
             ? { unattendedTools: ALWAYS_ON_UNATTENDED_TOOLS }

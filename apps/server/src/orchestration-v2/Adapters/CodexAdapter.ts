@@ -1862,6 +1862,9 @@ const CODEX_LATE_BACKGROUND_COMPACTION_CONFIG = {
   "features.async_compaction": { enabled: true, model_async_compact_threshold_percent: 85 },
 } as const;
 
+/** Tokens at which an `eager` thread compacts. */
+const CODEX_EAGER_COMPACT_TOKEN_LIMIT = 75_000;
+
 // request_secret can wait an hour; keep Codex's MCP timeout above that.
 const CODEX_T3_MCP_TOOL_TIMEOUT_SEC = 65 * 60;
 const CODEX_T3_MCP_SERVER = "t3-code";
@@ -1930,6 +1933,8 @@ export function codexThreadRuntimeParams(input: {
   readonly reasoningEffort?: string | undefined;
   readonly backgroundCompaction: boolean;
   readonly lateBackgroundCompaction: boolean;
+  /** For reloads that pass no `runtimePolicy`. */
+  readonly eagerCompaction?: boolean | undefined;
 }): {
   readonly cwd?: string;
   readonly model?: string;
@@ -1937,6 +1942,7 @@ export function codexThreadRuntimeParams(input: {
 } {
   const { mcpSession } = input;
   const canvas = input.threadId !== null && isCanvasDiscussion(input.threadId);
+  const eagerCompaction = input.eagerCompaction ?? input.runtimePolicy?.eagerCompaction === true;
   const t3Server =
     mcpSession === undefined
       ? undefined
@@ -1976,12 +1982,17 @@ export function codexThreadRuntimeParams(input: {
       ...CODEX_THREAD_CONFIG,
       ...(!input.backgroundCompaction
         ? {}
-        : input.lateBackgroundCompaction && input.mcpServerNames?.defaultCompactLimit === true
+        : input.lateBackgroundCompaction &&
+            !eagerCompaction &&
+            input.mcpServerNames?.defaultCompactLimit === true
           ? CODEX_LATE_BACKGROUND_COMPACTION_CONFIG
           : CODEX_BACKGROUND_COMPACTION_CONFIG),
       ...(input.reasoningEffort === undefined
         ? {}
         : { model_reasoning_effort: input.reasoningEffort }),
+      ...(eagerCompaction
+        ? { model_auto_compact_token_limit: CODEX_EAGER_COMPACT_TOKEN_LIMIT }
+        : {}),
       // One app-server serves many threads, so the id goes in per-thread shell config, not its env.
       ...(input.threadId === null
         ? {}
@@ -2981,7 +2992,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         // fails every turn once one names a stdio MCP server the config no longer defines.
         const loadedConfig = new Map<
           string,
-          { servers: ReadonlySet<string>; backgroundCompaction: boolean; hasT3Mcp: boolean }
+          {
+            servers: ReadonlySet<string>;
+            backgroundCompaction: boolean;
+            hasT3Mcp: boolean;
+            eagerCompaction: boolean;
+          }
         >();
         // Codex answers thread/archive for an archived thread with "no rollout found".
         const archivedThreads = new Set<string>();
@@ -2990,6 +3006,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           names: CodexMcpServerNames,
           backgroundCompaction: boolean,
           hasT3Mcp: boolean,
+          eagerCompaction: boolean,
         ) => {
           const previous = loadedConfig.get(id);
           loadedConfig.set(id, {
@@ -2997,6 +3014,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             // An in-place resume cannot change async compaction.
             backgroundCompaction: previous?.backgroundCompaction ?? backgroundCompaction,
             hasT3Mcp: previous?.hasT3Mcp ?? hasT3Mcp,
+            eagerCompaction: previous?.eagerCompaction ?? eagerCompaction,
           });
         };
         // `codex resume` and the Codex app list the native name. A failed rename, including on a
@@ -9162,6 +9180,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   mcpServerNames,
                   Object.hasOwn(params.config, "features.async_compaction"),
                   Object.hasOwn(params.config, `mcp_servers.${CODEX_T3_MCP_SERVER}`),
+                  Object.hasOwn(params.config, "model_auto_compact_token_limit"),
                 );
               }),
             ),
@@ -9272,9 +9291,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               pinned !== undefined &&
               mcpServerNames !== undefined &&
               (pinned.backgroundCompaction !== asyncCompaction ||
+                pinned.eagerCompaction !== (turnInput.runtimePolicy.eagerCompaction === true) ||
                 [...pinned.servers].some((name) => !mcpServerNames.all.includes(name)))
             ) {
-              // Only a fresh load drops the removed server's override or changes async compaction.
+              // Only a fresh load drops the removed server's override or changes compaction.
               // Like withLoadedThread, resume with the thread's saved model and cwd.
               yield* unsubscribeNativeThread(threadId);
               loadedConfig.delete(threadId);
@@ -9283,6 +9303,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 ...codexThreadRuntimeParams({
                   backgroundCompaction: asyncCompaction,
                   lateBackgroundCompaction: supportsCompactionThreshold,
+                  eagerCompaction: turnInput.runtimePolicy.eagerCompaction === true,
                   threadId: turnInput.threadId,
                   mcpSession,
                   mcpServerNames,
@@ -10017,6 +10038,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                                   mcpServers.mcpServerNames,
                                   backgroundCompaction,
                                   mcpSession !== undefined,
+                                  threadInput.runtimePolicy.eagerCompaction === true,
                                 );
                               }),
                             ),
@@ -11547,6 +11569,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 mcpServers.mcpServerNames,
                 forkBackgroundCompaction,
                 mcpSession !== undefined,
+                threadInput.runtimePolicy?.eagerCompaction === true,
               );
               let forkedThread = response.thread;
               if (boundary.rollbackTurnCount > 0) {
