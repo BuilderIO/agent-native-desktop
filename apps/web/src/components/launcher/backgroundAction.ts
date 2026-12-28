@@ -388,6 +388,7 @@ async function dispatch(
     if (running) return running;
     if (receipt && (receipt.status !== "failed" || request.retryable === false || attempts >= 2))
       return Promise.resolve(receipt);
+    if (attempts > 0) save("started");
     attempts++;
     running = Promise.resolve()
       .then(async () => {
