@@ -1,6 +1,4 @@
 import {
-  supportsManualFailureContinuation,
-  latestExecutedRun,
   latestRootProviderFailure,
   latestRootProviderFailureItem,
   latestUnheldRun,
@@ -42,7 +40,10 @@ import {
   resolveSelectableModel,
   withLegacyUltracodeEffort,
 } from "@t3tools/shared/model";
-import { canContinueProviderRun } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import {
+  allowsManualContinuation,
+  manualContinuationRunId,
+} from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { formatDuration } from "@t3tools/shared/orchestrationTimingCopy";
 import * as DateTime from "effect/DateTime";
 
@@ -457,19 +458,10 @@ export function formatProviderSubagentStatus(
 
 /** The run a manual continuation resumes; the server holds the queue until it does. */
 export function deriveResumableRunId(
-  projection: Pick<
-    ThreadStructure,
-    "runs" | "turnItems" | "attempts" | "providerTurns" | "providerThreads" | "providerSessions"
-  >,
+  projection: Parameters<typeof manualContinuationRunId>[0],
   runtime: Pick<ThreadStructureRuntime, "lastErrorClass"> | null,
 ): RunId | null {
-  const run = latestExecutedRun(projection.runs);
-  const resumable =
-    run?.status === "interrupted" ||
-    (run?.status === "failed" &&
-      supportsManualFailureContinuation(runtime?.lastErrorClass) &&
-      latestRootProviderFailure(run, projection.turnItems)?.class === runtime?.lastErrorClass);
-  return resumable && canContinueProviderRun(projection, run) ? run.id : null;
+  return manualContinuationRunId(projection, runtime?.lastErrorClass ?? null);
 }
 
 /**
@@ -477,11 +469,12 @@ export function deriveResumableRunId(
  * continuation while any request is pending, so the queue must not be released in its place.
  */
 export function canResumeThread(
-  projection: Pick<ThreadStructure, "runtimeRequests">,
+  projection: Parameters<typeof allowsManualContinuation>[0] &
+    Pick<ThreadStructure, "runtimeRequests">,
   resumableRunId: RunId | null,
   queueHeld: boolean,
 ): boolean {
-  if (resumableRunId === null) return queueHeld;
+  if (resumableRunId === null) return queueHeld && allowsManualContinuation(projection);
   return !projection.runtimeRequests.some((request) => request.status === "pending");
 }
 

@@ -11,14 +11,13 @@ import type {
   ThreadGroup,
 } from "@t3tools/contracts";
 import {
-  supportsManualFailureContinuation,
   latestExecutedRun,
   latestRootProviderFailure,
   orchestrationV2WorktreePending,
   runRanAfter,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
-import { canContinueProviderRun } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import { manualContinuationRunId } from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { isListedThreadLineage, sameThreadGroup, threadIssueKeysEqual } from "@t3tools/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
@@ -8358,11 +8357,14 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ? [command.dispatchMode.targetRunId]
         : []),
     ].flatMap((runId) => (runId === undefined ? [] : [runId]));
-    // Idle compaction's busy check looks for a delegated result's message under any old run.
+    // Idle compaction looks for old delegated results. Manual continuation needs delivery evidence
+    // from earlier attempts in its chain, and a Store request may predate the latest run.
+    const needsHistory =
+      command.idleCompaction !== undefined || command.manualContinuationOfRunId !== undefined;
     let projection = yield* getProjectionWithPendingEvents(
       command.threadId,
       events,
-      command.idleCompaction === undefined
+      !needsHistory
         ? {
             keepRunIds,
             keepMessageId: command.messageId,
@@ -8418,6 +8420,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Another provider is handed what ran since it last saw the thread, which can be older than
     // the recent runs, so a provider switch reads the whole history.
     if (
+      !needsHistory &&
       activeProviderInstanceId !== undefined &&
       activeProviderInstanceId !==
         (command.modelSelection ?? projection.thread.modelSelection).instanceId
@@ -8425,18 +8428,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       projection = yield* getProjectionWithPendingEvents(command.threadId, events);
     }
     if (command.manualContinuationOfRunId !== undefined) {
-      const source = projection.runs.find((run) => run.id === command.manualContinuationOfRunId);
-      const failure = latestRootProviderFailure(source ?? null, projection.turnItems);
       if (
         command.dispatchMode.type !== "start_immediately" ||
-        source === undefined ||
-        (source.status !== "interrupted" &&
-          !(source.status === "failed" && supportsManualFailureContinuation(failure?.class))) ||
-        latestExecutedRun(projection.runs)?.id !== source.id ||
-        !canContinueProviderRun(projection, source) ||
-        projection.thread.archivedAt !== null ||
-        projection.thread.deletedAt !== null ||
-        projection.runtimeRequests.some((request) => request.status === "pending")
+        projection.runtimeRequests.some((request) => request.status === "pending") ||
+        manualContinuationRunId(projection) !== command.manualContinuationOfRunId
       ) {
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,

@@ -49,7 +49,7 @@ function ResumeButton(props: {
     environmentId: EnvironmentId.make("environment:test"),
     routeThreadKey: "environment:test:thread:a",
     currentRouteThreadKeyRef: { current: "environment:test:thread:a" },
-    activeThread: { id: threadA } as never,
+    activeThread: { id: threadA, interactionMode: "plan" } as never,
     resumableRunId: RunId.make("run:interrupted"),
     canResume: true,
     isSendBusy: false,
@@ -76,8 +76,9 @@ it("continues on the resumed thread's model after the composer moves to another 
   const settingsPersisted = deferred<AtomCommandResult<void, unknown>>();
   // ChatView keeps one composer across thread routes, so its ref follows navigation.
   const composerRef: ComposerHandleRef = { current: composerShowing(threadAModel) };
+  const persistSettings = vi.fn(() => settingsPersisted.promise);
   await using screen = await render(
-    <ResumeButton composerRef={composerRef} persistSettings={() => settingsPersisted.promise} />,
+    <ResumeButton composerRef={composerRef} persistSettings={persistSettings} />,
   );
 
   await screen.getByRole("button", { name: "Resume" }).click();
@@ -88,5 +89,8 @@ it("continues on the resumed thread's model after the composer moves to another 
     threadId: threadA,
     manualContinuationOfRunId: "run:interrupted",
     modelSelection: threadAModel,
+    interactionMode: "plan",
   });
+  await screen.getByRole("button", { name: "Resume" }).click();
+  expect(persistSettings).toHaveBeenCalledTimes(1);
 });

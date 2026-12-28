@@ -1182,10 +1182,6 @@ export default function ChatView(props: ChatViewProps) {
       : deriveResumableRunId(serverProjection, serverRuntime);
   const canResume =
     serverProjection !== null &&
-    serverProjection.thread.archivedAt === null &&
-    serverProjection.thread.deletedAt === null &&
-    serverProjection.thread.handoff?.state !== "departing" &&
-    serverProjection.thread.handoff?.state !== "departed" &&
     canResumeThread(serverProjection, resumableRunId, hasHeldQueuedRuns);
   const parentSubagentThreadId =
     activeThread?.lineage.relationshipToParent === "subagent"
@@ -3903,8 +3899,7 @@ export default function ChatView(props: ChatViewProps) {
     }),
   );
   // Sending to a provider that is not installed or signed in only starts a run that fails.
-  const providerNeedsSetup =
-    canManageProviders &&
+  const providerRequiresSetup =
     phase !== "running" &&
     multipleModelSelections === null &&
     (activeProviderStatus === null
@@ -3913,6 +3908,7 @@ export default function ChatView(props: ChatViewProps) {
         connected.length === 0 &&
         (!checking || checkTimedOut === true)
       : welcomeSetupFor(activeProviderStatus) !== null);
+  const providerNeedsSetup = canManageProviders && providerRequiresSetup;
   const connectAiBeforeSend = useConnectAiBeforeSend({
     environmentId,
     appId: connectAiAppId,
@@ -3927,7 +3923,7 @@ export default function ChatView(props: ChatViewProps) {
     currentRouteThreadKeyRef,
     activeThread,
     resumableRunId,
-    canResume: canResume && missingWorkspace === null,
+    canResume: canResume && !providerRequiresSetup && missingWorkspace === null,
     isSendBusy,
     isRevertingCheckpoint,
     threadDetailLoading,
@@ -4801,6 +4797,7 @@ export default function ChatView(props: ChatViewProps) {
                 serverRuntime?.lastErrorClass === "transport_error" &&
                 resumableRunId !== null &&
                 canResume &&
+                !providerRequiresSetup &&
                 canOperateThread &&
                 !isSendBusy &&
                 !isResuming &&
@@ -5185,7 +5182,9 @@ export default function ChatView(props: ChatViewProps) {
                                   queuedRunEdit.isSaving ||
                                   isResuming
                                 }
-                                canResume={canResume && missingWorkspace === null}
+                                canResume={
+                                  canResume && !providerRequiresSetup && missingWorkspace === null
+                                }
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
                                   !canOperateThread

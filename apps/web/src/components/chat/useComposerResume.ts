@@ -13,10 +13,9 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { newMessageId } from "~/lib/utils";
 import type { ComposerHandleRef } from "../../composerHandleContext";
-import { DEFAULT_INTERACTION_MODE } from "../../types";
 import { threadEnvironment } from "../../state/threads";
 import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import type { makeThreadErrorSetter } from "../ChatView.logic";
@@ -87,10 +86,12 @@ export function useComposerResume(input: ComposerResumeInput) {
   const isResuming = resumingThreadKeys.has(routeThreadKey);
   const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
 
+  const acceptedRun = useRef<RunId | null>(null);
   const onResume = async () => {
     if (
       !activeThread ||
       !canResume ||
+      (resumableRunId !== null && acceptedRun.current === resumableRunId) ||
       isSendBusy ||
       isResuming ||
       isRevertingCheckpoint ||
@@ -120,7 +121,7 @@ export function useComposerResume(input: ComposerResumeInput) {
           ? { branch: localCheckoutBranchMismatch.currentBranch }
           : {}),
         runtimeMode,
-        interactionMode: DEFAULT_INTERACTION_MODE,
+        interactionMode: activeThread.interactionMode,
       });
       if (settingsResult._tag === "Failure") return settingsResult;
       // A manual continuation releases the queue in the same dispatch. A second release
@@ -138,7 +139,7 @@ export function useComposerResume(input: ComposerResumeInput) {
             attachments: [],
           },
           runtimeMode,
-          interactionMode: DEFAULT_INTERACTION_MODE,
+          interactionMode: activeThread.interactionMode,
           dispatchMode: "start",
         },
       });
@@ -149,10 +150,18 @@ export function useComposerResume(input: ComposerResumeInput) {
         const error = squashAtomCommandFailure(result);
         setThreadError(
           threadId,
-          thrownErrorMessage(error, m) ?? m(msg("Could not resume thread.")),
+          resumableRunId === null
+            ? (thrownErrorMessage(error, m) ?? m(msg("Could not resume thread.")))
+            : [
+                thrownErrorMessage(error, m),
+                m(msg("This server could not retry the turn. Send a new message to continue.")),
+              ]
+                .filter(Boolean)
+                .join(" "),
         );
       }
     } else {
+      acceptedRun.current = resumableRunId;
       clearUsageLimitsFor(routeThreadKey);
       if (currentRouteThreadKeyRef.current === routeThreadKey) scrollToEnd();
     }
