@@ -51,6 +51,7 @@ const desktopPitches = {
   thunderbird: msg("Read email, calendars and feeds in an isolated profile."),
   zettlr: msg("Write Markdown notes, papers and books with citations."),
   mucommander: msg("Manage local and remote files in two side-by-side panes."),
+  shotcut: msg("Simple video editor that opens almost any file."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);

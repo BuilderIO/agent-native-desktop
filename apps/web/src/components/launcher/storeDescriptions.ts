@@ -601,6 +601,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   kdenlive: msg(
     "Kdenlive is a free, open-source multitrack video editor. Save first so the optional mods can trim pauses or make a vertical video from a copy of your last saved project.",
   ),
+  shotcut: msg(
+    "Shotcut is a free, open-source video editor. Save first so the optional mods can trim pauses or make a vertical video from a copy of your last saved project.",
+  ),
   gimp: msg(
     "GIMP is a free, open-source photo editor and graphic design alternative to Adobe Photoshop. Retouch images with layers, masks, non-destructive filters and batch scripts in a separate workspace on your Mac.",
   ),
@@ -1485,6 +1488,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Keep your open timeline unchanged while the mods work on a copy"),
     msg("Open the new project with File > Open to review the changes"),
   ],
+  shotcut: [
+    msg("Cut, trim and layer video and audio on a timeline"),
+    msg("Optional mods cut silent pauses or make a vertical copy"),
+    msg("Keep your open timeline unchanged while the mods work on a copy"),
+    msg("Open the new project with File > Open to review the changes"),
+  ],
   audacity: [
     msg("Edit multitrack waveforms with non-destructive clip trimming and snapping"),
     msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
@@ -1704,6 +1713,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   kdenlive: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary and no speech models. Not endorsed by KDE.",
+  ),
+  shotcut: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary. Not endorsed by Meltytech.",
   ),
   gimp: msg(
     "Runs the verified official Apple silicon release (GPL-3.0-or-later) with no modified files. Not endorsed by the GIMP Team.",

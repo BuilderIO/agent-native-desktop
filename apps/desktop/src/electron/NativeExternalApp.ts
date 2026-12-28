@@ -79,6 +79,8 @@ import {
   OFFICE_CAD_NATIVE_MANIFESTS,
   type OfficeCadAppId,
 } from "./OfficeCadSupport.ts";
+import { isMltEditor } from "./MltEditors.ts";
+import { SHOTCUT_NATIVE_MANIFEST } from "./ShotcutSupport.ts";
 import { ANARLOG_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/AnarlogSupport.ts";
 import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
@@ -166,7 +168,7 @@ export type {
   NativeExternalProfileCleanupResult,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
 
-export const CATALOG_NATIVE_EXTERNAL_APP_IDS = [
+const CATALOG_NATIVE_EXTERNAL_APP_IDS = [
   ...PHOTO_DRAWING_APP_IDS,
   ...OFFICE_CAD_APP_IDS,
   "firefox",
@@ -2581,6 +2583,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   audacity: AUDACITY_NATIVE_MANIFEST,
   kdenlive: KDENLIVE_NATIVE_MANIFEST,
   ...PHOTO_DRAWING_MANIFESTS,
+  shotcut: SHOTCUT_NATIVE_MANIFEST,
   anarlog: {
     ...ANARLOG_NATIVE_MANIFEST,
     mods: anarlogToolListings.map(({ id, name, summary }) => ({
@@ -3292,7 +3295,7 @@ function run([id]) {
       } else if (
         manifest.id === "musescore" ||
         manifest.id === "helio" ||
-        manifest.id === "kdenlive" ||
+        isMltEditor(manifest.id) ||
         manifest.id === "hex" ||
         isCatalogNativeExternalAppId(manifest.id)
       ) {
@@ -4043,8 +4046,8 @@ function run([id]) {
         if (!enabled) menuTool.stop();
         return statusImpl();
       }
-      // Kdenlive's mods are scripts it never loads, so they can change while it is open.
-      const loadsMods = manifest.id !== "handy" && manifest.id !== "kdenlive";
+      // The video editors never load their mods' scripts, so those can change while they are open.
+      const loadsMods = manifest.id !== "handy" && !isMltEditor(manifest.id);
       if (loadsMods && manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(
           `Quit the running isolated ${manifest.name} instance before changing layout settings.`,
@@ -4639,6 +4642,7 @@ function run([id]) {
           "openwhispr",
           "anarlog",
           "kdenlive",
+          "shotcut",
         ].includes(manifest.id) || isCatalogNativeExternalAppId(manifest.id);
       if (
         running &&
@@ -4998,8 +5002,8 @@ function run([id]) {
     },
     /** Changes when a mod or an editable profile file changes, which a running instance has not loaded. */
     reloadFingerprint: async () => {
-      // Kdenlive loads none of its mods' scripts, so a change to them is never waiting to apply.
-      if (manifest.id === "kdenlive") return "";
+      // The video editors load none of their mods' scripts, so a change is never waiting to apply.
+      if (isMltEditor(manifest.id)) return "";
       const parts = (await readState()).enabledMods
         .filter((id) => !menuTools.has(id) && !unavailableMods.has(id))
         .sort();

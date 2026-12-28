@@ -19,12 +19,6 @@ export const OFFICE_CAD_APP_IDS = [
 
 export type OfficeCadAppId = (typeof OFFICE_CAD_APP_IDS)[number];
 
-const OFFICE_CAD_ID_SET: ReadonlySet<string> = new Set(OFFICE_CAD_APP_IDS);
-
-export function isOfficeCadAppId(id: string): id is OfficeCadAppId {
-  return OFFICE_CAD_ID_SET.has(id);
-}
-
 type OfficeCadNativeManifest = Omit<UpstreamNativeExternalManifest, "id"> & {
   readonly id: OfficeCadAppId;
 };

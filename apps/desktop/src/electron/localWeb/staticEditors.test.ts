@@ -303,6 +303,6 @@ it("serves ChartDB local config and SPA routes while keeping cloud and analytics
   expect(config?.data.toString("utf8")).toContain('HIDE_CHARTDB_CLOUD: "true"');
   expect(config?.data.toString("utf8")).toContain('DISABLE_ANALYTICS: "true"');
   const diagram = await editorFile(editor, root.path, "/diagrams/local-1", false);
-  expect(diagram?.data.toString("utf8")).toContain("chartdb");
+  expect(Buffer.from(diagram!.data).toString("utf8")).toContain("chartdb");
   expect(await editorFile(editor, root.path, "/..%2Fmods.json", false)).toBeUndefined();
 });

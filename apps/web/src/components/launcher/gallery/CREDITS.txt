@@ -7,6 +7,10 @@ Kdenlive screenshots show the unmodified official Kdenlive 26.12.0 macOS release
 captured by us with drawings and speech we generated for the purpose. Kdenlive is a KDE project.
 https://kdenlive.org/
 
+Shotcut screenshots show the unmodified official Shotcut 26.11.15 macOS release (GPL-3.0),
+captured by us with drawings and speech we generated for the purpose. Shotcut is a trademark of Meltytech.
+https://www.shotcut.org/
+
 GIMP (GPL-3.0-or-later): icon is images/logo/gimp-logo-macos.svg (CC BY-SA 4.0) from GNOME/gimp-data.
 Screenshots show the unmodified official GIMP 3.2.8 macOS release, captured by us with a synthetic Saturn poster.
 https://www.gimp.org/

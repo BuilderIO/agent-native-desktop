@@ -51,6 +51,7 @@ function scope(app: Listing) {
     if (app.id === "inkscape") return "inkscape";
     if (app.id === "material-maker") return "material-maker";
     if (app.id === "frescobaldi") return "frescobaldi";
+    if (app.id === "shotcut") return "shotcut";
     if (app.id === "handy") return "handy";
     if (app.id === "mixxx") return "mixxx";
     if (app.id === "libreoffice") return "libreoffice";
@@ -160,6 +161,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Material Maker opens in its own window with its own settings. Your existing Material Maker settings stay separate. macOS Open and Save windows still share their last folder and size with any other Material Maker.`;
       case "frescobaldi":
         return gt`Frescobaldi opens in its own window with its own settings. Engraving a finished score into a PDF requires LilyPond installed on this Mac. macOS Open and Save windows still share their last folder and size with any other Frescobaldi.`;
+      case "shotcut":
+        return gt`Shotcut opens in its own window with its own settings. Save first. The mods work on a copy of your last saved project. Choose File > Open to see the copy. If Shotcut asks to save changes, choose Cancel to keep them on screen.`;
       case "handy":
         return gt`Handy needs an Apple silicon Mac, a speech model, Microphone and Accessibility. If you already have Handy, use that copy. Quit Handy before switching from Finder to Agent-Native. Handy’s setup turns on Launch at Login. To keep it off, switch it off during setup or later in Handy under Advanced > Launch on Startup.`;
       case "mixxx":

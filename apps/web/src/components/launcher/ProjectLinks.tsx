@@ -79,6 +79,7 @@ const websites = new Map([
   ["inkscape", "https://inkscape.org/"],
   ["material-maker", "https://www.materialmaker.org/"],
   ["frescobaldi", "https://frescobaldi.org/"],
+  ["shotcut", "https://www.shotcut.org/"],
   ["mixxx", "https://mixxx.org/"],
   ["libreoffice", "https://www.libreoffice.org/"],
   ["freecad", "https://www.freecad.org/"],

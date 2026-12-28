@@ -7,12 +7,6 @@ export const PHOTO_DRAWING_APP_IDS = ["gimp", "inkscape", "material-maker", "fre
 
 export type PhotoDrawingAppId = (typeof PHOTO_DRAWING_APP_IDS)[number];
 
-const PHOTO_DRAWING_ID_SET: ReadonlySet<string> = new Set(PHOTO_DRAWING_APP_IDS);
-
-export function isPhotoDrawingAppId(id: string): id is PhotoDrawingAppId {
-  return PHOTO_DRAWING_ID_SET.has(id);
-}
-
 // HOME alone does not separate macOS preferences, so deny them while keeping user files readable.
 const SANDBOX_PROFILE = "(version 1)\n(allow default)\n(deny user-preference*)";
 
