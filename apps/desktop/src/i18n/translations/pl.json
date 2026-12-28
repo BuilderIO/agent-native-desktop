@@ -271,6 +271,8 @@
   "03881846339df35b": "Otwórz instalator Apple",
   "79c32e1b62187b36": ["Could not load the selected build of ", ["name"], "."],
   "4596eaaece41ed69": "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
+  "a116d701bab19e70": "Zamknąć OpenCode? Praca uruchomionych agentów może zostać przerwana.",
+  "ff3258fe4fa69e23": "Zamknąć Actual Budget? Niezapisane zmiany mogą zostać utracone.",
   "e1259233057dfa8d": "Skompilować MailCraft na Maca?",
   "346a611e22176a2c": "Pierwsza kompilacja pobiera kod źródłowy, zależności i brakujące narzędzia. Przygotuj się na pobranie około 2 GB danych, 11 GB wolnego miejsca i do 40 minut oczekiwania. Po aktualizacji lub zainstalowaniu modyfikacji macOS może ponownie poprosić o zgodę na użycie zapisanych haseł do poczty.",
   "1a1f6c37865a03ce": "Kompiluj",
@@ -359,5 +361,17 @@
   "37ae56b8d455fd5f": "Podczas konfiguracji mogą zostać zainstalowane pakiety i uruchomiona aplikacja na tym komputerze.",
   "8c07620cb9b63c81": "Kontynuować bez najnowszej kontroli bezpieczeństwa?",
   "3c254ecc5803d302": "Sprawdziliśmy zapisaną listę zablokowanych aplikacji. Może ona nie zawierać ostatnich blokad. Kontynuuj tylko wtedy, gdy ufasz temu źródłu.",
-  "bc766e3da52d186f": "Nie udało się sprawdzić, czy ta aplikacja została zablokowana. Kontynuuj tylko wtedy, gdy ufasz temu źródłu."
+  "bc766e3da52d186f": "Nie udało się sprawdzić, czy ta aplikacja została zablokowana. Kontynuuj tylko wtedy, gdy ufasz temu źródłu.",
+  "e060a036056d35cb": "Microsoft odrzucił próbę logowania. Wyeksportuj zadania z To Do lub spróbuj ponownie później.",
+  "c1264cf6d5dd02c4": "Anulowano logowanie.",
+  "9111f688822fb8ef": "Nie udało się odczytać list z Microsoft To Do. Spróbuj ponownie później.",
+  "0c5b621c8a7db2a8": "Logowanie do konta Microsoft już trwa.",
+  "2235ab7735d996e7": "Upłynął limit czasu importu z Microsoft To Do. Spróbuj ponownie.",
+  "e15c79c2f5ed0f22": "Aby kontynuować, wybierz „Zaloguj się za pomocą konta Microsoft”.",
+  "07354fa4fd996e21": "Logowanie do konta Microsoft nie powiodło się.",
+  "f96fd64df2ab2651": "Logowanie do konta Microsoft nie jest dostępne w tej wersji.",
+  "e6dbcb1f0ba532af": "Ten link do logowania jest nieprawidłowy.",
+  "767e3b24cdb94f9d": "Nie ukończono logowania. Możesz zamknąć tę kartę.",
+  "648572415646fa97": "Zalogowano. Możesz zamknąć tę kartę i wrócić do aplikacji.",
+  "444b911c0f1addfb": "Logowanie trwało zbyt długo. Spróbuj ponownie."
 }

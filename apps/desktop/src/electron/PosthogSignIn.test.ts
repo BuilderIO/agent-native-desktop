@@ -232,7 +232,9 @@ function fakeRegion(host: string, options: { registration?: boolean } = {}) {
       expect(rebound).toBe(403);
     }
     callback.search = new URLSearchParams({ code, state: query.get("state")! }).toString();
-    return fetch(callback);
+    const response = await fetch(callback);
+    expect(await response.clone().text()).toContain("Signed in.");
+    return response;
   }
 
   return { host, handle, browse, log, state, clients, access, refresh, metadata };
