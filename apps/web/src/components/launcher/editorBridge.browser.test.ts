@@ -693,12 +693,12 @@ it("refuses FigCraft providers without isolation", async () => {
   }
 });
 
-it("does not replay an unconfirmed canvas edit or edit after a stop", async () => {
-  const id = "figcraft";
+it("does not replay an unconfirmed PhotoCraft edit or edit after a stop", async () => {
+  const id = "photocraft";
   const frame = document.createElement("div");
   document.body.append(frame);
   const hide = registerAppCaptureTarget({
-    key: "editor:figcraft",
+    key: "editor:photocraft",
     appId: id,
     appName: id,
     token: "mounted",
@@ -719,13 +719,14 @@ it("does not replay an unconfirmed canvas edit or edit after a stop", async () =
     guest,
     id,
     id,
-    location.protocol + "//figcraft.artcraft.invalid/",
+    location.protocol + "//photocraft.artcraft.invalid/",
   )!;
   let unbind: (() => void) | undefined;
   try {
     setEditor(id, true);
     port.postMessage({
       type: "selection",
+      documentId: "7",
       item: {
         id: "2",
         documentId: "7",
@@ -735,17 +736,24 @@ it("does not replay an unconfirmed canvas edit or edit after a stop", async () =
       },
     });
     await vi.waitFor(() =>
-      expect(currentAppSelection("editor:figcraft")?.metadata.editTarget).toBe(target),
+      expect(currentAppSelection("editor:photocraft")?.metadata.editTarget).toBe(target),
     );
-    unbind = bindSelectedItem("side-chat", currentAppSelection("editor:figcraft")!);
+    unbind = bindSelectedItem("side-chat", currentAppSelection("editor:photocraft")!);
     const post = { app: id, target, busy: false, read: true, edited: false, current: () => true };
     let stopped = false;
     const current = () => (stopped ? undefined : post);
-    vi.mocked(requestConfirmDialog).mockImplementationOnce(async () => {
+    const confirmEdit = { ...edit, confirm: true };
+    const pin = { ...post, app: "figcraft" };
+    const confirm = vi.mocked(requestConfirmDialog).mockClear();
+    expect(await runCanvasPost(confirmEdit, () => pin, visible)).toMatchObject({
+      applied: false,
+      reason: "guest-stale-target",
+    });
+    expect(confirm).not.toHaveBeenCalled();
+    confirm.mockImplementationOnce(async () => {
       stopped = true;
       return true;
     });
-    const confirmEdit = { ...edit, confirm: true };
     expect(await runCanvasPost(confirmEdit, current, visible)).toMatchObject({
       applied: false,
     });
@@ -758,6 +766,7 @@ it("does not replay an unconfirmed canvas edit or edit after a stop", async () =
     expect(await runCanvasPost(edit, current, visible)).toMatchObject({ applied: false });
     expect(sent).toBe(1);
   } finally {
+    vi.mocked(requestConfirmDialog).mockReset();
     unbind?.();
     detach();
     port.close();
