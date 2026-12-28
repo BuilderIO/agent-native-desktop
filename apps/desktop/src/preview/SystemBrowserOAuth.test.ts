@@ -335,7 +335,7 @@ describe("system browser OAuth", () => {
       expect(view.loadURL).not.toHaveBeenCalled();
     });
 
-    it("keeps a relayed callback tied to the initiating workspace and app", () => {
+    it("rejects a foreign relay and keeps a workspace callback tied to its initiating app", () => {
       setup();
       const origin = "https://workspace.example.com";
       setConnectedDesktopWorkspaces([
@@ -348,8 +348,15 @@ describe("system browser OAuth", () => {
         views.set(8, staying);
         const first = signedState({ hs: "t3code", f: "moved" });
         const second = signedState({ hs: "t3code", f: "staying" });
-        divertGoogleConsent(consentUrl(first), 7);
-        divertGoogleConsent(consentUrl(second), 8);
+        expect(divertGoogleConsent(consentUrl(first), 7)).toBe(false);
+        for (const [id, state] of [
+          [7, first],
+          [8, second],
+        ] as const) {
+          const consent = new URL(consentUrl(state));
+          consent.searchParams.set("redirect_uri", origin + "/_agent-native/google/callback");
+          expect(divertGoogleConsent(consent.href, id)).toBe(true);
+        }
         moved.url = origin + "/notes";
         staying.url = origin + "/mail/42";
         completeSystemBrowserOAuth(back(first));
