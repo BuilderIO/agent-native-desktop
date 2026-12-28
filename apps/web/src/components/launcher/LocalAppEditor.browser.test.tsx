@@ -179,6 +179,46 @@ function renderLauncher() {
   );
 }
 
+it.each(["localOpen", "localPreview", "localSave"])(
+  "offers removal instead of repair when %s finds a blocked version",
+  async (action) => {
+    using fixture = setup();
+    fixture.state.ready = true;
+    fixture.state.saved = action === "localOpen" ? 1 : 0;
+    const original = mocks.source.getMockImplementation()!;
+    mocks.source.mockImplementation(async (request) => {
+      if (request.action === action)
+        throw new Error(
+          "CommunityAppsError: This app revision was blocked and can’t be installed.",
+        );
+      return original(request);
+    });
+    await using screen = await renderLauncher();
+    if (action === "localOpen")
+      await screen.getByRole("button", { name: "Reading list", exact: true }).click();
+    else {
+      await act(() => startLocalApp("reading"));
+      await option("Preview");
+      if (action === "localSave")
+        await page.getByRole("button", { name: "Keep", exact: true }).click();
+    }
+    await expect.element(screen.getByText(/This version was blocked/)).toBeVisible();
+    expect(screen.container.querySelector("iframe")).toBeNull();
+    expect(mocks.recover).not.toHaveBeenCalled();
+    const remove = screen.getByRole("button", { name: "Remove app", exact: true });
+    mocks.confirm.mockResolvedValueOnce(false);
+    await remove.click();
+    await expect.element(remove).toBeEnabled();
+    expect(mocks.source).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: "localRemove" }),
+    );
+    await remove.click();
+    await vi.waitFor(() =>
+      expect(mocks.source).toHaveBeenCalledWith({ action: "localRemove", id: "reading" }),
+    );
+  },
+);
+
 it("keeps an isolated preview after recovering from a stale save", async () => {
   using fixture = setup();
   using toast = vi.spyOn(toastManager, "add");

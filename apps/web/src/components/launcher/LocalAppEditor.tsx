@@ -52,6 +52,7 @@ import {
   takeAppPublication,
   reviewAppListing,
   forgetLocalApp,
+  isBlockedLocalApp,
   localAppEdition,
   liveTab,
   readLocalApps,
@@ -238,6 +239,7 @@ export function LocalAppEditor({
   const [previewCoi, setPreviewCoi] = useState(false);
   const [previewDownloads, setPreviewDownloads] = useState(false);
   const [canSave, setCanSave] = useState(false);
+  const [blocked, setBlocked] = useState(!!app.blocked);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -278,6 +280,7 @@ export function LocalAppEditor({
   // A completed turn can be a question or a plan. Only a validated snapshot
   // from this draft's own promoted thread may open the preview.
   const buildRun =
+    !blocked &&
     buildDraft &&
     chatVisible &&
     !writing &&
@@ -297,6 +300,14 @@ export function LocalAppEditor({
   const [ready, setReady] = useState<{ run: string; edition: LocalAppEdition } | null>(null);
   const initialOpen = useRef(false);
   const [verified, setVerified] = useState<LocalAppEdition | null>(null);
+  const stopIfBlocked = useStableCallback((err: unknown) => {
+    if (!isBlockedLocalApp(err)) return false;
+    generation.current++;
+    setChecking(false);
+    setCanSave(false);
+    setBlocked(true);
+    return true;
+  });
   function acceptPreview(next: LocalAppEdition) {
     setError("");
     setVerified(null);
@@ -393,7 +404,7 @@ export function LocalAppEditor({
         }
       },
       (err) => {
-        if (!current) return;
+        if (!current || stopIfBlocked(err)) return;
         const cleaned = safeLocalError(err, "");
         // No index yet (e.g. a question or plan turn): wait for the next turn without alerting.
         if (/Create public\/index\.html/i.test(formatLauncherError(err, ""))) return;
@@ -405,7 +416,7 @@ export function LocalAppEditor({
     return () => {
       current = false;
     };
-  }, [buildRun, id, gt, recoverBuild]);
+  }, [buildRun, id, gt, recoverBuild, stopIfBlocked]);
   const staged = buildDraft && ready?.run === buildRun ? ready.edition : null;
   const acceptVerifiedPreview = useStableCallback((next: LocalAppEdition) => {
     acceptPreview(next);
@@ -443,7 +454,7 @@ export function LocalAppEditor({
   const lastListing = useRef<{ id: string; stamp: string } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check listing metadata when a local source turn settles, without reading app content.
   useEffect(() => {
-    if (!visible || !app.saved || !chatVisible || writing || appPublication) return;
+    if (blocked || !visible || !app.saved || !chatVisible || writing || appPublication) return;
     let live = true;
     void source({ action: "communityStamp", id }).then(
       ({ proposalStamp }) => {
@@ -458,7 +469,7 @@ export function LocalAppEditor({
     return () => {
       live = false;
     };
-  }, [id, visible, app.id, app.saved, chatVisible, writing, appPublication]);
+  }, [blocked, id, visible, app.id, app.saved, chatVisible, writing, appPublication]);
 
   async function run(work: () => Promise<void>, failure: string) {
     if (busy) return;
@@ -513,7 +524,8 @@ export function LocalAppEditor({
         setVerified(null);
         setCanSave(false);
         const edition = await localAppEdition("localPreview", id).catch(async (err) => {
-          if (current(attempt)) await recoverBuild(safeLocalError(err, gt`Build failed`));
+          if (current(attempt) && !stopIfBlocked(err))
+            await recoverBuild(safeLocalError(err, gt`Build failed`));
         });
         if (edition && current(attempt)) acceptPreview(edition);
       },
@@ -522,7 +534,13 @@ export function LocalAppEditor({
   }
 
   async function readSaved() {
-    const [edition, apps] = await Promise.all([localAppEdition("localOpen", id), readLocalApps()]);
+    const [edition, apps] = await Promise.all([
+      localAppEdition("localOpen", id).catch((err) => {
+        stopIfBlocked(err);
+        throw err;
+      }),
+      readLocalApps(),
+    ]);
     const saved = apps.find((item) => item.localId === id && item.saved);
     return saved && { saved, edition };
   }
@@ -580,14 +598,22 @@ export function LocalAppEditor({
   const recoverOpen = useStableCallback(reopen);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A restored tab has no URL if the desktop failed to open its saved edition.
   useEffect(() => {
-    if (!app.saved || url || initialOpen.current || (project?.isScratch && recovery.open)) return;
+    if (
+      blocked ||
+      !app.saved ||
+      url ||
+      initialOpen.current ||
+      (project?.isScratch && recovery.open)
+    )
+      return;
     initialOpen.current = true;
     void recoverOpen(true);
-  }, [app.saved, url, recoverOpen, project?.isScratch, recovery.open]);
+  }, [blocked, app.saved, url, recoverOpen, project?.isScratch, recovery.open]);
 
   // Like built-in apps, a saved app keeps what an auto-mode turn wrote: build it, save it
   // and reload only when the version changed. Stricter modes keep Preview and Save manual.
   const autoSave =
+    !blocked &&
     !buildDraft &&
     app.saved &&
     !!project &&
@@ -651,7 +677,7 @@ export function LocalAppEditor({
         if (changed && current(attempt)) await recoverOpen();
       })
       .catch((err) => {
-        if (current(attempt) && maySave(runKey))
+        if (current(attempt) && maySave(runKey) && !stopIfBlocked(err))
           return recoverBuild(safeLocalError(err, gt`Could not save`), null, true);
       })
       .finally(() => {
@@ -672,6 +698,7 @@ export function LocalAppEditor({
     recoverOpen,
     runKey,
     recoverBuild,
+    stopIfBlocked,
     current,
     maySave,
   ]);
@@ -720,7 +747,10 @@ export function LocalAppEditor({
         const attempt = ++generation.current;
         let changed = false;
         if (action === "localSave") {
-          const result = await source({ action, id, reviewedUrl: preview }).catch(() => undefined);
+          const result = await source({ action, id, reviewedUrl: preview }).catch((err) => {
+            stopIfBlocked(err);
+            return undefined;
+          });
           if (!current(attempt)) return;
           if (result?.changed === undefined) {
             await recoverBuild(
@@ -759,7 +789,7 @@ export function LocalAppEditor({
     );
   }
 
-  const activeUrl = staged?.url || preview || url;
+  const activeUrl = blocked ? "" : staged?.url || preview || url;
   const activeCoi = staged
     ? staged.crossOriginIsolated
     : preview
@@ -897,6 +927,30 @@ export function LocalAppEditor({
     );
   }
 
+  if (blocked)
+    return (
+      <div
+        role="alert"
+        className="@container flex size-full flex-col items-center justify-center-safe gap-4 overflow-y-auto px-1 text-center wrap-anywhere scrollbar-gutter-both"
+      >
+        <EmptyHeader>
+          <EmptyTitle className="max-w-full">{app.name}</EmptyTitle>
+          <EmptyDescription>{gt`This version was blocked for safety and can’t run.`}</EmptyDescription>
+        </EmptyHeader>
+        {error && <p className="text-sm text-destructive">{error}</p>}
+        <Button
+          variant="outline"
+          size="xs-multiline"
+          className="max-w-full"
+          disabled={busy || writing}
+          onClick={() => void change("localRemove")}
+        >
+          <Trash2Icon className="hidden @xs:block" />
+          {gt`Remove app`}
+        </Button>
+      </div>
+    );
+
   // Keep the same browsing context under the listing, including unsaved in-app fields.
   return (
     <>
@@ -1033,6 +1087,7 @@ export function LocalAppEditor({
               visible={visible && !viewingListing}
               onReady={staged ? revealPreview : undefined}
               onFailure={(err) => {
+                if (stopIfBlocked(err)) return;
                 recordStarPromptFriction();
                 setError(safeLocalError(err, gt`Could not open this app. Try again.`));
               }}
