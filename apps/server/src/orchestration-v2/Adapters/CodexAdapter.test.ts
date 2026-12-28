@@ -12,6 +12,7 @@ import {
   type ProviderTextDeltaUpdate,
 } from "./ProviderTextDeltaCoalescer.ts";
 import {
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   CheckpointId,
   CodexSettings,
   EnvironmentId,
@@ -4827,6 +4828,88 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
       expectedClass: "provider_error" as const,
       expectedCode: "invalid_encrypted_content",
       expectedMessage: "encrypted conversation history",
+    },
+    {
+      name: "unauthorized",
+      error: { message: "Request refused.", codexErrorInfo: "unauthorized" },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "connection-401",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "stream-connection-401",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: 401 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "disconnected-401",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 401 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "exhausted-401",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 401 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "exhausted-401-to-null",
+      notification: {
+        message: "Request refused.",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 401 } },
+      },
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: null } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "connection-403",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 403 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: "httpConnectionFailed",
+    },
+    {
+      name: "connection-429",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 429 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: "httpConnectionFailed",
+    },
+    {
+      name: "connection-no-status",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: null } },
+      },
+      expectedClass: "transport_error" as const,
+      expectedCode: "httpConnectionFailed",
     },
   ])("classifies terminal Codex failure ($name)", (testCase) =>
     Effect.gen(function* () {

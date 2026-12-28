@@ -1516,6 +1516,11 @@ function codexErrorHttpStatus(errorInfo: CodexErrorInfo | null | undefined): num
     : null;
 }
 
+/** Codex says "unauthorized" when it can't renew a sign-in and passes a refused request's status on. */
+function codexSignInRefused(errorInfo: CodexErrorInfo | null | undefined): boolean {
+  return errorInfo === "unauthorized" || codexErrorHttpStatus(errorInfo) === 401;
+}
+
 function codexUsageLimitError(
   code: string | null,
   errorInfo: CodexErrorInfo | null | undefined,
@@ -6530,6 +6535,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   makeProviderFailure({
                     message: payload.error.additionalDetails?.trim() || payload.error.message,
                     code: notificationCode,
+                    signInRefused: codexSignInRefused(payload.error.codexErrorInfo),
                     class: codexTerminalFailureClass(
                       payload.error.codexErrorInfo,
                       notificationCode,
@@ -6567,6 +6573,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     ? payload.error.message
                     : additionalDetails,
                 code,
+                signInRefused: codexSignInRefused(payload.error.codexErrorInfo),
                 class: codexUsageLimitError(code, payload.error.codexErrorInfo)
                   ? "usage_limit"
                   : code?.startsWith("http") === true || code?.startsWith("responseStream") === true
@@ -7824,6 +7831,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       makeProviderFailure({
                         message: input.failureMessage,
                         code: failureCode,
+                        signInRefused: codexSignInRefused(input.failureErrorInfo),
                         class: failureClass,
                       }),
                       input.failureMessage,

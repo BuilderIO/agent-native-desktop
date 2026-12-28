@@ -199,7 +199,12 @@ function piRequestFailure(message: string, retryable: boolean | null = null) {
       // Plain provider errors keep their original text.
     }
   }
-  return makeProviderFailure({ class: "provider_error", message, retryable });
+  return makeProviderFailure({
+    class: "provider_error",
+    message,
+    retryable,
+    signInRefused: message.startsWith("401 "),
+  });
 }
 
 function contentText(content: unknown): string {
