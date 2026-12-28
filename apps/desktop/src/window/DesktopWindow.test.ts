@@ -230,6 +230,7 @@ function makeFakeBrowserWindow() {
     once: vi.fn((eventName: string, listener: (...args: readonly unknown[]) => void) => {
       registerWindowListener(eventName, listener, true);
     }),
+    off: removeWindowListener,
     removeListener: removeWindowListener,
     restore: vi.fn(),
     setBackgroundColor: vi.fn(),
