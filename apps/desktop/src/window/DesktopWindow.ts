@@ -1156,8 +1156,29 @@ export const make = Effect.gen(function* () {
                     }
                   },
                 );
+                const startUrl = URL.parse(url);
+                const providerStart = "/_agent-native/connections/oauth/";
+                const marker = startUrl?.pathname.indexOf(providerStart) ?? -1;
+                if (initial && startUrl && marker >= 0) {
+                  const callbackPath = startUrl.pathname.replace(/\/start$/, "/callback");
+                  const mount = startUrl.pathname.slice(0, marker);
+                  let reachedCallback = false;
+                  child.webContents.on("will-redirect", (_event, target, _inPlace, mainFrame) => {
+                    if (!mainFrame || !valid()) return;
+                    const next = URL.parse(target);
+                    if (next?.origin === expectedOrigin && next.pathname === callbackPath) reachedCallback = true;
+                  });
+                  child.webContents.on("did-navigate", (_event, target) => {
+                    const next = URL.parse(target);
+                    if (!valid() || !reachedCallback || next?.origin !== expectedOrigin) return;
+                    if (next.pathname !== mount && !next.pathname.startsWith(mount + "/")) return;
+                    if (next.pathname.includes("/_agent-native/")) return;
+                    close();
+                    contents.reload();
+                  });
+                }
                 const timer = runFork(
-                  Effect.sleep(120_000).pipe(
+                  Effect.sleep(initial && startUrl?.pathname !== "/_agent-native/oauth/popup" ? 600_000 : 120_000).pipe(
                     Effect.andThen(
                       Effect.sync(() => {
                         reportAppNavigationError("timeout");

@@ -1185,7 +1185,7 @@ describe("DesktopWindow", () => {
         assert.deepEqual(openedExternalUrls, []);
         assert.deepEqual(
           vi.mocked(fakeWindow.window.webContents.send).mock.calls.map(([, url]) => url),
-          [connect, otherWaiting],
+          [connect, zoomStart, otherWaiting],
         );
         // The two refusals that went nowhere tell the guest's page; admitted popups and browser links don't.
         assert.equal(fakeWindow.executeJavaScript.mock.calls.length, 2);
@@ -1313,7 +1313,7 @@ describe("DesktopWindow", () => {
         const didAttach = fakeWindow.webContentsListeners.get("did-attach-webview");
         if (!didAttach) return yield* Effect.die("did-attach-webview listener was not registered");
 
-        const openSignIn = (id: number) =>
+        const openSignIn = (id: number, url = `${labs}/_agent-native/oauth/popup`) =>
           Effect.promise(async () => {
             const handlers: Array<
               (details: { url: string }) => {
@@ -1344,9 +1344,10 @@ describe("DesktopWindow", () => {
             };
             didAttach({}, guest);
             await ready;
-            const opened = handlers[1]!({ url: `${labs}/_agent-native/oauth/popup` });
+            const opened = handlers[1]!({ url });
             assert.equal(opened.action, "allow");
-            opened.createWindow!({ webPreferences: {} });
+            const child = opened.createWindow!({ webPreferences: {} }) as Electron.WebContents;
+            assert.strictEqual(child.session, guestSession);
             const popup = authPopups.created.at(-1)!;
             const navigate = (url: string) => {
               const preventDefault = vi.fn();
@@ -1376,6 +1377,15 @@ describe("DesktopWindow", () => {
         assert.equal(signIn.guest.reload.mock.calls.length, 1);
         assert.equal(signIn.guest.loadURL.mock.calls.length, 0);
         assert.deepEqual(openedExternalUrls, []);
+
+        const zoom = yield* openSignIn(53, `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start`);
+        const redirect = zoom.popup.listeners.get("will-redirect")!;
+        zoom.popup.url = "https://zoom.example/authorize";
+        redirect({}, `${labs}/calendar-2/_agent-native/connections/oauth/zoom/callback`, false, true);
+        redirect({}, `${labs}/calendar-2/settings`, false, true);
+        zoom.popup.listeners.get("did-navigate")!({}, `${labs}/calendar-2/settings`);
+        assert.equal(zoom.popup.destroy.mock.calls.length, 1);
+        assert.equal(zoom.guest.reload.mock.calls.length, 1);
 
         const failed = yield* openSignIn(52);
         failed.popup.listeners.get("did-fail-load")!({}, -105, "", "", true);
