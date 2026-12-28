@@ -103,7 +103,7 @@ export function createMicrosoftTodoImport(options: Options) {
     active = flow;
     const deadline = AbortSignal.timeout(timeout);
     const signal = AbortSignal.any([deadline, owner, flow.controller.signal]);
-    let message = refused;
+    let message: typeof refused | typeof readFailed = refused;
     try {
       const { state, verifier, challenge } = createPkce();
       const { port, code } = await listenForCode(state, signal, "/", undefined, () => m(refused));
