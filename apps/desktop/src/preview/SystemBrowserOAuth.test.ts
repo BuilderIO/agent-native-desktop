@@ -1,3 +1,4 @@
+import { registerAppSession, registerAuthPopup } from "@agent-native/shell/authPolicy";
 import {
   connectedWorkspaceId,
   setConnectedDesktopWorkspaces,
@@ -7,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 interface TestView {
   loadURL: ReturnType<typeof vi.fn>;
   url?: string;
+  session?: object;
   destroyed?: boolean;
   focus?: ReturnType<typeof vi.fn>;
 }
@@ -20,6 +22,7 @@ vi.mock("electron", () => ({
       return (
         view && {
           ...view,
+          id,
           isDestroyed: () => view.destroyed === true,
           focus: view.focus ?? (() => {}),
           getURL: () => view.url ?? "https://labs.agent-native.com/dispatch",
@@ -144,6 +147,24 @@ describe("system browser OAuth", () => {
     expect(failed).not.toHaveBeenCalled();
     completeSystemBrowserOAuth(`t3code://app/oauth-callback?state=${encodeURIComponent(state)}`);
     expect(view.loadURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("opens marked BigQuery consent externally and returns to the registered Analytics popup", () => {
+    const { view, openExternal } = setup();
+    const session = {};
+    view.session = session;
+    view.url = APP + "/analytics-2/settings";
+    const popup = { session, url: "about:blank", loadURL: vi.fn(async () => {}) };
+    views.set(8, popup);
+    registerAppSession(session, APP);
+    registerAuthPopup(session, 8, { parentId: 7, parentIsValid: () => true });
+    const state = signedState({ hs: "t3code", f: "analytics" });
+    const consent = consentUrl(state);
+    expect(divertGoogleConsent(consent, 8)).toBe(true);
+    expect(openExternal).toHaveBeenCalledWith(consent);
+    completeSystemBrowserOAuth(`t3code://app/oauth-callback?state=${encodeURIComponent(state)}`);
+    expect(popup.loadURL).toHaveBeenCalledWith(`${CALLBACK}?state=${encodeURIComponent(state)}`);
+    expect(view.loadURL).not.toHaveBeenCalled();
   });
 
   it("keeps unmarked consent in the app", () => {

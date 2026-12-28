@@ -1,3 +1,4 @@
+import { authPopupParentId } from "@agent-native/shell/authPolicy";
 import { LABS_ORIGIN, isConnectedWorkspaceOrigin } from "@agent-native/shell/appProfile";
 import { webContents } from "electron";
 
@@ -27,7 +28,15 @@ const pending = new Map<string, PendingConsent>();
 // so compare the pane to its original location, independently of the callback URL.
 function sourceApp(view: Electron.WebContents | undefined): string | undefined {
   if (!view || view.isDestroyed()) return undefined;
-  const pane = URL.parse(view.getURL());
+  let location = view.getURL();
+  // A provider can redirect before its popup commits a document.
+  if (!location || location === "about:blank") {
+    const parentId = authPopupParentId(view.session, view.id);
+    const parent = parentId === undefined ? undefined : webContents.fromId(parentId);
+    if (!parent || parent.isDestroyed() || parent.session !== view.session) return undefined;
+    location = parent.getURL();
+  }
+  const pane = URL.parse(location);
   if (!pane || pane.origin === "null") return undefined;
   if (pane.origin !== LABS_ORIGIN && !isConnectedWorkspaceOrigin(pane.origin)) return pane.origin;
   return `${pane.origin}/${pane.pathname.split("/")[1] ?? ""}`;

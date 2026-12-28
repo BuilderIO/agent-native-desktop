@@ -1167,6 +1167,14 @@ describe("DesktopWindow", () => {
         assert.deepEqual(vi.mocked(fakeWindow.window.webContents.send).mock.calls, []);
 
         const analytics = yield* attachGuest(`${labs}/analytics-2/settings`, 31);
+        const bigquery = `${labs}/analytics-2/_agent-native/connections/oauth/bigquery/start?scope=user`;
+        assert.equal(analytics({ url: bigquery }).action, "allow");
+        assert.equal(
+          calendar({
+            url: `${labs}/calendar-2/_agent-native/connections/oauth/google_calendar/start`,
+          }).action,
+          "allow",
+        );
         // The exact URLs from the Analytics Builder.io connect flow.
         assert.equal(analytics({ url: "about:blank" }).action, "allow");
         assert.equal(
