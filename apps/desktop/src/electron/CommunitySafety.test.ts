@@ -78,3 +78,27 @@ it("reopens offline from the last validated revocations, installs never do, and 
     }).assertAllowed("t3"),
   ).rejects.toThrow("Could not check");
 });
+
+it("shows an undeclared host as a warning but still refuses withdrawn or invalid patches", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-ledger-"));
+  const patch = [
+    "diff --git a/src/app.ts b/src/app.ts",
+    "--- a/src/app.ts",
+    "+++ b/src/app.ts",
+    "@@ -1 +1 @@",
+    "-load();",
+    '+fetch("https://example.com/news");',
+    "",
+  ].join("\n");
+  const origin = { title: "News", sha: patchSha(patch), hosts: [] };
+  const revoked: string[] = [];
+  const client = createCommunitySafety(root.path, async () => ({ status: 200, json: { revoked } }));
+  const result = await client.check(patch, origin);
+  expect(result.hosts).toEqual(["example.com"]);
+  expect(result.warnings).toContain(
+    "src/app.ts: references an undeclared or non-HTTPS address, example.com",
+  );
+  await expect(client.check("not a patch", origin)).rejects.toThrow("No source changes");
+  revoked.push(origin.sha);
+  await expect(client.check(patch, origin)).rejects.toThrow("blocked");
+});
