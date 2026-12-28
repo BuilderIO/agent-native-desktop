@@ -36,6 +36,8 @@ import { savedAppsChanged } from "./savedAppsChange.ts";
 import {
   checkpointTitleForPatch,
   createCheckpoints,
+  recoverUninstall,
+  removedDigest,
   restoreSource,
   validatePersonalPatch,
   type PersonalEdition,
@@ -252,7 +254,7 @@ export function createSourceEditions(
       throw new Error("The saved edition has changed.");
   }
 
-  async function read(): Promise<State> {
+  async function readStored(): Promise<State> {
     const legacy = { id: "workspace", revision: legacyRevision };
     if (!(await exists(stateFile))) return { active: legacy };
     const state: State = JSON.parse(await NodeFSP.readFile(stateFile, "utf8"));
@@ -275,8 +277,54 @@ export function createSourceEditions(
     }
     return state;
   }
+  let repairing: Promise<void> | undefined;
+  async function read(): Promise<State> {
+    const state = await readStored();
+    const { saved, previous, reviewedUndo } = state;
+    if (!community || state.pendingTree || !saved || !previous || !reviewedUndo?.length)
+      return state;
+    repairing ??= recoverUninstall(
+      checkout(state.active),
+      community,
+      "t3",
+      saved,
+      previous,
+      reviewedUndo,
+    )
+      .catch(() => undefined)
+      .then(async (fixed) => {
+        if (fixed) await writeState(state, { ...state, ...fixed }, true);
+      })
+      .finally(() => {
+        repairing = undefined;
+      });
+    await repairing;
+    return readStored();
+  }
+  async function writeState(
+    old: State,
+    next: State,
+    switching: boolean,
+    consumed?: CommunityModOrigin,
+    beforeCommit?: () => Promise<void>,
+  ) {
+    const stage = NodePath.join(root, NodeCrypto.randomUUID());
+    await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
+    try {
+      await unchanged(old);
+      const commit = async () => {
+        await beforeCommit?.();
+        await NodeFSP.rename(stage, stateFile);
+      };
+      if (switching && community) await community.publish("t3", next.saved, commit, consumed);
+      else await commit();
+    } catch (error) {
+      await NodeFSP.rm(stage, { force: true });
+      throw error;
+    }
+  }
   async function unchanged(state: State) {
-    if (JSON.stringify(await read()) !== JSON.stringify(state))
+    if (JSON.stringify(await readStored()) !== JSON.stringify(state))
       throw new Error("The T3 edition changed. Try again.");
   }
   // Names the version the next published save creates. Mutations are serialized.
@@ -295,24 +343,21 @@ export function createSourceEditions(
     const switching =
       old.saved?.id !== next.saved?.id || old.saved?.origins !== next.saved?.origins;
     const consumed = switching
-      ? await community?.snapshot("t3", old, next, restoring, keepDraft, removed)
+      ? await community?.snapshot(
+          "t3",
+          old,
+          next,
+          restoring,
+          keepDraft,
+          removed,
+          old.saved && next.saved && old.active.id === next.active.id
+            ? () => removedDigest(checkout(old.active), old.saved!, next.saved!)
+            : undefined,
+        )
       : undefined;
     if (old.saved?.personal && next.saved && next.saved.id !== old.previous?.id)
       next.saved = { ...next.saved, personal: true };
-    const stage = NodePath.join(root, NodeCrypto.randomUUID());
-    await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
-    try {
-      await unchanged(old);
-      const commit = async () => {
-        await beforeCommit?.();
-        await NodeFSP.rename(stage, stateFile);
-      };
-      if (switching && community) await community.publish("t3", next.saved, commit, consumed);
-      else await commit();
-    } catch (error) {
-      await NodeFSP.rm(stage, { force: true });
-      throw error;
-    }
+    await writeState(old, next, switching, consumed, beforeCommit);
     savedAppsChanged();
     // Before cleanup, so a retired checkout can still hand its history over.
     await track(old, next);
@@ -1343,7 +1388,7 @@ export function createSourceEditions(
     ),
     restoreCheckpoint: mutation((id: string) => restoreCheckpoint(id)),
     // Published pointers change atomically and replay retains the working edition. Opening it need not wait on a build.
-    savedModVersion: async () => (await read()).saved,
+    savedModVersion: async () => (await readStored()).saved,
     phoneVersion: async () => (await read()).saved?.id,
     async phoneAssets(version: string) {
       const { saved } = await read();
