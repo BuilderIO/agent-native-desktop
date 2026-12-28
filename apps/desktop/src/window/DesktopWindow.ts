@@ -1107,6 +1107,7 @@ export const make = Effect.gen(function* () {
                     nodeIntegration: false,
                   },
                 });
+                let finishConnecting: (() => void) | undefined;
                 let externalAuthorizeUrl: string | undefined;
                 let stopStartupTimer: (() => void) | undefined;
                 popup = child;
@@ -1132,6 +1133,7 @@ export const make = Effect.gen(function* () {
                       timer = runFork(
                         Effect.sleep(30 * 60_000).pipe(Effect.andThen(Effect.sync(close))),
                       );
+                      finishConnecting?.();
                       externalAuthorizeUrl = authorizeUrl;
                       stopStartupTimer?.();
                       replaceExternalPopup = close;
@@ -1188,6 +1190,7 @@ export const make = Effect.gen(function* () {
                       )
                       .catch(() => undefined);
                   };
+                  finishConnecting = () => connecting(false);
                   connecting(true);
                   child.once("ready-to-show", () => connecting(false));
                   child.once("closed", () => connecting(false));
