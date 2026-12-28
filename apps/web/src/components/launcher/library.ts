@@ -429,7 +429,15 @@ export async function browserMailbox() {
   const tab = liveTab("mailcraft");
   if (!tab || tab.url) return;
   const cached = await runtime.ensure("mailcraft", "manual");
-  if (liveTab("mailcraft") === tab) setTabEdition("mailcraft", cached.url);
+  // Switching replaces the Mac controls, including Restore original. Leave
+  // those controls available when the browser edition cannot load.
+  const { revoked } = await source({ action: "modRevoked", id: "mailcraft" });
+  if (liveTab("mailcraft") !== tab) return;
+  if (revoked?.some((mod) => mod.browser)) {
+    window.dispatchEvent(new Event("launcher-mods-changed"));
+    return;
+  }
+  setTabEdition("mailcraft", cached.url);
 }
 export function isNativeApp(app: ArtcraftApp) {
   return (
