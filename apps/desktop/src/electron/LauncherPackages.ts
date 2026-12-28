@@ -690,6 +690,7 @@ async function download(
 }
 
 export interface LauncherEditionOverride {
+  readonly original?: boolean;
   readonly bundledPlugins?: () => Promise<import("./EditorStock.ts").BundledStock | undefined>;
   readonly handleRuntime?: ((request: Request) => Promise<Response>) | undefined;
   readonly verifyAsset?: ((name: string, data: Uint8Array) => boolean) | undefined;
@@ -1492,7 +1493,7 @@ export function createLauncherPackages(
           (app ? editorDialogsScript(url, app, origin) : "") +
           (app ? editorSaveScript(url, app, origin) : "") +
           editorPrintScript(id, origin) +
-          (app ? (figcraftTabsScript(url, app, origin) ?? "") : "") +
+          (app ? (figcraftTabsScript(url, app, origin, edition) ?? "") : "") +
           (figcraftSessionScript(url, app, origin) ?? "") +
           (app ? photoImportScript(url, app, origin) : "");
         return script ? html.replace(/<\/body>/i, () => script + "</body>") : html;

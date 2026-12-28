@@ -5616,6 +5616,7 @@ export function createSourceLauncher(
           return {
             dir: active.dir,
             id: active.id,
+            ...(active.original && { original: true }),
             verifyAsset: active.verifyAsset,
             // Older saved, original and Undo builds have no generated plugin files.
             // Keep their code and edits, and fetch the matching stock only on demand.
@@ -5634,10 +5635,10 @@ export function createSourceLauncher(
         return undefined;
       }
       const stock = releaseStock(id);
-      if (stock !== undefined) return stock ?? undefined;
+      if (stock !== undefined) return stock ? { ...stock, original: true } : undefined;
       const fallback = resolveBundledEditorDir("editor-defaults", id);
       if (fallback && NodeFS.existsSync(NodePath.join(fallback, "index.html"))) {
-        return { dir: fallback, id: "default" };
+        return { dir: fallback, id: "default", original: true };
       }
       return undefined;
     },

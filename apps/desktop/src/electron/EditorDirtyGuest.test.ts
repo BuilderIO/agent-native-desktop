@@ -1,14 +1,19 @@
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
-import { protectedEditors } from "@agent-native/shell/unsavedEditors";
+import { injectedDirtyEditors } from "@agent-native/shell/unsavedEditors";
 import { expect, it } from "vite-plus/test";
 import { editorDirtyScript } from "./EditorDirtyGuest.ts";
 
 const origin = "t3code://desktop.invalid";
 const channel = "agent-native:dirty";
 const releaseOf = (app: string) => artcraftCatalog.find((item) => item.id === app)!.web!;
-const scriptFor = (app: string) =>
-  editorDirtyScript(new URL("t3code://" + app + ".artcraft.invalid/"), releaseOf(app), origin);
+const scriptFor = (app: string, edition?: { id: string; original?: boolean }) =>
+  editorDirtyScript(
+    new URL("t3code://" + app + ".artcraft.invalid/"),
+    releaseOf(app),
+    origin,
+    edition,
+  );
 
 type Stored = { text: string; size: number; lastModified: number };
 
@@ -103,7 +108,14 @@ function storage() {
   };
 }
 
-function mount(app: string, engine: object, stopped = false, held = false, shared = storage()) {
+function mount(
+  app: string,
+  engine: object,
+  stopped = false,
+  held = false,
+  shared = storage(),
+  edition?: { id: string; original?: boolean },
+) {
   const sent: unknown[] = [];
   const parent = { postMessage: (message: unknown) => void sent.push(message) };
   const win = new EventTarget() as EventTarget & Record<string, unknown>;
@@ -112,13 +124,22 @@ function mount(app: string, engine: object, stopped = false, held = false, share
   const files = shared.page();
   const own = app === "filmcraft" ? "recovery" : "effectcraft";
   const document = {
-    getElementById: (id: string) => (stopped && id === "figcraft_stopped" ? {} : null),
+    activeElement: null as { matches: () => boolean; isContentEditable: boolean } | null,
+    createEvent: () =>
+      Object.defineProperties(new Event("beforeunload", { cancelable: true }), {
+        initEvent: { value: () => {} },
+        returnValue: { value: "", writable: true },
+      }),
+    getElementById: (id: string) =>
+      id === app + "_canvas" ? { style: {} } : stopped && id === "figcraft_stopped" ? {} : null,
     querySelector: (selector: string) =>
       held && selector === "[data-agent-native-not-saved]" ? {} : null,
   };
-  NodeVM.runInNewContext(scriptFor(app).replace(/^<script>|<\/script>$/g, ""), {
+  NodeVM.runInNewContext(scriptFor(app, edition).replace(/^<script>|<\/script>$/g, ""), {
     window: win,
     document,
+    location: { search: "" },
+    requestAnimationFrame: (run: () => void) => run(),
     Event,
     performance: { now: () => clock.now },
     FileSystemFileHandle: files.FileHandle,
@@ -150,7 +171,7 @@ function mount(app: string, engine: object, stopped = false, held = false, share
     return sent;
   };
   const { write, close, refuse, refused } = files;
-  return { ask, clock, parent, win, write, close, refuse, refused };
+  return { ask, clock, parent, win, write, close, refuse, refused, document };
 }
 
 const deckcraft = (...states: boolean[]) => ({
@@ -189,25 +210,113 @@ it.each([
   expect(await ask(7)).toEqual([{ channel, syncId: 7, dirty }]);
 });
 
-it.each([
-  ["texturecraft", "a paint dab before its next dirty snapshot"],
-  ["cadcraft", "uncommitted MTEXT or TEXTEDIT input"],
-  ["designcraft", "a canvas with no authoritative dirty signal"],
-  ["materialcraft", "a canvas with no authoritative dirty signal"],
-])("keeps %s unknown for %s", (id) => {
-  expect(scriptFor(id)).toBe("");
-  expect(protectedEditors({ synced: true, frames: [{ id, title: id, unsaved: null }] })).toEqual([
-    { title: id, known: false },
-  ]);
+it.each([...injectedDirtyEditors])("gates %s clean replies on the served source", async (id) => {
+  const documents = [{ dirty: false, active: true }];
+  const api = {
+    uiInspect: async () => ({
+      documents,
+      home: false,
+      presenting: false,
+      presentTabs: [],
+      editor: null,
+      dialog: null,
+      session: { documents, running: null },
+      focus: { keyboardInput: false },
+      closePrompt: null,
+      scriptRunning: false,
+      background: [],
+      opening: [],
+      placing: [],
+      dialogs: [],
+      fileDialog: null,
+    }),
+    execute: async (cmd: string) =>
+      cmd === "doc.list" ? documents : cmd === "document.find" ? { total: 1 } : { dirty: false },
+    request: async () => ({ dirty: false }),
+    command: async () => JSON.stringify({ dirty: false, storage: "opfs" }),
+  };
+  const page = (original: boolean) =>
+    mount(id, api, false, false, storage(), { id: "build", original });
+  expect(await page(true).ask(1)).toEqual([{ channel, syncId: 1, dirty: false }]);
+  expect(await page(false).ask(2)).toEqual([]);
 });
 
-it.each(["texturecraft", "cadcraft", "designcraft", "materialcraft", "soundcraft", "vectorcraft"])(
-  "does not trust a %s source edition with the stock archive pin",
-  (id) => {
-    const url = new URL("t3code://" + id + ".artcraft.invalid/");
-    expect(editorDirtyScript(url, releaseOf(id), origin, { id: "edited" })).toBe("");
+it.each(["texturecraft", "designcraft", "materialcraft"])(
+  "never infers clean after a single %s dab",
+  async (id) => {
+    const page = mount(id, {});
+    expect(await page.ask(1)).toEqual([{ channel, syncId: 1, dirty: false }]);
+    page.win.dispatchEvent(new Event("pointerdown"));
+    page.clock.now = 60_000;
+    expect(await page.ask(2)).toHaveLength(1);
   },
 );
+
+it("leaves a focused plain contenteditable draft unknown", async () => {
+  const page = mount("wordcraft", { uiInspect: async () => ({ documents: [] }) });
+  page.document.activeElement = { matches: () => false, isContentEditable: true };
+  expect(await page.ask(1)).toEqual([]);
+});
+
+it("keeps a modified editor's veto but cannot use its clean answer", async () => {
+  let dirty = false;
+  const page = mount(
+    "deckcraft",
+    { uiInspect: async () => ({ documents: [{ dirty }] }) },
+    false,
+    false,
+    storage(),
+    { id: "edited" },
+  );
+  expect(await page.ask(1)).toEqual([]);
+  dirty = true;
+  expect(await page.ask(2)).toEqual([{ channel, syncId: 2, dirty: true }]);
+});
+
+it.each(["mtext", "textedit", null])("guards CADCraft input before OK (%s)", async (running) => {
+  const ui = {
+    session: { documents: [{ dirty: false }], running },
+    focus: { keyboardInput: running === null },
+    closePrompt: null,
+  };
+  const page = mount("cadcraft", { uiInspect: async () => ui });
+  expect(await page.ask(1)).toEqual([]);
+  ui.focus.keyboardInput = false;
+  ui.session.running = null;
+  expect(await page.ask(2)).toEqual([{ channel, syncId: 2, dirty: false }]);
+});
+
+it.each([false, true])(
+  "rechecks VectorCraft after the pending tool finishes (dirty %s)",
+  async (dirty) => {
+    let applied = false;
+    const page = mount("vectorcraft", {
+      uiInspect: async () => ({
+        documents: [{ dirty: applied && dirty }],
+        scriptRunning: false,
+        background: [],
+        opening: [],
+        placing: [],
+        dialogs: [],
+        fileDialog: null,
+      }),
+      execute: async (command: string, args: object) => {
+        expect(command).toBe("document.find");
+        expect(args).toEqual({ kind: "Layer", limit: 0, select: false });
+        applied = true;
+        return { total: 1 };
+      },
+    });
+    expect(await page.ask(1)).toEqual([{ channel, syncId: 1, dirty }]);
+    expect(applied).toBe(true);
+  },
+);
+
+it("honors a leave handler setting only returnValue", async () => {
+  const { win, ask } = mount("pdfcraft", {});
+  win.addEventListener("beforeunload", (event) => Object.assign(event, { returnValue: "unsaved" }));
+  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
+});
 
 it("honors WordCraft's comment and reply veto even with clean documents on Home", async () => {
   const { ask, win } = mount("wordcraft", {
