@@ -4055,6 +4055,7 @@ it.effect.each(["remote completion", "interrupt", "cancel wake", "child follow-u
 );
 
 const connectionRetryCases = [
+  "reconnected",
   "ordinary",
   "canvas",
   "delivered ancestor",
@@ -4232,8 +4233,8 @@ it.effect.each(connectionRetryCases)(
           providerTurnId,
           itemOrdinal: 2,
           failure: {
-            class: "transport_error",
-            code: null,
+            class: kind === "reconnected" ? "provider_error" : "transport_error",
+            code: kind === "reconnected" ? "api_error_401" : null,
             message: "Connection error.",
             retryable: false,
           },
@@ -4249,7 +4250,11 @@ it.effect.each(connectionRetryCases)(
           dispatchMode: { type: "start_immediately" },
         }),
       );
-      if (kind === "ordinary" || kind === "ordinary turn after Store Get") {
+      if (
+        kind === "reconnected" ||
+        kind === "ordinary" ||
+        kind === "ordinary turn after Store Get"
+      ) {
         assert.isTrue(Result.isSuccess(result));
         assert.equal(
           (yield* store.getThreadProjection(threadId)).runs.at(-1)?.manualContinuationOfRunId,

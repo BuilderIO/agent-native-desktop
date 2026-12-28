@@ -1,3 +1,5 @@
+import { useStableCallback } from "../../hooks/useStableCallback";
+import { requestConnectAi, type ConnectAiRequest } from "../../lib/connectAi";
 import { useMessages, msg } from "gt-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 
@@ -30,6 +32,7 @@ interface ComposerResumeInput {
   readonly currentRouteThreadKeyRef: { readonly current: string | null };
   readonly activeThread: EnvironmentThreadShell | undefined;
   readonly transportRetry: boolean;
+  readonly reconnect?: ConnectAiRequest["reconnect"];
   readonly resumableRunId: RunId | null;
   readonly canResume: boolean;
   readonly isSendBusy: boolean;
@@ -63,7 +66,7 @@ export function useComposerResume(input: ComposerResumeInput) {
     currentRouteThreadKeyRef,
     activeThread,
     resumableRunId,
-    transportRetry,
+    reconnect,
     canResume,
     isSendBusy,
     isRevertingCheckpoint,
@@ -90,11 +93,13 @@ export function useComposerResume(input: ComposerResumeInput) {
   const { sendInFlight: sendInFlightRef } = draftSendState(routeThreadKey);
 
   const acceptedRun = useRef<RunId | null>(null);
-  const onResume = async () => {
+  const retry = input.transportRetry || !!reconnect;
+  const resumeRun = async () => {
     if (
+      currentRouteThreadKeyRef.current !== routeThreadKey ||
       !activeThread ||
       !canResume ||
-      (transportRetry && resumableRunId !== null && acceptedRun.current === resumableRunId) ||
+      (retry && resumableRunId !== null && acceptedRun.current === resumableRunId) ||
       isSendBusy ||
       isResuming ||
       isRevertingCheckpoint ||
@@ -117,9 +122,7 @@ export function useComposerResume(input: ComposerResumeInput) {
       // Read before the first await: the composer follows the route, so after the user switches
       // threads it holds the other thread's model.
       const modelSelection = composerRef.current?.getSendContext().selectedModelSelection;
-      const interactionMode = transportRetry
-        ? activeThread.interactionMode
-        : DEFAULT_INTERACTION_MODE;
+      const interactionMode = retry ? activeThread.interactionMode : DEFAULT_INTERACTION_MODE;
       const createdAt = new Date().toISOString();
       const settingsResult = await persistThreadSettingsForNextTurn({
         threadId,
@@ -133,7 +136,7 @@ export function useComposerResume(input: ComposerResumeInput) {
       if (settingsResult._tag === "Failure") return settingsResult;
       // A manual continuation releases the queue in the same dispatch. A second release
       // could undo a newer Stop while the client is reconnecting.
-      retryDispatched = transportRetry;
+      retryDispatched = retry;
       return startThreadTurn({
         environmentId,
         input: {
@@ -180,6 +183,32 @@ export function useComposerResume(input: ComposerResumeInput) {
       return next;
     });
   };
-
+  const resumeAfterSignIn = useStableCallback(
+    (expected: RunId | null, account: NonNullable<ConnectAiRequest["reconnect"]>) => {
+      if (
+        expected === resumableRunId &&
+        account.instanceId === reconnect?.instanceId &&
+        account.plan === reconnect.plan
+      ) {
+        void resumeRun();
+      }
+    },
+  );
+  const onResume = async () => {
+    if (!reconnect) return resumeRun();
+    requestConnectAi({
+      environmentId,
+      reconnect,
+      onConnected: (plan, selection, instanceId) => {
+        if (
+          currentRouteThreadKeyRef.current !== routeThreadKey ||
+          plan !== reconnect.plan ||
+          (selection?.instanceId ?? instanceId) !== reconnect.instanceId
+        )
+          return;
+        resumeAfterSignIn(resumableRunId, reconnect);
+      },
+    });
+  };
   return { onResume, isResuming };
 }
