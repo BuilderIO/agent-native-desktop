@@ -4045,6 +4045,31 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     });
     expect(calls.slice(after)).toEqual(["GET online"]);
     expect(calls.filter((call) => call === "POST online")).toHaveLength(1);
+    const original = await open();
+    proposalOnDisk.read = async (...args) => {
+      if (args[3]) await write(args[3].summary);
+      return complete(...args);
+    };
+    const saved = await launcher.handle(
+      {
+        action: "modProposal",
+        id: "t3",
+        workspace,
+        listingEdit,
+        reviewedDigest: first.proposalDigest,
+      },
+      owner,
+    );
+    expect(saved).toMatchObject({
+      proposalStamp: expect.any(String),
+      modDraft: { listing: { summary: listingEdit.summary } },
+    });
+    expect(saved).not.toMatchObject({
+      proposalStamp: (original as { proposalStamp: string }).proposalStamp,
+    });
+    await expect(open()).resolves.toMatchObject({
+      proposalStamp: (saved as { proposalStamp: string }).proposalStamp,
+    });
   } finally {
     proposalOnDisk.read = undefined;
     await launcher.dispose();

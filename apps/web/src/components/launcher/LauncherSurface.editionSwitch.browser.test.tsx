@@ -28,6 +28,11 @@ vi.mock("~/confirmDialog", async (original) => ({
   ...(await original<typeof import("~/confirmDialog")>()),
   requestConfirmDialog: mocks.confirm,
 }));
+vi.mock("./publication", async (original) => ({
+  ...(await original<typeof import("./publication")>()),
+  submitPublication: async (request: Record<string, unknown>) =>
+    (await mocks.source(request)).receipt,
+}));
 vi.mock("~/hooks/useTheme", async (original) => ({
   ...(await original<typeof import("~/hooks/useTheme")>()),
   useRenderedAppearance: () => "light",
@@ -1475,7 +1480,7 @@ it("keeps an unsaved browser draft mounted when rolling back MailCraft for Mac",
 });
 
 // A listing whose version is its title, with loads that a test can hold back and release late.
-async function openListing(name: string) {
+async function openListing(name: string, approved = false) {
   vi.clearAllMocks();
   const app = editors.find((entry) => entry.id === "excalidraw")!;
   // The launcher remembers shown versions per workspace for the whole session.
@@ -1485,7 +1490,8 @@ async function openListing(name: string) {
   const proposal = (title: string) => ({
     proposalStamp: title,
     proposalDigest: digest(title),
-    receipt: { id: "receipt", status: "rejected" },
+    destination: { account: "b".repeat(64), repo: "author/mods", path: "mods/buttons" },
+    receipt: { id: "receipt", status: approved && title === "Original" ? "approved" : "rejected" },
     modDraft: {
       mod: { app: app.id, base: "a".repeat(40), patch: "-initial\n+focused" },
       listing: { title, summary: "One panel.", extras: { icon: "🎯" }, tags: [], screenshots: [] },
@@ -1495,6 +1501,7 @@ async function openListing(name: string) {
     if (request.action === "sourceDraft")
       return { draftDigest: "", hasProposal: !!listing.title, proposalStamp: listing.title };
     if (request.action !== "modProposal") return {};
+    if (!listing.title) throw new Error("Listing removed");
     const edit = request.listingEdit as { title: string } | undefined;
     if (edit) {
       if (request.reviewedDigest !== digest(listing.title)) throw new Error("Listing changed.");
@@ -1534,6 +1541,61 @@ async function openListing(name: string) {
   await shows("Original");
   return { screen, view, pane, shows, listing, workspace, digest };
 }
+
+it.each([
+  ["Publish on GitHub", "modPublish"],
+  ["Export ZIP", "modExportZip"],
+  ["Withdraw", "modWithdraw"],
+] as const)(
+  "holds listing refreshes during %s and shows only the new listing's status",
+  async (label, action) => {
+    const { screen, pane, listing, workspace, shows } = await openListing(action, true);
+    await using _screen = screen;
+    const pending = Promise.withResolvers<Record<string, unknown>>();
+    const button = pane.getByRole("button", { name: new RegExp(label + "$") });
+    mocks.source.mockImplementationOnce(() => pending.promise);
+    await button.click();
+    await vi.waitFor(() =>
+      expect(mocks.source).toHaveBeenCalledWith(expect.objectContaining({ action })),
+    );
+    listing.title = "Changed";
+    showModListing(workspace, "listing");
+    await page.viewport(1179, 800);
+    await expect.element(button).toBeDisabled();
+    await expect.element(pane.getByRole("button", { name: "Edit details" })).toBeDisabled();
+    await shows("Original");
+    pending.resolve({
+      receipt: {
+        id: "receipt",
+        repo: "author/mods",
+        status: action === "modWithdraw" ? "withdrawn" : "approved",
+      },
+    });
+    await shows("Changed");
+    await expect.element(pane.getByText("Rejected", { exact: true })).toBeVisible();
+    expect(pane.getByText("Published", { exact: true }).query()).toBeNull();
+  },
+);
+
+it("hides Withdraw after a failed save until the edit form closes", async () => {
+  const { screen, pane, listing, shows } = await openListing("failed-edit", true);
+  await using _screen = screen;
+  await pane.getByRole("button", { name: "Edit details" }).click();
+  listing.title = "Changed";
+  await pane.getByRole("button", { name: "Save details" }).click();
+  await expect.element(pane.getByRole("alert")).toHaveTextContent("Listing changed.");
+  expect(pane.getByRole("button", { name: "Withdraw" }).query()).toBeNull();
+  await pane.getByRole("button", { name: "Cancel" }).click();
+  await shows("Changed");
+});
+
+it("clears a visible listing created and removed in the same turn", async () => {
+  const { screen, pane, listing, view } = await openListing("created-and-removed");
+  await using _screen = screen;
+  listing.title = "";
+  await screen.rerender(view(1));
+  await expect.element(pane).toMatchTextContent("Listing removed");
+});
 
 it("ignores older listing reads once editing or a newer read starts", async () => {
   const { screen, pane, shows, listing, workspace, digest } = await openListing("reads");
