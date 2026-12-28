@@ -23962,6 +23962,11 @@
   "780db219fe9a1902": "Search mods",
   "9c238cea9c7e441f": ["Restored previous ", ["name"], " profile files."],
   "031725b662a715e1": "Built-in options",
+  "0c00c8462677abeb": [
+    "Recordings silent? Turn on ",
+    ["name"],
+    " in System Settings > Privacy & Security > Microphone."
+  ],
   "7bb0f18808f55db1": ["Customize ", ["name"], " any way you like"],
   "dd281cc9c32ebcec": "Describe a change and work with an agent to make it yours.",
   "4c83d71d24ea15dd": "Go to app",

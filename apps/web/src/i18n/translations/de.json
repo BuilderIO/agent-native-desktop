@@ -24314,6 +24314,11 @@
   "780db219fe9a1902": "Search mods",
   "9c238cea9c7e441f": ["Restored previous ", ["name"], " profile files."],
   "031725b662a715e1": "Built-in options",
+  "0c00c8462677abeb": [
+    "Aufnahmen stumm? Aktiviere ",
+    ["name"],
+    " unter Systemeinstellungen > Datenschutz & Sicherheit > Mikrofon."
+  ],
   "7bb0f18808f55db1": ["Passe ", ["name"], " nach deinen Wünschen an"],
   "dd281cc9c32ebcec": "Beschreibe eine Änderung und setze sie mit einem Agenten um.",
   "4c83d71d24ea15dd": "Go to app",

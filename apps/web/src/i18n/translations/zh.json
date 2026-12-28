@@ -22707,6 +22707,11 @@
   "780db219fe9a1902": "Search mods",
   "9c238cea9c7e441f": ["Restored previous ", ["name"], " profile files."],
   "031725b662a715e1": "Built-in options",
+  "0c00c8462677abeb": [
+    "录音没有声音？请在“系统设置”>“隐私与安全性”>“麦克风”中打开 ",
+    ["name"],
+    "。"
+  ],
   "7bb0f18808f55db1": ["随心定制 ", ["name"]],
   "dd281cc9c32ebcec": "描述想要的改动，和智能体一起实现。",
   "4c83d71d24ea15dd": "Go to app",
