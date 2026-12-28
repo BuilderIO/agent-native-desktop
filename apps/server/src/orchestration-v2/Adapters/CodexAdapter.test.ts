@@ -19,7 +19,6 @@ import {
   type OrchestrationV2ProviderThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2RuntimeRequest,
-  type ProviderApprovalDecision,
   ProviderInstanceId,
   ProviderSessionId,
   ProviderSetupError,
@@ -2666,83 +2665,163 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  it.effect("stops asking for commands the user allowed for the session", () =>
-    Effect.gen(function* () {
-      const decisions: Array<[string, unknown]> = [];
-      let turnIndex = 0;
-      const patchReceived = yield* Deferred.make<void>();
-      const { harness, thread } = yield* openCodexHarness({
-        scenario: "codex-session-approvals",
-        client: {
-          onTurnStart: ({ threadId, turnId, controller }) =>
-            Effect.gen(function* () {
-              const current = turnIndex++;
-              const ask = (kind: "commandExecution" | "fileChange", itemId: string) =>
-                controller
-                  .sendServerRequest(`item/${kind}/requestApproval`, {
-                    threadId,
-                    turnId,
-                    itemId,
-                    startedAtMs: 1_782_622_441_000,
-                    ...(kind === "commandExecution" ? { command: `cat ${itemId}` } : {}),
-                  })
-                  .pipe(Effect.tap((res) => Effect.sync(() => decisions.push([itemId, res]))));
-              if (current === 0) {
-                yield* ask("commandExecution", "first-command");
-                // Leave first-patch pending across turn 0 completion into turn 1 (full-access).
-                yield* controller.schedule(ask("fileChange", "first-patch"));
-                yield* Deferred.await(patchReceived);
-                yield* ask("commandExecution", "second-command");
-              } else if (current === 2) {
-                yield* ask("commandExecution", "third-command");
-                yield* ask("fileChange", "second-patch");
-              }
-              yield* controller.completeTurn({ threadId, turnId, status: "completed" });
-            }),
-        },
-      });
-      const seen = new Set<string>();
-      const answerNext = (
-        expectedCount: number,
-        kind: "command" | "file-change",
-        decision: ProviderApprovalDecision,
-      ) =>
-        Effect.gen(function* () {
-          const request = yield* harness.awaitRequest(
-            (candidate) =>
-              candidate.status === "pending" && candidate.kind === kind && !seen.has(candidate.id),
+  it.effect.each(["modern", "legacy"])(
+    "asks again for a sandbox retry and the same command outside the project (%s)",
+    (protocol) =>
+      Effect.gen(function* () {
+        const decisions: unknown[] = [];
+        const { thread, harness } = yield* openCodexHarness({
+          scenario: "supervised-scope-" + protocol,
+          runtimePolicy: { runtimeMode: "approval-required", cwd: "/workspace" },
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                for (const [itemId, cwd] of [
+                  ["first", "/workspace"],
+                  ["write", "/workspace"],
+                  ["write", "/workspace"],
+                  ["outside", "/other"],
+                ] as const) {
+                  const command = "printf two >> src/main.tsx";
+                  decisions.push(
+                    protocol === "modern"
+                      ? yield* controller.sendServerRequest(
+                          "item/commandExecution/requestApproval",
+                          { threadId, turnId, itemId, cwd, command, startedAtMs: 1 },
+                        )
+                      : yield* controller.sendServerRequest("execCommandApproval", {
+                          conversationId: threadId,
+                          callId: itemId,
+                          cwd,
+                          command: [command],
+                          parsedCmd: [],
+                        }),
+                  );
+                }
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+          },
+        });
+        const turn = yield* thread.startTurn("Write to the scratch project.");
+        const seen = new Set<string>();
+        for (const decision of ["acceptForSession", "accept", "decline", "decline"] as const) {
+          const request = yield* turn
+            .awaitRequest((r) => !seen.has(r.id))
+            .pipe(Effect.raceFirst(turn.awaitTerminal().pipe(Effect.as(null))));
+          assert.isNotNull(request, "command ran without the required approval");
+          const item = harness
+            .turnItems()
+            .find((entry) => entry.type === "approval_request" && entry.requestId === request.id);
+          assert.deepEqual(
+            item?.type === "approval_request" && item.options?.map((option) => option.decision),
+            ["cancel", "decline", "accept"],
           );
           seen.add(request.id);
-          assert.equal(harness.requests().length, expectedCount);
-          yield* harness.session.respondToRuntimeRequest({ requestId: request.id, decision });
+          yield* turn.respond({ requestId: request.id, decision });
+        }
+        yield* turn.awaitTerminal();
+        const yes = { decision: protocol === "modern" ? "accept" : "approved" };
+        const no = {
+          decision:
+            protocol === "modern"
+              ? "decline"
+              : { denied: { rejection: "User declined the request." } },
+        };
+        assert.deepEqual(decisions, [yes, yes, no, no]);
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
+  it.effect(
+    "keeps session permissions scoped across patch and command requests on later turns",
+    () =>
+      Effect.gen(function* () {
+        const decisions: unknown[] = [];
+        const permissions = { fileSystem: { write: ["/workspace/src"] } };
+        let round = 0;
+        const { thread, controller } = yield* openCodexHarness({
+          scenario: "codex-session-approvals",
+          runtimePolicy: { runtimeMode: "approval-required" },
+          client: {
+            onTurnStart: ({ threadId, turnId, controller }) =>
+              Effect.gen(function* () {
+                const base = { threadId, turnId, startedAtMs: 1 };
+                if (round++ === 0) {
+                  decisions.push(
+                    yield* controller.sendServerRequest("item/fileChange/requestApproval", {
+                      ...base,
+                      itemId: "patch",
+                    }),
+                  );
+                  decisions.push(
+                    yield* controller.sendServerRequest("item/permissions/requestApproval", {
+                      ...base,
+                      itemId: "paths",
+                      cwd: "/workspace",
+                      permissions,
+                    }),
+                  );
+                  decisions.push(
+                    yield* controller.sendServerRequest("item/commandExecution/requestApproval", {
+                      ...base,
+                      itemId: "shell",
+                      cwd: "/workspace",
+                      command: "printf two >> src/main.tsx",
+                    }),
+                  );
+                } else {
+                  decisions.push(
+                    yield* controller.sendServerRequest("item/fileChange/requestApproval", {
+                      ...base,
+                      itemId: "outside-patch",
+                      grantRoot: "/qa-outside",
+                    }),
+                  );
+                  decisions.push(
+                    yield* controller.sendServerRequest("item/commandExecution/requestApproval", {
+                      ...base,
+                      itemId: "outside-shell",
+                      cwd: "/qa-outside",
+                      command: "printf two >> src/main.tsx",
+                    }),
+                  );
+                }
+                yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              }),
+          },
         });
-
-      const t1 = yield* thread.startTurn("Review round 1.", {
-        runtimePolicy: { runtimeMode: "approval-required" },
-      });
-      yield* answerNext(1, "command", "acceptForSession");
-      // second-command auto-approves for session; first-patch stays pending.
-      yield* harness.awaitRequest((r) => r.kind === "file-change");
-      yield* Deferred.succeed(patchReceived, undefined);
-      yield* t1.awaitTerminal();
-
-      const t2 = yield* thread.startTurn("Review round 2.", {
-        runtimePolicy: { runtimeMode: "full-access" },
-      });
-      yield* answerNext(2, "file-change", "acceptForSession");
-      yield* t2.awaitTerminal();
-
-      // Leaving full-access back to approval-required resets session grants.
-      const t3 = yield* thread.startTurn("Review round 3.", {
-        runtimePolicy: { runtimeMode: "approval-required" },
-      });
-      yield* answerNext(3, "command", "accept");
-      yield* answerNext(4, "file-change", "accept");
-      yield* t3.awaitTerminal();
-
-      assert.lengthOf(harness.requests(), 4);
-      assert.deepInclude(decisions, ["second-command", { decision: "acceptForSession" }]);
-    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+        for (const cwd of ["/workspace", "/qa-outside"]) {
+          const turn = yield* thread.startTurn("Update the file.", {
+            runtimePolicy: { runtimeMode: "approval-required", cwd },
+          });
+          const seen = new Set<string>();
+          for (const kind of cwd === "/workspace"
+            ? ["file-change", "file-change", "command"]
+            : ["file-change", "command"]) {
+            const request = yield* turn
+              .awaitRequest((r) => !seen.has(r.id))
+              .pipe(Effect.raceFirst(turn.awaitTerminal().pipe(Effect.as(null))));
+            assert.isNotNull(request);
+            assert.equal(request.kind, kind);
+            seen.add(request.id);
+            yield* turn.respond({
+              requestId: request.id,
+              decision: cwd === "/workspace" ? "acceptForSession" : "decline",
+            });
+          }
+          yield* turn.awaitTerminal();
+        }
+        assert.deepEqual(decisions, [
+          { decision: "accept" },
+          { permissions, scope: "session" },
+          { decision: "accept" },
+          { decision: "decline" },
+          { decision: "decline" },
+        ]);
+        const starts = controller.requests().filter((r) => r.method === "turn/start");
+        assert.lengthOf(starts, 2);
+        for (const start of starts)
+          assert.nestedPropertyVal(start.params, "sandboxPolicy.type", "readOnly");
+      }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 });
 

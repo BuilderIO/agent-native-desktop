@@ -714,10 +714,9 @@ function approvalDecisionToLegacyReviewDecision(
 ): CodexSchema.ExecCommandApprovalResponse__ReviewDecision {
   switch (decision) {
     case "accept":
-      return "approved";
     case "acceptForSession":
     case "acceptAlways":
-      return "approved_for_session";
+      return "approved";
     case "decline":
       return { denied: { rejection: "User declined the request." } };
     case "cancel":
@@ -1559,6 +1558,7 @@ interface ActiveCodexTurnContext extends CodexSteerState {
   readonly runningWebSearchItems: Map<string, CodexWebSearchItem>;
   // Modern approval requests omit paths; keep the kinds without retaining patch bodies.
   readonly fileChangeKindsByItem: Map<string, CodexFileChangeKinds>;
+  readonly approvalAttempts: Map<string, number>;
   readonly messagePhases: Map<string, "commentary" | "partial_answer" | "final_answer">;
   readonly asyncMessageIds: Set<string>;
   readonly itemPositions: Map<
@@ -2906,11 +2906,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             hasT3Mcp: previous?.hasT3Mcp ?? hasT3Mcp,
           });
         };
-        /** Codex acceptForSession covers only the exact command or patch, not future commands. */
-        const sessionApprovals = new Map<
-          string,
-          { readonly runtimeMode: RuntimeMode; readonly kinds: Set<ProviderRequestKind> }
-        >();
         // `codex resume` and the Codex app list the native name. A failed rename, including on a
         // Codex without thread/name/set, is forgotten so the next turn sends it again.
         const appliedThreadNames = new Map<string, string>();
@@ -2925,29 +2920,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           if (renamed) appliedThreadNames.set(threadId, name);
           else appliedThreadNames.delete(threadId);
         });
-        /** Bind answers to the request's approval set so mode changes invalidate late answers. */
-        const endSessionApprovalsOnModeChange = (context: ActiveCodexTurnContext) => {
-          const nativeThreadId = context.providerThread.nativeThreadRef?.nativeId;
-          if (
-            nativeThreadId != null &&
-            sessionApprovals.get(nativeThreadId)?.runtimeMode !==
-              context.input.runtimePolicy.runtimeMode
-          ) {
-            sessionApprovals.delete(nativeThreadId);
-          }
-        };
-        const sessionAllowance = (
-          nativeThreadId: string,
-          context: ActiveCodexTurnContext,
-        ): Set<ProviderRequestKind> => {
-          const runtimeMode = context.input.runtimePolicy.runtimeMode;
-          const allowed = sessionApprovals.get(nativeThreadId);
-          if (allowed?.runtimeMode === runtimeMode) return allowed.kinds;
-          if (allowed !== undefined) return new Set();
-          const kinds = new Set<ProviderRequestKind>();
-          sessionApprovals.set(nativeThreadId, { runtimeMode, kinds });
-          return kinds;
-        };
         /** Retain settled contexts while background commands run so late item events still project. */
         const settledTurns = yield* Ref.make(new Map<string, ActiveCodexTurnContext>());
         const runningCommandItemsByTurn = yield* Ref.make(
@@ -3399,6 +3371,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             startedAt: input.startedAt,
             itemPositions: new Map(),
             fileChangeKindsByItem: new Map(),
+            approvalAttempts: new Map(),
             messagePhases: new Map(),
             asyncMessageIds: new Set(),
             runningCompactionItemIds: new Set(),
@@ -3430,7 +3403,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             return next;
           });
           beginTurnTokenUsage(context);
-          endSessionApprovalsOnModeChange(context);
           yield* Ref.update(activeTurns, (current) => {
             const updated = new Map(current);
             updated.set(input.nativeTurnId, context);
@@ -4201,13 +4173,13 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               startedAt: turn.startedAt,
               itemPositions: new Map(),
               fileChangeKindsByItem: new Map(),
+              approvalAttempts: new Map(),
               messagePhases: new Map(),
               asyncMessageIds: new Set(),
               runningCompactionItemIds: new Set(),
               runningWebSearchItems: new Map(),
             };
             beginTurnTokenUsage(activeContext);
-            endSessionApprovalsOnModeChange(activeContext);
             yield* Ref.update(activeTurns, (current) => {
               const updated = new Map(current);
               updated.set(turn.nativeTurnId, activeContext);
@@ -7212,6 +7184,78 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           }).pipe(Effect.orDie, turnTerminalizationPermit.withPermits(1)),
         );
 
+        // Even a first command callback without a reason can authorize unsandboxed execution.
+        // Only permissions/requestApproval describes a reusable permission scope.
+        const approveOnce = Effect.fn("CodexAdapter.approveOnce")(function* (
+          context: ActiveCodexTurnContext,
+          itemId: string,
+          requestKind: "command" | "file-change",
+          prompt: string | undefined,
+          reason: string | null | undefined,
+          approvalId?: string | null,
+        ) {
+          const attempt = context.approvalAttempts.get(itemId) ?? 0;
+          context.approvalAttempts.set(itemId, attempt + 1);
+          const id = approvalId ?? itemId;
+          const artifacts = yield* buildApprovalRequestArtifacts({
+            context,
+            nativeItemId: itemId,
+            nativeRequestId: attempt === 0 ? id : `${id}:retry:${attempt}`,
+            requestKind,
+            prompt: prompt ?? null,
+            reason:
+              reason ||
+              (attempt > 0
+                ? "Codex is asking to retry this operation with more access."
+                : undefined),
+            options: [
+              { decision: "cancel", label: "Cancel" },
+              { decision: "decline", label: "Decline" },
+              { decision: "accept", label: "Approve" },
+            ],
+          });
+          const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
+          yield* Ref.update(pendingRuntimeRequests, (current) => {
+            const updated = new Map(current);
+            updated.set(String(artifacts.request.id), {
+              type: "approval",
+              requestKind,
+              decision,
+            });
+            return updated;
+          });
+          yield* emitProviderEvent({
+            type: "node.updated",
+            driver: CODEX_PROVIDER,
+            node: artifacts.node,
+          });
+          yield* emitProviderEvent({
+            type: "turn_item.updated",
+            driver: CODEX_PROVIDER,
+            turnItem: artifacts.turnItem,
+          });
+          yield* emitProviderEvent({
+            type: "runtime_request.updated",
+            driver: CODEX_PROVIDER,
+            threadId: artifacts.node.threadId,
+            runtimeRequest: artifacts.request,
+          });
+
+          const resolved = yield* Deferred.await(decision).pipe(
+            Effect.ensuring(
+              Ref.update(pendingRuntimeRequests, (current) => {
+                const updated = new Map(current);
+                updated.delete(String(artifacts.request.id));
+                return updated;
+              }),
+            ),
+          );
+          // Older clients can still send a session choice.
+          if (resolved === "acceptForSession" || resolved === "acceptAlways")
+            return "accept" as const;
+          return resolved;
+        });
+
         yield* client.handleServerRequest("item/commandExecution/requestApproval", (payload) =>
           Effect.gen(function* () {
             const context = yield* awaitActiveTurn(payload.turnId);
@@ -7234,63 +7278,15 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 decision: "accept",
               } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
             }
-            const allowance = sessionAllowance(payload.threadId, context);
-            if (allowance.has("command")) {
-              return {
-                decision: "acceptForSession",
-              } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
-            }
-
-            const nativeRequestId = payload.approvalId ?? payload.itemId;
-            const artifacts = yield* buildApprovalRequestArtifacts({
-              context,
-              nativeItemId: payload.itemId,
-              nativeRequestId,
-              requestKind: "command",
-              prompt: codexCommandApprovalPrompt(payload) ?? null,
-              reason: payload.reason,
-            });
-            const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
-            yield* Ref.update(pendingRuntimeRequests, (current) => {
-              const updated = new Map(current);
-              updated.set(String(artifacts.request.id), {
-                type: "approval",
-                requestKind: "command",
-                decision,
-              });
-              return updated;
-            });
-            yield* emitProviderEvent({
-              type: "node.updated",
-              driver: CODEX_PROVIDER,
-              node: artifacts.node,
-            });
-            yield* emitProviderEvent({
-              type: "turn_item.updated",
-              driver: CODEX_PROVIDER,
-              turnItem: artifacts.turnItem,
-            });
-            yield* emitProviderEvent({
-              type: "runtime_request.updated",
-              driver: CODEX_PROVIDER,
-              threadId: artifacts.node.threadId,
-              runtimeRequest: artifacts.request,
-            });
-
-            const resolved = yield* Deferred.await(decision).pipe(
-              Effect.ensuring(
-                Ref.update(pendingRuntimeRequests, (current) => {
-                  const updated = new Map(current);
-                  updated.delete(String(artifacts.request.id));
-                  return updated;
-                }),
-              ),
-            );
-            if (resolved === "acceptForSession" || resolved === "acceptAlways") {
-              allowance.add("command");
-            }
             return {
-              decision: resolved === "acceptAlways" ? "acceptForSession" : resolved,
+              decision: yield* approveOnce(
+                context,
+                payload.itemId,
+                "command",
+                codexCommandApprovalPrompt(payload),
+                payload.reason,
+                payload.approvalId,
+              ),
             } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
           }).pipe(Effect.orDie),
         );
@@ -7304,66 +7300,17 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 payload,
               );
             }
-            const allowance = sessionAllowance(payload.threadId, context);
-            if (allowance.has("file-change")) {
-              return {
-                decision: "acceptForSession",
-              } satisfies CodexSchema.FileChangeRequestApprovalResponse;
-            }
-
-            const artifacts = yield* buildApprovalRequestArtifacts({
-              context,
-              nativeItemId: payload.itemId,
-              nativeRequestId: payload.itemId,
-              requestKind: "file-change",
-              prompt:
+            return {
+              decision: yield* approveOnce(
+                context,
+                payload.itemId,
+                "file-change",
                 codexFileChangeApprovalPrompt({
                   ...payload,
                   fileChanges: context.fileChangeKindsByItem.get(payload.itemId) ?? {},
-                }) ?? null,
-              reason: payload.reason,
-            });
-            const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
-            yield* Ref.update(pendingRuntimeRequests, (current) => {
-              const updated = new Map(current);
-              updated.set(String(artifacts.request.id), {
-                type: "approval",
-                requestKind: "file-change",
-                decision,
-              });
-              return updated;
-            });
-            yield* emitProviderEvent({
-              type: "node.updated",
-              driver: CODEX_PROVIDER,
-              node: artifacts.node,
-            });
-            yield* emitProviderEvent({
-              type: "turn_item.updated",
-              driver: CODEX_PROVIDER,
-              turnItem: artifacts.turnItem,
-            });
-            yield* emitProviderEvent({
-              type: "runtime_request.updated",
-              driver: CODEX_PROVIDER,
-              threadId: artifacts.node.threadId,
-              runtimeRequest: artifacts.request,
-            });
-
-            const resolved = yield* Deferred.await(decision).pipe(
-              Effect.ensuring(
-                Ref.update(pendingRuntimeRequests, (current) => {
-                  const updated = new Map(current);
-                  updated.delete(String(artifacts.request.id));
-                  return updated;
                 }),
+                payload.reason,
               ),
-            );
-            if (resolved === "acceptForSession" || resolved === "acceptAlways") {
-              allowance.add("file-change");
-            }
-            return {
-              decision: resolved === "acceptAlways" ? "acceptForSession" : resolved,
             } satisfies CodexSchema.FileChangeRequestApprovalResponse;
           }).pipe(Effect.orDie),
         );
@@ -7617,67 +7564,15 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 payload,
               );
             }
-            const allowance = sessionAllowance(payload.conversationId, context);
-            if (allowance.has("command")) {
-              return {
-                decision: "approved_for_session",
-              } satisfies CodexSchema.ExecCommandApprovalResponse;
-            }
-
-            const nativeRequestId = payload.approvalId ?? payload.callId;
-            const artifacts = yield* buildApprovalRequestArtifacts({
+            const decision = yield* approveOnce(
               context,
-              nativeItemId: payload.callId,
-              nativeRequestId,
-              requestKind: "command",
-              prompt:
-                codexCommandApprovalPrompt({
-                  command: payload.command.join(" "),
-                  cwd: payload.cwd,
-                }) ?? null,
-              reason: payload.reason,
-            });
-            const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
-            yield* Ref.update(pendingRuntimeRequests, (current) => {
-              const updated = new Map(current);
-              updated.set(String(artifacts.request.id), {
-                type: "approval",
-                requestKind: "command",
-                decision,
-              });
-              return updated;
-            });
-            yield* emitProviderEvent({
-              type: "node.updated",
-              driver: CODEX_PROVIDER,
-              node: artifacts.node,
-            });
-            yield* emitProviderEvent({
-              type: "turn_item.updated",
-              driver: CODEX_PROVIDER,
-              turnItem: artifacts.turnItem,
-            });
-            yield* emitProviderEvent({
-              type: "runtime_request.updated",
-              driver: CODEX_PROVIDER,
-              threadId: artifacts.node.threadId,
-              runtimeRequest: artifacts.request,
-            });
-
-            const resolved = yield* Deferred.await(decision).pipe(
-              Effect.ensuring(
-                Ref.update(pendingRuntimeRequests, (current) => {
-                  const updated = new Map(current);
-                  updated.delete(String(artifacts.request.id));
-                  return updated;
-                }),
-              ),
+              payload.callId,
+              "command",
+              codexCommandApprovalPrompt({ ...payload, command: payload.command.join(" ") }),
+              payload.reason,
             );
-            if (resolved === "acceptForSession" || resolved === "acceptAlways") {
-              allowance.add("command");
-            }
             return {
-              decision: approvalDecisionToLegacyReviewDecision(resolved),
+              decision: approvalDecisionToLegacyReviewDecision(decision),
             } satisfies CodexSchema.ExecCommandApprovalResponse;
           }).pipe(Effect.orDie),
         );
@@ -7691,62 +7586,15 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 payload,
               );
             }
-            const allowance = sessionAllowance(payload.conversationId, context);
-            if (allowance.has("file-change")) {
-              return {
-                decision: "approved_for_session",
-              } satisfies CodexSchema.ApplyPatchApprovalResponse;
-            }
-
-            const artifacts = yield* buildApprovalRequestArtifacts({
+            const decision = yield* approveOnce(
               context,
-              nativeItemId: payload.callId,
-              nativeRequestId: payload.callId,
-              requestKind: "file-change",
-              prompt: codexFileChangeApprovalPrompt(payload) ?? null,
-              reason: payload.reason,
-            });
-            const decision = yield* Deferred.make<ProviderApprovalDecision, never>();
-            yield* Ref.update(pendingRuntimeRequests, (current) => {
-              const updated = new Map(current);
-              updated.set(String(artifacts.request.id), {
-                type: "approval",
-                requestKind: "file-change",
-                decision,
-              });
-              return updated;
-            });
-            yield* emitProviderEvent({
-              type: "node.updated",
-              driver: CODEX_PROVIDER,
-              node: artifacts.node,
-            });
-            yield* emitProviderEvent({
-              type: "turn_item.updated",
-              driver: CODEX_PROVIDER,
-              turnItem: artifacts.turnItem,
-            });
-            yield* emitProviderEvent({
-              type: "runtime_request.updated",
-              driver: CODEX_PROVIDER,
-              threadId: artifacts.node.threadId,
-              runtimeRequest: artifacts.request,
-            });
-
-            const resolved = yield* Deferred.await(decision).pipe(
-              Effect.ensuring(
-                Ref.update(pendingRuntimeRequests, (current) => {
-                  const updated = new Map(current);
-                  updated.delete(String(artifacts.request.id));
-                  return updated;
-                }),
-              ),
+              payload.callId,
+              "file-change",
+              codexFileChangeApprovalPrompt(payload),
+              payload.reason,
             );
-            if (resolved === "acceptForSession" || resolved === "acceptAlways") {
-              allowance.add("file-change");
-            }
             return {
-              decision: approvalDecisionToLegacyReviewDecision(resolved),
+              decision: approvalDecisionToLegacyReviewDecision(decision),
             } satisfies CodexSchema.ApplyPatchApprovalResponse;
           }).pipe(Effect.orDie),
         );
@@ -8969,6 +8817,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             startedAt: now,
             itemPositions: new Map(),
             fileChangeKindsByItem: new Map(),
+            approvalAttempts: new Map(),
             messagePhases: new Map(),
             asyncMessageIds: new Set(),
             runningCompactionItemIds: new Set(),
@@ -10345,7 +10194,6 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           unloadThread: Effect.fn("CodexAdapter.unloadThread")(
             function* (unloadInput) {
               const nativeThreadId = yield* getNativeThreadId(unloadInput.providerThread);
-              sessionApprovals.delete(nativeThreadId);
               // Another writer can take an unloaded thread, so its goal is no longer T3's to pause.
               restartLoads.delete(nativeThreadId);
               // Archive also unloads, inline and without thread/closed; resumeNativeThread
