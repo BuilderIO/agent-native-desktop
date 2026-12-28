@@ -63,6 +63,7 @@ import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
 import { KDENLIVE_NATIVE_MANIFEST } from "./KdenliveSupport.ts";
+import { FIREFOX_NATIVE_MANIFEST } from "./FirefoxSupport.ts";
 import { ANARLOG_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/AnarlogSupport.ts";
 import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
@@ -117,25 +118,31 @@ const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 import type {
   NativeExternalStoredState,
   NativeExternalProfileCleanupResult,
-  NativeExternalAppId,
+  NativeExternalAppId as UpstreamNativeExternalAppId,
   NativeExternalLaunchOptions,
-  NativeExternalAppStatus,
-  NativeExternalEditSession,
+  NativeExternalAppStatus as UpstreamNativeExternalAppStatus,
+  NativeExternalEditSession as UpstreamNativeExternalEditSession,
   ManagedJsonKeyRecord,
   ManagedJsonParentRecord,
-  NativeExternalManifest,
+  NativeExternalManifest as UpstreamNativeExternalManifest,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
+export type NativeExternalAppId = UpstreamNativeExternalAppId | "firefox";
+export type NativeExternalAppStatus = Omit<UpstreamNativeExternalAppStatus, "id"> & {
+  readonly id: NativeExternalAppId;
+};
+export type NativeExternalEditSession = Omit<UpstreamNativeExternalEditSession, "status"> & {
+  readonly status: NativeExternalAppStatus;
+};
+export type NativeExternalManifest = Omit<UpstreamNativeExternalManifest, "id"> & {
+  readonly id: NativeExternalAppId;
+};
 export type {
-  NativeExternalAppId,
   NativeExternalLaunchOptions,
   NativeExternalModSpec,
-  NativeExternalAppStatus,
-  NativeExternalEditSession,
   ManagedJsonKeyRecord,
   ManagedJsonParentRecord,
   NativeExternalStoredState,
   NativeExternalProfileCleanupResult,
-  NativeExternalManifest,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
 export class MeetilyModelsRequired extends Schema.TaggedError<MeetilyModelsRequired>()(
   "MeetilyModelsRequired",
@@ -252,6 +259,7 @@ const OWN_PERMISSION_APPS: ReadonlySet<NativeExternalAppId> = new Set([
   "meetily",
   "mixxx",
   "zen",
+  "firefox",
 ]);
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
@@ -517,7 +525,8 @@ function run([pid, executable, bundle, identifier]) {
  * Browsers that open a window in the running copy when started again on the same profile. A
  * macOS reopen event would do it too, but asks the person for permission to control the app.
  */
-const reopensWindow = (id: NativeExternalAppId) => id === "brave" || id === "zen";
+const reopensWindow = (id: NativeExternalAppId) =>
+  id === "brave" || id === "zen" || id === "firefox";
 
 /** Zen's isolation flags make a second start ignore the running copy; the profile still pins it. */
 function reopenLaunch(args: readonly string[], env: NodeJS.ProcessEnv) {
@@ -2514,6 +2523,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   },
   meetily: meetilyManifest(meetilyToolListings),
   ...NATIVE_BROWSER_MANIFESTS,
+  firefox: FIREFOX_NATIVE_MANIFEST,
 };
 
 export function isNativeExternalAppId(id: string): id is NativeExternalAppId {
@@ -2997,7 +3007,9 @@ function createSingleNativeExternalApp(
   async function readRunningLaunch(): ReturnType<typeof readRecordedLaunch> {
     return (
       (await readRecordedLaunch()) ??
-      (manifest.id === "zen" ? await findRestartedZen().catch(() => null) : null)
+      (manifest.id === "zen" || manifest.id === "firefox"
+        ? await findRestartedZen().catch(() => null)
+        : null)
     );
   }
 
@@ -4456,11 +4468,16 @@ function run([id]) {
         await install();
     }
     return serialize(async () => {
-      const resolvedOptions = await resolveBrowserLaunchOptions(
-        manifest.id,
-        manifest.name,
-        options,
-      );
+      const resolvedOptions =
+        manifest.id === "firefox"
+          ? options?.localExtensionDirs?.length
+            ? (() => {
+                throw new Error(
+                  "Firefox does not support loading unpacked local WebExtensions via CLI flags without modifying its signed bundle.",
+                );
+              })()
+            : {}
+          : await resolveBrowserLaunchOptions(manifest.id, manifest.name, options);
       await recoverCompositor();
       let unverified = false;
       const detected = await detectInstall(() => {
@@ -4511,6 +4528,7 @@ function run([id]) {
         "openwhispr",
         "anarlog",
         "kdenlive",
+        "firefox",
       ].includes(manifest.id);
       if (
         running &&

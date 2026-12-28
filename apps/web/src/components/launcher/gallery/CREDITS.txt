@@ -2540,3 +2540,17 @@ SOFTWARE.
 Anarlog · ../icons/hosted/anarlog.svg
 Original speech bubble and waveform artwork for this independent integration.
 Anarlog 2.0.22 · https://github.com/fastrepl/anarlog
+
+Firefox · ../icons/hosted/firefox.svg, firefox-1.webp, firefox-2.webp
+Official Mozilla Firefox icon and screenshots of Firefox on macOS viewing public NASA Science pages (science.nasa.gov). Firefox is a trademark of the Mozilla Foundation. No endorsement is implied.
+https://www.firefox.com/en-US/
+https://github.com/mozilla-firefox/firefox
+
+ChartDB · ../icons/hosted/chartdb.png, chartdb-1.webp, chartdb-2.webp
+Official ChartDB icon and screenshots captured by us in ChartDB (AGPL-3.0) with a sample airline booking schema. Not endorsed by ChartDB.
+https://chartdb.io/
+https://github.com/chartdb/chartdb
+
+MAZANOKE · ../icons/hosted/mazanoke.png, mazanoke-1.webp, mazanoke-2.webp
+Official MAZANOKE icon and screenshots captured by us in MAZANOKE (GPL-3.0). Sample owl photo in mazanoke-1.webp: "Bubo bubo portrait" by indygnome (CC BY 2.0), https://commons.wikimedia.org/wiki/File:Bubo_bubo_portrait.jpg. Not endorsed by MAZANOKE.
+https://github.com/civilblur/mazanoke

@@ -63,6 +63,9 @@ import superproductivity from "./icons/hosted/super-productivity.png";
 import svgedit from "./icons/hosted/svgedit.svg";
 import worldmonitor from "./icons/hosted/worldmonitor.svg";
 import zed from "./icons/hosted/zed.png";
+import firefox from "./icons/hosted/firefox.svg";
+import chartdb from "./icons/hosted/chartdb.png";
+import mazanoke from "./icons/hosted/mazanoke.png";
 
 // For each new listing, check redistribution terms for the build we deliver, artwork
 // permissions and trademark rules separately. Record the sources and notices in gallery/CREDITS.txt.
@@ -132,6 +135,9 @@ const artwork = new Map([
   ["storybook", storybook],
   ["svgedit", svgedit],
   ["t3", t3],
+  ["firefox", firefox],
+  ["chartdb", chartdb],
+  ["mazanoke", mazanoke],
 ]);
 
 export function openAppArtwork(id: string) {

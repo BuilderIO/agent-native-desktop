@@ -36,6 +36,7 @@ const collections = [
       "svgedit",
       "jspaint",
       "compositor",
+      "mazanoke",
     ],
   },
   {
@@ -115,12 +116,13 @@ const collections = [
       "graphviz",
       "markmap",
       "jsoncrack",
+      "chartdb",
     ],
   },
   {
     id: "utilities",
     title: msg("Browsers and utilities"),
-    apps: ["zen", "brave", "rustyfiles", "syncthing", "open-webui", "worldmonitor"],
+    apps: ["zen", "brave", "firefox", "rustyfiles", "syncthing", "open-webui", "worldmonitor"],
   },
   {
     id: "communication",

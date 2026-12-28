@@ -30,6 +30,7 @@ function scope(app: Listing) {
   if (usesLocalWeb(app.id)) return "local";
   if (isNativeApp(app)) {
     if (app.id === "zen" || app.id === "brave") return "browser";
+    if (app.id === "firefox") return "firefox";
     if (app.id === "zed") return "zed";
     if (app.id === "ghostty") return "ghostty";
     if (app.id === "musescore") return "musescore";
@@ -92,6 +93,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Mods run in a local copy. Save your file before switching from the website, then reopen it.`;
       case "browser":
         return gt`Opens in a separate browser window. Mods change settings in its dedicated profile. They don’t rebuild the browser.`;
+      case "firefox":
+        return gt`Firefox opens in its own window with a separate profile. Your personal Firefox bookmarks, tabs and settings stay untouched.`;
       case "zed":
         return gt`Zed opens in its own native window with an isolated Agent-Native profile. Your personal Zed install and settings are never touched. Check the Mods tab for optional profile tweaks.`;
       case "ghostty":

@@ -25,7 +25,8 @@ export type NativeExternalAppId =
   | "anarlog"
   | "audacity"
   | "kdenlive"
-  | "mixxx";
+  | "mixxx"
+  | "firefox";
 
 export interface NativeExternalModStatus {
   readonly id: string;
@@ -69,6 +70,7 @@ export interface NativeExternalListing {
   readonly source: string;
   readonly website: string;
   readonly summary: string;
+  readonly alternative?: string;
   readonly category: string;
   /** List only verified native integrations with a working Get path. */
   readonly storeEnabled: boolean;
@@ -594,6 +596,18 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       },
     ],
   },
+  {
+    id: "firefox",
+    name: "Firefox",
+    version: "162.0.2",
+    source: "https://github.com/mozilla-firefox/firefox",
+    website: "https://www.firefox.com/en-US/",
+    summary: msg("Browse the web privately in a separate Firefox profile."),
+    alternative: "Google Chrome",
+    category: msg("Browser"),
+    storeEnabled: true,
+    mods: [],
+  },
 ];
 
 const listingById = new Map<string, NativeExternalListing>(
@@ -607,6 +621,7 @@ export const nativeExternalCatalog: readonly ArtcraftApp[] = nativeExternalListi
     get summary() {
       return m(entry.summary);
     },
+    ...(entry.alternative ? { alternative: entry.alternative } : {}),
     get category() {
       return m(entry.category);
     },

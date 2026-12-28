@@ -59,6 +59,9 @@ const apps = new Map([
     "musescore",
     "audacity",
     "kdenlive",
+    "firefox",
+    "chartdb",
+    "mazanoke",
   ].map((id) => [id, id] as const),
   ...firstPartyStoreApps,
 ]);

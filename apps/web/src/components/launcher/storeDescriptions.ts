@@ -800,6 +800,15 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "musescore-check-page-turns": msg(
     "Inspect laid-out page boundaries across your score or instrumental part and flag every page turn that lacks enough trailing and leading rest (or has a note tied across the break). Open Plugins > Check page turns, pick your minimum rest in beats, and jump straight to each tight page break with native selection without editing the score. Turn it off anytime to remove the QML plugin cleanly.",
   ),
+  firefox: msg(
+    "Firefox is a free, open-source web browser built around privacy and Reader View. Browse in a dedicated profile that stays completely separate from any Firefox bookmarks, tabs or settings you already have.",
+  ),
+  chartdb: msg(
+    "ChartDB is an open-source database diagram editor for mapping tables, relationships and SQL schemas locally. Paste SQL or build tables visually, organize them by color and export SQL without an account.",
+  ),
+  mazanoke: msg(
+    "MAZANOKE is an open-source image optimizer that shrinks and converts batches of photos directly on your Mac. Adjust quality, limit dimensions and convert JPG, PNG, WebP, HEIC or ICO files offline with nothing uploaded.",
+  ),
 };
 // Mac App Store style key features: a few scannable lines per app, shown under its overview.
 const bullets: Readonly<Record<string, readonly string[]>> = {
@@ -1445,6 +1454,24 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Supports standard USB MIDI DJ controllers and built-in deck effects"),
     msg("Optional Classic meters and Larger controls mods for readable booth setups"),
   ],
+  firefox: [
+    msg("Fast, independent browsing with Enhanced Tracking Protection"),
+    msg("Built-in Reader View for distraction-free articles"),
+    msg("Separate browser profile that never touches your personal Firefox"),
+    msg("Runs the verified official Mozilla release on your Mac"),
+  ],
+  chartdb: [
+    msg("Import existing schemas from SQL and edit tables visually"),
+    msg("Map table relationships and group schemas by color"),
+    msg("Export clean SQL, DBML, JSON, PNG or SVG locally"),
+    msg("Saves diagrams in your private desktop folder with no account needed"),
+  ],
+  mazanoke: [
+    msg("Shrink batches of JPG, PNG, WebP, HEIC and ICO images locally"),
+    msg("Control output quality and maximum width or height"),
+    msg("Compare file size savings and download images individually or together"),
+    msg("Runs offline with no sign-up and no uploads"),
+  ],
 };
 // A caveat that must stay visible beside the listing, such as an unofficial build or a required account.
 const notes: Readonly<Record<string, string>> = {
@@ -1580,6 +1607,15 @@ const notes: Readonly<Record<string, string>> = {
   ),
   storybook: msg(
     "Connects only to a local Storybook server you start yourself. Never scans ports or runs project scripts automatically.",
+  ),
+  firefox: msg(
+    "Runs the verified official Mozilla release (MPL-2.0) in a separate profile with no modified binary. Not endorsed by Mozilla.",
+  ),
+  chartdb: msg(
+    "Runs locally in a private tab with no account sign-in, cloud prompts or analytics.",
+  ),
+  mazanoke: msg(
+    "Processes every image locally in your private tab with no network uploads.",
   ),
 };
 // One line for rows, featured cards and detail headers. `descriptions` keeps the longer text.

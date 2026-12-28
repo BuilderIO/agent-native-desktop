@@ -84,6 +84,9 @@ const websites = new Map([
   ["mermaid", "https://mermaid.js.org/"],
   ["stackedit", "https://stackedit.io/"],
   ["jsoncrack", "https://jsoncrack.com/"],
+  ["firefox", "https://www.firefox.com/en-US/"],
+  ["chartdb", "https://chartdb.io/"],
+  ["mazanoke", "https://github.com/civilblur/mazanoke"],
 ]);
 const craftPages = new Set([
   "figcraft",

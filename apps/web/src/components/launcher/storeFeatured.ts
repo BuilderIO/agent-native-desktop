@@ -34,6 +34,9 @@ const desktopPitches = {
   helio: msg("Open-source music sequencer with exotic scales."),
   audacity: msg("Edit and record multitrack audio offline."),
   kdenlive: msg("Free and open-source video editor."),
+  firefox: msg("Browse privately in a separate Firefox profile."),
+  chartdb: msg("Design database diagrams and export SQL locally."),
+  mazanoke: msg("Shrink and convert images offline in your browser."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);
