@@ -24251,6 +24251,11 @@
   "780db219fe9a1902": "Search mods",
   "9c238cea9c7e441f": ["Restored previous ", ["name"], " profile files."],
   "031725b662a715e1": "Built-in options",
+  "0c00c8462677abeb": [
+    "¿Grabaciones en silencio? Activa ",
+    ["name"],
+    " en Ajustes del Sistema > Privacidad y seguridad > Micrófono."
+  ],
   "7bb0f18808f55db1": ["Personaliza ", ["name"], " a tu gusto"],
   "dd281cc9c32ebcec": "Describe un cambio y trabaja con un agente para hacerlo realidad.",
   "4c83d71d24ea15dd": "Go to app",

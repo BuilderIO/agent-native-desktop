@@ -24362,6 +24362,11 @@
   "780db219fe9a1902": "Search mods",
   "9c238cea9c7e441f": ["Restored previous ", ["name"], " profile files."],
   "031725b662a715e1": "Built-in options",
+  "0c00c8462677abeb": [
+    "Enregistrements muets ? Activez ",
+    ["name"],
+    " dans Réglages Système > Confidentialité et sécurité > Microphone."
+  ],
   "7bb0f18808f55db1": ["Personnalisez ", ["name"], " à votre guise"],
   "dd281cc9c32ebcec": "Décrivez une modification et réalisez-la avec un agent.",
   "4c83d71d24ea15dd": "Go to app",
