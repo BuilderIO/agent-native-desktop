@@ -79,6 +79,30 @@ it("keeps the website visible and replaces nothing when the local board has work
   expect(mocks.confirm).not.toHaveBeenCalled();
 });
 
+it("keeps the tried drawing open after declining Reopen on Cancel", async () => {
+  const url = location.protocol + "//excalidraw.artcraft.invalid/";
+  mocks.busy.mockReset().mockReturnValue(true);
+  mocks.updated.mockReset();
+  mocks.status.mockReset().mockResolvedValue({ editionUrl: url, saved: true, activeVersion: "3" });
+  const pending = new Set(["cancelled-trial"]);
+  const view = (visible: boolean) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <ExcalidrawEditions url={url} edition={0} visible={visible} pending={pending} />
+    </GTProvider>
+  );
+  await using screen = await render(view(true));
+  const frame = screen.container.querySelector("iframe")!;
+  await vi.waitFor(() => expect(frame.contentDocument?.body.textContent).toBe("local"));
+  using post = vi.spyOn(frame.contentWindow!, "postMessage").mockImplementation(() => {});
+  mocks.busy.mockReturnValue(false);
+  await screen.rerender(view(true));
+  await screen.rerender(view(false));
+  await screen.rerender(view(true));
+  expect(post).not.toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, url.slice(0, -1));
+  expect(mocks.updated).not.toHaveBeenCalled();
+  expect(screen.container.querySelector("iframe")).toBe(frame);
+});
+
 it("refreshes an occupied local editor once after Get and waits for the new guest", async () => {
   const origin = location.protocol + "//excalidraw.artcraft.invalid";
   const url = origin + "/";

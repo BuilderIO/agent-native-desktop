@@ -24921,12 +24921,11 @@
   ],
   "0e4c8e0c29314ae1": "Senden und anpassen",
   "1aa42cc69c9edd9a": "Bei den Grundprüfungen gibt es Hinweise:",
-  "ca8ca5212e916b64": "Grundprüfungen: Nichts wurde blockiert.",
   "0cd92fe28a45ab41": ["Verbindet sich mit ", ["hosts"]],
   "6fee8b3ea1781f8f": [["name"], " hat ein ernstes Problem gefunden: ", ["summary"]],
+  "0dc3c50e784a610c": "Die KI hat im Code keine offensichtlichen Sicherheitsprobleme gefunden.",
   "e38e688202faebb4": [["name"], " hat es geprüft: ", ["summary"]],
   "fe6cafeb6cd951e9": [["name"], " prüft den Code…"],
-  "d6402d1034afae0a": "Es wurde keine KI-Prüfung ausgeführt. Verbinde Claude, um eine hinzuzufügen.",
   "fa1f038da0691aa6": ["Nicht geprüft. ", ["name"], " hat die Prüfung nicht abgeschlossen."],
   "8cbfc095d9631275": [
     ["name"],
@@ -24940,7 +24939,6 @@
   "b9d10c4da9c425df": ["Fahre nur fort, wenn du ", ["author"], " vertraust."],
   "226daa4fb2fc797c": "Fahre nur fort, wenn du dem Autor vertraust.",
   "08b4cfabaa24b1e7": "Probiere die Änderung in der App aus und behalte oder verwerfe sie dann.",
-  "85b1fc3af2da8734": "Ohne KI-Prüfung testen",
   "434e56cd74e98446": "Pause",
   "201d23b39a70d0df": "Resume",
   "885ca294f14a1aa3": "Uninstall mod",
@@ -27207,5 +27205,6 @@
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Tragen Sie die Localhost-Adresse für Vite, Next.js, Astro oder Storybook mit einem Klick ein. Ihre Ports werden nicht gescannt.",
   "35c494ce59241844": "Passen Sie ein JPEG an eine Größengrenze an, zum Beispiel 50 KB, ohne am Qualitätsregler zu raten.",
-  "cd77838e7bccb0ef": "Beende zuerst MailCraft, damit deine Arbeit gespeichert wird."
+  "cd77838e7bccb0ef": "Beende zuerst MailCraft, damit deine Arbeit gespeichert wird.",
+  "5fec83414b289652": "Die abgebrochene Mod läuft möglicherweise noch. Speichere deine Arbeit und öffne die App erneut."
 }

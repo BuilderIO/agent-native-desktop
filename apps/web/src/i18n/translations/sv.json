@@ -24718,12 +24718,11 @@
   ],
   "0e4c8e0c29314ae1": "Skicka och anpassa",
   "1aa42cc69c9edd9a": "De grundläggande kontrollerna hittade saker du bör veta:",
-  "ca8ca5212e916b64": "De grundläggande kontrollerna blockerade inget.",
   "0cd92fe28a45ab41": ["Ansluter till ", ["hosts"]],
   "6fee8b3ea1781f8f": [["name"], " hittade ett allvarligt problem: ", ["summary"]],
+  "0dc3c50e784a610c": "AI hittade inga uppenbara säkerhetsproblem i koden.",
   "e38e688202faebb4": [["name"], " kontrollerade det: ", ["summary"]],
   "fe6cafeb6cd951e9": [["name"], " kontrollerar koden…"],
-  "d6402d1034afae0a": "Ingen AI-kontroll kördes. Anslut Claude för att lägga till en.",
   "fa1f038da0691aa6": ["Inte kontrollerat. ", ["name"], " slutförde inte kontrollen."],
   "8cbfc095d9631275": [
     ["name"],
@@ -24737,7 +24736,6 @@
   "b9d10c4da9c425df": ["Fortsätt bara om du litar på ", ["author"], "."],
   "226daa4fb2fc797c": "Fortsätt bara om du litar på dess författare.",
   "08b4cfabaa24b1e7": "Prova ändringen i appen och behåll eller avbryt den sedan.",
-  "85b1fc3af2da8734": "Prova utan AI-kontroll",
   "434e56cd74e98446": "Pause",
   "201d23b39a70d0df": "Resume",
   "885ca294f14a1aa3": "Uninstall mod",
@@ -27004,5 +27002,6 @@
   "3faaa93e1d0f1944": "Home Screen widgets aren't supported on this platform. The next version of the Agent-Native phone app can add this widget.",
   "9ac896a5565fa8d9": "Fyll i localhost-adressen för Vite, Next.js, Astro eller Storybook med ett klick. Den skannar inte dina portar.",
   "35c494ce59241844": "Anpassa en JPEG till en storleksgräns, till exempel 50 KB, utan att gissa med kvalitetsreglaget.",
-  "cd77838e7bccb0ef": "Avsluta MailCraft först så att ditt arbete kan sparas."
+  "cd77838e7bccb0ef": "Avsluta MailCraft först så att ditt arbete kan sparas.",
+  "5fec83414b289652": "Den avbrutna modden kan fortfarande köras. Spara ditt arbete och öppna appen igen."
 }
