@@ -98,12 +98,14 @@ function LocalAppIsolatedView({
   id,
   url,
   visible,
+  hidden,
   onReady,
   onFailure,
 }: {
   id: string;
   url: string;
   visible: boolean;
+  hidden: boolean;
   onReady?: (() => void) | undefined;
   onFailure: (error: unknown) => void;
 }) {
@@ -127,7 +129,7 @@ function LocalAppIsolatedView({
     );
     return () => {
       cancelled = true;
-      void source({ action: "localViewClose", id }).catch(() => {});
+      void source({ action: "localViewClose", id, reviewedUrl: url }).catch(() => {});
     };
   }, [id, url, readyCallback, failedCallback]);
 
@@ -144,7 +146,7 @@ function LocalAppIsolatedView({
     };
     const place = (rect: { x: number; y: number; width: number; height: number } | null) => {
       shown = rect !== null;
-      return source({ action: "localViewBounds", id, rect }).catch(() => {});
+      return source({ action: "localViewBounds", id, reviewedUrl: url, rect }).catch(() => {});
     };
     const layout = () => {
       const { x, y, width, height } = node.getBoundingClientRect();
@@ -165,7 +167,7 @@ function LocalAppIsolatedView({
         });
         return;
       }
-      void source({ action: "localViewBounds", id, still: true })
+      void source({ action: "localViewBounds", id, reviewedUrl: url, still: true })
         .then(
           ({ still }) => {
             if (current === turn && still) picture(still);
@@ -190,11 +192,13 @@ function LocalAppIsolatedView({
       picture("");
       stopResize();
       overlays.disconnect();
-      void source({ action: "localViewBounds", id, rect: null }).catch(() => {});
+      void source({ action: "localViewBounds", id, reviewedUrl: url, rect: null }).catch(() => {});
     };
-  }, [id, visible, opened]);
+  }, [id, url, visible, opened]);
 
-  return <div ref={slot} data-launcher-coi-view={id} className="min-h-0 w-full flex-1" />;
+  return (
+    <div ref={slot} hidden={hidden} data-launcher-coi-view={id} className="min-h-0 w-full flex-1" />
+  );
 }
 
 export function LocalAppEditor({
@@ -239,6 +243,7 @@ export function LocalAppEditor({
   const [previewCoi, setPreviewCoi] = useState(false);
   const [previewDownloads, setPreviewDownloads] = useState(false);
   const [canSave, setCanSave] = useState(false);
+  const [blockedUpdate, setBlockedUpdate] = useState(false);
   const [blocked, setBlocked] = useState(!!app.blocked);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -301,14 +306,20 @@ export function LocalAppEditor({
   const initialOpen = useRef(false);
   const [verified, setVerified] = useState<LocalAppEdition | null>(null);
   const stopIfBlocked = useStableCallback((err: unknown) => {
-    if (!isBlockedLocalApp(err)) return false;
+    const update =
+      app.saved && formatLauncherError(err, "").endsWith("This app update was blocked for safety.");
+    if (!update && !isBlockedLocalApp(err)) return false;
     generation.current++;
     setChecking(false);
     setCanSave(false);
-    setBlocked(true);
+    setVerified(null);
+    setPreview("");
+    if (update) setBlockedUpdate(true);
+    else setBlocked(true);
     return true;
   });
   function acceptPreview(next: LocalAppEdition) {
+    if (blocked || blockedUpdate) return;
     setError("");
     setVerified(null);
     setPreview(next.url);
@@ -614,6 +625,7 @@ export function LocalAppEditor({
   // and reload only when the version changed. Stricter modes keep Preview and Save manual.
   const autoSave =
     !blocked &&
+    !blockedUpdate &&
     !buildDraft &&
     app.saved &&
     !!project &&
@@ -771,6 +783,12 @@ export function LocalAppEditor({
           if (forgetLocalApp(app)) await router.navigate({ to: "/", search: {} });
           return;
         }
+        if (action === "localDiscard" && app.saved && url) {
+          // The saved document has not changed. Reloading it would discard in-app edits.
+          setBlockedUpdate(false);
+          withdrawVerifiedPreview();
+          return;
+        }
         const saved = await reopen();
         if (action === "localSave" && saved) {
           if (!app.saved) {
@@ -789,7 +807,8 @@ export function LocalAppEditor({
     );
   }
 
-  const activeUrl = blocked ? "" : staged?.url || preview || url;
+  const candidate = blocked || blockedUpdate ? "" : staged?.url || preview;
+  const activeUrl = candidate || url;
   const activeCoi = staged
     ? staged.crossOriginIsolated
     : preview
@@ -865,7 +884,7 @@ export function LocalAppEditor({
             {gt`Open repair chat`}
           </MenuItem>
         )}
-        {(!activeUrl || preview || chatVisible) && (
+        {!blocked && !blockedUpdate && (!activeUrl || preview || chatVisible) && (
           <MenuItem disabled={writing} onClick={() => void inspect()}>
             <EyeIcon />
             {activeUrl ? gt`Refresh preview` : gt`Preview`}
@@ -927,7 +946,47 @@ export function LocalAppEditor({
     );
   }
 
-  if (blocked)
+  function frame(address: string, coi: boolean, allowDownloads: boolean, shown: boolean) {
+    return coi ? (
+      <LocalAppIsolatedView
+        key={`${address}:${revision}`}
+        id={id}
+        url={address}
+        visible={shown && visible && !viewingListing}
+        hidden={!shown}
+        onReady={shown && staged ? revealPreview : undefined}
+        onFailure={(err) => {
+          if (stopIfBlocked(err)) return;
+          recordStarPromptFriction();
+          setError(safeLocalError(err, gt`Could not open this app. Try again.`));
+        }}
+      />
+    ) : (
+      <iframe
+        ref={shown ? frameRef : null}
+        hidden={!shown}
+        key={`${address}:${revision}`}
+        title={app.name}
+        data-launcher-app-frame={shown ? "" : undefined}
+        data-editor-id={shown ? app.id : undefined}
+        className="min-h-0 w-full flex-1 border-0"
+        sandbox={
+          allowDownloads
+            ? "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"
+            : "allow-scripts allow-same-origin allow-forms allow-modals"
+        }
+        referrerPolicy="no-referrer"
+        src={address}
+        onLoad={(event) => {
+          if (!shown) return;
+          if (staged) revealPreview();
+          fulfillGuestFrameFocus(app.id, event.currentTarget, "load");
+        }}
+      />
+    );
+  }
+
+  if (blocked && (!app.saved || !url))
     return (
       <div
         role="alert"
@@ -1041,7 +1100,25 @@ export function LocalAppEditor({
             ),
             actionsHost,
           )}
-        {verified && !checking && !writing && (
+        {(blockedUpdate || blocked) && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 border-b p-2 text-sm">
+            <span className="min-w-0 flex-1 wrap-anywhere">
+              {blocked
+                ? gt`This version was blocked for safety. Save or export your work before closing it.`
+                : gt`This update was blocked for safety. You can keep using the saved version.`}
+            </span>
+            <Button
+              size="sm-multiline"
+              variant="outline"
+              className="max-w-full wrap-anywhere"
+              disabled={busy || writing}
+              onClick={() => void change(blocked ? "localRemove" : "localDiscard")}
+            >
+              {blocked ? gt`Remove app` : gt`Discard update`}
+            </Button>
+          </div>
+        )}
+        {verified && !blocked && !blockedUpdate && !checking && !writing && (
           <div className="@container flex flex-wrap items-center gap-2 border-b p-2 text-sm">
             <span className="hidden wrap-anywhere @xs:block">
               {gt`Changes to ${{ name: app.name }} are ready.`}
@@ -1078,42 +1155,9 @@ export function LocalAppEditor({
             {error || gt`Could not reopen this app. Try again from My Apps.`}
           </p>
         ) : null}
-        {activeUrl ? (
-          activeCoi ? (
-            <LocalAppIsolatedView
-              key={`${activeUrl}:${revision}`}
-              id={id}
-              url={activeUrl}
-              visible={visible && !viewingListing}
-              onReady={staged ? revealPreview : undefined}
-              onFailure={(err) => {
-                if (stopIfBlocked(err)) return;
-                recordStarPromptFriction();
-                setError(safeLocalError(err, gt`Could not open this app. Try again.`));
-              }}
-            />
-          ) : (
-            <iframe
-              ref={frameRef}
-              key={revision}
-              title={app.name}
-              data-launcher-app-frame=""
-              data-editor-id={app.id}
-              className="min-h-0 w-full flex-1 border-0"
-              sandbox={
-                activeDownloads
-                  ? "allow-scripts allow-same-origin allow-forms allow-modals allow-downloads"
-                  : "allow-scripts allow-same-origin allow-forms allow-modals"
-              }
-              referrerPolicy="no-referrer"
-              src={activeUrl}
-              onLoad={(event) => {
-                if (staged) revealPreview();
-                fulfillGuestFrameFocus(app.id, event.currentTarget, "load");
-              }}
-            />
-          )
-        ) : (
+        {candidate && frame(candidate, activeCoi, activeDownloads, true)}
+        {url && (!candidate || app.saved) && frame(url, crossOriginIsolated, downloads, !candidate)}
+        {!activeUrl && (
           <div className="flex min-h-0 flex-1 overflow-y-auto">
             <Empty>
               <EmptyHeader>

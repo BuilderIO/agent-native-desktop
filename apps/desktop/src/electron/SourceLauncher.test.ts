@@ -1060,10 +1060,18 @@ it("checks the matching GitHub web revision on Preview, Keep, Open and agent ver
     online = true;
     await apps.setGithub(id, { ...meta, pending });
     revoked = [pending];
-    await expect(app.handle(preview)).rejects.toThrow("blocked");
+    await expect(app.handle(preview)).rejects.toThrow("app update was blocked");
+    await expect(app.handle(keep)).rejects.toThrow("app update was blocked");
+    transport.mockClear();
     await expect(app.handle(open)).resolves.toMatchObject({ url: saved.url });
+    expect((await app.serve(new Request(saved.url))).ok).toBe(true);
+    expect((await app.serve(new Request(new URL("/next", saved.url)))).ok).toBe(true);
+    expect(transport).not.toHaveBeenCalled();
+    revoked = [revision, pending];
+    await expect(app.handle(preview)).rejects.toThrow("app revision was blocked");
     await apps.setGithub(id, meta);
     revoked = [revision];
+    await expect(app.handle(preview)).rejects.toThrow("app revision was blocked");
     await expect(app.handle(open)).rejects.toThrow("blocked");
     expect((await app.serve(new Request(saved.url))).ok).toBe(false);
   } finally {

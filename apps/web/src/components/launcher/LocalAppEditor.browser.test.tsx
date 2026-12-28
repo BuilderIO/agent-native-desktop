@@ -219,6 +219,97 @@ it.each(["localOpen", "localPreview", "localSave"])(
   },
 );
 
+it.each(["preview", "save", "auto-save", "saved version"])(
+  "preserves the live document after a withdrawal during %s",
+  async (step) => {
+    using fixture = setup();
+    fixture.state.saved = 1;
+    fixture.state.ready = true;
+    if (step === "auto-save") {
+      mocks.route = { kind: "server", threadRef: { environmentId: "local", threadId: "reading" } };
+      mocks.turn = { mode: "auto", running: true, runId: "blocked-update" };
+    }
+    const original = mocks.source.getMockImplementation()!;
+    mocks.source.mockImplementation(async (request) => {
+      if (
+        request.action ===
+        (step === "preview" || step === "saved version" ? "localPreview" : "localSave")
+      )
+        throw new Error(
+          step === "saved version"
+            ? "CommunityAppsError: This app revision was blocked and can’t be installed."
+            : "CommunityAppsError: This app update was blocked for safety.",
+        );
+      return original(request);
+    });
+    await using screen = await renderLauncher();
+    await screen.getByRole("button", { name: "Reading list", exact: true }).click();
+    await option("Edit with agent");
+    const saved = screen.container.querySelector("iframe")!;
+    const field = saved.contentDocument!.createElement("input");
+    field.value = "Unsaved note";
+    saved.contentDocument!.body.append(field);
+    if (step === "auto-save") {
+      mocks.turn = { ...mocks.turn, running: false };
+      await act(() => setEditor("local:reading", true));
+    } else {
+      await option("Refresh preview");
+      if (step === "save") {
+        await vi.waitFor(() => expect(saved.hidden).toBe(true));
+        await option("Save changes");
+      }
+    }
+    if (step === "saved version") {
+      await expect.element(screen.getByText(/Save or export your work/)).toBeVisible();
+      mocks.confirm.mockResolvedValueOnce(false);
+      await screen.getByRole("button", { name: "Remove app", exact: true }).click();
+    } else {
+      await expect.element(screen.getByText(/This update was blocked/)).toBeVisible();
+      expect(screen.getByRole("button", { name: "Remove app", exact: true }).query()).toBeNull();
+      expect(saved.hidden).toBe(false);
+      await screen.getByRole("button", { name: "Discard update" }).click();
+      await expect.element(screen.getByText(/This update was blocked/)).not.toBeInTheDocument();
+      expect(mocks.source).toHaveBeenCalledWith({ action: "localDiscard", id: "reading" });
+    }
+    expect(screen.container.querySelector("iframe")).toBe(saved);
+    expect(saved.contentDocument!.querySelector("input")?.value).toBe("Unsaved note");
+    expect(mocks.recover).not.toHaveBeenCalled();
+    expect(fixture.state.saved).toBe(1);
+  },
+);
+
+it("closes only the isolated update window on a blocked save", async () => {
+  using fixture = setup();
+  fixture.state.saved = 1;
+  fixture.state.ready = true;
+  const saved = "t3code-dev://reading-saved.localapp.invalid/";
+  const update = "t3code-dev://reading-v1.localapp.invalid/";
+  const original = mocks.source.getMockImplementation()!;
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action.startsWith("localView")) return {};
+    if (request.action === "localOpen") return { url: saved, crossOriginIsolated: true };
+    if (request.action === "localPreview") return { url: update, crossOriginIsolated: true };
+    if (request.action === "localSave") throw new Error("This app update was blocked for safety.");
+    return original(request);
+  });
+  await using screen = await renderLauncher();
+  await screen.getByRole("button", { name: "Reading list", exact: true }).click();
+  await option("Edit with agent");
+  await option("Refresh preview");
+  await option("Save changes");
+  await expect.element(screen.getByText(/This update was blocked/)).toBeVisible();
+  await screen.getByRole("button", { name: "Discard update" }).click();
+  await expect.element(screen.getByText(/This update was blocked/)).not.toBeInTheDocument();
+  const views = mocks.source.mock.calls.flatMap(([r]) =>
+    r.action === "localViewOpen" || r.action === "localViewClose" ? [r] : [],
+  );
+  expect(views).toEqual([
+    { action: "localViewOpen", id: "reading", reviewedUrl: saved },
+    { action: "localViewOpen", id: "reading", reviewedUrl: update },
+    { action: "localViewClose", id: "reading", reviewedUrl: update },
+  ]);
+});
+
 it("keeps an isolated preview after recovering from a stale save", async () => {
   using fixture = setup();
   using toast = vi.spyOn(toastManager, "add");

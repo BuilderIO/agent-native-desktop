@@ -15,6 +15,7 @@ import {
 import { newThreadId, newMessageId, randomUUID } from "~/lib/utils";
 import {
   providerInstanceEntriesFor,
+  isProviderConnected,
   isProviderInstanceHealthy,
   sourceModModel,
   type ProviderInstanceEntry,
@@ -37,7 +38,7 @@ const appReady = (entry: ProviderInstanceEntry) =>
   entry.isAvailable &&
   entry.installed &&
   entry.status === "ready" &&
-  entry.snapshot.auth.status === "authenticated";
+  isProviderConnected(entry.snapshot);
 
 function appPreferences(
   config: NonNullable<ReturnType<typeof useAdaptationHost>["config"]>,
@@ -82,8 +83,8 @@ export function choices(
 /**
  * The one answer to "which app model do I send?" for installs, background updates and imports.
  * `instanceId` pins an account (a connect or repair result). Otherwise the user's saved account
- * wins, and an unavailable saved account yields undefined, never another account. A single ready
- * account is used only when nothing is saved.
+ * wins, and an unavailable saved account yields undefined, never another account. Only when nothing
+ * is saved is a single signed-in account used, or else a single one that needs no sign-in.
  */
 export function preferredAppChoice(
   config: ReturnType<typeof useAdaptationHost>["config"],
@@ -100,10 +101,12 @@ export function preferredAppChoice(
   if (!config) return undefined;
   const available = choices(config, "app", projectId);
   const target = instanceId ?? preferredInstanceId(appPreferences(config, projectId))[0];
+  const signedIn = available.filter((candidate) => candidate.auth.status === "authenticated");
+  const unsaved = signedIn.length > 0 ? signedIn : available;
   const choice = target
     ? available.find((candidate) => candidate.selection.instanceId === target)
-    : available.length === 1
-      ? available[0]
+    : unsaved.length === 1
+      ? unsaved[0]
       : undefined;
   if (!choice || purpose === "app") return choice;
   // Source changes require a capable account. That check must not replace the user's model.
@@ -267,7 +270,7 @@ export async function startBoundSourceTurn(
     !now ||
     !isProviderInstanceHealthy(now) ||
     !now.installed ||
-    now.snapshot.auth.status !== "authenticated" ||
+    !isProviderConnected(now.snapshot) ||
     !now.models.some((m) => m.slug === modelSelection.model) ||
     accountName(before) !== accountName(now) ||
     before.snapshot.auth.profileId !== now.snapshot.auth.profileId ||

@@ -1021,8 +1021,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
             return missing();
           file = join(site, "index.html");
         }
-        // A bookmarked edition URL can load without a new Open request. Check documents,
-        // never issue a network request for each script, image or stylesheet.
+        // Check documents against known withdrawals without fetching on in-app navigation.
         if (
           request.method === "GET" &&
           (NodePath.extname(file).toLowerCase() === ".html" || request.mode === "navigate")
