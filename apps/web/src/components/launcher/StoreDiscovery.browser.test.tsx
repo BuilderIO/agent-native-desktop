@@ -326,12 +326,14 @@ it("shares semantic matches across Apps and Mods", async () => {
   await using screen = await render(launcher("store"));
   await screen.getByRole("tab", { name: "Apps" }).click();
   const search = screen.getByRole("searchbox");
-  await search.fill("close duplicates");
+  await search.fill("mic pops");
   await screen.getByRole("button", { name: "View mods" }).click();
-  const cleanup = nativeExternalListing("zen")!.mods.filter((mod) => mod.id === "tab-cleanup");
-  expect(cleanup).toHaveLength(1);
+  const plosives = nativeExternalListing("audacity")!.mods.filter(
+    (mod) => mod.id === "detect-plosives",
+  );
+  expect(plosives).toHaveLength(1);
   await expect
-    .element(screen.getByRole("article", { name: m(cleanup[0]!.name), exact: true }))
+    .element(screen.getByRole("article", { name: m(plosives[0]!.name), exact: true }))
     .toBeVisible();
   await search.fill("fotoshop");
   await screen.getByRole("button", { name: "View apps" }).click();
