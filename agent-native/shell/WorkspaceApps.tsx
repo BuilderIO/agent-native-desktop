@@ -4246,7 +4246,7 @@ export function WorkspaceAppSurface({
           </button>
         ) : null}
         <div
-          role="status"
+          aria-live="polite"
           aria-atomic="true"
           className={
             connectingKey === key

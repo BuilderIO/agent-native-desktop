@@ -2208,7 +2208,7 @@ it("announces a connection retry in the existing status region and clears it on 
   });
   await flushFirstPaint();
   const surface = appSurface(screen.container, entry);
-  const status = surface.querySelector('[role="status"][aria-atomic="true"]');
+  const status = surface.querySelector('[aria-live="polite"][aria-atomic="true"]');
   const connecting = (active: boolean) =>
     window.dispatchEvent(
       new CustomEvent("agent-native-app-connecting", {
