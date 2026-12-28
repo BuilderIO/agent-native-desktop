@@ -151,12 +151,17 @@ test("desktop checkout retries transient failures three times, always for the pi
     "error: RPC failed; curl 56 Recv failure: Operation timed out\nfatal: protocol error: bad pack header";
   const connectTimeout =
     "Failed to connect to github.com port 443 after 75005 ms: Connection timed out";
+  const stalled =
+    "fatal: unable to access 'https://github.com/': Operation too slow. Less than 1000 bytes/sec transferred the last 60 seconds";
   const authDenied = "fatal: Authentication failed";
   const badRef = "fatal: remote error: not our ref";
   // A successful first fetch checks out the pinned commit at once.
   assert.deepEqual(attempt([]), [true, [fetchLine, "checkout"]]);
   // One transient failure retries once after 5s.
   assert.deepEqual(attempt([interrupted]), [true, [fetchLine, "delay 5", fetchLine, "checkout"]]);
+  // Git ends a stalled connection itself, and that counts as transient.
+  assert.match(checkout, /-c http\.lowSpeedLimit=1000 -c http\.lowSpeedTime=60 fetch /);
+  assert.deepEqual(attempt([stalled]), [true, [fetchLine, "delay 5", fetchLine, "checkout"]]);
   // The incident sequence: interrupted pack, then connection timeout, then success.
   assert.deepEqual(attempt([interrupted, connectTimeout]), [
     true,

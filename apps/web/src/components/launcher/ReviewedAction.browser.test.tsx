@@ -36,6 +36,14 @@ const saved = vi.hoisted(() => ({
 }));
 vi.mock("./backgroundAction", () => saved);
 
+const installs = vi.hoisted(() => ({
+  needingAI: vi.fn((_app: string, _mod: string): unknown => undefined),
+}));
+vi.mock("./installSession", async (original) => ({
+  ...(await original<typeof import("./installSession")>()),
+  pendingModInstall: installs.needingAI,
+}));
+
 const openModChat = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("./modAppChat", () => ({ openModChat }));
 
@@ -68,6 +76,22 @@ it("shows only the spinner for a patch install with no agent running", async () 
   await using screen = await render(view({ ...base }));
   await expect.element(screen.getByRole("progressbar")).toBeVisible();
   expect(screen.getByRole("button", { name: /progress|chat/i }).query()).toBeNull();
+});
+
+it("offers Connect AI and Cancel in place of the spinner while a Get waits for AI", async () => {
+  const waiting = { state: "connecting", proceed: vi.fn(), cancel: vi.fn() };
+  installs.needingAI.mockImplementation((app, mod) =>
+    app === base.appId && mod === base.id ? waiting : undefined,
+  );
+  using _reset = { [Symbol.dispose]: () => void installs.needingAI.mockReset() };
+  await using screen = await render(sidebar({ ...base, phase: "waiting", installChat: true }, 320));
+  expect(screen.getByRole("progressbar").query()).toBeNull();
+  await screen.getByRole("button", { name: "Connect AI to finish installing Dark" }).click();
+  expect(waiting.proceed).toHaveBeenCalledOnce();
+  await screen.getByRole("button", { name: "Cancel Dark" }).click();
+  expect(controller.cancel).toHaveBeenCalledExactlyOnceWith(base.id);
+  const card = screen.getByRole("article").element();
+  expect(card.scrollWidth).toBeLessThanOrEqual(card.clientWidth);
 });
 
 it("keeps the same repair chat available after the agent stops", async () => {

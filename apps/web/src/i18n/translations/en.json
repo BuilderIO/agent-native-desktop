@@ -1,4 +1,5 @@
 {
+  "c1f97e561e0b1e41": "This server could not retry the turn. Send a new message to continue.",
   "bfd098a66013d361": "Select text to edit. Changes stay in this panel until you close it. The original stays intact.",
   "1beb79320d0a5204": "Copy a transcript from Handy’s History or the text you dictated in another app. Paste it here to edit a copy.",
   "90502c821a1ae25c": "Handy dictation",
@@ -25056,6 +25057,9 @@
   "ae9dc69be8e166bd": "Use this chat to refine the name, icon or screenshots.",
   "9cd60b7f56606c37": "Ask your agent to prepare a listing.",
   "bcd9ee33e2be39be": "Loading listing…",
+  "683cad58dee615da": "Add both screenshots before publishing.",
+  "0b7cee7dd82f9d48": ["Add screenshot ", ["number"], " before publishing."],
+  "2db7449e397e6c65": "Back to app",
   "0db31a4462efc443": "Submitted for review",
   "9558cd54266f932f": "Published",
   "9937459464bfb128": "Basic checks complete",

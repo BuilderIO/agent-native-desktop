@@ -345,6 +345,9 @@ it("only opens the latest chat import when two requests name the same repository
       ["first", "failed"],
       ["second", "opened"],
     ]);
+    expect(broker.respond.mock.calls[1]?.[0].input.result).toMatchObject({
+      detail: "The import dialog was closed or replaced.",
+    });
   } finally {
     closeEditor("local:studio");
     selectLauncherPage("home");
