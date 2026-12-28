@@ -1,3 +1,4 @@
+import compositor from "../../../../../agent-native/upstream/mods/compositor/source.json";
 import { handyToolListings, nativeToolListings } from "@t3tools/shared/storeModListings";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
@@ -535,7 +536,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
   {
     id: "compositor",
     name: "Compositor",
-    version: "1.9.5",
+    version: compositor.upstream.macosArm64Dmg.shortVersion,
     source: "https://github.com/robbietilton/Compositor",
     website: "https://github.com/robbietilton/Compositor",
     summary: msg(
@@ -635,14 +636,26 @@ export function isExternalNativeStoreEnabled(id: string): boolean {
 }
 
 async function request(
-  action: "nativeExternalStatus" | "nativeExternalSetMod" | "nativeExternalRollbackEdit",
+  action:
+    | "nativeExternalInstall"
+    | "nativeExternalStatus"
+    | "nativeExternalSetMod"
+    | "nativeExternalRollbackEdit",
   id: NativeExternalAppId,
-  extra?: { readonly slug?: string; readonly enabled?: boolean; readonly profileEditId?: string },
+  extra?: {
+    readonly consented?: boolean;
+    readonly slug?: string;
+    readonly enabled?: boolean;
+    readonly profileEditId?: string;
+  },
 ): Promise<NativeExternalAppStatus> {
   const reply = await source({ action, id, ...extra });
   if (reply.nativeExternal?.id !== id) throw new Error(`Missing status for ${id}.`);
   return reply.nativeExternal;
 }
+
+export const updateCompositor = () =>
+  request("nativeExternalInstall", "compositor", { consented: true });
 
 export const nativeExternalStatus = (id: NativeExternalAppId) =>
   request("nativeExternalStatus", id);

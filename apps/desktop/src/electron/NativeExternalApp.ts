@@ -2904,6 +2904,12 @@ function createSingleNativeExternalApp(
     return entry;
   }
 
+  // 2.2.1 saves projects that 1.9.5 cannot read. Keep Open and Get on the
+  // existing signed copy until the owner explicitly chooses this upgrade.
+  function canUpdateCompositor(version: string | null | undefined) {
+    return manifest.id === "compositor" && manifest.version === "2.2.1" && version === "1.9.5";
+  }
+
   async function detectInstall(onUnverified?: () => void, includeOlder = false) {
     if (manifest.id === "openwhispr" || manifest.id === "handy") {
       const contents = NodePath.join(managedAppPath, "Contents");
@@ -2918,12 +2924,22 @@ function createSingleNativeExternalApp(
     for (const candidate of candidates) {
       const meta = await readAppMetadata(candidate.path, manifest.executableName);
       if (!meta || meta.bundleId !== manifest.bundleId) continue;
-      const normalizedVersion = manifest.normalizeVersion
-        ? manifest.normalizeVersion(meta.version)
-        : meta.version;
+      // A crash after the swap can leave both receipts at 1.9.5. Recognize the
+      // signed replacement even with the prior pin, so the bundle wins.
+      const knownCompositor =
+        candidate.source === "managed" &&
+        (canUpdateCompositor(meta.version) ||
+          (manifest.id === "compositor" &&
+            manifest.version === "1.9.5" &&
+            meta.version === "2.2.1"));
+      const normalizedVersion =
+        !knownCompositor && manifest.normalizeVersion
+          ? manifest.normalizeVersion(meta.version)
+          : meta.version;
       if (
         !normalizedVersion ||
-        (!(includeOlder && manifest.id === "handy") &&
+        (!knownCompositor &&
+          !(includeOlder && manifest.id === "handy") &&
           !isVersionAtLeast(normalizedVersion, manifest.minCompatibleVersion))
       )
         continue;
@@ -3254,7 +3270,7 @@ function run([id]) {
   }
 
   async function enforceOpenWhisprToolVersion(version: string | null | undefined) {
-    if (version === manifest.version && ((await openWhisprFloor()) ?? version) === version)
+    if (version === manifest.version && ((await readProfileVersion()) ?? version) === version)
       return true;
     for (const tool of menuTools.values()) tool?.stop();
     return false;
@@ -3263,15 +3279,67 @@ function run([id]) {
   // The private profile survives Remove. Keep its highest verified version outside
   // the guest's data and the disposable installation receipt.
   const profileVersion = NodePath.join(base, "profile-version");
-  async function openWhisprFloor() {
+  async function readProfileVersion() {
     return NodeFSP.readFile(profileVersion, "utf8").catch((error: NodeJS.ErrnoException) => {
       if (error.code === "ENOENT") return null;
       throw error;
     });
   }
 
+  const compositorSpace = "Compositor needs 40 MB of free disk space. Free up space and try again.";
+  const compositorNewer = "Update Agent-Native. Your projects need a newer version of Compositor.";
+
+  // The install receipt disappears on Uninstall. Keep the project format floor
+  // beside the retained profile, including when Finder removes the app.
+  async function protectCompositor(version: string, save: boolean) {
+    const saved = await readProfileVersion();
+    for (const floor of [saved, (await readState()).version]) {
+      if (floor != null && !isVersionAtLeast(version, floor)) throw new Error(compositorNewer);
+    }
+    if (save && version !== saved) await atomicWriteFile(profileVersion, version);
+  }
+
+  async function requireCompositorClosed() {
+    if (await readRunningLaunch()) throw new Error("Quit Compositor before updating.");
+    await requireClosed("updating");
+  }
+
+  // A crash between the two bundle renames leaves exactly one previous
+  // version. Only restore a verified bundle while holding the install lock.
+  async function recoverCompositor() {
+    if (
+      !supported ||
+      manifest.id !== "compositor" ||
+      (await inspectDirectoryRoot(base, manifest.name)) !== "dir" ||
+      (await inspectDirectoryRoot(managedAppPath, manifest.name)) !== "missing"
+    )
+      return;
+    // A signed managed app can be updated even if its receipt was lost.
+    // Apply the same identity and version checks to the sole backup.
+    const prefix = manifest.bundleName + ".prev-";
+    const backups = (await NodeFSP.readdir(base)).filter(
+      (name) => name.startsWith(prefix) && /^[a-f0-9-]{36}$/.test(name.slice(prefix.length)),
+    );
+    if (!backups.length) return;
+    const backup = NodePath.join(base, backups[0]!);
+    if (backups.length !== 1 || (await inspectDirectoryRoot(backup, manifest.name)) !== "dir")
+      throw new Error("Could not identify the previous Compositor installation.");
+    const meta = await readAppMetadata(backup, manifest.executableName);
+    if (
+      meta?.bundleId !== manifest.bundleId ||
+      meta.version !== "1.9.5" ||
+      !(await verifyCodeSignature(backup, manifest, runner)).verified
+    )
+      throw new Error("Could not verify the previous Compositor installation.");
+    await protectCompositor(meta.version, false);
+    if ((await inspectDirectoryRoot(managedAppPath, manifest.name)) === "missing") {
+      await NodeFSP.rename(backup, managedAppPath);
+      signatureCache.delete(managedAppPath);
+    }
+  }
+
   async function protectOpenWhisprProfile(version: string | null) {
-    const saved = await openWhisprFloor();
+    const saved = await readProfileVersion();
     if (!version && saved === null && (await inspectDirectoryRoot(profileDir, "profile")) === "dir")
       throw new Error("Keep the existing OpenWhispr profile. Its version could not be verified.");
     const candidate = version ?? manifest.version;
@@ -3334,7 +3402,7 @@ function run([id]) {
       detected.version &&
       detected.version !== manifest.version
     ) {
-      const saved = await openWhisprFloor();
+      const saved = await readProfileVersion();
       if (saved && saved !== detected.version && isVersionAtLeast(detected.version, saved)) {
         await protectOpenWhisprProfile(detected.version);
       }
@@ -3428,12 +3496,19 @@ function run([id]) {
     }
   }
 
-  async function install(
+  async function install({
     withModels = false,
-    signal?: AbortSignal,
-    beforePublish?: () => void,
+    signal,
+    beforePublish,
     repairOnly = false,
-  ): Promise<NativeExternalAppStatus> {
+    update,
+  }: {
+    withModels?: boolean;
+    signal?: AbortSignal | undefined;
+    beforePublish?: (() => void) | undefined;
+    repairOnly?: boolean;
+    update?: "compositor";
+  } = {}): Promise<NativeExternalAppStatus> {
     async function provisionModels(plan: Awaited<ReturnType<typeof prepareMeetilyModels>>) {
       if (!plan.requiredBytes) return;
       runner.onStage?.(manifest.id, "downloading");
@@ -3456,11 +3531,29 @@ function run([id]) {
     return serialize(async () => {
       signal?.throwIfAborted();
       const state = await readState();
+      await recoverCompositor();
       const installed = await detectInstall(undefined, true);
+      const changed = "Compositor changed. Reopen the Store to check the installed version.";
+      if (update && (installed?.source !== "managed" || !canUpdateCompositor(installed.version)))
+        throw new Error(changed);
+      if (update) await requireCompositorClosed();
+      if (
+        manifest.id === "compositor" &&
+        !installed &&
+        (await inspectDirectoryRoot(managedAppPath, manifest.name)) !== "missing"
+      )
+        throw new Error(changed);
+      if (manifest.id === "compositor") {
+        if (installed?.version) {
+          await protectCompositor(installed.version, true);
+          if (!isVersionAtLeast(manifest.version, installed.version)) throw new Error(changed);
+        } else await protectCompositor(manifest.version, false);
+      }
       const upgrade =
-        manifest.id === "handy" &&
-        installed &&
-        !isVersionAtLeast(installed.version, manifest.version);
+        update ||
+        (manifest.id === "handy" &&
+          installed &&
+          !isVersionAtLeast(installed.version, manifest.version));
       const existing = upgrade ? null : installed;
       if (manifest.id === "openwhispr")
         await checkOpenWhisprInstall(existing, await readRunningLaunch());
@@ -3497,13 +3590,25 @@ function run([id]) {
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
       if (needsModels) await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
       const models = needsModels ? await prepareMeetilyModels(profileDir, signal) : undefined;
-      if (manifest.id === "meetily" || manifest.id === "openwhispr" || manifest.id === "handy") {
-        const free = await NodeFSP.statfs(base);
+      if (
+        manifest.id === "meetily" ||
+        manifest.id === "openwhispr" ||
+        manifest.id === "handy" ||
+        manifest.id === "compositor"
+      ) {
+        const free = await NodeFS.promises.statfs(base);
         // Allow room for the mounted image, expanded application and all missing models.
-        const required = manifest.maxDownloadBytes * 4 + (models?.requiredBytes ?? 0);
+        const required =
+          manifest.id === "compositor"
+            ? 40_000_000
+            : manifest.maxDownloadBytes * 4 + (models?.requiredBytes ?? 0);
         if (free.bavail * free.bsize < required)
           throw new Error(
-            "Not enough space to install " + manifest.name + ". Free up disk space and try again.",
+            manifest.id === "compositor"
+              ? compositorSpace
+              : "Not enough space to install " +
+                  manifest.name +
+                  ". Free up disk space and try again.",
           );
       }
       signal?.throwIfAborted();
@@ -3582,6 +3687,22 @@ function run([id]) {
         }
         if (manifest.id === "openwhispr")
           await claimOpenWhisprLibrary(openWhisprPlace, manifest.version);
+        if (manifest.id === "compositor") {
+          const staged = await readAppMetadata(stagedApp, manifest.executableName);
+          if (staged?.version !== manifest.version || staged.bundleId !== manifest.bundleId)
+            throw new Error("Unexpected Compositor release.");
+          await protectCompositor(manifest.version, false);
+          // Recheck after the download, including changes made in Finder.
+          const present = (await inspectDirectoryRoot(managedAppPath, manifest.name)) === "dir";
+          if (present !== !!update || present !== hadPrev) throw new Error(changed);
+          if (update) {
+            signatureCache.delete(managedAppPath);
+            const current = await detectInstall();
+            if (current?.source !== "managed" || !canUpdateCompositor(current.version))
+              throw new Error(changed);
+            await requireCompositorClosed();
+          }
+        }
         if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
         try {
           await NodeFSP.rename(stagedApp, managedAppPath);
@@ -3595,6 +3716,7 @@ function run([id]) {
         // Only mark the profile after publishing the verified pin. This also covers
         // removal outside Desktop before the first launch.
         if (manifest.id === "openwhispr") await protectOpenWhisprProfile(manifest.version);
+        if (manifest.id === "compositor") await protectCompositor(manifest.version, true);
         const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
         await writeState({
           ...synced,
@@ -3611,6 +3733,14 @@ function run([id]) {
         }
         await removeBundleTree(workDir).catch(() => {});
       }
+    }).catch((error: unknown) => {
+      if (
+        manifest.id === "compositor" &&
+        ((error as NodeJS.ErrnoException | null)?.code === "ENOSPC" ||
+          (error instanceof Error && /ENOSPC|no space left on device/i.test(error.message)))
+      )
+        throw new Error(compositorSpace);
+      throw error;
     });
   }
 
@@ -4331,6 +4461,7 @@ function run([id]) {
         manifest.name,
         options,
       );
+      await recoverCompositor();
       let unverified = false;
       const detected = await detectInstall(() => {
         unverified = true;
@@ -4342,6 +4473,8 @@ function run([id]) {
             ? await readRunningLaunch()
             : null;
       if (manifest.id === "openwhispr") await checkOpenWhisprInstall(detected, running);
+      if (manifest.id === "compositor" && detected?.version)
+        await protectCompositor(detected.version, true);
       if (!detected) {
         if (
           manifest.id === "handy" &&
@@ -4583,6 +4716,14 @@ function run([id]) {
       }
       if (manifest.id === "anarlog") await requireAnarlogClosed("removing");
       const state = await readState();
+      if (manifest.id === "compositor") {
+        await recoverCompositor();
+        const existing = await detectInstall();
+        if (!existing && (await inspectDirectoryRoot(managedAppPath, manifest.name)) !== "missing")
+          throw new Error("Could not identify the managed Compositor installation.");
+        const version = existing?.version ?? state.version;
+        if (version) await protectCompositor(version, true);
+      }
       const ordinary =
         manifest.id === "openwhispr" &&
         Boolean(await openWhisprLibrary(base, accountHome).catch(() => undefined));
@@ -4597,7 +4738,7 @@ function run([id]) {
           (await inspectDirectoryRoot(managedAppPath, "OpenWhispr")) !== "missing"
         )
           throw new Error("Could not identify the managed OpenWhispr installation.");
-        const saved = await openWhisprFloor();
+        const saved = await readProfileVersion();
         let highest = saved;
         for (const version of [state.version, existing?.version]) {
           if (!version) continue;
@@ -4680,7 +4821,19 @@ function run([id]) {
   }
 
   return {
-    status: statusImpl,
+    status:
+      manifest.id === "compositor"
+        ? () =>
+            serialize(async () => {
+              await recoverCompositor();
+              const status = await statusImpl();
+              // Status reports the signed bundle even if disk pressure prevents
+              // repairing its floor. Install, launch and removal still enforce it.
+              if (status.verified && status.version)
+                await protectCompositor(status.version, true).catch(() => {});
+              return status;
+            })
+        : statusImpl,
     install,
     launch,
     setMod,
@@ -4754,13 +4907,14 @@ export function createNativeExternalApps(
 
   return {
     status: (id: NativeExternalAppId) => resolve(id).status(),
+    updateCompositor: () => resolve("compositor").install({ update: "compositor" }),
     install: (
       id: NativeExternalAppId,
       withModels = false,
       signal?: AbortSignal,
       beforePublish?: () => void,
       repairOnly = false,
-    ) => resolve(id).install(withModels, signal, beforePublish, repairOnly),
+    ) => resolve(id).install({ withModels, signal, beforePublish, repairOnly }),
     launch: (id: NativeExternalAppId, options?: NativeExternalLaunchOptions) =>
       resolve(id).launch(options),
     setMod: (id: NativeExternalAppId, modId: string, enabled: boolean) =>
