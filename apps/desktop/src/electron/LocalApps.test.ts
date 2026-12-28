@@ -97,6 +97,9 @@ it("promotes only reviewed bytes and keeps the saved app independent of ongoing 
   expect(await apps.list()).toMatchObject([
     { id, name: "Planner", draft: true, canRollback: false },
   ]);
+  const coldDraft = launcher(root.path);
+  expect(await coldDraft.list()).toMatchObject([{ id, hasPreview: true }]);
+  expect(await coldDraft.openPreview(id)).toBe(preview);
   await expect(apps.open(id)).rejects.toThrow("Save");
   await NodeFSP.writeFile(script, "other()");
   await expect(apps.save(id, preview)).rejects.toThrow("changed");
@@ -221,6 +224,89 @@ it("rejects a previous preview even when another window has previewed the latest
   ]);
   await apps.save(id, second);
   expect(await (await apps.serve(new Request(await apps.open(id)))).text()).toBe("second");
+});
+
+it("refuses Discard when another window attached a build after the dialog opened", async () => {
+  await using root = await temp();
+  const { apps, id } = await setup(root.path);
+  await apps.startBuild(id, "local:building");
+  await expect(apps.remove(id, true)).rejects.toThrow("conversation changed");
+  expect(await apps.list()).toMatchObject([{ id, buildThread: "local:building" }]);
+});
+
+it("can remove a blocked draft using metadata without opening its preview", async () => {
+  await using root = await temp();
+  const { apps, id } = await setup(root.path);
+  const preview = await apps.preview(id);
+  const reopened = launcher(root.path);
+  const draft = await reopened.draftState(id);
+  expect(draft.reviewedUrl).toBe(preview);
+  await reopened.remove(id, true, draft.buildThread, draft.reviewedUrl);
+  expect(await reopened.list()).toEqual([]);
+});
+
+it("only discards the preview confirmed in this window", async () => {
+  await using root = await temp();
+  const { apps, id, index } = await setup(root.path);
+  await apps.startBuild(id, "local:build");
+  const first = await apps.preview(id);
+  await NodeFSP.writeFile(index, "another window");
+  const second = await apps.preview(id);
+  await expect(apps.remove(id, true, "local:build", first)).rejects.toThrow("preview changed");
+  await expect(apps.remove(id, true, "local:build")).rejects.toThrow("preview changed");
+  expect(await apps.openPreview(id)).toBe(second);
+  await apps.remove(id, true, "local:build", second);
+  expect(await apps.list()).toEqual([]);
+});
+
+it("refuses a stale draft deletion queued behind Keep in another window", async () => {
+  await using root = await temp();
+  const { apps, id } = await setup(root.path);
+  const preview = await apps.preview(id);
+  const keep = apps.save(id, preview);
+  await expect(apps.remove(id, true)).rejects.toThrow("saved");
+  await keep;
+  expect(await apps.open(id)).toBeTruthy();
+});
+
+it("keeps the original chat through Keep, restart and rollback without sharing it with phones", async () => {
+  await using root = await temp();
+  const { apps, id, index } = await setup(root.path);
+  await apps.startBuild(id, "local:original");
+  await apps.save(id, await apps.preview(id));
+  const cold = launcher(root.path);
+  expect(await cold.list()).toMatchObject([{ id, buildThread: "local:original" }]);
+  expect((await cold.list(true))[0]).not.toHaveProperty("buildThread");
+  await NodeFSP.writeFile(index, "second");
+  await cold.save(id, await cold.preview(id));
+  await cold.rollback(id);
+  expect(await launcher(root.path).list()).toMatchObject([{ id, buildThread: "local:original" }]);
+});
+
+it("keeps the first build chat discoverable across restarts even before the first file", async () => {
+  await using root = await temp();
+  const apps = launcher(root.path);
+  const { id, workspace } = await apps.create();
+  await apps.create();
+  await apps.startBuild(id, "local:daymark");
+  const reopened = launcher(root.path);
+  expect(await reopened.list()).toMatchObject([{ id, draft: true, buildThread: "local:daymark" }]);
+  expect(await reopened.list(true)).toEqual([]);
+  const file = join(workspace, "public/partial.js");
+  await NodeFSP.writeFile(file, "unfinished");
+  expect(await launcher(root.path).list()).toMatchObject([{ id, buildThread: "local:daymark" }]);
+  const index = join(workspace, "public/index.html");
+  await NodeFSP.writeFile(index, "working");
+  const preview = await reopened.preview(id);
+  await NodeFSP.writeFile(index, "unfinished");
+  const cold = launcher(root.path);
+  expect(await cold.openPreview(id)).toBe(preview);
+  expect(await (await cold.serve(new Request(preview))).text()).toBe("working");
+  await reopened.startBuild(id, "local:replacement");
+  expect(await apps.list()).toMatchObject([{ id, buildThread: "local:replacement" }]);
+  await reopened.remove(id);
+  expect(await apps.list()).toEqual([]);
+  expect(await NodeFSP.readFile(file, "utf8")).toBe("unfinished");
 });
 
 it("recovers unfinished work after a failed first save, without reviving removed drafts", async () => {

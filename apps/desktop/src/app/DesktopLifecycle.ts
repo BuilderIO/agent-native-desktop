@@ -125,11 +125,7 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
   },
 );
 
-interface QuitState {
-  phase: "running" | "checking" | "holding" | "waiting" | "allowed";
-  confirmed: boolean;
-  held: boolean;
-}
+type QuitState = DesktopState.QuitState;
 
 // The backend gets 5 seconds for SIGTERM and 1 second for SIGKILL.
 const SHUTDOWN_STALL_THRESHOLD = Duration.seconds(10);
@@ -334,11 +330,7 @@ export const make = DesktopLifecycle.of({
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
-    const quit: QuitState = {
-      phase: "running",
-      confirmed: false,
-      held: false,
-    };
+    const { restoreAfterUpdateQuit, quit } = yield* DesktopState.DesktopState;
     yield* electronTheme.onUpdated(() => {
       void runEffect(
         desktopWindow.syncAppearance.pipe(Effect.withSpan("desktop.lifecycle.themeUpdated")),
@@ -354,7 +346,16 @@ export const make = DesktopLifecycle.of({
       // and windows could still be open when the process exits (visible on
       // macOS). Destroy them inline.
       Effect.runSyncWith(context)(
-        electronWindow.destroyAll.pipe(
+        Ref.set(
+          restoreAfterUpdateQuit,
+          Effect.suspend(() => {
+            quit.phase = "running";
+            quit.confirmed = false;
+            quit.held = false;
+            return desktopWindow.activate.pipe(Effect.ignore);
+          }),
+        ).pipe(
+          Effect.andThen(electronWindow.destroyAll),
           Effect.andThen(logLifecycleInfo("allowing updater-controlled quit")),
           Effect.catchCause((cause) =>
             logLifecycleError("failed to destroy windows before updater quit", { cause }),

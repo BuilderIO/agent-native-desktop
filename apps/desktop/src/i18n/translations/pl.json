@@ -361,5 +361,21 @@
   "37ae56b8d455fd5f": "Podczas konfiguracji mogą zostać zainstalowane pakiety i uruchomiona aplikacja na tym komputerze.",
   "8c07620cb9b63c81": "Kontynuować bez najnowszej kontroli bezpieczeństwa?",
   "3c254ecc5803d302": "Sprawdziliśmy zapisaną listę zablokowanych aplikacji. Może ona nie zawierać ostatnich blokad. Kontynuuj tylko wtedy, gdy ufasz temu źródłu.",
-  "bc766e3da52d186f": "Nie udało się sprawdzić, czy ta aplikacja została zablokowana. Kontynuuj tylko wtedy, gdy ufasz temu źródłu."
+  "bc766e3da52d186f": "Nie udało się sprawdzić, czy ta aplikacja została zablokowana. Kontynuuj tylko wtedy, gdy ufasz temu źródłu.",
+  "e060a036056d35cb": "Microsoft odrzucił próbę logowania. Wyeksportuj zadania z To Do lub spróbuj ponownie później.",
+  "c1264cf6d5dd02c4": "Anulowano logowanie.",
+  "9111f688822fb8ef": "Nie udało się odczytać list z Microsoft To Do. Spróbuj ponownie później.",
+  "0c5b621c8a7db2a8": "Logowanie do konta Microsoft już trwa.",
+  "2235ab7735d996e7": "Upłynął limit czasu importu z Microsoft To Do. Spróbuj ponownie.",
+  "e15c79c2f5ed0f22": "Aby kontynuować, wybierz „Zaloguj się za pomocą konta Microsoft”.",
+  "07354fa4fd996e21": "Logowanie do konta Microsoft nie powiodło się.",
+  "f96fd64df2ab2651": "Logowanie do konta Microsoft nie jest dostępne w tej wersji.",
+  "e6dbcb1f0ba532af": "Ten link do logowania jest nieprawidłowy.",
+  "767e3b24cdb94f9d": "Nie ukończono logowania. Możesz zamknąć tę kartę.",
+  "648572415646fa97": "Zalogowano. Możesz zamknąć tę kartę i wrócić do aplikacji.",
+  "444b911c0f1addfb": "Logowanie trwało zbyt długo. Spróbuj ponownie.",
+  "9b94fea37859ad13": "Otwarta aplikacja zablokowała ponowne uruchomienie. Zapisz pracę i spróbuj ponownie.",
+  "c41fac85bb423877": "Aplikacja Desktop pozostała otwarta. Zapisz pracę i spróbuj ponownie uruchomić aplikację.",
+  "d35e15e79ab8b8eb": "Wątek bez nazwy",
+  "fb3e75ac436e176f": "Nie udało się zainstalować aktualizacji aplikacji Desktop. Spróbuj ponownie."
 }

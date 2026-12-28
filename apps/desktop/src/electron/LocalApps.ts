@@ -87,6 +87,7 @@ export interface GitHubImport {
 }
 
 interface State {
+  buildThread?: string;
   displayName?: string | undefined;
   github?: GitHubImport | undefined;
   saved?: Edition | undefined;
@@ -418,6 +419,8 @@ async function readState(dir: string, file = "editions.json"): Promise<State> {
     if (source !== undefined && (typeof source !== "string" || !/^s[a-f0-9]{24}$/.test(source)))
       throw new Error("Invalid local app source snapshot.");
   }
+  if (typeof state.buildThread !== "string" || !/^[^:]+:.+$/.test(state.buildThread))
+    delete state.buildThread;
   if (state.displayName !== undefined) appName(state.displayName);
   for (const edition of [state.saved, state.previous, state.preview]) {
     if (!edition) continue;
@@ -621,7 +624,7 @@ async function draftName(dir: string, state: State) {
   const metadata = await readFile(join(workspace, "app.json"), 16 * 1024)
     .then((data) => data.toString())
     .catch(() => "");
-  if (!state.preview && metadata === starterMetadata) {
+  if (!state.buildThread && !state.preview && metadata === starterMetadata) {
     const files = await NodeFSP.readdir(workspace);
     const site = await directory(join(workspace, "public")).catch(() => undefined);
     if (
@@ -734,7 +737,11 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
           if (forPhone && !phoneCompatible(saved.capabilities)) continue;
           apps.push({
             id,
-            ...(forPhone ? { version: saved.id } : {}),
+            ...(forPhone
+              ? { version: saved.id }
+              : item.state.buildThread
+                ? { buildThread: item.state.buildThread }
+                : {}),
             name: item.state.displayName ?? saved.name,
             updatedAt,
             canRollback: !!previous,
@@ -749,11 +756,18 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
               updatedAt: item.state.updatedAt,
               canRollback: false,
               draft: true,
+              ...(item.state.preview ? { hasPreview: true } : {}),
+              ...(item.state.buildThread ? { buildThread: item.state.buildThread } : {}),
             });
         }
       }
       return apps.sort((a, b) => b.updatedAt - a.updatedAt);
     },
+
+    startBuild: change(async (dir, state, _id, buildThread: string) => {
+      if (state.saved || state.buildThread === buildThread) return;
+      await publish(dir, state, { ...state, buildThread });
+    }),
 
     rename: change(async (dir, state, _id, name: string) => {
       if (!state.saved) throw new Error("Save this app before renaming it.");
@@ -882,6 +896,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
                 update: undefined,
               }
             : state.github,
+          ...(state.buildThread ? { buildThread: state.buildThread } : {}),
           saved: preview,
           previous: unchanged ? state.previous : saved,
           rollbackRevision: unchanged ? state.rollbackRevision : saved && update?.revision,
@@ -902,6 +917,21 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       if (captured.digest !== saved.digest || !phoneCompatible(captured.capabilities))
         throw new Error("Stored app files changed");
       return { files, headers: buildHeaders("'none'", captured.capabilities) };
+    },
+
+    async draftState(id: string) {
+      const { state } = await project(id);
+      if (state.saved) throw new Error("This app has been saved. Reopen it from My Apps.");
+      return {
+        ...(state.buildThread ? { buildThread: state.buildThread } : {}),
+        ...(state.preview ? { reviewedUrl: url(id, state.preview.id) } : {}),
+      };
+    },
+
+    async openPreview(id: string) {
+      const { state } = await project(id);
+      if (!state.preview || state.saved) throw new Error("Missing app preview.");
+      return url(id, state.preview.id);
     },
 
     async open(id: string) {
@@ -940,7 +970,13 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
           publish(
             dir,
             state,
-            { saved: previous, displayName: state.displayName, github, updatedAt: now() },
+            {
+              ...(state.buildThread ? { buildThread: state.buildThread } : {}),
+              saved: previous,
+              displayName: state.displayName,
+              github,
+              updatedAt: now(),
+            },
             { restore: previous, source },
           );
         if (!state.rollbackRevision) return apply();
@@ -977,8 +1013,16 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       throw new Error("Choose a folder without existing copies of this app.");
     }),
 
-    remove: change((dir, state) =>
-      publish(dir, state, { ...state, removed: true, preview: undefined }),
+    remove: change(
+      async (dir, state, id, draftOnly = false, buildThread?: string, reviewedUrl?: string) => {
+        if (draftOnly && state.saved)
+          throw new Error("This app has been saved. Reopen it from My Apps.");
+        if (draftOnly && state.buildThread !== buildThread)
+          throw new Error("The app conversation changed. Reopen it from My Apps.");
+        if (draftOnly && (state.preview ? url(id, state.preview.id) : undefined) !== reviewedUrl)
+          throw new Error("The app preview changed. Reopen it from My Apps.");
+        await publish(dir, state, { ...state, removed: true, preview: undefined });
+      },
     ),
 
     async serve(request: Request, checkDocument?: (id: string, preview: boolean) => Promise<void>) {

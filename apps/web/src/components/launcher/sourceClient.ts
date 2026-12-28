@@ -166,9 +166,12 @@ type Request = {
     | "cliOpen"
     | "cliRemoveMod"
     | "localWorkspace"
+    | "localDraftState"
+    | "localOpenPreview"
     | "localPreview"
     | "localOpen"
     | "localSave"
+    | "localStartBuild"
     | "localRename"
     | "localDiscard"
     | "localRollback"
@@ -353,6 +356,7 @@ type Request = {
     | "nativeExternalSetMod"
     | "nativeExternalPrepareEdit"
     | "nativeExternalRollbackEdit"
+    | "nativeExternalHandySnippets"
     | "nativeExternalRemove"
     | "captureView";
   change?: AppSetting;
@@ -386,6 +390,8 @@ type Request = {
   expiresAt?: number;
   cancel?: boolean;
   hold?: boolean;
+  draftOnly?: boolean;
+  buildThread?: string;
   displayName?: string;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
@@ -401,6 +407,7 @@ type Request = {
   listingEdit?: { title: string; summary: string; icon: string };
   receiptId?: string;
   profileEditId?: string;
+  snippets?: readonly { phrase: string; value: string }[];
   checkpointId?: string;
   blenderAction?: string;
   blenderParams?: Record<string, unknown>;
@@ -575,6 +582,8 @@ type Reply = Partial<SourceStatus> & {
   name?: string;
   opened?: boolean;
   closed?: boolean;
+  buildThread?: string;
+  reviewedUrl?: string;
   apps?: Array<{
     isPrivate?: boolean;
     cliMods?: readonly { id: string; name: string }[];
@@ -583,6 +592,8 @@ type Reply = Partial<SourceStatus> & {
     updatedAt: number;
     canRollback: boolean;
     draft?: boolean;
+    hasPreview?: boolean;
+    buildThread?: string;
   }>;
   url?: string;
   crossOriginIsolated?: boolean;
@@ -633,6 +644,11 @@ type Reply = Partial<SourceStatus> & {
   ghosttyPrompt?: string | null;
   meetilyRepairRequired?: boolean;
   nativeExternal?: NativeExternalAppStatus;
+  liveSnippets?: {
+    state: string;
+    problem?: string;
+    snippets: readonly { phrase: string; value: string }[] | null;
+  };
   nativeReload?: NativeReloadStatus;
   capture?: AppViewCaptureReply;
   personal?: import("@t3tools/shared/personalApps").PersonalReply;
