@@ -47,6 +47,7 @@ import {
   editors,
   removeEditor,
   setAppPaneHidden,
+  setPickerOpen,
   setEditor,
   toggleEditorChat,
   toggleMod,
@@ -389,6 +390,7 @@ it.each([
   ["figcraft", "late delivery"],
   ["figcraft", "leave during delivery"],
   ["figcraft", "hide pane"],
+  ["figcraft", "open app picker"],
   ["figcraft", "hide chat"],
   ["figcraft", "return to page"],
 ] as const)("gates local agents in %s on explicit installation (%s)", async (id, action) => {
@@ -526,6 +528,7 @@ it.each([
     if (
       action === "switch chats" ||
       action === "switch tabs" ||
+      action === "open app picker" ||
       action === "hide pane" ||
       action === "hide chat"
     ) {
@@ -546,7 +549,11 @@ it.each([
         expect(canvasPost(secondId)?.app).toBe(app);
         show("chat");
       } else if (action === "switch tabs") setEditor("photocraft", true);
-      else if (action === "hide pane") setAppPaneHidden(true);
+      else if (action === "open app picker") {
+        setPickerOpen(true);
+        setPickerOpen(false);
+        expect(canvasPost(secondId)).toBeUndefined();
+      } else if (action === "hide pane") setAppPaneHidden(true);
       else setEditor(id, false);
       setEditor(id, true);
       setAppPaneHidden(false);
@@ -592,7 +599,7 @@ it.each([
   }
 });
 
-it.each(["dismiss", "connect", "close", "change page", "unsupported"])(
+it.each(["dismiss", "connect", "close", "change page", "open picker", "unsupported"])(
   "keeps a FigCraft post tied to the setup that opened it (%s)",
   async (action) => {
     const app = editors.find((entry) => entry.id === "figcraft")!;
@@ -636,6 +643,10 @@ it.each(["dismiss", "connect", "close", "change page", "unsupported"])(
       const setup = readConnectAi();
       expect(deliver).not.toHaveBeenCalled();
       if (action === "dismiss") closeConnectAi();
+      if (action === "open picker") {
+        setPickerOpen(true);
+        setPickerOpen(false);
+      }
       if (action === "close") detach();
       if (action === "change page") {
         port.postMessage({ type: "canvas", target, documentId: "7", page: "4" });
