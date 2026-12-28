@@ -271,7 +271,9 @@ function ChatRouteLayout() {
   const { pickerOpen, active, tabs, panel, modsBesideChat, styleWorkspace, appPaneHidden } =
     launcher;
   const workspaceAppCache = useWorkspaceAppCache();
-  const appMode = useWorkspaceAppMode();
+  const workspaceMode = useWorkspaceAppMode();
+  // Account temporarily fills the pane without changing the layout of the next app.
+  const appMode = signingIn ? "fullPage" : workspaceMode;
   const router = useRouter();
   // Render both routes here so draft promotion keeps the same ChatView mounted.
   const { shownTarget, modalOpen } = useShownThreadRouteTarget();

@@ -121,7 +121,11 @@ import {
   t3App,
 } from "./library";
 import { reloadApp } from "./appRestarts";
-import { hideWorkspaceApp } from "@agent-native/shell";
+import {
+  applyWorkspaceAppMode,
+  currentWorkspaceAppMode,
+  hideWorkspaceApp,
+} from "@agent-native/shell";
 import { LauncherSurface } from "./LauncherSurface";
 import { ListingAccountBack, useLauncherPresentation } from "./ListingAccount";
 
@@ -1485,7 +1489,12 @@ function AccountSelection() {
   const { workspaceApp: selected, signingIn, editorChatOpen } = useLauncherPresentation();
   return signingIn && !editorChatOpen && selected ? (
     <>
-      <ListingAccountBack />
+      <div
+        data-sidebar-state="collapsed"
+        style={{ "--workspace-titlebar-content-left": "142px" } as React.CSSProperties}
+      >
+        <ListingAccountBack />
+      </div>
       <span>{selected.catalogId}</span>
     </>
   ) : null;
@@ -1601,17 +1610,24 @@ it.each([
 it("shows the Dispatch account instead of the split editor and returns to the same listing", async () => {
   const { screen, pane, shows } = await openListing("account", false, true);
   await using _screen = screen;
+  const previousMode = currentWorkspaceAppMode();
   try {
+    applyWorkspaceAppMode("panel");
     const original = pane.element();
     await pane.getByRole("button", { name: "Sign in" }).click();
     await expect.element(screen.getByText("dispatch", { exact: true })).toBeVisible();
     expect(original).not.toBeVisible();
-    await screen.getByRole("button", { name: "Back to app" }).click();
+    const back = screen.getByRole("button", { name: "Back to app" });
+    const header = back.element().parentElement!;
+    expect(getComputedStyle(header).paddingLeft).toBe("142px");
+    await back.click();
+    expect(currentWorkspaceAppMode()).toBe("panel");
     await shows("Original");
     expect(pane.element()).toBe(original);
     expect(screen.getByText("dispatch", { exact: true }).query()).toBeNull();
   } finally {
     hideWorkspaceApp();
+    applyWorkspaceAppMode(previousMode);
     closeEditor("excalidraw");
   }
 });

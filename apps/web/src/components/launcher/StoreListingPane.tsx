@@ -34,6 +34,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { BoundedFileView, ModPatchReview, ModPatchSummary, isLargePatch } from "./ModPatchReview";
 import { Input } from "../ui/input";
+import { currentWorkspaceAppMode } from "@agent-native/shell";
 import { openSyncAccount } from "./personalLibrary";
 import { submitPublication } from "./publication";
 import { editors, rememberShownListing, useLibrary } from "./library";
@@ -558,7 +559,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                     size="sm"
                     disabled={busy}
                     onClick={() =>
-                      void openSyncAccount().catch(() =>
+                      void openSyncAccount(currentWorkspaceAppMode()).catch(() =>
                         toastManager.add({ type: "error", title: gt`Could not open the link` }),
                       )
                     }

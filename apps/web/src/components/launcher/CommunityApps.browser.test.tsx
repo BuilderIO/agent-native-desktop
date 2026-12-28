@@ -45,6 +45,7 @@ const openWorkspaceApp = vi.hoisted(() => vi.fn(async () => ({})));
 vi.mock("@agent-native/shell", async (original) => ({
   ...(await original<typeof import("@agent-native/shell")>()),
   openWorkspaceApp,
+  currentWorkspaceAppMode: () => "panel",
 }));
 const background = vi.hoisted(() => vi.fn());
 vi.mock("./backgroundAction", async (original) => ({
@@ -916,7 +917,7 @@ it("opens Agent Native from a signed-out listing and leaves submission to the pe
   await signIn.click();
   expect(openWorkspaceApp).toHaveBeenCalledWith(
     expect.objectContaining({ catalogId: "dispatch" }),
-    "fullPage",
+    "panel",
     { persist: false },
   );
   await expect.element(screen.getByText(listing.description)).toBeVisible();
