@@ -286,10 +286,10 @@ it("returns to an inline mod tile and restores regular rows on filter", async ()
   expect(screen.container.querySelector(".snap-x")).toBeNull();
   const filter = screen.getByRole("combobox", { name: "Filter by app" });
   await filter.click();
-  await page.getByRole("option", { name: "Zen Browser", exact: true }).click();
+  await page.getByRole("option", { name: "Memos", exact: true }).click();
   await expect.element(screen.getByRole("region", { name: "Featured" })).not.toBeInTheDocument();
   await expect.element(tile).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("article", { name: "Agent Split View" })).toBeVisible();
+  await expect.element(screen.getByRole("article", { name: "Carry unfinished" })).toBeVisible();
 });
 
 it("copies the public listing by button or shortcut and leaves editable text alone", async () => {
@@ -423,7 +423,20 @@ it("keeps the same viewport and focus when a local workspace arrives while pagin
   await expect.element(screen.getByText("Loading mods…")).not.toBeInTheDocument();
   expect(screen.getByRole("main").element().scrollTop).toBe(top);
   await expect.element(next).toHaveFocus();
-  await vi.waitFor(() => expect(grid().scrollLeft + grid().clientWidth).toBe(grid().scrollWidth));
+  let lastLeft = -1;
+  await vi.waitFor(() => {
+    const el = grid();
+    const gap = parseFloat(getComputedStyle(el).columnGap);
+    const stride = (el.firstElementChild?.getBoundingClientRect().width ?? 0) + gap;
+    const target = Math.min(
+      Math.max(1, Math.round((el.clientWidth + gap) / stride)) * stride,
+      el.scrollWidth - el.clientWidth,
+    );
+    const settled = el.scrollLeft === lastLeft;
+    lastLeft = el.scrollLeft;
+    expect(settled).toBe(true);
+    expect(Math.abs(el.scrollLeft - target)).toBeLessThanOrEqual(2);
+  });
   const left = grid().scrollLeft;
   const all = screen.getByRole("button", { name: "View all Creative tools apps" });
   creative.element().scrollIntoView({ block: "start", behavior: "instant" });

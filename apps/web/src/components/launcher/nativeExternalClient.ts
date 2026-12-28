@@ -25,13 +25,30 @@ export type NativeExternalAppId =
   | "anarlog"
   | "audacity"
   | "kdenlive"
-  | "mixxx";
+  | "mixxx"
+  | "firefox"
+  | "jan"
+  | "emdash"
+  | "yogurt"
+  | "opensky"
+  | "invokeai"
+  | "cap"
+  | "gimp"
+  | "inkscape"
+  | "material-maker"
+  | "frescobaldi"
+  | "libreoffice"
+  | "freecad"
+  | "thunderbird"
+  | "zettlr"
+  | "mucommander";
 
 export interface NativeExternalModStatus {
   readonly id: string;
   readonly name: string;
   readonly summary: string;
   readonly enabled: boolean;
+  readonly unavailable?: string | undefined;
 }
 
 export interface NativeExternalAppStatus {
@@ -69,7 +86,9 @@ export interface NativeExternalListing {
   readonly source: string;
   readonly website: string;
   readonly summary: string;
+  readonly alternative?: string;
   readonly category: string;
+  readonly alternative?: string;
   /** List only verified native integrations with a working Get path. */
   readonly storeEnabled: boolean;
   readonly mods: readonly NativeExternalModCopy[];
@@ -594,6 +613,200 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       },
     ],
   },
+  {
+    id: "firefox",
+    name: "Firefox",
+    version: "162.0.2",
+    source: "https://github.com/mozilla-firefox/firefox",
+    website: "https://www.firefox.com/en-US/",
+    summary: msg("Browse the web privately in a separate Firefox profile."),
+    alternative: "Google Chrome",
+    category: msg("Browser"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "jan",
+    name: "Jan",
+    version: "0.8.8",
+    source: "https://github.com/janhq/jan",
+    website: "https://jan.ai/",
+    summary: msg("Chat with local AI models offline in a separate Jan profile."),
+    alternative: "ChatGPT",
+    category: msg("AI chat"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "emdash",
+    name: "Emdash",
+    version: "1.2.29",
+    source: "https://github.com/generalaction/emdash",
+    website: "https://emdash.com/",
+    summary: msg("Run coding agents in isolated Git worktrees on an Apple silicon Mac."),
+    alternative: "Conductor",
+    category: msg("Developer tools"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "yogurt",
+    name: "Yogurt",
+    version: "0.3.127",
+    source: "https://github.com/FrigadeHQ/yogurt",
+    website: "https://yogurt.so/",
+    summary: msg("Record, transcribe and summarize meetings locally on Apple silicon."),
+    alternative: "Granola",
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "opensky",
+    name: "Opensky",
+    version: "0.9.19",
+    source: "https://github.com/saadkamal/opensky",
+    website: "https://github.com/saadkamal/opensky",
+    summary: msg("Control your Mac by voice or text with local or cloud AI models."),
+    alternative: "OpenAI Skydive",
+    category: msg("Productivity"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "invokeai",
+    name: "InvokeAI",
+    version: "1.9.0-post.1",
+    source: "https://github.com/invoke-ai/InvokeAI",
+    website: "https://invoke.ai/",
+    summary: msg("Generate and edit images locally on a layered canvas on Apple silicon."),
+    alternative: "Midjourney",
+    category: msg("Design"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "cap",
+    name: "Cap",
+    version: "0.7.1",
+    source: "https://github.com/CapSoftware/Cap",
+    website: "https://cap.so/",
+    summary: msg("Record and edit screen walkthroughs locally on an Apple silicon Mac."),
+    alternative: "Loom",
+    category: msg("Video"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "gimp",
+    name: "GIMP",
+    version: "3.2.8",
+    source: "https://gitlab.gnome.org/GNOME/gimp",
+    website: "https://www.gimp.org/",
+    summary: msg("Retouch photos, paint with layers and build custom filters on your Mac."),
+    category: msg("Photography"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "inkscape",
+    name: "Inkscape",
+    version: "1.4.4",
+    source: "https://gitlab.com/inkscape/inkscape",
+    website: "https://inkscape.org/",
+    summary: msg("Draw logos, icons and multipage SVG illustrations on your Mac."),
+    category: msg("Design"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "material-maker",
+    name: "Material Maker",
+    version: "1.8",
+    source: "https://github.com/RodZill4/material-maker",
+    website: "https://www.materialmaker.org/",
+    summary: msg("Build procedural textures and 3D materials from connected blocks."),
+    category: msg("3D"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "frescobaldi",
+    name: "Frescobaldi",
+    version: "4.0.8",
+    source: "https://github.com/frescobaldi/frescobaldi",
+    website: "https://frescobaldi.org/",
+    summary: msg("Write and preview LilyPond sheet music from plain text on your Mac."),
+    category: msg("Audio"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "libreoffice",
+    name: "LibreOffice",
+    version: "26.8.4",
+    source: "https://git.libreoffice.org/core",
+    website: "https://www.libreoffice.org/",
+    summary: msg("Edit spreadsheets, documents and presentations locally on an Apple silicon Mac."),
+    category: msg("Documents"),
+    alternative: "Microsoft Office",
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "freecad",
+    name: "FreeCAD",
+    version: "26.3.0",
+    source: "https://github.com/FreeCAD/FreeCAD",
+    website: "https://www.freecad.org/",
+    summary: msg(
+      "Design parametric 3D mechanical parts, assemblies and technical drawings on an Apple silicon Mac.",
+    ),
+    category: msg("Design"),
+    alternative: "SOLIDWORKS",
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "thunderbird",
+    name: "Thunderbird",
+    version: "162.0",
+    source: "https://github.com/thunderbird/thunderbird-desktop",
+    website: "https://www.thunderbird.net/",
+    summary: msg("Manage email, calendars, contacts and feeds in an isolated profile on your Mac."),
+    category: msg("Communication"),
+    alternative: "Gmail and Outlook",
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "zettlr",
+    name: "Zettlr",
+    version: "4.11.1",
+    source: "https://github.com/Zettlr/Zettlr",
+    website: "https://www.zettlr.com/",
+    summary: msg(
+      "Write Markdown notes, papers and long-form drafts with citations on an Apple silicon Mac.",
+    ),
+    category: msg("Documents"),
+    alternative: "Typora",
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "mucommander",
+    name: "muCommander",
+    version: "1.6.2",
+    source: "https://github.com/mucommander/mucommander",
+    website: "https://www.mucommander.com/",
+    summary: msg(
+      "Browse, compare and copy files across local folders, archives and servers in two panes.",
+    ),
+    category: msg("Productivity"),
+    alternative: "Finder",
+    storeEnabled: true,
+    mods: [],
+  },
 ];
 
 const listingById = new Map<string, NativeExternalListing>(
@@ -607,9 +820,11 @@ export const nativeExternalCatalog: readonly ArtcraftApp[] = nativeExternalListi
     get summary() {
       return m(entry.summary);
     },
+    ...(entry.alternative ? { alternative: entry.alternative } : {}),
     get category() {
       return m(entry.category);
     },
+    ...(entry.alternative ? { alternative: entry.alternative } : {}),
     url: "",
     source: entry.source,
   }),
@@ -700,16 +915,40 @@ export async function nativeExternalPrepareEdit(id: NativeExternalAppId): Promis
   };
 }
 
-/** Settings-only offers no longer shown to new users. Installed users keep management, undo and support. */
+/** Zen add-on mods cannot load in Zen without changing its signed bundle or signing checks. */
+const unavailableZenMods: ReadonlySet<string> = new Set([
+  "agent-split-view",
+  "ask-my-tabs",
+  "website-redesign",
+  "tab-cleanup",
+  "smart-history",
+  "snooze-tabs",
+  "link-scrolling",
+]);
+
+export function isUnavailableZenMod(appId: string, modId: string): boolean {
+  return appId === "zen" && unavailableZenMods.has(modId);
+}
+
+/** Offers withheld from Store discovery. Installed users keep management, undo and support. */
 const retiredNativeMods: ReadonlyMap<NativeExternalAppId, ReadonlySet<string>> = new Map([
-  ["brave", new Set(["clean-toolbar", "compact-chrome", "vertical-tabs"])],
+  ["brave", new Set(["ask-my-tabs", "clean-toolbar", "compact-chrome", "vertical-tabs"])],
   ["codeedit", new Set(["focused-defaults", "minimal-chrome", "terminal-comfort"])],
   ["compositor", new Set(["follow-system", "navigator"])],
   ["ghostty", new Set(["macos-comfort"])],
   ["lapce", new Set(["focused-defaults", "minimal-chrome", "modal-editing"])],
   ["rustyfiles", new Set(["adaptive-layout", "solid-surface"])],
   ["zed", new Set(["minimal-focus", "quiet-defaults"])],
-  ["zen", new Set(["arc-command-chrome", "compact-sidebar", "dual-toolbar", "right-sidebar"])],
+  [
+    "zen",
+    new Set([
+      ...unavailableZenMods,
+      "arc-command-chrome",
+      "compact-sidebar",
+      "dual-toolbar",
+      "right-sidebar",
+    ]),
+  ],
 ]);
 
 export function isRetiredNativeMod(appId: string, modId: string): boolean {

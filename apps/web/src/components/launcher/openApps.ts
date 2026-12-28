@@ -198,4 +198,30 @@ export const openApps: readonly ArtcraftApp[] = [
     url: "https://dreampuf.github.io/GraphvizOnline/",
     source: "https://github.com/dreampuf/GraphvizOnline",
   },
+  {
+    id: "chartdb",
+    name: "ChartDB",
+    get summary() {
+      return m(msg("Design database diagrams from SQL and export schemas locally."));
+    },
+    alternative: "dbdiagram.io",
+    get category() {
+      return m(msg({ context: "application category" })`Diagrams`);
+    },
+    url: "https://chartdb.io",
+    source: "https://github.com/chartdb/chartdb",
+  },
+  {
+    id: "mazanoke",
+    name: "MAZANOKE",
+    get summary() {
+      return m(msg("Shrink and convert images offline right on your Mac."));
+    },
+    alternative: "TinyPNG",
+    get category() {
+      return m(msg({ context: "application category" })`Photography`);
+    },
+    url: "https://mazanoke.com/",
+    source: "https://github.com/civilblur/mazanoke",
+  },
 ];

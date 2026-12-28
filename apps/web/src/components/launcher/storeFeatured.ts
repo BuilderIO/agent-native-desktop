@@ -34,6 +34,23 @@ const desktopPitches = {
   helio: msg("Open-source music sequencer with exotic scales."),
   audacity: msg("Edit and record multitrack audio offline."),
   kdenlive: msg("Free and open-source video editor."),
+  firefox: msg("Browse privately in a separate Firefox profile."),
+  chartdb: msg("Design database diagrams and export SQL locally."),
+  mazanoke: msg("Shrink and convert images offline in your browser."),
+  jan: msg("Chat with local AI models offline in a private profile."),
+  emdash: msg("Run coding agents side by side in separate Git worktrees."),
+  yogurt: msg("Record, transcribe and summarize calls locally on your Mac."),
+  opensky: msg("Control apps on your Mac by voice or text with local AI."),
+  invokeai: msg("Generate and inpaint images locally on a layered canvas."),
+  cap: msg("Record your screen and edit walkthroughs locally on Mac."),
+  gimp: msg("Free, open-source photo editor with layers and filters."),
+  "material-maker": msg("Build 3D textures from connected blocks with live previews."),
+  frescobaldi: msg("Write and preview LilyPond sheet music from plain text."),
+  libreoffice: msg("Edit documents, spreadsheets and slides offline."),
+  freecad: msg("Design parametric 3D parts, assemblies and drawings."),
+  thunderbird: msg("Read email, calendars and feeds in an isolated profile."),
+  zettlr: msg("Write Markdown notes, papers and books with citations."),
+  mucommander: msg("Manage local and remote files in two side-by-side panes."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);
