@@ -174,6 +174,7 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
       const modIds = catalog.mods.map(({ id }) => id);
       expect(modIds).toEqual(
         expect.arrayContaining([
+          "figcraft-explode-layers",
           "compositor-compare-edits",
           "rustyfiles-compare-folders",
           "codeedit-review-changes",
@@ -185,7 +186,6 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
         ]),
       );
       for (const retired of [
-        "figcraft-explode-layers",
         "zen-agent-split-view",
         "zen-ask-my-tabs",
         "zen-tab-cleanup",

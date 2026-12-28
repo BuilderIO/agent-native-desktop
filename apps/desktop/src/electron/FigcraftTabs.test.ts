@@ -22,7 +22,7 @@ it("only modifies the pinned FigCraft entry point in control mode", () => {
   expect(figcraftTabsScript(new URL(root + "index.html?control"), pin, origin)).toBeTruthy();
 });
 
-function editor() {
+function editor(edition?: { id: string }) {
   const docs = [
     { id: 42, name: "Untitled", active: false, dirty: true },
     { id: 65, name: "Second", active: true, dirty: false },
@@ -63,7 +63,7 @@ function editor() {
   let focused = false;
   let activeElement: unknown = null;
   const focusListeners: (() => void)[] = [];
-  const script = figcraftTabsScript(url, pin, origin)!;
+  const script = figcraftTabsScript(url, pin, origin, edition)!;
   NodeVM.runInNewContext(script.slice("<script>".length, -"</script>".length), {
     window: {
       parent,
@@ -371,6 +371,22 @@ it.each(["copy", "paste", "keydown", "pointerdown", "agentNative.download"])(
 
 const syncRequest = (syncId: number) => ({
   data: { channel: "figcraft:tabs", action: "sync", syncId },
+});
+
+it("shows modified FigCraft tabs without confirming a clean sync", async () => {
+  const { check, send, docs, nextReply } = editor({ id: "modified" });
+  await check("sync");
+  docs[0]!.dirty = false;
+  const clean = nextReply();
+  send("sync", undefined, syncRequest(7));
+  expect(await clean).toEqual({
+    target: origin,
+    message: { channel: "figcraft:tabs", documents: docs, declined: false },
+  });
+  docs[0]!.dirty = true;
+  const dirty = nextReply();
+  send("sync", undefined, syncRequest(8));
+  expect(await dirty).toMatchObject({ message: { documents: docs, syncId: 8 } });
 });
 
 it("echoes the request id on a sync reply, even when nothing changed", async () => {

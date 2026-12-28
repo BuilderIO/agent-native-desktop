@@ -669,6 +669,12 @@ const picks = [
     search: "check tap zones",
   },
   {
+    id: "figcraft-explode-layers",
+    appId: "figcraft",
+    name: msg({ context: "FigCraft View menu command" })`Explode layers`,
+    search: "explode layers",
+  },
+  {
     id: "excalidraw-run-diagram",
     appId: "excalidraw",
     name: sourcePackages["excalidraw-run-diagram"].manifest.title,
