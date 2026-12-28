@@ -18,9 +18,11 @@ async function blockedMods(appId?: string) {
 /** Kept community mods that were blocked afterward, with the way back. */
 export function RevokedMods({
   appId,
+  browserMailbox = false,
   onRestored,
 }: {
   appId?: string;
+  browserMailbox?: boolean;
   onRestored?: (blockedBeforeOpen: boolean) => void;
 }) {
   const gt = useGT();
@@ -37,19 +39,23 @@ export function RevokedMods({
       latest = read;
       void read
         .then((items) => {
-          if (read === latest) setMods(items);
+          if (read === latest) setMods(browserMailbox ? items.filter((mod) => mod.browser) : items);
         })
         .catch(() => {});
     };
     refresh();
+    const timer = browserMailbox ? window.setInterval(refresh, 60_000) : undefined;
+    if (browserMailbox) window.addEventListener("focus", refresh);
     window.addEventListener("launcher-mods-changed", refresh);
     window.addEventListener("launcher-source-updated", refresh);
     return () => {
       latest = undefined;
+      if (timer !== undefined) window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
       window.removeEventListener("launcher-mods-changed", refresh);
       window.removeEventListener("launcher-source-updated", refresh);
     };
-  }, [appId]);
+  }, [appId, browserMailbox]);
   const restoreHint = (mod: Revoked) =>
     mod.browser ? gt`Could not restore this version.` : gt`Choose Original in History.`;
   function remove(mod: Revoked) {
@@ -113,6 +119,7 @@ export function RevokedMods({
     }
     setMods((current) => current.filter((item) => item !== mod));
     window.dispatchEvent(new Event("launcher-mods-changed"));
+    if (mod.browser && browserMailbox && reply.blockedBeforeOpen) onRestored?.(true);
     if (mod.app === "t3" || mod.browser) return;
     // One rollback can restore the original, removing several blocked changes together.
     if (
