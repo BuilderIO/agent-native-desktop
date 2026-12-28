@@ -2681,7 +2681,6 @@ it("distinguishes Excalidraw source errors from missing native dependencies acro
   ).toBe("{}");
 });
 
-<<<<<<< 66568bb725bda5a840d69d1dd66df3647e65e8cc
 it.each([
   ["lightcraft", "001-export-memory.patch"],
   ["lightcraft", "002-toast-contrast.patch"],
@@ -2692,21 +2691,6 @@ it.each([
     "utf8",
   );
   expect(validEditorPatch(editorSourceById(id)!, patch, "base")).toBe(true);
-=======
-it("loads every bundled LightCraft patch", async () => {
-  const spec = editorSourceById("lightcraft")!;
-  for (const name of [
-    "001-export-memory.patch",
-    "002-toast-contrast.patch",
-    "003-export-downloads.patch",
-  ]) {
-    const patch = await NodeFSP.readFile(
-      new URL(`../../../../agent-native/upstream/mods/lightcraft/${name}`, import.meta.url),
-      "utf8",
-    );
-    expect(validEditorPatch(spec, patch, "base")).toBe(true);
-  }
->>>>>>> a340860a63b8cca673b1bc4ae35d8e5d5c806cd8
 });
 
 it("loads Excalidraw's keyboard history fixture only in the bundled base patch", async () => {
