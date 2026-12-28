@@ -697,6 +697,7 @@ type Session = {
   panel: "chat" | "mods" | null;
   // Chat stays open next to the Mods drawer while the app pane keeps room.
   modsBesideChat: boolean;
+  customMods?: boolean | undefined;
   requestedMod: SourceMod | null;
   // An app page the Store opens with, set by a link from outside the Store.
   requestedDetail: StoreRequest;
@@ -949,6 +950,7 @@ export function useReportInstalledApps() {
   }, [ids]);
 }
 function patch(next: Partial<Session>, options?: { requireSave: true }) {
+  if ("active" in next || ("panel" in next && next.panel !== "mods")) next.customMods = undefined;
   // A new launcher visit supersedes a direct Open even if both use the index route.
   if ("visit" in next && session.opening && session.opening.chat === undefined) {
     selection++;
@@ -1198,7 +1200,16 @@ export function isChatShown(state: Pick<Session, "panel" | "modsBesideChat">) {
 /** Opens the Mods drawer if it is closed, keeping the chat as toggleDrawer does. */
 export function showModsDrawer() {
   if (session.panel !== "mods") toggleDrawer();
-  else if (session.pickerOpen) patch({ pickerOpen: false });
+  else if (session.pickerOpen || session.customMods)
+    patch({ pickerOpen: false, customMods: undefined });
+}
+export function showCustomMods() {
+  patch({
+    panel: "mods",
+    customMods: true,
+    modsBesideChat: isChatShown(session),
+    pickerOpen: false,
+  });
 }
 export function toggleDrawer() {
   if (session.panel === "mods") {

@@ -27014,6 +27014,11 @@
   "7c763d7e3444730a": "Zawarte zmiany",
   "6ba32dd934e8a836": "Przed udostępnieniem sprawdź, czy pliki nie zawierają prywatnych danych.",
   "ae9dc69be8e166bd": "Use this chat to refine the name, icon or screenshots.",
+  "6dbf95f8fea73d42": [
+    "Przed publikacją zaktualizuj aplikację ",
+    ["name"],
+    ". Najpierw możesz sprawdzić i zachować swoje zmiany."
+  ],
   "9cd60b7f56606c37": "Poproś agenta o przygotowanie wpisu.",
   "bcd9ee33e2be39be": "Loading listing…",
   "683cad58dee615da": "Przed publikacją dodaj oba zrzuty ekranu.",

@@ -68,12 +68,6 @@ vi.mock("./sourceClient", async (original) => ({
 vi.mock("./useSourceChat", () => ({
   useSourceChat: () => vi.fn(async () => {}),
 }));
-vi.mock("./EditorModStore", async (original) => ({
-  ...(await original<typeof import("./EditorModStore")>()),
-  EditorModStore: ({ tab }: { tab: { app: { id: string } } }) => (
-    <aside data-style-controls={tab.app.id} />
-  ),
-}));
 // The test frames are about:blank and cannot run the guest paint reporter. Let them answer it,
 // as a real guest does; a silent guest settles unverified (see framePaint.test.ts).
 vi.mock("@t3tools/shared/framePaint", async (original) => ({
@@ -573,6 +567,7 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     await boardInput.fill("two squares drawn during build");
     build.resolve();
     await button("Mods").click();
+    await button("Custom mods").click();
     await expect.element(button("Retry switch")).toBeVisible();
     expect(previewCalls).toBe(1);
     expect(mocks.mountCount.excalidraw).toBe(1);
@@ -620,6 +615,7 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
 
     // Keep the local build (same origin -> no prompt, updates cleanly).
     await button("Mods").click();
+    await button("Custom mods").click();
     await button("Keep").click();
     await lent("excalidraw", "restore");
     const mountsAfterKeep = mocks.mountCount.excalidraw!;
@@ -633,6 +629,7 @@ it("preserves the live Excalidraw board across status errors, declined origin sw
     // 4. Roll back on backend (confirm rollback = true), then DECLINE switching back to website.
     // Live local board MUST remain mounted with unsaved text intact, and "Switch to website" appears.
     await button("Mods").click();
+    await button("Custom mods").click();
     mocks.confirm.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     await advanced("excalidraw", "restore");
     await expect.element(button("Switch to website")).toBeVisible();
@@ -1687,7 +1684,12 @@ function AccountSelection() {
 }
 
 // A listing whose version is its title, with loads that a test can hold back and release late.
-async function openListing(name: string, approved = false, signedOut = false) {
+async function openListing(
+  name: string,
+  approved = false,
+  signedOut = false,
+  stale?: { dirty: boolean },
+) {
   vi.clearAllMocks();
   const app = editors.find((entry) => entry.id === "excalidraw")!;
   // The launcher remembers shown versions per workspace for the whole session.
@@ -1707,7 +1709,12 @@ async function openListing(name: string, approved = false, signedOut = false) {
   mocks.source.mockImplementation(async (request) => {
     if (request.action === "sourceDraft")
       return { draftDigest: "", hasProposal: !!listing.title, proposalStamp: listing.title };
+    if (stale && request.action === "editorStatus")
+      return { prepared: true, saved: true, updatePending: true };
+    if (stale && request.action === "editorReview")
+      return { patch: stale.dirty ? samplePatch : "" };
     if (request.action !== "modProposal") return {};
+    if (stale) return { updatePending: true };
     if (!listing.title) throw new Error("Listing removed");
     const edit = request.listingEdit as { title: string } | undefined;
     if (edit) {
@@ -1754,7 +1761,7 @@ async function openListing(name: string, approved = false, signedOut = false) {
   const pane = screen.getByRole("region", { name: "Listing" });
   const shows = (title: string) =>
     expect.element(pane.getByRole("article", { name: title })).toBeVisible();
-  await shows("Original");
+  if (!stale) await shows("Original");
   return { screen, view, pane, shows, listing, workspace, digest };
 }
 
@@ -2024,6 +2031,24 @@ it("protects unsaved work when a trial ends in another window", async () => {
     closeEditor(app.id);
   }
 });
+
+it.each([true, false])(
+  "opens the update steps from a stale listing and preserves edits (dirty %s)",
+  async (dirty) => {
+    const { screen, pane } = await openListing("stale-" + dirty, false, false, { dirty });
+    await using _screen = screen;
+    await pane.getByRole("button", { name: "Update Excalidraw" }).click();
+    await expect.element(pane).not.toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("button", { name: dirty ? "Build preview" : "Update and replay" }))
+      .toBeVisible();
+    expect(
+      mocks.source.mock.calls.some(([req]) =>
+        ["editorDiscard", "editorUpgrade", "modPublish"].includes(String(req.action)),
+      ),
+    ).toBe(false);
+  },
+);
 it.each([true, false])(
   "returns from signed-out sync to the same unsaved drawing (split %s)",
   async (split) => {
