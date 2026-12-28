@@ -661,6 +661,12 @@ async function refusedRemoval(id: string, reason: string, expected: string, stat
     const done = uninstallApp(target);
     const dialog = page.getByRole("alertdialog");
     await expect.element(dialog).toBeVisible();
+    const content = dialog.element().textContent;
+    expect(content?.includes("Launch on Startup")).toBe(id === "handy");
+    if (id === "handy") {
+      expect(content).toContain("history, settings, models and chats stay on this Mac");
+      expect(content).toContain("turn off Launch on Startup in Handy’s Advanced settings first");
+    }
     await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
     expect(await done).toBe(status);
     await expect.element(page.getByText(expected, { exact: true })).toBeVisible();
