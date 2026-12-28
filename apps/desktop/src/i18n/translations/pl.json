@@ -382,5 +382,9 @@
     ["minutes"],
     " minut oczekiwania."
   ],
-  "44d396306ac993a1": ["Najpierw zamknij ", ["app"], ", aby zapisać pracę."]
+  "44d396306ac993a1": ["Najpierw zamknij ", ["app"], ", aby zapisać pracę."],
+  "9b94fea37859ad13": "Otwarta aplikacja zablokowała ponowne uruchomienie. Zapisz pracę i spróbuj ponownie.",
+  "c41fac85bb423877": "Aplikacja Desktop pozostała otwarta. Zapisz pracę i spróbuj ponownie uruchomić aplikację.",
+  "d35e15e79ab8b8eb": "Wątek bez nazwy",
+  "fb3e75ac436e176f": "Nie udało się zainstalować aktualizacji aplikacji Desktop. Spróbuj ponownie."
 }

@@ -44,6 +44,16 @@ const connectConfig: DesktopBridge["connectConfig"] =
   clerkPublishableKey && clerkJwtTemplate && relayUrl
     ? { clerkPublishableKey, clerkJwtTemplate, relayUrl }
     : null;
+// GraphvizOnline reads the browser global while main.js parses a shared URL.
+const lzString = NodePath.resolve(import.meta.dirname, "node_modules/lz-string");
+const graphvizDefine = {
+  __GRAPHVIZ_LZ_STRING__: JSON.stringify(
+    "/* " +
+      NodeFS.readFileSync(NodePath.join(lzString, "LICENSE"), "utf8") +
+      " */\n" +
+      NodeFS.readFileSync(NodePath.join(lzString, "libs/lz-string.min.js"), "utf8"),
+  ),
+};
 const publicConfigDefine = {
   __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: JSON.stringify(clerkPublishableKey ?? ""),
   __T3CODE_BUILD_CONNECT_CONFIG__: JSON.stringify(connectConfig),
@@ -72,6 +82,7 @@ const pageWorldFunction = (): Rolldown.Plugin => ({
 });
 
 export default defineConfig({
+  define: graphvizDefine,
   run: {
     tasks: {
       build: {
@@ -111,7 +122,7 @@ export default defineConfig({
       dts: false,
       sourcemap: true,
       outExtensions: () => ({ js: ".cjs" }),
-      define: publicConfigDefine,
+      define: { ...publicConfigDefine, ...graphvizDefine },
       // Main only uses a small set of schemas; avoid pulling unused client/RPC re-exports at boot.
       inputOptions: {
         treeshake: {

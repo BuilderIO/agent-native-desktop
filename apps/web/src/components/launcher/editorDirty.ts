@@ -1,5 +1,6 @@
 import {
   FLUSH_EDITORS_EVENT,
+  injectedDirtyEditors,
   reloadEditorFrame,
   type FlushEditors,
 } from "@agent-native/shell/unsavedEditors";
@@ -19,20 +20,8 @@ const RESTORED = ["filmcraft", "effectcraft", "lightcraft"];
  */
 export function dirtyChannel(editorId: string, unifiedTabs: boolean) {
   if (editorId === "photocraft" || editorId.startsWith("photo-copy-")) return "photocraft:dirty";
-  if (
-    [
-      "wordcraft",
-      "gridcraft",
-      "deckcraft",
-      "notecraft",
-      "mailcraft",
-      "solidcraft",
-      "pdfcraft",
-    ].includes(editorId) ||
-    RESTORED.includes(editorId) ||
-    (editorId === "figcraft" && !unifiedTabs)
-  )
-    return "agent-native:dirty";
+  if (editorId === "figcraft" && unifiedTabs) return undefined;
+  if (editorId === "notecraft" || injectedDirtyEditors.has(editorId)) return "agent-native:dirty";
   return undefined;
 }
 

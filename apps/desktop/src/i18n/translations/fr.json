@@ -389,5 +389,9 @@
     ["minutes"],
     " minutes."
   ],
-  "44d396306ac993a1": ["Quittez d’abord ", ["app"], " pour enregistrer votre travail."]
+  "44d396306ac993a1": ["Quittez d’abord ", ["app"], " pour enregistrer votre travail."],
+  "9b94fea37859ad13": "Une application ouverte a empêché le redémarrage. Enregistrez votre travail et réessayez.",
+  "c41fac85bb423877": "Desktop est resté ouvert. Enregistrez votre travail et réessayez de redémarrer.",
+  "d35e15e79ab8b8eb": "Fil sans titre",
+  "fb3e75ac436e176f": "Desktop n’a pas pu installer la mise à jour. Réessayez."
 }
