@@ -3777,6 +3777,9 @@ it.each(["Default", "Old footer"])(
     expect(bundle).toContain("Custom V1");
     expect(bundle).not.toContain("Custom V0");
     expect((await reopened.batchPatch(id, fixture.extra))?.installed).toBe(true);
+    // An update that fits the new base keeps its own Undo.
+    if (earlierFooter === "Default")
+      expect((await reopened.batchPatch(id))?.undo).toEqual([offered.replacement!.id]);
     await reopened.rollback(id);
     expect(await reopened.batchPatch(id)).toMatchObject({
       installed: true,
@@ -4016,6 +4019,93 @@ it("keeps both reviewed mods visible across a bundled base change and respects e
   expect(await reopened.prepare(id)).toBe(workspace);
   expect(await rows(reopened)).toMatchObject([installed, installed]);
 });
+
+it.each(["Update", "Get"])(
+  "replaces an earlier Store mod that a new bundled base conflicts with (%s)",
+  async (entry) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "base-swap-"));
+    const fixture = await createTestHarness(tmp.path);
+    const id = "figcraft";
+    const signal = new AbortController().signal;
+    const title = (from: string, to: string) =>
+      [
+        "diff --git a/apps/figcraft-web/src/web.rs b/apps/figcraft-web/src/web.rs",
+        "--- a/apps/figcraft-web/src/web.rs",
+        "+++ b/apps/figcraft-web/src/web.rs",
+        "@@ -1 +1 @@",
+        `-pub const TITLE: &str = "${from}";`,
+        `+pub const TITLE: &str = "${to}";`,
+        "",
+      ].join("\n");
+    const earlier = title("Stock", "Layout V1");
+    const layout = await fixture.add("Layout", title("Stock 2", "Layout V2"), [earlier]);
+    const added = [
+      "diff --git a/crates/ui-egui/src/added.rs b/crates/ui-egui/src/added.rs",
+      "new file mode 100644",
+      "--- /dev/null",
+      "+++ b/crates/ui-egui/src/added.rs",
+      "@@ -0,0 +1 @@",
+      "+// Added",
+      "",
+    ].join("\n");
+    const other = await fixture.add("Added", added);
+
+    const original = fixture.makeManager();
+    await original.ensureReviewed(id, async () => true);
+    const workspace = await original.prepare(id);
+    await original.applyReviewed(id, {
+      operation: "install",
+      patches: [
+        { id: id + ":" + NodeCrypto.hash("sha256", earlier), name: "Layout", patch: earlier },
+      ],
+      signal,
+    });
+    const menus = NodePath.join(workspace, "crates/ui-egui/src/menus.rs");
+    await NodeFSP.writeFile(
+      menus,
+      (await NodeFSP.readFile(menus, "utf8")).replace("Default", "Mine"),
+    );
+    await original.preview(id, await original.diff(id));
+    await original.save(id);
+    const before = await original.activeDist(id);
+
+    await NodeFSP.writeFile(
+      NodePath.join(tmp.path, "patches/004-title.patch"),
+      title("Stock", "Stock 2"),
+    );
+    const failing = fixture.makeManager(async () => {
+      throw new Error("Build stopped");
+    });
+    await expect(failing.upgrade(id, false)).rejects.toThrow("Build stopped");
+    expect(await failing.activeDist(id)).toEqual(before);
+    expect((await failing.batchPatch(id, layout))?.text).toBe(earlier);
+
+    const cold = fixture.makeManager();
+    if (entry === "Update") await cold.upgrade(id, false);
+    else
+      await cold.applyReviewed(id, {
+        operation: "install",
+        patches: [{ id: id + ":" + other, name: "Added", patch: added }],
+        signal,
+      });
+    const reopened = fixture.makeManager();
+    const row = await reopened.batchPatch(id, layout);
+    expect(row).toMatchObject({ installed: true, text: title("Stock 2", "Layout V2") });
+    expect(row?.replacement).toBeUndefined();
+    expect((await reopened.batchPatch(id, other))?.installed).toBe(entry === "Get");
+    const js = NodePath.join((await reopened.activeDist(id))!.dir, "figcraft-web.js");
+    expect(await NodeFSP.readFile(js, "utf8")).toContain('"Mine"');
+    expect((await reopened.status(id)).canRollback).toBe(true);
+    if (entry === "Update") return;
+    await reopened.applyReviewed(id, {
+      operation: "undo",
+      patches: [{ id: id + ":" + other, name: "Added", patch: added }],
+      signal,
+    });
+    expect((await reopened.batchPatch(id, other))?.installed).toBe(false);
+    expect((await reopened.batchPatch(id, layout))?.replacement).toBeUndefined();
+  },
+);
 
 it("retains both reviewed editor listings over saved changes and protects an unsaved draft", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(
