@@ -11,6 +11,8 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { bindAppGateway } from "./AppGateway.ts";
 import { createLiveMods, trackedAssets } from "./localWeb/liveMods.ts";
 import { startCodeReviews } from "./localWeb/codeServerReviews.ts";
+import type { GetStage } from "./BackgroundGet.ts";
+import { buildSlots } from "./buildSlots.ts";
 import { createAppTab } from "./AppTab.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
 import type {
@@ -159,7 +161,9 @@ async function buildStaticWebSite(
   root: string,
   stage: string,
   staticSite: LocalWebStaticSite,
-  signal: AbortSignal,
+  cancel: AbortSignal,
+  limited: () => AbortSignal,
+  report: (stage: GetStage) => void,
 ) {
   const build = staticSite.build;
   if (!build) return;
@@ -179,23 +183,24 @@ async function buildStaticWebSite(
   await exec(program, ["install", "--frozen-lockfile", "--ignore-scripts"], {
     cwd: sourceDir,
     env: runEnv,
-    signal,
+    signal: limited(),
     maxBuffer: 16 * 1024 * 1024,
   });
-  for (const filter of build.prereqFilters ?? []) {
-    await exec(program, ["--filter", filter, "build"], {
-      cwd: sourceDir,
-      env: runEnv,
-      signal,
-      maxBuffer: 16 * 1024 * 1024,
-    });
+  for (const filter of [...(build.prereqFilters ?? []), build.buildFilter]) {
+    await buildSlots.run(
+      () => {
+        report("building");
+        return exec(program, ["--filter", filter, "build"], {
+          cwd: sourceDir,
+          env: runEnv,
+          signal: limited(),
+          maxBuffer: 16 * 1024 * 1024,
+        });
+      },
+      cancel,
+      () => report("waiting"),
+    );
   }
-  await exec(program, ["--filter", build.buildFilter, "build"], {
-    cwd: sourceDir,
-    env: runEnv,
-    signal,
-    maxBuffer: 16 * 1024 * 1024,
-  });
   const builtOut = inside(sourceDir, build.outputDir);
   const target = inside(stage, staticSite.root);
   await NodeFSP.mkdir(NodePath.dirname(target), { recursive: true, mode: 0o700 });
@@ -213,24 +218,23 @@ export async function installLocalWebRuntime(
   base: string,
   signal: AbortSignal,
   beforePublish?: () => void,
+  report?: (stage: GetStage) => void,
 ) {
   const root = await directory(base);
   signal.throwIfAborted();
-  await install(
-    manifest,
-    root,
-    AbortSignal.any([signal, AbortSignal.timeout(installTimeout(manifest))]),
-    beforePublish,
-  );
+  await install(manifest, root, signal, beforePublish, report);
   return manifest.version;
 }
 
 async function install(
   manifest: LocalWebManifest,
   root: string,
-  signal: AbortSignal,
+  cancel: AbortSignal,
   beforePublish?: () => void,
+  report: (stage: GetStage) => void = () => {},
 ) {
+  const limited = () => AbortSignal.any([cancel, AbortSignal.timeout(installTimeout(manifest))]);
+  let signal = limited();
   const release = localWebRelease(manifest);
   const runtime = await directory(NodePath.join(root, "runtime"));
   const folder = NodePath.join(runtime, intelMac ? manifest.version + "-x64" : manifest.version);
@@ -259,7 +263,9 @@ async function install(
     );
     await NodeFSP.rm(NodePath.join(stage, "archive"), { force: true });
     if (manifest.staticSite?.build) {
-      await buildStaticWebSite(root, stage, manifest.staticSite, signal);
+      await buildStaticWebSite(root, stage, manifest.staticSite, cancel, limited, report);
+      // Waiting for another build must not use up the time left for the remaining steps.
+      signal = limited();
     }
     const extracted = inside(stage, release.entry);
     await verifyEntry(extracted);
@@ -496,11 +502,7 @@ export function createLocalWebApp(
     ...(manifest.assistant ? { actions: manifest.assistant.actions } : {}),
     start: async (signal, forward) => {
       const root = await directory(base);
-      const { tool, folder: runtime } = await install(
-        manifest,
-        root,
-        AbortSignal.any([signal, AbortSignal.timeout(installTimeout(manifest))]),
-      );
+      const { tool, folder: runtime } = await install(manifest, root, signal);
       const profile = await directory(NodePath.join(root, "profile"));
       const env = localWebEnv(profile);
       await Promise.all(

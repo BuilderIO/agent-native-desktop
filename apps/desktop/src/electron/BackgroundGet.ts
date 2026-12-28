@@ -1,5 +1,6 @@
 // A Get owns its transfer or editor build through the final publication boundary.
-export type GetStage = "downloading" | "installing" | "building";
+/** `waiting` is a build that starts once another one finishes. */
+export type GetStage = "downloading" | "installing" | "waiting" | "building";
 type InstallRuntime<T> = (
   signal: AbortSignal,
   beforePublish: () => void,

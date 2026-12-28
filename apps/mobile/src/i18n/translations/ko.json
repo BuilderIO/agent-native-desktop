@@ -13542,6 +13542,11 @@
     ["usage"],
     "의 메모리를 사용합니다. macOS는 이를 Agent-Native의 총 사용량에 포함할 수 있습니다."
   ],
+  "d403348d10303b67": [
+    "앱과 모드를 설치하거나 실행하는 데 CPU 코어를 약 ",
+    ["cores"],
+    "개 사용하고 있어 에이전트와 빌드가 느리게 실행됩니다."
+  ],
   "e28a7704624db93b": [["target"], " is not online in Agent-Native."],
   "d28e2886615166c0": "Start Agent-Native there, then reconnect to link without a pairing code.",
   "8249fadcbf6442ae": [
