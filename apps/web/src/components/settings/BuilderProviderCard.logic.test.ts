@@ -33,10 +33,15 @@ describe("deriveBuilderConnection", () => {
   });
 
   it("is connected only when the provider is ready", () => {
-    expect(
-      deriveBuilderConnection({ instanceConfigured: true, provider: provider({}), phase: "idle" })
-        .state,
-    ).toBe("connected");
+    const connected = deriveBuilderConnection({
+      instanceConfigured: true,
+      provider: provider({}),
+      phase: "idle",
+    });
+    expect(connected.state).toBe("connected");
+    expect(connected.description).toContain("T3 Code");
+    expect(connected.description).toContain("Agent-Native chats");
+    expect(connected.description).toContain("has its own agent settings");
     expect(
       deriveBuilderConnection({ instanceConfigured: true, provider: undefined, phase: "idle" })
         .state,
