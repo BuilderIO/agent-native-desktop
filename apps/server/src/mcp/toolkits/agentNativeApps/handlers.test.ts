@@ -1448,6 +1448,33 @@ describe("agent_native_app_open", () => {
     ),
   );
 
+  it.effect("keeps GitHub errors without guessing why an import failed", () => {
+    const replies = [
+      { status: "failed" },
+      { status: "failed", detail: "Sign in to GitHub to read acme/widgets." },
+    ];
+    return run(
+      ["preview"],
+      (call) =>
+        Effect.gen(function* () {
+          const input = { repo: "acme/widgets" };
+          const unknown = yield* call("agent_native_app_import_github", input);
+          expect(unknown.structuredContent).toMatchObject({
+            status: "failed",
+            message: "Desktop could not confirm the import. Check My Apps before trying again.",
+          });
+          const denied = yield* call("agent_native_app_import_github", input);
+          expect(denied.structuredContent).toMatchObject({
+            status: "failed",
+            message: "Sign in to GitHub to read acme/widgets.",
+          });
+        }),
+      [],
+      undefined,
+      { paneResponse: () => replies.shift() },
+    );
+  });
+
   it.effect("routes GitHub import to the launcher dialog and refuses it in plan mode", () =>
     run(
       ["preview"],
