@@ -48,6 +48,7 @@ it.each([
   "notecraft",
   "mailcraft",
   "lightcraft",
+  "pdfcraft",
 ])("keeps %s refreshable before release overrides", async (id) => {
   const source = await NodeFSP.readFile(
     NodePath.join(repoRoot, "agent-native/shell/artcraftCatalog.ts"),

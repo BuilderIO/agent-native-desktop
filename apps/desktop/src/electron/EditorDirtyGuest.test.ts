@@ -205,14 +205,17 @@ it.each([
   expect(await mount(app, engine).ask(1)).toEqual([]);
 });
 
-it.each(["mailcraft", "solidcraft"])("asks %s whether its page may be left", async (app) => {
-  const { ask, win } = mount(app, {});
-  let unsaved = true;
-  win.addEventListener("beforeunload", (event) => unsaved && event.preventDefault());
-  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
-  unsaved = false;
-  expect((await ask(2)).at(-1)).toEqual({ channel, syncId: 2, dirty: false });
-});
+it.each(["mailcraft", "solidcraft", "pdfcraft"])(
+  "asks %s whether its page may be left",
+  async (app) => {
+    const { ask, win } = mount(app, {});
+    let unsaved = true;
+    win.addEventListener("beforeunload", (event) => unsaved && event.preventDefault());
+    expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
+    unsaved = false;
+    expect((await ask(2)).at(-1)).toEqual({ channel, syncId: 2, dirty: false });
+  },
+);
 
 const filmcraft = (dirty: boolean, revision = 7) => ({
   execute: async (command: string) => command === "project.inspect" && { dirty, revision },
@@ -450,7 +453,7 @@ it("answers only its own host on its own channel", async () => {
 });
 
 it("adds nothing to editors that cannot report their state", () => {
-  expect(scriptFor("pdfcraft")).toBe("");
+  expect(scriptFor("cadcraft")).toBe("");
 });
 
 const editing = { home: false, presenting: false, viewOnly: null, presentTabs: [] };
