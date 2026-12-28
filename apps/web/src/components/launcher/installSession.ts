@@ -1218,17 +1218,19 @@ async function dispatch(
       return await dispatch(session, item, signal);
     const projection = appAtomRegistry.get(atom)?.projection;
     const ended = projection?.runs.find((r) => r.userMessageId === messageId);
+    // An unanswered or declined approval still decides for the person.
+    const decided = !!projection?.runtimeRequests?.some(
+      (request) => request.nodeId === ended?.rootNodeId,
+    );
     // It ran for the account from before the person chose another, so its tool call was refused and
-    // its own refusal says nothing about the new one. A declined approval still decides.
-    if (
-      item.modId &&
+    // its own refusal says nothing about the new one.
+    const outdated = () =>
+      !!item.modId &&
       item.connection !== session.connection &&
       !item.claimed &&
       !item.repair &&
       !signal.aborted &&
-      !projection?.runtimeRequests?.some((request) => request.nodeId === ended?.rootNodeId)
-    )
-      return await reconnect(session, item, signal, !session.mustAsk && authorized(session));
+      !decided;
     const run = failure ? ended : undefined;
     const items = run
       ? projection?.turnItems.filter(
@@ -1238,11 +1240,14 @@ async function dispatch(
     const error = items?.findLast((entry) => entry.type === "error")?.failure;
     // A saved sign-in can look connected until its first request is refused.
     const refused = failure && error?.code === "api_error_401";
-    if (refused && !item.claimed && !item.repair && !signal.aborted)
+    if (refused && !outdated() && !item.claimed && !item.repair && !signal.aborted)
       await recheckConnection(session, signal);
+    // The person can also choose another account during that check.
+    if (outdated())
+      return await reconnect(session, item, signal, !session.mustAsk && authorized(session));
     // A refused account can still count as connected. Only a plain Get can go on without it.
     if (
-      (!authorized(session) || (refused && !item.catalog)) &&
+      (!authorized(session) || (refused && !item.catalog && !decided)) &&
       !item.claimed &&
       !item.repair &&
       !signal.aborted
@@ -1482,7 +1487,15 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal, chos
 /** Sends in the order of the clicks. An installer can wait for the one picked before it. */
 async function earlierPicks(session: Session, item: Item, signal: AbortSignal) {
   const index = session.items.indexOf(item.members?.[0] ?? item);
-  const sent = () => !session.items.slice(0, index).some((other) => other.state === "connecting");
+  const sent = () =>
+    !session.items.slice(0, index).some(
+      (other) =>
+        other.state === "connecting" ||
+        // Its turn still runs for the previous account, so it is about to be sent again.
+        (other.state === "starting" &&
+          other.connection !== undefined &&
+          other.connection !== session.connection),
+    );
   if (signal.aborted || sent()) return;
   const { promise, resolve } = Promise.withResolvers<void>();
   const done = () => resolve();

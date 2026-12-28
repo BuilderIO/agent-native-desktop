@@ -1296,6 +1296,50 @@ it.each([
   expect(refresh).toHaveBeenCalledOnce();
 });
 
+it("keeps a third mod behind one that Send now started for the previous account", async () => {
+  using agent = setup();
+  await using pair = await refusedPair(agent);
+  const { server } = pair;
+  const third = startAppInstall("squoosh", () => false, {
+    modId: "third",
+    name: "third",
+    nativeMod: true,
+  });
+  const turn = third.run();
+  try {
+    await vi.waitFor(() => expect(server.live()).toHaveLength(3));
+    const [, second] = sendTurn.mock.calls.map((call) => call[3]!.messageId);
+    let tries = 0;
+    cancelRun.mockImplementation((_registry, { input: { runId } }) =>
+      Effect.suspend(() => {
+        if (runId !== "run-" + second) return server.cancel(runId);
+        if (tries++) server.change(second!, { status: "running", queueHeld: false });
+        return Effect.fail(new Error("offline") as never);
+      }),
+    );
+    server.refuse();
+    email = "two@example.com";
+    await pair.connect("first");
+    await vi.waitFor(() =>
+      expect(server.live()).toEqual([
+        ["second", "running"],
+        ["first", "queued"],
+      ]),
+    );
+    server.finish();
+    await vi.waitFor(() =>
+      expect(server.live()).toEqual([
+        ["first", "running"],
+        ["second", "queued"],
+        ["third", "queued"],
+      ]),
+    );
+  } finally {
+    third.cancel();
+    await turn;
+  }
+});
+
 it("says a refused mod stopped when the queue behind it cannot be cleared", async () => {
   using agent = setup();
   await using pair = await refusedPair(agent);
