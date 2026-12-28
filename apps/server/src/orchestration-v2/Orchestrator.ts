@@ -4728,6 +4728,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       branch: command.branch,
       worktreePath: command.worktreePath,
       ...(command.toolOverrides === undefined ? {} : { toolOverrides: command.toolOverrides }),
+      ...(command.compactionMode === undefined ? {} : { compactionMode: command.compactionMode }),
       ...(group === undefined ? {} : { group }),
       activeProviderThreadId: null,
       pullRequests: [],
@@ -6041,6 +6042,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 : {}),
             ...(command.branch === undefined ? {} : { branch: command.branch }),
             ...(command.worktreePath === undefined ? {} : { worktreePath: command.worktreePath }),
+            ...(command.compactionMode === undefined
+              ? {}
+              : { compactionMode: command.compactionMode }),
             ...(command.linkedPullRequest === undefined
               ? {}
               : {
@@ -8868,7 +8872,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     ) {
       dispatchMode = { type: "queue_after_active" };
     }
-    const freshContext = command.freshContext === true;
+    let freshContext = command.freshContext === true;
     // A result is asked of one whole turn, so a send that declares one never joins a running turn.
     // A run that continues one cut short still owes that run's result.
     const continuedRunId =
@@ -9223,6 +9227,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         forceRestart: dispatchMode.type === "restart_active",
       });
       return;
+    }
+
+    // A stateless thread starts each new turn clean. Messages that carry on earlier work keep
+    // its session, as do steers (returned above) and the first turn, which holds launch context.
+    if (
+      projection.thread.compactionMode === "stateless" &&
+      projection.runs.length > 0 &&
+      goalCommand === null &&
+      !isSlashCommand(command) &&
+      command.notification === undefined &&
+      delegatedCompletion === undefined &&
+      command.idleCompaction === undefined &&
+      continuedRunId === undefined &&
+      command.steerFollowUpOfRunId === undefined &&
+      // A pending fork or merge still has context to deliver, which a fresh session refuses.
+      pendingForkTransferForThread(projection) === undefined &&
+      pendingMergeBackTransfersForThread(projection).length === 0
+    ) {
+      freshContext = true;
     }
 
     const activeProviderThread = dispatchProviderThread(

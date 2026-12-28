@@ -157,6 +157,26 @@ describe("CodexAdapter PostHog sign-in", () => {
   });
 });
 
+describe("CodexAdapter eager compaction", () => {
+  it("sets the compact limit only for a thread in eager mode", () => {
+    const config = (eagerCompaction: boolean) =>
+      CodexAdapter.codexThreadRuntimeParams({
+        threadId: null,
+        mcpSession: undefined,
+        backgroundCompaction: false,
+        lateBackgroundCompaction: false,
+        runtimePolicy: {
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: null,
+          ...(eagerCompaction ? { eagerCompaction } : {}),
+        },
+      }).config;
+    assert.equal(config(true).model_auto_compact_token_limit, 75_000);
+    assert.notProperty(config(false), "model_auto_compact_token_limit");
+  });
+});
+
 describe("CodexAdapter canvas isolation", () => {
   it("leaves native commands and unrelated connections out of canvas turns only", () => {
     const config = (id: string) =>
