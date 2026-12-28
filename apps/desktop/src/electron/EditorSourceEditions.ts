@@ -1235,6 +1235,11 @@ export function createEditorSourceEditions(
       }
     }
 
+    // A sparse checkout lacks the files of the folders it leaves out, so another checkout cannot be
+    // fetched from it. Those editors fetch the pinned source again, under the same rules.
+    const fetchFrom = (checkoutDir: string) =>
+      "sparseRules" in spec && spec.sparseRules ? spec.source : checkoutDir;
+
     async function fetchRepo(stage: string, sourceUrl: string, revision: string) {
       const remote =
         sourceUrl.startsWith("http") && !sourceUrl.endsWith(".git")
@@ -1242,7 +1247,7 @@ export function createEditorSourceEditions(
           : sourceUrl;
       await run(spec, stage, "git", ["init", "--quiet"]);
       // Directories under another license are filtered out before any file is downloaded.
-      const sparseRules = isPnpmEditorSource(spec) ? spec.sparseRules : undefined;
+      const sparseRules = "sparseRules" in spec ? spec.sparseRules : undefined;
       const sparse = !!sparseRules && sourceUrl === spec.source;
       await run(spec, stage, "git", [
         "fetch",
@@ -1528,7 +1533,9 @@ export function createEditorSourceEditions(
                 ? "app/layout.tsx"
                 : spec.id === "openslide"
                   ? "open-slide.config.ts"
-                  : "index.html",
+                  : spec.id === "affine"
+                    ? "src/index.tsx"
+                    : "index.html",
       );
       const index = NodePath.join(scratch ?? NodePath.join(workspace, ".git"), indexName);
       const inspectEnv = scratch
@@ -2225,6 +2232,70 @@ export function createEditorSourceEditions(
             await NodeFSP.rm(outDir, { recursive: true, force: true });
             await NodeFSP.rename(sourceOut, outDir);
             await NodeFSP.rm(ngOut, { recursive: true, force: true });
+          } else if (spec.kind === "yarn-workspace" && spec.id === "affine") {
+            // The licensing boundary is the checkout. Refuse to build if a left-out folder appeared.
+            for (const folder of ["packages/backend", "packages/common/native"]) {
+              if ((await exists(NodePath.join(workspace, folder))) !== undefined) {
+                throw new Error(
+                  `${spec.name} source contains a directory that is not MIT licensed.`,
+                );
+              }
+            }
+            const yarn = ".yarn/releases/yarn-4.18.0.cjs";
+            const env = {
+              YARN_ENABLE_IMMUTABLE_INSTALLS: "1",
+              BUILD_TYPE: "stable",
+              PUBLIC_PATH: "/",
+              HUSKY: "0",
+              ELECTRON_SKIP_BINARY_DOWNLOAD: "1",
+              PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1",
+              SENTRYCLI_SKIP_DOWNLOAD: "1",
+            };
+            // Without the left-out folders, AFFiNE's install rewrites these, so they are restored
+            // afterwards. Refuse to start if one already differs, so nobody's edit is discarded.
+            const rewritten = [
+              "tsconfig.json",
+              "tools/revert-update/tsconfig.json",
+              "tools/utils/src/workspace.gen.ts",
+            ];
+            const edited = (
+              await run(spec, workspace, "git", ["diff", "--name-only", "HEAD", "--", ...rewritten])
+            ).trim();
+            if (edited) {
+              throw new Error(
+                `Only regular source files in ${spec.editableRoots.join(" and ")} can be edited (${edited.split("\n")[0]} is not allowed).`,
+              );
+            }
+            try {
+              await run(
+                spec,
+                workspace,
+                "node",
+                [
+                  yarn,
+                  "workspaces",
+                  "focus",
+                  "@affine/monorepo",
+                  "@affine/web",
+                  "@affine-tools/cli",
+                ],
+                { env, timeout: 900_000 },
+              );
+              await run(spec, workspace, "node", [yarn, "affine", "bundle", "-p", "@affine/web"], {
+                env,
+                timeout: 600_000,
+                ...(latest && { source: { workspace, delta: latest } }),
+              });
+            } finally {
+              await run(spec, workspace, "git", [
+                "checkout",
+                "--quiet",
+                "HEAD",
+                "--",
+                ...rewritten,
+              ]);
+            }
+            await finalizeWorkspaceDist(spec, NodePath.join(webDir, "dist"), outDir);
           } else if (spec.kind === "yarn-workspace") {
             const yarn = ".yarn/releases/yarn-4.17.1.cjs";
             const env = { YARN_ENABLE_IMMUTABLE_INSTALLS: "1" };
@@ -3072,7 +3143,7 @@ export function createEditorSourceEditions(
       change.signal.throwIfAborted();
       await using temp = await NodeFSP.mkdtempDisposable(NodePath.join(paths.appDir, "reviewed-"));
       const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
-      await fetchRepo(temp.path, repo.workspace, state.active.revision);
+      await fetchRepo(temp.path, fetchFrom(repo.workspace), state.active.revision);
       await writeExcludeAndGuide(temp.path);
       await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
       const stock = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
@@ -4211,10 +4282,12 @@ export function createEditorSourceEditions(
       const untrack = trackLocalModWork(() => true);
       try {
         const sameRevision = state.active.revision === spec.revision;
-        // A sparse checkout may be missing blobs. Otherwise the existing pin is
-        // already local, and replay must also work when upstream is unavailable.
-        const local = sameRevision && !(isPnpmEditorSource(spec) && spec.sparseRules);
-        await fetchRepo(stage, local ? old.workspace : spec.source, spec.revision);
+        // The existing pin is already local, and replay must also work when upstream is unavailable.
+        await fetchRepo(
+          stage,
+          sameRevision ? fetchFrom(old.workspace) : spec.source,
+          spec.revision,
+        );
         await writeExcludeAndGuide(stage);
         const candidate = checkout(nextRef);
         await candidate.saveBasePatchesCopy(base.patches);
@@ -4972,6 +5045,7 @@ export function createEditorSourceEditions(
         id !== "openslide" &&
         id !== "opendaw" &&
         id !== "actual-budget" &&
+        id !== "affine" &&
         id !== "pireel"
       ) {
         if (!fallback) {
@@ -5077,7 +5151,7 @@ export function createEditorSourceEditions(
             NodePath.join(paths.appDir, "original-"),
           );
           const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
-          await fetchRepo(temp.path, repo.workspace, state.active.revision);
+          await fetchRepo(temp.path, fetchFrom(repo.workspace), state.active.revision);
           await writeExcludeAndGuide(temp.path);
           await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
           const root = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
