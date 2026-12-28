@@ -74,6 +74,7 @@
     "electron-builder": "26.16.1",
     "gt": "12.0.0-samsara.21",
     "jsdom": "^30.0.1",
+    "lz-string": "1.5.0",
     "tailwindcss": "^4.0.0",
     "vite-plus": "catalog:"
   },
