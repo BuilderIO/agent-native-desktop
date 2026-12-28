@@ -1,11 +1,13 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A reviewed ZIP is staged in a private folder and the an-mod CLI runs as a separate process.
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { limits } from "../../../../agent-native/upstream/packages/mods/src/modArchive.ts";
 import { inspectModPatch } from "../../../../agent-native/upstream/packages/mods/desktop/modSafety.ts";
-import { cliEnvironment } from "./CliApps.ts";
+import { cliEnvironment, forgetMissingCliApp } from "./CliApps.ts";
 import {
   AN_MOD_CLI_PACKAGE,
   awaitConfirmWithSignal,
@@ -62,6 +64,7 @@ export interface FullSourceDeps {
   readonly fetcher?: Fetcher;
   readonly checkRevoked: (patch: string, origin: CommunityModOrigin) => Promise<void>;
   readonly exec?: CliExec;
+  readonly trash: (dir: string) => Promise<void>;
   readonly home?: string;
   readonly tmp?: string;
 }
@@ -297,17 +300,22 @@ export function createFullSourceImports(deps: FullSourceDeps) {
       const signal = callerSignal
         ? AbortSignal.any([runController.signal, callerSignal])
         : runController.signal;
+      let discard: (() => Promise<void>) | undefined;
       try {
         const { review } = item;
         await revoked(item);
         if (signal.aborted) return { outcome: "cancelled" };
         if (!(await awaitConfirmWithSignal(confirm, review, signal)))
           return { outcome: "cancelled" };
+        await revoked(item);
+        if (signal.aborted) return { outcome: "cancelled" };
         const home = await NodeFSP.realpath(
           deps.home ?? (process.env.AGENT_NATIVE_PROFILE_ROOT || NodeOS.homedir()),
         );
         const parent = NodePath.join(home, "Agent Native Source");
         await NodeFSP.mkdir(parent, { recursive: true });
+        if ((await NodeFSP.realpath(parent)) !== parent)
+          throw new Error("A link is already where this app would be saved.");
         const dir = NodePath.join(
           parent,
           `${review.repo.replace("/", "-")}-${review.patchSha.slice(0, 12)}`,
@@ -315,7 +323,26 @@ export function createFullSourceImports(deps: FullSourceDeps) {
         const existing = await NodeFSP.lstat(dir).catch(() => undefined);
         if (existing && (!existing.isDirectory() || existing.isSymbolicLink()))
           throw new Error("A file is already where this app would be saved.");
-        if (!existing) await NodeFSP.mkdir(dir);
+        if (!existing) {
+          await NodeFSP.mkdir(dir, { mode: 0o700 });
+          const created = await NodeFSP.lstat(dir);
+          // Only this run's new folder is disposable. Keep partial checkouts recoverable
+          // in the Trash and never touch a replacement folder or an earlier install.
+          discard = async () => {
+            const current = await NodeFSP.lstat(dir);
+            if (
+              !current.isDirectory() ||
+              current.dev !== created.dev ||
+              current.ino !== created.ino ||
+              (await NodeFSP.realpath(dir)) !== dir
+            )
+              return;
+            if ((await NodeFSP.readdir(dir)).length) await deps.trash(dir);
+            else await NodeFSP.rmdir(dir);
+            await forgetMissingCliApp(home, dir, review.repo);
+          };
+          await forgetMissingCliApp(home, dir, review.repo);
+        }
         if ((await NodeFSP.realpath(dir)) !== dir)
           throw new Error("A link is already where this app would be saved.");
         await using staging = await NodeFSP.mkdtempDisposable(
@@ -357,7 +384,8 @@ export function createFullSourceImports(deps: FullSourceDeps) {
         }
         const { state, root, source } = (result ?? {}) as Record<string, unknown>;
         if (state !== "started" && state !== "source_ready")
-          throw new Error("Could not prepare this app. Open the folder to check it.");
+          throw new Error(m(msg("Could not prepare this app. Try importing the mod again.")));
+        discard = undefined;
         // Only a folder the CLI created inside the new folder is ever shown to the person.
         const reported = typeof source === "string" ? source : root;
         const real =
@@ -370,6 +398,7 @@ export function createFullSourceImports(deps: FullSourceDeps) {
         if (signal.aborted || isAbortError(error)) return { outcome: "cancelled" };
         throw error;
       } finally {
+        await discard?.().catch(() => {});
         controllers.delete(runController);
         running = false;
       }

@@ -76,7 +76,7 @@ it("verifies default-branch ancestry and hands a pinned repo to an-mod@^0.2.7 af
   expect(checkRevoked).toHaveBeenCalledTimes(2);
   expect(fetcher).toHaveBeenCalledWith(
     `https://api.github.com/repos/acme/studio/compare/HEAD...${sha}?per_page=1`,
-    expect.objectContaining({ redirect: "error" }),
+    expect.objectContaining({ redirect: "manual" }),
   );
   expect(exec).toHaveBeenCalledWith(
     "npx",
@@ -142,7 +142,7 @@ it("resolves HEAD to a verified 40-char pin and aborts revoked installs before c
   await expect(cli.install("acme/studio", { confirm })).rejects.toThrow("blocked");
   expect(fetcher).toHaveBeenCalledWith(
     "https://api.github.com/repos/acme/studio/commits/HEAD",
-    expect.objectContaining({ redirect: "error" }),
+    expect.objectContaining({ redirect: "manual" }),
   );
   expect(confirm).not.toHaveBeenCalled();
   expect(exec).not.toHaveBeenCalled();

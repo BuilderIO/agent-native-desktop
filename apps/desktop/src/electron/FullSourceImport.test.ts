@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The run stages files in disposable folders and tests abort cleanup of child process groups.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -65,6 +66,7 @@ function imports(overrides: Partial<Parameters<typeof createFullSourceImports>[0
   const exec = vi.fn<Exec>(async () => ({ stdout: JSON.stringify({ state: "source_ready" }) }));
   const fetcher = overrides.fetcher ?? defaultFetcher();
   const value = createFullSourceImports({
+    trash: async (dir) => NodeFSP.rename(dir, NodePath.join(home, "Trash")),
     checkRevoked,
     exec,
     fetcher,
@@ -274,6 +276,85 @@ describe("running through an-mod", () => {
     await expect(value.run("0".repeat(32), confirm)).rejects.toThrow("again");
     expect(confirm).not.toHaveBeenCalled();
     expect(exec).not.toHaveBeenCalled();
+  });
+
+  it("checks again when a withdrawal arrives during confirmation", async () => {
+    const { value, exec, checkRevoked } = imports();
+    const review = await value.fromZip(zip(files()));
+    await expect(
+      value.run(review.reviewId, async () => {
+        checkRevoked.mockRejectedValueOnce(new Error("blocked"));
+        return true;
+      }),
+    ).rejects.toThrow("blocked");
+    expect(exec).not.toHaveBeenCalled();
+    expect(await NodeFSP.readdir(home)).toEqual([]);
+  });
+
+  it("removes only newly created empty folders after a failed install", async () => {
+    const { value, exec } = imports();
+    const review = await value.fromZip(zip(files()));
+    const parent = NodePath.join(home, "Agent Native Source");
+    const dir = NodePath.join(parent, "someone-some-editor-" + review.patchSha.slice(0, 12));
+    const fail = async () => {
+      exec.mockRejectedValueOnce(
+        Object.assign(new Error("exit"), {
+          stdout: JSON.stringify({
+            state: "needs_resolution",
+            error: "Resolve dark-title in /private/tmp/xyz",
+          }),
+        }),
+      );
+      await expect(value.run(review.reviewId, async () => true)).rejects.toThrow(
+        "version of the app",
+      );
+    };
+    await fail();
+    expect(await NodeFSP.readdir(parent)).toEqual([]);
+    await NodeFSP.mkdir(dir);
+    await fail();
+    expect(await NodeFSP.readdir(dir)).toEqual([]);
+    await NodeFSP.writeFile(NodePath.join(dir, "notes"), "keep me");
+    await fail();
+    expect(await NodeFSP.readFile(NodePath.join(dir, "notes"), "utf8")).toBe("keep me");
+  });
+
+  it("moves an interrupted install to Trash and retries even after the checkout was deleted by hand", async () => {
+    const { value, exec } = imports();
+    const review = await value.fromZip(zip(files()));
+    const dir = NodePath.join(
+      home,
+      "Agent Native Source",
+      "someone-some-editor-" + review.patchSha.slice(0, 12),
+    );
+    const id = "some-editor";
+    const apps = NodePath.join(home, ".agent-native/mods/apps");
+    await NodeFSP.mkdir(apps, { recursive: true });
+    const file = NodePath.join(apps, NodeCrypto.hash("sha256", dir + "\n" + id) + ".json");
+    const receipt = JSON.stringify({ id, root: NodePath.join(dir, id) });
+    await NodeFSP.writeFile(file, receipt);
+    const cancel = new AbortController();
+    let clean = false;
+    exec.mockImplementationOnce(async () => {
+      clean = (await NodeFSP.readdir(apps)).length === 0;
+      await NodeFSP.mkdir(NodePath.join(dir, id + "-source", "node_modules"), { recursive: true });
+      await NodeFSP.mkdir(NodePath.join(dir, id));
+      await NodeFSP.writeFile(file, receipt);
+      cancel.abort();
+      throw cancel.signal.reason;
+    });
+    expect(await value.run(review.reviewId, async () => true, cancel.signal)).toEqual({
+      outcome: "cancelled",
+    });
+    expect(clean).toBe(true);
+    expect(await NodeFSP.readdir(apps)).toEqual([]);
+    expect(await NodeFSP.readdir(NodePath.join(home, "Trash", id + "-source"))).toEqual([
+      "node_modules",
+    ]);
+    expect(await value.run(review.reviewId, async () => true)).toEqual({
+      outcome: "source",
+      folder: dir,
+    });
   });
 
   it("protects what is already at the destination", async () => {

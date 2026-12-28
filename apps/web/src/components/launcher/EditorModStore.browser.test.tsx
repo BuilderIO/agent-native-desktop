@@ -65,6 +65,30 @@ function Drawer({ id, onEditionChange = vi.fn() }: { id: string; onEditionChange
     </GTProvider>
   );
 }
+it("puts only this app’s blocked mods above search and removes the matching edition", async () => {
+  const sha = "a".repeat(64);
+  const blocked = { app: "excalidraw", title: "Bold lines", sha, latest: true };
+  source
+    .mockReset()
+    .mockImplementation(async ({ action }) =>
+      action === "modRevoked"
+        ? { revoked: [blocked, { ...blocked, app: "t3", title: "Quiet inbox" }] }
+        : { reviewedStatus: { items: [], busy: false, canRetry: false } },
+    );
+  await using screen = await render(<Drawer id="excalidraw" />);
+  const alert = screen.getByText(/Bold lines was blocked/);
+  await expect.element(alert).toBeVisible();
+  expect(alert.element().closest("header")).toBeTruthy();
+  await expect.element(screen.getByText(/Quiet inbox/)).not.toBeInTheDocument();
+  await button("Remove mod").click();
+  await expect.element(alert).not.toBeInTheDocument();
+  expect(source).toHaveBeenCalledWith({
+    action: "editorRollback",
+    id: "excalidraw",
+    reviewedDigest: sha,
+  });
+});
+
 const lent = (appId: string, action: "latest" | "review" | "restore") =>
   vi.waitFor(() => expect(hasAdvancedAction(appId, action)).toBe(true));
 const button = (name: string) => page.getByRole("button", { name, exact: true });
@@ -239,7 +263,13 @@ it("keeps a prepared workspace separate while searching, installing and undoing 
       .map(([request]) => request.action)
       .filter(
         (action) =>
-          !["editorStatus", "reviewedList", "reviewedInstall", "reviewedUndo"].includes(action),
+          ![
+            "modRevoked",
+            "editorStatus",
+            "reviewedList",
+            "reviewedInstall",
+            "reviewedUndo",
+          ].includes(action),
       ),
   ).toEqual([]);
 });
@@ -629,7 +659,8 @@ it("updates a saved Excalidraw edition once and retains both mods and rollback",
     source.mock.calls
       .map(([request]) => request)
       .filter(
-        ({ action }) => !["reviewedList", "editorStatus", "editorCheckpoints"].includes(action),
+        ({ action }) =>
+          !["modRevoked", "reviewedList", "editorStatus", "editorCheckpoints"].includes(action),
       );
   expect(writes()).toEqual([]);
   await update.click();
@@ -774,7 +805,10 @@ it("shows both installed mods and one preview notice without exposing either upd
   expect(
     source.mock.calls
       .map(([request]) => request.action)
-      .filter((action) => action !== "reviewedList" && action !== "editorStatus"),
+      .filter(
+        (action) =>
+          action !== "modRevoked" && action !== "reviewedList" && action !== "editorStatus",
+      ),
   ).toEqual([]);
 });
 

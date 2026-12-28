@@ -828,7 +828,10 @@ export function createSourceLauncher(
   });
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
   const safety = createCommunitySafety(root, transport);
-  const fullSource = createFullSourceImports({ checkRevoked: safety.checkRevoked });
+  const fullSource = createFullSourceImports({
+    checkRevoked: safety.checkRevoked,
+    trash: async (dir) => (await import("electron")).shell.trashItem(dir),
+  });
   const drafts = privateAppDrafts(NodePath.join(root, "app-review-receipts"), apps, transport);
   const community = createCommunityApps(apps, github, {
     ...(transport ? { transport } : {}),
@@ -3308,7 +3311,8 @@ export function createSourceLauncher(
     }
     const currentEdition = (app: string) =>
       app === "t3" ? editions.phoneVersion() : editorEditions.phoneVersion(app);
-    if (action === "modRevoked") return { revoked: await safety.revokedInstalls(currentEdition) };
+    if (action === "modRevoked")
+      return { revoked: await safety.revokedInstalls(currentEdition, id) };
     if (
       action === "productionBuild" ||
       action === "standaloneOpen" ||
@@ -3320,7 +3324,7 @@ export function createSourceLauncher(
       await safety.assertAllowed(id ?? "t3");
     if ((action === "editorRollback" || action === "rollback") && reviewedDigest) {
       const app = action === "rollback" ? "t3" : id;
-      const blocked = await safety.revokedInstalls(currentEdition);
+      const blocked = await safety.revokedInstalls(currentEdition, app);
       if (!blocked.some((item) => item.app === app && item.latest && item.sha === reviewedDigest))
         throw new Error("The saved version changed. Refresh Apps & Mods.");
     }
@@ -3390,6 +3394,7 @@ export function createSourceLauncher(
               cancelId: 1,
             },
             owner,
+            transferSignal,
           ).then(
             (approved) => approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted,
           );
@@ -3599,6 +3604,7 @@ export function createSourceLauncher(
                 cancelId: 1,
               },
               owner,
+              transferSignal,
             );
             return approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted;
           },
