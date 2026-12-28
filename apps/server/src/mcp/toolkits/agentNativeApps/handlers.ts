@@ -74,6 +74,7 @@ import {
   type AgentNativeAppConnection,
   type AgentNativeAppError,
 } from "../../../agentNativeApps/AgentNativeAppClient.ts";
+import { ToolCallFailure } from "../../ToolFailures.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { currentUserMessages } from "../../appTurn.ts";
 import { recordModIdeaGap } from "../../../feedback/modIdea.ts";
@@ -1896,18 +1897,32 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
     ...(confirmation === undefined ? {} : { confirmation }),
   };
   const failure = openFailure({ name: app ?? "App", url: "desktop launcher" });
+  const call = action === "publish" ? yield* ToolCallFailure : undefined;
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
-    Effect.mapError(failure),
+    Effect.mapError((error) => {
+      if (action !== "publish") return failure(error);
+      if (call) call.publishDenial = "preview_required";
+      return new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message:
+          'Ask the person to enable "Agent browser access" in Settings, start a new Desktop chat for this app and reopen History. Do not upload anything.',
+      });
+    }),
   );
   if (input.action !== "state" && input.action !== "listMods") {
     const { caller, threads, limits } = yield* loadCaller();
     const installRunId = scope.thread.originatingRunId ?? caller?.activeRunId;
     if (input.action === "installMod" && installRunId) input = { ...input, installRunId };
-    if (limits.interactionMode !== "default")
+    if (limits.interactionMode !== "default") {
+      if (call) call.publishDenial = "plan_mode";
       return yield* new OrchestratorMcpFailure({
         code: "capability_denied",
-        message: "Changing apps is unavailable in plan mode.",
+        message:
+          action === "publish"
+            ? "Switch out of plan mode and choose Publish mod in History."
+            : "Changing apps is unavailable in plan mode.",
       });
+    }
     if (action === "removeMod" || action === "rebuild") {
       const target = (yield* appTurn({ caller, threads }, scope, "control", app))?.target;
       if (!target)
@@ -1933,6 +1948,7 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
         Effect.map((result) =>
           Option.getOrElse(decodeAppControlResult(result), (): AppControlResult => ({
             status: "unavailable",
+            ...(action === "publish" ? { publishBlockReason: "desktop_update" } : {}),
             message: "This desktop cannot manage apps from chat yet. Update Agent-Native Desktop.",
           })),
         ),
@@ -1967,7 +1983,16 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
       PreviewAutomationClientDisconnectedError: (error) =>
         reads ? Effect.fail(error) : unsettled("The desktop restarted or disconnected meanwhile."),
     }),
-    Effect.mapError(failure),
+    Effect.mapError((error) => {
+      if (action === "publish" && error._tag === "PreviewAutomationUnavailableError") {
+        if (call) call.publishDenial = "preview_unavailable";
+        return new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Reconnect Agent-Native Desktop and reopen the app's chat before retrying.",
+        });
+      }
+      return failure(error);
+    }),
   );
   // A mod can be saved or queued with an ok status before it is usable.
   const state = result.state;
