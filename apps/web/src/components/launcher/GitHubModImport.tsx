@@ -250,7 +250,9 @@ export function ModImportDialog({ initialUrl, close }: { initialUrl: string; clo
       <DialogPopup showCloseButton={!busy || !!full}>
         <DialogHeader>
           <DialogTitle>
-            {full && !full.source.repo ? gt`Import mod` : gt`Import mod from GitHub`}
+            {found?.link.startsWith("file:") || (full && !full.source.repo)
+              ? gt`Import mod`
+              : gt`Import mod from GitHub`}
           </DialogTitle>
           {full ? (
             <DialogDescription>

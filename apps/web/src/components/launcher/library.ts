@@ -872,17 +872,18 @@ export function visibleSourceWorkspace() {
 export function subscribeEditorDeparture(id: string, leave: () => void) {
   let chat = activeEditorChat();
   let active = activeEditor();
-  let hidden = session.appPaneHidden;
+  const paneHidden = () => session.appPaneHidden || session.pickerOpen;
+  let hidden = paneHidden();
   return subscribe(() => {
     if (
       (active === id && activeEditor() !== id) ||
       (chat === id && activeEditorChat() !== id) ||
-      (!hidden && session.appPaneHidden)
+      (!hidden && paneHidden())
     )
       leave();
     active = activeEditor();
     chat = activeEditorChat();
-    hidden = session.appPaneHidden;
+    hidden = paneHidden();
   });
 }
 export function activeEditorChat() {

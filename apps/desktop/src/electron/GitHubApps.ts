@@ -5,6 +5,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { rejectGitHubRedirect } from "./GitHubProvenance.ts";
 import { isPng, manifestFile, readManifest, type RepoManifest } from "./CommunityManifest.ts";
 import { createLocalApps, type GitHubImport as Meta } from "./LocalApps.ts";
 
@@ -159,6 +160,8 @@ function exec(
 const checkoutConfig = [
   "-c",
   "core.hooksPath=/dev/null",
+  "-c",
+  "http.followRedirects=false",
   "-c",
   "core.fsmonitor=false",
   "-c",
@@ -454,6 +457,8 @@ export function createGitHubApps(
   function requireAccessError(error: unknown, publicRepo?: string) {
     if (!(error instanceof Error) || !("commandFailed" in error)) throw error;
     const { message } = error;
+    const redirect = /returned error: (30[1278])/i.exec(message);
+    if (redirect) rejectGitHubRedirect(Number(redirect[1]));
     if (/not our ref|couldn't find remote ref|unadvertised object/i.test(message))
       throw new Error(
         "GitHub couldn't find this revision. Check the commit or default branch and try again.",
@@ -681,7 +686,15 @@ export function createGitHubApps(
     async importRepo(
       repoInput: string,
       revision?: string,
-      callOptions?: GitHubRevocationSkipOptions,
+      callOptions?: GitHubRevocationSkipOptions & {
+        confirmInstall?: (target: {
+          repo: string;
+          owner: string;
+          name: string;
+          revision: string;
+          isPrivate: boolean;
+        }) => Promise<boolean>;
+      },
     ) {
       const repo = parseRepo(repoInput);
       if (revision !== undefined && !commit.test(revision))
@@ -714,6 +727,27 @@ export function createGitHubApps(
             callOptions,
           );
 
+        // The agent only receives the workspace after the person accepts this exact revision.
+        if (callOptions?.confirmInstall) {
+          const approved = await callOptions.confirmInstall({
+            repo,
+            owner: repo.split("/")[0]!,
+            name: repoDisplayName(repo),
+            revision: sha,
+            isPrivate,
+          });
+          if (!approved) throw new DOMException("Cancelled", "AbortError");
+          if (!isPrivate) {
+            const latest = await options.checkRevoked?.(sha, {
+              failClosed: revision !== undefined,
+            });
+            if (latest?.skipped && !revocationCheck?.skipped)
+              await confirmSkippedRevocation(
+                { repo, revision: sha, action: "import", usedCache: latest.usedCache },
+                callOptions,
+              );
+          }
+        }
         let created: { id: string; workspace: string } | undefined;
         let staticApp = false;
         if (await isStaticApp(source)) {

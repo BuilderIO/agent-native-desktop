@@ -68,6 +68,7 @@ function imports(overrides: Partial<Parameters<typeof createFullSourceImports>[0
   const value = createFullSourceImports({
     trash: async (dir) => NodeFSP.rename(dir, NodePath.join(home, "Trash")),
     checkRevoked,
+    checkAppRevoked: async () => {},
     exec,
     fetcher,
     home,
@@ -142,8 +143,22 @@ describe("reading a package", () => {
         : undefined;
       return body ? new Response(Uint8Array.from(body)) : new Response("missing", { status: 404 });
     }) as typeof fetch;
-    const { value } = imports({ fetcher });
+    let withdrawn = false;
+    const { value, exec } = imports({
+      fetcher,
+      checkRevoked: async (_, origin) => {
+        expect(origin.revision).toBe(commit);
+        if (withdrawn && origin.revision === commit) throw new Error("withdrawn commit");
+      },
+    });
     const review = await value.fromLink("https://github.com/author/mods/tree/main/mods/dark-title");
+    await expect(
+      value.run(review.reviewId, async () => {
+        withdrawn = true;
+        return true;
+      }),
+    ).rejects.toThrow("withdrawn commit");
+    expect(exec).not.toHaveBeenCalled();
     expect(review.appRevision).toBe(appCommit);
     expect(review.source).toEqual({
       repo: "author/mods",
@@ -318,6 +333,54 @@ describe("running through an-mod", () => {
     await fail();
     expect(await NodeFSP.readFile(NodePath.join(dir, "notes"), "utf8")).toBe("keep me");
   });
+
+  it("checks the target app revision before review and after confirmation", async () => {
+    let withdrawn = true;
+    const { value, exec } = imports({
+      checkAppRevoked: async (revision) => {
+        if (withdrawn && revision === appCommit) throw new Error("blocked app");
+      },
+    });
+    await expect(value.fromZip(zip(files()))).rejects.toThrow("blocked app");
+    withdrawn = false;
+    const review = await value.fromZip(zip(files()));
+    await expect(
+      value.run(review.reviewId, async () => {
+        withdrawn = true;
+        return true;
+      }),
+    ).rejects.toThrow("blocked app");
+    expect(exec).not.toHaveBeenCalled();
+  });
+
+  it.each(["null", "{", "", "missing checkout"])(
+    "can retry with the parent folder and a stale CLI receipt (%s)",
+    async (content) => {
+      const { value, exec } = imports();
+      const review = await value.fromZip(zip(files()));
+      const dir = NodePath.join(
+        home,
+        "Agent Native Source",
+        "someone-some-editor-" + review.patchSha.slice(0, 12),
+      );
+      await NodeFSP.mkdir(dir, { recursive: true });
+      const id = "some-editor";
+      const apps = NodePath.join(home, ".agent-native/mods/apps");
+      await NodeFSP.mkdir(apps, { recursive: true });
+      const file = NodePath.join(apps, NodeCrypto.hash("sha256", dir + "\n" + id) + ".json");
+      const valid = content === "missing checkout";
+      await NodeFSP.writeFile(
+        file,
+        valid ? JSON.stringify({ id, root: NodePath.join(dir, id) }) : content,
+      );
+      await value.run(review.reviewId, async () => true);
+      expect(exec).toHaveBeenCalledOnce();
+      const remaining = await NodeFSP.readdir(apps);
+      expect(remaining.filter((name) => name.endsWith(".json"))).toEqual([]);
+      if (!valid)
+        expect(await NodeFSP.readFile(NodePath.join(apps, remaining[0]!), "utf8")).toBe(content);
+    },
+  );
 
   it("moves an interrupted install to Trash and retries even after the checkout was deleted by hand", async () => {
     const { value, exec } = imports();

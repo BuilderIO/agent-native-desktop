@@ -62,6 +62,7 @@ export type FullSourceOutcome =
 
 export interface FullSourceDeps {
   readonly fetcher?: Fetcher;
+  readonly checkAppRevoked: (revision: string) => Promise<void>;
   readonly checkRevoked: (patch: string, origin: CommunityModOrigin) => Promise<void>;
   readonly exec?: CliExec;
   readonly trash: (dir: string) => Promise<void>;
@@ -77,6 +78,7 @@ interface Staged {
   readonly zip?: Buffer;
   /** A GitHub link is already pinned to the reviewed commit. */
   readonly link?: string;
+  readonly revision?: string;
 }
 
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -167,7 +169,7 @@ export function createFullSourceImports(deps: FullSourceDeps) {
   function stage(
     parts: ReturnType<typeof describe> & { readonly appRevision: string },
     source: FullSourceReview["source"],
-    extra: { zip?: Buffer; link?: string },
+    extra: { zip?: Buffer; link?: string; revision?: string },
   ) {
     const reviewId = NodeCrypto.randomBytes(16).toString("hex");
     const { patch, hosts, ...shown } = parts;
@@ -181,13 +183,17 @@ export function createFullSourceImports(deps: FullSourceDeps) {
     return review;
   }
 
-  async function checkRevokedParts(parts: {
-    readonly patch: string;
-    readonly patchSha: string;
-    readonly title: string;
-    readonly hosts: readonly string[];
-  }) {
+  async function checkRevokedParts(
+    parts: {
+      readonly patch: string;
+      readonly patchSha: string;
+      readonly title: string;
+      readonly hosts: readonly string[];
+    },
+    revision?: string,
+  ) {
     await deps.checkRevoked(parts.patch, {
+      ...(revision && { revision }),
       sha: parts.patchSha,
       title: parts.title,
       hosts: parts.hosts,
@@ -195,17 +201,28 @@ export function createFullSourceImports(deps: FullSourceDeps) {
   }
 
   async function revoked(item: Staged) {
-    await checkRevokedParts({
-      patch: item.patch,
-      patchSha: item.review.patchSha,
-      title: item.review.title,
-      hosts: item.hosts,
-    });
+    await checkRevokedParts(
+      {
+        patch: item.patch,
+        patchSha: item.review.patchSha,
+        title: item.review.title,
+        hosts: item.hosts,
+      },
+      item.revision,
+    );
+    await deps.checkAppRevoked(item.review.appRevision);
   }
 
   async function resolveAppRevision(repo: string, signal?: AbortSignal) {
     const [owner, name] = repo.split("/") as [string, string];
-    return resolvePublicGitHubHead(fetcher, owner, name, signal ? { signal } : undefined);
+    const revision = await resolvePublicGitHubHead(
+      fetcher,
+      owner,
+      name,
+      signal ? { signal } : undefined,
+    );
+    await deps.checkAppRevoked(revision);
+    return revision;
   }
 
   return {
@@ -262,7 +279,7 @@ export function createFullSourceImports(deps: FullSourceDeps) {
         if (!(await fetchFile(fetcher, base("README.md"), limits["README.md"], options?.signal)))
           throw new Error("This mod is incomplete: README.md is missing.");
         const parts = describe(manifest, patch);
-        await checkRevokedParts(parts);
+        await checkRevokedParts(parts, commit);
         const appRevision = await resolveAppRevision(parts.repo, options?.signal);
         const url =
           `https://github.com/${location.owner}/${location.repo}/tree/${commit}` +
@@ -270,7 +287,7 @@ export function createFullSourceImports(deps: FullSourceDeps) {
         return stage(
           { ...parts, appRevision },
           { repo: location.owner + "/" + location.repo, url },
-          { link: url },
+          { link: url, revision: commit },
         );
       }
       if (provenanceError) throw provenanceError;
@@ -341,10 +358,10 @@ export function createFullSourceImports(deps: FullSourceDeps) {
             else await NodeFSP.rmdir(dir);
             await forgetMissingCliApp(home, dir, review.repo);
           };
-          await forgetMissingCliApp(home, dir, review.repo);
         }
         if ((await NodeFSP.realpath(dir)) !== dir)
           throw new Error("A link is already where this app would be saved.");
+        await forgetMissingCliApp(home, dir, review.repo);
         await using staging = await NodeFSP.mkdtempDisposable(
           NodePath.join(deps.tmp ?? NodeOS.tmpdir(), "full-source-"),
         );
