@@ -40,7 +40,8 @@ describe("deriveBuilderConnection", () => {
     });
     expect(connected.state).toBe("connected");
     expect(connected.description).toContain("T3 Code");
-    expect(connected.description).toContain("separate agent settings");
+    expect(connected.description).toContain("Agent-Native chats");
+    expect(connected.description).toContain("has its own agent settings");
     expect(
       deriveBuilderConnection({ instanceConfigured: true, provider: undefined, phase: "idle" })
         .state,

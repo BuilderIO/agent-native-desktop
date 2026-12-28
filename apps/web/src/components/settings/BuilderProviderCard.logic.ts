@@ -72,7 +72,7 @@ export function deriveBuilderConnection(
       state: "connected",
       label: resolve(msg("Connected")),
       description: resolve(
-        msg`Choose Builder.io models in Agent Native chats. ${{ appName: T3_APP_NAME }} has separate agent settings and doesn’t inherit this connection.`,
+        msg`Use Builder.io models in Agent-Native chats. ${{ appName: T3_APP_NAME }} has its own agent settings.`,
       ),
     };
   }

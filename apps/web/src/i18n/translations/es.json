@@ -26726,10 +26726,10 @@
   "258cee0cc2bc883d": "Builder.io sign-in was not finished in time. Try again.",
   "72d227e9ee18b553": "Sign in with your Builder.io account to use its models.",
   "b0418a706a1dcaf2": "Checking your connection.",
-  "1e43a4e98d8a1d1f": [
-    "Elige modelos de Builder.io en los chats de Agent Native. ",
+  "33de8a9dcd8067df": [
+    "Usa modelos de Builder.io en los chats de Agent-Native. ",
     ["appName"],
-    " tiene su propia configuración de agentes y no hereda esta conexión."
+    " tiene su propia configuración de agentes."
   ],
   "54dd6f4888c096f5": "Builder.io is not responding. Reconnect to fix it.",
   "2a3016f25b4e5d34": "Could not connect Builder.io",
