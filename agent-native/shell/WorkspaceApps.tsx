@@ -3381,6 +3381,7 @@ export function WorkspaceAppSurface({
   const retriedUrlRef = useRef<string | null>(null);
   // Close-veto and blocked-navigation notices on a ready guest are non-blocking
   // and dismissible, so they never cover the guest's own save controls.
+  const [connectingKey, setConnectingKey] = useState<string | null>(null);
   const [warning, setWarning] = useState<{
     key: string;
     message: string;
@@ -3873,6 +3874,10 @@ export function WorkspaceAppSurface({
         startProbe();
       }
     };
+    const connecting = (event: Event) => {
+      const detail = (event as CustomEvent<{ guestId: number; active: boolean }>).detail;
+      if (detail?.guestId === webviewId()) setConnectingKey(detail.active ? key : null);
+    };
     const blocked = (event: Event) => {
       const detail = (event as CustomEvent<{ guestId?: number; kind?: string; host?: string }>)
         .detail;
@@ -3957,6 +3962,7 @@ export function WorkspaceAppSurface({
     guest.addEventListener("did-navigate", rememberPage);
     guest.addEventListener("did-navigate-in-page", navigatedInPage);
     guest.addEventListener("did-navigate", navigated);
+    window.addEventListener("agent-native-app-connecting", connecting);
     window.addEventListener("agent-native-app-navigation-error", blocked);
     window.addEventListener("agent-native-app-close-blocked", closeBlocked);
     // Release the guest to navigate only after the listeners exist, so a fast
@@ -3997,6 +4003,7 @@ export function WorkspaceAppSurface({
       guest.removeEventListener("did-navigate", rememberPage);
       guest.removeEventListener("did-navigate-in-page", navigatedInPage);
       guest.removeEventListener("did-navigate", navigated);
+      window.removeEventListener("agent-native-app-connecting", connecting);
       window.removeEventListener("agent-native-app-navigation-error", blocked);
       window.removeEventListener("agent-native-app-close-blocked", closeBlocked);
     };
@@ -4235,6 +4242,14 @@ export function WorkspaceAppSurface({
           >
             <ShellIcon icon={IconArrowLeft} />
           </button>
+        ) : null}
+        {connectingKey === key ? (
+          <div
+            role="status"
+            className="pointer-events-none absolute inset-x-3 top-3 z-20 rounded-md border border-border bg-background p-3 text-sm shadow-sm"
+          >
+            Connecting…
+          </div>
         ) : null}
         {warning?.key === key ? (
           <div

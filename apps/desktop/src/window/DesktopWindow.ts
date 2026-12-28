@@ -1160,6 +1160,19 @@ export const make = Effect.gen(function* () {
                 const providerStart = "/_agent-native/connections/oauth/";
                 const marker = startUrl?.pathname.indexOf(providerStart) ?? -1;
                 if (initial && startUrl && marker >= 0) {
+                  const connecting = (active: boolean) => {
+                    if (window.isDestroyed() || contents.isDestroyed()) return;
+                    const detail = JSON.stringify({ guestId: contents.id, active });
+                    void window.webContents
+                      .executeJavaScript(
+                        `window.dispatchEvent(new CustomEvent("agent-native-app-connecting", { detail: ${detail} }))`,
+                      )
+                      .catch(() => undefined);
+                  };
+                  connecting(true);
+                  child.once("ready-to-show", () => connecting(false));
+                  child.once("closed", () => connecting(false));
+
                   const startTimer = () =>
                     runFork(
                       Effect.sleep(20_000).pipe(
