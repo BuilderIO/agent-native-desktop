@@ -1,7 +1,8 @@
 import { SharedModArtwork } from "./ModArtwork";
 import { useStoreGet, useRequestedStoreGet } from "./storeGet";
 import { useRouter } from "@tanstack/react-router";
-import { installImportedMod } from "./ModInstallReview";
+import { openModChat } from "./modAppChat";
+import { installImportedMod, useModReviewThread } from "./ModInstallReview";
 import { ModRowsSkeleton } from "./StoreSkeleton";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreActionButton } from "./StoreActionButton";
@@ -18,7 +19,6 @@ import { editorSourceById } from "@agent-native/shell/editorSources";
 import { canLaunch, editors, showModListing } from "./library";
 import { StoreListingPane } from "./StoreListingPane";
 import { ReportListing } from "./ReportListing";
-import { RevokedMods } from "./RevokedMods";
 import { source, type PublishedMod } from "./sourceClient";
 
 export function ReviewMod({ id, workspace }: { id: string; workspace: string }) {
@@ -34,6 +34,21 @@ export function reviewTarget({ mod }: Pick<PublishedMod, "mod">) {
 /** An app a community mod can be added to. Another version is adapted and tried before it is kept. */
 export function installTarget({ mod }: Pick<PublishedMod, "mod">) {
   return editors.find((app) => app.id === mod.app && canLaunch(app));
+}
+
+function CommunityModProgress({ mod }: { mod: PublishedMod }) {
+  const gt = useGT();
+  const router = useRouter();
+  const thread = useModReviewThread(mod.digest);
+  return thread ? (
+    <Button
+      size="sm"
+      variant="outline"
+      onClick={() => void openModChat(router, thread)}
+    >{gt`Continue in chat`}</Button>
+  ) : (
+    <ReviewedProgress label={gt`Preparing…`} name={mod.listing.title} />
+  );
 }
 
 export function CommunityMods({ query, active = "all" }: { query: string; active?: string }) {
@@ -72,16 +87,9 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
       ? () => start(target)
       : undefined,
   );
-  if (!matches.length && !failure)
-    return (
-      <>
-        <RevokedMods />
-        {query && !data ? <ModRowsSkeleton /> : null}
-      </>
-    );
+  if (!matches.length && !failure) return query && !data ? <ModRowsSkeleton /> : null;
   return (
     <section className="space-y-3">
-      <RevokedMods />
       <h2 className="text-lg font-semibold">{gt`Community mods`}</h2>
       {failure}
       <div className="grid gap-4 @3xl:grid-cols-2">
@@ -108,7 +116,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
               }
               action={
                 preparing.has(m.digest) ? (
-                  <ReviewedProgress label={gt`Preparing…`} name={m.listing.title} />
+                  <CommunityModProgress mod={m} />
                 ) : (
                   installTarget(m) && (
                     <StoreActionButton

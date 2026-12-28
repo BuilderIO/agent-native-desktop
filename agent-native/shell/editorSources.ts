@@ -694,7 +694,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "37827adc41fd165f9a9234ac40f94dbad353aa69",
     canvasId: "deckcraft_canvas",
-    baseOnlyPaths: ["apps/deckcraft-web/Cargo.toml"],
+    baseOnlyPaths: ["Cargo.lock", "apps/deckcraft-web/Cargo.toml", "crates/pdf/Cargo.toml"],
     editableRoots: ["apps/deckcraft-web/", "crates/"],
   },
   {
@@ -915,6 +915,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "gridcraft_canvas",
     baseOnlyPaths: [
+      "crates/ui-egui/tests/doc_windows.rs",
       "crates/ui-egui/tests/it/clipboard.rs",
       "crates/ui-egui/tests/it/file_menu.rs",
       "crates/ui-egui/tests/it/macro_editor.rs",
