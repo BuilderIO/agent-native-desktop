@@ -463,7 +463,8 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
         throw error;
       }
     } finally {
-      if (!keepPrevious) await removeBundleTree(stage);
+      // The new app is already in place. A leftover folder must not turn that into a failure.
+      if (!keepPrevious) await removeBundleTree(stage).catch(() => {});
     }
     if (!profileRoot && spec.register !== false)
       await execFile(lsregister, ["-f", cfg.appPath], { timeout: 15_000 }).catch(() => {});
@@ -488,6 +489,7 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
 
   await NodeFSP.mkdir(NodePath.dirname(cfg.appPath), { recursive: true });
   const stage = await NodeFSP.mkdtemp(NodePath.join(NodePath.dirname(cfg.appPath), ".t3-build-"));
+  let keepPrevious = false;
   try {
     const bundle = NodePath.join(stage, "bundle.app");
     const contents = NodePath.join(bundle, "Contents");
@@ -557,15 +559,18 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
     if (replacing) {
       const previous = NodePath.join(stage, "previous.app");
       await NodeFSP.rename(cfg.appPath, previous);
+      keepPrevious = true;
       await NodeFSP.rename(bundle, cfg.appPath).catch(async (error) => {
         await NodeFSP.rename(previous, cfg.appPath);
+        keepPrevious = false;
         throw error;
       });
+      keepPrevious = false;
     } else {
       await NodeFSP.rename(bundle, cfg.appPath);
     }
   } finally {
-    await removeBundleTree(stage);
+    if (!keepPrevious) await removeBundleTree(stage).catch(() => {});
   }
   if (spec.register !== false)
     await execFile(lsregister, ["-f", cfg.appPath], { timeout: 15_000 }).catch(() => {});
@@ -612,7 +617,7 @@ export async function removeT3Standalone(appPath: string, bundleId: string = sta
   if (!NodePath.isAbsolute(appPath) || !appPath.endsWith(".app"))
     throw new Error("The standalone app path must be absolute and end in .app.");
   if (!(await assertReplaceable(appPath, bundleId))) return;
-  await execFile(lsregister, ["-u", appPath]).catch(() => {});
+  await execFile(lsregister, ["-u", appPath], { timeout: 15_000 }).catch(() => {});
   await removeBundleTree(appPath);
 }
 
