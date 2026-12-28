@@ -277,12 +277,21 @@
   "580774b29b1a5a39": ["Vill du prova ”", ["title"], "” i appen?"],
   "e2fba3a4956129df": "Modden har inte testats med din version. Koden kan komma åt dina filer och data på samma sätt som appen. Kontrollera ändringen innan du sparar.",
   "a7fabf71d5bd4365": "Prova i appen",
+  "310d586584b93bd0": "Det går ännu inte att installera appar och moddar från källkod i Windows.",
   "e886e30cd733c749": "MailCraft för Mac kräver ett Mac-fönster.",
   "dfd822211ad2ee20": "Installera MailCraft först.",
   "c47a2a8f75dad5ce": "Behåll eller förkasta ändringarna i MailCraft innan du öppnar appen.",
   "ca9a878d9b5b286f": "Använda en kopia av den här brevlådan i stället?",
   "40d33eaafd005d27": "Din nuvarande brevlåda sparas på den här datorn.",
   "9a4bf5d87cee109b": "Använd kopia",
+  "3c444a014b6744ca": [
+    "Installera bara om du litar på @",
+    ["account"],
+    ". Den här koden har inte granskats oberoende. Communitykod kan ändra vilken del av appen som helst. Den kan läsa dina filer, köra kommandon eller skicka data över internet."
+  ],
+  "db7af60c99ab5b4a": "Installera bara om du litar på personen som delade den här filen. Den här koden har inte granskats oberoende. Den kan läsa dina filer, köra kommandon eller skicka data över internet.",
+  "3cdc82d6554f7846": "Fortsätt",
+  "6cc2f8bec5d5ada7": ["Installera ”", ["name"], "” från GitHub?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",
   "90299b5abb6fab51": ["Remove ", ["mods"], " from ", ["name"], " with an-mod?"],
@@ -340,5 +349,15 @@
   "1ba265fbe3f2953c": "Spara öppna utkast i webbläsarens brevlåda och vänta tills ändringarna har sparats. Försök sedan igen.",
   "5d27811822f97c44": "Det finns ingen sparad brevlåda i webbläsaren att kopiera.",
   "9175cedbc2313d03": "MailCraft startade inte.",
-  "7e04e60a0cb07fe1": "Titta i MailCraft-fönstret för att slutföra öppningen av brevlådan."
+  "7e04e60a0cb07fe1": "Titta i MailCraft-fönstret för att slutföra öppningen av brevlådan.",
+  "4bbb11548da542ca": ["Installera och öppna ”", ["title"], "”?"],
+  "b74ff81ebe31cd50": [
+    "Appen kommer från ",
+    ["repo"],
+    ". Fortsätt bara om du litar på både appen och modden. Installationen kan lägga till paket och köra appen på datorn."
+  ],
+  "37ae56b8d455fd5f": "Installationen kan lägga till paket och köra appen på datorn.",
+  "8c07620cb9b63c81": "Fortsätta utan den senaste säkerhetskontrollen?",
+  "3c254ecc5803d302": "Vi kontrollerade en sparad lista över blockerade appar. Nya blockeringar kan saknas. Fortsätt bara om du litar på källan.",
+  "bc766e3da52d186f": "Vi kunde inte kontrollera om appen har blockerats. Fortsätt bara om du litar på källan."
 }

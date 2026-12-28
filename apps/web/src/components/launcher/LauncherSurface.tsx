@@ -818,6 +818,9 @@ export function LauncherSurface({
                 downloads,
               } = guestTab;
               const showingMods = embeddedMods?.app.id === app.id;
+              // Electron draws a native app view above the DOM. Give the notice its own row
+              // so the measured guest bounds start below the Reopen button.
+              const inlineReopen = isAppTab(app.id) && !!pendingMods?.size && !drawer;
               return (
                 <div
                   key={app.id}
@@ -826,6 +829,7 @@ export function LauncherSurface({
                   className={cn(
                     "absolute inset-0 has-[[data-figcraft-tabs=unified]]:[--figcraft-top:0px]",
                     app.id === "code-server" && "flex [&>div.size-full]:min-w-0",
+                    inlineReopen && active === app.id && "flex flex-col",
                     active !== app.id && "hidden",
                   )}
                 >
@@ -834,13 +838,13 @@ export function LauncherSurface({
                       appId={app.id}
                       pending={pendingMods}
                       onReload={() => void reloadEdition(app.id, pendingMods)}
-                      notice={!drawer}
+                      notice={inlineReopen ? "inline" : !drawer}
                     />
                   ) : null}
                   <div
                     inert={showingMods || undefined}
                     className={cn(
-                      "absolute inset-0",
+                      inlineReopen ? "relative min-h-0 flex-1" : "absolute inset-0",
                       app.id === "code-server" && "flex [&>div.size-full]:min-w-0",
                     )}
                   >

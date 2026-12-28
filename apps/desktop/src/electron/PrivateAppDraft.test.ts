@@ -67,7 +67,7 @@ it("sends only kept app files to private review and gates GitHub creation on tha
   await expect(review.verify("app", listing, digest)).rejects.toThrow("changed");
   await expect(review.submit("app", listing, digest)).rejects.toThrow("changed");
   await reopened.published(digest, "acme/sketch");
-  expect(await review.status(digest)).toMatchObject({ repo: "acme/sketch" });
+  expect(await review.status(digest)).toMatchObject({ repo: "acme/sketch", status: "pending" });
   html = "sample";
   await expect(review.verify("app", listing, digest)).rejects.toThrow("private review");
   expect(transport.mock.calls.filter(([req]) => req.method === "POST")).toHaveLength(1);
@@ -122,13 +122,39 @@ it("remembers a public import submission after restart without sending local fil
   const review = privateAppDrafts(root.path, apps, transport);
   const { digest } = await review.snapshot("app", imported);
   await review.verify("app", imported, digest);
-  await review.published(digest, imported.repo, true);
+  await review.published(digest, imported.repo, true, "approved", imported.revision);
   const reopened = privateAppDrafts(root.path, apps, transport);
-  expect(await reopened.status(digest)).toMatchObject({ repo: imported.repo, status: "pending" });
+  expect(await reopened.status(digest)).toMatchObject({
+    repo: imported.repo,
+    revision: imported.revision,
+    status: "approved",
+  });
   await expect(reopened.verify("app", imported, digest)).rejects.toThrow("already submitted");
   await expect(
     reopened.verify("app", { ...imported, tiles: ["new", "b"] }, digest),
   ).rejects.toThrow("changed");
   expect(apps.export).not.toHaveBeenCalled();
+  expect(transport).not.toHaveBeenCalled();
+});
+
+it("treats an old publication receipt without a status field as pending, never approved", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "legacy-receipt-"),
+  );
+  const apps = { export: vi.fn() };
+  const transport = vi.fn();
+  const imported = { ...listing, repo: "example/sketch", revision: "b".repeat(40) };
+  const review = privateAppDrafts(root.path, apps, transport);
+  const { digest } = await review.snapshot("app", imported);
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, digest),
+    JSON.stringify({ id: "legacy-1", repo: imported.repo }),
+    { mode: 0o600 },
+  );
+  expect(await review.status(digest)).toEqual({
+    id: "legacy-1",
+    repo: imported.repo,
+    status: "pending",
+  });
   expect(transport).not.toHaveBeenCalled();
 });

@@ -38,6 +38,7 @@ import { isCanvasDiscussion } from "@t3tools/shared/alwaysOnPolicy";
 import { runUserMessageIds } from "../launcher/sourceTurn";
 import { createShownChats, holdForShownChat } from "./shownChats";
 import { ChatGitHubImport } from "../launcher/CommunityApps";
+import { ModImportDialog } from "../launcher/GitHubModImport";
 import { GithubSearchConsent } from "../launcher/GithubSearchConsent";
 import { reopenRecentApp } from "../launcher/reopenRecent";
 import { prepareAttachedSource, setVisibleAppSetting } from "../launcher/prepareAttachedSource";
@@ -80,6 +81,7 @@ import {
   ChatTabsRequest,
   type AppGithubSearchAnswer,
   AppGithubSearchRequest,
+  AppImportModRequest,
   AppImportRequest,
   AppManageRequest,
   AppVerifyImportRequest,
@@ -115,6 +117,7 @@ const decodeInput = Schema.decodeUnknownSync(
     ChatTabsRequest,
     AppGithubSearchRequest,
     AppImportRequest,
+    AppImportModRequest,
     AppManageRequest,
     AppVerifyImportRequest,
     DBeaverScriptRequest,
@@ -168,7 +171,13 @@ export function WorkspaceAppAutomation({
     cancelIfPending: () => void;
     signal: AbortSignal;
     repo: string;
-    settle: (result: { status: "opened" | "failed"; detail?: string }) => void;
+    settle: (result: { status: "opened" | "declined" | "failed"; detail?: string }) => void;
+  } | null>(null);
+  const [modImport, setModImport] = useState<{
+    requestId: string;
+    environmentId: EnvironmentId;
+    threadId: string;
+    link: string;
   } | null>(null);
   const [githubSearch, setGithubSearch] = useState<{
     requestId: string;
@@ -536,6 +545,17 @@ export function WorkspaceAppAutomation({
                     });
                   })
                 : { status: "unavailable" };
+            } else if (input.operation === "importModLink") {
+              // The dialog is the review. It asks again before anything runs.
+              response = isVisible(request.threadId)
+                ? (setModImport({
+                    requestId: request.requestId,
+                    environmentId,
+                    threadId: request.threadId,
+                    link: input.link,
+                  }),
+                  { status: "opened" })
+                : { status: "unavailable" };
             } else if (input.operation === "importGithubApp") {
               const origin = { environmentId, threadId: ThreadId.make(request.threadId) };
               response = isInstallThread(origin)
@@ -713,6 +733,15 @@ export function WorkspaceAppAutomation({
           key={githubSearch.requestId}
           suggested={githubSearch.suggested}
           onAnswer={githubSearch.answer}
+        />
+      ) : null}
+      {modImport &&
+      modImport.environmentId === environmentId &&
+      modImport.threadId === visibleThreadId ? (
+        <ModImportDialog
+          key={modImport.requestId}
+          initialUrl={modImport.link}
+          close={() => setModImport((current) => (current === modImport ? null : current))}
         />
       ) : null}
       {githubImport &&

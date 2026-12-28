@@ -280,12 +280,21 @@
   "580774b29b1a5a39": ["Essayer « ", ["title"], " » dans votre app ?"],
   "e2fba3a4956129df": "Ce mod n’a pas été testé avec votre version. Comme l’app, il peut accéder à vos fichiers et données. Vérifiez la modification avant de la conserver.",
   "a7fabf71d5bd4365": "Essayer dans l’app",
+  "310d586584b93bd0": "L’installation d’applications et de mods à partir du code source n’est pas encore disponible sous Windows.",
   "e886e30cd733c749": "MailCraft pour Mac nécessite une fenêtre Mac.",
   "dfd822211ad2ee20": "Installez d’abord MailCraft.",
   "c47a2a8f75dad5ce": "Conservez ou annulez vos modifications dans MailCraft avant d’ouvrir l’application.",
   "ca9a878d9b5b286f": "Utiliser plutôt une copie de cette boîte ?",
   "40d33eaafd005d27": "Votre boîte actuelle sera conservée sur ce Mac.",
   "9a4bf5d87cee109b": "Utiliser la copie",
+  "3c444a014b6744ca": [
+    "Installez-le uniquement si vous faites confiance à @",
+    ["account"],
+    ". Ce code n’a pas fait l’objet d’un examen indépendant. Le code de la communauté peut modifier n’importe quelle partie de l’app. Il pourrait lire vos fichiers, exécuter des commandes ou envoyer des données sur Internet."
+  ],
+  "db7af60c99ab5b4a": "Installez-le uniquement si vous faites confiance à la personne qui a partagé ce fichier. Ce code n’a pas fait l’objet d’un examen indépendant. Il pourrait lire vos fichiers, exécuter des commandes ou envoyer des données sur Internet.",
+  "3cdc82d6554f7846": "Continuer",
+  "6cc2f8bec5d5ada7": ["Installer « ", ["name"], " » depuis GitHub ?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",
   "90299b5abb6fab51": ["Remove ", ["mods"], " from ", ["name"], " with an-mod?"],
@@ -343,5 +352,15 @@
   "1ba265fbe3f2953c": "Enregistrez les brouillons ouverts dans la boîte du navigateur et attendez que les modifications soient enregistrées. Puis réessayez.",
   "5d27811822f97c44": "Aucune boîte enregistrée dans le navigateur à copier.",
   "9175cedbc2313d03": "MailCraft n’a pas démarré.",
-  "7e04e60a0cb07fe1": "Consultez la fenêtre de MailCraft pour terminer l’ouverture de cette boîte mail."
+  "7e04e60a0cb07fe1": "Consultez la fenêtre de MailCraft pour terminer l’ouverture de cette boîte mail.",
+  "4bbb11548da542ca": ["Installer et ouvrir « ", ["title"], " » ?"],
+  "b74ff81ebe31cd50": [
+    "L’application provient de ",
+    ["repo"],
+    ". Continuez uniquement si vous faites confiance à l’application et au mod. La configuration peut installer des paquets et lancer l’application sur votre ordinateur."
+  ],
+  "37ae56b8d455fd5f": "La configuration peut installer des paquets et lancer l’application sur votre ordinateur.",
+  "8c07620cb9b63c81": "Continuer sans la dernière vérification de sécurité ?",
+  "3c254ecc5803d302": "Nous avons consulté une liste enregistrée des applications bloquées. Les blocages récents peuvent en être absents. Continuez uniquement si vous faites confiance à cette source.",
+  "bc766e3da52d186f": "Nous n’avons pas pu vérifier si cette application a été bloquée. Continuez uniquement si vous faites confiance à cette source."
 }

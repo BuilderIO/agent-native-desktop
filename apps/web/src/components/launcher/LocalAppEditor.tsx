@@ -1,3 +1,4 @@
+import { trackDesktopEvent } from "../../lib/analytics";
 import { AppOptionsMenu } from "./AppOptionsMenu";
 import { AppPublishing, AppListingPane } from "./CommunityApps";
 import {
@@ -70,6 +71,17 @@ import { source } from "./sourceClient";
 import { trackPublishIntent } from "~/lib/publishIntent";
 import { prepareAppListing } from "./publicationChat";
 import { useSourceChat } from "./useSourceChat";
+
+async function recordCommunityInstall(id: string) {
+  const { github } = await source({ action: "githubStatus", id });
+  if (!github || github.isPrivate) return;
+  const { listings } = await source({ action: "communityList" });
+  const listing = listings?.find(
+    (row) =>
+      row.repo.toLowerCase() === github.repo.toLowerCase() && row.revision === github.revision,
+  );
+  if (listing) trackDesktopEvent("desktop.app.installed", { appId: "community:" + listing.id });
+}
 
 type Change = "localSave" | "localDiscard" | "localRollback" | "localRemove";
 
@@ -731,7 +743,10 @@ export function LocalAppEditor({
         }
         const saved = await reopen();
         if (action === "localSave" && saved) {
-          if (!app.saved) toastManager.add({ type: "success", title: gt`Saved to My Apps` });
+          if (!app.saved) {
+            toastManager.add({ type: "success", title: gt`Saved to My Apps` });
+            void recordCommunityInstall(id).catch(() => {});
+          }
           if (changed)
             void recordPositiveMoment(threadRef?.environmentId ?? readPrimaryEnvironmentId());
         }

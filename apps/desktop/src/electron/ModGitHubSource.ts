@@ -15,6 +15,11 @@ import {
   maxVideoBytes,
   readModPackage,
 } from "../../../../agent-native/upstream/packages/mods/desktop/modPackage.ts";
+import {
+  createAbortError,
+  isGitHubProvenanceError,
+  resolvePublicGitHubRef,
+} from "./GitHubProvenance.ts";
 import { readSourceModFile } from "./SourceModStore.ts";
 import {
   extractPatchFiles,
@@ -42,6 +47,15 @@ export interface GitHubModPreview {
   /** Network hosts the package says it uses. Checked against the code. */
   readonly hosts?: readonly string[];
   readonly source: { readonly repo: string; readonly url: string };
+}
+
+/** A valid package for an app, or files, the in-editor route cannot take. */
+// oxlint-disable-next-line effecttsgo/extends-native-error -- thrown across the Electron IPC boundary outside an Effect runtime.
+export class UnsupportedModError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "UnsupportedModError";
+  }
 }
 
 const invalidUrl =
@@ -142,7 +156,7 @@ export function parseModUrl(input: string): GitHubModLocation {
   throw new Error(invalidUrl);
 }
 
-type Fetcher = typeof fetch;
+export type Fetcher = typeof fetch;
 
 async function readCapped(response: Response, limit: number) {
   const length = Number(response.headers.get("content-length") ?? 0);
@@ -164,7 +178,7 @@ async function readCapped(response: Response, limit: number) {
   return Buffer.concat(chunks);
 }
 
-function rawUrl(owner: string, repo: string, ref: string, path: string) {
+export function rawUrl(owner: string, repo: string, ref: string, path: string) {
   const encoded = [owner, repo, ...ref.split("/"), ...path.split("/").filter(Boolean)]
     .map(encodeURIComponent)
     .join("/");
@@ -172,11 +186,20 @@ function rawUrl(owner: string, repo: string, ref: string, path: string) {
 }
 
 /** Reads one file. Missing is `undefined`; everything else that fails is an error. */
-async function fetchFile(fetcher: Fetcher, url: string, limit: number) {
+export async function fetchFile(
+  fetcher: Fetcher,
+  url: string,
+  limit: number,
+  signal?: AbortSignal,
+) {
+  if (signal?.aborted) throw createAbortError(signal.reason);
   const response = await fetcher(url, {
     redirect: "error",
-    signal: AbortSignal.timeout(timeoutMs),
+    signal: signal
+      ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+      : AbortSignal.timeout(timeoutMs),
   }).catch(() => {
+    if (signal?.aborted) throw createAbortError(signal.reason);
     throw new Error("Could not reach GitHub. Check your connection and try again.");
   });
   if (response.status === 404) return undefined;
@@ -195,7 +218,7 @@ const mimeFor = (path: string) =>
         ? "image/png"
         : "image/jpeg";
 
-function parseJson(bytes: Buffer) {
+export function parseJson(bytes: Buffer) {
   try {
     return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)) as unknown;
   } catch {
@@ -240,7 +263,7 @@ function portablePackage(manifest: Record<string, unknown>, patch: Buffer) {
     target.subdir !== "." ||
     source.toLowerCase() !== "https://github.com/" + target.repo.toLowerCase()
   )
-    throw new Error("This mod targets an app that is not supported.");
+    throw new UnsupportedModError("This mod targets an app that is not supported.");
   return {
     value: {
       version: 1,
@@ -260,7 +283,7 @@ function portablePackage(manifest: Record<string, unknown>, patch: Buffer) {
 }
 
 /** Accepts only the ZIP `an-mod share` writes. */
-function readModZip(bytes: Buffer): Map<string, Buffer> {
+export function readModZip(bytes: Buffer): Map<string, Buffer> {
   if (bytes.length > maxZip) throw new Error("Choose a mod ZIP made by an-mod share.");
   try {
     return new Map(Object.entries(unzip(bytes)));
@@ -273,13 +296,14 @@ async function folderPackage(
   fetcher: Fetcher,
   base: (path: string) => string,
   manifestBytes: Buffer,
+  signal?: AbortSignal,
 ) {
   const manifest = parseJson(manifestBytes) as Record<string, unknown> | null;
   const app = manifest?.app;
   const id = manifest?.id;
   if (manifest?.schemaVersion === 2) {
-    const readme = await fetchFile(fetcher, base("README.md"), limits["README.md"]);
-    const patch = await fetchFile(fetcher, base("changes.patch"), limits["changes.patch"]);
+    const readme = await fetchFile(fetcher, base("README.md"), limits["README.md"], signal);
+    const patch = await fetchFile(fetcher, base("changes.patch"), limits["changes.patch"], signal);
     if (!readme) throw new Error("This mod is incomplete: README.md is missing.");
     if (!patch) throw new Error("This mod is incomplete: changes.patch is missing.");
     return portablePackage(manifest, patch);
@@ -312,7 +336,7 @@ async function folderPackage(
     ...(video ? [[video, maxVideoBytes] as const] : []),
     ...[...new Set(assets as string[])].map((asset) => [asset, assetLimit] as const),
   ] as const) {
-    const bytes = await fetchFile(fetcher, base(name), Math.min(limit, remaining));
+    const bytes = await fetchFile(fetcher, base(name), Math.min(limit, remaining), signal);
     if (!bytes) throw new Error("This mod is incomplete: " + name + " is missing.");
     remaining -= bytes.length;
     await write(name, bytes);
@@ -350,12 +374,13 @@ function toPreview(parts: PackageParts, source: GitHubModPreview["source"]): Git
   try {
     mod = validateSourceModPackage(parts.value);
   } catch {
-    throw new Error(
+    throw new UnsupportedModError(
       "This mod is not valid for Agent Native, or it targets an app that is not supported.",
     );
   }
   const files = extractPatchFiles(mod.app, mod.patch);
-  if (!files) throw new Error("This mod changes files outside the app's source folders.");
+  if (!files)
+    throw new UnsupportedModError("This mod changes files outside the app's source folders.");
   const author = parts.author ?? mod.author;
   return {
     digest: NodeCrypto.hash("sha256", JSON.stringify(mod)),
@@ -388,16 +413,32 @@ export function previewModZip(bytes: Buffer) {
 export async function previewGitHubMod(
   input: string,
   fetcher: Fetcher = fetch,
+  options?: { readonly signal?: AbortSignal },
 ): Promise<GitHubModPreview> {
   if (process.argv.includes("--agent-native-desktop-smoke"))
     throw new Error("Importing from GitHub is disabled during desktop smoke tests.");
   const location = parseModUrl(input);
+  let provenanceError: Error | undefined;
   for (const { ref, dir } of location.candidates) {
+    let commit: string | undefined;
+    try {
+      commit = await resolvePublicGitHubRef(fetcher, location.owner, location.repo, ref, {
+        errorMessage: "GitHub did not return this mod. Try again later.",
+        ...(options?.signal ? { signal: options.signal } : {}),
+      });
+    } catch (error) {
+      if (isGitHubProvenanceError(error)) {
+        provenanceError ??= error;
+        continue;
+      }
+      throw error;
+    }
+    if (!commit) continue;
     const base = (name: string) =>
-      rawUrl(location.owner, location.repo, ref, [dir, name].filter(Boolean).join("/"));
+      rawUrl(location.owner, location.repo, commit, [dir, name].filter(Boolean).join("/"));
     let found: { name: string; bytes: Buffer } | undefined;
     for (const name of location.file ? [location.file] : manifests) {
-      const bytes = await fetchFile(fetcher, base(name), textLimit);
+      const bytes = await fetchFile(fetcher, base(name), textLimit, options?.signal);
       if (bytes) {
         found = { name, bytes };
         break;
@@ -406,18 +447,19 @@ export async function previewGitHubMod(
     if (!found) continue;
     const parts: PackageParts =
       found.name === "mod.json"
-        ? await folderPackage(fetcher, base, found.bytes)
+        ? await folderPackage(fetcher, base, found.bytes, options?.signal)
         : { value: parseJson(found.bytes) };
     const path = [dir, location.file].filter(Boolean).join("/");
     return toPreview(parts, {
       repo: location.owner + "/" + location.repo,
       url:
         "https://github.com/" +
-        [location.owner, location.repo, location.file ? "blob" : "tree", ref, path]
+        [location.owner, location.repo, location.file ? "blob" : "tree", commit, path]
           .filter(Boolean)
           .join("/"),
     });
   }
+  if (provenanceError) throw provenanceError;
   throw new Error(
     "No mod found at this link. Link to the folder that contains mod.json, or to the repository if it is at the top.",
   );

@@ -167,7 +167,7 @@ export function createModReview(root: string, transport?: CommunityTransport) {
         try {
           const source = githubSource(entry);
           if (!source) return [];
-          const { mod, listing } = entry as Proposal;
+          const { mod, listing, id } = entry as Proposal & { id?: unknown };
           const clean = validateSourceModPackage(mod);
           if (
             typeof listing.title !== "string" ||
@@ -180,6 +180,7 @@ export function createModReview(root: string, transport?: CommunityTransport) {
             return [];
           return [
             {
+              ...(typeof id === "string" && { id }),
               mod: clean,
               listing,
               ...source,

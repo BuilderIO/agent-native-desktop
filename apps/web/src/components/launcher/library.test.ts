@@ -2149,6 +2149,19 @@ async function openExcalidraw() {
   return { library, app, pending };
 }
 
+it("honors a declined reopen until this app gets another change", async () => {
+  const { library, app, pending } = await openExcalidraw();
+  library.noteModChanges([{ appId: app.id, id: "cancelled-trial", update: true }]);
+  library.noteModChanges([{ appId: "posthog", id: "other" }]);
+  expect(pending()).toEqual(["cancelled-trial"]);
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  expect(pending()).toEqual(["code"]);
+  expect(library.liveTab(app.id)?.updatedMods?.has("cancelled-trial")).toBe(false);
+  // Removing the new mod before a reload still leaves the old trial on screen.
+  library.noteModChanges([{ appId: app.id, id: "code" }]);
+  expect(pending()).toEqual(["code"]);
+});
+
 it("keeps an updated change pending when the same mod is removed before any reload", async () => {
   const { library, app, pending } = await openExcalidraw();
   // Update, declined by an unsaved guest: the frame still runs the old code.

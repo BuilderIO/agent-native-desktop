@@ -760,6 +760,14 @@ export const AppImportRequest = Schema.Struct({
   installRunId: Schema.optionalKey(RunId),
   repo: Schema.String.check(Schema.isPattern(/^[a-z\d][a-z\d-]{0,38}\/[\w.-]{1,100}$/i)),
 });
+/** Opens the launcher's own mod import review for a GitHub link. The person confirms there. */
+export const AppImportModRequest = Schema.Struct({
+  operation: Schema.Literal("importModLink"),
+  link: Schema.String.check(
+    Schema.isMaxLength(400),
+    Schema.isPattern(/^(?:https:\/\/(?:www\.)?github\.com\/|github:)\S+$/i),
+  ),
+});
 /** Longest search the person can approve to send to GitHub. */
 export const GITHUB_SEARCH_TERMS_MAX = 120;
 /**
