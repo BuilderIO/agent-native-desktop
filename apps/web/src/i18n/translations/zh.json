@@ -14,7 +14,7 @@
   "00b3bcbd7f9c1a05": "退出 Handy，将 native-apps/handy/profile 移到安全位置以保留以前的文件，然后重试。",
   "58d9e3bdf204399f": "此资料库已在更高版本的 Handy 中使用。请更新 Agent-Native，或从开发者处安装最新版 Handy。",
   "f7a515d86a8ec719": "Handy 已更改。请保留当前版本并更新 Agent-Native。",
-  "6bfcff43a468feb1": "这将移除 Handy 及其模组。历史记录、设置、模型和聊天记录会保留在这台 Mac 上。",
+  "a13c23c90e6acb46": "这将移除 Handy 及其模组。历史记录、设置、模型和聊天记录会保留在这台 Mac 上。如要从登录项中移除 Handy，请先在 Handy 的“高级”设置中关闭“开机启动”。",
   "a777605d848991b0": "下载一次语音识别模型后，即可在 Mac 上使用 Handy 离线听写或转写音频文件。粘贴历史记录中的结果或选择 Handy JSON 文件，即可编辑副本。",
   "94e157fe32cd2e05": "在 Mac 上转写会议录音并生成摘要。将摘要、转写文本和备忘录一起导出为一个 Markdown 文件，即可使用两种核对工具。",
   "df1eec220dd9c9ec": "使用 Apple Speech 转写录音",

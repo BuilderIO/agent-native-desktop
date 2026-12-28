@@ -14,7 +14,7 @@
   "00b3bcbd7f9c1a05": "Zamknij Handy i przenieś native-apps/handy/profile w bezpieczne miejsce, aby zachować wcześniejsze pliki. Następnie spróbuj ponownie.",
   "58d9e3bdf204399f": "Z tej biblioteki korzystała nowsza wersja Handy. Zaktualizuj Agent-Native lub zainstaluj najnowszą wersję Handy od wydawcy.",
   "f7a515d86a8ec719": "Handy uległo zmianie. Zachowaj obecną wersję i uaktualnij Agent-Native.",
-  "6bfcff43a468feb1": "Handy i jego mody zostaną usunięte. Historia, ustawienia, modele i czaty pozostaną na tym Macu.",
+  "a13c23c90e6acb46": "Handy i jego mody zostaną usunięte. Historia, ustawienia, modele i czaty pozostaną na tym Macu. Aby usunąć Handy z rzeczy otwieranych podczas logowania, najpierw wyłącz „Uruchamiaj przy starcie” w sekcji „Zaawansowane” w Handy.",
   "a777605d848991b0": "Pobierz raz model rozpoznawania mowy, aby dyktować offline lub transkrybować pliki audio na Macu w Handy. Wklej wynik z historii lub wybierz plik JSON z Handy, aby edytować kopię.",
   "94e157fe32cd2e05": "Utwórz transkrypcję i podsumowanie nagrania spotkania na Macu. Aby skorzystać z obu narzędzi do weryfikacji, wyeksportuj podsumowanie, transkrypcję i notatkę do jednego pliku Markdown.",
   "df1eec220dd9c9ec": "Utwórz transkrypcję nagrania za pomocą Apple Speech",

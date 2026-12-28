@@ -278,7 +278,7 @@ async function confirmUninstall(
       app.id === "handy"
         ? m(
             msg(
-              "This removes Handy and its mods. Your history, settings, models and chats stay on this Mac.",
+              "This removes Handy and its mods. Your history, settings, models and chats stay on this Mac. To remove Handy from Login Items, turn off Launch on Startup in Handy’s Advanced settings first.",
             ),
           )
         : app.id === "openwhispr"
