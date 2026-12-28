@@ -25363,6 +25363,11 @@
   "7c763d7e3444730a": "Cambios incluidos",
   "6ba32dd934e8a836": "Comprueba que los archivos no contengan datos privados antes de compartirlos.",
   "ae9dc69be8e166bd": "Use this chat to refine the name, icon or screenshots.",
+  "6dbf95f8fea73d42": [
+    "Actualiza ",
+    ["name"],
+    " antes de publicar. Primero puedes revisar y conservar tus cambios."
+  ],
   "9cd60b7f56606c37": "Pide a tu agente que prepare una ficha.",
   "bcd9ee33e2be39be": "Loading listing…",
   "683cad58dee615da": "Añade ambas capturas antes de publicar.",

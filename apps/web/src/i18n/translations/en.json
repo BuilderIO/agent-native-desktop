@@ -25062,6 +25062,11 @@
   "7c763d7e3444730a": "Changes included",
   "6ba32dd934e8a836": "Check the files for private details before sharing.",
   "ae9dc69be8e166bd": "Use this chat to refine the name, icon or screenshots.",
+  "6dbf95f8fea73d42": [
+    "Update ",
+    ["name"],
+    " before publishing. You can review and keep your changes first."
+  ],
   "9cd60b7f56606c37": "Ask your agent to prepare a listing.",
   "bcd9ee33e2be39be": "Loading listing…",
   "683cad58dee615da": "Add both screenshots before publishing.",

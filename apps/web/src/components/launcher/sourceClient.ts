@@ -740,7 +740,7 @@ export function supportsProductionBuild(id: string) {
 }
 
 export async function productionBuild(id: string, command: BuildCommand) {
-  const { paused, building, rebuildable } = await source({
+  const { paused, building, rebuildable, updatePending } = await source({
     action: "productionBuild",
     id,
     command,
@@ -754,7 +754,7 @@ export async function productionBuild(id: string, command: BuildCommand) {
   // The host refuses a rebuild with nothing saved and says so here instead of failing.
   if (command === "rebuild" && !rebuildable) throw new Error("Nothing is saved to rebuild.");
   if (command === "rebuild") window.dispatchEvent(new Event("launcher-source-updated"));
-  return { paused, building, rebuildable };
+  return { paused, building, rebuildable, ...(updatePending && { updatePending }) };
 }
 
 export type MeetingPreview = { token: string; title: string; count: number };

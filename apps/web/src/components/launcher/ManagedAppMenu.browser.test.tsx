@@ -444,3 +444,14 @@ it("reports a running MailCraft when rebuilding", async () => {
   await menuClosed();
   expect(mocks.toast).toHaveBeenCalledWith(expect.objectContaining({ title }));
 });
+
+it("offers the update instead of an impossible rebuild when the source is behind", async () => {
+  await using _view = await setup("figcraft");
+  const state = { paused: false, building: false, rebuildable: false, updatePending: true };
+  mocks.build.mockResolvedValueOnce(state);
+  await trigger().click();
+  await expect.element(item("Update FigCraft")).toBeVisible();
+  await expect.element(item("Rebuild")).not.toBeInTheDocument();
+  await userEvent.keyboard("{Escape}");
+  await menuClosed();
+});
