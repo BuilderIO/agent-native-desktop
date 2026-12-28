@@ -918,7 +918,12 @@ export function createSourceLauncher(
         id,
         {
           // Leave terminals and recording apps running until the user quits them.
-          canQuit: id !== "ghostty" && id !== "meetily" && id !== "openwhispr" && id !== "anarlog",
+          canQuit:
+            id !== "ghostty" &&
+            id !== "handy" &&
+            id !== "meetily" &&
+            id !== "openwhispr" &&
+            id !== "anarlog",
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
