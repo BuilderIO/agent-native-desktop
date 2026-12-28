@@ -263,7 +263,7 @@ function compatibleRust(version: string, minMinor: number) {
 
 function requiresTrunk(spec: RustTrunkEditorSourceSpec) {
   return (
-    spec.build !== "mailcraft-mac" &&
+    !spec.native &&
     spec.build !== "xtask-web" &&
     spec.id !== "effectcraft" &&
     spec.id !== "filmcraft"
@@ -1227,9 +1227,9 @@ export function createEditorBuildTools(
     const needsTrunk = requiresTrunk(spec);
     const [git, rust, trunk, bindgen, linker] = await Promise.all([
       findGit(),
-      findRust(spec.minRustMinor, spec.build !== "mailcraft-mac"),
+      findRust(spec.minRustMinor, !spec.native),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
-      spec.build === "mailcraft-mac" ? undefined : findWasmBindgen(spec.wasmBindgen),
+      spec.native ? undefined : findWasmBindgen(spec.wasmBindgen),
       macLinker(spec, signal),
     ]);
     signal?.throwIfAborted();
@@ -1237,7 +1237,7 @@ export function createEditorBuildTools(
     if (!git) missing.push("git");
     if (!rust) missing.push("rust");
     if (needsTrunk && !trunk) missing.push("trunk");
-    if (spec.build !== "mailcraft-mac" && !bindgen) missing.push("wasm-bindgen");
+    if (!spec.native && !bindgen) missing.push("wasm-bindgen");
     if (!linker) missing.push("linker");
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
@@ -1245,7 +1245,7 @@ export function createEditorBuildTools(
         linker: linkerRelease.title,
         git: "git 2.38+",
         rust:
-          spec.build === "mailcraft-mac"
+          spec.native
             ? `Rust 1.${spec.minRustMinor}+`
             : `Rust 1.${spec.minRustMinor}+ with wasm32-unknown-unknown target`,
         trunk: "trunk 0.21+",
@@ -1463,15 +1463,15 @@ export function createEditorBuildTools(
     }
     const needsTrunk = requiresTrunk(spec);
     const [rust, trunk, bindgen, linker] = await Promise.all([
-      findRust(spec.minRustMinor, spec.build !== "mailcraft-mac"),
+      findRust(spec.minRustMinor, !spec.native),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
-      spec.build === "mailcraft-mac" ? undefined : findWasmBindgen(spec.wasmBindgen),
+      spec.native ? undefined : findWasmBindgen(spec.wasmBindgen),
       macLinker(spec),
     ]);
     if (
       !rust ||
       (needsTrunk && !trunk) ||
-      (spec.build !== "mailcraft-mac" && !bindgen) ||
+      (!spec.native && !bindgen) ||
       !linker ||
       (program === "trunk" && !trunk)
     ) {

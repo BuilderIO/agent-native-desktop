@@ -1,11 +1,12 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import {
-  bundleMailCraft,
-  mailCraftBinary,
-  mailCraftService,
-  publishMailCraft,
-} from "./MailCraftApp.ts";
+  bundleNativeApp,
+  nativeBundle,
+  nativeExecutable,
+  nativeService,
+  publishNativeApp,
+} from "./NativeSourceApp.ts";
 import { defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import {
@@ -156,6 +157,7 @@ export class BuildDiskSpaceError extends ReviewedError {
 }
 
 interface Edition {
+  /** The published executable of a native app, under the name in its `hashKey`. */
   mailCraftHash?: string;
   personal?: boolean;
   id: string;
@@ -571,14 +573,15 @@ function specReviewedMods(spec: EditorSourceSpec): ConfiguredReviewedMod[] {
   ];
 }
 
+const nativeBasePatches: Readonly<Record<string, string>> = { mailcraft: mailCraftSourcePatch };
+
 async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
-  if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") {
-    if (!validEditorPatch(spec, mailCraftSourcePatch, "base"))
-      throw new Error("Invalid MailCraft source patch.");
-    return {
-      patches: [mailCraftSourcePatch],
-      digest: NodeCrypto.hash("sha256", mailCraftSourcePatch),
-    };
+  // A native app can carry a Desktop-owned patch that its browser build must not get.
+  const nativePatch = spec.native && nativeBasePatches[spec.id];
+  if (nativePatch) {
+    if (!validEditorPatch(spec, nativePatch, "base"))
+      throw new Error(`Invalid ${spec.name} source patch.`);
+    return { patches: [nativePatch], digest: NodeCrypto.hash("sha256", nativePatch) };
   }
   if (!dir || !(await exists(dir))?.isDirectory()) {
     return { patches: [] as string[], digest: NodeCrypto.hash("sha256", "") };
@@ -672,14 +675,12 @@ function workspaceGuide(spec: EditorSourceSpec) {
     "",
     `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
     "",
-    spec.build === "mailcraft-mac"
-      ? "You are editing upstream Rust for the macOS app."
-      : "You are editing real upstream Rust/WebAssembly + web source for this app.",
+    spec.native?.guide.editing ??
+      "You are editing real upstream Rust/WebAssembly + web source for this app.",
     `- Allowed paths: \`${spec.webDir}/**\` and \`crates/*/src/**\`.`,
     "- Do NOT edit `Cargo.toml`, `Cargo.lock`, `Trunk.toml`, `build.rs`, or files outside those paths.",
-    spec.build === "mailcraft-mac"
-      ? "- Keep the native mailbox and sign-in behavior intact."
-      : `- Preserve \`<canvas id="${spec.canvasId}"></canvas>\` in \`${spec.webDir}/index.html\` so launcher mods keep working.`,
+    spec.native?.guide.keep ??
+      `- Preserve \`<canvas id="${spec.canvasId}"></canvas>\` in \`${spec.webDir}/index.html\` so launcher mods keep working.`,
     modEditingGuide(".rs, .html, .js, .mjs, .css, .json, .svg, .wgsl, .txt or .md"),
     "",
     proposal,
@@ -1000,10 +1001,7 @@ export function createEditorSourceEditions(
 
   function appPaths(id: string) {
     const spec = resolveSpec(id);
-    const appDir = NodePath.join(
-      root,
-      spec?.kind === "rust-trunk" && spec.build === "mailcraft-mac" ? "mailcraft-mac" : id,
-    );
+    const appDir = NodePath.join(root, spec?.native?.dataDir ?? id);
     const stateFile = NodePath.join(appDir, "editions.json");
     const targetDir = NodePath.join(appDir, "target");
     const dir = (edition: Edition) => NodePath.join(appDir, edition.id);
@@ -1016,7 +1014,7 @@ export function createEditorSourceEditions(
   function appManager(id: string) {
     const spec = requireSpec(id);
     const paths = appPaths(id);
-    const nativeMail = spec.kind === "rust-trunk" && spec.build === "mailcraft-mac";
+    const { native } = spec;
     const history = createModHistory(NodePath.join(paths.appDir, "history"), {
       app: id,
       version: spec.version,
@@ -1167,19 +1165,19 @@ export function createEditorSourceEditions(
         paths.appDir,
         `.editions-${NodeCrypto.randomBytes(16).toString("hex")}.tmp`,
       );
-      const switchMail = nativeMail && old?.saved?.id !== next.saved?.id;
-      if (switchMail && next.saved) {
+      const switchBundle = !!native && old?.saved?.id !== next.saved?.id;
+      if (switchBundle && next.saved) {
         const files = new Map<string, string>();
         await verify(next.saved, files);
-        const hash = files.get("dist/" + mailCraftBinary);
-        if (!hash) throw new Error("Missing MailCraft executable.");
-        next.saved = { ...next.saved, mailCraftHash: hash };
+        const hash = files.get("dist/" + nativeExecutable(native));
+        if (!hash) throw new Error(`Missing ${spec.name} executable.`);
+        next.saved = { ...next.saved, [native.hashKey]: hash };
       }
       await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
       try {
         await unchanged(old);
         const commitState = () => NodeFSP.rename(stage, paths.stateFile);
-        if (switchMail) {
+        if (switchBundle) {
           await options.beforeEditionSwitch?.(id);
           await publishDockBundle(next.saved, commitState);
         } else await commitState();
@@ -1463,8 +1461,8 @@ export function createEditorSourceEditions(
       const webDir = NodePath.join(workspace, spec.webDir);
       const entryFile = NodePath.join(
         webDir,
-        spec.kind === "rust-trunk" && spec.build === "mailcraft-mac"
-          ? "main.rs"
+        spec.native
+          ? spec.native.entryFile
           : spec.kind === "node-rollup"
             ? "rollup.config.js"
             : spec.kind === "node-angular" || spec.kind === "pnpm-esbuild"
@@ -2255,25 +2253,25 @@ export function createEditorSourceEditions(
               await NodeFSP.rm(outDir, { recursive: true, force: true });
               await NodeFSP.rename(NodePath.join(webDir, "dist"), outDir);
             }
-          } else if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") {
-            await run(
-              spec,
-              workspace,
-              "cargo",
-              ["build", "--release", "--locked", "-p", "mailcraft"],
-              {
-                env: {
-                  ...buildEnv,
-                  MAILCRAFT_EDITION_ROOT: NodePath.join(NodePath.dirname(root), "mailcraft"),
-                  MAILCRAFT_APP_DIR: paths.appDir,
-                  MAILCRAFT_KEYCHAIN_SERVICE: mailCraftService(root),
-                  MACOSX_DEPLOYMENT_TARGET: "11.0",
-                },
-                timeout: 3_600_000,
-                ...(latest && { source: { workspace, delta: latest } }),
-              },
+          } else if (native) {
+            const values: Record<string, string> = {
+              profileDir: NodePath.join(NodePath.dirname(root), native.profileDir),
+              appDir: paths.appDir,
+              service: nativeService(native, root),
+            };
+            const env = Object.fromEntries(
+              Object.entries(native.build.env).map(([key, value]) => [
+                key,
+                value.replace(/\{(profileDir|appDir|service)\}/g, (_, name) => values[name]!),
+              ]),
             );
-            await bundleMailCraft(
+            await run(spec, workspace, native.build.tool, native.build.args, {
+              env: { ...buildEnv, ...env },
+              timeout: native.build.timeoutMs,
+              ...(latest && { source: { workspace, delta: latest } }),
+            });
+            await bundleNativeApp(
+              native,
               workspace,
               paths.targetDir,
               outDir,
@@ -2330,9 +2328,9 @@ export function createEditorSourceEditions(
               },
             );
           }
-          if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") {
-            if (!(await exists(NodePath.join(outDir, mailCraftBinary)))?.isFile())
-              throw new Error("Missing MailCraft executable.");
+          if (native) {
+            if (!(await exists(NodePath.join(outDir, nativeExecutable(native))))?.isFile())
+              throw new Error(`Missing ${spec.name} executable.`);
           } else if (spec.kind === "npm-next-standalone") {
             if (
               !(await exists(NodePath.join(outDir, "server.js")))?.isFile() ||
@@ -2483,8 +2481,8 @@ export function createEditorSourceEditions(
       }
       if (spec.kind === "static") return false;
       if (spec.kind !== "rust-trunk") return true;
-      if (spec.build === "mailcraft-mac")
-        return !(await exists(NodePath.join(paths.targetDir, "release/mailcraft")))?.isFile();
+      if (native)
+        return !(await exists(NodePath.join(paths.targetDir, native.build.binary)))?.isFile();
       // Only a finished compile is warm. An interrupted one can leave the target with no output.
       const out = NodePath.join(paths.targetDir, "wasm32-unknown-unknown", spec.cargoProfile);
       for (const name of new Set([spec.cargoBin, spec.cargoBin.replaceAll("-", "_")])) {
@@ -3700,35 +3698,38 @@ export function createEditorSourceEditions(
     }
 
     function publishDockBundle(saved: Edition | undefined, commit: () => Promise<void>) {
-      return publishMailCraft(
+      if (!native) throw new Error(`${spec.name} has no app bundle.`);
+      return publishNativeApp(
+        native,
         paths.appDir,
-        saved && { dist: paths.dist(saved), hash: saved.mailCraftHash },
+        saved && { dist: paths.dist(saved), hash: saved[native.hashKey] },
         () => options.beforeEditionSwitch?.(id),
         commit,
       );
     }
 
-    async function verifiedMailCraft(saved: Edition) {
-      if (!saved.mailCraftHash) return false;
+    async function verifiedBundle(saved: Edition) {
+      const hash = native && saved[native.hashKey];
+      if (!hash) return false;
       const files = new Map<string, string>();
       return verify(saved, files).then(
-        () => files.get("dist/" + mailCraftBinary) === saved.mailCraftHash,
+        () => files.get("dist/" + nativeExecutable(native)) === hash,
         () => false,
       );
     }
 
     // The receipt commits last. After an interruption only its verified edition
     // can restore the Dock bundle, never the contents of a leftover staging folder.
-    async function restoreMailCraft(
+    async function restoreBundle(
       state: State,
       saved: Edition,
       passive: boolean,
       beforePublish?: () => void,
     ) {
-      if (!(await verifiedMailCraft(saved))) return false;
+      if (!native || !(await verifiedBundle(saved))) return false;
       const matches = () =>
-        NodeFSP.readFile(NodePath.join(paths.appDir, mailCraftBinary)).then(
-          (bytes) => NodeCrypto.hash("sha256", bytes) === saved.mailCraftHash,
+        NodeFSP.readFile(NodePath.join(paths.appDir, nativeExecutable(native))).then(
+          (bytes) => NodeCrypto.hash("sha256", bytes) === saved[native.hashKey],
           () => false,
         );
       if (await matches()) return true;
@@ -3738,13 +3739,14 @@ export function createEditorSourceEditions(
       beforePublish?.();
       await publishDockBundle(saved, async () => {
         await unchanged(state);
-        if (!(await matches())) throw new Error("The restored MailCraft executable has changed.");
+        if (!(await matches()))
+          throw new Error(`The restored ${spec.name} executable has changed.`);
       });
       return true;
     }
 
     async function rebuild(signal?: AbortSignal, beforePublish?: () => void) {
-      if (nativeMail) await options.beforeEditionSwitch?.(id);
+      if (native) await options.beforeEditionSwitch?.(id);
       const state = await read();
       if (
         !state?.saved ||
@@ -3759,7 +3761,7 @@ export function createEditorSourceEditions(
       await rebuildSaved(state.saved, paths.dir, {
         // A lost Mac bundle invalidates the edition digest. Check the workspace
         // against the committed source digest instead, including any saved mods.
-        clean: () => active.assertClean(state.saved, nativeMail),
+        clean: () => active.assertClean(state.saved, !!native),
         build: (tree, latest, mods) =>
           trackJob("preview", () => active.build(tree, latest, mods), signal),
         verify,
@@ -3773,11 +3775,11 @@ export function createEditorSourceEditions(
 
     // PostHog has no packaged stock build, so the first install builds the unmodified source.
     async function installBase(signal?: AbortSignal, beforePublish?: () => void) {
-      if (nativeMail) {
+      if (native) {
         signal?.throwIfAborted();
         const installed = await read();
         if (installed?.saved) {
-          if (!(await restoreMailCraft(installed, installed.saved, false, beforePublish))) {
+          if (!(await restoreBundle(installed, installed.saved, false, beforePublish))) {
             await options.beforeEditionSwitch?.(id);
             await rebuild(signal, beforePublish);
           }
@@ -4718,8 +4720,7 @@ export function createEditorSourceEditions(
         await detach("history", retained);
         await detach(state.prior?.id, retained);
         await detach(state.active.id, retained);
-        if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac")
-          await detach("MailCraft.app");
+        if (native) await detach(nativeBundle(native));
         await detach("editions.json");
       } catch (error) {
         for (const [from, to] of moved.reverse()) await NodeFSP.rename(to, from);
@@ -4758,7 +4759,7 @@ export function createEditorSourceEditions(
         preview: !!state?.preview,
         ...(state?.preview && !previewing.has(id) ? { inactivePreviewId: state.preview.id } : {}),
         previewing: previewing.has(id) && !!state?.preview,
-        ...(!(spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") &&
+        ...(!native &&
         state?.saved &&
         !(previewing.has(id) && state.preview) &&
         (hasOriginal(state) || (prepared && !state.stock && !state.preview && !state.pendingTree))
@@ -4989,8 +4990,8 @@ export function createEditorSourceEditions(
         if (original) return original;
         if (!passive) showingOriginal.delete(id);
       }
-      if (nativeMail) {
-        if (!state.saved || !(await restoreMailCraft(state, state.saved, passive))) return;
+      if (native) {
+        if (!state.saved || !(await restoreBundle(state, state.saved, passive))) return;
         return {
           dir: paths.appDir,
           id: state.saved.id,
@@ -5182,9 +5183,9 @@ export function createEditorSourceEditions(
       shareDiff,
       stageImported,
       rebuild,
-      async canLaunchMailCraft() {
+      async canLaunchNative() {
         const state = await read();
-        return nativeMail && !!state?.saved && verifiedMailCraft(state.saved);
+        return !!native && !!state?.saved && verifiedBundle(state.saved);
       },
       preview,
       installBase,
@@ -5207,7 +5208,7 @@ export function createEditorSourceEditions(
       viewOriginal,
       ensureOriginal,
       activeDist: (passive = false) =>
-        nativeMail && !passive ? serial(id, () => activeDist()) : activeDist(passive),
+        native && !passive ? serial(id, () => activeDist()) : activeDist(passive),
       async phoneVersion() {
         return (await read())?.saved?.id;
       },
@@ -5446,7 +5447,7 @@ export function createEditorSourceEditions(
     },
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),
-    canLaunchMailCraft: () => appManager("mailcraft").canLaunchMailCraft(),
+    canLaunchNative: (id: string) => appManager(id).canLaunchNative(),
     activeDist: (id: string, passive = false) => appManager(id).activeDist(passive),
     runtimeContext: (id: string) => appManager(id).runtimeContext(),
   };

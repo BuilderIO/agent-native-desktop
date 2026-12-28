@@ -3,129 +3,12 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import type {
-  EditorSourceSpec,
-  RustTrunkEditorSourceSpec,
-} from "@agent-native/shell/editorSources";
+import { editorSourceById } from "@agent-native/shell/editorSources";
 import { msg } from "gt-i18n";
-import { ReviewedError } from "./ReviewedFailure.ts";
+import { createNativeProcess, nativeBundle, nativeExecutable } from "./NativeSourceApp.ts";
 import type { AppFlowyRunner } from "./AppFlowyApp.ts";
 
-const mailCraftBundleId = "com.agentnative.mailcraft.edition";
-export const mailCraftBinary = "MailCraft.app/Contents/MacOS/MailCraft";
-
-export function nativeMailCraftSpec(spec: RustTrunkEditorSourceSpec): EditorSourceSpec {
-  return {
-    ...spec,
-    build: "mailcraft-mac",
-    baseOnlyPaths: ["apps/mailcraft/Cargo.toml"],
-    webDir: "apps/mailcraft/src",
-    editableRoots: ["apps/mailcraft/src/", "crates/"],
-    requiresLocalEdition: true,
-  };
-}
-
-export async function bundleMailCraft(
-  workspace: string,
-  target: string,
-  dist: string,
-  version: string,
-  revision: string,
-  exec: AppFlowyRunner["execFile"],
-) {
-  const app = NodePath.join(dist, "MailCraft.app");
-  const contents = NodePath.join(app, "Contents");
-  const executable = NodePath.join(dist, mailCraftBinary);
-  const template = await NodeFSP.readFile(
-    NodePath.join(workspace, "packaging/macos/Info.plist.in"),
-    "utf8",
-  );
-  // This private edition does not register as a system handler for mail or documents.
-  const plist = template
-    .replace(/<!-- Files MailCraft opens:[\s\S]*?(?=<\/dict>\s*<\/plist>)/, "")
-    .replace("io.github.billsecond.mailcraft", mailCraftBundleId)
-    .replaceAll("@VERSION@", version)
-    .replaceAll("@SHORT_VERSION@", version)
-    .replaceAll("@BUILD_SHA@", revision);
-  if (!plist.includes(mailCraftBundleId) || /CFBundle(URL|Document)Types/.test(plist))
-    throw new Error("Unexpected MailCraft bundle identifier.");
-  await NodeFSP.mkdir(NodePath.dirname(executable), { recursive: true });
-  await NodeFSP.mkdir(NodePath.join(contents, "Resources"));
-  await NodeFSP.copyFile(NodePath.join(target, "release/mailcraft"), executable);
-  await NodeFSP.chmod(executable, 0o755);
-  await NodeFSP.copyFile(
-    NodePath.join(workspace, "assets/app-icon/mailcraft.icns"),
-    NodePath.join(contents, "Resources/MailCraft.icns"),
-  );
-  await NodeFSP.writeFile(NodePath.join(contents, "Info.plist"), plist);
-  await exec("/usr/bin/plutil", ["-lint", NodePath.join(contents, "Info.plist")]);
-  await exec("/usr/bin/codesign", [
-    "--force",
-    "--sign",
-    "-",
-    "--identifier",
-    mailCraftBundleId,
-    app,
-  ]);
-  await exec("/usr/bin/codesign", ["--verify", "--strict", "--deep", app]);
-}
-
-// The Dock keeps this directory across publishes. Replace only its signed Contents,
-// and keep the previous one until the edition receipt has committed.
-export async function publishMailCraft(
-  dir: string,
-  candidate: { dist: string; hash: string | undefined } | undefined,
-  requireClosed: () => Promise<void> | undefined,
-  commit: () => Promise<void>,
-) {
-  const app = NodePath.join(dir, "MailCraft.app");
-  const contents = NodePath.join(app, "Contents");
-  // Publishes and repairs share the edition queue. Only abandoned stages remain here.
-  for (const entry of await NodeFSP.readdir(dir, { withFileTypes: true })) {
-    if (entry.isDirectory() && /^\.publish-[a-zA-Z0-9]{6}$/.test(entry.name))
-      await NodeFSP.rm(NodePath.join(dir, entry.name), { recursive: true, force: true });
-  }
-  const stage = await NodeFSP.mkdtemp(NodePath.join(dir, ".publish-"));
-  const next = NodePath.join(stage, "new");
-  const old = NodePath.join(stage, "old");
-  let moved = false;
-  try {
-    if (candidate) {
-      await NodeFSP.cp(NodePath.join(candidate.dist, "MailCraft.app", "Contents"), next, {
-        recursive: true,
-      });
-      const binary = await NodeFSP.readFile(NodePath.join(next, "MacOS", "MailCraft"));
-      if (NodeCrypto.hash("sha256", binary) !== candidate.hash)
-        throw new Error("The staged MailCraft executable has changed.");
-      await NodeFSP.mkdir(app, { recursive: true });
-      if (!(await NodeFSP.lstat(app)).isDirectory()) throw new Error("Invalid MailCraft bundle.");
-    }
-    // The Dock can launch the old copy while the new one is being staged.
-    await requireClosed();
-    try {
-      await NodeFSP.rename(contents, old);
-      moved = true;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-    try {
-      if (candidate) await NodeFSP.rename(next, contents);
-      await commit();
-    } catch (error) {
-      if (candidate) await NodeFSP.rm(contents, { recursive: true, force: true });
-      if (moved) await NodeFSP.rename(old, contents);
-      throw error;
-    }
-  } finally {
-    await NodeFSP.rm(stage, { recursive: true, force: true }).catch(() => undefined);
-  }
-}
-
-export function mailCraftService(profile: string) {
-  return (
-    mailCraftBundleId + "." + NodeCrypto.hash("sha256", NodePath.resolve(profile)).slice(0, 32)
-  );
-}
+const mailCraft = editorSourceById("mailcraft")!.macApp!;
 
 // Include older imports even if the two-line selection from a previous version
 // no longer mentions them. Never accept a caller-supplied file path.
@@ -245,24 +128,7 @@ export function createMailCraftApp(
   runner: Pick<AppFlowyRunner, "execFile" | "spawn">,
 ) {
   const mailboxes = NodePath.join(root, "MailCraft", "mailboxes");
-  const pidFile = NodePath.join(root, "running");
-  let starting = false;
-  async function running() {
-    const pid = Number(await NodeFSP.readFile(pidFile, "utf8").catch(() => ""));
-    if (!Number.isSafeInteger(pid) || pid <= 0) return;
-    const result = await runner
-      .execFile("/bin/ps", ["-p", String(pid), "-o", "comm="])
-      .catch(() => undefined);
-    if (result && NodePath.basename(result.stdout.trim()) === "MailCraft") return pid;
-  }
-  async function requireClosed() {
-    const { m } = await import("../i18n/messages.ts");
-    if (starting || (await running()))
-      throw new ReviewedError(
-        "mailcraft-running",
-        m(msg("Quit MailCraft first so it can save your work.")),
-      );
-  }
+  const app = createNativeProcess(mailCraft, root, runner);
   async function mailboxStatus() {
     const { copies, current } = await selection(mailboxes);
     return {
@@ -280,15 +146,15 @@ export function createMailCraftApp(
     confirm?: () => Promise<boolean>,
   ) {
     const { m } = await import("../i18n/messages.ts");
-    if (starting) throw new Error(m(msg("MailCraft is already opening.")));
-    starting = true;
+    if (app.starting()) throw new Error(m(msg("MailCraft is already opening.")));
+    const started = app.start();
     try {
-      const pid = await running();
-      const app = NodePath.join(dist, "MailCraft.app");
-      const binary = NodePath.join(dist, mailCraftBinary);
+      const pid = await app.running();
+      const bundle = NodePath.join(dist, nativeBundle(mailCraft));
+      const binary = NodePath.join(dist, nativeExecutable(mailCraft));
       if (pid) {
         if (choose) throw new Error(m(msg("Quit MailCraft before choosing a mailbox.")));
-        await runner.execFile("/usr/bin/open", ["-a", app]);
+        await runner.execFile("/usr/bin/open", ["-a", bundle]);
         return pid;
       }
       await runner.execFile("/usr/bin/codesign", [
@@ -296,8 +162,8 @@ export function createMailCraftApp(
         "--deep",
         "--strict",
         "-R",
-        '=identifier "' + mailCraftBundleId + '"',
-        app,
+        '=identifier "' + mailCraft.bundleId + '"',
+        bundle,
       ]);
       const { current, copies, path } = await selection(mailboxes);
       let requested: string | undefined;
@@ -359,11 +225,11 @@ export function createMailCraftApp(
         PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
       });
       if (!child.pid) throw new Error(m(msg("MailCraft did not start.")));
-      await NodeFSP.writeFile(pidFile, String(child.pid), { mode: 0o600 });
+      await app.started(child.pid);
       // The native reader atomically commits selected only after opening this copy.
       if (requested) {
         for (let attempt = 0; (await selectedMailbox(mailboxes)) !== requested; attempt++) {
-          if ((await running()) !== child.pid) {
+          if ((await app.running()) !== child.pid) {
             if ((await selectedMailbox(mailboxes)) !== requested)
               throw new Error(m(msg("MailCraft did not start.")));
             break;
@@ -375,8 +241,14 @@ export function createMailCraftApp(
       }
       return child.pid;
     } finally {
-      starting = false;
+      started();
     }
   }
-  return { launch, requireClosed, running, listMailboxes, mailboxStatus };
+  return {
+    launch,
+    requireClosed: app.requireClosed,
+    running: app.running,
+    listMailboxes,
+    mailboxStatus,
+  };
 }
