@@ -74,6 +74,7 @@ const websites = new Map([
   ["hex", "https://anoma.ly/hex"],
   ["helio", "https://helio.fm/"],
   ["audacity", "https://www.audacityteam.org/"],
+  ["kdenlive", "https://kdenlive.org/"],
   ["mixxx", "https://mixxx.org/"],
   ["solidcraft", "https://solidcraft.io/"],
   ["notecraft", "https://notecraft.cloud/"],

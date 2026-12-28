@@ -1,6 +1,7 @@
 import { guestIcon } from "@agent-native/shell/t3Guest";
 import appflowy from "./icons/hosted/appflowy.png";
 import audacity from "./icons/hosted/audacity.png";
+import kdenlive from "./icons/hosted/kdenlive.png";
 import chromeDevtools from "./icons/hosted/chrome-devtools.svg";
 import codeServer from "./icons/hosted/code-server.svg";
 import dbeaver from "./icons/hosted/dbeaver.png";
@@ -95,6 +96,7 @@ const artwork = new Map([
   ["openwhispr", openwhispr],
   ["hex", hex],
   ["audacity", audacity],
+  ["kdenlive", kdenlive],
   ["mixxx", mixxx],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],

@@ -57,6 +57,7 @@ import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
 import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
+import { KDENLIVE_NATIVE_MANIFEST } from "./KdenliveSupport.ts";
 import { ANARLOG_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/AnarlogSupport.ts";
 import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
@@ -2376,6 +2377,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   rustyfiles: RUSTYFILES_NATIVE_MANIFEST,
   ...NATIVE_CODE_EDITOR_MANIFESTS,
   audacity: AUDACITY_NATIVE_MANIFEST,
+  kdenlive: KDENLIVE_NATIVE_MANIFEST,
   anarlog: {
     ...ANARLOG_NATIVE_MANIFEST,
     mods: anarlogToolListings.map(({ id, name, summary }) => ({
