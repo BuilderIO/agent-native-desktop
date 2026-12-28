@@ -105,26 +105,20 @@ const toPublicModSlug = (raw: string): string => {
   return MOD_SLUG_ALIASES.get(dashed) ?? MOD_SLUG_ALIASES.get(raw) ?? dashed;
 };
 
-const PUBLIC_OFFICIAL_MOD_SLUGS: ReadonlySet<string> = new Set(
-  [
-    ...desktopSourcePackages.map((pkg) => toPublicModSlug(pkg.manifest.id)),
-    ...localWebModListings.map((mod) => toPublicModSlug(mod.promoId)),
-    ...nativeToolListings.map((mod) => toPublicModSlug(`${mod.appId}:${mod.id}`)),
-    ...PUBLIC_STARTER_MODS.map(toPublicModSlug),
-    ...EXTRA_PUBLIC_OFFICIAL_MODS.map(toPublicModSlug),
-    ...[...t3Artwork.values()]
-      .filter((kind) =>
-        [
-          "simple-sidebar",
-          "browser-element-picker",
-          "last-project",
-          "agent-inbox",
-          "inbox",
-        ].includes(kind),
-      )
-      .map(toPublicModSlug),
-  ],
-);
+const PUBLIC_OFFICIAL_MOD_SLUGS: ReadonlySet<string> = new Set([
+  ...desktopSourcePackages.map((pkg) => toPublicModSlug(pkg.manifest.id)),
+  ...localWebModListings.map((mod) => toPublicModSlug(mod.promoId)),
+  ...nativeToolListings.map((mod) => toPublicModSlug(`${mod.appId}:${mod.id}`)),
+  ...PUBLIC_STARTER_MODS.map(toPublicModSlug),
+  ...EXTRA_PUBLIC_OFFICIAL_MODS.map(toPublicModSlug),
+  ...[...t3Artwork.values()]
+    .filter((kind) =>
+      ["simple-sidebar", "browser-element-picker", "last-project", "agent-inbox", "inbox"].includes(
+        kind,
+      ),
+    )
+    .map(toPublicModSlug),
+]);
 
 const isTruthyFlag = (value: string | undefined): boolean => {
   const normalized = value?.trim().toLowerCase();
