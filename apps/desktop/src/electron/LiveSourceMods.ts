@@ -2,6 +2,7 @@
 // Offers reviewed mods that merged after this Desktop was built. Two sources must agree: the
 // website's index lists a mod and its digests, and the bytes come from agent-native's main branch.
 // Neither one alone can change what is installed.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -210,7 +211,7 @@ export function createLiveSourceMods(
   },
 ) {
   // Public files, read without the user's session.
-  const request = options.fetch ?? globalThis.fetch;
+  const request = options.fetch ?? fetchStoreDownload;
   const now = options.now ?? Date.now;
   const silenceMs = options.silenceMs ?? SILENCE_MS;
   const indexFile = NodePath.join(root, "index.json");
