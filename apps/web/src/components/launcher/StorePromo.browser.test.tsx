@@ -20,7 +20,9 @@ import { StoreActionButton } from "./StoreActionButton";
 import { featureImage } from "./StoreArt";
 import { descriptionFor } from "./storeDescriptions";
 import { desktopPromoIds, featuredPitch, featuredStoreApps } from "./storeFeatured";
-import { galleryImages } from "./StoreGallery";
+import { galleryImages, StoreGallery } from "./StoreGallery";
+import { appPromo } from "./storeAppPromos";
+import { StoreAppPromo } from "./StorePreview";
 
 const { source } = vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { ensure: vi.fn(), remove: vi.fn() });
@@ -67,7 +69,7 @@ it("uses a real gallery image and complete listing for every desktop promo", asy
     expect(descriptionFor(id), id).toBeTruthy();
     const images = galleryImages(id);
     expect(images?.length, id).toBeGreaterThan(0);
-    expect(featureImage(id), id).toBe(images?.[0]);
+    expect(featureImage(id), id).toBe(appPromo(id)?.poster ?? images?.[0]);
     for (const src of images ?? []) {
       const image = new Image();
       image.src = src;
@@ -76,10 +78,60 @@ it("uses a real gallery image and complete listing for every desktop promo", asy
   }
 });
 
-it("uses the single Squoosh start screen for tiles and keeps the comparison in detail", () => {
-  expect(featureImage("squoosh")).toBe(galleryImages("squoosh-batch")![0]);
+it("keeps PhotoCraft on stills and the Squoosh comparison in its gallery", () => {
+  expect(appPromo("photocraft")).toBeUndefined();
+  expect(featureImage("photocraft")).toBe(galleryImages("photocraft")![0]);
   expect(featureImage("squoosh")).not.toBe(galleryImages("squoosh")![0]);
 });
+
+it.each(["figcraft", "excalidraw", "zen", "hyperframes"])(
+  "keeps %s artwork available offline without autoplay under reduced motion",
+  async (id) => {
+    const match = window.matchMedia.bind(window);
+    const reduced = vi
+      .spyOn(window, "matchMedia")
+      .mockImplementation((query) =>
+        match(query.includes("prefers-reduced-motion") ? "all" : query),
+      );
+    onTestFinished(() => reduced.mockRestore());
+    const app = editors.find((entry) => entry.id === id)!;
+    const clip = appPromo(id);
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <TooltipProvider>
+          <div className="w-80">
+            <StoreAppPromo app={app} onSelect={vi.fn()} />
+            <StoreGallery id={id} name={app.name} />
+          </div>
+        </TooltipProvider>
+      </GTProvider>,
+    );
+    const videos = screen.container.querySelectorAll("video");
+    // Pins before the replacement HyperFrames recording keep the original gallery.
+    if (!clip) {
+      expect(id).toBe("hyperframes");
+      expect(videos).toHaveLength(0);
+      expect(featureImage(id)).toBe(galleryImages(id)![0]);
+      return;
+    }
+    expect(videos).toHaveLength(2);
+    for (const video of videos) {
+      const poster = video.previousElementSibling as HTMLImageElement;
+      await poster.decode();
+      expect(poster.getAttribute("src")).toBe(clip.poster);
+      expect(getComputedStyle(poster).objectFit).toBe("contain");
+      expect(getComputedStyle(video).objectFit).toBe("contain");
+      expect(video.hasAttribute("src")).toBe(false);
+      const control = video.parentElement!.querySelector("button")!;
+      expect(control.hidden).toBe(false);
+      expect(getComputedStyle(control.parentElement!).opacity).toBe("1");
+      expect(video.getBoundingClientRect().width).toBeLessThanOrEqual(320);
+    }
+    expect(new URL(clip.src, location.href).origin).toBe(location.origin);
+    for (const credit of clip.credits) expect(screen.container.textContent).toContain(credit.text);
+    expect(screen.container.querySelectorAll("button img")).toHaveLength(galleryImages(id)!.length);
+  },
+);
 
 it("aligns neighboring app titles across different picture shapes", async () => {
   await page.viewport(1100, 800);
@@ -92,7 +144,7 @@ it("aligns neighboring app titles across different picture shapes", async () => 
           id={id}
           name={id}
           pitch="Example"
-          image={featureImage(id)}
+          image={galleryImages(id)?.[0]}
           cta="View"
           onSelect={vi.fn()}
         />
@@ -451,8 +503,10 @@ it("shows one full-width Discover hero with its whole picture and working arrows
     expect(art.bottom).toBeLessThanOrEqual(card.bottom + 1);
     const title = rail.getByText("Excalidraw", { exact: true }).element();
     expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
-    const pitch = hero.querySelector("button")!.querySelectorAll("span")[1]!;
-    const action = hero.querySelectorAll("button")[1]!.getBoundingClientRect();
+    const pitch = hero.querySelector('[id$="-pitch"]')!;
+    const action = hero
+      .querySelectorAll(":scope > div:last-child button")[1]!
+      .getBoundingClientRect();
     const text = pitch.getBoundingClientRect();
     expect(text.bottom).toBeLessThan(action.top);
     if (width === 360) expect(text.top).toBeGreaterThan(art.bottom);
@@ -561,7 +615,7 @@ it.each(["openpencil", "opendesign", "openslide", "presenton", "zen", "brave"])(
       .click();
     const photos = screen.getByRole("group", { name: "Screenshots" });
     await expect.element(photos).toBeVisible();
-    const imgs = Array.from(photos.element().querySelectorAll("img"));
+    const imgs = Array.from(photos.element().querySelectorAll<HTMLImageElement>("button img"));
     expect(imgs).toHaveLength(3);
     await Promise.all(imgs.map((img) => img.decode()));
   },
