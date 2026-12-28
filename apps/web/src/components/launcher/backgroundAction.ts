@@ -58,6 +58,12 @@ const failed: Result = {
   // oxlint-disable-next-line t3code/no-untranslated-copy -- Scoped MCP result for the agent.
   message: "The action could not be verified. Inspect the app before trying again.",
 };
+const held: Result = {
+  status: "busy",
+  message:
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- Scoped MCP result for the agent.
+    "An install for this app is waiting for the person to answer a request in its own chat. Nothing changed. Ask them to answer it there, then update again.",
+};
 const record = Schema.NullOr(
   Schema.Struct({
     threadId: ThreadId,
@@ -163,6 +169,34 @@ async function revealAction(target: Target, router: AnyRouter) {
   return true;
 }
 
+/** The install chat for this app that can't go on until the person answers it. */
+async function waitingInstall(appId: string) {
+  const { pendingInstallThread } = await import("./installSession");
+  const ref = pendingInstallThread(appId);
+  const shell = ref && readThreadShell(ref);
+  return isLiveAppChat(shell) && (shell.hasPendingApprovals || shell.hasPendingUserInput)
+    ? ref
+    : undefined;
+}
+
+export async function openWaitingInstall(router: AnyRouter, appId: string) {
+  const ref = await waitingInstall(appId);
+  if (!ref) return false;
+  const { openModChat } = await import("./modAppChat");
+  await openModChat(router, ref);
+  return true;
+}
+
+// Switching the whole app would only fail once it reaches the waiting install.
+async function heldByInstall({ appId, action, modId }: Target) {
+  return (
+    appId !== "t3" &&
+    action !== "uninstall" &&
+    (!modId || modId === "source-edition") &&
+    !!(await waitingInstall(appId))
+  );
+}
+
 type Handler = (
   app: string,
   modId: string,
@@ -244,6 +278,11 @@ export async function manageInstalledApp(
         return unavailable;
     }
   }
+  if (
+    (input.action === "update" || input.action === "restore") &&
+    (await heldByInstall({ appId: input.app, action: input.action, modId: input.modId }))
+  )
+    return held;
   const signal = new AbortController().signal;
   if (input.modId)
     return input.action === "update" && updateMod
@@ -267,6 +306,7 @@ async function dispatch(
     globalThis.navigator?.onLine === false
   )
     return unavailable;
+  if (await heldByInstall(request)) return held;
   const selected = preferredAppChoice(config);
   if (!selected) return unavailable;
   const modelSelection = selected.selection;
@@ -338,7 +378,10 @@ async function dispatch(
       return Promise.resolve(receipt);
     attempts++;
     running = Promise.resolve()
-      .then(() => (signal.aborted ? unavailable : request.execute(signal)))
+      .then(async () => {
+        if (await heldByInstall(request)) return held;
+        return signal.aborted ? unavailable : request.execute(signal);
+      })
       .catch(() => failed)
       .then((result) => {
         receipt = result;

@@ -3668,10 +3668,13 @@ export async function requestPackageChange(
   app: ArtcraftApp,
   restore?: Restore,
   automatic?: Install,
+  router?: AnyRouter,
 ) {
   const before = session.library.installed[app.id];
-  if (!before || appBusy(app.id) || packageTab(session.tabs, app.id)) return;
-  const { runBackgroundAction } = await import("./backgroundAction");
+  if (!before) return;
+  const { openWaitingInstall, runBackgroundAction } = await import("./backgroundAction");
+  if (router && (await openWaitingInstall(router, app.id))) return;
+  if (appBusy(app.id) || packageTab(session.tabs, app.id)) return;
   const result = await runBackgroundAction({
     appId: app.id,
     action: restore ? "restore" : "update",
@@ -3683,6 +3686,7 @@ export async function requestPackageChange(
     retryable: !restore,
     execute: (signal) => applyPackageChange(app, signal, restore, automatic, before),
   });
+  if (router && result.status === "busy") await openWaitingInstall(router, app.id);
   if (!automatic && result.status === "unavailable")
     patch({
       error:
