@@ -694,7 +694,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsSource: "https://github.com/storytold/craft-fonts",
     fontsRevision: "37827adc41fd165f9a9234ac40f94dbad353aa69",
     canvasId: "deckcraft_canvas",
-    baseOnlyPaths: ["apps/deckcraft-web/Cargo.toml"],
+    baseOnlyPaths: ["Cargo.lock", "apps/deckcraft-web/Cargo.toml", "crates/pdf/Cargo.toml"],
     editableRoots: ["apps/deckcraft-web/", "crates/"],
   },
   {
