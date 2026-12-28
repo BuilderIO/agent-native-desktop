@@ -43,6 +43,8 @@ it("requires verified editor bytes and keeps media responses inert", async () =>
   const request = new Request(pireelOrigin);
   expect((await servePireel(request, dist, media)).status).toBe(403);
   const html = await servePireel(request, edition, media);
+  expect(html.headers.get("Permissions-Policy")).toContain("microphone=()");
+  expect(html.headers.get("Permissions-Policy")).toContain("midi=()");
   expect(await html.text()).toBe("editor");
   expect(html.headers.get("Content-Security-Policy")).toContain("frame-src 'self'");
   const clip = await servePireel(

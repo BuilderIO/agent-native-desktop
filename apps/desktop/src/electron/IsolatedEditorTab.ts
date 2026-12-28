@@ -13,6 +13,7 @@ export function createIsolatedEditorTab(options: {
   readonly request: (url: URL, method: string) => boolean;
   readonly download: (event: Electron.Event, item: Electron.DownloadItem) => void;
   readonly serve: (request: Request, edition: EditorActiveDist) => Promise<Response>;
+  readonly enableInputs?: (tab: ReturnType<typeof isolatedView>, signal: AbortSignal) => void;
 }) {
   const { id, name, root, origin, activeDist, navigate, request: allow, download, serve } = options;
   return createAppTab({
@@ -35,6 +36,9 @@ export function createIsolatedEditorTab(options: {
       ]).then(([, , , edition]) => {
         signal.throwIfAborted();
         if (!edition?.verifyAsset) throw new Error(`Rebuild ${name} before opening the studio.`);
+        if (id === "opendaw" && edition.unmodified && !edition.preview) {
+          options.enableInputs?.(tab, signal);
+        }
         if (session.protocol.isProtocolHandled?.("https")) session.protocol.unhandle("https");
         session.protocol.handle("https", (request) =>
           serve(request, edition).catch(() => new Response(null, { status: 500 })),
