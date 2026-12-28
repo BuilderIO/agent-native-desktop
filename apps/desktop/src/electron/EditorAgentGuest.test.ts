@@ -420,7 +420,7 @@ function solidFrame() {
   let document = "d1";
   const calls: { command: string; args: any }[] = [];
   // Set to make the next cut miss, as SolidCraft does: it succeeds with a warning.
-  const engineState = { miss: false, during: () => {} };
+  const engineState = { miss: false, unreadable: false, during: () => {}, reading: () => {} };
   const measure = () => ({
     bodies: solids.map((solid) => ({
       name: solid.name,
@@ -443,7 +443,12 @@ function solidFrame() {
   const solidcraft = {
     execute: async (command: string, args: any) => {
       calls.push({ command, args });
-      if (command === "inspect.measure") return measure();
+      if (command === "inspect.measure") {
+        engineState.reading();
+        // Fails once something was written, as a read-back would.
+        if (engineState.unreadable && history.length) throw new Error("measure failed");
+        return measure();
+      }
       if (command === "document.inspect") return { undo: history.length, active_sketch: null };
       if (command === "document.list") return { active_document_id: document };
       if (command === "edit.undo") return void (solids = history.pop()!);
@@ -521,6 +526,45 @@ it("refuses a taken name, an unknown body and a different document", async () =>
   doc.open("d2");
   expect((await doc.request(hole)).ok).toBe(false);
   expect(doc.volumes()).toEqual([19_200]);
+});
+
+it("undoes a box whose read-back fails, so a retry adds it once", async () => {
+  const doc = solidFrame();
+  doc.engineState.unreadable = true;
+  const result = await doc.request(plate);
+  expect(result.ok).toBe(false);
+  expect(result.data.detail).toBe("measure failed The step was undone.");
+  expect(doc.volumes()).toEqual([]);
+  doc.engineState.unreadable = false;
+  expect((await doc.request(plate)).ok).toBe(true);
+  expect(doc.volumes()).toEqual([19_200]);
+});
+
+it("asks for a fresh read when a failed read-back can't safely be undone", async () => {
+  const doc = solidFrame();
+  doc.engineState.unreadable = true;
+  doc.engineState.reading = () => {
+    if (doc.volumes().length) doc.userInput();
+  };
+  const result = await doc.request(plate);
+  expect(result.data.detail).toContain("may still be in the design");
+  expect(doc.volumes()).toEqual([19_200]);
+  doc.engineState.unreadable = false;
+  doc.engineState.reading = () => {};
+  expect((await doc.request(hole)).data.detail).toContain("Read the design again");
+  await doc.request({ type: "readElements" });
+  expect((await doc.request(hole)).ok).toBe(true);
+});
+
+it("writes nothing when the person types or switches design while it prepares", async () => {
+  type Doc = ReturnType<typeof solidFrame>;
+  for (const interrupt of [(doc: Doc) => doc.userInput(), (doc: Doc) => doc.open("d2")]) {
+    const doc = solidFrame();
+    doc.engineState.reading = () => interrupt(doc);
+    const result = await doc.request(plate);
+    expect(result.data.detail).toContain("Nothing was changed");
+    expect(doc.volumes()).toEqual([]);
+  }
 });
 
 it("exports STEP only as a download with a safe name", async () => {

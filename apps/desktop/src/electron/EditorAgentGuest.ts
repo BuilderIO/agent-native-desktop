@@ -326,19 +326,32 @@ function installAgent(origin: string, id: string) {
     fileName?: string;
   };
   const failed = (detail: string) => ({ ok: false, detail });
-  // One checked SolidCraft step. A step that fails its check is undone, unless the person has
-  // typed or clicked since it started, so their own work is never undone.
-  async function cad(api: Editor, step: Cad): Promise<{ ok: boolean; detail: string }> {
+  // One checked SolidCraft step. A step that fails its check, or can't be read back, is undone
+  // only while it is the single new undo step of the same design and the person has not typed or
+  // clicked, so their own work is never undone.
+  async function cad(
+    api: Editor,
+    step: Cad,
+    part?: string,
+  ): Promise<{ ok: boolean; detail: string }> {
+    const typed = inputs;
     // SolidCraft opens on its Start page, which covers the design these steps change.
     const list = (await api.execute("document.list", {})) as {
       start_page?: boolean;
       active_document_id: string;
     };
+    // The person may switch designs or type while SolidCraft answers; asked again before each write.
+    const unchanged = async () =>
+      inputs === typed && (await solid.part!(api)) === part && inputs === typed;
+    const moved =
+      "The design changed while preparing this step. Read it again. Nothing was changed.";
+    if (list.active_document_id !== part) return failed(moved);
     if (list.start_page)
       await api.execute("document.activate", { document_id: list.active_document_id });
     const before = await bodies(api);
     if (step.action === "exportStep") {
       if (!before.length) return failed("There is no body to export.");
+      if (!(await unchanged())) return failed(moved);
       const name = (step.fileName ?? "model").replace(/[^\w .-]/g, "-").replace(/\.ste?p$/i, "");
       await api.execute("file.export_step", { path: "/downloads/" + name + ".step" });
       return {
@@ -394,39 +407,55 @@ function installAgent(origin: string, id: string) {
       if (target) return failed("A body with that name already exists.");
       args = { ...args, body_name: step.body };
     }
-    const typed = inputs;
-    let change: Change | undefined;
+    if (!(await unchanged())) return failed(moved);
+    let made: Body | undefined;
     let problem = "";
+    // Everything after the write stays in here: a failed read-back must not look like no change.
     try {
-      change = (await api.execute(command, args)) as Change;
+      const change = (await api.execute(command, args)) as Change;
       if (change.warning) problem = String(change.warning).slice(0, 300);
       else if (change.removed_bodies.length) problem = "The step would remove a body.";
       else if (step.action === "cut" && change.created_bodies.length)
         problem = "The cut would split the body.";
+      else {
+        const name = step.action === "cut" ? target!.name : change.created_bodies[0];
+        made = (await bodies(api)).find((body) => body.name === name);
+        if (!made) problem = "The body was not found after the step.";
+        else if ((await solid.part!(api)) !== part)
+          problem = "The open design changed during the step.";
+        else if (step.action === "cut" && !(made.volume_mm3 < target!.volume_mm3 - 1e-6))
+          problem = "The cut removed no material.";
+      }
     } catch (error) {
       problem = String((error as Error).message ?? error).slice(0, 300);
     }
-    const name = step.action === "cut" ? target!.name : change?.created_bodies[0];
-    const made = problem ? undefined : (await bodies(api)).find((body) => body.name === name);
-    if (!problem && !made) problem = "The body was not found after the step.";
-    if (!problem && step.action === "cut" && !(made!.volume_mm3 < target!.volume_mm3 - 1e-6))
-      problem = "The cut removed no material.";
     if (!problem)
       return {
         ok: true,
         detail:
           (step.action === "cut" ? "Cut through " : "Created ") +
-          name +
+          made!.name +
           ": " +
           describeBody(made!) +
           ". One undo step in SolidCraft reverts it.",
       };
-    if ((await design(api)).undo <= start.undo) return failed(problem + " Nothing was changed.");
-    if (inputs === typed) await api.execute("edit.undo", {});
+    try {
+      if ((await solid.part!(api)) === part) {
+        const { undo } = await design(api);
+        if (undo <= start.undo) return failed(problem + " Nothing was changed.");
+        if (undo === start.undo + 1 && (await unchanged())) {
+          await api.execute("edit.undo", {});
+          if ((await design(api)).undo <= start.undo)
+            return failed(problem + " The step was undone.");
+        }
+      }
+    } catch {
+      // SolidCraft can't say what happened, so report the change as possible.
+    }
+    lastRead = { ...lastRead, spent: true };
     return failed(
-      (await design(api)).undo <= start.undo
-        ? problem + " The step was undone."
-        : problem + " The step may still be in the design. Read it before doing anything else.",
+      problem +
+        " The change may still be in the design. Read the design again before doing anything else.",
     );
   }
 
@@ -507,9 +536,15 @@ function installAgent(origin: string, id: string) {
           return reply(true, result);
         }
         // A write goes only to the document part its read saw, such as the same sheet.
-        if (read && (read.spent || read.part !== part)) return reply(false);
+        if (read && (read.spent || read.part !== part))
+          return reply(
+            false,
+            data.type === "cadEdit"
+              ? { detail: "Read the design again before the next change. Nothing was changed." }
+              : undefined,
+          );
         if (data.type === "cadEdit") {
-          const { ok, detail } = await cad(api, data.edit);
+          const { ok, detail } = await cad(api, data.edit, part);
           return reply(ok, { detail });
         }
         return reply(Array.isArray(data.elements) && (await update(data.elements, read?.seen)));
