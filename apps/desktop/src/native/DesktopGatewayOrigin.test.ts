@@ -1,3 +1,5 @@
+import type { Session } from "electron";
+import { createNativeAppRoutes } from "./NativeAppRoutes.ts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -5,6 +7,7 @@ import {
   desktopGatewayOriginValue,
   desktopGatewayPortFrom,
   installGatewayOriginHeader,
+  usePreviewGatewayHeaders,
   type GatewayOriginSession,
 } from "./DesktopGatewayOrigin.ts";
 
@@ -177,7 +180,10 @@ describe("desktop gateway origin header", () => {
       boundPort: () => {
         throw new Error("backend pool is gone");
       },
-      onError: (failure) => failures.push(failure),
+      onError: (failure) => {
+        failures.push(failure);
+        throw new Error("logger unavailable");
+      },
     });
 
     // Fails closed (a listener that throws would fail the request) but not silently: a lookup that always
@@ -215,4 +221,26 @@ describe("desktop gateway origin header", () => {
       "http://127.0.0.1:41235",
     );
   });
+});
+
+it("preserves the preview listener when two routed apps share a session", () => {
+  const fake = fakeSession();
+  const raw = Object.assign(fake.session, { cookies: {} }) as unknown as Session;
+  const routes = createNativeAppRoutes([]);
+  const calendar = routes.session(raw, "https://beta.calendar-2.agent-native.com");
+  const clips = routes.session(raw, "https://beta.clips.agent-native.com");
+  const options = { origins, boundPort: () => 41234 };
+  const first = installGatewayOriginHeader(calendar, options);
+  const apply = usePreviewGatewayHeaders(raw);
+  const second = installGatewayOriginHeader(clips, options);
+  expect(fake.registrations).toHaveLength(1);
+  first();
+  const headers = { Accept: "text/html" };
+  expect(apply({ url: labs, requestHeaders: headers })).toHaveProperty(
+    DESKTOP_GATEWAY_ORIGIN_HEADER,
+  );
+  expect(apply({ url: "https://example.com", requestHeaders: headers })).toBe(headers);
+  second();
+  expect(fake.cleared).toHaveLength(0);
+  expect(apply({ url: labs, requestHeaders: headers })).toBe(headers);
 });

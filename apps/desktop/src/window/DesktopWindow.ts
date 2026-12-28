@@ -1012,7 +1012,7 @@ export const make = Effect.gen(function* () {
         );
       }
       const reportAppNavigationError = (
-        kind: "blocked" | "preparation" | "timeout" = "blocked",
+        kind: "blocked" | "preparation" | "timeout" | "provider-error" = "blocked",
         host?: string,
       ) => {
         if (window.isDestroyed() || contents.isDestroyed()) return;
@@ -1059,6 +1059,7 @@ export const make = Effect.gen(function* () {
           };
           const appSession = contents.session;
           let popup: Electron.BrowserWindow | undefined;
+          let replaceExternalPopup: (() => void) | undefined;
           contents.setWindowOpenHandler(({ url }) => {
             // A mounted Labs app opens its Builder.io connect popup blank (or on its own waiting page) and then
             // navigates it; the gate keeps that window on the connect flow.
@@ -1078,6 +1079,7 @@ export const make = Effect.gen(function* () {
               }
               return { action: "deny" };
             }
+            if (validParent) replaceExternalPopup?.();
             if (!validParent || popup) {
               reportAppNavigationError();
               return { action: "deny" };
@@ -1105,6 +1107,7 @@ export const make = Effect.gen(function* () {
                     nodeIntegration: false,
                   },
                 });
+                let stopStartupTimer: (() => void) | undefined;
                 popup = child;
                 child.webContents.setWindowOpenHandler(() => {
                   reportAppNavigationError();
@@ -1119,6 +1122,15 @@ export const make = Effect.gen(function* () {
                     parentId: contents.id,
                     parentIsValid: valid,
                     gate,
+                    externalConsent: (opened) => {
+                      if (!opened) {
+                        close();
+                        return;
+                      }
+                      stopStartupTimer?.();
+                      replaceExternalPopup = close;
+                      child.hide();
+                    },
                     onBlockedNavigation: (host) => {
                       reportAppNavigationError("blocked", host);
                       close();
@@ -1160,6 +1172,25 @@ export const make = Effect.gen(function* () {
                 const providerStart = "/_agent-native/connections/oauth/";
                 const marker = startUrl?.pathname.indexOf(providerStart) ?? -1;
                 if (initial && startUrl && marker >= 0) {
+                  const startTimer = () =>
+                    runFork(
+                      Effect.sleep(20_000).pipe(
+                        Effect.andThen(
+                          Effect.sync(() => {
+                            if (valid()) reportAppNavigationError("timeout");
+                            close();
+                          }),
+                        ),
+                      ),
+                    );
+                  let startupTimer: ReturnType<typeof startTimer> | undefined = startTimer();
+                  const cancelStartupTimer = () => {
+                    if (startupTimer) runFork(Fiber.interrupt(startupTimer));
+                    startupTimer = undefined;
+                  };
+                  stopStartupTimer = cancelStartupTimer;
+                  child.once("closed", cancelStartupTimer);
+
                   const callbackPath = startUrl.pathname.replace(/\/start$/, "/callback");
                   const mount = startUrl.pathname.slice(0, marker);
                   let reachedCallback = false;
@@ -1170,16 +1201,35 @@ export const make = Effect.gen(function* () {
                   };
                   child.webContents.on("will-navigate", (_event, target) => noteCallback(target));
                   child.webContents.on("will-redirect", (_event, target, _inPlace, mainFrame) => {
-                    if (mainFrame) noteCallback(target);
+                    if (!mainFrame) return;
+                    noteCallback(target);
+                    if (startupTimer) {
+                      cancelStartupTimer();
+                      startupTimer = startTimer();
+                    }
                   });
                   child.webContents.on("did-navigate", (_event, target) => {
                     const next = URL.parse(target);
+                    if (next?.protocol === "https:" || next?.protocol === "http:")
+                      cancelStartupTimer();
                     if (!valid() || !reachedCallback || next?.origin !== expectedOrigin) return;
                     if (next.pathname !== mount && !next.pathname.startsWith(mount + "/")) return;
                     if (next.pathname.includes("/_agent-native/")) return;
+                    if (next.searchParams.has("oauth_error"))
+                      reportAppNavigationError("provider-error");
                     close();
                   });
                 }
+                child.webContents.on("did-finish-load", () => {
+                  if (replaceExternalPopup !== close || !valid()) return;
+                  const page = URL.parse(child.webContents.getURL());
+                  if (
+                    page?.origin === expectedOrigin &&
+                    page.pathname.endsWith("/_agent-native/oauth/popup") &&
+                    page.searchParams.get("complete") === "workspace-connection"
+                  )
+                    close();
+                });
                 const timer = runFork(
                   Effect.sleep(
                     initial && startUrl?.pathname !== "/_agent-native/oauth/popup"
@@ -1206,10 +1256,15 @@ export const make = Effect.gen(function* () {
                   contents.off("destroyed", close);
                   window.off("closed", close);
                   Electron.app.off("before-quit", close);
-                  popup = undefined;
+                  if (replaceExternalPopup === close) replaceExternalPopup = undefined;
+                  if (popup === child) popup = undefined;
                 });
                 child.once("ready-to-show", () => {
-                  if (!ElectronWindow.isBackgroundProof() && !child.isDestroyed())
+                  if (
+                    replaceExternalPopup !== close &&
+                    !ElectronWindow.isBackgroundProof() &&
+                    !child.isDestroyed()
+                  )
                     child.showInactive();
                 });
                 return child.webContents;

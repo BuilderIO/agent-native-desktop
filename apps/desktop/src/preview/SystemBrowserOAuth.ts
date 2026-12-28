@@ -1,8 +1,10 @@
+import { authPopupParentId, notifyPopupExternalConsent } from "@agent-native/shell/authPolicy";
 import { LABS_ORIGIN, isConnectedWorkspaceOrigin } from "@agent-native/shell/appProfile";
 import { webContents } from "electron";
 
 export const OAUTH_HANDOFF_HEADER = "X-Agent-Native-OAuth-Handoff";
-const CONNECTION_OAUTH_PATH = "/_agent-native/connections/oauth/";
+const GOOGLE_CONNECTION_START =
+  /\/_agent-native\/connections\/oauth\/(?:google_[a-z0-9_]+|gmail|bigquery)\/start$/;
 const GOOGLE_SIGN_IN_PATH = "/_agent-native/google/auth-url";
 const PENDING_TTL_MS = 30 * 60_000;
 const GOOGLE_AUTHORIZE_PATHS = new Set(["/o/oauth2/auth", "/o/oauth2/v2/auth"]);
@@ -27,7 +29,15 @@ const pending = new Map<string, PendingConsent>();
 // so compare the pane to its original location, independently of the callback URL.
 function sourceApp(view: Electron.WebContents | undefined): string | undefined {
   if (!view || view.isDestroyed()) return undefined;
-  const pane = URL.parse(view.getURL());
+  let location = view.getURL();
+  // A provider can redirect before its popup commits a document.
+  if (!location || location === "about:blank") {
+    const parentId = authPopupParentId(view.session, view.id);
+    const parent = parentId === undefined ? undefined : webContents.fromId(parentId);
+    if (!parent || parent.isDestroyed() || parent.session !== view.session) return undefined;
+    location = parent.getURL();
+  }
+  const pane = URL.parse(location);
   if (!pane || pane.origin === "null") return undefined;
   if (pane.origin !== LABS_ORIGIN && !isConnectedWorkspaceOrigin(pane.origin)) return pane.origin;
   return `${pane.origin}/${pane.pathname.split("/")[1] ?? ""}`;
@@ -46,8 +56,7 @@ export function isOAuthStartRequest(url: string, appOrigin: string): boolean {
   return (
     parsed !== null &&
     parsed.origin === appOrigin &&
-    (parsed.pathname.endsWith(GOOGLE_SIGN_IN_PATH) ||
-      (parsed.pathname.includes(CONNECTION_OAUTH_PATH) && parsed.pathname.endsWith("/start")))
+    (parsed.pathname.endsWith(GOOGLE_SIGN_IN_PATH) || GOOGLE_CONNECTION_START.test(parsed.pathname))
   );
 }
 
@@ -85,8 +94,9 @@ export function divertGoogleConsent(
       !(redirectUri.protocol === "http:" && redirectUri.hostname === "127.0.0.1"))
   )
     return false;
-  const app = sourceApp(webContents.fromId(webContentsId));
-  if (!app) return false;
+  const view = webContents.fromId(webContentsId);
+  const app = sourceApp(view);
+  if (!view || !app) return false;
   const now = config.now?.() ?? performance.now();
   const callback = `${redirectUri.origin}${redirectUri.pathname}`;
   // A pane runs one consent per callback at a time: a retry replaces the attempt it abandoned, so
@@ -105,10 +115,14 @@ export function divertGoogleConsent(
     expiresAt: now + PENDING_TTL_MS,
   };
   pending.set(state, attempt);
+  notifyPopupExternalConsent(view.session, webContentsId, true);
   const failed = () => {
     if (pending.get(state) !== attempt) return;
     pending.delete(state);
-    if (sourceApp(webContents.fromId(webContentsId)) === attempt.sourceApp) onOpenFailed?.();
+    if (sourceApp(webContents.fromId(webContentsId)) === attempt.sourceApp) {
+      notifyPopupExternalConsent(view.session, webContentsId, false);
+      onOpenFailed?.();
+    }
   };
   void config.openExternal(parsed.href).then((opened) => {
     if (!opened) failed();

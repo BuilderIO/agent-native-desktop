@@ -79,6 +79,17 @@ function isHostedAppRequest(url: string, origins: ReadonlySet<string>): boolean 
   }
 }
 
+type GatewayHeaders = (details: HeaderRequestDetails) => Record<string, string>;
+const gatewayHeaders = new WeakMap<object, GatewayHeaders>();
+const previewSessions = new WeakSet<object>();
+
+// Electron keeps only the last onBeforeSendHeaders listener per session.
+export function usePreviewGatewayHeaders(session: GatewayOriginSession) {
+  previewSessions.add(session.webRequest);
+  return (details: HeaderRequestDetails) =>
+    gatewayHeaders.get(session.webRequest)?.(details) ?? details.requestHeaders;
+}
+
 /** Installs the header on the session and returns the disposer that removes it again. */
 export function installGatewayOriginHeader(
   session: GatewayOriginSession,
@@ -87,14 +98,18 @@ export function installGatewayOriginHeader(
   const origins = new Set(options.origins.map((origin) => new URL(origin).origin));
   if (origins.size === 0) return () => {};
   const filter = { urls: [...origins].map((origin) => `${origin}/*`) };
-  session.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
-    const requestHeaders = { ...details.requestHeaders };
+  const apply: GatewayHeaders = (details) => {
+    let requestHeaders = details.requestHeaders;
     // A rendered page can set this header itself; only this process may state which port is the gateway,
     // so an incoming value is dropped before the real one (if any) is written. The page picks the casing,
     // so the name is matched case-insensitively - otherwise `X-Agent-...-Origin` would ride through beside
     // the real value and the hosted app would have two claims to choose from.
     for (const name of Object.keys(requestHeaders)) {
-      if (name.toLowerCase() === DESKTOP_GATEWAY_ORIGIN_HEADER) delete requestHeaders[name];
+      if (name.toLowerCase() === DESKTOP_GATEWAY_ORIGIN_HEADER) {
+        if (requestHeaders === details.requestHeaders)
+          requestHeaders = { ...details.requestHeaders };
+        delete requestHeaders[name];
+      }
     }
     if (isHostedAppRequest(details.url, origins)) {
       let value: string | undefined;
@@ -103,12 +118,27 @@ export function installGatewayOriginHeader(
       } catch (failure) {
         // A listener that throws here would fail the request it is supposed to describe; send nothing, but
         // say so, because a lookup that always throws turns this feature off without a trace.
-        options.onError?.(failure);
+        try {
+          options.onError?.(failure);
+        } catch {
+          /* Reporting must not interrupt the request. */
+        }
         value = undefined;
       }
-      if (value) requestHeaders[DESKTOP_GATEWAY_ORIGIN_HEADER] = value;
+      if (value) return { ...requestHeaders, [DESKTOP_GATEWAY_ORIGIN_HEADER]: value };
     }
-    callback({ requestHeaders });
-  });
-  return () => session.webRequest.onBeforeSendHeaders(null, null);
+    return requestHeaders;
+  };
+  gatewayHeaders.set(session.webRequest, apply);
+  if (!previewSessions.has(session.webRequest)) {
+    session.webRequest.onBeforeSendHeaders(filter, (details, callback) =>
+      callback({ requestHeaders: apply(details) }),
+    );
+  }
+  return () => {
+    if (gatewayHeaders.get(session.webRequest) !== apply) return;
+    gatewayHeaders.delete(session.webRequest);
+    if (!previewSessions.has(session.webRequest))
+      session.webRequest.onBeforeSendHeaders(null, null);
+  };
 }

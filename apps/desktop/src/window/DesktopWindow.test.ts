@@ -47,6 +47,7 @@ vi.mock("electron", async (importOriginal) => {
       authPopups.created.push(popup);
       return {
         destroy: popup.destroy,
+        hide: vi.fn(),
         isDestroyed: () => destroyed,
         on: windowEvents.on.bind(windowEvents),
         once: windowEvents.once.bind(windowEvents),
@@ -107,7 +108,7 @@ import {
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import { setUnsavedEditorsDeps } from "./UnsavedEditors.ts";
-import { registerAppSession } from "@agent-native/shell/authPolicy";
+import { notifyPopupExternalConsent, registerAppSession } from "@agent-native/shell/authPolicy";
 
 const environmentInput = {
   dirname: "/repo/apps/desktop/dist-electron",
@@ -1167,6 +1168,14 @@ describe("DesktopWindow", () => {
         assert.deepEqual(vi.mocked(fakeWindow.window.webContents.send).mock.calls, []);
 
         const analytics = yield* attachGuest(`${labs}/analytics-2/settings`, 31);
+        const bigquery = `${labs}/analytics-2/_agent-native/connections/oauth/bigquery/start?scope=user`;
+        assert.equal(analytics({ url: bigquery }).action, "allow");
+        assert.equal(
+          calendar({
+            url: `${labs}/calendar-2/_agent-native/connections/oauth/google_calendar/start`,
+          }).action,
+          "allow",
+        );
         // The exact URLs from the Analytics Builder.io connect flow.
         assert.equal(analytics({ url: "about:blank" }).action, "allow");
         assert.equal(
@@ -1365,7 +1374,7 @@ describe("DesktopWindow", () => {
               popup.listeners.emit("will-navigate", { preventDefault }, url);
               return preventDefault.mock.calls.length;
             };
-            return { guest, popup, navigate };
+            return { guest, popup, navigate, child, retry: handlers[1]! };
           });
 
         const signIn = yield* openSignIn(51);
@@ -1410,6 +1419,63 @@ describe("DesktopWindow", () => {
           assert.equal(zoom.guest.reload.mock.calls.length, 0);
           assert.equal(zoom.guest.loadURL.mock.calls.length, 0);
         }
+
+        const bigquery = `${labs}/calendar-2/_agent-native/connections/oauth/bigquery/start`;
+        const cancelled = yield* openSignIn(58, bigquery);
+        notifyPopupExternalConsent(cancelled.child.session, cancelled.child.id, true);
+        assert.equal(cancelled.retry({ url: bigquery }).action, "allow");
+        assert.equal(cancelled.popup.destroy.mock.calls.length, 1);
+        const refused = yield* openSignIn(59, bigquery);
+        notifyPopupExternalConsent(refused.child.session, refused.child.id, false);
+        assert.equal(refused.popup.destroy.mock.calls.length, 1);
+        const completed = yield* openSignIn(60, bigquery);
+        notifyPopupExternalConsent(completed.child.session, completed.child.id, true);
+        yield* TestClock.adjust(60_000);
+        assert.equal(completed.popup.destroy.mock.calls.length, 0);
+        assert.notInclude(JSON.stringify(fakeWindow.executeJavaScript.mock.calls), "timeout");
+        completed.popup.url = `${labs}/calendar-2/_agent-native/oauth/popup?complete=workspace-connection`;
+        completed.popup.listeners.emit("did-finish-load");
+        assert.equal(completed.popup.destroy.mock.calls.length, 1);
+
+        const start = `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start`;
+        const stalled = yield* openSignIn(55, start);
+        const active = yield* openSignIn(56, start);
+        active.popup.listeners.emit("did-navigate", {}, "https://zoom.example/signin");
+        const progressing = yield* openSignIn(57, start);
+        yield* TestClock.adjust(15_000);
+        progressing.popup.listeners.emit(
+          "will-redirect",
+          {},
+          "https://zoom.example/signin",
+          false,
+          true,
+        );
+        yield* TestClock.adjust(5_001);
+        assert.equal(progressing.popup.destroy.mock.calls.length, 0);
+        yield* TestClock.adjust(15_000);
+        assert.equal(progressing.popup.destroy.mock.calls.length, 1);
+        assert.include(JSON.stringify(fakeWindow.executeJavaScript.mock.calls), "timeout");
+        assert.equal(stalled.popup.destroy.mock.calls.length, 1);
+        assert.equal(stalled.guest.reload.mock.calls.length, 0);
+        assert.equal(active.popup.destroy.mock.calls.length, 0);
+        assert.equal(
+          stalled.guest.setWindowOpenHandler.mock.calls.at(-1)![0]({ url: start }).action,
+          "allow",
+        );
+        active.popup.listeners.emit(
+          "will-redirect",
+          {},
+          start.replace("/start", "/callback"),
+          false,
+          true,
+        );
+        active.popup.listeners.emit(
+          "did-navigate",
+          {},
+          `${labs}/calendar-2/settings?oauth_error=denied`,
+        );
+        assert.equal(active.popup.destroy.mock.calls.length, 1);
+        assert.include(JSON.stringify(fakeWindow.executeJavaScript.mock.calls), "provider-error");
 
         const failed = yield* openSignIn(52);
         failed.popup.listeners.emit("did-fail-load", {}, -105, "", "", true);
