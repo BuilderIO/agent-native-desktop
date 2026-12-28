@@ -24263,6 +24263,11 @@
   "780db219fe9a1902": "Search mods",
   "9c238cea9c7e441f": ["Restored previous ", ["name"], " profile files."],
   "031725b662a715e1": "Built-in options",
+  "0c00c8462677abeb": [
+    "Gravações sem som? Ative ",
+    ["name"],
+    " em Ajustes do Sistema > Privacidade e Segurança > Microfone."
+  ],
   "7bb0f18808f55db1": ["Personalize o ", ["name"], " do seu jeito"],
   "dd281cc9c32ebcec": "Descreva uma mudança e conte com um agente para implementá-la.",
   "4c83d71d24ea15dd": "Go to app",

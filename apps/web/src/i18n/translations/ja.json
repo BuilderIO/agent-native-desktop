@@ -23212,6 +23212,11 @@
   "780db219fe9a1902": "Search mods",
   "9c238cea9c7e441f": ["Restored previous ", ["name"], " profile files."],
   "031725b662a715e1": "Built-in options",
+  "0c00c8462677abeb": [
+    "録音が無音ですか？システム設定 > プライバシーとセキュリティ > マイクで ",
+    ["name"],
+    " をオンにしてください。"
+  ],
   "7bb0f18808f55db1": [["name"], " を自由にカスタマイズ"],
   "dd281cc9c32ebcec": "変更したい内容を伝えて、エージェントと一緒に実現しましょう。",
   "4c83d71d24ea15dd": "Go to app",

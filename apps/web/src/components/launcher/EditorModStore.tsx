@@ -58,6 +58,17 @@ import { useModReopenNotice } from "./ModReopenNotice";
 import { RevokedMods } from "./RevokedMods";
 import { ModRowsSkeleton } from "./StoreSkeleton";
 
+/** Get apps that record from the microphone. A denied grant records silence with no message. */
+const RECORDING_APPS = new Set([
+  "anarlog",
+  "audacity",
+  "handy",
+  "hex",
+  "meetily",
+  "mixxx",
+  "openwhispr",
+]);
+
 function useAppearanceMod() {
   const gt = useGT();
   return {
@@ -570,6 +581,9 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                   restoring={restoring}
                 />
               </div>
+              {RECORDING_APPS.has(app.id) && !preparing && host.nativeStatus?.installed && (
+                <p className="mt-3 text-xs text-muted-foreground">{gt`Recordings silent? Turn on ${{ name: app.name }} in System Settings > Privacy & Security > Microphone.`}</p>
+              )}
             </Step>
             {app.id === "handy" && !preparing && host.nativeStatus && (
               <HandyTranscriptTools status={host.nativeStatus} />
