@@ -46,6 +46,7 @@ import opendaw from "./icons/hosted/opendaw.svg";
 import openpencil from "./icons/hosted/openpencil.svg";
 import openslide from "./icons/hosted/openslide.svg";
 import actualBudget from "./icons/hosted/actual-budget.png";
+import affine from "./icons/hosted/affine.png";
 import pireel from "./icons/hosted/pireel.svg";
 import pixelorama from "./icons/hosted/pixelorama.png";
 import posthog from "./icons/hosted/posthog.svg";
@@ -120,6 +121,7 @@ const artwork = new Map([
   ["openpencil", openpencil],
   ["openslide", openslide],
   ["actual-budget", actualBudget],
+  ["affine", affine],
   ["pireel", pireel],
   ["plannotator", plannotator],
   ["posthog", posthog],

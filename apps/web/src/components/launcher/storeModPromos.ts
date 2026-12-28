@@ -409,6 +409,18 @@ const picks = [
     search: "find duplicate payments transactions",
   },
   {
+    id: "affine-export-markdown",
+    appId: "affine",
+    name: msg("Export everything"),
+    search: "export all docs workspace markdown backup zip",
+  },
+  {
+    id: "affine-reminders",
+    appId: "affine",
+    name: msg("Remind me"),
+    search: "reminder due date task notification",
+  },
+  {
     id: "pireel-import-captions",
     appId: "pireel",
     name: msg("Import captions"),
