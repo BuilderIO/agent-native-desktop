@@ -25474,6 +25474,11 @@
   "7c763d7e3444730a": "Modifications incluses",
   "6ba32dd934e8a836": "Vérifiez que les fichiers ne contiennent aucune information privée avant de les partager.",
   "ae9dc69be8e166bd": "Use this chat to refine the name, icon or screenshots.",
+  "6dbf95f8fea73d42": [
+    "Mettez ",
+    ["name"],
+    " à jour avant de publier. Vous pouvez d’abord vérifier et conserver vos modifications."
+  ],
   "9cd60b7f56606c37": "Demandez à votre agent de préparer une fiche.",
   "bcd9ee33e2be39be": "Loading listing…",
   "683cad58dee615da": "Ajoutez les deux captures d’écran avant de publier.",
