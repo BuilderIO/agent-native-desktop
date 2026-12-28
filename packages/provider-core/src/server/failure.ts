@@ -104,6 +104,7 @@ const CODEX_PERMISSION_PROFILE_REJECTION =
 const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
   previous_turn_active: "the previous turn is still running",
   attachment_unreadable: "an attachment could not be read",
+  canvas_pin_expired: "Post a new comment to read the design again.",
 };
 
 /**
@@ -230,6 +231,9 @@ function curatedCauseMessages(cause: unknown): {
           };
         case "ProviderAdapterProtocolError": {
           const typedReason = (cause as Record<string, unknown>).reason;
+          if (typedReason === "canvas_pin_expired") {
+            return { known: PROVIDER_FAILURE_REASONS[typedReason], category: undefined };
+          }
           if (
             category !== undefined &&
             typeof typedReason === "string" &&

@@ -869,6 +869,23 @@ export function visibleChatEditor() {
 export function visibleSourceWorkspace() {
   return visibleChatEditor() && session.sourceChat ? session.styleWorkspace : null;
 }
+export function subscribeEditorDeparture(id: string, leave: () => void) {
+  let chat = activeEditorChat();
+  let active = activeEditor();
+  const paneHidden = () => session.appPaneHidden || session.pickerOpen;
+  let hidden = paneHidden();
+  return subscribe(() => {
+    if (
+      (active === id && activeEditor() !== id) ||
+      (chat === id && activeEditorChat() !== id) ||
+      (!hidden && paneHidden())
+    )
+      leave();
+    active = activeEditor();
+    chat = activeEditorChat();
+    hidden = paneHidden();
+  });
+}
 export function activeEditorChat() {
   return session.styleWorkspace ? null : visibleChatEditor();
 }

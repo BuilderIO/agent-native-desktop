@@ -204,6 +204,7 @@ export function WorkspaceAppAutomation({
         ? scopeThreadRef(environmentId, ThreadId.make(visibleThreadId))
         : null,
     );
+    return () => chats.show(null);
   }, [chats, environmentId, visibleThreadId]);
   const registry = useContext(RegistryContext);
   const router = useRouter();
@@ -248,7 +249,7 @@ export function WorkspaceAppAutomation({
             const tagged = isCanvasDiscussion(request.threadId);
             const allowed =
               permitsBackgroundTool(installThread, input) &&
-              (!tagged || (!!request.canvasRunId && CANVAS_OPERATIONS.has(input.operation)));
+              (!tagged || (!!request.canvasRunId && input.operation === "readElements"));
             const currentPost = () => {
               const shell = readThreadShell(installThread);
               if (
@@ -277,6 +278,7 @@ export function WorkspaceAppAutomation({
               (scene === undefined || scene === editorScene());
             if (
               allowed &&
+              !tagged &&
               ((input.operation === "acquireApp" && !isInstallThread(installThread)) ||
                 // Setup starts only with its chat and editor on screen; leaving within the first
                 // seconds must defer it to the return, not fail it.

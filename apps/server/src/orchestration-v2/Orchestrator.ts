@@ -2105,11 +2105,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     });
 
   const emit =
-    (events: Ref.Ref<Array<OrchestrationV2DomainEvent>>, command: OrchestrationV2ServerCommand) =>
+    (
+      events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+      command: OrchestrationV2ServerCommand,
+      updateDelegatedCompletionOnlyRunId?: RunId,
+    ) =>
     <Event extends OrchestrationV2DomainEvent>(event: Omit<Event, "id">) =>
       Effect.gen(function* () {
         const withId = yield* makeEvent(command, event);
-        yield* Ref.update(events, (existing) => [...existing, withId]);
+        const planned =
+          updateDelegatedCompletionOnlyRunId !== undefined && withId.type === "run.updated"
+            ? { ...withId, updateDelegatedCompletionOnlyRunId }
+            : withId;
+        yield* Ref.update(events, (existing) => [...existing, planned]);
         return withId;
       });
 
@@ -4556,7 +4564,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (cohort === undefined && tasks.length === 0) {
       return;
     }
-    const emitEvent = emit(input.events, input.command);
+    const emitEvent = emit(input.events, input.command, parentRun.id);
     const wakeTaskIds = input.interruptedWakeTaskIds;
     const keptTaskIds = new Set(
       wakeTaskIds !== undefined && cohort?.disposition === "open"
@@ -11705,7 +11713,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             .pipe(mapDispatchError(command))).runs[0]
         : undefined;
     if (currentOwner?.delegatedCompletion?.disposition === "stopped") {
-      yield* emitEvent({
+      yield* emit(
+        events,
+        command,
+        currentOwner.id,
+      )({
         type: "run.updated",
         threadId: parentThreadId,
         runId: currentOwner.id,
@@ -12190,7 +12202,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       updatedTask,
       now,
     }).pipe(mapDispatchError(command));
-    const emitEvent = emit(events, command);
+    const emitEvent = emit(events, command, plan.parentRun?.id);
     yield* emitEvent({
       type: "subagent.updated",
       threadId: command.parentThreadId,
@@ -17978,19 +17990,25 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           },
         ];
       });
-      yield* writeSystemEvents([
-        ...(input.leadingEvents ?? []),
-        ...taskEvents,
-        {
-          type: "run.updated",
-          threadId,
-          runId: updatedParentRun.id,
-          ...(updatedParentRun.rootNodeId === null ? {} : { nodeId: updatedParentRun.rootNodeId }),
-          providerInstanceId: updatedParentRun.providerInstanceId,
-          occurredAt: now,
-          payload: updatedParentRun,
-        },
-      ]);
+      yield* writeSystemEvents(
+        [
+          ...(input.leadingEvents ?? []),
+          ...taskEvents,
+          {
+            type: "run.updated",
+            threadId,
+            runId: updatedParentRun.id,
+            ...(updatedParentRun.rootNodeId === null
+              ? {}
+              : { nodeId: updatedParentRun.rootNodeId }),
+            providerInstanceId: updatedParentRun.providerInstanceId,
+            occurredAt: now,
+            payload: updatedParentRun,
+          },
+        ],
+        [],
+        { updateDelegatedCompletionOnly: true },
+      );
       if (nextDelivery !== null) {
         yield* offerDelegatedCompletionDelivery(threadId, parentRun.id);
       }

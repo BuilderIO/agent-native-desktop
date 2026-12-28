@@ -4,6 +4,7 @@ import { T, useGT, useMessages } from "gt-react";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { EMPTY_SERVER_PROVIDERS, serverEnvironment } from "../../state/server";
+import { isProviderConnected } from "../../providerInstances";
 import { Button } from "../ui/button";
 import { WizardFooter, WizardPanel } from "../ui/wizard";
 import { ProviderAuthenticationSection } from "./ProviderAuthenticationSection";
@@ -36,6 +37,8 @@ export function ProviderWizardAuthenticationStep({
   const signedIn =
     provider?.auth.status === "authenticated" ||
     (provider?.auth.status === "unknown" && auth?.phase === "succeeded");
+  // Without a sign-in to finish, setup is still done. The sign-in methods stay on offer above.
+  const connected = signedIn || (provider !== undefined && isProviderConnected(provider));
   const isDiscovering = !signedIn && !query.error && auth?.methods === undefined;
   const canAuthenticate = (auth?.methods?.length ?? 0) > 0;
 
@@ -104,11 +107,11 @@ export function ProviderWizardAuthenticationStep({
       <WizardFooter>
         <Button
           size="sm"
-          variant={signedIn ? "default" : "outline"}
+          variant={connected ? "default" : "outline"}
           disabled={active}
           onClick={onFinish}
         >
-          {signedIn ? gt`Done` : gt`Skip for now`}
+          {connected ? gt`Done` : gt`Skip for now`}
         </Button>
       </WizardFooter>
     </>
