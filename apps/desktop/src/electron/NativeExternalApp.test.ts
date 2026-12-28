@@ -653,14 +653,14 @@ describe("createNativeExternalApps", () => {
       const target = { descriptorType: 0x6b706964 };
       const address = vi.fn(() => target);
       let refusal = 0;
-      const nil = { isNil: () => true };
+      const nil = { isNil: (): boolean => true };
       const send = vi.fn(() => {
         if (!refusal) onSend();
         return {
-          isNil: () => false,
+          isNil: (): boolean => false,
           paramDescriptorForKeyword: (keyword: number) =>
             keyword === 0x6572726e && refusal
-              ? { isNil: () => false, int32Value: String(refusal) }
+              ? { isNil: (): boolean => false, int32Value: String(refusal) }
               : nil,
         };
       });
@@ -906,7 +906,7 @@ describe("createNativeExternalApps", () => {
           );
         }
         refusal = 0;
-        send.mockReturnValueOnce({ isNil: () => true, paramDescriptorForKeyword: () => nil });
+        send.mockReturnValueOnce({ ...nil, paramDescriptorForKeyword: () => nil });
         await expect(apps.launch(id)).rejects.toThrow(/Could not show/);
         onSend = () => {
           visible = true;
