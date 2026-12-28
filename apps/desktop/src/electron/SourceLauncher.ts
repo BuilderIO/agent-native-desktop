@@ -5004,7 +5004,9 @@ export function createSourceLauncher(
       appflowySource.stopQueuedBuilds();
       dbeaverSource.stopQueuedBuilds();
       // Closing a tab also cancels the runtime build it may be waiting for.
-      const closingTabs = Array.from(tabs.values(), (tab) => tab.close());
+      const closingTabs = Promise.all(Array.from(tabs.values(), (tab) => tab.close()));
+      // Reported by the final await. Until then a failure must not count as unhandled.
+      closingTabs.catch(() => {});
       editorEditions.stopBuilds();
       await installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
@@ -5021,7 +5023,7 @@ export function createSourceLauncher(
         developerTools.dispose(),
         openDesign.stop(),
         presenton.stop(),
-        ...closingTabs,
+        closingTabs,
       ]);
     },
   };
