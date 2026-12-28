@@ -616,7 +616,8 @@ export function LauncherSurface({
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
   // A saved app that is still starting already owns the saved split, so the chat never fills the window.
   const owner = thread && scopedThreadKey(thread);
-  const building = tab?.buildThread ? tab.buildThread === owner : !!tab?.buildDraft;
+  const building =
+    !!tab?.buildDraft || (!!tab?.buildThread && (!owner || tab.buildThread === owner));
   const show =
     (!!tab && !appPaneHidden && !(sideChat && building) && (home || sideChat)) || !!opening;
   const session = useSyncExternalStore(subscribeInstalls, () =>

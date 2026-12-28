@@ -33,8 +33,8 @@ const draft = {
   originApp: mail,
   createdAt: at(50),
 };
-const ref = (item: ReturnType<typeof thread>) => ({ environmentId, threadId: item.id });
-const key = (item: ReturnType<typeof thread>) => scopedThreadKey(ref(item));
+const ref = (item: { id: ThreadId }) => ({ environmentId, threadId: item.id });
+const key = (item: { id: ThreadId }) => scopedThreadKey(ref(item));
 const pick = (overrides: Partial<Parameters<typeof resolveAppShortcutThread>[0]> = {}) =>
   resolveAppShortcutThread({
     source: "shortcut",
