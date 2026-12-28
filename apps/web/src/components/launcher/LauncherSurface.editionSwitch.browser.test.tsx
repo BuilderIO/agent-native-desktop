@@ -131,6 +131,39 @@ const advanced = (appId: string, action: "latest" | "review" | "restore") =>
 const lent = (appId: string, action: "latest" | "review" | "restore") =>
   vi.waitFor(() => expect(hasAdvancedAction(appId, action)).toBe(true));
 
+it("offers removal in the app pane when a kept mod prevents reopening the board", async () => {
+  vi.clearAllMocks();
+  const app = editors.find((item) => item.id === "excalidraw")!;
+  const mod = { app: app.id, title: "Board colors", sha: "e".repeat(64), latest: true };
+  let removed = false;
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "editorRollback") removed = true;
+    return request.action === "modRevoked" && !removed ? { revoked: [mod] } : {};
+  });
+  await acquire(app, "open");
+  setEditor(app.id, true);
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="h-screen">
+          <LauncherSurface>chat</LauncherSurface>
+        </div>
+      </GTProvider>,
+    );
+    const pane = screen.getByRole("region", { name: "Editor" });
+    await expect.element(pane.getByText(/Board colors was blocked/)).toBeVisible();
+    await pane.getByRole("button", { name: "Remove mod" }).click();
+    await expect.element(pane.getByText(/Board colors was blocked/)).not.toBeInTheDocument();
+    expect(mocks.source).toHaveBeenCalledWith({
+      action: "editorRollback",
+      id: app.id,
+      reviewedDigest: mod.sha,
+    });
+  } finally {
+    closeEditor(app.id);
+  }
+});
+
 it("keeps a pending drawing when New tab covers the unchanged board and spends it once after Escape", async () => {
   vi.clearAllMocks();
   mocks.source.mockResolvedValue({});

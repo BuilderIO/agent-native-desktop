@@ -10,6 +10,7 @@ import { requestConfirmDialog } from "~/confirmDialog";
 import { m } from "~/i18n/messages";
 import { trackDesktopEvent } from "../../lib/analytics";
 import { Button } from "../ui/button";
+import { toastManager } from "../ui/toast";
 import { Spinner } from "../ui/spinner";
 import { ModCode } from "./T3ModCard";
 import { ReportListing } from "./ReportListing";
@@ -468,6 +469,8 @@ export async function installImportedMod(
     // A replaced draft or failed build is not a receipt. The session owns the outcome.
     const why = formatLauncherError(error, "");
     if (why && !signal.aborted) {
+      // Linked imports close their dialog before the chat starts. Listed mods show it on the card.
+      if (!("listing" in entry)) toastManager.add({ type: "error", title: why });
       reply?.("failed", why);
       const thread = await session.thread;
       if (thread)
