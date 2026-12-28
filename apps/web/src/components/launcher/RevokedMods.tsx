@@ -1,10 +1,13 @@
+import { T3_APP_NAME } from "@agent-native/shell/appNames";
 import { useGT } from "gt-react";
-import { useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useState } from "react";
+import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
 import { noteModChanges } from "./library";
 import { hasSource, source } from "./sourceClient";
 
 type Revoked = { app: string; sha: string; title: string; latest: boolean };
+export const BlockedAppInPane = createContext<string | undefined>(undefined);
 
 async function blockedMods(appId?: string) {
   const reply = await source({ action: "modRevoked", ...(appId && { id: appId }) });
@@ -12,65 +15,105 @@ async function blockedMods(appId?: string) {
 }
 
 /** Kept community mods that were blocked afterward, with the way back. */
-export function RevokedMods({ appId }: { appId?: string }) {
+export function RevokedMods({ appId, onRestored }: { appId?: string; onRestored?: () => void }) {
   const gt = useGT();
+  const inPane = useContext(BlockedAppInPane);
   const [mods, setMods] = useState<Revoked[]>([]);
   const [busy, setBusy] = useState("");
-  const [failed, setFailed] = useState("");
+  const [failed, setFailed] = useState<{ sha: string; message: string }>();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Ask the desktop which kept mods are blocked.
   useEffect(() => {
     if (!hasSource) return;
-    let live = true;
-    void blockedMods(appId)
-      .then((items) => live && setMods(items))
-      .catch(() => {});
+    let latest: Promise<Revoked[]> | undefined;
+    const refresh = () => {
+      const read = blockedMods(appId);
+      latest = read;
+      void read
+        .then((items) => {
+          if (read === latest) setMods(items);
+        })
+        .catch(() => {});
+    };
+    refresh();
+    window.addEventListener("launcher-mods-changed", refresh);
     return () => {
-      live = false;
+      latest = undefined;
+      window.removeEventListener("launcher-mods-changed", refresh);
     };
   }, [appId]);
-  async function remove(mod: Revoked) {
+  function remove(mod: Revoked) {
     setBusy(mod.sha);
-    setFailed("");
-    try {
-      await source(
-        mod.app === "t3"
-          ? { action: "rollback", reviewedDigest: mod.sha }
-          : { action: "editorRollback", id: mod.app, reviewedDigest: mod.sha },
-      );
-      noteModChanges([{ appId: mod.app, id: "source-edition", update: true }]);
-      setMods((current) => current.filter((item) => item !== mod));
-      // Restoring the preceding edition may make another blocked mod removable.
-      if (mods.some((item) => item !== mod && item.app === mod.app))
-        await blockedMods(appId)
-          .then(setMods)
-          .catch(() => {});
-      window.dispatchEvent(new Event("launcher-mods-changed"));
-    } catch {
-      setFailed(mod.sha);
+    setFailed(undefined);
+    void restore(mod)
+      .catch(() => {
+        setFailed({ sha: mod.sha, message: gt`Could not remove it. Ask your agent to remove it.` });
+      })
+      .finally(() => setBusy(""));
+  }
+  async function restore(mod: Revoked) {
+    if (mod.app === "t3") {
+      const review = await source({ action: "review" });
+      if (review.setupIssue === "cancelled") return;
+      if (review.setupIssue) throw new Error();
+      if (review.patch) {
+        setFailed({
+          sha: mod.sha,
+          message: gt`You have unsaved changes. Review them before trying another mod.`,
+        });
+        return;
+      }
+      if (
+        !(await requestConfirmDialog(
+          gt`Restore the previous version of ${{ appName: T3_APP_NAME }}?`,
+        ))
+      )
+        return;
     }
-    setBusy("");
+    const reply = await source(
+      mod.app === "t3"
+        ? { action: "rollback", reviewedDigest: mod.sha }
+        : { action: "editorRollback", id: mod.app, reviewedDigest: mod.sha },
+    );
+    if (reply.reopenBlocked) {
+      setFailed({
+        sha: mod.sha,
+        message: gt`Finish active work in ${{ appName: T3_APP_NAME }} before reopening.`,
+      });
+      return;
+    }
+    setMods((current) => current.filter((item) => item !== mod));
+    window.dispatchEvent(new Event("launcher-mods-changed"));
+    if (mod.app === "t3") return;
+    // One rollback can restore the original, removing several blocked changes together.
+    if (
+      mods.some((item) => item !== mod && item.app === mod.app) &&
+      (await blockedMods(mod.app)).some((item) => item.app === mod.app)
+    )
+      return;
+    if (onRestored) onRestored();
+    else noteModChanges([{ appId: mod.app, id: "source-edition", update: true }]);
   }
   return mods
-    .filter((mod) => !appId || mod.app === appId)
+    .filter((mod) => mod.app !== inPane && (!appId || mod.app === appId))
     .toSorted((a, b) => Number(b.latest) - Number(a.latest))
     .map((mod) => (
       <div
         key={mod.app + mod.sha}
         role="alert"
-        className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 p-3 text-sm [[data-store-steps]>&]:mb-3"
+        className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 p-3 text-sm [[data-store-steps]>&]:mb-3 [[data-app-warning]>&]:m-2 [[data-app-warning]>&]:p-2"
       >
         <p className="min-w-0 flex-1 wrap-anywhere">
           {gt`${{ name: mod.title }} was blocked after you installed it.`}{" "}
-          {failed === mod.sha
-            ? gt`Could not remove it. Ask your agent to remove it.`
+          {failed?.sha === mod.sha
+            ? failed.message
             : !mod.latest &&
               !mods.some((item) => item.app === mod.app && item.latest) &&
               gt`Ask your agent to remove it.`}
         </p>
         {mod.latest && (
           <Button
-            className="h-auto max-w-full whitespace-normal wrap-anywhere"
-            size="sm"
+            className="max-w-full wrap-anywhere"
+            size="sm-multiline"
             disabled={!!busy}
             onClick={() => void remove(mod)}
           >

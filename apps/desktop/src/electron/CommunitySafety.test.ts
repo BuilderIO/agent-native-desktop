@@ -98,6 +98,10 @@ it("shares withdrawal reads and reuses the answer for banners while new launches
   await expect(client.assertAllowed("board")).rejects.toThrow("A mod was blocked");
   await expect(show()).resolves.toMatchObject([{ latest: true }]);
   expect(fetchList).toHaveBeenCalledTimes(2);
+  // A stale row cannot block a reinstalled stock app. Viewing the original temporarily
+  // doesn't change the saved version, which must remain protected when selected again.
+  await expect(client.revokedInstalls(async () => undefined)).resolves.toEqual([]);
+  await expect(show()).resolves.toMatchObject([{ latest: true }]);
   using _later = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 61_000);
   await show();
   expect(fetchList).toHaveBeenCalledTimes(3);

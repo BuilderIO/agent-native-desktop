@@ -41,6 +41,7 @@
   "8718fddf0088886c": "OpenWhispr requiere un Mac con chip de Apple y macOS 12 o posterior. «Obtener» descarga la app (376 MB). La configuración requiere acceso al micrófono, incluso para importar archivos. Para transcribir en local, descarga un modelo de voz en OpenWhispr (unos 556 MB para Ribbon 1).",
   "29324e500033b81e": "Este perfil necesita una versión más reciente de OpenWhispr. Ambas herramientas están desactivadas.",
   "6001dd92cb7c0e4d": "Este mod se ha bloqueado y no se puede instalar.",
+  "2e900176b4eb0504": "Se bloqueó un mod. Elimínalo en Apps y mods antes de abrir esta aplicación.",
   "95ba34741e361ff6": "El botón de actualización de OpenWhispr no puede instalar actualizaciones aquí. Actualiza Agent-Native en su lugar.",
   "58eadeec20c78134": "Ambas copias de OpenWhispr comparten elementos del llavero. Si borras los datos locales de una copia, podrías perder el acceso a las claves de API y las credenciales guardadas en ambas.",
   "fac2c43fbd3dcdc6": "Cierra OpenWhispr primero y luego desinstálalo desde Agent-Native. Deja desactivada la opción «Launch at login» en OpenWhispr.",

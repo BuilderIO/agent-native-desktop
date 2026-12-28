@@ -41,6 +41,7 @@
   "8718fddf0088886c": "OpenWhispr erfordert einen Mac mit Apple Chip und macOS 12 oder neuer. „Laden“ lädt die App herunter (376 MB). Für die Einrichtung ist auch beim Dateiimport Mikrofonzugriff nötig. Lade für die lokale Transkription ein Sprachmodell in OpenWhispr herunter (ca. 556 MB für Ribbon 1).",
   "29324e500033b81e": "Dieses Profil erfordert eine neuere Version von OpenWhispr. Beide Werkzeuge sind deaktiviert.",
   "6001dd92cb7c0e4d": "Dieser Mod wurde blockiert und kann nicht installiert werden.",
+  "2e900176b4eb0504": "Eine Mod wurde blockiert. Entferne sie in Apps & Mods, bevor du diese App öffnest.",
   "95ba34741e361ff6": "Die Update-Schaltfläche von OpenWhispr kann hier keine Updates installieren. Aktualisiere stattdessen Agent-Native.",
   "58eadeec20c78134": "Beide Kopien von OpenWhispr verwenden dieselben Schlüsselbundeinträge. Wenn du in einer Kopie lokale Daten löschst, können gespeicherte API-Schlüssel und Anmeldedaten in beiden verloren gehen.",
   "fac2c43fbd3dcdc6": "Beende zuerst OpenWhispr und deinstalliere es dann über Agent-Native. Lass „Launch at login“ in OpenWhispr ausgeschaltet.",

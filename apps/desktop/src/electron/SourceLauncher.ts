@@ -1075,10 +1075,15 @@ export function createSourceLauncher(
     else if (before && before !== after) await safety.rolledBack(app, before);
   }
   async function launchEdition(id: string, editions = editorEditions) {
-    const session = tabs.get(id)?.sessionToken?.();
     const active = await editions.activeDist(id);
     if (active && !active.original) await safety.assertAllowed(id);
-    else if (session) stockSessions.set(id, session);
+    return active;
+  }
+  // A separate request for the original's assets says nothing about the running tab.
+  async function launchTabEdition(id: string) {
+    const session = tabs.get(id)?.sessionToken?.();
+    const active = await launchEdition(id);
+    if (session && (!active || active.original)) stockSessions.set(id, session);
     return active;
   }
   const openDesign = createOpenDesignRuntime(NodePath.join(root, "opendesign"));
@@ -1095,11 +1100,11 @@ export function createSourceLauncher(
   }
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
     onFallback: () => reportFallback("HyperFrames"),
-    activeFrontendDist: () => launchEdition("hyperframes"),
+    activeFrontendDist: () => launchTabEdition("hyperframes"),
   });
   const opencode = createOpenCode(NodePath.join(root, "opencode"), {
     onFallback: () => reportFallback("OpenCode"),
-    activeFrontendDist: () => launchEdition("opencode"),
+    activeFrontendDist: () => launchTabEdition("opencode"),
   });
   const codeServerProjects = createCodeServerProjectStore<Electron.WebContents>(
     NodePath.join(root, "code-server"),
@@ -1144,18 +1149,18 @@ export function createSourceLauncher(
     tabs.set(
       "actual-budget",
       createActualBudget(NodePath.join(root, "actual-budget"), () =>
-        launchEdition("actual-budget"),
+        launchTabEdition("actual-budget"),
       ),
     );
     tabs.set(
       "pireel",
-      createPireel(NodePath.join(root, "pireel"), () => launchEdition("pireel")),
+      createPireel(NodePath.join(root, "pireel"), () => launchTabEdition("pireel")),
     );
     tabs.set(
       "opendaw",
       createOpenDaw({
         root: NodePath.join(root, "opendaw"),
-        activeDist: () => launchEdition("opendaw"),
+        activeDist: () => launchTabEdition("opendaw"),
       }),
     );
   }

@@ -241,6 +241,7 @@ async function fixture(
   return {
     root: root.path,
     handle: launcher.handle,
+    editorEdition: launcher.editorEdition,
     async [Symbol.asyncDispose]() {
       await launcher.dispose();
       await root.remove();
@@ -742,6 +743,7 @@ it("checks a withdrawn commit before handing saved files to native tabs", async 
   expect(close).not.toHaveBeenCalled();
   const saved = Symbol("saved");
   session.mockReturnValue(saved);
+  await expect(app.editorEdition("hyperframes")).resolves.toMatchObject({ id: "original" });
   edition = "saved";
   await expect(open()).rejects.toThrow("A mod was blocked");
   expect(close).toHaveBeenCalledWith({ confirm: true, expectedSession: saved });

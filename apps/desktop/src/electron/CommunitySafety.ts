@@ -186,9 +186,10 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
         recent && performance.now() < recent.expires ? recent.tokens : await installedRevocations();
       const versions = new Map<string, string | undefined>();
       for (const row of installed)
-        if (isRevoked(list, row)) versions.set(row.app, await current(row.app));
+        if (isRevoked(list, row) && !versions.has(row.app))
+          versions.set(row.app, await current(row.app));
       return installed.flatMap((row, index) =>
-        isRevoked(list, row) && versions.has(row.app) && versions.get(row.app)
+        isRevoked(list, row) && versions.get(row.app)
           ? [
               {
                 app: row.app,
