@@ -28,6 +28,8 @@ import {
   checkHandyLibrary,
   handyChanged,
   hasHandyData,
+  handyConflict,
+  handyEarlier,
   handyPersonal,
   handyQuit,
   handySession,
@@ -147,6 +149,18 @@ export interface NativeExternalSpawnedProcess {
   readonly signalCode?: NodeJS.Signals | null | undefined;
   readonly once?: (event: "exit" | "error", listener: (...args: unknown[]) => void) => unknown;
   readonly off?: (event: "exit" | "error", listener: (...args: unknown[]) => void) => unknown;
+}
+
+function parseSnippets(text: string): readonly Snippet[] | null {
+  try {
+    const list: unknown = JSON.parse(text);
+    return Array.isArray(list) &&
+      list.every((s) => typeof s?.phrase === "string" && typeof s?.value === "string")
+      ? (list as Snippet[])
+      : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface LiveSnippetChange {
@@ -3641,14 +3655,21 @@ function run([id]) {
   // Our own copy of the list, beside the profile: it outlives Turn off, the mod and Handy.
   const savedSnippetsPath = NodePath.join(base, "snippets.json");
 
-  async function savedSnippets(): Promise<readonly Snippet[]> {
+  /** The stored list. A damaged file is moved aside first, so that a save never writes over it. */
+  async function savedSnippets() {
     const text = await NodeFSP.readFile(savedSnippetsPath, "utf8").catch(
       (error: NodeJS.ErrnoException) => {
         if (error.code === "ENOENT") return "[]";
         throw error;
       },
     );
-    return JSON.parse(text) as Snippet[];
+    const list = parseSnippets(text);
+    if (list) return { snippets: list, damaged: false };
+    await NodeFSP.rename(
+      savedSnippetsPath,
+      NodePath.join(base, `snippets.damaged-${Date.now()}.json`),
+    );
+    return { snippets: [], damaged: true };
   }
 
   /** Why Handy cannot be changed right now, or null when it can. */
@@ -3660,6 +3681,8 @@ function run([id]) {
       const message = cause instanceof Error ? cause.message : "";
       if (message === handyQuit) return "running";
       if (message === handyPersonal) return "personal";
+      // The panel words these refusals itself.
+      if (message === handyConflict || message === handyEarlier) return message;
       throw cause;
     }
   }
@@ -3684,17 +3707,31 @@ function run([id]) {
   /**
    * Replace a whole dictation with its snippet, through Handy's own transcription hook.
    * Saves `snippets` when given, turns the hook on or off when `on` is given, and reports both.
+   * `snippets` is null while the list cannot be read. Turning off works even then.
    */
   async function liveSnippets(change?: LiveSnippetChange) {
     return serialize(async () => {
-      if (change?.snippets)
+      let stored = await savedSnippets().catch(() => null);
+      if (change?.snippets) {
+        if (!stored) throw new Error("Could not read the saved snippets.");
         await atomicWriteFile(savedSnippetsPath, JSON.stringify(change.snippets));
-      const snippets = await savedSnippets();
-      const result = change?.on === undefined ? undefined : await changeHook(change.on, snippets);
+        stored = { ...stored, snippets: change.snippets };
+      }
+      let result: string | undefined;
+      if (change?.on === false) result = await changeHook(false, []);
+      else if (change?.on && stored) result = await changeHook(true, stored.snippets);
+      const problem =
+        result && result !== "on" && result !== "off"
+          ? result
+          : !stored
+            ? "unread"
+            : stored.damaged
+              ? "damaged"
+              : undefined;
       return {
         state: await liveSnippetState(handyData),
-        ...(result && result !== "on" && result !== "off" ? { problem: result } : {}),
-        snippets,
+        ...(problem ? { problem } : {}),
+        snippets: stored?.snippets ?? null,
       };
     });
   }

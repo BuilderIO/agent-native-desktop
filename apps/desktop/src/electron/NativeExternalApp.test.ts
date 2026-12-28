@@ -223,6 +223,27 @@ describe("createNativeExternalApps", () => {
     await apps.setMod("handy", "voice-snippets", true);
     await apps.setMod("handy", "voice-snippets", false);
     expect((await apps.status("handy")).enabledMods).toEqual([]);
+    // A damaged list is kept aside, and turning off still works.
+    const base_ = NodePath.join(root, "handy");
+    const stored = NodePath.join(base_, "snippets.json");
+    await NodeFSP.writeFile(stored, "[{");
+    expect(await apps.handyLiveSnippets({ on: false })).toEqual({
+      state: "off",
+      problem: "damaged",
+      snippets: [],
+    });
+    const aside = (await NodeFSP.readdir(base_)).find((n) => n.startsWith("snippets.damaged-"))!;
+    expect(await NodeFSP.readFile(NodePath.join(base_, aside), "utf8")).toBe("[{");
+    // An unreadable one is never written over.
+    await NodeFSP.mkdir(stored);
+    expect(await apps.handyLiveSnippets({ on: false })).toEqual({
+      state: "off",
+      problem: "unread",
+      snippets: null,
+    });
+    await expect(apps.handyLiveSnippets({ snippets: phrases })).rejects.toThrow(/Could not read/);
+    await NodeFSP.rmdir(stored);
+    await apps.handyLiveSnippets({ snippets: phrases });
     // The list survives the app, so a reinstall finds it again.
     await apps.remove("handy");
     expect((await apps.handyLiveSnippets()).snippets).toEqual(phrases);

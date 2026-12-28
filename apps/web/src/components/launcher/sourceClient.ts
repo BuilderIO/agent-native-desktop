@@ -638,7 +638,7 @@ type Reply = Partial<SourceStatus> & {
   liveSnippets?: {
     state: string;
     problem?: string;
-    snippets: readonly { phrase: string; value: string }[];
+    snippets: readonly { phrase: string; value: string }[] | null;
   };
   nativeReload?: NativeReloadStatus;
   capture?: AppViewCaptureReply;

@@ -24454,6 +24454,8 @@
   "cb9031804287d078": "Una frase o su reemplazo está vacío o es demasiado largo. Quítala y guárdala de nuevo.",
   "1bc882afd05caf36": "Los fragmentos usados al dictar deben ocupar una sola línea.",
   "1317168e59bf8620": "No se pudieron leer tus fragmentos guardados.",
+  "afd2a0fe104c198d": "Tus fragmentos guardados estaban dañados. Se conservó una copia y la lista empieza vacía.",
+  "95f22cc33b2855de": "Ese cambio no se guardó. Vuelve a intentarlo.",
   "378ea99cc9d29c18": "No se pudieron cambiar los fragmentos. Vuelve a intentarlo.",
   "29c754a4af7bcb95": "Mientras dictas",
   "8c809fcf1dc3e14b": "Di solo una frase guardada para escribir su reemplazo. Las frases se quedan en este Mac.",

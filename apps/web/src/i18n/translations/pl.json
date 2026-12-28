@@ -26103,6 +26103,8 @@
   "cb9031804287d078": "Fraza lub jej zamiennik jest pusty albo zbyt długi. Usuń ją i zapisz ponownie.",
   "1bc882afd05caf36": "Fragmenty używane podczas dyktowania muszą mieć jeden wiersz.",
   "1317168e59bf8620": "Nie udało się odczytać zapisanych fragmentów.",
+  "afd2a0fe104c198d": "Zapisane fragmenty były uszkodzone. Zachowano kopię, a lista zaczyna się pusta.",
+  "95f22cc33b2855de": "Ta zmiana nie została zapisana. Spróbuj ponownie.",
   "378ea99cc9d29c18": "Nie udało się zmienić fragmentów. Spróbuj ponownie.",
   "29c754a4af7bcb95": "Podczas dyktowania",
   "8c809fcf1dc3e14b": "Powiedz samą zapisaną frazę, aby wpisać jej zamiennik. Frazy pozostają na tym Macu.",

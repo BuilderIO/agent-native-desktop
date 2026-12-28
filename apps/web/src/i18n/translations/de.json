@@ -24505,6 +24505,8 @@
   "cb9031804287d078": "Eine Phrase oder ihre Ersetzung ist leer oder zu lang. Entferne sie und speichere sie neu.",
   "1bc882afd05caf36": "Beim Diktieren verwendete Snippets müssen einzeilig sein.",
   "1317168e59bf8620": "Deine gespeicherten Snippets konnten nicht gelesen werden.",
+  "afd2a0fe104c198d": "Deine gespeicherten Snippets waren beschädigt. Eine Kopie wurde aufbewahrt, und die Liste beginnt leer.",
+  "95f22cc33b2855de": "Diese Änderung wurde nicht gespeichert. Versuche es erneut.",
   "378ea99cc9d29c18": "Snippets konnten nicht geändert werden. Versuche es erneut.",
   "29c754a4af7bcb95": "Beim Diktieren",
   "8c809fcf1dc3e14b": "Sage nur eine gespeicherte Phrase, um ihre Ersetzung zu tippen. Die Phrasen bleiben auf diesem Mac.",

@@ -24153,6 +24153,8 @@
   "cb9031804287d078": "A phrase or its replacement is empty or too long. Remove it and save it again.",
   "1bc882afd05caf36": "Snippets used while dictating must be one line.",
   "1317168e59bf8620": "Couldn’t read your saved snippets.",
+  "afd2a0fe104c198d": "Your saved snippets were damaged. A copy was kept and the list starts empty.",
+  "95f22cc33b2855de": "That change wasn’t saved. Try again.",
   "378ea99cc9d29c18": "Couldn’t change snippets. Try again.",
   "29c754a4af7bcb95": "While you dictate",
   "8c809fcf1dc3e14b": "Say only a saved phrase to type its replacement. Phrases stay on this Mac.",

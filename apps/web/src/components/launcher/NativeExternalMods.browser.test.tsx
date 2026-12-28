@@ -750,6 +750,21 @@ it("shows the saved Handy snippets and adds to them", async () => {
   });
 });
 
+it("drops a Handy snippet that could not be saved and keeps the typing", async () => {
+  source.mockReset().mockImplementation(async (request: { snippets?: unknown }) => {
+    if (request.snippets) throw new Error("disk full");
+    return { liveSnippets: { state: "off", snippets: [] } };
+  });
+  await using screen = await render(<HandyTranscriptTools status={handy} />);
+  await expect.element(screen.getByText(/Say only a saved phrase/)).toBeVisible();
+  await screen.getByLabelText("Spoken phrase").fill("Sign off");
+  await screen.getByLabelText("Replacement text").fill("Thanks!");
+  await screen.getByRole("button", { name: "Save phrase", exact: true }).click();
+  await expect.element(screen.getByText(/wasn’t saved/)).toBeVisible();
+  await expect.element(screen.getByLabelText("Spoken phrase")).toHaveValue("Sign off");
+  expect(screen.getByRole("button", { name: "Remove phrase" }).query()).toBeNull();
+});
+
 it("preserves Handy dictation on a failed check and invalidates a stale retry", async () => {
   source
     .mockReset()
