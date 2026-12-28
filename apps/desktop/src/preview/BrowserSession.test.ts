@@ -1,3 +1,7 @@
+import {
+  installGatewayOriginHeader,
+  DESKTOP_GATEWAY_ORIGIN_HEADER,
+} from "../native/DesktopGatewayOrigin.ts";
 import * as CustomAppLocalSession from "./CustomAppLocalSession.ts";
 import {
   DESKTOP_WORKSPACES,
@@ -1526,11 +1530,15 @@ describe("BrowserSession", () => {
           () => Effect.sync(() => configureSystemBrowserOAuth(undefined)),
         );
         const browserSessions = yield* BrowserSession.BrowserSession;
-        const scope = JSON.stringify(["local", encodeAppProfileId("beta", "dispatch")]);
+        const scope = JSON.stringify(["local", encodeAppProfileId("beta", "calendar-2")]);
         const partition = yield* browserSessions.getPartition(scope, true, "agent-native-app");
         yield* browserSessions.getSession(scope, true, "agent-native-app");
-        const [, listener] =
-          sessions.get(partition)?.webRequest.onBeforeSendHeaders.mock.calls[0] ?? [];
+        const session = sessions.get(partition)!;
+        const dispose = installGatewayOriginHeader(session, {
+          origins: ["https://labs.agent-native.com"],
+          boundPort: () => 41234,
+        });
+        const [, listener] = session.webRequest.onBeforeSendHeaders.mock.calls.at(-1)!;
         const send = (
           url: string,
           resourceType: string,
@@ -1548,7 +1556,7 @@ describe("BrowserSession", () => {
         );
         assert.deepStrictEqual(
           send(
-            "https://labs.agent-native.com/dispatch/_agent-native/google/auth-url?desktop=1",
+            "https://labs.agent-native.com/calendar-2/_agent-native/connections/oauth/google_calendar/start?scope=user",
             "mainFrame",
             { Accept: "text/html" },
           ),
@@ -1557,9 +1565,11 @@ describe("BrowserSession", () => {
               Accept: "text/html",
               ...hints,
               [OAUTH_HANDOFF_HEADER]: "t3code",
+              [DESKTOP_GATEWAY_ORIGIN_HEADER]: "http://127.0.0.1:41234",
             },
           },
         );
+        dispose();
       }).pipe(Effect.scoped, Effect.provide(layer)),
   );
 
