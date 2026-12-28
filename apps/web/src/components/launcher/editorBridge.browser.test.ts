@@ -47,6 +47,7 @@ import {
   editors,
   removeEditor,
   setAppPaneHidden,
+  setPickerOpen,
   setEditor,
   toggleEditorChat,
   toggleMod,
@@ -389,6 +390,7 @@ it.each([
   ["figcraft", "late delivery"],
   ["figcraft", "leave during delivery"],
   ["figcraft", "hide pane"],
+  ["figcraft", "open app picker"],
   ["figcraft", "hide chat"],
   ["figcraft", "return to page"],
 ] as const)("gates local agents in %s on explicit installation (%s)", async (id, action) => {
@@ -526,6 +528,7 @@ it.each([
     if (
       action === "switch chats" ||
       action === "switch tabs" ||
+      action === "open app picker" ||
       action === "hide pane" ||
       action === "hide chat"
     ) {
@@ -546,7 +549,11 @@ it.each([
         expect(canvasPost(secondId)?.app).toBe(app);
         show("chat");
       } else if (action === "switch tabs") setEditor("photocraft", true);
-      else if (action === "hide pane") setAppPaneHidden(true);
+      else if (action === "open app picker") {
+        setPickerOpen(true);
+        setPickerOpen(false);
+        expect(canvasPost(secondId)).toBeUndefined();
+      } else if (action === "hide pane") setAppPaneHidden(true);
       else setEditor(id, false);
       setEditor(id, true);
       setAppPaneHidden(false);
