@@ -1,5 +1,6 @@
 import * as NodeVM from "node:vm";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { protectedEditors } from "@agent-native/shell/unsavedEditors";
 import { expect, it } from "vite-plus/test";
 import { editorDirtyScript } from "./EditorDirtyGuest.ts";
 
@@ -161,26 +162,72 @@ it.each([
   ["deckcraft", deckcraft(true, false), true],
   ["deckcraft", deckcraft(false, false), false],
   ["deckcraft", deckcraft(true, true), true],
-  ["gridcraft", { request: async () => [{ dirty: false }, { dirty: true }] }, true],
-  ["gridcraft", { request: async () => [{ dirty: false }] }, false],
   [
-    "wordcraft",
+    "gridcraft",
     {
-      execute: async (command: string, args: object) =>
-        command === "view.switchWindows" &&
-        Object.keys(args).length === 0 && {
-          documents: [
-            { id: "a", dirty: false },
-            { id: "b", dirty: true },
-          ],
-        },
+      uiInspect: async () => ({
+        documents: [{ dirty: false }, { dirty: true }],
+        editor: {},
+        dialog: null,
+      }),
     },
     true,
   ],
-  ["wordcraft", { execute: async () => ({ documents: [{ dirty: false }] }) }, false],
+  [
+    "gridcraft",
+    { uiInspect: async () => ({ documents: [{ dirty: false }], editor: null, dialog: null }) },
+    false,
+  ],
+  [
+    "wordcraft",
+    { uiInspect: async () => ({ documents: [{ dirty: false }, { dirty: true }] }) },
+    true,
+  ],
+  ["wordcraft", { uiInspect: async () => ({ documents: [{ dirty: false }] }) }, false],
 ])("reports %s's own dirty state to the host", async (app, engine, dirty) => {
   const { ask } = mount(app, engine);
   expect(await ask(7)).toEqual([{ channel, syncId: 7, dirty }]);
+});
+
+it.each([
+  ["texturecraft", "a paint dab before its next dirty snapshot"],
+  ["cadcraft", "uncommitted MTEXT or TEXTEDIT input"],
+  ["designcraft", "a canvas with no authoritative dirty signal"],
+  ["materialcraft", "a canvas with no authoritative dirty signal"],
+])("keeps %s unknown for %s", (id) => {
+  expect(scriptFor(id)).toBe("");
+  expect(protectedEditors({ synced: true, frames: [{ id, title: id, unsaved: null }] })).toEqual([
+    { title: id, known: false },
+  ]);
+});
+
+it.each(["texturecraft", "cadcraft", "designcraft", "materialcraft", "soundcraft", "vectorcraft"])(
+  "does not trust a %s source edition with the stock archive pin",
+  (id) => {
+    const url = new URL("t3code://" + id + ".artcraft.invalid/");
+    expect(editorDirtyScript(url, releaseOf(id), origin, { id: "edited" })).toBe("");
+  },
+);
+
+it("honors WordCraft's comment and reply veto even with clean documents on Home", async () => {
+  const { ask, win } = mount("wordcraft", {
+    uiInspect: async () => ({ documents: [{ dirty: false }] }),
+  });
+  const veto = (event: Event) => event.preventDefault();
+  win.addEventListener("beforeunload", veto);
+  expect(await ask(1)).toEqual([{ channel, syncId: 1, dirty: true }]);
+  win.removeEventListener("beforeunload", veto);
+  expect((await ask(2)).at(-1)).toEqual({ channel, syncId: 2, dirty: false });
+});
+
+it.each([
+  ["gridcraft", { editor: { text: "draft" }, dialog: null }],
+  ["gridcraft", { editor: null, dialog: { name: "macroEditor" } }],
+  ["vectorcraft", { scriptRunning: true, background: [], documents: [] }],
+  ["vectorcraft", { scriptRunning: false, background: [] }],
+])("keeps unfinished %s edits unknown with clean documents (%j)", async (id, state) => {
+  const guest = mount(id, { uiInspect: async () => ({ documents: [{ dirty: false }], ...state }) });
+  expect(await guest.ask(1)).toEqual([]);
 });
 
 it("reports a cancelled save the editor counts as saved", async () => {
@@ -199,10 +246,9 @@ it.each([
     "an unreadable background deck",
     { uiInspect: async () => ({ documents: [{}, { dirty: false }] }) },
   ],
-  ["a list it cannot read", { request: async () => [{ dirty: "yes" }] }],
+  ["a list it cannot read", { uiInspect: async () => ({ documents: [{ dirty: "yes" }] }) }],
 ])("stays silent on %s so the host keeps asking", async (_, engine) => {
-  const app = "request" in engine ? "gridcraft" : "deckcraft";
-  expect(await mount(app, engine).ask(1)).toEqual([]);
+  expect(await mount("deckcraft", engine).ask(1)).toEqual([]);
 });
 
 it.each(["mailcraft", "solidcraft", "pdfcraft"])(
@@ -453,7 +499,7 @@ it("answers only its own host on its own channel", async () => {
 });
 
 it("adds nothing to editors that cannot report their state", () => {
-  expect(scriptFor("cadcraft")).toBe("");
+  expect(scriptFor("notecraft")).toBe("");
 });
 
 const editing = { home: false, presenting: false, viewOnly: null, presentTabs: [] };
