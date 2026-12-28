@@ -1338,7 +1338,7 @@ it.each([
     );
     if (late) {
       pick();
-      await vi.waitFor(() => expect(savedInstalls().at(-1)?.revision).toBeTruthy());
+      await vi.waitFor(() => expect(savedInstalls().filter((row) => row.revision)).toHaveLength(3));
     }
     server.finish();
     await vi.waitFor(() =>
