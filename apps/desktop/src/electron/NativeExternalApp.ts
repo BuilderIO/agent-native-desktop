@@ -53,7 +53,6 @@ import {
   type GhosttyHudController,
 } from "./GhosttyHud.ts";
 import { createGhosttyToggleTabs } from "./GhosttyToggleTabs.ts";
-import { spawnDrawio } from "./DrawioSync.ts";
 import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
 import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
@@ -152,7 +151,6 @@ export interface NativeExternalRunner {
   readonly createStoreTool?: typeof createStoreTool;
   readonly ghosttyTabs?: ReturnType<typeof createGhosttyToggleTabs>;
   readonly ghosttyHud?: GhosttyHudController;
-  readonly spawnDrawio?: typeof spawnDrawio;
   readonly execFile: (
     file: string,
     args: readonly string[],
@@ -214,7 +212,6 @@ export function defaultNativeExternalRunner(
     createStoreTool,
     ghosttyTabs: createGhosttyToggleTabs(),
     ghosttyHud: createGhosttyHud(ghosttyHudBackend),
-    spawnDrawio,
   };
 }
 
@@ -4336,7 +4333,7 @@ function run([id]) {
       }
       if (manifest.id === "anarlog" && !sandboxProfile)
         throw new Error("Could not start Anarlog safely. Open Anarlog from Agent-Native.");
-      const plain = () =>
+      const child =
         sandboxProfile === undefined
           ? runner.spawn(detected.execPath, args, env)
           : runner.spawn(
@@ -4344,11 +4341,6 @@ function run([id]) {
               ["-p", sandboxProfile, detected.execPath, ...args],
               env,
             );
-      // draw.io opens either way; without the sync it asks before showing a chat's edit.
-      const child =
-        manifest.id === "drawio" && runner.spawnDrawio
-          ? await runner.spawnDrawio(detected.execPath, args, env).catch(plain)
-          : plain();
       const startup = await observeStartupOutcome(child, runner.startupCheckMs ?? 250);
       if (startup.kind === "error") {
         await NodeFSP.rm(launchedFilePath, { force: true }).catch(() => {});
