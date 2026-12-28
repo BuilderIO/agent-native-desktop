@@ -47,6 +47,10 @@ function scope(app: Listing) {
     if (app.id === "helio") return "helio";
     if (app.id === "audacity") return "audacity";
     if (app.id === "kdenlive") return "kdenlive";
+    if (app.id === "gimp") return "gimp";
+    if (app.id === "inkscape") return "inkscape";
+    if (app.id === "material-maker") return "material-maker";
+    if (app.id === "frescobaldi") return "frescobaldi";
     if (app.id === "handy") return "handy";
     if (app.id === "mixxx") return "mixxx";
     if (app.id === "dbeaver") return "sql";
@@ -143,6 +147,14 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Audacity opens in its own native window inside a macOS sandbox with external plug-ins and network access off. Work in its isolated profile folder and check the Mods tab for startup and scaling options.`;
       case "kdenlive":
         return gt`Kdenlive opens in its own window with its own settings. macOS Open and Save windows still share their last folder and size with any other Kdenlive. Save first. The mods work on a copy of your last saved project. Choose File > Open to see the copy. If Kdenlive asks about unsaved changes, choose Cancel to keep them on screen.`;
+      case "gimp":
+        return gt`GIMP opens in its own window with its own settings. Your existing GIMP settings stay separate. macOS Open and Save windows still share their last folder and size with any other GIMP.`;
+      case "inkscape":
+        return gt`Inkscape opens in its own window with its own settings. Your existing Inkscape settings stay separate. macOS Open and Save windows still share their last folder and size with any other Inkscape.`;
+      case "material-maker":
+        return gt`Material Maker opens in its own window with its own settings. Your existing Material Maker settings stay separate. macOS Open and Save windows still share their last folder and size with any other Material Maker.`;
+      case "frescobaldi":
+        return gt`Frescobaldi opens in its own window with its own settings. Engraving a finished score into a PDF requires LilyPond installed on this Mac. macOS Open and Save windows still share their last folder and size with any other Frescobaldi.`;
       case "handy":
         return gt`Handy needs an Apple silicon Mac, a speech model, Microphone and Accessibility. If you already have Handy, use that copy. Quit Handy before switching from Finder to Agent-Native. Handy’s setup turns on Launch at Login. To keep it off, switch it off during setup or later in Handy under Advanced > Launch on Startup.`;
       case "mixxx":

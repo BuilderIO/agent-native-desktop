@@ -68,6 +68,10 @@ const apps = new Map([
     "opensky",
     "invokeai",
     "cap",
+    "gimp",
+    "inkscape",
+    "material-maker",
+    "frescobaldi",
   ].map((id) => [id, id] as const),
   ...firstPartyStoreApps,
 ]);

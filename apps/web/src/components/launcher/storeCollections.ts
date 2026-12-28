@@ -38,6 +38,9 @@ const collections = [
       "compositor",
       "mazanoke",
       "invokeai",
+      "gimp",
+      "inkscape",
+      "material-maker",
     ],
   },
   {
@@ -85,6 +88,7 @@ const collections = [
       "anicraft",
       "yogurt",
       "cap",
+      "frescobaldi",
     ],
   },
   {

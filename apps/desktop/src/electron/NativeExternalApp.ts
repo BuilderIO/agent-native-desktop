@@ -65,6 +65,12 @@ import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
 import { KDENLIVE_NATIVE_MANIFEST } from "./KdenliveSupport.ts";
 import { FIREFOX_NATIVE_MANIFEST } from "./FirefoxSupport.ts";
 import { CATALOG_NATIVE_MANIFESTS, type CatalogNativeAppId } from "./CatalogNativeSupport.ts";
+import {
+  isPhotoDrawingAppId,
+  PHOTO_DRAWING_APP_IDS,
+  PHOTO_DRAWING_MANIFESTS,
+  type PhotoDrawingAppId,
+} from "./PhotoDrawingSupport.ts";
 import { ANARLOG_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/AnarlogSupport.ts";
 import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
@@ -127,7 +133,11 @@ import type {
   ManagedJsonParentRecord,
   NativeExternalManifest as UpstreamNativeExternalManifest,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
-export type NativeExternalAppId = UpstreamNativeExternalAppId | "firefox" | CatalogNativeAppId;
+export type NativeExternalAppId =
+  | UpstreamNativeExternalAppId
+  | PhotoDrawingAppId
+  | "firefox"
+  | CatalogNativeAppId;
 export type NativeExternalAppStatus = Omit<UpstreamNativeExternalAppStatus, "id"> & {
   readonly id: NativeExternalAppId;
 };
@@ -2507,6 +2517,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   ...NATIVE_CODE_EDITOR_MANIFESTS,
   audacity: AUDACITY_NATIVE_MANIFEST,
   kdenlive: KDENLIVE_NATIVE_MANIFEST,
+  ...PHOTO_DRAWING_MANIFESTS,
   anarlog: {
     ...ANARLOG_NATIVE_MANIFEST,
     mods: anarlogToolListings.map(({ id, name, summary }) => ({
@@ -3212,6 +3223,7 @@ function run([id]) {
         manifest.id === "kdenlive" ||
         manifest.id === "jan" ||
         manifest.id === "cap" ||
+        isPhotoDrawingAppId(manifest.id) ||
         manifest.id === "hex"
       ) {
         const executable = NodePath.join(
@@ -4548,6 +4560,7 @@ function run([id]) {
         "opensky",
         "invokeai",
         "cap",
+        ...PHOTO_DRAWING_APP_IDS,
       ].includes(manifest.id);
       if (
         running &&

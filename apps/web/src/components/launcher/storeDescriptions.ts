@@ -601,6 +601,18 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   kdenlive: msg(
     "Kdenlive is a free, open-source multitrack video editor. Save first so the optional mods can trim pauses or make a vertical video from a copy of your last saved project.",
   ),
+  gimp: msg(
+    "GIMP is a free, open-source photo editor and graphic design alternative to Adobe Photoshop. Retouch images with layers, masks, non-destructive filters and batch scripts in a separate workspace on your Mac.",
+  ),
+  inkscape: msg(
+    "Inkscape is a free, open-source vector drawing app and alternative to Adobe Illustrator. Create logos, icons, diagrams and multipage SVG artwork with live path tools and clean PDF export.",
+  ),
+  "material-maker": msg(
+    "Material Maker is a free, open-source material authoring app and alternative to Substance 3D Designer. Connect pattern and noise blocks to design textures with live 3D previews and exports for Godot, Unity and Unreal.",
+  ),
+  frescobaldi: msg(
+    "Frescobaldi is a free, open-source text editor for writing LilyPond sheet music as an alternative to Sibelius. Type scores with syntax highlighting, a Score Wizard and a linked PDF preview beside your text.",
+  ),
   audacity: msg(
     "Audacity is a free, open-source multitrack audio editor and recorder built as an alternative to Adobe Audition and GarageBand. Trim clips, shape waveforms and apply built-in effects offline inside a sandboxed Apple silicon workspace with external plug-ins and cloud sharing off.",
   ),
@@ -1526,6 +1538,30 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Export up to 4K locally or share links when signed in"),
     msg("Keeps recordings and settings in a separate profile on your Mac"),
   ],
+  gimp: [
+    msg("Edit photos with layers, masks, selections and color curves"),
+    msg("Apply and adjust non-destructive filters inside XCF projects"),
+    msg("Automate repetitive image edits with built-in plug-ins and scripts"),
+    msg("Open and export PNG, JPEG, WebP, TIFF and layered PSD files"),
+  ],
+  inkscape: [
+    msg("Draw scalable logos, icons and diagrams directly in standard SVG"),
+    msg("Combine, cut and reshape paths with non-destructive live effects"),
+    msg("Organize multiple artboards in one file and export individual pages"),
+    msg("Trace flat artwork into editable vector shapes and export print PDFs"),
+  ],
+  "material-maker": [
+    msg("Design procedural textures by connecting pattern and noise blocks"),
+    msg("Inspect materials flat and wrapped on a 3D model as you edit"),
+    msg("Start quickly from a built-in library of reusable patterns and materials"),
+    msg("Export finished texture maps for Godot, Unity, Unreal and Blender"),
+  ],
+  frescobaldi: [
+    msg("Write LilyPond scores with syntax highlighting and auto-completion"),
+    msg("Jump between a note on the page and its line of text with Point and Click"),
+    msg("Set up instruments, clefs and staves quickly with the Score Wizard"),
+    msg("Manage full scores and linked player parts from plain-text files"),
+  ],
 };
 // A caveat that must stay visible beside the listing, such as an unofficial build or a required account.
 const notes: Readonly<Record<string, string>> = {
@@ -1623,6 +1659,18 @@ const notes: Readonly<Record<string, string>> = {
   ),
   kdenlive: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary and no speech models. Not endorsed by KDE.",
+  ),
+  gimp: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0-or-later) with no modified files. Not endorsed by the GIMP Team.",
+  ),
+  inkscape: msg(
+    "Runs the verified official Apple silicon release (GPL-2.0-or-later) with no modified files. Not endorsed by the Inkscape Project.",
+  ),
+  "material-maker": msg(
+    "Runs the verified official macOS release (MIT) with no modified files. Not endorsed by Rodz Labs.",
+  ),
+  frescobaldi: msg(
+    "Runs the verified official Apple silicon release (GPL-2.0-or-later) with no modified files. Install LilyPond separately to engrave PDFs. Not endorsed by Frescobaldi.",
   ),
   audacity: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) inside a macOS sandbox with external plug-ins and network access off. Not endorsed by Muse Group.",

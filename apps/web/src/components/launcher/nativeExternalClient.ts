@@ -32,7 +32,11 @@ export type NativeExternalAppId =
   | "yogurt"
   | "opensky"
   | "invokeai"
-  | "cap";
+  | "cap"
+  | "gimp"
+  | "inkscape"
+  | "material-maker"
+  | "frescobaldi";
 
 export interface NativeExternalModStatus {
   readonly id: string;
@@ -683,6 +687,50 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     summary: msg("Record and edit screen walkthroughs locally on an Apple silicon Mac."),
     alternative: "Loom",
     category: msg("Video"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "gimp",
+    name: "GIMP",
+    version: "3.2.8",
+    source: "https://gitlab.gnome.org/GNOME/gimp",
+    website: "https://www.gimp.org/",
+    summary: msg("Retouch photos, paint with layers and build custom filters on your Mac."),
+    category: msg("Photography"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "inkscape",
+    name: "Inkscape",
+    version: "1.4.4",
+    source: "https://gitlab.com/inkscape/inkscape",
+    website: "https://inkscape.org/",
+    summary: msg("Draw logos, icons and multipage SVG illustrations on your Mac."),
+    category: msg("Design"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "material-maker",
+    name: "Material Maker",
+    version: "1.8",
+    source: "https://github.com/RodZill4/material-maker",
+    website: "https://www.materialmaker.org/",
+    summary: msg("Build procedural textures and 3D materials from connected blocks."),
+    category: msg("3D"),
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "frescobaldi",
+    name: "Frescobaldi",
+    version: "4.0.8",
+    source: "https://github.com/frescobaldi/frescobaldi",
+    website: "https://frescobaldi.org/",
+    summary: msg("Write and preview LilyPond sheet music from plain text on your Mac."),
+    category: msg("Audio"),
     storeEnabled: true,
     mods: [],
   },

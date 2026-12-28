@@ -43,6 +43,9 @@ const desktopPitches = {
   opensky: msg("Control apps on your Mac by voice or text with local AI."),
   invokeai: msg("Generate and inpaint images locally on a layered canvas."),
   cap: msg("Record your screen and edit walkthroughs locally on Mac."),
+  gimp: msg("Free, open-source photo editor with layers and filters."),
+  "material-maker": msg("Build 3D textures from connected blocks with live previews."),
+  frescobaldi: msg("Write and preview LilyPond sheet music from plain text."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);

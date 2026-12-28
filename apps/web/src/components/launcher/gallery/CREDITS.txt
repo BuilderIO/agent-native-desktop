@@ -7,6 +7,25 @@ Kdenlive screenshots show the unmodified official Kdenlive 26.12.0 macOS release
 captured by us with drawings and speech we generated for the purpose. Kdenlive is a KDE project.
 https://kdenlive.org/
 
+GIMP (GPL-3.0-or-later): icon is images/logo/gimp-logo-macos.svg (CC BY-SA 4.0) from GNOME/gimp-data.
+Screenshots show the unmodified official GIMP 3.2.8 macOS release, captured by us with a synthetic Saturn poster.
+https://www.gimp.org/
+https://gitlab.gnome.org/GNOME/gimp-data/-/blob/main/images/logo/gimp-logo-macos.svg
+
+Inkscape (GPL-2.0-or-later): icon is share/branding/inkscape-mac.svg from inkscape/inkscape (1.4.x).
+https://inkscape.org/
+https://gitlab.com/inkscape/inkscape/-/blob/1.4.x/share/branding/inkscape-mac.svg
+
+Material Maker (MIT): icon is icon.png from RodZill4/material-maker.
+Screenshots show the unmodified official Material Maker 1.8 release, captured by us with synthetic brick and wood material graphs.
+https://www.materialmaker.org/
+https://github.com/RodZill4/material-maker/blob/master/icon.png
+
+Frescobaldi (GPL-2.0-or-later): icon is frescobaldi/icons/org.frescobaldi.Frescobaldi.svg from frescobaldi/frescobaldi (v4.0.8).
+Screenshots show Frescobaldi with public-domain Bach chorale and Chopin Prelude in C minor scores, captured by us.
+https://frescobaldi.org/
+https://github.com/frescobaldi/frescobaldi/blob/v4.0.8/frescobaldi/icons/org.frescobaldi.Frescobaldi.svg
+
 AppFlowy: the project's welcome document, from its desktop listing on Flathub.
 https://flathub.org/apps/io.appflowy.AppFlowy
 https://github.com/AppFlowy-IO/AppFlowy/blob/main/doc/imgs/welcome.png
