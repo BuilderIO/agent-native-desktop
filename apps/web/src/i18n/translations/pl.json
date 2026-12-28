@@ -40,6 +40,7 @@
   "c0d7dd6fa0aaa327": "Sprawdź napisy i zapisz je w formacie WebVTT. Czasy w pliku SRT mogą być niedokładne. Narzędzie zachowuje je bez zmian.",
   "8718fddf0088886c": "OpenWhispr wymaga Maca z układem Apple i systemem macOS 12 lub nowszym. Opcja „Pobierz” pobiera aplikację (376 MB). Konfiguracja wymaga dostępu do mikrofonu nawet przy imporcie plików. Aby transkrybować lokalnie, pobierz model mowy w OpenWhispr (ok. 556 MB dla Ribbon 1).",
   "29324e500033b81e": "Ten profil wymaga nowszej wersji OpenWhispr. Oba narzędzia są wyłączone.",
+  "6001dd92cb7c0e4d": "Ten mod został zablokowany i nie można go zainstalować.",
   "95ba34741e361ff6": "Przycisk aktualizacji OpenWhispr nie pozwala tu zainstalować aktualizacji. Zamiast tego zaktualizuj Agent-Native.",
   "58eadeec20c78134": "Obie kopie OpenWhispr współdzielą elementy pęku kluczy. Usunięcie danych lokalnych w jednej z nich może uniemożliwić korzystanie z zapisanych kluczy API i danych logowania w obu.",
   "fac2c43fbd3dcdc6": "Najpierw zamknij OpenWhispr, a następnie odinstaluj aplikację z poziomu Agent-Native. W OpenWhispr pozostaw opcję „Launch at login” wyłączoną.",

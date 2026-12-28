@@ -3314,31 +3314,40 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
   };
   let body = JSON.stringify(hosted);
   const revoked: string[] = [];
+  const revision = "c".repeat(40);
+  let head = revision;
   vi.stubGlobal("fetch", async (url: string) =>
     url === "https://api.github.com/repos/example/linked/commits/HEAD"
-      ? new Response("c".repeat(40))
-      : url ===
-          "https://raw.githubusercontent.com/example/linked/" + "c".repeat(40) + "/mod.t3mod.json"
+      ? new Response(head)
+      : url === "https://raw.githubusercontent.com/example/linked/" + head + "/mod.t3mod.json"
         ? new Response(body)
         : new Response("", { status: 404 }),
   );
-  const linked = createSourceLauncher(
-    NodePath.join(tmp.path, "linked"),
-    "t3code://app",
-    () => undefined,
-    true,
-    undefined,
-    undefined,
-    async () => ({ status: 200, json: { revoked } }),
-    undefined,
-    editorOpts,
-  );
+  const launch = () =>
+    createSourceLauncher(
+      NodePath.join(tmp.path, "linked"),
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      async () => ({ status: 200, json: { revoked } }),
+      undefined,
+      editorOpts,
+    );
+  let linked = launch();
   try {
     const owner = { isDestroyed: () => false } as Electron.WebContents;
-    const { modUrl } = (await linked.handle(
-      { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
-      owner,
-    )) as { modUrl: { digest: string; title: string } };
+    const preview = {
+      action: "modUrlPreview",
+      modUrl: "https://github.com/example/linked",
+    } as const;
+    revoked.push(revision);
+    await expect(linked.handle(preview, owner)).rejects.toThrow("was blocked");
+    revoked.length = 0;
+    const { modUrl } = (await linked.handle(preview, owner)) as {
+      modUrl: { digest: string; title: string };
+    };
     expect(modUrl.title).toBe("Linked");
     const request = {
       action: "editorStageUrl" as const,
@@ -3350,13 +3359,35 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
     await expect(linked.handle(request, owner)).rejects.toThrow("changed on GitHub");
     await expect(linked.handle({ ...request, id: "t3" }, owner)).rejects.toThrow();
     body = JSON.stringify(hosted);
+    // The branch can move while keeping exactly the same package bytes.
+    head = "d".repeat(40);
+    await expect(linked.handle(request, owner)).rejects.toThrow("changed on GitHub");
+    head = revision;
     await expect(
       linked.handle(request, { isDestroyed: () => true } as Electron.WebContents),
     ).rejects.toThrow("Review the mod");
+    revoked.push(revision);
+    await expect(linked.handle(request, owner)).rejects.toThrow("was blocked");
+    revoked.length = 0;
     await expect(linked.handle(request, owner)).resolves.toMatchObject({ patch: hosted.patch });
     // A blocked patch is refused before the draft changes, whatever the person approved.
     revoked.push(NodeCrypto.hash("sha256", hosted.patch));
     await expect(linked.handle(request, owner)).rejects.toThrow("was blocked");
+    revoked[0] = revision;
+    const trial = { action: "editorPreview", id: "squoosh", reviewedPatch: hosted.patch } as const;
+    await expect(linked.handle(trial, owner)).rejects.toThrow("was blocked");
+    revoked.length = 0;
+    await linked.handle(trial, owner);
+    await linked.handle({ action: "editorSave", id: "squoosh" }, owner);
+    await linked.dispose();
+    linked = launch();
+    revoked.push(revision);
+    await expect(linked.editorEdition("squoosh")).rejects.toThrow("A mod was blocked");
+    await expect(
+      linked.handle({ action: "modRevoked", id: "squoosh" }, owner),
+    ).resolves.toMatchObject({
+      revoked: [{ title: "Linked", latest: true }],
+    });
   } finally {
     vi.unstubAllGlobals();
     await linked.dispose();

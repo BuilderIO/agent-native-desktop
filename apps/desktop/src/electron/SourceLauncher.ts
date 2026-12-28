@@ -3350,7 +3350,11 @@ export function createSourceLauncher(
     if (action === "modUrlPreview") {
       if (!modUrl) throw new Error("Paste a GitHub link to a mod.");
       return await previewOrFullSource(
-        () => previewGitHubMod(modUrl),
+        async () => {
+          const preview = await previewGitHubMod(modUrl);
+          await safety.checkRevoked(preview.mod.patch, originOf(preview.mod, preview.source));
+          return preview;
+        },
         () => fullSource.fromLink(modUrl),
       );
     }

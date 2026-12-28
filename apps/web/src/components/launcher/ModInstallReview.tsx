@@ -472,6 +472,8 @@ export async function installImportedMod(
       const thread = await session.thread;
       if (thread)
         void confirm(thread, { patch: "", built: false, problem: why }, signal).catch(() => {});
+      // The Store can stay in front of the install chat. Give its card the same refusal.
+      return why;
     }
   } finally {
     if (trial) {
