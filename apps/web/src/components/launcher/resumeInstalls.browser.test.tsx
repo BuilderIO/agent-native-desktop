@@ -13,6 +13,7 @@ import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { APP_VERSION } from "~/branding";
 import { threadSelection } from "~/launcherThreadTabs";
+import { completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { environmentServerConfigsAtom } from "~/state/server";
@@ -32,6 +33,7 @@ import {
   startAppInstall,
   startCatalogInstall,
 } from "./installSession";
+import { localWebModListings } from "./developerToolsCatalog";
 import { acquire, editors, isAppInstalled } from "./library";
 import { claimModTool } from "./modInstall";
 import { modJobGateway } from "./modJobGateway";
@@ -1067,4 +1069,139 @@ it("still runs the third and last attempt just inside the hour", async () => {
   });
   agent.end("chat-squoosh");
   await vi.waitFor(() => expect(savedInstalls()).toEqual([]));
+});
+
+/** The server's queue: one turn runs, and once one is held every later install waits behind it. */
+function queue(agent: ReturnType<typeof setup>, id: string, ...first: Turn[]) {
+  let turns = first;
+  const update = (next: Turn[]) => agent.show(id, ...(turns = next));
+  update(first);
+  sendTurn.mockImplementation(async (_ref, _text, context, install) => {
+    const live = turns.filter((turn) => ["queued", "running"].includes(turn.status));
+    update([
+      ...turns,
+      {
+        messageId: install!.messageId,
+        status: live.length ? "queued" : "running",
+        queueHeld: live.some((turn) => turn.queueHeld),
+        context,
+      },
+    ]);
+  });
+  cancelRun.mockImplementation((_registry, { input }) =>
+    Effect.sync(() => {
+      update(
+        turns.map((turn) =>
+          "run-" + turn.messageId === input.runId ? { ...turn, status: "cancelled" } : turn,
+        ),
+      );
+      return { sequence: 1 } as never;
+    }),
+  );
+  return {
+    /** The running turn is refused, which holds the ones behind it. */
+    refuse: () =>
+      update(
+        turns.map((turn) =>
+          turn.status === "running"
+            ? { ...turn, status: "failed" }
+            : { ...turn, queueHeld: turn.status === "queued" },
+        ),
+      ),
+    /** The mods each turn still going carries, in order. */
+    live: () =>
+      turns
+        .filter((turn) => ["queued", "running"].includes(turn.status))
+        .map(({ status, queueHeld, context }) => [
+          (context as ReturnType<typeof carriedMods>).records[0]!.payload.installMods!.join(),
+          queueHeld ? "held" : status,
+        ]),
+  };
+}
+const carriedMods = (mod: string) =>
+  carried("squoosh", [mod]) as { records: { payload: { installMods?: string[] } }[] };
+
+it.each(["first", "second"])(
+  "continues a refused mod and the one queued behind it in click order, connecting through the %s",
+  async (row) => {
+    using agent = setup();
+    const id = "saved-" + (made + 1);
+    const server = queue(agent, id);
+    const installs = ["first", "second"].map((modId) =>
+      startAppInstall("squoosh", () => false, { modId, name: modId, nativeMod: true }),
+    );
+    const turns = installs.map((install) => install.run());
+    try {
+      await vi.waitFor(() =>
+        expect(server.live()).toEqual([
+          ["first", "running"],
+          ["second", "queued"],
+        ]),
+      );
+      await vi.waitFor(() => expect(savedInstalls().every((entry) => entry.revision)).toBe(true));
+      signedIn = false;
+      server.refuse();
+      const item = (modId: string) =>
+        sessionForThread({ environmentId: local, threadId: ThreadId.make(id) })!.items.find(
+          (entry) => entry.modId === modId,
+        )!;
+      // Both offer Connect AI, and neither holds up a quit.
+      await vi.waitFor(() => expect(item("first").proceed && item("second").proceed).toBeTruthy());
+      expect(runningInstalls()).toEqual([]);
+      item(row).proceed!();
+      await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+      signedIn = true;
+      completeConnectAi("chatgpt", model);
+      await vi.waitFor(() =>
+        expect(server.live()).toEqual([
+          ["first", "running"],
+          ["second", "queued"],
+        ]),
+      );
+      expect(sendTurn).toHaveBeenCalledTimes(4);
+    } finally {
+      for (const install of installs) install.cancel();
+      await Promise.all(turns);
+    }
+  },
+);
+
+it("continues every mod a restart finds held in the queue, in click order", async () => {
+  using agent = setup();
+  const mods = localWebModListings
+    .filter((mod) => mod.appId === "mermaid")
+    .slice(0, 2)
+    .map((mod) => mod.id);
+  expect(mods).toHaveLength(2);
+  // The second one's turn was queued first, and the first one's retry was held behind it.
+  const server = queue(
+    agent,
+    "chat-mermaid",
+    ...[mods[1]!, mods[0]!].map((mod) => ({
+      messageId: mod,
+      status: "queued",
+      queueHeld: true,
+      context: carriedMods(mod),
+    })),
+  );
+  for (const [index, mod] of mods.entries())
+    save("mermaid", {
+      id: "row-" + mod,
+      modId: mod,
+      name: mod,
+      revision: revision("mermaid", mod),
+      messageId: mod as MessageId,
+      createdAt: now + index,
+    });
+  vi.setSystemTime(now + 10);
+  await reopen();
+  await vi.waitFor(() =>
+    expect(server.live()).toEqual([
+      [mods[0], "running"],
+      [mods[1], "queued"],
+    ]),
+  );
+  expect(sendTurn).toHaveBeenCalledTimes(2);
+  sessionForThread(chat("mermaid"))!.items.forEach((item) => item.cancel());
+  await settled();
 });
