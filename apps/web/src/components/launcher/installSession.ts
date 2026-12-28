@@ -153,7 +153,7 @@ type Session = {
   tail: Promise<unknown>;
   setup?: Promise<Outcome>;
   model?: ModelSelection;
-  /** Reopened while the person still had to choose an account. */
+  /** The person still has to choose an account, for every Get in here. */
   mustAsk?: boolean;
   account?: ReturnType<typeof account>;
 };
@@ -974,7 +974,8 @@ async function dispatch(
     }
   }
   if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return false;
-  const mustAsk = (item.members ?? [item]).some((member) => member.saved?.record.needsAI);
+  const mustAsk =
+    session.mustAsk || (item.members ?? [item]).some((member) => member.saved?.record.needsAI);
   if (!session.model || !authorized(session) || (mustAsk && !resumed)) {
     if (resumed) return false;
     session.serial = item;
@@ -1402,7 +1403,10 @@ async function askForAI(session: Session, item: Item, signal: AbortSignal) {
       timeoutMs: 60 * 60_000,
     }).then((ready) => ready && item.proceed?.());
   const asked = pause(session, item, "connecting", signal);
-  if (!restarted) saveNeedsAI(session, true);
+  if (!restarted) {
+    session.mustAsk = true;
+    saveNeedsAI(session, true);
+  }
   const stopExpiry = expireWaiting(session);
   try {
     await asked;
@@ -1621,10 +1625,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
           saved.record = { ...saved.record, messageId: item.messageId };
           writeSavedInstall(saved.record);
         }
-        if (
-          (owner.model || owner.mustAsk) &&
-          owner.items.some((entry) => entry.state === "connecting")
-        ) {
+        if (owner.mustAsk) {
           saved.record = { ...saved.record, needsAI: true };
           writeSavedInstall(saved.record);
         }

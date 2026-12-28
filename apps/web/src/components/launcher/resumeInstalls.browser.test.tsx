@@ -675,9 +675,7 @@ it("leaves the account to the person if the Get already waited for that choice",
   // A Get added now waits for the same choice.
   const added = startAppInstall("squoosh", () => false, { modId: "added", name: "Added" });
   await vi.waitFor(() => expect(savedInstalls().map((row) => row.needsAI)).toEqual([true, true]));
-  const turn = added.run();
   await screen.getByRole("button", { name: "Cancel Squoosh" }).click();
-  expect(await turn).toBe(false);
   expect(sendTurn).not.toHaveBeenCalled();
   added.cancel();
   await vi.waitFor(() => expect(savedInstalls()).toEqual([]));

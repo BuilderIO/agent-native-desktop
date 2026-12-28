@@ -398,6 +398,37 @@ it("asks for AI in the chat when the account changes while it opens, instead of 
   }
 });
 
+it("still asks for the account when the continued Get that waited for it is cancelled", async () => {
+  const now = Date.UTC(2026, 0, 1);
+  vi.setSystemTime(now);
+  api.connected = true;
+  const sent = api.sendTurn.mock.calls.length;
+  const record = {
+    ...scope("continued"),
+    id: "continued",
+    appId: "easel",
+    modId: "a",
+    name: "a",
+    createdAt: now,
+    resumes: 1,
+    needsAI: true,
+  };
+  const a = startAppInstall("easel", here, { modId: "a", resume: { record, release() {} } });
+  const b = startAppInstall("easel", here, { modId: "b" });
+  const turns = [a.run(), b.run()];
+  try {
+    await vi.waitFor(() => expect(needingAI("easel", "a")).toBeTruthy());
+    a.cancel();
+    await vi.waitFor(() => expect(needingAI("easel", "b")).toBeTruthy());
+    expect(api.sendTurn).toHaveBeenCalledTimes(sent);
+  } finally {
+    a.cancel();
+    b.cancel();
+    vi.useRealTimers();
+  }
+  expect(await Promise.all(turns)).toEqual([false, false]);
+});
+
 it.each(["installed", "cancelled", "unverified"] as const)(
   "keeps the chat free for source repair until the first mod finishes (%s)",
   async (outcome) => {
