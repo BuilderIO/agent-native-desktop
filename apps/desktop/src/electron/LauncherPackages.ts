@@ -1,4 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified archive entries directly into Electron responses.
+import {
+  productivityConnections,
+  rewritePluginRunner,
+  pluginModule,
+} from "./SuperProductivityAssets.ts";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
 import { isOpenDesignBackendPath } from "./OpenDesignRuntime.ts";
 import { PRESENTON_FRAME_HEADER, presentonRequestGate } from "./PosthogRequestGate.ts";
@@ -678,6 +683,7 @@ async function download(
 }
 
 export interface LauncherEditionOverride {
+  readonly bundledPlugins?: () => Promise<import("./EditorStock.ts").BundledStock | undefined>;
   readonly handleRuntime?: ((request: Request) => Promise<Response>) | undefined;
   readonly verifyAsset?: ((name: string, data: Uint8Array) => boolean) | undefined;
   readonly dir: string;
@@ -791,23 +797,37 @@ export function createLauncherPackages(
   const pending = new Map<string, { task: Promise<unknown>; open: Open | undefined }>();
   const staging = new Map<string, { controller: AbortController; done: Promise<void> }>();
   const scheme = new URL(origin).protocol;
-  const policyFor = (id: string) =>
-    [
+  const policyFor = (id: string) => {
+    const connections =
+      id === skylineSource.id
+        ? skylineSource.network
+        : id === "super-productivity"
+          ? productivityConnections
+          : [];
+    return [
       "default-src 'self'",
       "script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'",
       "style-src 'self' 'unsafe-inline'",
-      `connect-src 'self' blob:${id === skylineSource.id ? " " + skylineSource.network.join(" ") : ""}`,
+      ["connect-src 'self' blob:", ...connections].join(" "),
       "img-src 'self' blob: data:",
       "worker-src 'self' blob:",
       "media-src 'self' blob: data:",
       "font-src 'self' data:",
-      id === "opendesign" ? "frame-src 'self' blob:" : "frame-src 'none'",
+      // Super Productivity renders built-in plugin interfaces in srcdoc frames.
+      id === "opendesign"
+        ? "frame-src 'self' blob:"
+        : id === "super-productivity"
+          ? "frame-src 'self'"
+          : "frame-src 'none'",
       "object-src 'none'",
       "base-uri 'none'",
       "form-action 'none'",
       `frame-ancestors ${origin}`,
-      "sandbox allow-scripts allow-same-origin allow-downloads",
+      id === "super-productivity"
+        ? "sandbox allow-scripts allow-same-origin allow-downloads allow-forms allow-modals"
+        : "sandbox allow-scripts allow-same-origin allow-downloads",
     ].join("; ");
+  };
 
   async function enqueue<T>(id: string, work: () => Promise<T>, open?: Open) {
     const previous = pending.get(id);
@@ -1538,7 +1558,20 @@ export function createLauncherPackages(
         let asset = name;
         const wasm = name.endsWith(".wasm");
         const limit = wasm ? maxEditionWasm : maxDownload;
-        let file = await editionFile(edition.dir, asset, limit);
+        // Upstream ignores this directory, so local changes can escape review.
+        // Serve every plugin asset from verified stock.
+        const pluginAsset =
+          id === "super-productivity" && name.startsWith("assets/bundled-plugins/");
+        if (
+          pluginAsset &&
+          !edition.bundledPlugins &&
+          (edition.id !== "stock" || !edition.verifyAsset)
+        )
+          return new Response(null, { status: 404 });
+        let file =
+          pluginAsset && edition.bundledPlugins
+            ? undefined
+            : await editionFile(edition.dir, asset, limit);
         if (!file && id === "photocraft" && name.startsWith("app/snippets/")) {
           asset = name.slice(4);
           file = await editionFile(edition.dir, asset, limit);
@@ -1554,6 +1587,12 @@ export function createLauncherPackages(
         let data = await file?.bytes();
         if (data && edition.verifyAsset && !edition.verifyAsset(asset, data))
           return new Response(null, { status: 404 });
+        if (pluginAsset && edition.bundledPlugins) {
+          const stock = await edition.bundledPlugins().catch(() => undefined);
+          if (!stock) return new Response(null, { status: 503 });
+          data = await readEditionFile(stock.dir, name);
+          if (!data || !stock.verifyAsset(name, data)) return new Response(null, { status: 404 });
+        }
         if (!data && id === "photocraft" && edition.bundledFonts && name.startsWith("fonts/")) {
           data = await readEditionFile(edition.bundledFonts, name.slice("fonts/".length));
         }
@@ -1566,6 +1605,26 @@ export function createLauncherPackages(
               content = injectIndex(localized);
               if (id === "photocraft")
                 await recordPhotoEdition(edition.verifyAsset ? edition.id : "");
+            } else if (
+              id === "super-productivity" &&
+              name === "assets/bundled-plugins/ms-todo-import/index.html"
+            ) {
+              // The web edition has no registered Microsoft callback. Keep the
+              // importer in its normal frame without offering a broken popup.
+              content =
+                '<main class="page"><h1>Import from Microsoft To Do</h1><p>Microsoft sign-in is not available in this version yet.</p></main>';
+            } else if (id === "super-productivity" && name.endsWith(".js") && edition.verifyAsset) {
+              // Only transform bytes that passed the edition or pinned stock check above.
+              if (
+                /^assets\/bundled-plugins\/[a-z0-9-]+\/plugin\.js$/.test(name) &&
+                url.search === "?module"
+              ) {
+                content = pluginModule(new TextDecoder().decode(data));
+              } else if (!name.includes("/")) {
+                content = rewritePluginRunner(new TextDecoder().decode(data));
+              } else {
+                content = data;
+              }
             } else if (id === "excalidraw" && name.startsWith("assets/") && name.endsWith(".css")) {
               const bundledAssistant = await listBundledExcalidrawAssistantFonts(edition.dir);
               content = rewriteExcalidrawLocalCss(
