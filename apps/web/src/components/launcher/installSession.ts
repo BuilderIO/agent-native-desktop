@@ -158,6 +158,8 @@ type Session = {
   model?: ModelSelection;
   /** The person still has to choose an account, for every Get in here. */
   mustAsk?: boolean;
+  /** Turns taken back from the server's queue. Their Gets are sent again. */
+  withdrawn?: Set<string>;
   account?: ReturnType<typeof account>;
 };
 const sessions = new Map<string, Session>();
@@ -830,6 +832,12 @@ async function earlierTurn(
 ): Promise<{ attach?: MessageId } | null> {
   if (item.messageIds?.length) return {};
   const members = item.members ?? [item];
+  // A restart holds the queue until the person releases it. New turns replace the ones in it.
+  if (
+    members.some((member) => member.saved?.record.resumes) &&
+    !(await withdrawTurns(session, thread, signal))
+  )
+    return null;
   const messageIds = new Set(members.flatMap((member) => member.saved?.record.messageId ?? []));
   const atom = environmentThreadDetails.quietThreadAtom(thread);
   const until = (done: () => boolean, stop: AbortSignal, timeoutMs: number) =>
@@ -847,29 +855,6 @@ async function earlierTurn(
         ?.projection?.runs.find((entry) => entry.userMessageId === messageId);
       return run && LIVE_RUN.includes(run.status) ? run : undefined;
     };
-    const held = () => {
-      const run = live();
-      return run?.status === "queued" && run.queueHeld ? run : undefined;
-    };
-    const waiting = held();
-    if (waiting) {
-      // A restart holds the queue until the person releases it. A new turn replaces this one.
-      const refused = new AbortController();
-      void runAtomCommand(
-        appAtomRegistry,
-        threadEnvironment.cancelQueuedRun,
-        {
-          environmentId: thread.environmentId,
-          input: { threadId: thread.threadId, runId: waiting.id },
-        },
-        { reportFailure: false },
-      ).then((result) => {
-        // It may be refused because the run just moved on. That shows in the chat shortly.
-        if (result._tag !== "Success") setTimeout(() => refused.abort(), 2_000);
-      });
-      if (!(await until(() => !held(), AbortSignal.any([signal, refused.signal]), 30_000)))
-        return null;
-    }
     if (!live()) continue;
     const sent = storeInstallSelection(
       appAtomRegistry.get(atom)?.projection?.messages.find((message) => message.id === messageId)
@@ -889,6 +874,80 @@ async function earlierTurn(
   return {};
 }
 
+/**
+ * Takes this chat's Gets back out of the server's queue. A refused turn or a restart holds that
+ * queue, and anything sent after it would wait there too. False when one could not be taken back.
+ */
+async function withdrawTurns(
+  session: Session,
+  thread: ScopedThreadRef,
+  signal: AbortSignal,
+  onlyHeld = true,
+) {
+  const atom = environmentThreadDetails.quietThreadAtom(thread);
+  const withdrawn = (session.withdrawn ??= new Set());
+  const refused = new AbortController();
+  const cleared = () => {
+    const projection = appAtomRegistry.get(atom)?.projection;
+    if (!projection) return false;
+    const ours = new Set<string>([
+      ...session.items.flatMap((item) => item.messageId ?? []),
+      ...savedInstalls().flatMap((row) =>
+        !row.ended &&
+        row.environmentId === thread.environmentId &&
+        row.threadId === thread.threadId &&
+        row.messageId
+          ? row.messageId
+          : [],
+      ),
+    ]);
+    const queued = projection.runs.filter(
+      (run) =>
+        run.status === "queued" && (run.queueHeld || !onlyHeld) && ours.has(run.userMessageId),
+    );
+    for (const { id: runId, userMessageId } of queued) {
+      if (withdrawn.has(userMessageId)) continue;
+      withdrawn.add(userMessageId);
+      const mark = (from: Item["state"], to: Item["state"]) => {
+        for (const item of session.items)
+          if (item.messageId === userMessageId && item.state === from) item.state = to;
+        notify(session);
+      };
+      mark("starting", "connecting");
+      void runAtomCommand(
+        appAtomRegistry,
+        threadEnvironment.cancelQueuedRun,
+        { environmentId: thread.environmentId, input: { threadId: thread.threadId, runId } },
+        { reportFailure: false },
+      ).then((result) => {
+        if (result._tag === "Success") return;
+        // It may be refused because the run just moved on. That shows in the chat shortly.
+        withdrawn.delete(userMessageId);
+        mark("connecting", "starting");
+        setTimeout(() => refused.abort(), 2_000);
+      });
+    }
+    return !queued.length;
+  };
+  return (
+    cleared() ||
+    (await waitForAtomValue({
+      registry: appAtomRegistry,
+      atom,
+      signal: AbortSignal.any([signal, refused.signal]),
+      timeoutMs: 30_000,
+      predicate: cleared,
+    }))
+  );
+}
+
+/** The first request may still act, so a second one could install twice. Say it stopped. */
+function stopUnsent(item: Item) {
+  for (const member of item.members ?? [item])
+    if (member.saved && !member.signal.aborted) member.saved.ended ??= "stopped";
+  item.cancel();
+}
+
 async function dispatch(
   session: Session,
   item: Item,
@@ -902,10 +961,7 @@ async function dispatch(
   const atom = environmentThreadDetails.quietThreadAtom(thread);
   const earlier = await earlierTurn(thread, session, item, signal);
   if (!earlier) {
-    // The first request may still act, so a second one could install twice. Say it stopped.
-    for (const member of item.members ?? [item])
-      if (member.saved && !member.signal.aborted) member.saved.ended ??= "stopped";
-    item.cancel();
+    stopUnsent(item);
     return false;
   }
   const surviving = earlier.attach;
@@ -1094,6 +1150,8 @@ async function dispatch(
         },
       });
     } while (!terminal && !signal.aborted && item.claimed && nativeTransferActive(item.signal));
+    if (stopped && !signal.aborted && session.withdrawn?.has(messageId))
+      return await reconnect(session, item, signal, !session.mustAsk && authorized(session));
     if (stopped || !terminal) {
       if (!terminal && !signal.aborted) {
         item.failureCategory = "timeout";
@@ -1348,9 +1406,28 @@ function expireWaiting(session: Session) {
   return () => clearTimeout(timer);
 }
 
-async function reconnect(session: Session, item: Item, signal: AbortSignal) {
-  if (!(await askForAI(session, item, signal))) return false;
-  await earlierPicks(session, item, signal);
+async function reconnect(session: Session, item: Item, signal: AbortSignal, chosen = false) {
+  const thread = session.ref;
+  if (!thread) return false;
+  // Unwatched, a chat drops its runs, and a turn still in the queue would look gone.
+  const unwatch = appAtomRegistry.subscribe(
+    environmentThreadDetails.quietThreadAtom(thread),
+    () => {},
+  );
+  try {
+    if (!chosen) {
+      // Gets queued behind a refused one need the same account, so they ask along with it.
+      void withdrawTurns(session, thread, signal, false);
+      if (!(await askForAI(session, item, signal))) return false;
+    }
+    await earlierPicks(session, item, signal);
+    if (!(await withdrawTurns(session, thread, signal))) {
+      stopUnsent(item);
+      return false;
+    }
+  } finally {
+    unwatch();
+  }
   item.firstRecovery ??= "reconnect";
   return dispatch(session, item, signal, true);
 }
