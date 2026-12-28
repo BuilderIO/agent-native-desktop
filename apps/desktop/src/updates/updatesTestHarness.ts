@@ -164,7 +164,9 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         Effect.andThen(
           typeof options.quitAndInstall === "function"
             ? options.quitAndInstall(installOptions)
-            : (options.quitAndInstall ?? Effect.void),
+            : (options.quitAndInstall ?? Effect.void).pipe(
+                Effect.andThen(installOptions.onHandoff ?? Effect.void),
+              ),
         ),
       ),
     on: (eventName, listener) =>

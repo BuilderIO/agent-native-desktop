@@ -115,6 +115,7 @@ const trackSquirrelRestaging = Effect.acquireRelease(
 function schedulePlatformInstallFallback(
   platform: NodeJS.Platform,
   pending: Effect.Effect<void> | undefined,
+  onHandoff: Effect.Effect<void>,
 ): Effect.Effect<void, never, Scope.Scope> {
   if (platform !== "darwin") return Effect.void;
   // A staged handoff keeps its bounded fallback. An unfinished one must never enqueue a
@@ -135,6 +136,8 @@ function schedulePlatformInstallFallback(
     if (result.error !== undefined || result.driven === "unavailable") {
       const error = new Error(result.error ?? "Platform installer unavailable");
       autoUpdater.emit("error", error, error.message);
+    } else if (pending) {
+      yield* onHandoff;
     }
   }).pipe(Effect.forkScoped, Effect.asVoid);
 }
@@ -352,6 +355,7 @@ export class ElectronUpdater extends Context.Service<
       readonly isForceRunAfter: boolean;
       readonly canProceed?: Effect.Effect<boolean>;
       readonly onDeferred?: Effect.Effect<void>;
+      readonly onHandoff?: Effect.Effect<void>;
     }) => Effect.Effect<void, ElectronUpdaterQuitAndInstallError, Scope.Scope>;
     readonly on: <Args extends ReadonlyArray<unknown>>(
       eventName: string,
@@ -364,6 +368,7 @@ const prepareInstall = (() => {
   type Preparation = Deferred.Deferred<void, ElectronUpdaterQuitAndInstallError>;
   let current: Preparation | undefined;
   let inFlight: Preparation | undefined;
+  let expire: (() => void) | undefined;
   const failure = (cause: unknown) =>
     new ElectronUpdaterQuitAndInstallError({
       channel: autoUpdater.channel,
@@ -382,6 +387,7 @@ const prepareInstall = (() => {
     };
     const cleanup = () => {
       inFlight = undefined;
+      expire = undefined;
       native.removeListener("update-downloaded", ready);
       native.removeListener("update-not-available", unavailable);
       native.removeListener("error", fail);
@@ -395,6 +401,10 @@ const prepareInstall = (() => {
       autoUpdater.removeListener("update-downloaded", invalidate);
       invalidate();
       Deferred.doneUnsafe(staged, Effect.fail(failure(cause)));
+    };
+    expire = () => {
+      squirrelStaging = false;
+      fail(new Error("Timed out preparing the macOS update."));
     };
     const unavailable = () => fail(new Error("The downloaded macOS update is unavailable."));
     // MacUpdater closes its loopback feed on quitAndInstall. Reuse success until a new ZIP arrives.
@@ -412,19 +422,22 @@ const prepareInstall = (() => {
     return staged;
   };
 
-  // Timing out a caller cannot cancel Squirrel. Even a replacement ZIP must wait its turn.
+  // A replacement ZIP waits for the prior check to settle or expire.
   return Effect.fn("ElectronUpdater.prepareInstall")(
     function* () {
       if (!(autoUpdater instanceof MacUpdater)) return;
       // MacUpdater starts Squirrel itself on download. Do not ask the loopback feed
       // for the same ZIP again once Squirrel has verified it.
-      if (autoUpdater.autoInstallOnAppQuit && !pendingMacInstall("darwin")) return;
       if (!current && inFlight) yield* Deferred.await(inFlight).pipe(Effect.ignore);
+      if (autoUpdater.autoInstallOnAppQuit && !pendingMacInstall("darwin")) return;
       yield* Deferred.await(current ?? start());
     },
     Effect.timeoutOrElse({
       duration: "45 seconds",
-      orElse: () => Effect.fail(failure(new Error("Timed out preparing the macOS update."))),
+      orElse: () => {
+        expire?.();
+        return Effect.fail(failure(new Error("Timed out preparing the macOS update.")));
+      },
     }),
   );
 })();
@@ -524,6 +537,7 @@ export const make = ElectronUpdater.of({
     isForceRunAfter,
     canProceed,
     onDeferred,
+    onHandoff = Effect.void,
   }) {
     const platform = yield* HostProcess.Platform;
     const channel = autoUpdater.channel;
@@ -564,7 +578,8 @@ export const make = ElectronUpdater.of({
           cause,
         }),
     });
-    if (marked) yield* schedulePlatformInstallFallback(platform, pending);
+    if (marked) yield* schedulePlatformInstallFallback(platform, pending, onHandoff);
+    if (!pending) yield* onHandoff;
   }),
   on: Effect.fn("ElectronUpdater.on")(function (eventName, listener) {
     const eventTarget = autoUpdater as unknown as {

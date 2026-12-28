@@ -64,9 +64,10 @@ const makeMacHarness = (checkForUpdates?: Effect.Effect<void>) =>
     ...(checkForUpdates ? { idleSeconds: 600, checkForUpdates } : {}),
     readyForAutomaticInstall: ElectronUpdater.make.readyForAutomaticInstall,
     pauseBackends: Effect.succeed(true),
-    quitAndInstall: ElectronUpdater.make
-      .quitAndInstall({ isSilent: true, isForceRunAfter: true })
-      .pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+    quitAndInstall: (options) =>
+      ElectronUpdater.make
+        .quitAndInstall(options)
+        .pipe(Effect.provideService(HostProcess.Platform, "darwin")),
   });
 
 const startInstall = (harness: ReturnType<typeof makeHarness>, ready = true) =>
@@ -146,7 +147,8 @@ it.effect("hands off once when native staging finishes during the wait", () => {
   const harness = makeMacHarness();
   return Effect.gen(function* () {
     yield* startInstall(harness, false);
-    yield* TestClock.adjust("5 seconds");
+    yield* TestClock.adjust("15 seconds");
+    assert.notInclude(harness.installSteps, "startBackend");
     native.emit("update-downloaded");
     yield* flushCallbacks;
     assert.equal(native.quitAndInstall.mock.calls.length, 1);

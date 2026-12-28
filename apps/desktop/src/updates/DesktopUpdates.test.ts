@@ -24,6 +24,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 
+import * as Editors from "../window/UnsavedEditors.ts";
 import * as Guests from "../window/WorkspaceAppClose.ts";
 import { trackLocalModWork } from "../electron/LocalModActivity.ts";
 import { createReviewedInstaller } from "../electron/ReviewedInstaller.ts";
@@ -1587,6 +1588,7 @@ describe("DesktopUpdates", () => {
           assert.isDefined(harness.updateInProgressMarker());
 
           yield* Fiber.interrupt(installFiber);
+          assert.isTrue(harness.sentStates.at(-1)?.installRecovered);
           assert.isTrue((yield* primary.snapshot).desiredRunning);
           assert.isFalse(yield* updates.isActionActive);
           assert.equal(harness.updateRestartMarkers.size, 0);
@@ -1600,6 +1602,8 @@ describe("DesktopUpdates", () => {
     const stop = vi.fn<() => void>();
     const harness = makeHarness({ stopBackend: Effect.sync(stop) });
     return Effect.gen(function* () {
+      using _watched = vi.spyOn(Editors, "hasWatchedEditorWindows").mockReturnValue(true);
+      using discard = vi.spyOn(Editors, "confirmUnsavedEditorsQuit").mockResolvedValue(true);
       using _guests = vi.spyOn(Guests, "hasWorkspaceGuests").mockReturnValue(true);
       using _veto = vi.spyOn(Guests, "closeWorkspaceGuests").mockResolvedValue(false);
       const updates = yield* DesktopUpdates.DesktopUpdates;
@@ -1607,10 +1611,38 @@ describe("DesktopUpdates", () => {
       yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.4" }));
       assert.isFalse((yield* updates.install).accepted);
       assert.lengthOf(stop.mock.calls, 0);
+      assert.lengthOf(discard.mock.calls, 0);
+      assert.equal(harness.installRecords.size, 0);
+      assert.isNull((yield* updates.getState).errorContext);
       assert.equal(harness.quitAndInstalls(), 0);
       assert.isFalse(yield* updates.isActionActive);
     }).pipe(Effect.scoped, Effect.provide(harness.layer));
   });
+
+  it.effect("leaves an ordinary quit in control if it starts during staging", () =>
+    Effect.gen(function* () {
+      const started = yield* Deferred.make<void>();
+      const ready = yield* Deferred.make<void>();
+      const harness = makeHarness({
+        prepareInstall: Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Deferred.await(ready)),
+        ),
+      });
+      yield* Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        const state = yield* DesktopState.DesktopState;
+        yield* updates.configure;
+        yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.4" }));
+        const install = yield* updates.install.pipe(Effect.forkChild);
+        yield* Deferred.await(started);
+        yield* Ref.set(state.quitting, true);
+        yield* Deferred.succeed(ready, undefined);
+        assert.isFalse((yield* Fiber.join(install)).accepted);
+        assert.isTrue(yield* Ref.get(state.quitting));
+        assert.isEmpty(harness.installSteps);
+      }).pipe(Effect.scoped, Effect.provide(harness.layer));
+    }),
+  );
 
   it.effect("never stops the backend when Squirrel rejects the archive", () => {
     const stop = vi.fn<() => void>();
@@ -1659,6 +1691,24 @@ describe("DesktopUpdates", () => {
         assert.isUndefined(harness.updateInProgressMarker());
       }).pipe(Effect.scoped, Effect.provide(harness.layer));
     }),
+  );
+
+  it.effect.each(["win32", "linux"] as const)(
+    "does not restart servers during a slow %s quit",
+    (platform) => {
+      const harness = makeHarness({ platform, packageType: "deb" });
+      return Effect.gen(function* () {
+        const updates = yield* DesktopUpdates.DesktopUpdates;
+        const state = yield* DesktopState.DesktopState;
+        yield* updates.configure;
+        yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.4" }));
+        assert.isTrue((yield* updates.install).accepted);
+        state.quit.phase = "waiting";
+        yield* TestClock.adjust("12 seconds");
+        assert.notInclude(harness.installSteps, "startBackend");
+        assert.isTrue(yield* Ref.get(state.quitting));
+      }).pipe(Effect.scoped, Effect.provide(harness.layer));
+    },
   );
 
   it.effect("recovers a blocked quit and offers Restart again", () => {

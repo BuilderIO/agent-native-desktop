@@ -1165,6 +1165,16 @@ export const make = Effect.gen(function* () {
     { discard: true },
   ).pipe(Effect.timeoutOption("5 seconds"));
 
+  const offerRetry = (version: string, message: string): Effect.Effect<void> =>
+    promptRestart(electronDialog, environment.displayName, version, message).pipe(
+      Effect.flatMap(({ response }) =>
+        response === 0 ? installWithExpectedVersion(version).pipe(Effect.asVoid) : Effect.void,
+      ),
+      Effect.ignore,
+      Effect.forkIn(serviceScope),
+      Effect.asVoid,
+    );
+
   const recoverInstall = Effect.fn("desktop.updates.recoverInstall")(function* (
     message?: string,
   ): Effect.fn.Return<void> {
@@ -1218,7 +1228,14 @@ export const make = Effect.gen(function* () {
     ).pipe(
       Effect.andThen(
         message === undefined
-          ? Effect.void
+          ? Ref.get(updateStateRef).pipe(
+              Effect.flatMap((state) =>
+                electronWindow.sendAll(IpcChannels.UPDATE_STATE_CHANNEL, {
+                  ...state,
+                  installRecovered: true,
+                }),
+              ),
+            )
           : updateState((current) => reduceDesktopUpdateStateOnInstallFailure(current, message)),
       ),
       Effect.ensuring(finishUpdateAction("install-recovery")),
@@ -1227,13 +1244,7 @@ export const make = Effect.gen(function* () {
     yield* restoreWindow;
     if (message && Option.isSome(attempt) && attempt.value.version !== null) {
       const version = attempt.value.version;
-      yield* promptRestart(electronDialog, environment.displayName, version, message).pipe(
-        Effect.flatMap(({ response }) =>
-          response === 0 ? installWithExpectedVersion(version).pipe(Effect.asVoid) : Effect.void,
-        ),
-        Effect.ignore,
-        Effect.forkIn(serviceScope),
-      );
+      yield* offerRetry(version, message);
     }
   });
 
@@ -1314,32 +1325,44 @@ export const make = Effect.gen(function* () {
             yield* handleUpdaterError(preparation.error.value);
             return true;
           });
-          yield* electronUpdater.prepareInstall;
+          const withdraw = Effect.gen(function* () {
+            yield* Ref.set(installAttemptRef, Option.none());
+            yield* Scope.close(installScope, Exit.void);
+            yield* finishUpdateAction("install");
+            return { accepted: false, completed: false, failed: false };
+          });
+          const quitting = () =>
+            Ref.getUnsafe(desktopState.quitting) || desktopState.quit.phase !== "running";
+          const prepared = yield* Effect.exit(electronUpdater.prepareInstall);
+          if (quitting()) return yield* withdraw;
+          yield* prepared;
           if (yield* reportedFailure) {
             return { accepted: true, completed: false, failed: true };
           }
+          // A guest veto must precede the editor confirmation's pending-save discard callbacks.
+          if (
+            hasWorkspaceGuests() &&
+            (automatic || !(yield* Effect.promise(() => closeWorkspaceGuests())))
+          ) {
+            const result = yield* withdraw;
+            if (!automatic && downloadedVersion !== null && !quitting()) {
+              yield* offerRetry(
+                downloadedVersion,
+                m(msg("An open app blocked the restart. Save your work and try again.")),
+              );
+            }
+            return result;
+          }
+          if (quitting()) return yield* withdraw;
           if (hasWatchedEditorWindows()) {
             const ready = yield* Effect.promise(() =>
               automatic
                 ? flushWatchedEditors()
                 : (confirmUnsavedEditorsQuit("restart") ?? Promise.resolve(true)),
             );
-            if (!ready) {
-              yield* recoverInstall();
-              return { accepted: false, completed: false, failed: false };
-            }
+            if (!ready) return yield* withdraw;
           }
-          if (
-            hasWorkspaceGuests() &&
-            (automatic || !(yield* Effect.promise(() => closeWorkspaceGuests())))
-          ) {
-            yield* recoverInstall(
-              automatic
-                ? undefined
-                : m(msg("An open app blocked the restart. Save your work and try again.")),
-            );
-            return { accepted: false, completed: false, failed: false };
-          }
+          if (quitting()) return yield* withdraw;
           yield* Ref.set(desktopState.quitting, true);
           const marked = yield* Effect.gen(function* () {
             yield* writeUpdateRestartMarker;
@@ -1408,11 +1431,28 @@ export const make = Effect.gen(function* () {
             yield* recoverInstall();
             return { accepted: false, completed: false, failed: false };
           }
-          // Backends are already stopped here, so only re-check local activity / idle time —
-          // never confirmPause (which talks to those stopped backends and already ran pre-stop).
+          // quitAndInstall can return normally even when another listener vetoes quit.
+          const onHandoff = Effect.sleep("7 seconds").pipe(
+            Effect.andThen(
+              Effect.gen(function* () {
+                if (environment.platform !== "darwin" && desktopState.quit.phase !== "running")
+                  return;
+                const attempt = yield* Ref.get(installAttemptRef);
+                if (Option.isSome(attempt) && attempt.value.scope === installScope) {
+                  yield* recoverInstall(
+                    m(msg("Desktop stayed open. Save your work and try restarting again.")),
+                  );
+                }
+              }),
+            ),
+            Effect.forkIn(serviceScope),
+            Effect.asVoid,
+          );
+          // confirmPause talks to the stopped backends. Only re-check local activity now.
           let deferredBeforeHandoff = false;
           yield* electronUpdater
             .quitAndInstall({
+              onHandoff,
               isSilent: allowsSilentAutoInstall,
               isForceRunAfter: true,
               ...(automatic
@@ -1434,20 +1474,6 @@ export const make = Effect.gen(function* () {
           if (deferredBeforeHandoff) {
             return { accepted: false, completed: false, failed: false };
           }
-          // quitAndInstall can return normally even when another listener vetoes quit.
-          yield* Effect.sleep("7 seconds").pipe(
-            Effect.andThen(
-              Effect.gen(function* () {
-                const attempt = yield* Ref.get(installAttemptRef);
-                if (Option.isSome(attempt) && attempt.value.scope === installScope) {
-                  yield* recoverInstall(
-                    m(msg("Desktop stayed open. Save your work and try restarting again.")),
-                  );
-                }
-              }),
-            ),
-            Effect.forkIn(serviceScope),
-          );
           return { accepted: true, completed: false, failed: false };
         }).pipe(
           Effect.ensuring(

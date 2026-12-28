@@ -13,11 +13,18 @@ export type PrimaryBackendStartup =
   | { readonly _tag: "Ready" }
   | ({ readonly _tag: "Failing" } & BackendStartupFailure);
 
+export interface QuitState {
+  phase: "running" | "checking" | "holding" | "waiting" | "allowed";
+  confirmed: boolean;
+  held: boolean;
+}
+
 export class DesktopState extends Context.Service<
   DesktopState,
   {
     readonly backendReady: Ref.Ref<boolean>;
     readonly restoreAfterUpdateQuit: Ref.Ref<Effect.Effect<void>>;
+    readonly quit: QuitState;
     readonly quitting: Ref.Ref<boolean>;
     // Set by DesktopUpdates.configure, which runs before the first backend start.
     readonly canInstallUpdates: Ref.Ref<boolean>;
@@ -28,6 +35,7 @@ export class DesktopState extends Context.Service<
 
 const make = Effect.all({
   backendReady: Ref.make(false),
+  quit: Effect.sync((): QuitState => ({ phase: "running", confirmed: false, held: false })),
   quitting: Ref.make(false),
   restoreAfterUpdateQuit: Ref.make(Effect.void),
   canInstallUpdates: Ref.make(false),
