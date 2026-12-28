@@ -579,6 +579,7 @@ type Library = {
   installedProfiles: string[];
 };
 export type LocalApp = ArtcraftApp & {
+  buildThread?: string;
   localId: string;
   blocked?: boolean;
   isPrivate?: boolean;
@@ -614,12 +615,14 @@ export async function readLocalApps() {
     .filter((app) => !isDesktopHostId(app.id))
     .map((app) => {
       const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
+      if (app.draft && app.buildThread) entry.buildThread = app.buildThread;
       if (app.isPrivate) entry.isPrivate = true;
       return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
     });
 }
 
 type Tab = {
+  buildThread?: string | undefined;
   buildDraft?: DraftId | undefined;
   photo?: File;
   app: ArtcraftApp;
@@ -1464,7 +1467,7 @@ export function startLocalApp(id: string, buildDraft?: DraftId, name?: string) {
 }
 
 // Consume the pending reveal once. Showing the pane later is a user action.
-export function revealBuiltApp(id: string, draft: DraftId) {
+export function revealBuiltApp(id: string, buildThread: string) {
   if (
     session.active !== id ||
     session.appPaneHidden ||
@@ -1473,9 +1476,11 @@ export function revealBuiltApp(id: string, draft: DraftId) {
   )
     return false;
   const tab = session.tabs.find((item) => item.app.id === id);
-  if (tab?.buildDraft !== draft) return false;
+  if (tab?.buildThread !== buildThread) return false;
   patch({
-    tabs: session.tabs.map((item) => (item === tab ? { ...item, buildDraft: undefined } : item)),
+    tabs: session.tabs.map((item) =>
+      item === tab ? { ...item, buildDraft: undefined, buildThread: undefined } : item,
+    ),
   });
   return true;
 }
@@ -1543,6 +1548,7 @@ async function loadLocalTab(app: LocalApp): Promise<Tab> {
       })
     : { url: "", crossOriginIsolated: false, downloads: false };
   return {
+    buildThread: app.buildThread,
     app: "blocked" in edition ? { ...app, blocked: true } : app,
     url: edition.url,
     version: "",
@@ -1604,6 +1610,12 @@ export async function openLocalApp(app: LocalApp, publish = false) {
   recordLaunch(app.id, "local");
   setEditor(app.id);
   if (publish && canPublishApp(app)) patch({ appPublication: "prepare" });
+}
+
+export function attachBuildThread(app: LocalApp, buildThread: string) {
+  patch({
+    tabs: session.tabs.map((tab) => (tab.app === app ? { ...tab, buildThread } : tab)),
+  });
 }
 
 export function updateLocalApp(

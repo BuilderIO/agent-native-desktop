@@ -6,6 +6,7 @@ import {
   fulfillGuestFrameFocus,
   registerAppCaptureTarget,
 } from "@agent-native/shell";
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -48,6 +49,7 @@ import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { MenuItem, MenuSeparator } from "../ui/menu";
 import {
+  attachBuildThread,
   canPublishApp,
   takeAppPublication,
   reviewAppListing,
@@ -207,6 +209,7 @@ export function LocalAppEditor({
   crossOriginIsolated = false,
   downloads = false,
   buildDraft,
+  buildThread,
   actionsHost,
   visible = true,
   chatVisible,
@@ -216,6 +219,7 @@ export function LocalAppEditor({
   crossOriginIsolated?: boolean | undefined;
   downloads?: boolean | undefined;
   buildDraft?: DraftId | undefined;
+  buildThread?: string | undefined;
   actionsHost: HTMLDivElement | null;
   visible?: boolean;
   chatVisible: boolean;
@@ -283,16 +287,30 @@ export function LocalAppEditor({
     });
   }
 
+  const promotedKey =
+    buildDraft && promoted && thread?.latestRun ? scopedThreadKey(promoted) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist the promoted chat with its workspace before the agent writes any files.
+  useEffect(() => {
+    if (!promotedKey || buildThread || app.saved || liveTab(app.id)?.app !== app) return;
+    attachBuildThread(app, promotedKey);
+    void source({ action: "localStartBuild", id, buildThread: promotedKey }).catch(() => {
+      toastManager.add({
+        type: "error",
+        title: gt`Couldn’t finish this step. Try again or review your changes.`,
+      });
+    });
+  }, [app, buildThread, promotedKey, gt, id]);
+
   // A completed turn can be a question or a plan. Only a validated snapshot
   // from this draft's own promoted thread may open the preview.
   const buildRun =
     !blocked &&
-    buildDraft &&
+    !app.saved &&
+    buildThread &&
     chatVisible &&
     !writing &&
     target?.kind === "server" &&
-    promoted?.threadId === target.threadRef.threadId &&
-    promoted.environmentId === target.threadRef.environmentId &&
+    buildThread === scopedThreadKey(target.threadRef) &&
     !thread?.hasPendingApprovals &&
     !thread?.hasPendingUserInput &&
     thread?.latestRun?.status === "completed"
@@ -433,7 +451,7 @@ export function LocalAppEditor({
       current = false;
     };
   }, [buildRun, id, gt, recoverBuild, stopIfBlocked]);
-  const staged = buildDraft && ready?.run === buildRun ? ready.edition : null;
+  const staged = ready?.run === buildRun ? ready.edition : null;
   const acceptVerifiedPreview = useStableCallback((next: LocalAppEdition) => {
     acceptPreview(next);
   });
@@ -463,7 +481,7 @@ export function LocalAppEditor({
     [id, acceptVerifiedPreview, withdrawVerifiedPreview],
   );
   function revealPreview() {
-    if (!buildDraft || !staged || !revealBuiltApp(app.id, buildDraft)) return;
+    if (!staged || !buildThread || !revealBuiltApp(app.id, buildThread)) return;
     acceptPreview(staged);
   }
 
@@ -874,9 +892,16 @@ export function LocalAppEditor({
 
   function bindChat(node: HTMLDivElement | null) {
     if (!node) return;
-    return registerMenuAction(`launcher.localChat.${app.id}`, () => {
+    const unregisterDelete = registerMenuAction(`launcher.deleteBuild.${app.id}`, () => {
+      if (!busy && !writing && !app.saved && attached) void change("localRemove");
+    });
+    const unregisterChat = registerMenuAction(`launcher.localChat.${app.id}`, () => {
       if (!busy) void run(toggleChat, gt`Could not open the app workspace.`);
     });
+    return () => {
+      unregisterChat();
+      unregisterDelete();
+    };
   }
   function options(publishing?: ReactNode) {
     return (

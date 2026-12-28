@@ -223,6 +223,23 @@ it("rejects a previous preview even when another window has previewed the latest
   expect(await (await apps.serve(new Request(await apps.open(id)))).text()).toBe("second");
 });
 
+it("keeps the first build chat discoverable across restarts even before the first file", async () => {
+  await using root = await temp();
+  const apps = launcher(root.path);
+  const { id, workspace } = await apps.create();
+  await apps.create();
+  await apps.startBuild(id, "local:daymark");
+  const reopened = launcher(root.path);
+  expect(await reopened.list()).toMatchObject([{ id, draft: true, buildThread: "local:daymark" }]);
+  expect(await reopened.list(true)).toEqual([]);
+  const file = join(workspace, "public/partial.js");
+  await NodeFSP.writeFile(file, "unfinished");
+  expect(await launcher(root.path).list()).toMatchObject([{ id, buildThread: "local:daymark" }]);
+  await reopened.remove(id);
+  expect(await apps.list()).toEqual([]);
+  expect(await NodeFSP.readFile(file, "utf8")).toBe("unfinished");
+});
+
 it("recovers unfinished work after a failed first save, without reviving removed drafts", async () => {
   await using root = await temp();
   const { apps, id, index, workspace } = await setup(root.path);

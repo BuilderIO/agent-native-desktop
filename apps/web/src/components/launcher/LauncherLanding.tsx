@@ -70,6 +70,7 @@ export function LauncherLanding() {
         key={editor.app.id}
         tab={`editor:${editor.app.id}`}
         name={editor.app.name}
+        buildThread={editor.buildThread}
         openingJobs={editor.openingJobs}
         entry={null}
       />
@@ -112,7 +113,9 @@ function AppRecent({
   name,
   entry,
   openingJobs,
+  buildThread,
 }: {
+  buildThread?: string | undefined;
   tab: LauncherTabKey;
   name: string;
   entry: ShellAppEntry | null;
@@ -142,7 +145,7 @@ function AppRecent({
       const project = bound?.project ?? (await scratch.openScratchProject(environment));
       if (!current()) return;
       if (!project) return null;
-      ref = await appThread(project, tab, name, entry, bound?.project.id);
+      ref = await appThread(project, tab, name, entry, bound?.project.id, buildThread);
       if (!current()) return;
       if (bound?.workspace && id && takeFreshAppThread(ref)) {
         setEditor(id, true, { source: bound.workspace });
@@ -152,6 +155,7 @@ function AppRecent({
     const saved = readThreadLayout(key);
     if (saved && !useLauncherThreads.getState().has(key)) visitThreadTabs(key, saved);
     const chat =
+      key === buildThread ||
       (openingJobs && bindOpeningModJobs(modJobStore, openingJobs, ref)) ||
       (useLauncherThreads.getState().get(key)?.chat ??
         (!!entry && currentWorkspaceAppMode() === "panel"));

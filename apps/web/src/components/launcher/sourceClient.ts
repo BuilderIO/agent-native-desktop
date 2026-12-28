@@ -169,6 +169,7 @@ type Request = {
     | "localPreview"
     | "localOpen"
     | "localSave"
+    | "localStartBuild"
     | "localRename"
     | "localDiscard"
     | "localRollback"
@@ -384,6 +385,7 @@ type Request = {
   expiresAt?: number;
   cancel?: boolean;
   hold?: boolean;
+  buildThread?: string;
   displayName?: string;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
@@ -573,6 +575,7 @@ type Reply = Partial<SourceStatus> & {
     updatedAt: number;
     canRollback: boolean;
     draft?: boolean;
+    buildThread?: string;
   }>;
   url?: string;
   crossOriginIsolated?: boolean;

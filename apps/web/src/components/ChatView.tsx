@@ -1,3 +1,5 @@
+import { CircleStopIcon } from "lucide-react";
+import { Button } from "./ui/button";
 import { newSideChatOptions } from "../newSideChatOptions";
 import { isInstallThread } from "./launcher/installSession";
 import { PendingInstalls, isStoreTurn, useHasPendingInstalls } from "./launcher/InstallStatus";
@@ -694,9 +696,10 @@ export default function ChatView(props: ChatViewProps) {
   const launcherChat = use(LauncherSideChatContext) && !embedded;
   // A library editor whose app pane is hidden leaves this chat as the only pane.
   const library = useLibrary();
-  const buildDraft = launcherChat
-    ? library.tabs.find((tab) => tab.app.id === library.active)?.buildDraft
+  const editorTab = launcherChat
+    ? library.tabs.find((tab) => tab.app.id === library.active)
     : undefined;
+  const buildDraft = editorTab?.buildDraft;
   const editorPaneHidden = launcherChat && library.appPaneHidden;
   const compactComposer = workspaceCompact || (launcherChat && !editorPaneHidden);
   const view = useOwnerWindow();
@@ -4128,6 +4131,14 @@ export default function ChatView(props: ChatViewProps) {
   };
   const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
   const onComposerResumeStable = useStableCallback(onResume);
+  const stoppedBuild =
+    editorTab?.buildThread === routeThreadKey &&
+    !isWorking &&
+    (activeLatestRun?.status === "interrupted" ||
+      activeLatestRun?.status === "cancelled" ||
+      activeLatestRun?.status === "failed")
+      ? editorTab.app
+      : null;
   const onComposerCompactContextStable = useStableCallback(onCompactContext);
   // Rebuilt on every item update but only read from key handlers, so the composer can skip those.
   const readPromptHistoryStable = useStableCallback(readPromptHistory);
@@ -5077,7 +5088,65 @@ export default function ChatView(props: ChatViewProps) {
                             />
                           </Suspense>
                         )}
+                      {stoppedBuild && (
+                        <ComposerBannerStack
+                          detached
+                          items={[
+                            {
+                              id: "stopped-build",
+                              variant: activeLatestRun?.status === "failed" ? "error" : "warning",
+                              icon: <CircleStopIcon />,
+                              title:
+                                activeLatestRun?.status === "failed"
+                                  ? gt`Build failed`
+                                  : gt({ context: "agent status" })`Stopped`,
+                              description: stoppedBuild.name,
+                              actions: (
+                                <>
+                                  <Button
+                                    size="xs"
+                                    variant="ghost"
+                                    disabled={!canOperateThread || isSendBusy || isResuming}
+                                    onClick={() =>
+                                      dispatchMenuAction(`launcher.deleteBuild.${stoppedBuild.id}`)
+                                    }
+                                  >
+                                    {gt`Delete`}
+                                  </Button>
+                                  <Button
+                                    size="xs"
+                                    disabled={
+                                      !canOperateThread ||
+                                      isResuming ||
+                                      isRevertingCheckpoint ||
+                                      isSendBusy ||
+                                      threadDetailLoading ||
+                                      activeEnvironmentUnavailable ||
+                                      !!missingWorkspace ||
+                                      !!activePendingApproval ||
+                                      !!activePendingUserInput ||
+                                      (resumableRunId !== null && !resumeAvailable)
+                                    }
+                                    onClick={() => {
+                                      if (resumableRunId !== null) void onResume();
+                                      else
+                                        void deliverAppChat({
+                                          prompt: gt`Continue`,
+                                          submit: true,
+                                          reveal: true,
+                                        });
+                                    }}
+                                  >
+                                    {gt`Resume`}
+                                  </Button>
+                                </>
+                              ),
+                            },
+                          ]}
+                        />
+                      )}
                       {launcherChat &&
+                      !editorTab?.buildThread &&
                       !buildDraft &&
                       composerMounted &&
                       !isWorking &&
@@ -5189,7 +5258,7 @@ export default function ChatView(props: ChatViewProps) {
                                   queuedRunEdit.isSaving ||
                                   isResuming
                                 }
-                                canResume={resumeAvailable}
+                                canResume={resumeAvailable && !stoppedBuild}
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
                                   !canOperateThread

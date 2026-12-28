@@ -62,6 +62,23 @@ describe("desktop app shortcut destination", () => {
     expect(target?.key).toBe(key(recent));
   });
 
+  it("returns to a stopped first build after restart instead of a newer empty chat", () => {
+    const projectId = ProjectId.make("daymark");
+    const build = { ...recent, projectId, originApp: null };
+    const empty = { ...thread("empty", 80), projectId, originApp: null };
+    const target = pick({
+      source: "launcher",
+      appKey: "local:daymark",
+      editor: true,
+      projectId,
+      buildThread: key(build),
+      resumeWindow: { now: APP_THREAD_RESUME_WINDOW_MS + 1000 },
+      threads: [empty, build],
+      launchTab: () => "editor:local:daymark",
+    });
+    expect(target?.key).toBe(key(build));
+  });
+
   it("reuses the original editor pin after a restart, even when another app was focused", () => {
     const editor = {
       editor: true,

@@ -87,6 +87,7 @@ export interface GitHubImport {
 }
 
 interface State {
+  buildThread?: string;
   displayName?: string | undefined;
   github?: GitHubImport | undefined;
   saved?: Edition | undefined;
@@ -621,7 +622,7 @@ async function draftName(dir: string, state: State) {
   const metadata = await readFile(join(workspace, "app.json"), 16 * 1024)
     .then((data) => data.toString())
     .catch(() => "");
-  if (!state.preview && metadata === starterMetadata) {
+  if (!state.buildThread && !state.preview && metadata === starterMetadata) {
     const files = await NodeFSP.readdir(workspace);
     const site = await directory(join(workspace, "public")).catch(() => undefined);
     if (
@@ -749,11 +750,17 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
               updatedAt: item.state.updatedAt,
               canRollback: false,
               draft: true,
+              ...(item.state.buildThread ? { buildThread: item.state.buildThread } : {}),
             });
         }
       }
       return apps.sort((a, b) => b.updatedAt - a.updatedAt);
     },
+
+    startBuild: change(async (dir, state, _id, buildThread: string) => {
+      if (state.saved || state.buildThread) return;
+      await publish(dir, state, { ...state, buildThread });
+    }),
 
     rename: change(async (dir, state, _id, name: string) => {
       if (!state.saved) throw new Error("Save this app before renaming it.");

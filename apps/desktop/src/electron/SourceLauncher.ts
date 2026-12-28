@@ -491,6 +491,7 @@ export const sourceRequest = Schema.Struct({
     "localRollback",
     "localRemove",
     "localExport",
+    "localStartBuild",
     "localRename",
     "localViewOpen",
     "localViewBounds",
@@ -715,6 +716,7 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.optional(Schema.String.check(Schema.isMaxLength(800_000))),
     }),
   ),
+  buildThread: Schema.optional(Schema.String.check(Schema.isMaxLength(512))),
   displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
   selectedChange: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -2385,6 +2387,7 @@ export function createSourceLauncher(
       inactivePreviewId,
       chatSave,
       reviewedUrl,
+      buildThread,
       displayName,
       frequency,
       id,
@@ -3856,6 +3859,10 @@ export function createSourceLauncher(
     if (action.startsWith("local")) {
       if (!id) throw new Error("Choose a local app.");
       switch (action) {
+        case "localStartBuild":
+          if (!buildThread) throw new Error("Missing app conversation.");
+          await apps.startBuild(id, buildThread);
+          break;
         case "localRename":
           await apps.rename(id, displayName ?? "");
           break;

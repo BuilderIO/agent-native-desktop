@@ -55,6 +55,7 @@ export function resolveAppShortcutThread(
     environmentId: EnvironmentId;
     appKey: string;
     projectId?: ProjectId;
+    buildThread?: string | undefined;
     editor?: boolean;
     /** When set, a chat with no meaningful activity in the last 12 hours is not resumed. */
     resumeWindow?: { now: number };
@@ -96,6 +97,9 @@ export function resolveAppShortcutThread(
     if (best?.pinned && !pinned) continue;
     const threadRef = { environmentId, threadId: thread.id };
     const key = scopedThreadKey(threadRef);
+    // An unfinished app owns its build chat even after the ordinary resume window expires.
+    if (input.projectId && input.buildThread === key)
+      return { key, target: { kind: "server", threadRef } as const, pinned, visited: 0 };
     if (!matches(key, thread.originApp)) continue;
     const activity = input.resumeWindow && threadMeaningfulActivityAt(thread);
     if (

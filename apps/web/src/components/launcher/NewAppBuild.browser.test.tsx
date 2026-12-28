@@ -7,6 +7,7 @@ import { scopedThreadKey, scopeProjectRef } from "@t3tools/client-runtime/enviro
 import { expect, it, vi } from "vite-plus/test";
 import {
   dispatchedCommands,
+  emitThreadEvent,
   ENVIRONMENT_ID,
   PROJECT_ID,
   launchFakeThread,
@@ -16,6 +17,8 @@ import {
 import { act } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { page, userEvent } from "vite-plus/test/browser";
+import { provideEditableAppProject } from "~/lib/editableAppProject";
+import { readProject, waitForThreadShell } from "~/state/entities";
 import { readThreadLayout } from "~/appChatStore";
 
 vi.mock(
@@ -38,6 +41,7 @@ vi.mock("./publicationChat", () => ({
 }));
 const mock = vi.hoisted(() => ({
   saves: 0,
+  buildThread: "",
   preview: vi.fn(async () => ({ url: "data:text/html,<h1>Reading list</h1>" })),
 }));
 vi.mock("./sourceClient", async (original) => ({
@@ -53,6 +57,10 @@ vi.mock("./sourceClient", async (original) => ({
       return { changed: true };
     }
     if (action === "localOpen") return { url: "data:text/html,<h1>Saved reading list</h1>" };
+    if (action === "localList" && mock.buildThread)
+      return {
+        apps: [{ id: "reading", name: "Daymark", draft: true, buildThread: mock.buildThread }],
+      };
     if (action === "localList")
       return {
         apps:
@@ -86,6 +94,7 @@ vi.mock(import("./useSourceChat"), async (original) => ({
 
 function setup() {
   mock.saves = 0;
+  mock.buildThread = "";
   mock.preview.mockReset();
   return {
     [Symbol.dispose]() {
@@ -249,4 +258,48 @@ it("opens the first working preview, respects a closed pane and saves the app", 
     active: "editor:local:reading",
     chat: true,
   });
+});
+
+it("reopens an interrupted build from My Apps and resumes the original run", async () => {
+  using _fixture = setup();
+  const history = threadWithHistory("daymark", 1);
+  const ref = { environmentId: ENVIRONMENT_ID, threadId: history.id };
+  mock.buildThread = scopedThreadKey(ref);
+  await using launcher = await renderLocalApp(history);
+  const { button, router } = launcher;
+  using _binding = {
+    [Symbol.dispose]: provideEditableAppProject(async () => ({
+      project: readProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID))!,
+    })),
+  };
+  const run = { ...history.runs[0]!, status: "interrupted" as const };
+  await act(() => {
+    launchFakeThread({ ...history, runs: [run] });
+  });
+  expect(await waitForThreadShell(ref)).toBe(true);
+  await button("Daymark").click();
+  await expect.element(button("Resume")).toBeEnabled();
+  expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${history.id}`);
+  await expect.element(button("Delete")).toBeEnabled();
+  expect(mock.preview).not.toHaveBeenCalled();
+  await button("Resume").click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ threadId: history.id, manualContinuationOfRunId: run.id }),
+    ),
+  );
+  const retry = threadWithHistory("daymark", 2);
+  const failed = { ...retry.runs[1]!, status: "failed" as const };
+  await act(async () => {
+    launchFakeThread({ ...retry, runs: [run, failed] });
+    await emitThreadEvent(history.id, { type: "run.created", payload: failed });
+  });
+  await expect.element(page.getByText("Build failed", { exact: true })).toBeVisible();
+  expect(mock.preview).not.toHaveBeenCalled();
+  const completed = threadWithHistory("daymark", 3).runs[2]!;
+  await act(async () => {
+    launchFakeThread({ ...retry, runs: [run, failed, completed] });
+    await emitThreadEvent(history.id, { type: "run.created", payload: completed });
+  });
+  await expect.element(button("Keep")).toBeEnabled();
 });

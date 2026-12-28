@@ -43,12 +43,13 @@ export function appThread(
   title: string,
   entry: ShellAppEntry | null,
   matchProjectId?: ProjectId,
+  buildThread?: string,
 ) {
   const key = JSON.stringify([project.environmentId, tab]);
   const existing = opening.get(key);
   if (existing) return existing;
-  const pending = findOrCreate(project, tab, title, entry, matchProjectId).finally(() =>
-    opening.delete(key),
+  const pending = findOrCreate(project, tab, title, entry, matchProjectId, buildThread).finally(
+    () => opening.delete(key),
   );
   opening.set(key, pending);
   return pending;
@@ -60,6 +61,7 @@ async function findOrCreate(
   title: string,
   entry: ShellAppEntry | null,
   matchProjectId: ProjectId | undefined,
+  buildThread: string | undefined,
 ) {
   const { environmentId } = project;
   const store = useComposerDraftStore.getState();
@@ -71,6 +73,7 @@ async function findOrCreate(
     appKey: originApp ?? editor,
     ...(matchProjectId !== undefined && { projectId: matchProjectId }),
     editor: !entry,
+    buildThread,
     resumeWindow: { now: Date.now() },
     threads: readThreadShells(),
     drafts: store.draftThreadsByThreadKey,
