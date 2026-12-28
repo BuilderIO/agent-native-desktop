@@ -50,11 +50,15 @@ const canvasDiscussionPrefix = `${ASSISTANT_DISCUSSION_THREAD_PREFIX}canvas-`;
 export const isCanvasDiscussion = (id: string) => id.startsWith(canvasDiscussionPrefix);
 // The installed Excalidraw comment mod only has permission to share text and labels.
 export const isCanvasEditor = (app: string) => app === "figcraft" || app === "photocraft";
+const textPrefix = canvasDiscussionPrefix + "text-";
+export const isCanvasText = (id: string) => id.startsWith(textPrefix);
 const readPrefix = canvasDiscussionPrefix + "read-";
 export const isCanvasRead = (id: string) => id.startsWith(readPrefix);
 export const assistantDiscussionThreadPrefix = (app: string, isolated = false) =>
-  isolated && app === "figcraft"
-    ? readPrefix
+  app === "figcraft"
+    ? isolated
+      ? readPrefix
+      : textPrefix
     : app === "posthog"
       ? `${ASSISTANT_DISCUSSION_THREAD_PREFIX}posthog-`
       : ASSISTANT_DISCUSSION_THREAD_PREFIX;

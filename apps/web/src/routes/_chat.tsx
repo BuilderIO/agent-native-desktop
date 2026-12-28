@@ -41,12 +41,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { useAtomValue } from "@effect/atom-react";
 import { primaryServerProvidersAtom } from "~/state/server";
-import {
-  editorRecipients,
-  selectNativeAssistantModel,
-  selectExternalAssistantModel,
-  supportsCanvas,
-} from "@t3tools/shared/alwaysOnPolicy";
+import { editorRecipients, isCanvasRead } from "@t3tools/shared/alwaysOnPolicy";
 import { m } from "~/i18n/messages";
 import { grantSelectedChartRead } from "~/components/launcher/editorBridge";
 import { threadEnvironment } from "~/state/threads";
@@ -173,7 +168,6 @@ const getWorkspaceAppConfig = (environmentId: EnvironmentId, profileId: string) 
 function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: boolean) {
   const router = useRouter();
   const providers = useAtomValue(primaryServerProvidersAtom);
-  const configured = usePrimarySettings((settings) => settings.defaultModelSelection);
   const defaultEnabled = usePrimarySettings((settings) => settings.alwaysOnAgentEnabled);
   const activeEnvironmentId = isElectron ? environmentId : null;
   const { data: state } = useAlwaysOnStateForEnvironment(activeEnvironmentId);
@@ -214,7 +208,7 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
         ),
       );
       const ref = { environmentId: activeEnvironmentId, threadId };
-      bindCanvas?.(threadId);
+      if (isCanvasRead(threadId)) bindCanvas?.(threadId);
       // The prompt and its live answer belong in the visible chat beside the app.
       void showAppMention(router, appKey, ref);
       if (appKey.startsWith("editor:") && response) {
@@ -253,28 +247,15 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
         : [],
     );
     const addresses = editorRecipients(providers, state.bots);
-    const capable = (id: string | undefined) =>
-      supportsCanvas(providers.find((provider) => provider.instanceId === id));
-    const canvasHandles = new Set(
-      addresses.filter((a) => capable(a.editorProvider)).map((a) => a.handle),
-    );
-    for (const bot of state.bots) {
-      const model =
-        bot.modelSelection && bot.modelSelection.instanceId !== "hermes"
-          ? bot.modelSelection
-          : (selectExternalAssistantModel(bot.externalProvider, providers) ??
-            selectNativeAssistantModel(configured, providers));
-      if (bot.handle && capable(model?.instanceId)) canvasHandles.add(bot.handle);
-    }
     return registerWorkspaceAppAssistantMentions({
       environmentId: activeEnvironmentId,
       assistants,
       editorRecipients: addresses,
-      canvasHandles: new Map([["figcraft", canvasHandles]]),
+      canvasApps: new Set(["figcraft"]),
       editorsOnly: !enabled,
       deliver: (appId, appKey, mention) => deliver(appId, appKey, mention),
     });
-  }, [activeEnvironmentId, state, enabled, defaultEnabled, providers, configured]);
+  }, [activeEnvironmentId, state, enabled, defaultEnabled, providers]);
 }
 
 function ChatRouteLayout() {

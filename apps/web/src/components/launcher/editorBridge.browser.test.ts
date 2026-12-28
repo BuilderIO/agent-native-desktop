@@ -377,7 +377,7 @@ it.each([
     environmentId: EnvironmentId.make("local"),
     editorsOnly: true,
     assistants: [],
-    canvasHandles: new Map([[app, new Set(["editor-codex"])]]),
+    canvasApps: new Set([app]),
     editorRecipients: [
       { name: "Other", handle: "editor-pi", editorProvider: ProviderInstanceId.make("pi") },
       { name: "Local", handle: "editor-codex", editorProvider: ProviderInstanceId.make("codex") },

@@ -844,7 +844,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
       )
         return false;
       const anchor = app === "figcraft" && isPin(pin) ? pin : undefined;
-      const pinned = typeof handle === "string" && target.canvasHandles?.get(app)?.has(handle);
+      const pinned = target.canvasApps?.has(app);
       if (app === "figcraft" && pinned && !anchor) return false;
       if (
         anchor &&

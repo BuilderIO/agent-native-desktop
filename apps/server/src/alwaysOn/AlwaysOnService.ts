@@ -343,6 +343,23 @@ const make = Effect.gen(function* () {
     return saved;
   });
 
+  const discussionModel = Effect.fn("AlwaysOnService.discussionModel")(function* (
+    bot: AlwaysOnBot,
+  ) {
+    const pinned =
+      bot.threadId !== null
+        ? yield* threads
+            .getThreadShell(bot.threadId)
+            .pipe(
+              Effect.mapError((cause) =>
+                failure("Could not read the assistant's configured model.", { cause }),
+              ),
+            )
+        : null;
+    return pinned?.modelSelection && pinned.modelSelection.instanceId !== "hermes"
+      ? pinned.modelSelection
+      : yield* resolveModel(bot);
+  });
   const launchThread = Effect.fn("AlwaysOnService.launchThread")(function* (
     bot: AlwaysOnBot,
     source?: {
@@ -354,21 +371,9 @@ const make = Effect.gen(function* () {
     const { projectId } = yield* folders.ensureScratchProject.pipe(
       Effect.mapError((cause) => failure("Could not prepare a folder for the bot.", { cause })),
     );
-    const pinned =
-      source && !source.model && bot.threadId !== null
-        ? yield* threads
-            .getThreadShell(bot.threadId)
-            .pipe(
-              Effect.mapError((cause) =>
-                failure("Could not read the assistant's configured model.", { cause }),
-              ),
-            )
-        : null;
-    const model =
-      source?.model ??
-      (pinned?.modelSelection && pinned.modelSelection.instanceId !== "hermes"
-        ? pinned.modelSelection
-        : yield* resolveModel(bot));
+    const model = source
+      ? (source.model ?? (yield* discussionModel(bot)))
+      : yield* resolveModel(bot);
     const threadId = source?.threadId ?? ThreadId.make(`always-on-${bot.id}`);
     yield* threadLaunch
       .launch({
@@ -567,7 +572,7 @@ const make = Effect.gen(function* () {
           code: "notFound",
         });
       }
-      const candidate = pin ? yield* resolveModel(bot) : undefined;
+      const candidate = pin ? yield* discussionModel(bot) : undefined;
       const model =
         candidate &&
         supportsCanvas(
@@ -601,8 +606,8 @@ const make = Effect.gen(function* () {
               bot,
               discussionThreadId,
               input.source.label,
-              model?.instanceId ?? input.editorProvider,
-              model,
+              candidate?.instanceId ?? input.editorProvider,
+              candidate,
             )
           : yield* ensureBotLocked(bot.id);
       if (threadId === null || projectId === null)
