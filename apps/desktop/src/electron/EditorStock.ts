@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Release stock is verified, unpacked and activated on disk before Electron serves it.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -197,11 +198,7 @@ type Fetch = (url: string, init: RequestInit) => Promise<Response>;
 // Release stock fetched on Get. root/<id>/<archive sha256>/ holds each verified copy and
 // root/<id>/active.json names the one in use. A new copy is published only after every
 // check passes; the copy in use and the one before it stay on disk.
-export function createStockDownloads(
-  root: string,
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Stream the public release without Electron session cookies.
-  fetchStock: Fetch = (url, init) => fetch(url, init),
-) {
+export function createStockDownloads(root: string, fetchStock: Fetch = fetchStoreDownload) {
   const running = new Map<string, Promise<BundledStock>>();
   const appDir = (id: string) => NodePath.join(root, id);
   const pointer = (id: string) => NodePath.join(appDir(id), "active.json");

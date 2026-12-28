@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- managed editions live inside this launcher's isolated desktop profile.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import { ReviewedError } from "./ReviewedFailure.ts";
 import { createMailCraftApp, nativeMailCraftSpec, readBrowserMailbox } from "./MailCraftApp.ts";
 import { personalRequest } from "@t3tools/shared/personalApps";
@@ -1467,7 +1468,7 @@ export function createSourceLauncher(
   const team = createModCatalog(
     NodePath.join(root, "team-catalog"),
     gitDir,
-    undefined,
+    fetchStoreDownload,
     hostCapabilities,
   );
   const base = store.list()[0]!.base;
@@ -3831,7 +3832,7 @@ export function createSourceLauncher(
           confirmInstall: async (target) => {
             if (revision && !target.isPrivate)
               await verifyPublicGitHubRevision(
-                fetch,
+                fetchStoreDownload,
                 target.owner,
                 target.name,
                 target.revision,

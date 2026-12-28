@@ -1,5 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified archive entries directly into Electron responses.
 import { microsoftTodoHtml, todoImportScript } from "./MicrosoftTodoPage.ts";
+import { connectionFailure } from "@agent-native/shell/storeDownload";
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import {
   productivityConnections,
   rewritePluginRunner,
@@ -644,8 +646,7 @@ async function download(
 ) {
   const timeout = AbortSignal.timeout(120_000);
   const signal = cancel ? AbortSignal.any([timeout, cancel]) : timeout;
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Stream the public release without Electron session cookies.
-  const response = await fetch(release.url, {
+  const response = await fetchStoreDownload(release.url, {
     credentials: "omit",
     signal,
   });
@@ -1170,7 +1171,12 @@ export function createLauncherPackages(
             transfer?.signal,
             current ? undefined : transfer?.beforeApply,
           ).catch((cause: unknown) => {
-            if (!release.teamOnly || transfer?.signal.aborted) throw cause;
+            if (
+              !release.teamOnly ||
+              transfer?.signal.aborted ||
+              (cause instanceof Error && connectionFailure(cause.message))
+            )
+              throw cause;
             throw new Error("The Agent Native download failed. Try again.", { cause });
           }));
         // A closed tab only speaks for its window. Check every frame after the download,

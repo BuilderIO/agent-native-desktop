@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone release needs a real executable, adjacent assets and lifecycle signals.
 // oxlint-disable effecttsgo/global-date -- Bounded polling for a leftover server runs outside any Effect fiber.
 // oxlint-disable effecttsgo/global-timers -- Startup waits and leftover polling run at a child process boundary outside any Effect fiber.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as NodeSqlite from "node:sqlite";
 import { isObject } from "effect/Predicate";
 import { directory as checkDirectory, readJson } from "./SourceModStore.ts";
@@ -317,8 +318,7 @@ async function runtimeFor(
     NodePath.join(base, `.install-${process.pid}-`),
   );
   const archive = NodePath.join(scratch.path, "release.tar.gz");
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Public release download without Electron cookies.
-  const response = await fetch(spec.archive, {
+  const response = await fetchStoreDownload(spec.archive, {
     credentials: "omit",
     signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
   });
