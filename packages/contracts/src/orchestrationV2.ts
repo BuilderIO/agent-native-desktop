@@ -3905,6 +3905,7 @@ export const OrchestrationV2Command = Schema.Union([
     restartContinuationOfRunId: Schema.optional(RunId),
     usageLimitContinuationOfRunId: Schema.optional(RunId),
     manualContinuationOfRunId: Schema.optional(RunId),
+    expectedStoppedRunId: Schema.optional(Schema.NullOr(RunId)),
     steerFollowUpOfRunId: Schema.optional(RunId),
     steerFollowUpAfterRunOrdinal: Schema.optional(NonNegativeInt),
     usageLimitRecoveryRequestId: Schema.optional(CommandId),
@@ -3991,6 +3992,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.start"),
+    modelSelection: Schema.optional(ModelSelection),
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,

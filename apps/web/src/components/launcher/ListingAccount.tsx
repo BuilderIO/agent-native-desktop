@@ -4,19 +4,16 @@ import { ChevronLeftIcon } from "lucide-react";
 import { Button } from "../ui/button";
 import { cn } from "~/lib/utils";
 import { COLLAPSED_SIDEBAR_TITLEBAR_INSET_CLASS } from "~/workspaceTitlebar";
-import { isChatShown, useLibrary } from "./library";
+import { useLibrary } from "./library";
 
 // Signing in is a temporary full-page detour. Keep the editor and the exact
 // listing mounted so returning doesn't discard changes or select another chat.
 export function useLauncherPresentation() {
   const launcher = useLibrary();
-  const { active, proposalMessage, proposalWorkspace, appPublication } = launcher;
   const workspaceApp = useWorkspaceApp();
-  const signingIn =
-    workspaceApp?.catalogId === "dispatch" &&
-    !!active &&
-    isChatShown(launcher) &&
-    ((!!proposalMessage && !!proposalWorkspace) || typeof appPublication === "object");
+  // Normal tab switches clear the active editor. Sync and Publish keep it
+  // mounted behind the account page, even when the chat pane is closed.
+  const signingIn = workspaceApp?.catalogId === "dispatch" && !!launcher.active;
   return { launcher, workspaceApp, signingIn, editorChatOpen: launcher.sideChat && !signingIn };
 }
 

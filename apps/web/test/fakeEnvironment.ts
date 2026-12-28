@@ -325,7 +325,14 @@ function shellOf(thread: FakeThread): OrchestrationV2ThreadShell {
     latestRunId: latest?.id ?? null,
     activeRunId: null,
     // Idle reads as waiting on the user, which shows a per-second duration in the sidebar.
-    status: latest ? "completed" : "idle",
+    status:
+      latest?.status === "interrupted" ||
+      latest?.status === "failed" ||
+      latest?.status === "cancelled"
+        ? latest.status
+        : latest
+          ? "completed"
+          : "idle",
     pendingRuntimeRequest:
       thread.runtimeRequests?.find((request) => request.status === "pending") ?? null,
     latestVisibleMessage: null,

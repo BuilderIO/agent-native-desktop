@@ -1,3 +1,4 @@
+import compositor from "../../../../../agent-native/upstream/mods/compositor/source.json";
 import { handyToolListings, nativeToolListings } from "@t3tools/shared/storeModListings";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { msg } from "gt-react";
@@ -23,6 +24,7 @@ export type NativeExternalAppId =
   | "openwhispr"
   | "anarlog"
   | "audacity"
+  | "kdenlive"
   | "mixxx";
 
 export interface NativeExternalModStatus {
@@ -176,6 +178,28 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         id: "arpeggio-patterns",
         name: msg("Arpeggio patterns"),
         summary: msg("Try five arpeggio patterns on selected chords."),
+      },
+    ],
+  },
+  {
+    id: "kdenlive",
+    name: "Kdenlive",
+    version: "26.12",
+    source: "https://invent.kde.org/multimedia/kdenlive",
+    website: "https://kdenlive.org/",
+    summary: msg("Edit video on a multitrack timeline on an Apple silicon Mac."),
+    category: msg("Video"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "cut-pauses",
+        name: msg("Cut the pauses"),
+        summary: msg("Make a tighter copy of your timeline with the silent gaps removed."),
+      },
+      {
+        id: "vertical-copy",
+        name: msg("Make a vertical copy"),
+        summary: msg("Turn a wide project into a 9:16 copy you can still adjust clip by clip."),
       },
     ],
   },
@@ -512,7 +536,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
   {
     id: "compositor",
     name: "Compositor",
-    version: "1.9.5",
+    version: compositor.upstream.macosArm64Dmg.shortVersion,
     source: "https://github.com/robbietilton/Compositor",
     website: "https://github.com/robbietilton/Compositor",
     summary: msg(
@@ -612,17 +636,44 @@ export function isExternalNativeStoreEnabled(id: string): boolean {
 }
 
 async function request(
-  action: "nativeExternalStatus" | "nativeExternalSetMod" | "nativeExternalRollbackEdit",
+  action:
+    | "nativeExternalInstall"
+    | "nativeExternalStatus"
+    | "nativeExternalSetMod"
+    | "nativeExternalRollbackEdit",
   id: NativeExternalAppId,
-  extra?: { readonly slug?: string; readonly enabled?: boolean; readonly profileEditId?: string },
+  extra?: {
+    readonly consented?: boolean;
+    readonly slug?: string;
+    readonly enabled?: boolean;
+    readonly profileEditId?: string;
+  },
 ): Promise<NativeExternalAppStatus> {
   const reply = await source({ action, id, ...extra });
   if (reply.nativeExternal?.id !== id) throw new Error(`Missing status for ${id}.`);
   return reply.nativeExternal;
 }
 
+export const updateCompositor = () =>
+  request("nativeExternalInstall", "compositor", { consented: true });
+
 export const nativeExternalStatus = (id: NativeExternalAppId) =>
   request("nativeExternalStatus", id);
+/** Saves `snippets` when given, turns live snippets on or off when `on` is given, and reads both. */
+export async function nativeExternalHandySnippets(change?: {
+  snippets?: readonly { phrase: string; value: string }[];
+  on?: boolean;
+}) {
+  const reply = await source({
+    action: "nativeExternalHandySnippets",
+    id: "handy",
+    ...(change?.snippets ? { snippets: change.snippets } : {}),
+    ...(change?.on === undefined ? {} : { enabled: change.on }),
+  });
+  if (!reply.liveSnippets) throw new Error("Missing live snippet state.");
+  return reply.liveSnippets;
+}
+
 export async function nativeExternalSetMod(
   id: NativeExternalAppId,
   modId: string,

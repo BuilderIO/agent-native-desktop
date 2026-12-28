@@ -33,8 +33,8 @@ const draft = {
   originApp: mail,
   createdAt: at(50),
 };
-const ref = (item: ReturnType<typeof thread>) => ({ environmentId, threadId: item.id });
-const key = (item: ReturnType<typeof thread>) => scopedThreadKey(ref(item));
+const ref = (item: { id: ThreadId }) => ({ environmentId, threadId: item.id });
+const key = (item: { id: ThreadId }) => scopedThreadKey(ref(item));
 const pick = (overrides: Partial<Parameters<typeof resolveAppShortcutThread>[0]> = {}) =>
   resolveAppShortcutThread({
     source: "shortcut",
@@ -60,6 +60,93 @@ describe("desktop app shortcut destination", () => {
       drafts: { draft },
     });
     expect(target?.key).toBe(key(recent));
+  });
+
+  it("reopens the kept app's chat after restart without a recent launch record", () => {
+    const projectId = ProjectId.make("daymark");
+    const build = {
+      ...recent,
+      projectId,
+      originApp: null,
+      latestRun: { requestedAt: at(1), startedAt: at(2), completedAt: at(3) },
+    };
+    const empty = { ...thread("empty", 80), projectId, originApp: null };
+    const input = {
+      source: "launcher" as const,
+      appKey: "local:daymark",
+      editor: true,
+      projectId,
+      resumeWindow: { now: APP_THREAD_RESUME_WINDOW_MS + 100000 },
+      threads: [empty, build],
+    };
+    expect(pick({ ...input, savedThread: key(build) })?.key).toBe(key(build));
+    expect(
+      pick({ ...input, savedThread: null, launchTab: () => "editor:local:daymark" })?.key,
+    ).toBe(key(build));
+    expect(pick({ ...input, savedThread: null, launchTab: () => "editor:local:other" })).toBeNull();
+    expect(pick(input)).toBeNull();
+    const newer = { ...build, id: ThreadId.make("newer"), lastVisitedAt: at(60) };
+    const saved = {
+      ...input,
+      savedThread: key(build),
+      launchTab: () => "editor:local:daymark",
+      threads: [empty, build, newer],
+    };
+    expect(pick(saved)?.key).toBe(key(newer));
+    expect(pick({ ...saved, threads: [newer, { ...build, pinnedAt: at(1) }] })?.key).toBe(
+      key(build),
+    );
+    expect(pick({ ...saved, launchTab: () => "editor:local:other" })?.key).toBe(key(build));
+  });
+
+  it("returns to a stopped first build after restart instead of a newer empty chat", () => {
+    const projectId = ProjectId.make("daymark");
+    const build = { ...recent, projectId, originApp: null };
+    const empty = { ...thread("empty", 80), projectId, originApp: null };
+    const target = pick({
+      source: "launcher",
+      appKey: "local:daymark",
+      editor: true,
+      projectId,
+      buildThread: key(build),
+      resumeWindow: { now: APP_THREAD_RESUME_WINDOW_MS + 1000 },
+      threads: [empty, build],
+      launchTab: () => "editor:local:daymark",
+    });
+    expect(target?.key).toBe(key(build));
+  });
+
+  it("recovers the original project chat even when archived or settled, but never a deleted chat", () => {
+    const projectId = ProjectId.make("daymark");
+    const build = {
+      ...recent,
+      projectId,
+      latestRun: { requestedAt: at(1), startedAt: at(2), completedAt: at(3) },
+    };
+    const input = {
+      source: "launcher" as const,
+      editor: true,
+      projectId,
+      appKey: "local:daymark",
+      buildThread: key(build),
+    };
+    expect(pick({ ...input, threads: [{ ...build, archivedAt: at(4) }] })?.key).toBe(key(build));
+    expect(pick({ ...input, threads: [{ ...build, settledOverride: "settled" }] })?.key).toBe(
+      key(build),
+    );
+    expect(pick({ ...input, threads: [{ ...build, deletedAt: at(4) }] })).toBeNull();
+    expect(
+      pick({
+        ...input,
+        buildThread: null,
+        threads: [
+          { ...pin, projectId },
+          build,
+          { ...build, id: draft.threadId, projectId: ProjectId.make("other") },
+        ],
+      })?.key,
+    ).toBe(key(build));
+    expect(pick({ ...input, buildThread: null, threads: [{ ...pin, projectId }] })).toBeNull();
   });
 
   it("reuses the original editor pin after a restart, even when another app was focused", () => {
