@@ -2749,10 +2749,10 @@ export async function acquire(
   const current = session.tabs.find((tab) => tab.app.id === app.id);
   if (!foreground && current) return "superseded" as const;
   const rememberStore = request === "storeOpen" || continuing ? captureStore?.(app.id) : undefined;
-  // AppFlowy's external window can close independently of its retained launcher tab.
+  // A separate window can close independently of its retained launcher tab.
   const reopenNative =
     current &&
-    ((app.id === appflowyApp.id && action === "open") ||
+    (((app.id === appflowyApp.id || app.id === dbeaverApp.id) && action === "open") ||
       (nativeMailCraft(app.id) && action !== "check"));
   // A package update replaces the files behind a stable origin. Keep its open document intact.
   if (current && !reopenNative && !isExternalNativeApp(app)) {
@@ -2921,7 +2921,14 @@ export async function acquire(
       app.id === mailspringApp.id ? await source({ action: "mailspringStatus" }) : null;
     const nativeDBeaver =
       app.id === dbeaverApp.id
-        ? await source({ action: action === "get" ? "dbeaverInstall" : "dbeaverStatus" })
+        ? await source({
+            action:
+              action === "get"
+                ? "dbeaverInstall"
+                : action === "open" && stillHere()
+                  ? "dbeaverLaunch"
+                  : "dbeaverStatus",
+          })
         : null;
     if (action === "get" && nativeDBeaver && !nativeDBeaver.dbeaver?.installed)
       throw new Error("No installed version");
