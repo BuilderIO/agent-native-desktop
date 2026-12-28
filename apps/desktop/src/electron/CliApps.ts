@@ -6,6 +6,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
+import { createCommunitySafety, type CommunityModOrigin } from "./CommunitySafety.ts";
 
 const { join, dirname } = NodePath;
 const slug = /^[a-z0-9][a-z0-9-]{0,99}$/;
@@ -121,17 +122,20 @@ async function publishedStack(root: string) {
   if (!head.startsWith("ref: refs/heads/") && !commit.test(head)) return;
   const branch = head.replace(/^ref: refs\/heads\//, "");
   const ref = "refs/heads/agent-native/mods/" + hash(branch).slice(0, 16);
-  const target = await regular(join(git, ref)).then(
-    (value) => value.trim(),
-    async () =>
-      (await regular(join(git, "packed-refs"), 2_097_152))
-        .split("\n")
-        .find((line) => line.endsWith(" " + ref))
-        ?.split(" ")[0],
-  );
-  if (!target || !commit.test(target)) return;
+  const missing = (error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  };
+  const target =
+    (await regular(join(git, ref)).catch(missing)).trim() ||
+    (await regular(join(git, "packed-refs"), 2_097_152).catch(missing))
+      .split("\n")
+      .find((line) => line.endsWith(" " + ref))
+      ?.split(" ")[0];
+  if (!target) return;
+  if (!commit.test(target)) throw new Error("Invalid mod ref.");
   const jobs = join(git, "agent-native/operations");
-  if ((await NodeFSP.realpath(jobs)) !== jobs) return;
+  if ((await NodeFSP.realpath(jobs)) !== jobs) throw new Error("Invalid mod directory.");
   for (const file of await NodeFSP.readdir(jobs)) {
     if (!/^[a-f0-9-]{36}\.json$/.test(file)) continue;
     const job = await regular(join(jobs, file), 2_097_152)
@@ -146,7 +150,14 @@ async function publishedStack(root: string) {
     )
       continue;
     const mods: { id: string; name: string }[] = [];
+    const origins: Pick<CommunityModOrigin, "sha" | "revision">[] = [];
     for (const mod of job.stack.mods) {
+      // an-mod records the publisher in source. commit belongs to the local applied tree.
+      const revision =
+        typeof mod?.source === "string" ? /@([a-f0-9]{40})$/.exec(mod.source)?.[1] : undefined;
+      const sha =
+        typeof mod?.digest === "string" && /^[a-f0-9]{64}$/.test(mod.digest) ? mod.digest : "";
+      if (revision || sha) origins.push({ sha, ...(revision && { revision }) });
       if (typeof mod?.id !== "string" || !slug.test(mod.id) || !commit.test(mod.commit)) continue;
       const name =
         typeof mod.intent === "string" &&
@@ -156,8 +167,9 @@ async function publishedStack(root: string) {
           : "";
       mods.push({ id: mod.id, name: name || mod.id });
     }
-    return { ref, target, mods };
+    return { ref, target, mods, origins };
   }
+  throw new Error("Missing published mod receipt.");
 }
 
 /** The only variables an an-mod child gets. It never inherits the app's tokens. */
@@ -232,7 +244,10 @@ async function run(
   }
 }
 
-export function createCliApps(profile = process.env.AGENT_NATIVE_PROFILE_ROOT || NodeOS.homedir()) {
+export function createCliApps(
+  profile = process.env.AGENT_NATIVE_PROFILE_ROOT || NodeOS.homedir(),
+  safety = createCommunitySafety(profile),
+) {
   return {
     async list() {
       const home = await NodeFSP.realpath(profile);
@@ -290,7 +305,14 @@ export function createCliApps(profile = process.env.AGENT_NATIVE_PROFILE_ROOT ||
         return;
       }
       if (!(await confirm(app.name, app.root))) return false;
-      if ((await readApp(home, key).catch(() => undefined))?.raw !== app.raw)
+      const stack = await publishedStack(app.root).catch(() => {
+        throw new Error("Could not verify the installed mods. Check this app with an-mod.");
+      });
+      if (stack?.origins.length) await safety.assertInstalledAllowed(stack.origins);
+      if (
+        (await readApp(home, key).catch(() => undefined))?.raw !== app.raw ||
+        (stack && (await publishedStack(app.root).catch(() => undefined))?.target !== stack.target)
+      )
         throw new Error("The an-mod installation changed. Try again.");
       await run(home, app);
       return true;
