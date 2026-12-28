@@ -207,6 +207,9 @@ function TranscriptSession({
       !next.enabledMods.some((id) => id === FORMAT || id === SNIPPETS)
     ) {
       clear();
+      // Unread again, so nothing typed into this stale panel can overwrite the saved list.
+      setLive((current) => ({ ...current, problem: "", read: false }));
+      setPhrases([]);
       setPhrase("");
       setValue("");
       setMessage(gt`Handy changed. Reopen Handy’s tools to continue.`);
