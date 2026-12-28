@@ -46,6 +46,11 @@ const desktopPitches = {
   gimp: msg("Free, open-source photo editor with layers and filters."),
   "material-maker": msg("Build 3D textures from connected blocks with live previews."),
   frescobaldi: msg("Write and preview LilyPond sheet music from plain text."),
+  libreoffice: msg("Edit documents, spreadsheets and slides offline."),
+  freecad: msg("Design parametric 3D parts, assemblies and drawings."),
+  thunderbird: msg("Read email, calendars and feeds in an isolated profile."),
+  zettlr: msg("Write Markdown notes, papers and books with citations."),
+  mucommander: msg("Manage local and remote files in two side-by-side panes."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);

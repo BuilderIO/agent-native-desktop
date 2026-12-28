@@ -72,6 +72,11 @@ const apps = new Map([
     "inkscape",
     "material-maker",
     "frescobaldi",
+    "libreoffice",
+    "freecad",
+    "thunderbird",
+    "zettlr",
+    "mucommander",
   ].map((id) => [id, id] as const),
   ...firstPartyStoreApps,
 ]);

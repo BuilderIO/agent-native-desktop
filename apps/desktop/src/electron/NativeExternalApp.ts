@@ -64,13 +64,21 @@ import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
 import { KDENLIVE_NATIVE_MANIFEST } from "./KdenliveSupport.ts";
 import { FIREFOX_NATIVE_MANIFEST } from "./FirefoxSupport.ts";
-import { CATALOG_NATIVE_MANIFESTS, type CatalogNativeAppId } from "./CatalogNativeSupport.ts";
 import {
-  isPhotoDrawingAppId,
+  CATALOG_NATIVE_APP_IDS,
+  CATALOG_NATIVE_MANIFESTS,
+  type CatalogNativeAppId,
+} from "./CatalogNativeSupport.ts";
+import {
   PHOTO_DRAWING_APP_IDS,
   PHOTO_DRAWING_MANIFESTS,
   type PhotoDrawingAppId,
 } from "./PhotoDrawingSupport.ts";
+import {
+  OFFICE_CAD_APP_IDS,
+  OFFICE_CAD_NATIVE_MANIFESTS,
+  type OfficeCadAppId,
+} from "./OfficeCadSupport.ts";
 import { ANARLOG_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/AnarlogSupport.ts";
 import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
@@ -114,11 +122,11 @@ import {
   NATIVE_BROWSER_APP_IDS,
   NATIVE_BROWSER_MANIFESTS,
   resolveBrowserLaunchOptions,
-  supportsLocalWebExtensionLaunch,
+  supportsLocalWebExtensionLaunch as upstreamSupportsLocalWebExtensionLaunch,
   type NativeBrowserAppId,
 } from "./NativeBrowserSupport.ts";
 
-export { NATIVE_BROWSER_APP_IDS, supportsLocalWebExtensionLaunch, type NativeBrowserAppId };
+export { NATIVE_BROWSER_APP_IDS, type NativeBrowserAppId };
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
@@ -133,11 +141,12 @@ import type {
   ManagedJsonParentRecord,
   NativeExternalManifest as UpstreamNativeExternalManifest,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
-export type NativeExternalAppId =
-  | UpstreamNativeExternalAppId
+export type CatalogNativeExternalAppId =
   | PhotoDrawingAppId
+  | OfficeCadAppId
   | "firefox"
   | CatalogNativeAppId;
+export type NativeExternalAppId = UpstreamNativeExternalAppId | CatalogNativeExternalAppId;
 export type NativeExternalAppStatus = Omit<UpstreamNativeExternalAppStatus, "id"> & {
   readonly id: NativeExternalAppId;
 };
@@ -155,6 +164,25 @@ export type {
   NativeExternalStoredState,
   NativeExternalProfileCleanupResult,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
+
+export const CATALOG_NATIVE_EXTERNAL_APP_IDS = [
+  ...PHOTO_DRAWING_APP_IDS,
+  ...OFFICE_CAD_APP_IDS,
+  "firefox",
+  ...CATALOG_NATIVE_APP_IDS,
+] as const satisfies readonly CatalogNativeExternalAppId[];
+
+const CATALOG_NATIVE_EXTERNAL_ID_SET: ReadonlySet<string> = new Set(
+  CATALOG_NATIVE_EXTERNAL_APP_IDS,
+);
+
+export function isCatalogNativeExternalAppId(id: string): id is CatalogNativeExternalAppId {
+  return CATALOG_NATIVE_EXTERNAL_ID_SET.has(id);
+}
+
+export function supportsLocalWebExtensionLaunch(id: NativeExternalAppId): boolean {
+  return !isCatalogNativeExternalAppId(id) && upstreamSupportsLocalWebExtensionLaunch(id);
+}
 export class MeetilyModelsRequired extends Schema.TaggedError<MeetilyModelsRequired>()(
   "MeetilyModelsRequired",
   { message: Schema.String },
@@ -2538,6 +2566,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   },
   meetily: meetilyManifest(meetilyToolListings),
   ...NATIVE_BROWSER_MANIFESTS,
+  ...OFFICE_CAD_NATIVE_MANIFESTS,
   firefox: FIREFOX_NATIVE_MANIFEST,
   ...CATALOG_NATIVE_MANIFESTS,
 };
@@ -3221,10 +3250,8 @@ function run([id]) {
         manifest.id === "musescore" ||
         manifest.id === "helio" ||
         manifest.id === "kdenlive" ||
-        manifest.id === "jan" ||
-        manifest.id === "cap" ||
-        isPhotoDrawingAppId(manifest.id) ||
-        manifest.id === "hex"
+        manifest.id === "hex" ||
+        isCatalogNativeExternalAppId(manifest.id)
       ) {
         const executable = NodePath.join(
           managedAppPath,
@@ -4487,22 +4514,17 @@ function run([id]) {
         await install();
     }
     return serialize(async () => {
-      const resolvedOptions =
-        manifest.id === "firefox"
-          ? options?.localExtensionDirs?.length
-            ? (() => {
-                throw new Error(
-                  "Firefox does not support loading unpacked local WebExtensions via CLI flags without modifying its signed bundle.",
-                );
-              })()
-            : {}
-          : Object.hasOwn(CATALOG_NATIVE_MANIFESTS, manifest.id)
-            ? {}
-            : await resolveBrowserLaunchOptions(
-                manifest.id as UpstreamNativeExternalAppId,
-                manifest.name,
-                options,
+      const resolvedOptions = isCatalogNativeExternalAppId(manifest.id)
+        ? options?.localExtensionDirs?.length
+          ? (() => {
+              throw new Error(
+                manifest.id === "firefox"
+                  ? "Firefox does not support loading unpacked local WebExtensions via CLI flags without modifying its signed bundle."
+                  : `${manifest.name} does not support local WebExtension launch options.`,
               );
+            })()
+          : {}
+        : await resolveBrowserLaunchOptions(manifest.id, manifest.name, options);
       await recoverCompositor();
       let unverified = false;
       const detected = await detectInstall(() => {
@@ -4541,27 +4563,20 @@ function run([id]) {
           `Quit the running isolated ${manifest.name} instance before launching with opt-in local WebExtensions.`,
         );
       }
-      const isolatedProfile = [
-        "ghostty",
-        "zed",
-        "zen",
-        "brave",
-        "bruno",
-        "hex",
-        "handy",
-        "meetily",
-        "openwhispr",
-        "anarlog",
-        "kdenlive",
-        "firefox",
-        "jan",
-        "emdash",
-        "yogurt",
-        "opensky",
-        "invokeai",
-        "cap",
-        ...PHOTO_DRAWING_APP_IDS,
-      ].includes(manifest.id);
+      const isolatedProfile =
+        [
+          "ghostty",
+          "zed",
+          "zen",
+          "brave",
+          "bruno",
+          "hex",
+          "handy",
+          "meetily",
+          "openwhispr",
+          "anarlog",
+          "kdenlive",
+        ].includes(manifest.id) || isCatalogNativeExternalAppId(manifest.id);
       if (
         running &&
         (running.source === "managed" || isolatedProfile) &&

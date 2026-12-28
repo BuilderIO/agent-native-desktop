@@ -41,6 +41,7 @@ const collections = [
       "gimp",
       "inkscape",
       "material-maker",
+      "freecad",
     ],
   },
   {
@@ -110,6 +111,8 @@ const collections = [
       "brain-2",
       "stackedit",
       "readest",
+      "libreoffice",
+      "zettlr",
     ],
   },
   {
@@ -140,12 +143,13 @@ const collections = [
       "syncthing",
       "open-webui",
       "worldmonitor",
+      "mucommander",
     ],
   },
   {
     id: "communication",
     title: msg("Communication"),
-    apps: ["mail-2", "slack-2", "mailspring", "mailcraft", "clips", "skyline"],
+    apps: ["mail-2", "slack-2", "mailspring", "mailcraft", "clips", "skyline", "thunderbird"],
   },
   {
     id: "productivity",

@@ -3,7 +3,16 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { NativeExternalManifest } from "./NativeExternalApp.ts";
 
-export type CatalogNativeAppId = "jan" | "emdash" | "yogurt" | "opensky" | "invokeai" | "cap";
+export const CATALOG_NATIVE_APP_IDS = [
+  "jan",
+  "emdash",
+  "yogurt",
+  "opensky",
+  "invokeai",
+  "cap",
+] as const;
+
+export type CatalogNativeAppId = (typeof CATALOG_NATIVE_APP_IDS)[number];
 
 const DENY_PREFERENCES_SANDBOX = "(version 1)\n(allow default)\n(deny user-preference*)";
 

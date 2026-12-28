@@ -36,7 +36,12 @@ export type NativeExternalAppId =
   | "gimp"
   | "inkscape"
   | "material-maker"
-  | "frescobaldi";
+  | "frescobaldi"
+  | "libreoffice"
+  | "freecad"
+  | "thunderbird"
+  | "zettlr"
+  | "mucommander";
 
 export interface NativeExternalModStatus {
   readonly id: string;
@@ -82,6 +87,7 @@ export interface NativeExternalListing {
   readonly summary: string;
   readonly alternative?: string;
   readonly category: string;
+  readonly alternative?: string;
   /** List only verified native integrations with a working Get path. */
   readonly storeEnabled: boolean;
   readonly mods: readonly NativeExternalModCopy[];
@@ -734,6 +740,72 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     storeEnabled: true,
     mods: [],
   },
+  {
+    id: "libreoffice",
+    name: "LibreOffice",
+    version: "26.8.4",
+    source: "https://git.libreoffice.org/core",
+    website: "https://www.libreoffice.org/",
+    summary: msg("Edit spreadsheets, documents and presentations locally on an Apple silicon Mac."),
+    category: msg("Documents"),
+    alternative: "Microsoft Office",
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "freecad",
+    name: "FreeCAD",
+    version: "26.3.0",
+    source: "https://github.com/FreeCAD/FreeCAD",
+    website: "https://www.freecad.org/",
+    summary: msg(
+      "Design parametric 3D mechanical parts, assemblies and technical drawings on an Apple silicon Mac.",
+    ),
+    category: msg("Design"),
+    alternative: "SOLIDWORKS",
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "thunderbird",
+    name: "Thunderbird",
+    version: "162.0",
+    source: "https://github.com/thunderbird/thunderbird-desktop",
+    website: "https://www.thunderbird.net/",
+    summary: msg("Manage email, calendars, contacts and feeds in an isolated profile on your Mac."),
+    category: msg("Communication"),
+    alternative: "Gmail and Outlook",
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "zettlr",
+    name: "Zettlr",
+    version: "4.11.1",
+    source: "https://github.com/Zettlr/Zettlr",
+    website: "https://www.zettlr.com/",
+    summary: msg(
+      "Write Markdown notes, papers and long-form drafts with citations on an Apple silicon Mac.",
+    ),
+    category: msg("Documents"),
+    alternative: "Typora",
+    storeEnabled: true,
+    mods: [],
+  },
+  {
+    id: "mucommander",
+    name: "muCommander",
+    version: "1.6.2",
+    source: "https://github.com/mucommander/mucommander",
+    website: "https://www.mucommander.com/",
+    summary: msg(
+      "Browse, compare and copy files across local folders, archives and servers in two panes.",
+    ),
+    category: msg("Productivity"),
+    alternative: "Finder",
+    storeEnabled: true,
+    mods: [],
+  },
 ];
 
 const listingById = new Map<string, NativeExternalListing>(
@@ -751,6 +823,7 @@ export const nativeExternalCatalog: readonly ArtcraftApp[] = nativeExternalListi
     get category() {
       return m(entry.category);
     },
+    ...(entry.alternative ? { alternative: entry.alternative } : {}),
     url: "",
     source: entry.source,
   }),

@@ -26,6 +26,51 @@ Screenshots show Frescobaldi with public-domain Bach chorale and Chopin Prelude 
 https://frescobaldi.org/
 https://github.com/frescobaldi/frescobaldi/blob/v4.0.8/frescobaldi/icons/org.frescobaldi.Frescobaldi.svg
 
+LibreOffice (MPL-2.0), copyright The Document Foundation and contributors.
+LibreOffice is a registered trademark of The Document Foundation. No endorsement or trademark license is implied.
+The unmodified application icon identifies LibreOffice (icon_libreoffice.png from LibreOffice core).
+https://www.libreoffice.org/
+https://git.libreoffice.org/core
+Screenshots libreoffice-1.webp and libreoffice-2.webp show LibreOffice Calc and Writer running locally with original sample files created for this catalog.
+Pinned official Apple silicon release: 26.8.4 (LibreOffice_26.8.4_MacOS_aarch64.dmg, SHA-256 1629464ee5531ffc20f22a9136ec0161931de99d79ca0013e5cab547117dcf5d, Apple Developer Team ID 7P5S3ZLCN7).
+LibreOffice is downloaded directly from upstream when the user asks for it and is not redistributed here.
+
+FreeCAD (LGPL-2.1-or-later), copyright The FreeCAD Project Association and contributors.
+FreeCAD and its logo are trademarks of their respective owners. No endorsement or trademark license is implied.
+The unmodified application icon identifies FreeCAD (freecad.svg from FreeCAD/FreeCAD).
+https://www.freecad.org/
+https://github.com/FreeCAD/FreeCAD
+Screenshots freecad-1.webp and freecad-2.webp show FreeCAD running locally with original parametric CAD and CAM examples created for this catalog.
+Pinned official Apple silicon release: 26.3 (FreeCAD_26.3-macOS15-arm64.dmg, SHA-256 ae6e50eac61e826b7beb48502f612f7ab7b28c0306a79f4e6c9625f047dfbb42, Apple Developer Team ID 289DJRF23X).
+FreeCAD is downloaded directly from upstream when the user asks for it and is not redistributed here.
+
+Thunderbird (MPL-2.0), copyright MZLA Technologies Corporation and contributors.
+Thunderbird is a trademark of the Mozilla Foundation. MPL-2.0 does not grant trademark rights; no endorsement is implied.
+The unmodified application icon identifies Thunderbird (official Thunderbird desktop icon).
+https://www.thunderbird.net/
+https://github.com/thunderbird/thunderbird-desktop
+Screenshots thunderbird-1.webp and thunderbird-2.webp show Thunderbird Mail and Calendar running locally with synthetic sample messages and events.
+Pinned official macOS release: 162.0 (Thunderbird 162.0.dmg, SHA-256 99a10e67ac44332e05f3a199965e1fc05e07b9584a251bc75b55b1c2b2a38832, Apple Developer Team ID 43AQ936H96).
+Thunderbird is downloaded directly from upstream when the user asks for it and is not redistributed here.
+
+Zettlr (GPL-3.0-only), copyright Hendrik Erz and Zettlr contributors.
+Zettlr and its logo are registered trademarks of Hendrik Erz. No endorsement or trademark license is implied.
+The unmodified application icon identifies Zettlr (resources/icons/png/256x256.png from Zettlr/Zettlr).
+https://www.zettlr.com/
+https://github.com/Zettlr/Zettlr
+Screenshots zettlr-1.webp and zettlr-2.webp show Zettlr running locally with sample Markdown notes created for this catalog.
+Pinned official Apple silicon release: 4.11.1 (Zettlr-4.11.1-arm64.dmg, SHA-256 279f9f690f676e95a655078f549af779a6e1cf26a5deac0dbd944b9886990b48, Apple Developer Team ID QS52BN8W68).
+Zettlr is downloaded directly from upstream when the user asks for it and is not redistributed here.
+
+muCommander (GPL-3.0-or-later), copyright Maxence Bernard, Arik Hadas and muCommander contributors.
+muCommander is a trademark of its respective owners. No endorsement or trademark license is implied.
+The unmodified application icon identifies muCommander (mucommander.png from mucommander/mucommander).
+https://www.mucommander.com/
+https://github.com/mucommander/mucommander
+Screenshots mucommander-1.webp and mucommander-2.webp show muCommander running locally with sample folders and archive contents created for this catalog.
+Pinned official Apple silicon release: 1.6.2-1 (mucommander-1.6.2-1-aarch64.dmg, SHA-256 212a290fbf48040a6f4fff04b7a050ff81527e3ecb81bcde7155d52dca2103c0, Apple Developer Team ID CZHQQ65L42).
+muCommander is downloaded directly from upstream when the user asks for it and is not redistributed here.
+
 AppFlowy: the project's welcome document, from its desktop listing on Flathub.
 https://flathub.org/apps/io.appflowy.AppFlowy
 https://github.com/AppFlowy-IO/AppFlowy/blob/main/doc/imgs/welcome.png

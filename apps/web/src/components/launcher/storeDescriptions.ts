@@ -619,6 +619,21 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   mixxx: msg(
     "Mixxx is a free, open-source DJ performance suite built as an alternative to Serato DJ, Rekordbox and Traktor. Beatmatch across dual decks with live waveforms, cue points, loops and BPM sync in a dedicated offline library.",
   ),
+  libreoffice: msg(
+    "LibreOffice is a free, open-source office suite and an alternative to Microsoft Excel and Word for spreadsheets, documents and presentations. Work locally with Calc, Writer, Impress and Draw on ODF and Office formats inside an isolated Apple silicon profile.",
+  ),
+  freecad: msg(
+    "FreeCAD is a free, open-source parametric 3D CAD modeler and an alternative to SOLIDWORKS for mechanical parts, assemblies and CAM toolpaths. Edit constrained sketches, feature histories and STEP or STL exports locally inside an isolated Apple silicon profile.",
+  ),
+  thunderbird: msg(
+    "Thunderbird is a free, open-source desktop email, calendar and RSS client, an alternative to Gmail and Outlook for managing multiple accounts locally. Organize mail across IMAP folders, schedules and address books inside a separate profile that never opens or changes your existing Thunderbird mail.",
+  ),
+  zettlr: msg(
+    "Zettlr is a free, open-source Markdown editor and an alternative to Typora for notes, technical writing and academic papers. Organize folders of plain Markdown files with Zettelkasten links, Zotero citations and Pandoc exports inside an isolated Apple silicon profile.",
+  ),
+  mucommander: msg(
+    "muCommander is a free, open-source dual-pane file manager and an alternative to Finder for fast keyboard-driven file transfers. Browse local folders, ZIP archives and remote SFTP or SMB servers side by side inside an isolated Apple silicon profile.",
+  ),
   syncthing: msg(
     "Syncthing is an open-source, peer-to-peer file sync tool and a private alternative to Dropbox and iCloud Drive that keeps folders updated directly between your devices. Transfers are encrypted, and nothing is shared or announced on the network until you add folders yourself.",
   ),
@@ -1562,6 +1577,36 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Set up instruments, clefs and staves quickly with the Score Wizard"),
     msg("Manage full scores and linked player parts from plain-text files"),
   ],
+  libreoffice: [
+    msg("Full Calc spreadsheet formulas, pivot tables and charts alongside Writer documents"),
+    msg("Opens and saves ODF files as well as XLSX, DOCX, PPTX and PDF exports"),
+    msg("Runs completely offline with no subscription or cloud account required"),
+    msg("Isolated user profile keeps your personal LibreOffice setup untouched"),
+  ],
+  freecad: [
+    msg("Constrained 2D sketches that drive parametric 3D solids and assemblies"),
+    msg("Built-in TechDraw engineering sheets and CAM toolpath generation"),
+    msg("Imports and exports STEP, IGES, STL, OBJ and DXF fabrication files"),
+    msg("Isolated configuration and data folders on Apple silicon Macs with macOS 15+"),
+  ],
+  thunderbird: [
+    msg("Unified inbox for multiple IMAP, POP and Exchange mail accounts"),
+    msg("Built-in calendar, tasks, address book and RSS feed reader in one window"),
+    msg("Local full-text search, message filters and OpenPGP encryption support"),
+    msg("Launches in a separate profile without opening or modifying existing mail"),
+  ],
+  zettlr: [
+    msg("Clean Markdown editing for local folders of notes, drafts and manuscripts"),
+    msg("Zettelkasten wiki links, tags and instant full-text search across workspaces"),
+    msg("Built-in citation support for BibTeX, CSL JSON and Zotero libraries"),
+    msg("Isolated data folder keeps your personal Zettlr settings separate"),
+  ],
+  mucommander: [
+    msg("Side-by-side dual panes for copying, moving and comparing folders by keyboard"),
+    msg("Browse inside ZIP, TAR, GZIP and 7Z archives as regular folders"),
+    msg("Connect directly to FTP, SFTP, SMB, NFS, HTTP and S3 remote storage"),
+    msg("Isolated preferences and cache folders separate from any existing install"),
+  ],
 };
 // A caveat that must stay visible beside the listing, such as an unofficial build or a required account.
 const notes: Readonly<Record<string, string>> = {
@@ -1677,6 +1722,21 @@ const notes: Readonly<Record<string, string>> = {
   ),
   mixxx: msg(
     "Runs the verified official Apple silicon release (GPL-2.0-or-later) with no modified binary. Not endorsed by the Mixxx Development Team.",
+  ),
+  libreoffice: msg(
+    "Runs the verified official Apple silicon release (MPL-2.0) with no modified binary. Not endorsed by The Document Foundation.",
+  ),
+  freecad: msg(
+    "Requires an Apple silicon Mac with macOS 15 or later. Runs the verified official release (LGPL-2.1-or-later) with no modified binary. Not endorsed by The FreeCAD Project Association.",
+  ),
+  thunderbird: msg(
+    "Runs the verified official macOS release (MPL-2.0) with no modified binary in a separate profile. Not endorsed by Mozilla or MZLA Technologies.",
+  ),
+  zettlr: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0-only) with no modified binary. Not endorsed by Hendrik Erz or the Zettlr project.",
+  ),
+  mucommander: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0-or-later) with no modified binary. Not endorsed by the muCommander project.",
   ),
   "code-server": msg(
     "Unofficial local edition powered by coder/code-server, not affiliated with Microsoft or Coder. Microsoft Marketplace and account sign-in are not included.",

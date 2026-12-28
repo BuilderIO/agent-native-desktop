@@ -76,6 +76,11 @@ import yogurt from "./icons/hosted/yogurt.png";
 import opensky from "./icons/hosted/opensky.png";
 import invokeai from "./icons/hosted/invokeai.png";
 import cap from "./icons/hosted/cap.png";
+import libreoffice from "./icons/hosted/libreoffice.png";
+import freecad from "./icons/hosted/freecad.svg";
+import thunderbird from "./icons/hosted/thunderbird.png";
+import zettlr from "./icons/hosted/zettlr.png";
+import mucommander from "./icons/hosted/mucommander.png";
 
 // For each new listing, check redistribution terms for the build we deliver, artwork
 // permissions and trademark rules separately. Record the sources and notices in gallery/CREDITS.txt.
@@ -115,6 +120,11 @@ const artwork = new Map([
   ["material-maker", materialMaker],
   ["frescobaldi", frescobaldi],
   ["mixxx", mixxx],
+  ["libreoffice", libreoffice],
+  ["freecad", freecad],
+  ["thunderbird", thunderbird],
+  ["zettlr", zettlr],
+  ["mucommander", mucommander],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],
   ["hyperframes", hyperframes],
