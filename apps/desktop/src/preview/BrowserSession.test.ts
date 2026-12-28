@@ -1603,6 +1603,7 @@ describe("BrowserSession", () => {
           session,
           isDestroyed: () => false,
           getURL: () => origin + "/analytics-2/data",
+          focus: vi.fn(),
         };
         const popup = {
           id: 72,
@@ -1645,6 +1646,8 @@ describe("BrowserSession", () => {
         assert.deepStrictEqual(openExternal.mock.calls, [[consent.href]]);
         completeSystemBrowserOAuth("t3code://app/oauth-callback?state=" + state);
         assert.deepStrictEqual(popup.loadURL.mock.calls, [[callback + "?state=" + state]]);
+        assert.equal(parent.focus.mock.calls.length, 1);
+        assert.equal(popup.focus.mock.calls.length, 0);
         unregisterAuthPopup(session, popup.id);
         dispose();
       }).pipe(Effect.scoped, Effect.provide(layer)),
