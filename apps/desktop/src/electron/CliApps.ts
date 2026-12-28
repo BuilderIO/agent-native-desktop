@@ -36,14 +36,29 @@ export async function forgetMissingCliApp(home: string, parent: string, repo: st
   const root = join(parent, id);
   const file = join(home, ".agent-native/mods/apps", hash(parent + "\n" + id) + ".json");
   const receipt = await regular(file).catch(() => undefined);
-  if (!receipt) return;
-  const saved = JSON.parse(receipt) as { root?: unknown; id?: unknown };
-  if (saved.root !== root || saved.id !== id) return;
+  if (receipt === undefined) return;
   try {
     await NodeFSP.lstat(root);
+    return;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT" && (await regular(file)) === receipt)
-      await NodeFSP.unlink(file);
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return;
+  }
+  if ((await regular(file).catch(() => undefined)) !== receipt) return;
+  let saved: { root?: unknown; id?: unknown } | null;
+  try {
+    saved = JSON.parse(receipt);
+  } catch {
+    saved = null;
+  }
+  if (saved?.root === root && saved.id === id) {
+    await NodeFSP.rm(file, { force: true });
+  } else if (!saved?.root && !saved?.id) {
+    // The CLI reads every matching .json before installing. Preserve damaged bytes out of its way.
+    await NodeFSP.rename(file, file + "." + NodeCrypto.randomUUID() + ".invalid").catch(
+      (error: NodeJS.ErrnoException) => {
+        if (error.code !== "ENOENT") throw error;
+      },
+    );
   }
 }
 

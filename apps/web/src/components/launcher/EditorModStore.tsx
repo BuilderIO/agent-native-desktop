@@ -336,6 +336,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const retry = "preparing" in props ? props.retry : undefined;
   const resume = "preparing" in props ? props.resume : undefined;
   const failureMessage = "preparing" in props ? props.failureMessage : undefined;
+  const revoked = available && !preparing && <RevokedMods key={app.id} appId={app.id} />;
   const header = (
     <header className={cn("space-y-3", !steps && "px-4 py-3", !fullPane && "border-b")}>
       <div className="flex flex-wrap items-center gap-2">
@@ -384,7 +385,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           </Button>
         )}
       </div>
-      {available && !preparing && <RevokedMods key={app.id} appId={app.id} />}
+      {!steps && revoked}
       {browsing && searchable && (
         <InputGroup>
           <InputGroupAddon>
@@ -554,6 +555,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
       {steps ? (
         <div className="min-h-0 flex-1 overflow-y-auto scrollbar-gutter-both">
           <div data-store-steps="" className="mx-auto max-w-5xl px-4 py-5 @lg/native:px-8">
+            {revoked}
             <SetupNavigation id={app.id} />
             <Step number={1} done={!preparing}>
               <div inert={editing}>

@@ -133,6 +133,67 @@ it("finds Git for Windows on PATH when importing a Store repository", async () =
   }
 });
 
+it("explains a moved web repository before asking anyone to trust its old owner", async () => {
+  await using root = await temp();
+  const { hub } = setup(root.path);
+  const gitExe = join(root.path, "git.exe");
+  await NodeFSP.writeFile(
+    gitExe,
+    '#!/bin/sh\ncase "$*" in *http.followRedirects=false*fetch*) echo "The requested URL returned error: 301" >&2; exit 128;; esac\nexec git "$@"\n',
+    { mode: 0o755 },
+  );
+  using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("win32");
+  vi.stubEnv("PATH", root.path + NodePath.delimiter + process.env.PATH);
+  const confirmInstall = vi.fn(async () => true);
+  try {
+    await expect(hub.importRepo("acme/tool", undefined, { confirmInstall })).rejects.toThrow(
+      /moved or changed owners/,
+    );
+    expect(confirmInstall).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
+it("requires consent for the fetched web revision before handing a workspace to the agent", async () => {
+  await using root = await temp();
+  const repo = await fixture(root.path, {
+    "package.json": JSON.stringify({ scripts: { build: "node build.js" } }),
+    "build.js": "throw Error()",
+  });
+  let blocked = false;
+  const { hub, local, projects } = setup(root.path, {
+    checkRevoked: async (sha) => {
+      if (blocked && sha === repo.first) throw new Error("withdrawn");
+    },
+  });
+  const confirmInstall = vi.fn(async () => false);
+  await expect(hub.importRepo("acme/tool", undefined, { confirmInstall })).rejects.toMatchObject({
+    name: "AbortError",
+  });
+  expect(confirmInstall).toHaveBeenCalledWith({
+    repo: "acme/tool",
+    owner: "acme",
+    name: "tool",
+    revision: repo.first,
+    isPrivate: false,
+  });
+  expect(await local.list()).toEqual([]);
+  expect(await NodeFSP.readdir(projects)).toEqual([]);
+  await expect(
+    hub.importRepo("acme/tool", undefined, {
+      confirmInstall: async () => {
+        blocked = true;
+        return true;
+      },
+    }),
+  ).rejects.toThrow("withdrawn");
+  expect(await local.list()).toEqual([]);
+  blocked = false;
+  const { id } = await hub.importRepo("acme/tool", undefined, { confirmInstall: async () => true });
+  expect((await hub.metadata(id))?.revision).toBe(repo.first);
+});
+
 it("imports a public repo as untrusted source beside the app guide and never runs it", async () => {
   await using root = await temp();
   const hook = join(root.path, "ran");

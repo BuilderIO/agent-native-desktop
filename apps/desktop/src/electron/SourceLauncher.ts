@@ -85,6 +85,7 @@ import {
   createEditorBuildTools,
   EditorPrerequisiteError,
 } from "./EditorBuildTools.ts";
+import { verifyPublicGitHubRevision } from "./GitHubProvenance.ts";
 import { createCommunityAppCli } from "./CommunityAppCli.ts";
 import { cliEnvironment, createCliApps } from "./CliApps.ts";
 import { createAppUsage } from "./AppUsage.ts";
@@ -830,6 +831,7 @@ export function createSourceLauncher(
   const safety = createCommunitySafety(root, transport);
   const fullSource = createFullSourceImports({
     checkRevoked: safety.checkRevoked,
+    checkAppRevoked: checkRevokedStrict,
     trash: async (dir) => (await import("electron")).shell.trashItem(dir),
   });
   const drafts = privateAppDrafts(NodePath.join(root, "app-review-receipts"), apps, transport);
@@ -3562,8 +3564,47 @@ export function createSourceLauncher(
     }
     if (action === "githubImport") {
       if (!repo) throw new Error("Choose a GitHub repository.");
+      async function confirmInstall(target: {
+        repo: string;
+        owner: string;
+        name: string;
+        revision: string;
+      }) {
+        const { m } = await import("../i18n/messages.ts");
+        if (!owner || disposed || owner.isDestroyed() || transferSignal?.aborted) return false;
+        const approved = await showSetupDialog(
+          {
+            type: "warning",
+            message: m(msg`Install “${{ name: target.name }}” from GitHub?`),
+            detail: [
+              target.repo + "@" + target.revision.slice(0, 12),
+              m(
+                msg`Only install if you trust @${{ account: target.owner }}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`,
+              ),
+              m(msg`Setup can install packages and run the app on your computer.`),
+            ].join("\n\n"),
+            buttons: [m(msg("Continue")), m(msg("Cancel"))],
+            defaultId: 1,
+            cancelId: 1,
+          },
+          owner,
+          transferSignal,
+        );
+        return approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted;
+      }
       try {
         const imported = await github.importRepo(repo, revision, {
+          confirmInstall: async (target) => {
+            if (revision && !target.isPrivate)
+              await verifyPublicGitHubRevision(
+                fetch,
+                target.owner,
+                target.name,
+                target.revision,
+                transferSignal ? { signal: transferSignal } : undefined,
+              );
+            return confirmInstall(target);
+          },
           confirmSkippedRevocationCheck,
         });
         transferSignal?.throwIfAborted();
@@ -3586,29 +3627,7 @@ export function createSourceLauncher(
         const result = await communityAppCli.install(repo, {
           ...(transferSignal && { signal: transferSignal }),
           revision: error.revision,
-          confirm: async (target) => {
-            const { m } = await import("../i18n/messages.ts");
-            if (disposed || owner.isDestroyed() || transferSignal?.aborted) return false;
-            const approved = await showSetupDialog(
-              {
-                type: "warning",
-                message: m(msg`Install “${{ name: target.name }}” from GitHub?`),
-                detail: [
-                  target.repo + "@" + target.revision.slice(0, 12),
-                  m(
-                    msg`Only install if you trust @${{ account: target.owner }}. This code hasn’t been independently reviewed. Community code can change any part of the app. It could read your files, run commands or send data over the internet.`,
-                  ),
-                  m(msg`Setup can install packages and run the app on your computer.`),
-                ].join("\n\n"),
-                buttons: [m(msg("Continue")), m(msg("Cancel"))],
-                defaultId: 1,
-                cancelId: 1,
-              },
-              owner,
-              transferSignal,
-            );
-            return approved && !disposed && !owner.isDestroyed() && !transferSignal?.aborted;
-          },
+          confirm: confirmInstall,
         });
         transferSignal?.throwIfAborted();
         if (result.outcome === "source") {
@@ -4211,16 +4230,19 @@ export function createSourceLauncher(
           return withEditionUrl(discarded);
         }
         case "editorRollback": {
+          const before = await currentEdition(id);
+          let restoredPackage = false;
           if (web && packages) {
             packages.holdPage(id);
             const previous = await editorEditions.rollbackVersion(id);
             if (previous && previous !== (await packages.installedVersion(id))) {
               await packages.rollback(id, previous);
-              return withEditionUrl(await editorEditions.status(id));
+              restoredPackage = true;
             }
           }
-          const before = await currentEdition(id);
-          const result = await editorEditions.rollback(id);
+          const result = restoredPackage
+            ? await editorEditions.status(id)
+            : await editorEditions.rollback(id);
           if (before && before !== (await currentEdition(id))) await safety.rolledBack(id, before);
           return withEditionUrl(result);
         }

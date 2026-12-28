@@ -357,6 +357,22 @@ it("adapts a same-version mod that conflicts with edits already in the app, afte
   await screen.getByRole("button", { name: "Cancel" }).click();
 });
 
+it("shows a staging refusal without the native error prefix", async () => {
+  reset();
+  source.mockImplementation(async ({ action }: { action: string }) => {
+    if (action === "modUrlPreview") return { modUrl: preview() };
+    if (action === "editorStageUrl")
+      throw new Error(
+        "Error invoking remote method 'desktop:launcher-source': LauncherPackageError: This mod was blocked.",
+      );
+    return {};
+  });
+  await using screen = await mount();
+  await importClicked(screen);
+  await expect.element(screen.getByRole("alert")).toHaveTextContent("This mod was blocked.");
+  expect(document.body.textContent).not.toContain("LauncherPackageError");
+});
+
 it("explains the unavailable check when a conflicting mod has no checker to adapt it", async () => {
   reset();
   source.mockImplementation(async ({ action }: { action: string }) =>
@@ -420,6 +436,17 @@ it.each([false, true])(
     expect(checker.calls).toEqual(["mod-check"]);
   },
 );
+
+it("uses the file import title for a regular ZIP", async () => {
+  reset();
+  source.mockResolvedValue({ modUrl: { ...preview(), source: { repo: "", url: "" } } });
+  await using screen = await mount();
+  await screen.getByRole("button", { name: "Import mod" }).click();
+  await screen.getByRole("button", { name: "Choose ZIP" }).click();
+  await expect
+    .element(screen.getByRole("heading", { name: "Import mod", exact: true }))
+    .toBeVisible();
+});
 
 it("credits a ZIP author without treating the name as a GitHub account", async () => {
   reset();

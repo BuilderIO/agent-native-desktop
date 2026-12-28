@@ -1952,6 +1952,44 @@ it.each(["reviewedRemove", "reviewedUndo"] as const)(
   },
 );
 
+it("clears only the blocked edition after a packaged editor rolls back across versions", async () => {
+  const id = "notecraft";
+  const sha = "a".repeat(64);
+  let edition = "blocked";
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    phoneVersion: async () => edition,
+    rollbackVersion: async () => "previous",
+  });
+  const rollback = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("No previous package"))
+    .mockImplementation(async () => {
+      edition = "older";
+    });
+  await using app = await fixture(undefined, {
+    rollback,
+    ensure: vi.fn(),
+    installedVersion: async () => "current",
+    holdPage: vi.fn(),
+    servingEdition: vi.fn(),
+  });
+  await NodeFSP.writeFile(
+    NodePath.join(app.root, "community-mods.json"),
+    JSON.stringify({
+      lastRevoked: [sha],
+      installed: [{ app: id, sha, title: "Blocked", edition }],
+    }),
+  );
+  const status = { action: "modRevoked", id } as const;
+  const remove = { action: "editorRollback", id, reviewedDigest: sha } as const;
+  await expect(app.handle(remove)).rejects.toThrow("No previous package");
+  await expect(app.handle(status)).resolves.toMatchObject({ revoked: [{ sha, latest: true }] });
+  await app.handle(remove);
+  expect(rollback).toHaveBeenCalledWith(id, "previous");
+  await expect(app.handle(status)).resolves.toEqual({ revoked: [] });
+});
+
 describe("progress of a reviewed Get", () => {
   const apps = ["figcraft", "pdfcraft"] as const;
   async function standIn(realSetup = false) {
