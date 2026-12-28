@@ -3,8 +3,10 @@ import {
   ProviderInstanceId,
   ThreadId,
   type ScopedThreadRef,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { isProviderConnected } from "~/providerInstances";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
 import { sessionForThread, subscribeInstalls } from "./installSession";
@@ -19,7 +21,8 @@ const api = vi.hoisted(() => ({
   sendTurn: vi.fn(),
   acquireById: vi.fn(),
   /** Replaces the default signed-in account. */
-  providers: undefined as undefined | { status: string; auth: { status: string } }[],
+  providers: undefined as undefined | ServerProvider[],
+  settings: {} as Record<string, unknown>,
 }));
 vi.mock("~/components/ui/toast", () => ({ toastManager: { add: api.notice } }));
 vi.mock("~/appChatStore", () => ({ rememberAppLaunch: vi.fn() }));
@@ -32,8 +35,12 @@ vi.mock("./library", () => ({
 }));
 vi.mock("./sourceAgent", () => ({
   preferredAppChoice: (_: unknown, { instanceId }: { instanceId?: string } = {}) =>
-    // With explicit accounts, only the one that setup answered with is usable.
-    (api.providers ? instanceId !== undefined : api.connected)
+    // With explicit accounts, only a connected one that setup answered with is usable.
+    (
+      api.providers
+        ? api.providers.some((p) => p.instanceId === instanceId && isProviderConnected(p))
+        : api.connected
+    )
       ? { selection: { instanceId: "codex", model: "test" }, auth: { profileId: api.profileId } }
       : undefined,
 }));
@@ -51,7 +58,7 @@ vi.mock("~/rpc/atomRegistry", () => ({
         [
           "local",
           {
-            settings: { providerInstances: {}, projectSettingsOverrides: {} },
+            settings: { providerInstances: api.settings, projectSettingsOverrides: {} },
             providers: api.providers ?? [
               {
                 instanceId: "codex",
@@ -512,62 +519,96 @@ it("keeps a claimed transfer alive across a turn timeout without dispatching twi
   }
 });
 
+const keyless = { status: "ready", auth: { status: "unknown", notRequired: true } } as const;
+const checking = { status: "warning", auth: { status: "unknown" } } as const;
+const failed = { status: "error", auth: { status: "unknown" } } as const;
 it.each([
+  { name: "continues with a ready account that needs no sign-in", after: keyless, resumed: true },
   {
-    name: "continues with a ready account that needs no sign-in",
-    status: "ready",
-    auth: { status: "unknown", notRequired: true },
+    name: "continues once the check of a new account finishes",
+    after: checking,
+    checked: keyless,
     resumed: true,
   },
   {
-    name: "continues with an account that is still being checked",
-    status: "warning",
-    auth: { status: "unknown" },
+    name: "continues once the check of a corrected account finishes",
+    before: failed,
+    after: checking,
+    configured: true,
+    checked: keyless,
     resumed: true,
   },
+  {
+    name: "says why when the check of a new account fails",
+    after: checking,
+    checked: failed,
+    notice: "Provider setup failed. Try again.",
+  },
+  { name: "stops for an account nobody touched", before: failed, after: checking },
   {
     name: "stops for a CLI that only might be signed in",
-    status: "ready",
-    auth: { status: "unknown" },
-    resumed: false,
+    after: { status: "ready", auth: { status: "unknown" } } as const,
   },
   {
     name: "stops for a signed-out account",
-    status: "error",
-    auth: { status: "unauthenticated" },
-    resumed: false,
+    after: { status: "error", auth: { status: "unauthenticated" } } as const,
   },
-])("$name after a visit to provider settings", async ({ status, auth, resumed }) => {
-  using _providers = { [Symbol.dispose]: () => (api.providers = undefined) };
-  api.providers = [];
-  const install = startAppInstall("endpoint", here);
-  const running = install.run(vi.fn());
-  let back = (_: unknown) => {};
-  const location = { href: "/store", pathname: "/store" };
-  readConnectAi()!.onMoreProviders!({
-    state: { location },
-    subscribe: (_: string, listener: typeof back) => {
-      back = listener;
-      return () => {};
-    },
-    navigate: async () => {},
-  } as never);
-  api.providers = [
-    {
-      instanceId: "codex",
-      driver: "codex",
-      enabled: true,
-      installed: true,
-      status,
-      auth,
-      models: [{ slug: "own-model", name: "Own model", isCustom: true, capabilities: {} }],
-      slashCommands: [],
-      skills: [],
-    } as never,
-  ];
-  api.createThread.mockClear();
-  api.createThread.mockRejectedValueOnce(new Error("stop after dispatch"));
-  back({ toLocation: location });
-  await running.catch(() => {});
-  expect(api.createThread).toHaveBeenCalledTimes(resumed ? 1 : 0);
-});
+])(
+  "$name after a visit to provider settings",
+  async ({ before, after, configured, checked, resumed, notice }) => {
+    using _accounts = {
+      [Symbol.dispose]() {
+        api.providers = undefined;
+        api.settings = {};
+      },
+    };
+    const accounts = (state: Pick<ServerProvider, "status" | "auth"> | undefined) => {
+      api.providers = state
+        ? [
+            {
+              instanceId: "codex",
+              driver: "codex",
+              enabled: true,
+              installed: true,
+              models: [{ slug: "own-model", name: "Own model", isCustom: true, capabilities: {} }],
+              slashCommands: [],
+              skills: [],
+              ...state,
+            } as never,
+          ]
+        : [];
+    };
+    accounts(before);
+    api.notice.mockClear();
+    const install = startAppInstall("endpoint", here);
+    const running = install.run(vi.fn());
+    let back = (_: unknown) => {};
+    const location = { href: "/store", pathname: "/store" };
+    readConnectAi()!.onMoreProviders!({
+      state: { location },
+      subscribe: (_: string, listener: typeof back) => {
+        back = listener;
+        return () => {};
+      },
+      navigate: async () => {},
+    } as never);
+    accounts(after);
+    if (configured) api.settings = { codex: { driver: "codex", config: { homePath: "/new" } } };
+    api.wait.mockImplementationOnce(async () => {
+      if (checked) accounts(checked);
+      return true;
+    });
+    api.createThread.mockClear();
+    api.createThread.mockRejectedValueOnce(new Error("stop after dispatch"));
+    back({ toLocation: location });
+    await running.catch(() => {});
+    expect(api.createThread).toHaveBeenCalledTimes(resumed ? 1 : 0);
+    if (notice)
+      expect(api.notice).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ title: notice }),
+      );
+    else if (!resumed) expect(api.notice).not.toHaveBeenCalled();
+    api.wait.mockReset().mockResolvedValue(true);
+    api.createThread.mockReset();
+  },
+);

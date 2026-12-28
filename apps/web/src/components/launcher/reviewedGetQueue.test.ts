@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   applyReviewedGet: vi.fn(async () => {}),
   waitForModAccount: vi.fn(async () => true),
   visitProviderSettings: vi.fn((_: { answer: (id: string) => void }) => () => {}),
+  reportUnusableAccount: vi.fn(),
   diagnoseReviewedGet: vi.fn(async () => {}),
   captureChat: vi.fn((ref: unknown) => (ref ? { ref } : null)),
   connected: vi.fn(() => true),
@@ -59,6 +60,7 @@ vi.mock("./reviewedGet", () => ({
 }));
 vi.mock("./providerSettingsReturn", () => ({
   visitProviderSettings: mocks.visitProviderSettings,
+  reportUnusableAccount: mocks.reportUnusableAccount,
 }));
 
 const router = {} as AnyRouter;
@@ -1250,8 +1252,8 @@ it("submits a fresh Get after an unknown failure was offered to repair", async (
   expect(rows[0]?.attempt?.id).toBe("new");
 });
 
-it("continues a waiting change with the account added in provider settings", async () => {
-  const { enqueueGet } = await import("./reviewedGetQueue");
+it("continues a waiting change only with the current answer, and says why an account cannot be used", async () => {
+  const { enqueueGet, getQueueSnapshot } = await import("./reviewedGetQueue");
   const { readConnectAi } = await import("~/lib/connectAi");
   const item: ReviewedMod = {
     id: "figcraft:endpoint",
@@ -1273,10 +1275,28 @@ it("continues a waiting change with the account added in provider settings", asy
     refresh: vi.fn(),
     latest: () => item,
   });
-  readConnectAi()!.onMoreProviders!(router);
-  expect(readConnectAi()).toBeNull();
+  const visit = () => {
+    readConnectAi()!.onMoreProviders!(router);
+    expect(readConnectAi()).toBeNull();
+    return mocks.visitProviderSettings.mock.lastCall![0].answer;
+  };
   mocks.applyReviewedGet.mockClear();
+  mocks.waitForModAccount.mockResolvedValueOnce(false);
+  const superseded = visit();
+  superseded("no-models");
+  await vi.waitFor(() =>
+    expect(mocks.reportUnusableAccount).toHaveBeenCalledExactlyOnceWith(
+      "local",
+      "no-models",
+      router,
+    ),
+  );
+  getQueueSnapshot().get(item.id)!.connectAI!();
+  const answer = visit();
   mocks.connected.mockReturnValue(true);
-  mocks.visitProviderSettings.mock.lastCall![0].answer("added");
+  superseded("old");
+  await new Promise(setImmediate);
+  expect(mocks.applyReviewedGet).not.toHaveBeenCalled();
+  answer("added");
   await vi.waitFor(() => expect(mocks.applyReviewedGet).toHaveBeenCalledOnce());
 });

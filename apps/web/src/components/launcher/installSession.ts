@@ -18,8 +18,6 @@ import {
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import { isProviderConnected } from "~/providerInstances";
-import { toastManager } from "~/components/ui/toast";
 import {
   readThreadLayout,
   rememberAppLaunch,
@@ -70,7 +68,7 @@ import {
   writeSavedInstall,
   type HeldInstall,
 } from "./savedInstalls";
-import { visitProviderSettings } from "./providerSettingsReturn";
+import { reportUnusableAccount, visitProviderSettings } from "./providerSettingsReturn";
 import { preferredAppChoice } from "./sourceAgent";
 
 type Options = {
@@ -583,29 +581,7 @@ async function prompt(
   });
   if (signal.aborted || environmentId !== readPrimaryEnvironmentId()) return;
   if (!selection(provider)) {
-    const { router } = session;
-    const connected = appAtomRegistry
-      .get(environmentServerConfigsAtom)
-      .get(environmentId)
-      ?.providers.some(
-        (entry) => entry.instanceId === provider && entry.enabled && isProviderConnected(entry),
-      );
-    toastManager.add({
-      type: "error",
-      title: connected
-        ? m(msg("No models are available for this provider."))
-        : m(msg("Provider setup failed. Try again.")),
-      ...(router && {
-        actionProps: {
-          children: m(msg("Provider settings")),
-          onClick: () =>
-            void router.navigate({
-              to: "/settings/providers",
-              search: { environmentId, instanceId: provider },
-            }),
-        },
-      }),
-    });
+    reportUnusableAccount(environmentId, provider, session.router);
     return;
   }
   setExploringWithoutAI(false);

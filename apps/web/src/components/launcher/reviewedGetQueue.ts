@@ -10,7 +10,7 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { isProviderConnected } from "~/providerInstances";
-import { visitProviderSettings } from "./providerSettingsReturn";
+import { reportUnusableAccount, visitProviderSettings } from "./providerSettingsReturn";
 import { modLoadOutcome } from "./modLoad";
 import { startModInstall } from "./modInstall";
 import { closeConnectAi, requestConnectAi } from "~/lib/connectAi";
@@ -611,10 +611,10 @@ function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string |
   entry.connectAI = () => {
     if (entries.get(id) !== entry || signal.aborted) return;
     const current = ++generation;
+    const stale = () => current !== generation || entries.get(id) !== entry || signal.aborted;
     const use = (provider: ProviderInstanceId | undefined) => {
-      if (!provider || entries.get(id) !== entry || signal.aborted) return;
+      if (!provider || stale()) return;
       const resume = () => {
-        if (current !== generation || entries.get(id) !== entry || signal.aborted) return;
         const next = { ...host, config: host.currentConfig() };
         if (connected(next, null, provider))
           void enqueueGet({
@@ -627,7 +627,9 @@ function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string |
       if (connected({ ...host, config: host.currentConfig() }, null, provider)) resume();
       else
         void waitForModAccount(host, provider, signal).then((ready) => {
+          if (stale()) return;
           if (ready) resume();
+          else if (host.localId) reportUnusableAccount(host.localId, provider, input.router);
         });
     };
     requestConnectAi({
@@ -639,7 +641,7 @@ function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string |
         if (!localId) return void router.navigate({ to: "/settings/providers" });
         const preferred = () => modAccount({ ...host, config: host.currentConfig() });
         const original = preferred();
-        const leave = visitProviderSettings({
+        visitProviderSettings({
           router,
           environmentId: localId,
           signal,
@@ -649,7 +651,6 @@ function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string |
           },
           answer: (provider) => use(provider),
         });
-        signal.addEventListener("abort", leave, { once: true });
       },
       onConnected: (plan, selection, instanceIdWithoutModel?: ProviderInstanceId) => {
         const config = host.currentConfig();
