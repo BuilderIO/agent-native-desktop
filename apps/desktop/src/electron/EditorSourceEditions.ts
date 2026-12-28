@@ -4055,8 +4055,18 @@ export function createEditorSourceEditions(
           readonly mod: ConfiguredReviewedMod;
           readonly currentPatch: string;
         }> = [];
+        // The person's own and unlisted mods that stay in the saved tree while Store mods swap.
+        let unswapped: AdaptedMod[] = [];
+        const asked = (mod: ConfiguredReviewedMod) =>
+          install?.patches.find(
+            (item) =>
+              item.id === mod.id ||
+              [mod.sha256, ...mod.previousPatchIds].includes(NodeCrypto.hash("sha256", item.patch)),
+          );
+        const wanted = (item: ReviewedChange["patches"][number]) =>
+          item.replacement?.patch ?? item.patch;
         const stripStoreMods =
-          !sameRevision && state.saved && !retiring
+          state.saved && (sameRevision ? !request?.addition : !retiring)
             ? async ({ priorBase, edited }: { priorBase: string; edited: string }) => {
                 upgradeSignal.throwIfAborted();
                 const dir = basePatchesDir(id);
@@ -4067,6 +4077,14 @@ export function createEditorSourceEditions(
                     currentPatch: await loadReviewedPatch(spec, dir, mod.sha256),
                   })),
                 );
+                const swappable = (entry: (typeof configured)[number]) => {
+                  const item = asked(entry.mod);
+                  if (!entry.currentPatch || !item) return !!entry.currentPatch;
+                  // A requested update that still fits the new base is applied on its own below,
+                  // which records its Undo.
+                  if (install?.operation === "update" && item !== retiring) return false;
+                  return wanted(item) === entry.currentPatch;
+                };
                 const savedReceipts = await readAdapted(paths.dir(state.saved!));
                 const workingReceipts = [...savedReceipts];
                 const toRemove: Array<{
@@ -4084,6 +4102,11 @@ export function createEditorSourceEditions(
                     ? configured.find((entry) => entry.digests.has(digest))
                     : undefined;
                   if (receipt.draftPatch) {
+                    // On the same version these replay in place, edits included.
+                    if (sameRevision) {
+                      if (found) matchedMods.add(found.mod.id);
+                      continue;
+                    }
                     throw new ReviewedConflict({
                       message: `One of your installed ${spec.name} mods includes personal edits and cannot be updated automatically. Your current version is still active.`,
                       cause: undefined,
@@ -4092,6 +4115,7 @@ export function createEditorSourceEditions(
                   // Unlisted mods stay in the saved tree and replay with the person's changes.
                   if (!found) continue;
                   matchedMods.add(found.mod.id);
+                  if (sameRevision && !swappable(found)) continue;
                   if (!found.currentPatch) {
                     throw new ReviewedConflict({
                       message: `One of your installed ${spec.name} mods does not have an update for ${spec.version} yet. Your current version is still active.`,
@@ -4120,6 +4144,8 @@ export function createEditorSourceEditions(
                     entry.mod,
                   );
                   if (resolved.kind === "none") continue;
+                  if (sameRevision && (resolved.kind === "ambiguous" || !swappable(entry)))
+                    continue;
                   if (resolved.kind === "ambiguous") {
                     throw new ReviewedConflict({
                       message: `${entry.mod.name} matches more than one version and cannot be updated automatically. Your current version is still active.`,
@@ -4166,18 +4192,68 @@ export function createEditorSourceEditions(
                 for (const item of toRemove) {
                   swapped.push({ mod: item.mod, currentPatch: item.currentPatch });
                 }
+                unswapped = currentReceipts;
                 return currentTree;
               }
             : undefined;
-        let merged = state.saved
-          ? await candidate.replay(
-              state.active,
-              state.saved,
-              expected,
-              retiring?.patch,
-              stripStoreMods,
-            )
-          : undefined;
+        const swapStoreMods = async (from: Edition) => {
+          const tree = await candidate.replay(
+            state.active,
+            from,
+            expected,
+            undefined,
+            stripStoreMods,
+          );
+          if (!swapped.length) return { tree };
+          const applied = await composeEditorChange(
+            candidate,
+            patchedBase,
+            tree,
+            sameRevision ? await carryAdapted(unswapped, candidate, tree) : [],
+            {
+              operation: "install",
+              patches: swapped.map((entry) => ({
+                id: entry.mod.id,
+                name: entry.mod.name,
+                patch: entry.currentPatch,
+              })),
+              signal: upgradeSignal,
+            },
+          );
+          const withMods = await applyComposed(candidate, tree, applied.change);
+          await candidate.replace(tree, withMods);
+          return { tree: withMods, mods: applied.mods };
+        };
+        let merged: string | undefined;
+        let swappedMods: AdaptedMod[] | undefined;
+        if (state.saved && stripStoreMods) {
+          try {
+            const result = await swapStoreMods(state.saved);
+            merged = result.tree;
+            swappedMods = result.mods;
+          } catch (error) {
+            // Edits inside a Store mod can keep it from coming out, but on the same version
+            // everything may still replay together.
+            if (!sameRevision) throw error;
+            upgradeSignal.throwIfAborted();
+            if (!isReviewedConflict(error)) patchMismatch(error);
+          }
+          const target = retiring && wanted(retiring);
+          if (merged && swapped.some((entry) => entry.currentPatch === target))
+            retiring = undefined;
+          if (sameRevision && (!merged || retiring)) {
+            merged = undefined;
+            swappedMods = undefined;
+            swapped.length = 0;
+            const partial = await candidate.snapshot();
+            if (partial !== patchedBase) await candidate.replace(partial, patchedBase);
+          }
+        }
+        if (state.saved && !merged)
+          merged = await candidate.replay(state.active, state.saved, expected, retiring?.patch);
+        const remaining = install?.patches.filter(
+          (item) => !swapped.some((entry) => entry.currentPatch === wanted(item)),
+        );
         if (retiring?.replacement && merged) {
           const replacement = retiring.replacement.patch;
           await candidate.indexed(["read-tree", merged]);
@@ -4189,22 +4265,6 @@ export function createEditorSourceEditions(
             throw reviewedBlock("deletion-prevented");
           await candidate.replace(merged, target);
           merged = target;
-        }
-        let swappedMods: AdaptedMod[] | undefined;
-        if (swapped.length && merged) {
-          const applied = await composeEditorChange(candidate, patchedBase, merged, [], {
-            operation: "install",
-            patches: swapped.map((entry) => ({
-              id: entry.mod.id,
-              name: entry.mod.name,
-              patch: entry.currentPatch,
-            })),
-            signal: upgradeSignal,
-          });
-          const withMods = await applyComposed(candidate, merged, applied.change);
-          await candidate.replace(merged, withMods);
-          merged = withMods;
-          swappedMods = applied.mods;
         }
         upgradeSignal.throwIfAborted();
         const mods = swappedMods
@@ -4234,13 +4294,13 @@ export function createEditorSourceEditions(
         // checkout live until both replay and the selected change have succeeded.
         const addition = request?.addition;
         const resolved =
-          install && !retiring
+          install && remaining?.length && !retiring
             ? await composeEditorChange(
                 candidate,
                 patchedBase,
                 merged ?? patchedBase,
                 mods,
-                install,
+                { ...install, patches: remaining },
                 addition,
               )
             : undefined;
