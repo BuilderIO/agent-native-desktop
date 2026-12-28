@@ -300,6 +300,8 @@ type Request = {
     | "blenderRemove"
     | "appflowyStatus"
     | "genofficeLaunch"
+    | "genofficeBuildFiles"
+    | "genofficeDeleteBuildFiles"
     | "mailcraftLaunch"
     | "mailcraftChooseMailbox"
     | "mailcraftBringMail"
@@ -629,6 +631,7 @@ type Reply = Partial<SourceStatus> & {
   meeting?: MeetingPreview;
   windowWidth?: number;
   dbeaver?: DBeaverStatus;
+  genofficeBuildFiles?: number;
   dbeaverSource?: DBeaverSourceStatus;
   dbeaverResult?: Record<string, unknown>;
   ghosttyPrompt?: string | null;

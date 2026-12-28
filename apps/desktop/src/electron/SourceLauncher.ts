@@ -636,6 +636,8 @@ export const sourceRequest = Schema.Struct({
     "blenderRemove",
     "appflowyStatus",
     "genofficeLaunch",
+    "genofficeBuildFiles",
+    "genofficeDeleteBuildFiles",
     "mailcraftLaunch",
     "mailcraftChooseMailbox",
     "mailcraftBringMail",
@@ -3122,6 +3124,13 @@ export function createSourceLauncher(
       return { setupIssue: result.tag === "Failed" ? "failed" : "cancelled" } as const;
     }
     if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
+    if (action === "genofficeBuildFiles")
+      return { genofficeBuildFiles: await editorEditions.buildFiles("genoffice") };
+    if (action === "genofficeDeleteBuildFiles")
+      return withLocalModWork(async () => {
+        await editorEditions.removeBuildFiles("genoffice");
+        return { genofficeBuildFiles: await editorEditions.buildFiles("genoffice") };
+      });
     if (action === "genofficeLaunch") {
       const { m } = await import("../i18n/messages.ts");
       if (!genoffice || !owner) throw new Error(m(msg("GenOffice for Mac requires a Mac window.")));

@@ -91,6 +91,7 @@ import { LaunchTile } from "./LaunchTile";
 import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { splitLauncherError } from "./launcherError";
 import { GitHubStars, ProjectLinks, repo, starCount } from "./ProjectLinks";
+import { GenOfficeBuildFiles } from "./GenOfficeSurface";
 import { AppPreview, AppTile, modAppBadge, featureImage } from "./StoreArt";
 import {
   DiscoverGrid,
@@ -630,6 +631,9 @@ function Detail({
         ) : null}
       </div>
       <RequiresAccount app={app} />
+      {app.id === "genoffice" && !installed && canLaunch(app) ? (
+        <GenOfficeBuildFiles busy={!!busy} />
+      ) : null}
       {detailFailure ? (
         <p role="status" className="text-sm text-foreground">
           {detailFailure.message}

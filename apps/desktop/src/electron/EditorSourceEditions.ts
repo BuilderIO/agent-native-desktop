@@ -54,6 +54,7 @@ import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
+import { ownToolDirs, removeAll, sizeOf } from "./BuildFiles.ts";
 import { disk } from "./EditionFs.ts";
 import * as NodePath from "node:path";
 import type { GetStage } from "./BackgroundGet.ts";
@@ -4944,8 +4945,34 @@ export function createEditorSourceEditions(
       }
       savedAppsChanged();
       await disk.rm(trash, { recursive: true, force: true });
+      if (spec.kind === "npm-electron") {
+        // Kept source keeps the user's edits, not the packages npm can fetch again.
+        if (retained) await removeAll([NodePath.join(retained, state.active.id, "node_modules")]);
+        await removeAll(await ownToolDirs(root, paths.appDir));
+      }
       // Documents and unrelated directories under this profile are never ours.
       if (!(await NodeFSP.readdir(paths.appDir)).length) await NodeFSP.rmdir(paths.appDir);
+    }
+
+    /** Files an unfinished first install left for a retry. An installed app has none to offer. */
+    async function unfinishedFiles() {
+      const state = await read();
+      if (state?.stock || state?.saved) return [];
+      return [paths.appDir, ...(await ownToolDirs(root, paths.appDir))];
+    }
+
+    async function buildFiles() {
+      if (!(await exists(paths.appDir))) return 0;
+      let total = 0;
+      for (const path of await unfinishedFiles()) total += await sizeOf(path);
+      return total;
+    }
+
+    async function removeBuildFiles() {
+      if (!(await exists(paths.appDir))) return;
+      await checkDirectory(paths.appDir);
+      await removeAll(await unfinishedFiles());
+      savedAppsChanged();
     }
 
     async function status(): Promise<EditorSourceStatus> {
@@ -5424,6 +5451,8 @@ export function createEditorSourceEditions(
       preparePackageRollback,
       reconcilePackageRollback,
       remove,
+      buildFiles,
+      removeBuildFiles,
       status,
       viewOriginal,
       ensureOriginal,
@@ -5518,6 +5547,12 @@ export function createEditorSourceEditions(
   }
 
   return {
+    buildFiles: async (id: string) => (activeJobs.has(id) ? 0 : appManager(id).buildFiles()),
+    removeBuildFiles: (id: string) =>
+      serial(id, async () => {
+        await appManager(id).removeBuildFiles();
+        lastBuilds.delete(id);
+      }),
     remove: (id: string) =>
       serial(id, async () => {
         await appManager(id).remove();
