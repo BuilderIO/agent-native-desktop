@@ -21,7 +21,7 @@ export const editorDownloads = {
   },
   "deckcraft": {
     "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/deckcraft.zip",
-    "sha256": "85ade45a0b19a538b15903bef2fcb2ea550e595a5c2a9b87d1e8b74164af9140"
+    "sha256": "0bf733274209540c5e78b9cf86bf20110f81f2cf75b5bc2bb8f510db6fba942c"
   },
   "wordcraft": {
     "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/wordcraft.zip",
