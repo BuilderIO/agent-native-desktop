@@ -198,16 +198,34 @@ describe("createNativeExternalApps", () => {
     expect((await apps.status("handy")).enabledMods).toEqual(["voice-snippets"]);
     const data = NodePath.join(base.accountHome!, "Library/Application Support/com.pais.handy");
     await NodeFSP.mkdir(data, { recursive: true });
+    // Handy was opened here once, which claims the account library.
+    await NodeFSP.writeFile(NodePath.join(root, "handy", "handy-library"), "0.10.3");
     const phrases = [{ phrase: "my sample address", value: "42 Example Street" }];
-    expect(await apps.handyLiveSnippets(phrases)).toBe("on");
-    expect(await apps.handyLiveSnippets()).toBe("on");
+    const turnOn = { snippets: phrases, on: true };
+    expect(await apps.handyLiveSnippets(turnOn)).toEqual({ state: "on", snippets: phrases });
+    expect(await apps.handyLiveSnippets()).toEqual({ state: "on", snippets: phrases });
+    const off = { state: "off", snippets: phrases };
+    const idle = owner;
+    owner = "running";
+    expect(await apps.handyLiveSnippets({ on: false })).toEqual({
+      state: "on",
+      problem: "running",
+      snippets: phrases,
+    });
+    await expect(apps.setMod("handy", "voice-snippets", false)).rejects.toThrow(/Quit Handy first/);
+    owner = idle;
+    expect(await apps.handyLiveSnippets({ on: false })).toEqual(off);
+    await apps.handyLiveSnippets(turnOn);
     await apps.setMod("handy", "voice-snippets", false);
-    expect(await apps.handyLiveSnippets()).toBe("off");
-    await expect(apps.handyLiveSnippets(phrases)).rejects.toThrow(/Add Voice snippets/);
+    expect(await apps.handyLiveSnippets()).toEqual(off);
+    await expect(apps.handyLiveSnippets(turnOn)).rejects.toThrow(/Add Voice snippets/);
     await NodeFSP.rm(data, { recursive: true });
     await apps.setMod("handy", "voice-snippets", true);
     await apps.setMod("handy", "voice-snippets", false);
     expect((await apps.status("handy")).enabledMods).toEqual([]);
+    // The list survives the app, so a reinstall finds it again.
+    await apps.remove("handy");
+    expect((await apps.handyLiveSnippets()).snippets).toEqual(phrases);
   });
 
   it("refuses unclaimed Handy data and preserves its own library across reinstall", async () => {

@@ -744,7 +744,7 @@ export const sourceRequest = Schema.Struct({
         phrase: Schema.String.check(Schema.isMaxLength(2000)),
         value: Schema.String.check(Schema.isMaxLength(2000)),
       }),
-    ).check(Schema.isMaxLength(100)),
+    ).check(Schema.isMaxLength(1000)),
   ),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
@@ -3214,9 +3214,7 @@ export function createSourceLauncher(
     }
     if (action === "nativeExternalHandySnippets") {
       return {
-        liveSnippets: await nativeExternalApps.handyLiveSnippets(
-          enabled === false ? "off" : snippets,
-        ),
+        liveSnippets: await nativeExternalApps.handyLiveSnippets({ snippets, on: enabled }),
       };
     }
     if (

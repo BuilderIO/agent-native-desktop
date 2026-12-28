@@ -632,7 +632,11 @@ type Reply = Partial<SourceStatus> & {
   ghosttyPrompt?: string | null;
   meetilyRepairRequired?: boolean;
   nativeExternal?: NativeExternalAppStatus;
-  liveSnippets?: string;
+  liveSnippets?: {
+    state: string;
+    problem?: string;
+    snippets: readonly { phrase: string; value: string }[];
+  };
   nativeReload?: NativeReloadStatus;
   capture?: AppViewCaptureReply;
   personal?: import("@t3tools/shared/personalApps").PersonalReply;
