@@ -31,7 +31,7 @@ import {
   useSyncExternalStore,
 } from "react";
 import { Button } from "../ui/button";
-import { ReviewedProgress } from "./ReviewedProgress";
+import { ModGetProgress } from "./ModGetProgress";
 import { getStageLabel, useGetStages } from "./getProgress";
 import { STARTER_MODS, type StarterModOption } from "../onboarding/starterCatalog";
 import { ModAction } from "./ModListing";
@@ -745,9 +745,17 @@ function WorkspaceModAction({
     !blocked && !activity && status === "available" ? () => mods.queueInstall(mod.id) : undefined,
   );
   return activity?.phase === "queued" ? (
-    <ReviewedProgress label={gt`Queued`} name={name} onCancel={() => mods.cancelQueued(mod.id)} />
+    <ModGetProgress
+      appId={mod.appCatalogId}
+      modId={mod.id}
+      label={gt`Queued`}
+      name={name}
+      onCancel={() => mods.cancelQueued(mod.id)}
+    />
   ) : activity?.phase === "saving" ? (
-    <ReviewedProgress
+    <ModGetProgress
+      appId={mod.appCatalogId}
+      modId={mod.id}
       label={activity.status === "installed" ? gt`Installing…` : gt`Updating…`}
       name={name}
     />
