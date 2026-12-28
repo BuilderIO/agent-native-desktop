@@ -1015,6 +1015,10 @@ async function dispatch(
     item.cancel();
     return false;
   }
+  // One picked after an account change can still follow a mod that is about to be sent again. While
+  // the person has to choose an account, it asks along with the others instead.
+  if (item.nativeMod && !surviving && !session.mustAsk && authorized(session))
+    await earlierPicks(session, item, signal);
   // The wait can outlast the choice. Only a turn that already carries it goes on. A new one, also
   // after a reply, a new model or a new sign-in, asks for what is still in time.
   if (!surviving) {

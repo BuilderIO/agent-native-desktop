@@ -1296,18 +1296,28 @@ it.each([
   expect(refresh).toHaveBeenCalledOnce();
 });
 
-it("keeps a third mod behind one that Send now started for the previous account", async () => {
+it.each([
+  { name: "keeps a third mod behind one Send now started for the previous account", late: false },
+  { name: "keeps a mod picked after the account change behind that one too", late: true },
+])("$name", async ({ late }) => {
   using agent = setup();
   await using pair = await refusedPair(agent);
   const { server } = pair;
-  const third = startAppInstall("squoosh", () => false, {
-    modId: "third",
-    name: "third",
-    nativeMod: true,
-  });
-  const turn = third.run();
+  let third: ReturnType<typeof startAppInstall> | undefined;
+  let turn: Promise<boolean> | undefined;
+  const pick = () => {
+    third = startAppInstall("squoosh", () => false, {
+      modId: "third",
+      name: "third",
+      nativeMod: true,
+    });
+    turn = third.run();
+  };
   try {
-    await vi.waitFor(() => expect(server.live()).toHaveLength(3));
+    if (!late) {
+      pick();
+      await vi.waitFor(() => expect(server.live()).toHaveLength(3));
+    }
     const [, second] = sendTurn.mock.calls.map((call) => call[3]!.messageId);
     let tries = 0;
     cancelRun.mockImplementation((_registry, { input: { runId } }) =>
@@ -1326,6 +1336,10 @@ it("keeps a third mod behind one that Send now started for the previous account"
         ["first", "queued"],
       ]),
     );
+    if (late) {
+      pick();
+      await vi.waitFor(() => expect(savedInstalls().at(-1)?.revision).toBeTruthy());
+    }
     server.finish();
     await vi.waitFor(() =>
       expect(server.live()).toEqual([
@@ -1335,7 +1349,7 @@ it("keeps a third mod behind one that Send now started for the previous account"
       ]),
     );
   } finally {
-    third.cancel();
+    third?.cancel();
     await turn;
   }
 });
