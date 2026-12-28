@@ -75,9 +75,15 @@ export function isInitialPopupUrl(url: string, origin = CRM_ORIGIN, parentUrl?: 
   if (url === `${origin}/_agent-native/oauth/popup`) return true;
   if (!parentUrl) return false;
   const basePath = appBasePath(parentUrl, origin);
+  if (basePath === undefined) return false;
+  const target = URL.parse(url);
+  if (!target || target.origin !== origin || target.username || target.password || target.hash)
+    return false;
+  if (!target.pathname.startsWith(basePath + "/")) return false;
+  const path = target.pathname.slice(basePath.length);
   return (
-    basePath !== undefined &&
-    isAppPath(url, origin, `${basePath}/_agent-native/connections/oauth/zoom/start`, true)
+    path === "/_agent-native/google/auth-url" ||
+    /^\/_agent-native\/connections\/oauth\/[a-z0-9_-]+\/start$/.test(path)
   );
 }
 const POPUP_WAITING_PATH = "/_agent-native/oauth/popup";

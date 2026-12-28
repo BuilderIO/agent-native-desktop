@@ -1152,6 +1152,7 @@ describe("DesktopWindow", () => {
         const calendar = yield* attachGuest(`${labs}/calendar-2/`, 30);
         const zoomStart = `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start?scope=user`;
         assert.equal(calendar({ url: zoomStart }).action, "allow");
+        assert.equal(calendar({ url: `${labs}/calendar-2/_agent-native/google/auth-url` }).action, "allow");
         assert.deepEqual(vi.mocked(fakeWindow.window.webContents.send).mock.calls, []);
 
         const analytics = yield* attachGuest(`${labs}/analytics-2/settings`, 31);
