@@ -24139,7 +24139,7 @@
   "9ef0b3ed8925255f": "Could not switch versions.",
   "303e79027ba7c2d7": "Back to my version",
   "1121efeb505dc03b": "View original",
-  "af02d60bc70b23ed": "Esta versão anterior contém um mod cuja origem não pôde ser verificada. Sua versão atual permanece inalterada.",
+  "206d8ed0a7a2b280": "Não foi possível verificar esta versão anterior. Sua versão atual permanece inalterada.",
   "067996f670ebdf9b": "Não foi possível verificar os mods bloqueados. Confira sua conexão e tente novamente. Sua versão atual permanece inalterada.",
   "73e16e30620eccac": "Esta versão contém um mod bloqueado. Sua versão atual não foi alterada.",
   "382225086615aff5": [["title"], " no longer fits the current version of ", ["appName"], "."],
