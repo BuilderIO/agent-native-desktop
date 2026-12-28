@@ -80,7 +80,10 @@ describe("desktop app shortcut destination", () => {
       threads: [empty, build],
     };
     expect(pick({ ...input, savedThread: key(build) })?.key).toBe(key(build));
-    expect(pick({ ...input, savedThread: null })?.key).toBe(key(build));
+    expect(
+      pick({ ...input, savedThread: null, launchTab: () => "editor:local:daymark" })?.key,
+    ).toBe(key(build));
+    expect(pick({ ...input, savedThread: null, launchTab: () => "editor:local:other" })).toBeNull();
     expect(pick(input)).toBeNull();
     const newer = { ...build, id: ThreadId.make("newer"), lastVisitedAt: at(60) };
     const saved = {

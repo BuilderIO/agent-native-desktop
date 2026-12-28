@@ -12,7 +12,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   latestExecutedRun,
-  latestUnheldRun,
+  latestBuildRun,
   latestRootProviderFailure,
   orchestrationV2WorktreePending,
   runRanAfter,
@@ -8385,7 +8385,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         : undefined,
     );
     if (command.expectedStoppedRunId !== undefined) {
-      const latest = latestUnheldRun(projection.runs);
+      const latest = latestBuildRun(projection);
       if (
         command.dispatchMode.type !== "start_immediately" ||
         (latest?.id ?? null) !== command.expectedStoppedRunId ||

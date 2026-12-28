@@ -38,8 +38,31 @@ describe("Spec: Provider turn startup", () => {
               Provider.startTurn,
               Provider.startError("Prompt refused", { refusedBeforePrompt: true }),
             )
-          : Story.when(Thread.stop(thread)),
-        Story.runs(thread, [kind === "refused" ? "failed" : "interrupted"]),
+          : [
+              Story.when(
+                Thread.queue(thread, "Discard this follow-up", {
+                  explicitQueue: true,
+                  attachments: [
+                    {
+                      ...notes,
+                      id: ChatAttachmentId.make(
+                        "discard-file-12345678-1234-1234-1234-123456789abc",
+                      ),
+                    },
+                  ],
+                }),
+              ),
+              Story.when(Thread.stop(thread)),
+              Story.runs(thread, ["interrupted", "queued:held"]),
+              Story.advance("1 millisecond"),
+              Story.when(Thread.cancelQueued(thread)),
+            ],
+        Story.projection(thread, ({ runs }) => {
+          assert.deepEqual(
+            runs.map((run) => run.status),
+            kind === "refused" ? ["failed"] : ["interrupted", "cancelled"],
+          );
+        }),
         Story.when(Thread.resumeBuild(thread)),
         Story.call(Provider.startTurn, {
           threadId: thread,

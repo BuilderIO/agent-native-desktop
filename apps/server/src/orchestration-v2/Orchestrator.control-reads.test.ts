@@ -1,4 +1,5 @@
 import * as NodeSqlite from "node:sqlite";
+import { latestBuildRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { makeProviderFailureTurnItem } from "@t3tools/provider-core/server/failure";
 
 import { assert, it } from "@effect/vitest";
@@ -4088,8 +4089,8 @@ const setupFirstBuild = Effect.gen(function* () {
   return { orchestrator, store, threadId, original, request };
 });
 
-it.effect.each(["cancelled", "interrupted", "failed"] as const)(
-  "accepts only one resume of the same %s build across windows before its follow-up",
+it.effect.each(["cancelled", "interrupted", "failed", "completed"] as const)(
+  "never resumes a cancelled queue entry after a %s build and rejects stale windows",
   (status) =>
     Effect.gen(function* () {
       const { orchestrator, store, threadId, original, request } = yield* setupFirstBuild;
@@ -4100,20 +4101,35 @@ it.effect.each(["cancelled", "interrupted", "failed"] as const)(
       const queued = (yield* store.getThreadProjection(threadId)).runs.find(
         (run) => run.status === "queued",
       )!;
-      const now = yield* DateTime.now;
-      yield* store.apply({
-        id: EventId.make("hold"),
-        type: "run.updated",
-        threadId,
-        occurredAt: now,
-        payload: { ...queued, queueHeld: true },
-      });
+      if (status !== "completed") {
+        yield* orchestrator.dispatch({
+          ...request("still-waiting"),
+          dispatchMode: { type: "queue_after_active" },
+        });
+      }
+      const now = DateTime.subtract(yield* DateTime.now, { milliseconds: 1 });
+      for (const held of (yield* store.getThreadProjection(threadId)).runs.filter(
+        (run) => run.status === "queued",
+      )) {
+        yield* store.apply({
+          id: EventId.make("hold-" + held.id),
+          type: "run.updated",
+          threadId,
+          occurredAt: now,
+          payload: { ...held, queueHeld: true },
+        });
+      }
       yield* store.apply({
         id: EventId.make("cancel"),
         type: "run.updated",
         threadId,
         occurredAt: now,
-        payload: { ...original, status, startedAt: now, completedAt: now },
+        payload: {
+          ...original,
+          status,
+          startedAt: status === "cancelled" ? null : now,
+          completedAt: now,
+        },
       });
       if (status === "failed") {
         yield* store.apply({
@@ -4139,6 +4155,25 @@ it.effect.each(["cancelled", "interrupted", "failed"] as const)(
           }),
         });
       }
+      yield* orchestrator.dispatch({
+        type: "queued-run.cancel",
+        threadId,
+        commandId: CommandId.make("drop"),
+        runId: queued.id,
+      });
+      const projection = yield* store.getThreadProjection(threadId);
+      assert.equal(latestBuildRun(projection)?.id, original.id);
+      const discarded = yield* Effect.result(
+        orchestrator.dispatch({ ...request("discarded"), expectedStoppedRunId: queued.id }),
+      );
+      assert.isTrue(Result.isFailure(discarded));
+      if (status === "completed") {
+        const plan = yield* Effect.result(
+          orchestrator.dispatch({ ...request("plan"), expectedStoppedRunId: original.id }),
+        );
+        assert.isTrue(Result.isFailure(plan));
+        return;
+      }
       const stale = yield* Effect.result(
         orchestrator.dispatch({ ...request("stale"), expectedStoppedRunId: null }),
       );
@@ -4153,9 +4188,10 @@ it.effect.each(["cancelled", "interrupted", "failed"] as const)(
       );
       assert.isTrue(Result.isFailure(second));
       const { runs } = yield* store.getThreadProjection(threadId);
-      assert.lengthOf(runs, 3);
-      assert.equal(runs.find((run) => run.id === queued.id)?.queueHeld, false);
-      assert.equal(runs.find((run) => run.id === queued.id)?.status, "queued");
+      assert.lengthOf(runs, 4);
+      assert.equal(runs.find((run) => run.id === queued.id)?.status, "cancelled");
+      assert.equal(runs.find((run) => run.status === "queued")?.queueHeld, false);
+      assert.equal(runs.at(-1)?.manualContinuationOfRunId, original.id);
     }).pipe(Effect.provide(layerTest)),
 );
 

@@ -103,7 +103,7 @@ export function resolveAppShortcutThread(
       const pinned = saved && thread.pinnedAt != null;
       if (key !== appThread) {
         if (thread.lineage?.parentThreadId || (!thread.latestRun && !pinned)) continue;
-        if (appThread != null && (!saved || !matches(key, thread.originApp))) continue;
+        if (saved ? !matches(key, thread.originApp) : appThread != null) continue;
       }
       if (best?.pinned && !pinned) continue;
       const visited = saved

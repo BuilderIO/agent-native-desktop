@@ -130,6 +130,20 @@ export function usageLimitRunPresentedAsLatest(
   return blocked !== null && runs.some((run) => run.ordinal > blocked.ordinal) ? blocked : null;
 }
 
+export function latestBuildRun(projection: {
+  readonly runs: readonly OrchestrationV2Run[];
+  readonly turnItems: readonly Pick<OrchestrationV2TurnItem, "type" | "runId">[];
+}) {
+  const executed = latestExecutedRun(projection.runs);
+  if (executed) return executed;
+  // A cancelled first start has a transcript prompt. A deleted queue entry only has a message.
+  const first = projection.runs.find((run) => run.status === "cancelled" && run.startedAt === null);
+  return first &&
+    projection.turnItems.some((item) => item.type === "user_message" && item.runId === first.id)
+    ? first
+    : null;
+}
+
 export function latestUnheldRun(
   runs: ReadonlyArray<OrchestrationV2Run>,
 ): OrchestrationV2Run | null {

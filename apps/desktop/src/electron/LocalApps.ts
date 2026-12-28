@@ -1007,7 +1007,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
     remove: change(async (dir, state, _id, draftOnly = false, buildThread?: string) => {
       if (draftOnly && state.saved)
         throw new Error("This app has been saved. Reopen it from My Apps.");
-      if (draftOnly && buildThread && state.buildThread !== buildThread)
+      if (draftOnly && state.buildThread !== buildThread)
         throw new Error("The app conversation changed. Reopen it from My Apps.");
       await publish(dir, state, { ...state, removed: true, preview: undefined });
     }),

@@ -226,6 +226,14 @@ it("rejects a previous preview even when another window has previewed the latest
   expect(await (await apps.serve(new Request(await apps.open(id)))).text()).toBe("second");
 });
 
+it("refuses Discard when another window attached a build after the dialog opened", async () => {
+  await using root = await temp();
+  const { apps, id } = await setup(root.path);
+  await apps.startBuild(id, "local:building");
+  await expect(apps.remove(id, true)).rejects.toThrow("conversation changed");
+  expect(await apps.list()).toMatchObject([{ id, buildThread: "local:building" }]);
+});
+
 it("refuses a stale draft deletion queued behind Keep in another window", async () => {
   await using root = await temp();
   const { apps, id } = await setup(root.path);

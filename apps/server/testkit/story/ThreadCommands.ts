@@ -19,6 +19,7 @@ import {
   RuntimeRequestId,
   ThreadId,
 } from "@t3tools/contracts";
+import { latestBuildRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
@@ -197,8 +198,11 @@ export const Thread = {
     label: "resume stopped build",
     threadId,
     build: Effect.fn("Story.Thread.resumeBuild")(function* (ctx, tid) {
-      const { runs } = yield* projectionOf(ctx.orchestrator, tid);
-      const source = yield* orFail(runs.at(-1), "Expected a stopped build");
+      const projection = yield* projectionOf(ctx.orchestrator, tid);
+      const source = yield* orFail(
+        latestBuildRun(projection) ?? undefined,
+        "Expected a stopped build",
+      );
       return {
         ...dispatchMessage(ctx, tid, "continue", "Continue", { type: "start_immediately" }, {}),
         expectedStoppedRunId: source.id,

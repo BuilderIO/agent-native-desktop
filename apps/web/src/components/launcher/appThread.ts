@@ -36,7 +36,9 @@ export async function readBuildBeforeRemoval(ref: ScopedThreadRef) {
   });
   appAtomRegistry.refresh(atom);
   const family = await Effect.runPromise(
-    AtomRegistry.getResult(appAtomRegistry, atom, { suspendOnWaiting: true }),
+    AtomRegistry.getResult(appAtomRegistry, atom, { suspendOnWaiting: true }).pipe(
+      Effect.timeout("5 seconds"),
+    ),
   );
   const row = family.threads.find((thread) => thread.id === ref.threadId);
   return row && presentThreadShell(ref.environmentId, row);

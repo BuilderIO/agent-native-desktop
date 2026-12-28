@@ -189,7 +189,10 @@ import {
 import { formatModelSlugName, resolveSelectableModel } from "@t3tools/shared/model";
 import { projectScriptCwd, resolveProjectScripts } from "@t3tools/shared/projectScripts";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
-import { orchestrationV2WorktreePending } from "@t3tools/shared/orchestrationV2ThreadError";
+import {
+  latestBuildRun,
+  orchestrationV2WorktreePending,
+} from "@t3tools/shared/orchestrationV2ThreadError";
 import { resolveTerminalSessionLabel } from "@t3tools/shared/terminalLabelsCopy";
 import { useAtomValue } from "@effect/atom-react";
 import {
@@ -3936,18 +3939,20 @@ export default function ChatView(props: ChatViewProps) {
     serverRuntime.status === "failed";
   const resumeAvailable =
     canResume && (!transportRetry || !providerRequiresSetup) && missingWorkspace === null;
+  const buildProjection =
+    editorTab?.buildThread === routeThreadKey && !isWorking ? serverProjection : null;
+  const buildRun = buildProjection && latestBuildRun(buildProjection);
   const heldBuildRun =
-    editorTab?.buildThread === routeThreadKey && serverProjection && hasHeldQueuedRuns && !isWorking
-      ? heldBuildRunId(serverProjection, activeLatestRun?.status)
+    buildProjection && hasHeldQueuedRuns
+      ? heldBuildRunId(buildProjection, buildRun?.status)
       : undefined;
   const stoppedBuild =
-    editorTab?.buildThread === routeThreadKey &&
-    serverProjection &&
-    !isWorking &&
+    editorTab &&
+    buildProjection &&
     (heldBuildRun ||
-      activeLatestRun?.status === "interrupted" ||
-      activeLatestRun?.status === "cancelled" ||
-      activeLatestRun?.status === "failed")
+      buildRun?.status === "interrupted" ||
+      buildRun?.status === "cancelled" ||
+      buildRun?.status === "failed")
       ? editorTab.app
       : null;
   const { onResume, isResuming } = useComposerResume({
@@ -3955,13 +3960,12 @@ export default function ChatView(props: ChatViewProps) {
     routeThreadKey,
     currentRouteThreadKeyRef,
     activeThread,
-    resumableRunId:
-      stoppedBuild && activeLatestRun?.runId !== resumableRunId ? null : resumableRunId,
+    resumableRunId: stoppedBuild && buildRun?.id !== resumableRunId ? null : resumableRunId,
     transportRetry,
     canResume: resumeAvailable,
     build: stoppedBuild
       ? {
-          expectedRun: activeLatestRun?.runId ?? null,
+          expectedRun: buildRun?.id ?? null,
           held: heldBuildRun,
           connect: providerNeedsSetup ? connectAiBeforeSend : undefined,
         }
@@ -5118,10 +5122,10 @@ export default function ChatView(props: ChatViewProps) {
                           items={[
                             {
                               id: "stopped-build",
-                              variant: activeLatestRun?.status === "failed" ? "error" : "warning",
+                              variant: buildRun?.status === "failed" ? "error" : "warning",
                               icon: <CircleStopIcon />,
                               title:
-                                activeLatestRun?.status === "failed"
+                                buildRun?.status === "failed"
                                   ? gt`Build failed`
                                   : gt({ context: "agent status" })`Stopped`,
                               description: stoppedBuild.name,
