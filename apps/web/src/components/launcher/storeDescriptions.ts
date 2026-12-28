@@ -596,7 +596,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Helio is a free, open-source linear music sequencer and piano roll alternative to FL Studio and Logic Pro for sketching melodies and harmonic arrangements. Organize multi-track MIDI ideas with real-time scale highlighting and built-in versioning inside an isolated Apple silicon profile.",
   ),
   kdenlive: msg(
-    "Kdenlive is a free, open-source multitrack video editor. Trim, mix, title and export on your Mac, then ask in chat for a tighter or vertical copy of a saved project.",
+    "Kdenlive is a free, open-source multitrack video editor. Save your project first. The optional mods cut pauses or make a vertical video in a copy of the last saved project. Your open timeline stays unchanged.",
   ),
   audacity: msg(
     "Audacity is a free, open-source multitrack audio editor and recorder built as an alternative to Adobe Audition and GarageBand. Trim clips, shape waveforms and apply built-in effects offline inside a sandboxed Apple silicon workspace with external plug-ins and cloud sharing off.",
@@ -1425,7 +1425,7 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
   kdenlive: [
     msg("Edit video and audio on a multitrack timeline"),
     msg("Optional mods cut silent pauses or make a vertical copy"),
-    msg("Mods write a new project and leave your original unchanged"),
+    msg("Save first. Unsaved edits won’t appear in the copy"),
   ],
   audacity: [
     msg("Edit multitrack waveforms with non-destructive clip trimming and snapping"),
