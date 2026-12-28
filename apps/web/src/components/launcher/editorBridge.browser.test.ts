@@ -599,7 +599,7 @@ it.each([
   }
 });
 
-it.each(["dismiss", "connect", "close", "change page", "unsupported"])(
+it.each(["dismiss", "connect", "close", "change page", "open picker", "unsupported"])(
   "keeps a FigCraft post tied to the setup that opened it (%s)",
   async (action) => {
     const app = editors.find((entry) => entry.id === "figcraft")!;
@@ -643,6 +643,10 @@ it.each(["dismiss", "connect", "close", "change page", "unsupported"])(
       const setup = readConnectAi();
       expect(deliver).not.toHaveBeenCalled();
       if (action === "dismiss") closeConnectAi();
+      if (action === "open picker") {
+        setPickerOpen(true);
+        setPickerOpen(false);
+      }
       if (action === "close") detach();
       if (action === "change page") {
         port.postMessage({ type: "canvas", target, documentId: "7", page: "4" });
