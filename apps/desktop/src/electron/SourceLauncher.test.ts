@@ -73,6 +73,7 @@ const desktop = vi.hoisted(() => ({
   dock: vi.fn(),
   onOpen: vi.fn<(onDue: () => Promise<boolean>) => void>(),
   ensureTools: vi.fn(async () => {}),
+  stopQueuedBuilds: vi.fn(),
   reviewNeedsTools: vi.fn(async () => false),
   status: vi.fn(
     async (): Promise<{

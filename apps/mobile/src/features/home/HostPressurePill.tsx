@@ -2,6 +2,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   canHideHostPressureUntilClear,
+  cpuPressureMessage,
   type HostPressureHide,
   hideHostPressure,
   macOSMemoryMessage,
@@ -26,6 +27,7 @@ import { Pressable, ScrollView, View, useWindowDimensions } from "react-native";
 import { AppText } from "../../components/ui/AppText";
 import * as Dialog from "../../components/ui/Dialog";
 import { Toast } from "../../components/ui/Toast";
+import type { MessageResolver } from "../../i18n/messages";
 import { useNowMinuteMs } from "../../lib/clock";
 import { useQuietThreadShell, useServerConfigs } from "../../state/entities";
 import { orchestrationEnvironment } from "../../state/orchestration";
@@ -221,7 +223,12 @@ function kindTitle(gt: GT, kind: HostPressureKind, name: string | null): string 
 }
 
 /** Without a single machine's reading, the disk explanation leaves out the free space. */
-function kindExplanation(gt: GT, kind: HostPressureKind, pressure: HostPressure | null): string {
+function kindExplanation(
+  gt: GT,
+  m: MessageResolver,
+  kind: HostPressureKind,
+  pressure: HostPressure | null,
+): string {
   switch (kind) {
     case "memory":
       return gt`Agents keep waiting while the system frees up memory, so they may stop responding. Stopping the largest agent helps the rest.`;
@@ -230,7 +237,7 @@ function kindExplanation(gt: GT, kind: HostPressureKind, pressure: HostPressure 
         ? gt`Agents fail once the disk is full. Remove worktrees you no longer need.`
         : gt`${{ free: formatBytes(pressure.diskFreeBytes) }} left where Agent-Native keeps its data and worktrees. Agents fail once it is full. Remove worktrees you no longer need.`;
     case "cpu":
-      return gt`Work waits for a free CPU most of the time, so agents and builds run slowly.`;
+      return m(cpuPressureMessage(pressure));
     case "io":
       return gt`Work waits on disk reads and writes most of the time, so agents run slowly.`;
   }
@@ -256,7 +263,7 @@ function SingleMachineDetails(props: {
           <AppText textRole="footnote" className="text-foreground-muted">
             {kind === "memory" && pressure?.macOSMemory
               ? m(macOSMemoryMessage(pressure.macOSMemory, formatBytes))
-              : kindExplanation(gt, kind, pressure)}
+              : kindExplanation(gt, m, kind, pressure)}
           </AppText>
         </View>
       ))}
@@ -285,7 +292,7 @@ function MachinesDetails(props: {
             </AppText>
           ) : null}
           <AppText textRole="footnote" className="text-foreground-muted">
-            {kindExplanation(gt, kind, null)}
+            {kindExplanation(gt, m, kind, null)}
           </AppText>
         </View>
       ))}
@@ -304,6 +311,11 @@ function MachinesDetails(props: {
           {entry.kinds.includes("memory") && entry.pressure.macOSMemory ? (
             <AppText textRole="footnote" className="text-foreground-muted">
               {m(macOSMemoryMessage(entry.pressure.macOSMemory, formatBytes))}
+            </AppText>
+          ) : null}
+          {entry.kinds.includes("cpu") && entry.pressure.appCpuCores ? (
+            <AppText textRole="footnote" className="text-foreground-muted">
+              {m(cpuPressureMessage(entry.pressure))}
             </AppText>
           ) : null}
           <AgentRows entry={entry} onOpenThread={props.onOpenThread} />

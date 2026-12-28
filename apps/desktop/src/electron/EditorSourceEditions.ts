@@ -54,6 +54,7 @@ import type { GetStage } from "./BackgroundGet.ts";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
 import { finalizeExcalidrawDist } from "./ExcalidrawLocalAssets.ts";
 import { renderPosthogShell } from "./PosthogShell.ts";
+import { buildSlots } from "./buildSlots.ts";
 import { buildFilmCraft } from "./FilmCraftBuild.ts";
 import { buildOpenDaw } from "./OpenDawBuild.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
@@ -783,28 +784,39 @@ export function createEditorSourceEditions(
     }
   }
 
-  // Every shown job reports, including a reviewed mod's apply build. Downloads are git fetches,
-  // installs are package installs, and every other tool run is the build. Commands that only
-  // inspect the checkout keep the stage.
-  function reportStage(id: string, program: string, args: readonly string[]) {
+  // Downloads are git fetches, installs are package installs, and every other tool run is the
+  // build. Commands that only inspect the checkout have no stage.
+  function toolStage(program: string, args: readonly string[]): GetStage | undefined {
+    return program === "git"
+      ? args[0] === "fetch"
+        ? "downloading"
+        : undefined
+      : args[0] === "install" ||
+          args[0] === "ci" ||
+          (args[1] === "workspaces" && args[2] === "focus") ||
+          (program === "node" && (args[1] === "install" || args[1] === "--ensure"))
+        ? "installing"
+        : "building";
+  }
+
+  // Every shown job reports, including a reviewed mod's apply build.
+  function reportStage(id: string, stage: GetStage | undefined) {
     const job = activeJobs.get(id);
-    if (!job || !options.onStage) return;
-    const stage: GetStage | undefined =
-      program === "git"
-        ? args[0] === "fetch"
-          ? "downloading"
-          : undefined
-        : args[0] === "install" ||
-            args[0] === "ci" ||
-            (args[1] === "workspaces" && args[2] === "focus")
-          ? "installing"
-          : "building";
-    if (!stage || job.stage === stage) return;
+    if (!job || !options.onStage || !stage || job.stage === stage) return;
     job.stage = stage;
     options.onStage(id, stage, job.startedAt);
   }
 
-  async function run(
+  const run: typeof runTool = (spec, cwd, program, args, opts) =>
+    toolStage(program, args) === "building"
+      ? buildSlots.run(
+          () => runTool(spec, cwd, program, args, opts),
+          buildSignals.get(spec.id),
+          () => reportStage(spec.id, "waiting"),
+        )
+      : runTool(spec, cwd, program, args, opts);
+
+  async function runTool(
     spec: EditorSourceSpec,
     cwd: string,
     program: "git" | "cargo" | "wasm-bindgen" | "trunk" | "node" | "yarn" | "bun" | "npm" | "pnpm",
@@ -846,7 +858,7 @@ export function createEditorSourceEditions(
     const finalArgs = [...(command.prefixArgs ?? []), ...args];
     const signal = buildSignals.get(spec.id);
     signal?.throwIfAborted();
-    reportStage(spec.id, program, args);
+    reportStage(spec.id, toolStage(program, args));
     // Each tool leads its own process group, so stopping it also stops the cargo or npm processes
     // it started. Only spawn honours detached: execFile drops it.
     return new Promise<string>((resolve, reject) => {
