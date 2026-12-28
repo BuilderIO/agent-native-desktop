@@ -7,7 +7,7 @@ import {
 import { expect, it, vi } from "vite-plus/test";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
-import { sessionForThread, subscribeInstalls } from "./installSession";
+import { modInstallNeedingAI, sessionForThread, subscribeInstalls } from "./installSession";
 
 const api = vi.hoisted(() => ({
   connected: false,
@@ -211,7 +211,9 @@ it("checks the account again between turns and when a stale tool attempts a clai
   await vi.waitFor(() => expect(sessionForThread(thread)?.items[1]?.state).toBe("connecting"));
   expect(api.sendTurn).toHaveBeenCalledTimes(count + 1);
   expect(claimInstallMod(thread, "stencil", "b")).toBe(false);
-  sessionForThread(thread)?.items[1]?.proceed?.();
+  // The mod's own row offers the same step as the chat.
+  expect(modInstallNeedingAI("stencil", "a")).toBeUndefined();
+  modInstallNeedingAI("stencil", "b")!.proceed!();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
   api.connected = true;
   api.sendTurn.mockImplementationOnce(async () => {

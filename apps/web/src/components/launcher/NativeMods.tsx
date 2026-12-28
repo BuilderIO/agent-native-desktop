@@ -201,6 +201,7 @@ export function NativeModCard({
   return (
     <ModCard
       {...common}
+      modId={mod.id}
       appName={appName}
       compact={compact}
       sidebar={sidebar}

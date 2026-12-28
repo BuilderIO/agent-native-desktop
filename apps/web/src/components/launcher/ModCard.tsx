@@ -11,7 +11,7 @@ import { modLink } from "./storeLinks";
 import { useStoreGet } from "./storeGet";
 import { ModAction, ModAppLabel, ModListing } from "./ModListing";
 import { ModBatchRow, ModDetailOpen } from "./ModManageMenu";
-import { ReviewedProgress } from "./ReviewedProgress";
+import { ModGetProgress } from "./ModGetProgress";
 import { ModArtwork, modDescription, modImages, modVideo, modSummary } from "./ModArtwork";
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { modAppBadge } from "./StoreArt";
@@ -72,6 +72,8 @@ type ModCardProps = {
 } & (
   | { action: ReactNode }
   | {
+      /** With `appId`, lets a waiting Get offer Connect AI here. */
+      modId?: string;
       installed: boolean;
       pending?: boolean | undefined;
       viewProgress?: (() => Promise<void>) | undefined;
@@ -198,7 +200,9 @@ export function ModCard(props: ModCardProps) {
     "action" in props ? (
       props.action
     ) : props.pending ? (
-      <ReviewedProgress
+      <ModGetProgress
+        appId={props.appId}
+        modId={props.modId}
         name={name}
         label={props.installed ? gt`Removing…` : gt`Installing…`}
         onCancel={props.onCancel}

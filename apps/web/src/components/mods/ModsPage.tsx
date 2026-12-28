@@ -22,7 +22,7 @@ import { ModArtwork } from "../launcher/ModArtwork";
 import { sidebarListing } from "../launcher/SidebarModCard";
 import { ModCard, ModCollection } from "../launcher/ModCard";
 import { ModManageMenu } from "../launcher/ModManageMenu";
-import { ReviewedProgress } from "../launcher/ReviewedProgress";
+import { ModGetProgress } from "../launcher/ModGetProgress";
 import { ModAppLabel } from "../launcher/ModListing";
 import {
   MOD_COMPATIBILITY,
@@ -264,7 +264,9 @@ function InstalledModsList({
         fallbackGallery={<StoreModArt modId={mod.id} name={m(mod.title)} detail />}
         action={
           phase === "queued" || phase === "saving" ? (
-            <ReviewedProgress
+            <ModGetProgress
+              appId={mod.appCatalogId}
+              modId={mod.id}
               name={m(mod.title)}
               label={phase === "queued" ? gt`Queued` : gt`Installing…`}
               onCancel={phase === "queued" && cancelQueued ? () => cancelQueued(mod.id) : undefined}

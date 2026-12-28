@@ -1363,6 +1363,13 @@ export function pendingAppInstall(appId: string, includeSetup = false) {
   return includeSetup || session?.ref ? item : undefined;
 }
 
+/** Set while a mod's Get waits for AI to be connected again. */
+export function modInstallNeedingAI(appId: string, modId: string) {
+  return activeSession(appId)?.snapshot?.items.find(
+    (entry) => entry.modId === modId && entry.state === "connecting" && entry.proceed,
+  );
+}
+
 /** Stable until the install moves to another thread, so a view can follow the agent's requests. */
 export function pendingInstallThread(appId: string) {
   return activeSession(appId)?.ref;
