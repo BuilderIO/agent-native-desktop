@@ -27301,5 +27301,8 @@
   "9ac896a5565fa8d9": "Tragen Sie die Localhost-Adresse für Vite, Next.js, Astro oder Storybook mit einem Klick ein. Ihre Ports werden nicht gescannt.",
   "35c494ce59241844": "Passen Sie ein JPEG an eine Größengrenze an, zum Beispiel 50 KB, ohne am Qualitätsregler zu raten.",
   "cd77838e7bccb0ef": "Beende zuerst MailCraft, damit deine Arbeit gespeichert wird.",
-  "5fec83414b289652": "Die abgebrochene Mod läuft möglicherweise noch. Speichere deine Arbeit und öffne die App erneut."
+  "5fec83414b289652": "Die abgebrochene Mod läuft möglicherweise noch. Speichere deine Arbeit und öffne die App erneut.",
+  "b8fea3e9c8be50a4": "Ebenen auffächern",
+  "c6408a11022980b7": "Ziehe die Ebenen des aktuellen Frames in 3D auf der Zeichenfläche auseinander.",
+  "8ea6a6199fa475b8": "Neige den aktuellen Frame in 3D auf der Zeichenfläche und fächere seine Ebenen mit weichen Schatten auf, um verdeckte Ebenen zu prüfen und auszuwählen, ohne das Dokument zu verändern. Shift+U entspricht Shift+3 für Mac-Tastaturlayouts, bei denen Shift+3 bereits anderweitig belegt ist (Ungarisch, Bulgarisch – Standard, Kanadisch – PC, Thailändisch – Pattachote, Polnisch – QWERTZ und Dvorak – Linkshändig)."
 }

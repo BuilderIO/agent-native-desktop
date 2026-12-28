@@ -57,6 +57,7 @@ it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => 
         "Stress test text",
         "Simulate colorblindness",
         "Check tap zones",
+        "Explode layers",
       ],
     ],
     [

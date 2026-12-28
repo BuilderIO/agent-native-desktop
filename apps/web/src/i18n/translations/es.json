@@ -27256,5 +27256,8 @@
   "9ac896a5565fa8d9": "Rellena la dirección de localhost para Vite, Next.js, Astro o Storybook con un clic. No analiza tus puertos.",
   "35c494ce59241844": "Ajusta un JPEG a un límite de tamaño, como 50 KB, sin jugar con el control de calidad.",
   "cd77838e7bccb0ef": "Cierra MailCraft primero para que guarde tu trabajo.",
-  "5fec83414b289652": "Es posible que el mod cancelado siga ejecutándose. Guarda tu trabajo y vuelve a abrir la app."
+  "5fec83414b289652": "Es posible que el mod cancelado siga ejecutándose. Guarda tu trabajo y vuelve a abrir la app.",
+  "b8fea3e9c8be50a4": "Desplegar capas",
+  "c6408a11022980b7": "Separa en 3D sobre el lienzo las capas del marco actual.",
+  "8ea6a6199fa475b8": "Inclina el marco actual en 3D sobre el lienzo y separa sus capas con sombras suaves para inspeccionar y seleccionar capas ocultas sin modificar el documento. Shift+U hace lo mismo que Shift+3 en teclados de Mac donde Shift+3 ya cumple otra función (húngaro, búlgaro – Estándar, canadiense – PC, tailandés – Pattachote, polaco – QWERTZ y Dvorak – Mano izquierda)."
 }

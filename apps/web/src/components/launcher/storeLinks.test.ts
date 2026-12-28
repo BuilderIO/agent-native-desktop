@@ -204,6 +204,7 @@ it("round-trips public mod aliases and nested details", () => {
     "photocraft-layer-names",
     "figcraft-pdf-page-order",
     "figcraft-simulate-colorblindness",
+    "figcraft-explode-layers",
     "deckcraft-estimate-pacing",
     "deckcraft-flag-overflow",
     "wordcraft-find-repeats",

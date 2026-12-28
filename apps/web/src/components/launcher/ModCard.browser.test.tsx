@@ -9,7 +9,7 @@ import { refreshTheme } from "~/hooks/useTheme";
 import { univerEditorSpec, univerFormulaHelperSha256 } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import pdfcraftIcon from "./icons/pdfcraft.png";
-import { modIcon, modImages } from "./ModArtwork";
+import { modIcon, modImages, modVideo } from "./ModArtwork";
 import { isPromoTile, ModCard, ModGrid } from "./ModCard";
 import { galleryImages, ScreenshotGallery } from "./StoreGallery";
 import "~/index.css";
@@ -114,6 +114,9 @@ it("keeps local drafts in their own galleries and omits unrelated setup views", 
   const saved = "figcraft:" + sourcePackages["figcraft-explode-layers"].patchId;
   expect(modImages(saved)).toHaveLength(2);
   expect(modImages(saved)).toEqual(modImages("figcraft-explode-layers"));
+  expect(modIcon(saved)).toBe(modIcon("figcraft-explode-layers"));
+  expect(modVideo(saved)).toEqual(modVideo("figcraft-explode-layers"));
+  expect(modVideo("figcraft-explode-layers")).toMatchObject({ width: 1280, height: 800 });
   const installed = "pdfcraft:" + sourcePackages["pdfcraft-find-duplicates"].patchId;
   expect(modIcon(installed)).toBeTruthy();
   expect(modIcon(installed)).toBe(modIcon("pdfcraft-find-duplicates"));
