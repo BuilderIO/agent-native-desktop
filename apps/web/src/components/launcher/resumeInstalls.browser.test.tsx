@@ -25,7 +25,7 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { PendingInstalls, useHasPendingInstalls } from "./InstallStatus";
 import { acquireFromChat } from "./installChat";
-import { matchesInstallRun, startCatalogInstall } from "./installSession";
+import { installFailureShown, matchesInstallRun, startCatalogInstall } from "./installSession";
 import { acquire, editors, isAppInstalled } from "./library";
 import { claimModTool } from "./modInstall";
 import { modJobGateway } from "./modJobGateway";
@@ -71,11 +71,13 @@ const empty: Detail = {
 };
 const read = appAtomRegistry.get.bind(appAtomRegistry);
 let made = 0;
+let signedIn = true;
 let now = Date.UTC(2026, 0, 1);
 
 function setup() {
   vi.clearAllMocks();
   localStorage.clear();
+  signedIn = true;
   quitting(false);
   pinned.answer.mockImplementation(async ({ id, ids }) => ({ installRevision: pin(id, ids?.[0]) }));
   cancelRun.mockReturnValue(Effect.succeed({ sequence: 1 } as never));
@@ -144,8 +146,8 @@ function setup() {
                 driver: "codex",
                 enabled: true,
                 installed: true,
-                status: "ready",
-                auth: { status: "authenticated" },
+                status: signedIn ? "ready" : "error",
+                auth: { status: signedIn ? "authenticated" : "unauthenticated" },
                 models: [{ slug: "test", name: "Test", isCustom: false }],
                 slashCommands: [],
                 skills: [],
@@ -616,6 +618,47 @@ const carried = (id: string, mods?: string[]): Turn["context"] => ({
       },
     },
   ],
+});
+
+it("keeps a Get that waits for AI, without holding up a quit", async () => {
+  using agent = setup();
+  downloads("squoosh");
+  const { install, done } = get("squoosh");
+  await vi.waitFor(() => expect(savedInstalls()[0]?.messageId).toBeTruthy());
+  expect(runningInstalls()).toHaveLength(1);
+  signedIn = false;
+  agent.end(sentTo()[0]!, "failed");
+  await vi.waitFor(() => expect(runningInstalls()).toEqual([]));
+  expect(quit()).toEqual([]);
+  expect(savedInstalls()).toHaveLength(1);
+  install.cancel();
+  await done;
+});
+
+it("asks for AI again after a restart and then continues the same Get", async () => {
+  using agent = setup();
+  signedIn = false;
+  agent.show("chat-squoosh", {
+    messageId: "refused",
+    status: "failed",
+    context: carried("squoosh"),
+  });
+  save("squoosh", { messageId: "refused" as MessageId });
+  // The refused turn's raw error stays out of the chat.
+  const refused = { type: "user_message", messageId: "refused" } as Parameters<
+    typeof installFailureShown
+  >[1];
+  expect(installFailureShown(undefined, refused, () => true)).toBe(false);
+  await reopen();
+  await using screen = await render(<Notices id="chat-squoosh" />);
+  const connect = screen.getByRole("button", { name: "Connect AI" });
+  await expect.element(connect).toBeVisible();
+  expect(sendTurn).not.toHaveBeenCalled();
+  expect(runningInstalls()).toEqual([]);
+  signedIn = true;
+  await connect.click();
+  await vi.waitFor(() => expect(sentTo()).toEqual(["chat-squoosh"]));
+  await stop(agent, "squoosh");
 });
 
 it("replaces a held turn only once the server has withdrawn it", async () => {

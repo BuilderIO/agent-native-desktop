@@ -258,10 +258,19 @@ async function resumedInstall(thread: ScopedThreadRef) {
   off();
 }
 
+/** What a quit would interrupt. A saved Get that only waits for AI asks again after the restart. */
 export function runningInstallNames() {
-  return [...sessions.values()].flatMap((session) =>
-    session.ref ? session.items.filter(pending).map((item) => item.name) : [],
-  );
+  return [...sessions.values()].flatMap(({ ref, items }) => {
+    if (!ref) return [];
+    const needsAI = items.some((item) => item.state === "connecting");
+    return items
+      .filter(
+        (item) =>
+          pending(item) &&
+          !(item.saved && (item.state === "connecting" || (needsAI && item.state === "queued"))),
+      )
+      .map((item) => item.name);
+  });
 }
 
 export function hasQueuedInstall(thread: ScopedThreadRef) {
@@ -288,7 +297,12 @@ export function installFailureShown(
 ) {
   const messageId = sent?.type === "user_message" ? sent.messageId : "";
   const owners = snapshot?.items.filter((item) => item.messageIds?.includes(messageId)) ?? [];
-  if (!owners.length) return shownWithoutSession(sent);
+  if (!owners.length) {
+    // After a restart, a Get that is still saved goes on or says what it needs.
+    if (messageId && savedInstalls().some((row) => !row.ended && row.messageId === messageId))
+      return false;
+    return shownWithoutSession(sent);
+  }
   return owners.some(
     (item) =>
       item.messageIds?.at(-1) === messageId &&
@@ -676,12 +690,15 @@ async function connect(session: Session) {
 }
 
 function reopen(session: Session, { record }: HeldInstall, environmentId: EnvironmentId) {
+  // Without an account it still takes its chat back, and asks for one there.
   const selected = selection();
   const ref = { environmentId: record.environmentId, threadId: record.threadId };
   const key = scopedThreadKey(ref);
-  if (!selected || environmentId !== record.environmentId || threads.get(key)?.active) return null;
-  session.model = selected;
-  session.account = account(selected.instanceId);
+  if (environmentId !== record.environmentId || threads.get(key)?.active) return null;
+  if (selected) {
+    session.model = selected;
+    session.account = account(selected.instanceId);
+  }
   session.ref = ref;
   threads.set(key, session);
   notify(session);
@@ -725,10 +742,10 @@ async function create(session: Session, options: Options) {
     ref.environmentId !== environmentId ||
     environmentId !== readPrimaryEnvironmentId() ||
     session.controller.signal.aborted ||
-    !sameLogin(session.account, account(selected.instanceId)) ||
     threads.get(scopedThreadKey(ref))?.active
   )
     return null;
+  // A sign-in that changed meanwhile sends nothing. The Get asks for AI in this chat instead.
   session.ref = ref;
   threads.set(scopedThreadKey(ref), session);
   notify(session);
@@ -912,12 +929,7 @@ async function dispatch(
   resumed = false,
 ): Promise<boolean> {
   const thread = await session.thread;
-  if (
-    !thread ||
-    signal.aborted ||
-    !session.model ||
-    thread.environmentId !== readPrimaryEnvironmentId()
-  )
+  if (!thread || signal.aborted || thread.environmentId !== readPrimaryEnvironmentId())
     return false;
   // A source repair may need its own turn in the same chat. Let earlier work drain first.
   const atom = environmentThreadDetails.quietThreadAtom(thread);
@@ -958,7 +970,7 @@ async function dispatch(
     }
   }
   if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return false;
-  if (!authorized(session)) {
+  if (!session.model || !authorized(session)) {
     if (resumed) return false;
     session.serial = item;
     try {
@@ -1118,8 +1130,18 @@ async function dispatch(
           return true;
         }
       }
-      if (stopped && !appAtomRegistry.get(shellAtom)?.source?.latestRunStopRequested)
+      if (stopped && !appAtomRegistry.get(shellAtom)?.source?.latestRunStopRequested) {
         quitUnder(item);
+        // Losing the sign-in can end the turn too. That is no Stop from the person.
+        if (
+          !isQuitting() &&
+          !item.claimed &&
+          !item.repair &&
+          !signal.aborted &&
+          !authorized(session)
+        )
+          return await reconnect(session, item, signal);
+      }
       item.cancel();
       return false;
     }
@@ -1332,9 +1354,21 @@ async function recheckConnection(session: Session, signal: AbortSignal) {
 }
 
 async function reconnect(session: Session, item: Item, signal: AbortSignal) {
+  // Right after a restart the account may only be late. The Get then goes on by itself.
+  const restarted = !session.model;
+  const paused = new AbortController();
+  if (restarted)
+    void waitForAtomValue({
+      registry: appAtomRegistry,
+      atom: environmentServerConfigsAtom,
+      predicate: hasAppProvider,
+      signal: AbortSignal.any([signal, paused.signal]),
+      timeoutMs: 60 * 60_000,
+    }).then((ready) => ready && item.proceed?.());
   await pause(session, item, "connecting", signal);
+  paused.abort();
   if (signal.aborted) return false;
-  const provider = await connect(session);
+  const provider = (restarted && selection()?.instanceId) || (await connect(session));
   const model = provider && selection(provider);
   if (!model) {
     for (const request of session.items) request.cancel();
@@ -1424,10 +1458,17 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       .then((ref) => {
         if (!ref) {
           // Dismissing setup already withdrew its selection. A pending one failed to get a thread.
-          for (const item of created.items) {
-            if (pending(item)) item.failureCategory = "install_thread";
+          const failed = created.items.filter(pending);
+          for (const item of failed) {
+            item.failureCategory = "install_thread";
             item.cancel();
           }
+          if (failed.length)
+            toastManager.add({
+              type: "error",
+              title: m(msg("Could not open the chat.")),
+              description: failed.map((item) => item.name).join(", "),
+            });
         }
         return ref;
       });
@@ -1677,7 +1718,7 @@ export function startCatalogInstall(
   options: Pick<Options, "router" | "workspace" | "name" | "resume">,
   repair = false,
 ) {
-  if (repair || hasAppProvider()) {
+  if (repair || options.resume || hasAppProvider()) {
     return startAppInstall(appId, current, {
       ...options,
       fromEditor: false,

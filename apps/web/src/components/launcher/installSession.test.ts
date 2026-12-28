@@ -321,6 +321,9 @@ it("releases a failed thread creation and lets a new click start cleanly", async
   const failed = startAppInstall("paint", here, { modId: "color" });
   expect(await failed.thread).toBeNull();
   expect(failed.signal.aborted).toBe(true);
+  expect(api.notice).toHaveBeenLastCalledWith(
+    expect.objectContaining({ title: "Could not open the chat.", description: "paint" }),
+  );
   const retry = startAppInstall("paint", here, { modId: "color" });
   expect(await retry.thread).toEqual(scope("restart"));
   failed.cancel();
@@ -368,21 +371,23 @@ it.each(["connect", "dismiss"])(
   },
 );
 
-it("does not carry a pending Get to a replacement account on the same provider", async () => {
+it("asks for AI in the chat when the account changes while it opens, instead of ending silently", async () => {
   api.connected = true;
   const opening = Promise.withResolvers<ScopedThreadRef>();
   api.createThread.mockReturnValueOnce(opening.promise);
   const handle = startAppInstall("board", here, { modId: "grid" });
   const turn = handle.run();
   const ref = scope("switched");
+  const sent = api.sendTurn.mock.calls.length;
   api.profileId = "replacement";
   try {
     opening.resolve(ref);
-    expect(await handle.thread).toBeNull();
-    expect(await turn).toBe(false);
-    expect(handle.signal.aborted).toBe(true);
+    expect(await handle.thread).toEqual(ref);
+    await vi.waitFor(() => expect(modInstallNeedingAI("board", "grid")).toBeTruthy());
     expect(claimInstallMod(ref, "board", "grid")).toBe(false);
-    expect(sessionForThread(ref)).toBeUndefined();
+    handle.cancel();
+    expect(await turn).toBe(false);
+    expect(api.sendTurn).toHaveBeenCalledTimes(sent);
   } finally {
     api.profileId = "original";
     handle.cancel();
