@@ -293,8 +293,8 @@ it.each([
   ["zen", "Zen Browser", "compact-sidebar", "Compact sidebar", "Ask across tabs"],
   ["brave", "Brave Browser", "vertical-tabs", "Vertical tabs", "Compare selected tabs"],
 ] as const)(
-  "does not offer the retired %s layout to someone who has not turned it on",
-  async (id, name, slug, label, kept) => {
+  "does not offer withheld %s mods to someone who has not turned them on",
+  async (id, name, slug, label, withheld) => {
     source.mockReset();
     source.mockResolvedValue({
       nativeExternal: {
@@ -314,10 +314,60 @@ it.each([
         <NativeExternalDetailMods appId={id} appName={name} />
       </GTProvider>,
     );
-    await expect.element(screen.getByRole("button", { name: "Get " + kept })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Get " + withheld }).query()).toBeNull();
     expect(screen.getByRole("button", { name: "Get " + label }).query()).toBeNull();
   },
 );
+
+it("shows a clear not-working state for existing Zen add-on mods and lets users turn them off", async () => {
+  source.mockReset();
+  const enabled = new Set<string>(["link-scrolling"]);
+  source.mockImplementation(
+    async (req: { action: string; id: string; slug?: string; enabled?: boolean }) => {
+      if (req.action === "nativeExternalSetMod" && req.slug) {
+        if (req.enabled) enabled.add(req.slug);
+        else enabled.delete(req.slug);
+      }
+      return {
+        nativeExternal: {
+          id: "zen",
+          installed: true,
+          running: true,
+          supported: true,
+          canRollbackEdit: false,
+          enabledMods: [],
+          mods: [
+            {
+              id: "link-scrolling",
+              name: "Link scrolling",
+              summary: "Scroll two versions of a document together in split view.",
+              enabled: enabled.has("link-scrolling"),
+              unavailable: "This mod isn't available in Zen yet.",
+            },
+          ],
+        },
+      };
+    },
+  );
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="zen" appName="Zen Browser" />
+    </GTProvider>,
+  );
+  await expect
+    .element(screen.getByText("Not working. This mod isn’t available in Zen yet."))
+    .toBeVisible();
+  expect(screen.getByText("Active in your isolated Zen Browser profile.").query()).toBeNull();
+  await screen.getByRole("button", { name: "Manage Link scrolling" }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
+  await expect.poll(() => enabled.has("link-scrolling")).toBe(false);
+  expect(source).toHaveBeenCalledWith({
+    action: "nativeExternalSetMod",
+    id: "zen",
+    slug: "link-scrolling",
+    enabled: false,
+  });
+});
 
 it("resolves distinct native mod artwork for compact rows and catalog entries", () => {
   const icons = new Set<string>();
@@ -361,19 +411,6 @@ it("shows native app mods with their pictures and independent toggles", async ()
   await page.viewport(1200, 900);
   for (const [appId, appName, expectedMods] of [
     [
-      "zen",
-      "Zen Browser",
-      [
-        ["agent-split-view", "Agent Split View"],
-        ["ask-my-tabs", "Ask across tabs"],
-        ["website-redesign", "Site reading styles"],
-        ["tab-cleanup", "Archive idle tabs"],
-        ["snooze-tabs", "Snooze tabs"],
-        ["link-scrolling", "Link scrolling"],
-        ["smart-history", "Find a past visit"],
-      ],
-    ],
-    [
       "audacity",
       "Audacity",
       [
@@ -381,7 +418,6 @@ it("shows native app mods with their pictures and independent toggles", async ()
         ["tame-sibilance", "Tame sibilance"],
       ],
     ],
-    ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],
     [
       "openwhispr",
       "OpenWhispr",
@@ -443,7 +479,7 @@ it("shows native app mods with their pictures and independent toggles", async ()
     );
 
     // Tiles show the screenshot and the app icon. Rows show the mod icon.
-    const tiles = appId === "zen" || appId === "audacity" ? 2 : 0;
+    const tiles = appId === "audacity" ? 2 : 0;
     expect(screen.container.querySelectorAll("[data-mod-card]")).toHaveLength(tiles);
     for (const [index, [modId, modName]] of expectedMods.entries()) {
       const card = screen.getByRole("article", { name: modName, exact: true }).element();

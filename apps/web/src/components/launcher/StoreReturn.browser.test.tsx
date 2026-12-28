@@ -286,10 +286,10 @@ it("returns to an inline mod tile and restores regular rows on filter", async ()
   expect(screen.container.querySelector(".snap-x")).toBeNull();
   const filter = screen.getByRole("combobox", { name: "Filter by app" });
   await filter.click();
-  await page.getByRole("option", { name: "Zen Browser", exact: true }).click();
+  await page.getByRole("option", { name: "Memos", exact: true }).click();
   await expect.element(screen.getByRole("region", { name: "Featured" })).not.toBeInTheDocument();
   await expect.element(tile).not.toBeInTheDocument();
-  await expect.element(screen.getByRole("article", { name: "Agent Split View" })).toBeVisible();
+  await expect.element(screen.getByRole("article", { name: "Carry unfinished" })).toBeVisible();
 });
 
 it("copies the public listing by button or shortcut and leaves editable text alone", async () => {
