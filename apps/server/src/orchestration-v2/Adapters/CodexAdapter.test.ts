@@ -1205,7 +1205,7 @@ describe("CodexAdapter session lifecycle & initialize", () => {
           isolatedDynamicTools: true,
           environments: [],
         });
-        assert.notProperty(start, "config");
+        assert.deepPropertyVal(start, "config", { "features.hooks": false });
         assert.notProperty(start, "cwd");
         yield* thread.turn("Count the swatches");
         assert.isTrue(revoked);

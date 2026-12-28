@@ -1,5 +1,3 @@
-import { createShownChats } from "../preview/shownChats";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { createElement } from "react";
 import { act, fakeTimers, render } from "../../../test/render";
 import {
@@ -9,6 +7,8 @@ import {
   ProviderInstanceId,
   ThreadId,
 } from "@t3tools/contracts";
+import { createShownChats } from "../preview/shownChats";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { assistantDiscussionThreadPrefix } from "@t3tools/shared/alwaysOnPolicy";
 import * as Schema from "effect/Schema";
 import { bindSelectedItem } from "~/lib/selectedItem";
