@@ -1000,31 +1000,14 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
   session = updated;
   for (const fn of subscribers) fn();
 }
-// Keep this across tab switches. Closing a listing doesn't make that version new again.
-const shownListings = new Map<string, string>();
-export function rememberShownListing(workspace: string, stamp: string) {
-  shownListings.delete(workspace);
-  shownListings.set(workspace, stamp);
-  if (shownListings.size > 32) {
-    const oldest = shownListings.keys().next().value;
-    if (oldest !== undefined) shownListings.delete(oldest);
-  }
-}
-export function showModListing(
-  workspace: string,
-  messageId?: string,
-  preparedApp?: string,
-  /** Set by automatic opens, which skip a version the listing has already shown. */
-  automaticStamp?: string,
-) {
+export function showModListing(workspace: string, messageId?: string, preparedApp?: string) {
   const ordinary = preparedApp && visibleChatEditor() === preparedApp && !session.styleWorkspace;
   if (
     (messageId !== undefined || session.proposalMessage !== undefined) &&
     (activeSourceChat(workspace) ||
       ordinary ||
       (!messageId && session.proposalWorkspace === workspace))
-  ) {
-    if (automaticStamp !== undefined && shownListings.get(workspace) === automaticStamp) return;
+  )
     patch({
       ...(messageId && session.panel === "mods" && session.modsBesideChat
         ? { panel: "chat" as const }
@@ -1033,7 +1016,6 @@ export function showModListing(
       proposalWorkspace: messageId ? workspace : undefined,
       proposalRevision: session.proposalRevision + 1,
     });
-  }
 }
 export function selectSourceMod(mod: SourceMod | null, reviewedDigest?: string) {
   if (session.active === t3App.id)

@@ -8,14 +8,22 @@ import { useEffect, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
-import { captureVisibleApp } from "../preview/captureVisibleApp";
 
-const mocks = vi.hoisted(() => ({
-  source: vi.fn(async (_request: Record<string, unknown>) => ({}) as Record<string, unknown>),
-  confirm: vi.fn(async (_message: string) => true),
-  toastAdd: vi.fn(),
-  mountCount: {} as Record<string, number>,
-}));
+const mocks = vi.hoisted(() => {
+  vi.stubGlobal("launcherPackages", {
+    ensure: async (id: string) => ({
+      url: `${location.protocol}//${id}.artcraft.invalid/`,
+      version: "1.0.0",
+      checkedAt: 1,
+    }),
+  });
+  return {
+    source: vi.fn(async (_request: Record<string, unknown>) => ({}) as Record<string, unknown>),
+    confirm: vi.fn(async (_message: string) => true),
+    toastAdd: vi.fn(),
+    mountCount: {} as Record<string, number>,
+  };
+});
 
 vi.mock("@tanstack/react-router", async (original) => ({
   ...(await original<typeof import("@tanstack/react-router")>()),
@@ -81,7 +89,7 @@ vi.mock("./FigcraftTabs", async (original) => {
       }, [editorId]);
       return (
         <div data-testid={props.suspended ? undefined : `frame-${editorId}`} data-url={url}>
-          <div className="relative min-h-16">
+          <div className="relative">
             <actual.EditorFrame {...props} url="about:blank" appearance={undefined} />
           </div>
           <input
@@ -110,7 +118,6 @@ import {
   noteGuestVerified,
   noteModChanges,
   restoreEditorTab,
-  showModListing,
   toggleDrawer,
   setEditor,
   setTabEdition,
@@ -354,7 +361,7 @@ it("keeps a drawing on failed status, declined reopen and a late answer for a re
     next.dispatchEvent(new Event("load"));
     expect(await approved).toBe("reopened");
   } finally {
-    mocks.confirm.mockResolvedValue(true);
+    mocks.confirm.mockReset().mockResolvedValue(true);
     closeEditor(app.id);
   }
 });
@@ -873,43 +880,12 @@ it.each([true, false])(
     await page.viewport(1180, 800);
     let title = "";
     let image = first;
-    let incomplete = true;
-    let checks = 0;
     mocks.source.mockImplementation(async (request) => {
-      if (request.action === "captureView" && request.id === app.id)
-        return {
-          capture: { ok: true, dataUrl: "data:image/png;base64,AAAA", width: 64, height: 64 },
-        };
-      if (request.action === "sourceDraft") {
-        checks++;
-        return {
-          draftDigest: "",
-          hasProposal: !!title,
-          proposalStamp: title && title + image + incomplete,
-          proposalIncomplete: incomplete,
-        };
-      }
-      if (request.action === "modProposal" && !title) throw new Error("Listing removed");
-      if (request.action === "modProposal" && request.listingEdit)
-        title = (request.listingEdit as { title: string }).title;
-      if (request.action === "modProposal" && incomplete)
-        return {
-          incompleteMod: {
-            listing: {
-              title,
-              summary: "Switch between light and dark boards.",
-              extras: { icon: "🌙" },
-              tags: ["theme", "contrast"],
-              screenshots: [first],
-            },
-            missingScreenshots: [2],
-          },
-        };
+      if (request.action === "sourceDraft")
+        return { draftDigest: "", hasProposal: !!title, proposalStamp: title && title + image };
       if (request.action === "modProposal")
         return {
-          proposalStamp: title + image + incomplete,
           proposalDigest: (title === "Focus mode" ? "a" : image === first ? "b" : "c").repeat(64),
-          destination: { account: "a".repeat(64), repo: "example/mods" },
           modDraft: {
             mod: { app: app.id, base: "a".repeat(40), patch: "-initial\n+focused" },
             listing: {
@@ -951,82 +927,13 @@ it.each([true, false])(
           true,
         );
       }
-      await requestListing("first-tile");
-      title = "Board theme";
-      await using screen = await render(view("first-tile"));
-      const board = page.getByLabelText("excalidraw unsaved board");
-      await board.fill("unsaved sketch");
-      const review = screen.getByRole("button", { name: "Review mod listing" });
-      await expect.element(review).toBeVisible();
-      await expect.element(board).toBeVisible();
-      expect(screen.getByRole("region", { name: "Listing" }).query()).toBeNull();
-      await expect(captureVisibleApp(() => true)).resolves.toMatchObject({ data: "AAAA" });
-      await review.click();
-      const partial = screen.getByRole("region", { name: "Listing" });
-      await expect.element(partial).toMatchTextContent("Add screenshot 2 before publishing.");
-      await expect(captureVisibleApp(() => true)).resolves.toEqual({});
-      await expect.element(partial).toMatchTextContent("Switch between light and dark boards.");
-      await expect.element(partial).toMatchTextContent("theme · contrast");
-      await expect.element(partial).toMatchTextContent("🌙");
-      await expect
-        .element(partial.getByRole("img", { name: /Board theme/ }).first())
-        .toHaveAttribute("src", first);
-      expect(partial.getByRole("button", { name: /Export|Publish|Submit/ }).query()).toBeNull();
-      await rememberSourceDraft(workspace, "rename", prepared ? app.id : undefined);
-      title = "Board colors";
-      await screen.rerender(view("rename"));
-      await expect.element(partial.getByText("Board colors", { exact: true })).toBeVisible();
-      await expect.element(partial).toMatchTextContent("Add screenshot 2 before publishing.");
-      await partial.getByRole("button", { name: "Back to app" }).click();
-      await expect.element(board).toBeVisible();
-      await expect.element(board).toHaveValue("unsaved sketch");
-      await expect(captureVisibleApp(() => true)).resolves.toMatchObject({ data: "AAAA" });
-      // The agent may finish the screenshots without explicitly opening the listing.
-      await rememberSourceDraft(workspace, "one", prepared ? app.id : undefined);
-      incomplete = false;
+      await requestListing("one");
       title = "Focus mode";
-      await screen.rerender(view("one"));
+      await using screen = await render(view("one"));
       await expect.element(screen.getByText("Focus mode", { exact: true })).toBeVisible();
-      const publish = partial.getByRole("button", { name: "Publish on GitHub" });
-      const exportZip = partial.getByRole("button", { name: "Export ZIP" });
-      await expect.element(publish).toBeVisible();
-      await expect.element(exportZip).toBeVisible();
-      await expect
-        .element(partial.getByRole("img", { name: /screenshot 2 of 2/ }).first())
-        .toHaveAttribute("src", second);
-      await requestListing("retake");
-      incomplete = true;
-      await screen.rerender(view("retake"));
-      await expect.element(partial).toMatchTextContent("Add screenshot 2 before publishing.");
-      expect(partial.getByRole("img", { name: /screenshot 2 of 2/ }).query()).toBeNull();
-      expect(publish.query()).toBeNull();
-      expect(exportZip.query()).toBeNull();
       await requestListing("two");
-      incomplete = false;
       title = "Focus panel";
-      // app_open_publish_mod can show the listing before the agent finishes speaking.
-      showModListing(workspace, "two", prepared ? app.id : undefined);
-      await partial.getByRole("button", { name: "Edit details" }).click();
-      const name = partial.getByRole("textbox", { name: "Name" });
-      const description = partial.getByRole("textbox", { name: "Description" });
-      await name.fill("My unsaved title");
-      await description.fill("My unsaved description");
-      const before = checks;
       await screen.rerender(view("two"));
-      await vi.waitFor(() => expect(checks).toBeGreaterThan(before));
-      await expect.element(name).toHaveValue("My unsaved title");
-      await expect.element(description).toHaveValue("My unsaved description");
-      await requestListing("newer");
-      title = "Focus panel updated";
-      await screen.rerender(view("newer"));
-      await expect.element(name).toHaveValue("My unsaved title");
-      await partial.getByRole("button", { name: "Cancel" }).click();
-      await expect.element(partial.getByText(title, { exact: true })).toBeVisible();
-      await requestListing("revert");
-      title = "Focus panel";
-      await screen.rerender(view("revert"));
-      await expect.element(publish).toBeVisible();
-      await expect.element(exportZip).toBeVisible();
       const listing = screen.getByRole("article", { name: "Focus panel" });
       await expect.element(listing.getByText("Focus panel", { exact: true })).toBeVisible();
       await expect.element(listing).toMatchTextContent("🔎");
@@ -1046,33 +953,12 @@ it.each([true, false])(
       );
       await screen.getByRole("button", { name: "Close listing" }).click();
       await expect.element(screen.getByRole("region", { name: "Listing" })).not.toBeInTheDocument();
-      await screen.rerender(<div />);
-      await screen.rerender(view("image-only"));
-      await expect.element(reopen).toBeVisible();
-      expect(partial.query()).toBeNull();
       await reopen.click();
       await expect.element(screen.getByText("Focus panel", { exact: true })).toBeVisible();
       expect(reopen.query()).toBeNull();
       expect(mocks.source).not.toHaveBeenCalledWith(
         expect.objectContaining({ action: "modSubmit" }),
       );
-      await partial.getByRole("button", { name: "Edit details" }).click();
-      await name.fill("My saved title");
-      await partial.getByRole("button", { name: "Save details" }).click();
-      await expect.element(partial.getByText("My saved title", { exact: true })).toBeVisible();
-      await partial.getByRole("button", { name: "Close listing" }).click();
-      await screen.rerender(<div />);
-      await screen.rerender(view("image-only"));
-      await expect.element(reopen).toBeVisible();
-      await requestListing("next");
-      title = "Newer version";
-      await screen.rerender(view("next"));
-      await expect.element(partial.getByText(title, { exact: true })).toBeVisible();
-      await requestListing("removed");
-      title = "";
-      await screen.rerender(view("removed"));
-      await expect.element(partial).toMatchTextContent("Listing removed");
-      expect(publish.query()).toBeNull();
       await screen.getByRole("button", { name: "Close listing" }).click();
       if (prepared) {
         await rememberSourceDraft(workspace, "ordinary", app.id);
@@ -1540,116 +1426,112 @@ it("keeps an unsaved browser draft mounted when rolling back MailCraft for Mac",
   }
 });
 
-// A listing whose version is its title, with loads that a test can hold back and release late.
-async function openListing(name: string) {
-  vi.clearAllMocks();
-  const app = editors.find((entry) => entry.id === "excalidraw")!;
-  // The launcher remembers shown versions per workspace for the whole session.
-  const workspace = `/fixture/listing-${name}`;
-  const listing = { title: "", hold: false, held: [] as Array<() => void> };
-  const digest = (title: string) => title.charCodeAt(0).toString(16).repeat(32);
-  const proposal = (title: string) => ({
-    proposalStamp: title,
-    proposalDigest: digest(title),
-    receipt: { id: "receipt", status: "rejected" },
-    modDraft: {
-      mod: { app: app.id, base: "a".repeat(40), patch: "-initial\n+focused" },
-      listing: { title, summary: "One panel.", extras: { icon: "🎯" }, tags: [], screenshots: [] },
-    },
-  });
-  mocks.source.mockImplementation(async (request) => {
-    if (request.action === "sourceDraft")
-      return { draftDigest: "", hasProposal: !!listing.title, proposalStamp: listing.title };
-    if (request.action !== "modProposal") return {};
-    const edit = request.listingEdit as { title: string } | undefined;
-    if (edit) {
-      if (request.reviewedDigest !== digest(listing.title)) throw new Error("Listing changed.");
-      listing.title = edit.title;
+it.each(["figcraft", "notecraft", "gridcraft", "pdfcraft", "excalidraw"] as const)(
+  "asks before reloading an open %s editor with unsaved work on Remove mod and offers Reopen when declined",
+  async (id) => {
+    vi.clearAllMocks();
+    mocks.mountCount = {};
+    const app = editors.find((item) => item.id === id)!;
+    const localUrl = `${location.protocol}//${id}.artcraft.invalid/`;
+    const mod = { app: id, title: "Withdrawn mod", sha: "e".repeat(64), latest: true };
+    let removed = false;
+    mocks.source.mockImplementation(async (request) => {
+      if (request.action === "editorRollback") removed = true;
+      if (request.action === "modRevoked") return removed ? { revoked: [] } : { revoked: [mod] };
+      if (request.action === "editorStatus" && id === "excalidraw") {
+        return { editionUrl: localUrl, saved: true, version: "0.18.1", activeVersion: "0.18.1" };
+      }
+      return {};
+    });
+    await acquire(app, "open");
+    if (id === "excalidraw") setTabEdition(id, localUrl, "0.18.1");
+    setEditor(id, true);
+    try {
+      await using screen = await render(
+        <GTProvider translations={{ en: {} }} locale="en">
+          <div className="h-screen">
+            <LauncherSurface>
+              <RevokedMods />
+            </LauncherSurface>
+          </div>
+        </GTProvider>,
+      );
+      const pane = screen.getByRole("region", { name: "Editor" });
+      const board = screen.getByLabelText(`${id} unsaved board`);
+      await board.fill("unsaved edits");
+      await expect.element(pane.getByText(/Withdrawn mod was blocked/)).toBeVisible();
+      const mountsBefore = mocks.mountCount[id]!;
+      mocks.confirm.mockResolvedValueOnce(false);
+      await pane.getByRole("button", { name: "Remove mod" }).click();
+      await expect.element(pane.getByText(/Withdrawn mod was blocked/)).not.toBeInTheDocument();
+      await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+      expect(mocks.mountCount[id]).toBe(mountsBefore);
+      await expect.element(board).toHaveValue("unsaved edits");
+      const reopen = pane.getByRole("button", { name: "Reopen", exact: true });
+      await expect.element(reopen).toBeVisible();
+      mocks.confirm.mockResolvedValueOnce(true);
+      await reopen.click();
+      await vi.waitFor(() => expect(mocks.mountCount[id]).toBe(mountsBefore + 1));
+      await expect.element(reopen).not.toBeInTheDocument();
+    } finally {
+      mocks.confirm.mockReset().mockResolvedValue(true);
+      closeEditor(id);
     }
-    const result = proposal(listing.title);
-    if (!listing.hold) return result;
-    const late = Promise.withResolvers<Record<string, unknown>>();
-    listing.held.push(() => late.resolve(result));
-    return late.promise;
+  },
+);
+
+it("lets a blocked PhotoCraft pane reopen after Remove mod even when no renderer answers the dirty probe", async () => {
+  vi.clearAllMocks();
+  mocks.mountCount = {};
+  const app = editors.find((item) => item.id === "photocraft")!;
+  const firstMod = { app: app.id, title: "Blocked filter", sha: "a".repeat(64), latest: true };
+  const secondMod = { app: app.id, title: "Second filter", sha: "b".repeat(64), latest: true };
+  let activeMod: typeof firstMod | null = firstMod;
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "editorRollback") activeMod = null;
+    if (request.action === "modRevoked") return { revoked: activeMod ? [activeMod] : [] };
+    return {};
   });
-  await page.viewport(1180, 800);
   await acquire(app, "open");
-  setEditor(app.id, true, { source: workspace });
-  await rememberSourceDraft(workspace, "listing");
-  listing.title = "Original";
-  const view = (visit: number) => (
-    <GTProvider translations={{ en: {} }} locale="en">
-      <div className="h-screen w-screen bg-background text-foreground">
-        <LauncherSurface>
-          <SourceTurnStatus
-            key={visit}
-            workspace={workspace}
-            messageId="listing"
-            pending={false}
-            settled
-            failed={false}
-          />
-        </LauncherSurface>
-      </div>
-    </GTProvider>
-  );
-  const screen = await render(view(0));
-  const pane = screen.getByRole("region", { name: "Listing" });
-  const shows = (title: string) =>
-    expect.element(pane.getByRole("article", { name: title })).toBeVisible();
-  await shows("Original");
-  return { screen, view, pane, shows, listing, workspace, digest };
-}
-
-it("ignores older listing reads once editing or a newer read starts", async () => {
-  const { screen, pane, shows, listing, workspace, digest } = await openListing("reads");
-  await using _screen = screen;
-  listing.hold = true;
-  listing.title = "Newer";
-  showModListing(workspace, "listing");
-  await vi.waitFor(() => expect(listing.held).toHaveLength(1));
-  await pane.getByRole("button", { name: "Edit details" }).click();
-  const name = pane.getByRole("textbox", { name: "Name" });
-  await name.fill("Mine");
-  listing.held[0]!();
-  await pane.getByRole("button", { name: "Save details" }).click();
-  // The form still saves against the version it was opened on, so newer data survives.
-  expect(mocks.source).toHaveBeenCalledWith(
-    expect.objectContaining({ listingEdit: expect.anything(), reviewedDigest: digest("Original") }),
-  );
-  await expect.element(pane.getByRole("alert")).toHaveTextContent("Listing changed.");
-  await expect.element(name).toHaveValue("Mine");
-
-  listing.hold = false;
-  await pane.getByRole("button", { name: "Cancel" }).click();
-  await shows("Newer");
-
-  listing.hold = true;
-  await pane.getByRole("button", { name: "Refresh" }).click();
-  await vi.waitFor(() => expect(listing.held).toHaveLength(2));
-  listing.hold = false;
-  listing.title = "Latest";
-  showModListing(workspace, "listing");
-  await shows("Latest");
-  listing.held[1]!();
-  await page.viewport(1179, 800);
-  await shows("Latest");
-});
-
-it("keeps a saved listing closed after reviewing it again", async () => {
-  const { screen, view, pane, shows } = await openListing("reopen");
-  await using _screen = screen;
-  await pane.getByRole("button", { name: "Edit details" }).click();
-  await pane.getByRole("textbox", { name: "Name" }).fill("Saved");
-  await pane.getByRole("button", { name: "Save details" }).click();
-  await shows("Saved");
-  await pane.getByRole("button", { name: "Close listing" }).click();
-  const review = screen.getByRole("button", { name: "Review mod listing" });
-  await review.click();
-  await shows("Saved");
-  await pane.getByRole("button", { name: "Close listing" }).click();
-  // Returning to the thread checks the turn again.
-  await screen.rerender(view(1));
-  await expect.element(review).toBeVisible();
-  expect(pane.query()).toBeNull();
+  setEditor(app.id, true);
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="h-screen">
+          <LauncherSurface>
+            <RevokedMods />
+          </LauncherSurface>
+        </div>
+      </GTProvider>,
+    );
+    const pane = screen.getByRole("region", { name: "Editor" });
+    const board = screen.getByLabelText("photocraft unsaved board");
+    await board.fill("unsaved photo");
+    await expect.element(pane.getByText(/Blocked filter was blocked/)).toBeVisible();
+    // Declining keeps unsaved work intact and leaves a working Reopen button.
+    mocks.confirm.mockResolvedValueOnce(false);
+    await pane.getByRole("button", { name: "Remove mod" }).click();
+    await expect.element(pane.getByText(/Blocked filter was blocked/)).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+    expect(mocks.mountCount.photocraft).toBe(1);
+    await expect.element(board).toHaveValue("unsaved photo");
+    const reopen = pane.getByRole("button", { name: "Reopen", exact: true });
+    await expect.element(reopen).toBeVisible();
+    mocks.confirm.mockResolvedValueOnce(true);
+    await reopen.click();
+    await vi.waitFor(() => expect(mocks.mountCount.photocraft).toBe(2));
+    await expect.element(reopen).not.toBeInTheDocument();
+    // Accepting reloads the blocked pane right away without leaving Reopen behind.
+    activeMod = secondMod;
+    window.dispatchEvent(new Event("launcher-mods-changed"));
+    await expect.element(pane.getByText(/Second filter was blocked/)).toBeVisible();
+    mocks.confirm.mockResolvedValueOnce(true);
+    await pane.getByRole("button", { name: "Remove mod" }).click();
+    await expect.element(pane.getByText(/Second filter was blocked/)).not.toBeInTheDocument();
+    await vi.waitFor(() => expect(mocks.mountCount.photocraft).toBe(3));
+    expect(reopen.query()).toBeNull();
+  } finally {
+    mocks.confirm.mockReset().mockResolvedValue(true);
+    closeEditor(app.id);
+  }
 });

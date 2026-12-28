@@ -446,7 +446,6 @@ export type ProposedMod = {
     extras: Record<string, string>;
   };
 };
-export type IncompleteMod = Pick<ProposedMod, "listing"> & { missingScreenshots: number[] };
 export type GitHubModPreview = {
   digest: string;
   mod: SourceMod;
@@ -502,13 +501,12 @@ export type ReviewReceipt = {
 type Reply = Partial<SourceStatus> & {
   /** bounds with `still`: the app view as a PNG data URL, when it is on screen. */
   still?: string;
+  blocked?: boolean;
   paused?: boolean;
   rebuildable?: boolean;
   cancelled?: boolean;
   hasProposal?: boolean;
   proposalStamp?: string;
-  proposalIncomplete?: boolean;
-  incompleteMod?: IncompleteMod;
   /** localSave kept a new version rather than the one already saved. */
   changed?: boolean;
   modDraft?: ProposedMod;

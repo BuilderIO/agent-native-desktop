@@ -585,10 +585,7 @@ export async function readModProposal(
   base: string,
   edit?: { reviewedDigest: string; title: string; summary: string; icon: string },
   selectedChange?: string,
-  mode: "complete" | "preview" = "complete",
-): Promise<
-  { mod: SourceModPackage; listing: ModListing; missingScreenshots?: number[] } | undefined
-> {
+): Promise<{ mod: SourceModPackage; listing: ModListing } | undefined> {
   if (!NodePath.isAbsolute(workspace) || !commit.test(base))
     throw new Error("Invalid source workspace.");
   const real = await directory(workspace);
@@ -614,8 +611,8 @@ export async function readModProposal(
   const [rawMod, rawListing, tile1, tile2] = await Promise.all([
     missing(readJsonFile(modFile, 4 * 1024 * 1024)),
     readJsonFile(NodePath.join(folder, "listing.json"), 64 * 1024),
-    missing(readBounded(NodePath.join(folder, "tile-1.png"), maxTileBytes)),
-    missing(readBounded(NodePath.join(folder, "tile-2.png"), maxTileBytes)),
+    readBounded(NodePath.join(folder, "tile-1.png"), maxTileBytes),
+    readBounded(NodePath.join(folder, "tile-2.png"), maxTileBytes),
   ]).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT")
       throw new Error("Add a listing summary and two screenshots before submitting this mod.", {
@@ -638,20 +635,12 @@ export async function readModProposal(
     (listing.entries.length !== 1 || listing.entries[0]?.sha256 !== selectedChange)
   )
     throw stale("this listing belongs to a different saved change. Keep it separate.");
-  const missingScreenshots: number[] = [];
-  const tiles = [tile1, tile2].flatMap((tile, index) => {
-    if (!tile) {
-      missingScreenshots.push(index + 1);
-      return [];
-    }
+  const tiles = [tile1, tile2];
+  tiles.forEach((tile, index) => {
     const problem = pngProblem(tile);
     if (problem) throw new Error(`tile-${index + 1}.png ${problem}.`);
-    return [tile];
   });
-  if (missingScreenshots.length && (mode !== "preview" || edit))
-    throw new Error("Add a listing summary and two screenshots before submitting this mod.");
-  if (tile1 && tile2 && tile1.equals(tile2))
-    throw new Error("Choose two different screenshots for your listing.");
+  if (tile1.equals(tile2)) throw new Error("Choose two different screenshots for your listing.");
 
   const history = await host.history.list();
   const selected = new Map<string, string>();
@@ -770,7 +759,6 @@ export async function readModProposal(
 
   const proposal = {
     mod,
-    ...(missingScreenshots.length ? { missingScreenshots } : {}),
     listing: {
       title: listing.title,
       summary: listing.summary,

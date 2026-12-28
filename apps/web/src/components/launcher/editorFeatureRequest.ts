@@ -274,7 +274,7 @@ export async function prepareEditorSource(
 
   // Check against the saved edition without copying its diff into chat.
   const chatSave = thread && id !== t3App.id ? { thread } : undefined;
-  const { draftDigest, proposalStamp, proposalIncomplete, interruptedSave } = await source({
+  const { draftDigest, proposalStamp, interruptedSave } = await source({
     action: "sourceDraft",
     id,
     workspace,
@@ -288,7 +288,6 @@ export async function prepareEditorSource(
     baseline: {
       digest: draftDigest,
       stamp: proposalStamp,
-      ...(proposalIncomplete && { proposalIncomplete: true }),
       ...(draftDigest && { interruptedSave: true }),
     },
   };
