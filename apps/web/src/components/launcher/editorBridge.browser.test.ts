@@ -383,17 +383,17 @@ it("sends independent FigCraft menu choices and refuses a stale photo command af
   }
 });
 
-function visitOverlay(action: "open picker" | "open mods" | "open listing") {
+function openOverlay(action: "open picker" | "open mods" | "open listing") {
   if (action === "open picker") {
     setPickerOpen(true);
-    setPickerOpen(false);
-  } else if (action === "open mods") {
-    toggleDrawer();
-    toggleDrawer();
-  } else {
-    showModListing("workspace", "proposal", "figcraft");
-    showModListing("workspace");
+    return () => setPickerOpen(false);
   }
+  if (action === "open mods") {
+    toggleDrawer();
+    return toggleDrawer;
+  }
+  showModListing("workspace", "proposal", "figcraft");
+  return () => showModListing("workspace");
 }
 
 it.each([
@@ -569,7 +569,23 @@ it.each([
         show("chat");
       } else if (action === "switch tabs") setEditor("photocraft", true);
       else if (action === "open picker" || action === "open mods" || action === "open listing") {
-        visitOverlay(action);
+        const dismiss = openOverlay(action);
+        dismiss();
+        expect(canvasPost(secondId)).toBeUndefined();
+        const close = openOverlay(action);
+        try {
+          port.postMessage({
+            type: "mention",
+            mention: { ...mention, deliveryId: "covered" },
+            id: 9,
+          });
+          await vi.waitFor(() =>
+            expect(received).toContainEqual({ type: "result", id: 9, ok: false }),
+          );
+          expect(deliver).toHaveBeenCalledTimes(2);
+        } finally {
+          close();
+        }
         expect(canvasPost(secondId)).toBeUndefined();
       } else if (action === "hide pane") setAppPaneHidden(true);
       else setEditor(id, false);
@@ -681,7 +697,8 @@ it.each(setupActions)(
         show("chat");
       }
       if (action === "open picker" || action === "open mods" || action === "open listing") {
-        visitOverlay(action);
+        const close = openOverlay(action);
+        close();
       }
       if (action === "close") detach();
       if (action === "change page") {
