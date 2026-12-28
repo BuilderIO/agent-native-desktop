@@ -283,10 +283,12 @@ export function createSourceEditions(
   let checkpointTitle: string | undefined;
   let restoredFrom: string | undefined;
   let restoring: PersonalEdition["origins"];
-  async function publish(old: State, next: State) {
+  async function publish(old: State, next: State, keepDraft = false) {
     const switching =
       old.saved?.id !== next.saved?.id || old.saved?.origins !== next.saved?.origins;
-    if (switching) await community?.snapshot("t3", old, next, restoring);
+    const consumed = switching
+      ? await community?.snapshot("t3", old, next, restoring, keepDraft)
+      : undefined;
     if (old.saved?.personal && next.saved && next.saved.id !== old.previous?.id)
       next.saved = { ...next.saved, personal: true };
     const stage = NodePath.join(root, NodeCrypto.randomUUID());
@@ -294,7 +296,7 @@ export function createSourceEditions(
     try {
       await unchanged(old);
       const commit = () => NodeFSP.rename(stage, stateFile);
-      if (switching && community) await community.publish("t3", next.saved, commit);
+      if (switching && community) await community.publish("t3", next.saved, commit, consumed);
       else await commit();
     } catch (error) {
       await NodeFSP.rm(stage, { force: true });
@@ -833,12 +835,16 @@ export function createSourceEditions(
     checkpointTitle ??= checkpointTitleForPatch(
       await NodeFSP.readFile(delta(shown), "utf8").catch(() => ""),
     );
-    await publish(state, {
-      active: state.active,
-      saved: shown,
-      previous: state.saved,
-      skipAutomatic: state.skipAutomatic,
-    });
+    await publish(
+      state,
+      {
+        active: state.active,
+        saved: shown,
+        previous: state.saved,
+        skipAutomatic: state.skipAutomatic,
+      },
+      true,
+    );
     await history.unstage().catch(() => undefined);
     await refresh(active.workspace);
   }

@@ -1333,6 +1333,28 @@ it("never reports a clean history when the private snapshot is locked", async ()
   expect(await NodeFSP.readFile(css, "utf8")).toContain("blue");
 });
 
+it("checks the patch of a legacy History entry without a source list", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "legacy-history-"),
+  );
+  // A launcher without community tracking writes the pre-upgrade History format.
+  const { engine, pin, localGit } = await setup(root.path);
+  const patch = await engine.apply(addition(), true);
+  await engine.preview(patch);
+  await engine.save();
+  const old = (await engine.checkpoints()).checkpoints[0]!;
+  expect(localGit("log", "-1", "--format=%B", old.id)).not.toContain("Community-Mods:");
+  const digest = patchSha((await engine.personalEdition()).patch);
+  await engine.rollback();
+  const safety = createCommunitySafety(root.path, async () => ({
+    status: 200,
+    json: { revoked: [digest] },
+  }));
+  const upgraded = createSourceEditions(root.path, pin, undefined, safety);
+  await expect(upgraded.restoreCheckpoint(old.id)).rejects.toThrow("blocked");
+  expect(await upgraded.diff()).toBe("");
+});
+
 it("binds unkept and edited checkpoints to their actual commit, even with identical patches", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "draft-history-"),
@@ -1345,7 +1367,7 @@ it("binds unkept and edited checkpoints to their actual commit, even with identi
   const engine = createSourceEditions(root.path, pin, undefined, safety);
   const stage = async (revision: string) => {
     const patch = await engine.apply(addition(), true);
-    await safety.begin("t3", { title: "Theme", sha: patchSha(patch), revision });
+    await safety.begin("t3", { title: "Theme\u2028mod", sha: patchSha(patch), revision });
     return patch;
   };
   await stage(first);

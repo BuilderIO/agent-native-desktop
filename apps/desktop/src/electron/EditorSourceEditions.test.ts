@@ -4447,8 +4447,9 @@ async function excalidrawFixture(
     entryMarker: "Excalidraw",
   };
 
-  const makeMgr = () =>
+  const makeMgr = (community?: ReturnType<typeof createCommunitySafety>) =>
     createEditorSourceEditions(profileDir, {
+      ...(community && { community }),
       resolveSpec: (id) => (id === "excalidraw" ? spec : undefined),
       basePatchesDir: () => patchesDir,
       env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
@@ -4777,6 +4778,29 @@ it("names the conflicting files and leaves the old workspace alone when unsaved 
   expect(error?.message).not.toMatch(/draft|staged/i);
   expect(await NodeFSP.readFile(appFile, "utf8")).toBe("export const title = 'Mine';\n");
   expect(await mgr1.prepare(id)).toBe(wsDir);
+});
+
+it("keeps a staged community mod separate across a Store install and removal", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-staged-"));
+  const id = "excalidraw";
+  const { makeMgr, wsDir, change } = await excalidrawFixture(tmp.path);
+  const revision = "b".repeat(40);
+  const safety = createCommunitySafety(tmp.path, async () => ({
+    status: 200,
+    json: { revoked: [revision] },
+  }));
+  const editor = makeMgr(safety);
+  await NodeFSP.appendFile(NodePath.join(wsDir, "excalidraw-app/index.html"), "<!-- theme -->\n");
+  const patch = await editor.diff(id);
+  const origin = { sha: patchSha(patch), title: "Theme", revision };
+  await safety.begin(id, origin);
+  await editor.applyReviewed(id, change);
+  await safety.assertAllowed(id);
+  expect(await safety.pending(id)).toEqual(origin);
+  await editor.applyReviewed(id, { ...change, operation: "remove" });
+  expect(await editor.diff(id)).toBe(patch);
+  expect(await safety.pending(id)).toEqual(origin);
+  await expect(safety.check(patch, (await safety.pending(id))!)).rejects.toThrow("blocked");
 });
 
 it("installs reviewed Excalidraw without publishing staged or unrelated draft files", async () => {

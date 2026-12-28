@@ -1158,20 +1158,22 @@ export function createEditorSourceEditions(
     async function publish(
       old: State | undefined,
       next: State,
-      opts: { readonly deferCleanup?: boolean } = {},
+      opts: { readonly deferCleanup?: boolean; readonly keepDraft?: boolean } = {},
     ) {
       // The app may have reopened while a build was running.
       if (old?.saved && old.saved.id !== next.saved?.id) await options.beforeEditionSwitch?.(id);
       const switching =
         !!options.community &&
         (old?.saved?.id !== next.saved?.id || old?.saved?.origins !== next.saved?.origins);
-      if (switching)
-        await options.community?.snapshot(
-          communityId,
-          old,
-          next,
-          next.saved && isStock(next, next.saved) ? [] : restoring,
-        );
+      const consumed = switching
+        ? await options.community?.snapshot(
+            communityId,
+            old,
+            next,
+            next.saved && isStock(next, next.saved) ? [] : restoring,
+            opts.keepDraft,
+          )
+        : undefined;
       // Only later, independent changes can be shared from a private restore.
       if (
         old?.saved?.personal &&
@@ -1198,7 +1200,7 @@ export function createEditorSourceEditions(
         const commit = () => NodeFSP.rename(stage, paths.stateFile);
         const commitState = () =>
           switching && options.community
-            ? options.community.publish(communityId, next.saved, commit)
+            ? options.community.publish(communityId, next.saved, commit, consumed)
             : commit();
         if (switchMail) {
           await options.beforeEditionSwitch?.(id);
@@ -3901,13 +3903,17 @@ export function createEditorSourceEditions(
       checkpointTitle ??= checkpointTitleForPatch(
         await NodeFSP.readFile(paths.delta(shown), "utf8").catch(() => ""),
       );
-      await publish(state, {
-        active: state.active,
-        ...(state.stock ? { stock: state.stock } : {}),
-        saved: shown,
-        previous: state.saved,
-        skipAutomatic: state.skipAutomatic,
-      });
+      await publish(
+        state,
+        {
+          active: state.active,
+          ...(state.stock ? { stock: state.stock } : {}),
+          saved: shown,
+          previous: state.saved,
+          skipAutomatic: state.skipAutomatic,
+        },
+        { keepDraft: true },
+      );
       await history.unstage().catch(() => undefined);
       await refresh(active.workspace);
     }
@@ -5262,9 +5268,10 @@ export function createEditorSourceEditions(
       ensureOriginal,
       activeDist: (passive = false) =>
         nativeMail && !passive ? serial(id, () => activeDist()) : activeDist(passive),
-      async modVersion() {
+      async modVersion(previous = false) {
         const state = await read();
-        return state?.saved && !isStock(state, state.saved) ? state.saved.id : undefined;
+        const version = previous ? state?.previous : state?.saved;
+        return state && version && !isStock(state, version) ? version.id : undefined;
       },
       savedModVersion: async () => (await read())?.saved,
       async phoneVersion() {
@@ -5503,7 +5510,7 @@ export function createEditorSourceEditions(
       originalInFlight.set(id, { controller, promise });
       return promise;
     },
-    modVersion: (id: string) => appManager(id).modVersion(),
+    modVersion: (id: string, previous = false) => appManager(id).modVersion(previous),
     savedModVersion: (id: string) => appManager(id).savedModVersion(),
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),

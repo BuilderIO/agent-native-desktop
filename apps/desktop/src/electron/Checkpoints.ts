@@ -53,7 +53,7 @@ const conflict = (cause?: unknown) =>
 const identity = ["-c", "user.name=Agent-Native", "-c", "user.email=checkpoints@localhost"];
 
 function trailer(body: string, key: string) {
-  return new RegExp(`^${key}: (.+)$`, "m").exec(body)?.[1]?.trim();
+  return new RegExp(`^${key}: ([^\\r\\n]+)`, "m").exec(body)?.[1]?.trim();
 }
 
 /** A short human title for the files a saved change touched. */
@@ -305,7 +305,7 @@ export async function restoreSource<
     history: { staging(land: () => Promise<void>): Promise<void>; unstage(): Promise<void> };
     draftOrigins?(): Promise<Origins>;
     sameSource?(rows: Origins | undefined): Promise<void>;
-    checkRestore?(patch: string, origins: Origins, personal: boolean): Promise<void>;
+    checkRestore?(patch: string, origins: Origins | undefined, personal: boolean): Promise<void>;
     build(
       patch: string,
       personal: boolean,
@@ -326,8 +326,13 @@ export async function restoreSource<
     rows: Origins | undefined,
     from?: string,
   ) {
-    const origins = rows ?? (tree === saved ? state.saved?.origins : undefined) ?? [];
-    await options.checkRestore?.(await sourcePatch(), origins, typeof target !== "string");
+    // Missing metadata is a legacy checkpoint, distinct from a known local-only edit.
+    const origins = rows ?? (tree === saved ? state.saved?.origins : undefined);
+    await options.checkRestore?.(
+      await sourcePatch(),
+      origins,
+      typeof target !== "string" || rows === undefined,
+    );
     if (tree === saved) {
       await repo.replace(draft, saved, state);
       await options.sameSource?.(rows);
@@ -341,7 +346,7 @@ export async function restoreSource<
         await repo.patch(saved, tree),
         personal,
         `Restored: ${title}`,
-        origins,
+        origins ?? [],
         from,
       );
     } catch (error) {

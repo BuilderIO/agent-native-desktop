@@ -24,7 +24,12 @@ interface Ledger {
   installed: (CommunityModOrigin & { app: string })[];
   /** Only one active Personal Apps revision per account and app. */
   personal?: Record<string, { revision: string; origins: readonly CommunityModOrigin[] }>;
-  switching?: { app: string; edition: string | undefined; origins: readonly CommunityModOrigin[] };
+  switching?: {
+    app: string;
+    edition: string | undefined;
+    origins: Origins;
+    consumed?: CommunityModOrigin | undefined;
+  };
   mailSeparated?: boolean;
   /** The last revocation list that passed validation. Reopen may trust it offline; installs never do. */
   lastRevoked?: string[];
@@ -46,8 +51,9 @@ export class BlockedModError extends Schema.TaggedError<BlockedModError>()("Bloc
 type Origins = readonly CommunityModOrigin[];
 type Version = { id: string; origins?: Origins | undefined };
 
-function select(ledger: Ledger, app: string, origins: Origins) {
-  delete ledger.pending[app];
+function select(ledger: Ledger, app: string, origins: Origins, consumed?: CommunityModOrigin) {
+  if (consumed && JSON.stringify(ledger.pending[app]) === JSON.stringify(consumed))
+    delete ledger.pending[app];
   ledger.installed = ledger.installed.filter((row) => row.app !== app);
   for (const origin of origins) ledger.installed.push({ ...origin, app });
 }
@@ -80,7 +86,7 @@ export function createCommunitySafety(
           saved?.id === change.edition &&
           JSON.stringify(saved?.origins ?? []) === JSON.stringify(change.origins)
         )
-          select(ledger, change.app, change.origins);
+          select(ledger, change.app, change.origins, change.consumed);
       }
       return ledger;
     } catch (error) {
@@ -213,19 +219,25 @@ export function createCommunitySafety(
       old: { saved?: Version | undefined; previous?: Version | undefined } | undefined,
       next: { saved?: Version | undefined; previous?: Version | undefined },
       restored?: Origins,
+      keepDraft = false,
     ) {
       const current = await origins(app, old?.saved);
       if (next.previous && next.previous.id === old?.saved?.id)
         next.previous = { ...next.previous, origins: current };
+      // A Store operation or an upgrade may publish while carrying a separate
+      // draft in the checkout. Only an explicit Keep can consume that draft.
+      const consumed = keepDraft ? (await read()).pending[app] : undefined;
       const saved = next.saved;
-      if (!saved) return;
+      if (!saved) return consumed;
       const undo = saved.id === old?.previous?.id;
       const rows =
         restored ??
         saved.origins ??
         (undo
           ? current.filter((row) => row.edition !== old?.saved?.id)
-          : await origins(app, old?.saved, true));
+          : consumed
+            ? [...current, consumed]
+            : current);
       next.saved = {
         ...saved,
         origins: rows.map((row, index) =>
@@ -237,23 +249,29 @@ export function createCommunitySafety(
             : row,
         ),
       };
+      return consumed;
     },
     // Write the source list before switching to code that needs it. Serializing the
     // two file writes also keeps concurrent withdrawal reads off a half-changed app.
-    async publish(app: string, saved: Version | undefined, commit: () => Promise<void>) {
+    async publish(
+      app: string,
+      saved: Version | undefined,
+      commit: () => Promise<void>,
+      consumed?: CommunityModOrigin,
+    ) {
       await queue;
       const rows = saved?.origins ?? [];
       const ledger = await read();
-      if (!rows.length && !ledger.pending[app] && !ledger.installed.some((r) => r.app === app))
+      if (!rows.length && !consumed && !ledger.installed.some((r) => r.app === app))
         return commit();
       let committed = false;
       await update(async (next) => {
-        next.switching = { app, edition: saved?.id, origins: rows };
+        next.switching = { app, edition: saved?.id, origins: rows, consumed };
         await persist(next);
         await commit();
         committed = true;
         delete next.switching;
-        select(next, app, rows);
+        select(next, app, rows, consumed);
       }).catch((error: unknown) => {
         // The new edition is live. Its durable switch record can finish recovery on read.
         if (!committed || !activeVersion) throw error;
@@ -279,34 +297,42 @@ export function createCommunitySafety(
     },
     // The old Mac launcher used one key. Browser saves predate the Mac switch;
     // editionless legacy rows and the whole stack up to its browser tip belong there.
-    async separateBrowserMail(browser: string, native?: string) {
+    async separateBrowserMail(
+      browser: string,
+      native?: string,
+      previousBrowser?: string,
+      previousNative?: string,
+    ) {
       await queue;
       const ledger = await read();
       if (ledger.mailSeparated || !ledger.installed.some((row) => row.app === "mailcraft")) return;
       await update((next) => {
+        if (next.mailSeparated) return;
+        const onBrowser = (id: string) => id === browser || id === previousBrowser;
+        const onMac = (id: string) => id === native || id === previousNative;
         const end = next.installed.findLastIndex(
-          (row) => row.app === "mailcraft" && row.edition === browser,
+          (row) => row.app === "mailcraft" && row.edition && onBrowser(row.edition),
         );
-        const rows = next.installed.filter(
-          (row, i) =>
-            row.app === "mailcraft" &&
-            (!native ||
-              !row.edition ||
-              (i <= end && row.edition !== native) ||
-              row.edition === browser),
-        );
-        for (const row of rows) {
-          if (native && row.edition === native)
+        for (const [index, row] of next.installed.entries()) {
+          if (row.app !== "mailcraft") continue;
+          const version = row.edition;
+          if (!version || !native) {
+            row.app = "mailcraft-browser";
+          } else if (onBrowser(version) || (index <= end && !onMac(version))) {
+            if (onMac(version)) next.installed.push({ ...row, app: "mailcraft-browser" });
+            else row.app = "mailcraft-browser";
+          } else if (end < 0 && !onMac(version)) {
+            // Neither retained pointer identifies this older row. Protect both copies.
             next.installed.push({ ...row, app: "mailcraft-browser" });
-          else row.app = "mailcraft-browser";
+          }
         }
         next.mailSeparated = true;
       });
     },
-    async checkRestore(patch: string, rows: Origins, personal: boolean) {
-      if (!patch || (!rows.length && !personal)) return;
+    async checkRestore(patch: string, rows: Origins | undefined, personal: boolean) {
+      if (!patch || (rows?.length === 0 && !personal)) return;
       const list = await installedRevocations();
-      if (list.has(patchSha(patch)) || rows.some((row) => isRevoked(list, row)))
+      if (list.has(patchSha(patch)) || rows?.some((row) => isRevoked(list, row)))
         throw BlockedModError.blocked();
     },
     check,

@@ -1102,7 +1102,12 @@ export function createSourceLauncher(
   async function splitMail() {
     const browser = await browserMail?.modVersion("mailcraft");
     if (browser)
-      await safety.separateBrowserMail(browser, await editorEditions.modVersion("mailcraft"));
+      await safety.separateBrowserMail(
+        browser,
+        await editorEditions.modVersion("mailcraft"),
+        await browserMail?.modVersion("mailcraft", true),
+        await editorEditions.modVersion("mailcraft", true),
+      );
   }
   async function currentEdition(app: string) {
     if (app === "t3") return editions.phoneVersion();

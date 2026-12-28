@@ -41,12 +41,13 @@ export function RevokedMods({ appId, onRestored }: { appId?: string; onRestored?
       window.removeEventListener("launcher-mods-changed", refresh);
     };
   }, [appId]);
+  const restoreHint = gt`In History, restore a version from before this mod or choose Original.`;
   function remove(mod: Revoked) {
     setBusy(mod.sha);
     setFailed(undefined);
     void restore(mod)
       .catch(() => {
-        setFailed({ sha: mod.sha, message: gt`Could not remove it. Ask your agent to remove it.` });
+        setFailed({ sha: mod.sha, message: restoreHint });
       })
       .finally(() => setBusy(""));
   }
@@ -96,6 +97,10 @@ export function RevokedMods({ appId, onRestored }: { appId?: string; onRestored?
   return mods
     .filter((mod) => mod.app !== inPane && (!appId || mod.app === appId))
     .toSorted((a, b) => Number(b.latest) - Number(a.latest))
+    .filter(
+      (mod, index, all) =>
+        all.findIndex((item) => item.app === mod.app && item.sha === mod.sha) === index,
+    )
     .map((mod) => (
       <div
         key={mod.app + mod.sha}
@@ -108,7 +113,7 @@ export function RevokedMods({ appId, onRestored }: { appId?: string; onRestored?
             ? failed.message
             : !mod.latest &&
               !mods.some((item) => item.app === mod.app && item.latest) &&
-              gt`Ask your agent to remove it.`}
+              restoreHint}
         </p>
         {mod.latest && (
           <Button
