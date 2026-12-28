@@ -937,7 +937,7 @@ it("does not fetch a missing PhotoCraft font or its manifest", async () => {
   }
 });
 
-it("fills only missing Super Productivity plugin files from verified stock over an older edition", async () => {
+it("serves Super Productivity plugins only from verified stock even when the edited copy has its own files", async () => {
   await using cache = await tempCache();
   const dir = NodePath.join(cache.path, "saved");
   const stock = NodePath.join(cache.path, "stock");
@@ -946,6 +946,7 @@ it("fills only missing Super Productivity plugin files from verified stock over 
     await NodeFSP.mkdir(NodePath.join(root, plugin), { recursive: true });
   await NodeFSP.writeFile(NodePath.join(dir, "index.html"), "saved edits");
   await NodeFSP.writeFile(NodePath.join(dir, plugin, "icon.svg"), "my icon");
+  await NodeFSP.writeFile(NodePath.join(dir, plugin, "plugin.js"), "edited script");
   await NodeFSP.writeFile(NodePath.join(stock, plugin, "plugin.js"), "built-in");
   await NodeFSP.writeFile(NodePath.join(stock, "main.js"), "stock");
   await NodeFSP.writeFile(NodePath.join(dir, plugin, "index.html"), "edited page");
@@ -970,13 +971,12 @@ it("fills only missing Super Productivity plugin files from verified stock over 
     expect(policy).toContain("frame-src 'self';");
     expect(policy).toContain("https://api.todoist.com/api/v1/sync");
     expect(policy).not.toMatch(/'unsafe-eval'|allow-popups|https: /);
-    expect(await (await get(plugin + "icon.svg")).text()).toBe("my icon");
     expect((await get("main.js")).status).toBe(404);
     expect(bundledPlugins).not.toHaveBeenCalled();
     expect(policy).toContain("allow-forms allow-modals");
     expect(policy).toContain("form-action 'none'");
     expect(await (await get(plugin + "index.html")).text()).toBe("verified page");
-    expect(bundledPlugins).toHaveBeenCalledOnce();
+    expect((await get(plugin + "icon.svg")).status).toBe(404);
     await NodeFSP.writeFile(NodePath.join(stock, plugin, "index.html"), "changed");
     expect((await get(plugin + "index.html")).status).toBe(404);
     expect(await (await get(plugin + "plugin.js")).text()).toBe("built-in");
