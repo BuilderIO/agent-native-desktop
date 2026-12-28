@@ -580,6 +580,7 @@ const make = Effect.gen(function* () {
         )
           ? candidate
           : undefined;
+      if (pin && !model) return yield* failure("This assistant cannot isolate FigCraft comments.");
       const canvas = model !== undefined;
       const discussionThreadId = input.source
         ? ThreadId.make(

@@ -1,3 +1,4 @@
+import { isCanvasDiscussion, isCanvasRead } from "@t3tools/shared/alwaysOnPolicy";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -852,6 +853,28 @@ export const layerWithOptions = (
         mcpPrepareLock.withLock(
           threadId,
           Effect.gen(function* () {
+            if (isCanvasDiscussion(threadId)) {
+              if (!isCanvasRead(threadId)) return { issued: false, mcpCredentialId: undefined };
+              const existing = yield* mcpSessions.read(threadId);
+              if (existing?.revokeCanvas && existing.providerInstanceId === providerInstanceId) {
+                reserveMcpCredential(threadId, existing.providerSessionId);
+                return { issued: false, mcpCredentialId: existing.providerSessionId };
+              }
+              const { browser } = yield* agentAccessSettings(threadId);
+              const { config } = yield* mcpSessionRegistry.issue({
+                threadId,
+                providerInstanceId,
+                browserToolsAvailable: browser,
+              });
+              yield* mcpSessions.set({
+                ...config,
+                revokeCanvas: Effect.suspend(() =>
+                  clearMcpSession(threadId, config.providerSessionId),
+                ),
+              });
+              reserveMcpCredential(threadId, config.providerSessionId);
+              return { issued: true, mcpCredentialId: config.providerSessionId };
+            }
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.
             const {
               mcpProject,
@@ -3679,11 +3702,15 @@ export const layerWithOptions = (
         input: {
           readonly providerSessionId: ProviderSessionId;
           readonly instanceId: ProviderInstanceId;
+          readonly threadId?: ThreadId;
           readonly expectedDriver?: ProviderDriverKind | undefined;
         },
         driver: ProviderDriverKind,
       ) =>
-        input.expectedDriver !== undefined && input.expectedDriver !== driver
+        (input.expectedDriver !== undefined && input.expectedDriver !== driver) ||
+        (input.threadId &&
+          isCanvasDiscussion(input.threadId) &&
+          (!isCanvasRead(input.threadId) || driver !== "codex"))
           ? new ProviderSessionOpenError({
               instanceId: input.instanceId,
               providerSessionId: input.providerSessionId,
@@ -3742,6 +3769,7 @@ export const layerWithOptions = (
                 existing = (yield* Ref.get(sessions)).get(key);
               }
               const target = {
+                threadId: input.threadId,
                 providerSessionId: input.providerSessionId,
                 instanceId: input.modelSelection.instanceId,
                 expectedDriver: input.expectedDriver,

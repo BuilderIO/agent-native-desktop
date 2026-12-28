@@ -1,3 +1,4 @@
+import { isCanvasDiscussion, isCanvasRead } from "@t3tools/shared/alwaysOnPolicy";
 import { ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -152,13 +153,17 @@ const makeWithOptions = Effect.fn("McpSessionRegistry.make")(function* (
           ...(request.originApp === undefined ? {} : { originApp: request.originApp }),
         },
         client: undefined,
-        capabilities: new Set<McpInvocationContext.McpCapability>([
-          "orchestration",
-          "worktree",
-          "pull-requests",
-          "issues",
-          ...(request.capabilities ?? (browserToolsAvailable ? (["preview"] as const) : [])),
-        ]),
+        capabilities: isCanvasDiscussion(request.threadId)
+          ? new Set<McpInvocationContext.McpCapability>(
+              isCanvasRead(request.threadId) && browserToolsAvailable ? ["preview"] : [],
+            )
+          : new Set<McpInvocationContext.McpCapability>([
+              "orchestration",
+              "worktree",
+              "pull-requests",
+              "issues",
+              ...(request.capabilities ?? (browserToolsAvailable ? (["preview"] as const) : [])),
+            ]),
         issuedAt: issuedAlive.wallMs,
       };
       yield* SynchronizedRef.update(state, ({ records }) => {

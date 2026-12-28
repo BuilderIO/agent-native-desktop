@@ -1,3 +1,4 @@
+import { isCanvasDiscussion } from "@t3tools/shared/alwaysOnPolicy";
 // /mcp/up/<name>: a verbatim relay to the upstream a session was routed to (McpGateway).
 // Only the bytes pass through, never T3's schemas, so foreign payloads and SSE reach the agent
 // as the upstream sent them. The session's T3 bearer stops here; the upstream's own token is
@@ -145,6 +146,7 @@ const makeHandler = Effect.gen(function* () {
         },
       );
     }
+    if (isCanvasDiscussion(scope.thread.threadId)) return HttpServerResponse.empty({ status: 403 });
     const route = yield* gateway.upstream(scope, name);
     const allowed =
       route !== undefined && (yield* stillAllowed(scope.thread.threadId, route.upstream));

@@ -41,7 +41,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useRef } from "react";
 
 import { useAtomValue } from "@effect/atom-react";
 import { primaryServerProvidersAtom } from "~/state/server";
-import { editorRecipients, isCanvasRead } from "@t3tools/shared/alwaysOnPolicy";
+import { editorRecipients, isCanvasRead, supportsCanvas } from "@t3tools/shared/alwaysOnPolicy";
 import { m } from "~/i18n/messages";
 import { grantSelectedChartRead } from "~/components/launcher/editorBridge";
 import { threadEnvironment } from "~/state/threads";
@@ -252,6 +252,7 @@ function useAppAssistantMentions(environmentId: EnvironmentId | null, enabled: b
       assistants,
       editorRecipients: addresses,
       canvasApps: new Set(["figcraft"]),
+      canvasProviders: new Set(providers.filter(supportsCanvas).map((p) => p.instanceId)),
       editorsOnly: !enabled,
       deliver: (appId, appKey, mention) => deliver(appId, appKey, mention),
     });

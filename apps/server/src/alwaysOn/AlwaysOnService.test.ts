@@ -362,7 +362,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       const assistants = yield* AlwaysOnService;
       const store = yield* AlwaysOnStore;
       const editor = {
-        app: "figcraft",
+        app: "pdfcraft",
         sender: "Desktop",
         senderIsOwner: true,
         source: { conversationId: "session:1:2", label: "FigCraft" },
@@ -372,6 +372,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
         text: "Suggest a color.",
       } as const;
       for (const invalid of [
+        { ...editor, app: "figcraft" },
         { ...editor, app: "mail" },
         { ...editor, app: "code-server", senderIsOwner: false },
         { ...editor, senderIsOwner: false },
@@ -399,7 +400,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       // Only a PostHog chart mention's chat carries the app in its id, which scopes the chart tool.
       const chart = yield* assistants.receiveMention({ ...editor, app: "posthog" });
       assert.match(chart, /^assistant-discussion-posthog-[0-9a-f]{64}$/);
-      assert.match(discussion, /^assistant-discussion-canvas-text-/);
+      assert.notMatch(discussion, /^assistant-discussion-canvas-/);
       assert.strictEqual(
         yield* assistants.receiveMention({ ...editor, app: "posthog", deliveryId: "again" }),
         chart,
@@ -426,6 +427,7 @@ it.effect("uses approval-required assistant chats scoped to each app discussion"
       assert.lengthOf(yield* Ref.get(sends), 6);
       const pin = {
         ...editor,
+        app: "figcraft",
         handle: "editor-codex",
         editorProvider: ProviderInstanceId.make("codex"),
       };

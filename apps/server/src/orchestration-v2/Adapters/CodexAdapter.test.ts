@@ -1037,6 +1037,19 @@ describe("CodexAdapter session lifecycle & initialize", () => {
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("refuses an old Codex before sending any pin configuration", () =>
+    Effect.gen(function* () {
+      const { harness, controller } = yield* openCodexHarness({
+        ensureThread: false,
+        client: { userAgent: "T3 Code/0.179.0" },
+      });
+      yield* Effect.flip(
+        harness.ensureThread({ threadId: ThreadId.make("assistant-discussion-canvas-read-old") }),
+      );
+      assert.isFalse(controller.requests().some((r) => r.method === "thread/start"));
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("rejects a FigCraft pin when Codex ignores the isolation flag", () =>
     Effect.gen(function* () {
       const { harness, controller } = yield* openCodexHarness({
@@ -1056,6 +1069,7 @@ describe("CodexAdapter session lifecycle & initialize", () => {
     "isolates a FigCraft pin with MCP %s",
     (protocolVersion) =>
       Effect.gen(function* () {
+        let revoked = false;
         const pin = ThreadId.make("assistant-discussion-canvas-read-pin");
         const replies: unknown[] = [];
         const calls: unknown[] = [];
@@ -1097,6 +1111,9 @@ describe("CodexAdapter session lifecycle & initialize", () => {
           environmentId: EnvironmentId.make("test"),
           threadId: pin,
           providerSessionId: "distinct-credential",
+          revokeCanvas: Effect.sync(() => {
+            revoked = true;
+          }),
           providerInstanceId: CODEX_DEFAULT_INSTANCE_ID,
           endpoint: "http://127.0.0.1:43123/mcp",
           authorizationHeader: "Bearer pin",
@@ -1108,7 +1125,55 @@ describe("CodexAdapter session lifecycle & initialize", () => {
           client: {
             onTurnStart: ({ threadId, turnId, controller }) =>
               Effect.gen(function* () {
-                for (const native of ["other", threadId]) {
+                const base = { threadId, turnId, itemId: "denied", startedAtMs: 1 };
+                const legacy = { conversationId: threadId, callId: "denied" };
+                assert.deepEqual(
+                  yield* controller.sendServerRequest(
+                    "item/commandExecution/requestApproval",
+                    base,
+                  ),
+                  { decision: "decline" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("item/fileChange/requestApproval", base),
+                  { decision: "decline" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("item/permissions/requestApproval", {
+                    ...base,
+                    cwd: "/workspace",
+                    permissions: { network: { enabled: true } },
+                  }),
+                  { permissions: {}, scope: "turn" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("mcpServer/elicitation/request", {
+                    threadId,
+                    turnId,
+                    serverName: "logs",
+                    mode: "form",
+                    message: "Confirm",
+                    requestedSchema: { type: "object", properties: {} },
+                  }),
+                  { action: "cancel" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("execCommandApproval", {
+                    ...legacy,
+                    cwd: "/workspace",
+                    command: ["pwd"],
+                    parsedCmd: [],
+                  }),
+                  { decision: "abort" },
+                );
+                assert.deepEqual(
+                  yield* controller.sendServerRequest("applyPatchApproval", {
+                    ...legacy,
+                    fileChanges: {},
+                  }),
+                  { decision: "abort" },
+                );
+                for (const native of ["other", threadId, threadId]) {
                   replies.push(
                     yield* controller.sendServerRequest("item/tool/call", {
                       threadId: native,
@@ -1143,6 +1208,28 @@ describe("CodexAdapter session lifecycle & initialize", () => {
         assert.notProperty(start, "config");
         assert.notProperty(start, "cwd");
         yield* thread.turn("Count the swatches");
+        assert.isTrue(revoked);
+        const source = makeSourceTurn({
+          id: "provider-turn-pin",
+          ordinal: 1,
+          nativeId: "turn-pin",
+          providerThreadId: thread.currentProviderThread().id,
+          now: yield* DateTime.now,
+        });
+        yield* Effect.flip(
+          thread.fork({
+            sourceProviderTurns: [source],
+            providerTurnId: source.id,
+            targetThreadId: ThreadId.make("forked-pin"),
+            modelSelection: CODEX_TEST_MODEL_SELECTION,
+          }),
+        );
+        yield* Effect.flip(thread.startTurn("Read again"));
+        assert.isFalse(controller.requests().some((r) => r.method === "thread/fork"));
+        assert.lengthOf(
+          controller.requests().filter((r) => r.method === "turn/start"),
+          1,
+        );
         assert.deepEqual(calls, [
           {
             auth: "Bearer pin",
@@ -1157,6 +1244,7 @@ describe("CodexAdapter session lifecycle & initialize", () => {
         assert.deepEqual(replies, [
           { success: false, contentItems: [] },
           { success: true, contentItems: [{ type: "inputText", text: "three swatches" }] },
+          { success: false, contentItems: [] },
         ]);
         const turn = controller.requests().find((r) => r.method === "turn/start")?.params;
         for (const key of ["cwd", "additionalContext", "sandboxPolicy", "collaborationMode"])

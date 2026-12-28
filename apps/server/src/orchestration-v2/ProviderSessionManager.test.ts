@@ -2128,6 +2128,47 @@ it.effect(
     }),
 );
 
+it.effect("restricts a canvas credential to preview and revokes it after the pin", () =>
+  Effect.gen(function* () {
+    const state = yield* Ref.make(emptyState);
+    yield* Effect.gen(function* () {
+      const manager = yield* ProviderSessionManager.ProviderSessionManagerV2;
+      const sessions = yield* McpProviderSessions.McpProviderSessions;
+      const registry = yield* McpSessionRegistry.McpSessionRegistry;
+      const idAllocator = yield* IdAllocator.IdAllocatorV2;
+      const sink = yield* EventSink.EventSinkV2;
+      for (const mode of ["text", "read"]) {
+        const threadId = ThreadId.make("assistant-discussion-canvas-" + mode + "-pin");
+        const providerSessionId = yield* idAllocator.allocate.providerSession({
+          providerInstanceId: modelSelection.instanceId,
+          threadId,
+        });
+        yield* sink.write({
+          events: [
+            yield* makeThreadCreatedEvent({ idAllocator, threadId, now: yield* DateTime.now }),
+          ],
+        });
+        const open = manager.open({ threadId, providerSessionId, modelSelection, runtimePolicy });
+        if (mode === "text") {
+          yield* Effect.flip(open);
+          assert.isUndefined(yield* sessions.read(threadId));
+          continue;
+        }
+        yield* open;
+        const config = yield* sessions.read(threadId);
+        assert.isDefined(config?.revokeCanvas);
+        assert.isUndefined(config?.tools);
+        const token = config!.authorizationHeader.replace(/^Bearer\s+/, "");
+        assert.deepEqual((yield* registry.resolve(token))?.capabilities, new Set(["preview"]));
+        yield* config!.revokeCanvas!;
+        assert.isUndefined(yield* sessions.read(threadId));
+        assert.isUndefined(yield* registry.resolve(token));
+        yield* manager.close(providerSessionId);
+      }
+    }).pipe(Effect.provide(layerTest({ state, idleTimeoutMs: 1000 })));
+  }),
+);
+
 it.effect(
   "ProviderSessionManagerV2 issues MCP credentials before opening and revokes them on close",
   () =>

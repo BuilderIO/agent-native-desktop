@@ -2563,7 +2563,9 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         ),
       );
   const readMcpSession = (threadId: ThreadId | null) =>
-    threadId === null ? Effect.undefined : mcpSessions.read(threadId);
+    threadId === null || isCanvasDiscussion(threadId)
+      ? Effect.undefined
+      : mcpSessions.read(threadId);
   const { clientFactory, digest, fileSystem, idAllocator, serverConfig } = adapterOptions;
   const continuationRequests = adapterOptions.continuationRequests;
   return ProviderAdapter.ProviderAdapter.of({
@@ -2636,7 +2638,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         let supportsRestartSteerReceipts = false;
         let supportsCompactionThreshold = false;
         let supportsIsolatedTools = false;
-        const isolatedThreads = new Map<string, ThreadId>();
+        const isolatedThreads = new Map<
+          string,
+          { thread: ThreadId; started: boolean; read: boolean }
+        >();
+        const endPin = Effect.fnUntraced(function* (thread: ThreadId) {
+          const session = yield* mcpSessions.read(thread);
+          if (session?.revokeCanvas) yield* session.revokeCanvas;
+        });
         // Older Codex drops client developer messages during compaction but only resends additionalContext
         // when it changes. Restore after turn/completed: items injected mid-turn make the turn sample again.
         const restoreAdditionalContext = Effect.fn("CodexAdapter.restoreAdditionalContext")(
@@ -3183,6 +3192,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         // Once a turn opens Codex may answer without its servers, so only a thread still
         // starting counts its MCP servers.
         const appThreadByNativeThread = new Map<string, ThreadId>();
+        const isolated = (id: string, context?: ActiveCodexTurnContext) =>
+          isolatedThreads.has(id) ||
+          isCanvasDiscussion(appThreadByNativeThread.get(id) ?? "") ||
+          isCanvasDiscussion(context?.input.threadId ?? "");
         const startingMcpServers = new Map<string, Set<string>>();
         const resumingThreads = new Set<ThreadId>();
         let reportedStartupPhase:
@@ -7280,7 +7293,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
 
         yield* client.handleServerRequest("item/tool/call", (payload) =>
           Effect.gen(function* () {
-            const thread = isolatedThreads.get(payload.threadId);
+            const pin = isolatedThreads.get(payload.threadId);
+            const thread = pin?.started ? pin.thread : undefined;
             const unavailable = { success: false, contentItems: [] } as const;
             if (
               !thread ||
@@ -7298,6 +7312,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               context.input.providerThread.nativeThreadRef?.nativeId !== payload.threadId
             )
               return unavailable;
+            if (!pin || pin.read) return unavailable;
+            pin.read = true;
             const session = yield* mcpSessions.read(thread);
             if (!session) return unavailable;
             const text = yield* readPinnedCanvas(session, payload);
@@ -7310,6 +7326,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         yield* client.handleServerRequest("item/commandExecution/requestApproval", (payload) =>
           Effect.gen(function* () {
             const context = yield* awaitActiveTurn(payload.turnId);
+            if (isolated(payload.threadId, context)) return { decision: "decline" } as const;
             if (context === undefined) {
               return yield* toProtocolError(
                 `No active Codex turn context for approval turn ${payload.turnId}.`,
@@ -7393,6 +7410,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         yield* client.handleServerRequest("item/fileChange/requestApproval", (payload) =>
           Effect.gen(function* () {
             const context = yield* awaitActiveTurn(payload.turnId);
+            if (isolated(payload.threadId, context)) return { decision: "decline" } as const;
             if (context === undefined) {
               return yield* toProtocolError(
                 `No active Codex turn context for file change approval turn ${payload.turnId}.`,
@@ -7466,6 +7484,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         yield* client.handleServerRequest("item/permissions/requestApproval", (payload) =>
           Effect.gen(function* () {
             const context = yield* awaitActiveTurn(payload.turnId);
+            if (isolated(payload.threadId, context))
+              return { permissions: {}, scope: "turn" } as const;
             if (context === undefined) {
               return yield* toProtocolError(
                 `No active Codex turn context for permissions approval turn ${payload.turnId}.`,
@@ -7541,6 +7561,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               payload.turnId === undefined || payload.turnId === null
                 ? yield* awaitRegisteredTurn(findActiveTurnByNativeThreadId(payload.threadId))
                 : yield* awaitActiveTurn(payload.turnId);
+            if (isolated(payload.threadId, context)) return { action: "cancel" } as const;
             if (context === undefined) {
               yield* Effect.logWarning(
                 "Cancelled an MCP elicitation without an active Codex turn context.",
@@ -7706,6 +7727,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         yield* client.handleServerRequest("execCommandApproval", (payload) =>
           Effect.gen(function* () {
             const context = yield* findActiveTurnByNativeThreadId(payload.conversationId);
+            if (isolated(payload.conversationId, context)) return { decision: "abort" } as const;
             if (context === undefined) {
               return yield* toProtocolError(
                 `No active Codex turn context for exec approval thread ${payload.conversationId}.`,
@@ -7780,6 +7802,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         yield* client.handleServerRequest("applyPatchApproval", (payload) =>
           Effect.gen(function* () {
             const context = yield* findActiveTurnByNativeThreadId(payload.conversationId);
+            if (isolated(payload.conversationId, context)) return { decision: "abort" } as const;
             if (context === undefined) {
               return yield* toProtocolError(
                 `No active Codex turn context for apply patch approval thread ${payload.conversationId}.`,
@@ -7849,6 +7872,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
         yield* client.handleServerRequest("item/tool/requestUserInput", (payload) =>
           Effect.gen(function* () {
             const context = yield* awaitActiveTurn(payload.turnId);
+            if (isolated(payload.threadId, context)) return { answers: {} } as const;
             if (context === undefined) {
               return yield* toProtocolError(
                 `No active Codex turn context for user input request turn ${payload.turnId}.`,
@@ -8081,6 +8105,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           context: ActiveCodexTurnContext,
           event: CodexRootTerminalEvent,
         ) {
+          if (isCanvasRead(context.input.threadId)) yield* endPin(context.input.threadId);
           let awaitsReset = false;
           if (event.status === "failed" && context.latestProviderFailure?.needsQuotaCheck) {
             const limit = activeCodexUsageLimit(
@@ -9215,10 +9240,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           mcpServerNames: CodexMcpServerNames,
           params: Record<string, unknown> & ReturnType<typeof codexThreadRuntimeParams>,
         ) {
-          if (
-            isolatedThreads.has(threadId) ||
-            isCanvasRead(appThreadByNativeThread.get(threadId) ?? "")
-          )
+          if (isolated(threadId))
             return yield* toProtocolError("This pin needs a new isolated turn.");
           const resume = client.raw.request("thread/resume", { threadId, ...params });
           return yield* resume.pipe(
@@ -9325,9 +9347,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               appThreadByNativeThread.set(threadId, turnInput.threadId);
               yield* reportStartupPhase();
             }
-            if (isCanvasRead(turnInput.threadId)) {
-              if (isolatedThreads.get(threadId) !== turnInput.threadId)
+            if (isCanvasDiscussion(turnInput.threadId) || isolated(threadId)) {
+              const pin = isolatedThreads.get(threadId);
+              if (!pin || pin.started || pin.thread !== turnInput.threadId)
                 return yield* toProtocolError("This pin needs a new isolated turn.");
+              pin.started = true;
               const pendingTurn = { turnInput, hasPrompt: codexInput.length > 0, startSent: false };
               yield* Ref.update(pendingRootTurns, (current) =>
                 new Map(current).set(threadId, pendingTurn),
@@ -10022,8 +10046,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               Effect.andThen(ensureInitialized),
               Effect.andThen(
                 Effect.gen(function* () {
-                  if (isCanvasRead(threadInput.threadId)) {
-                    if (!supportsIsolatedTools)
+                  if (isCanvasDiscussion(threadInput.threadId)) {
+                    if (!isCanvasRead(threadInput.threadId) || !supportsIsolatedTools)
                       return yield* toProtocolError(
                         "Update Codex to read FigCraft comments in isolation.",
                       );
@@ -10051,7 +10075,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                         ],
                       })
                       .pipe(Effect.flatMap(decodeIsolatedThread));
-                    isolatedThreads.set(response.thread.id, threadInput.threadId);
+                    isolatedThreads.set(response.thread.id, {
+                      thread: threadInput.threadId,
+                      started: false,
+                      read: false,
+                    });
                     return response;
                   }
                   return yield* Effect.all([
@@ -10122,6 +10150,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 }),
               ),
               withAppServerDeadline("thread/start"),
+              Effect.onExit((exit) =>
+                Exit.isFailure(exit) && isCanvasDiscussion(threadInput.threadId)
+                  ? endPin(threadInput.threadId)
+                  : Effect.void,
+              ),
               Effect.mapError(
                 (cause) =>
                   new ProviderAdapter.ProviderAdapterEnsureThreadError({
@@ -10315,7 +10348,12 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           startTurn: (turnInput) => {
             const continuation =
               turnInput.restartContinuationOfRunId !== undefined || turnInput.resume === true;
-            const goalCommand = !continuation ? parseGoalCommand(turnInput.message) : null;
+            const goalCommand =
+              !continuation &&
+              !isCanvasDiscussion(turnInput.threadId) &&
+              !isolated(turnInput.providerThread.nativeThreadRef?.nativeId ?? "")
+                ? parseGoalCommand(turnInput.message)
+                : null;
             if (goalCommand !== null) return runGoalCommand(turnInput, goalCommand);
             const nativeThreadId = turnInput.providerThread.nativeThreadRef?.nativeId;
             return Effect.gen(function* () {
@@ -10363,6 +10401,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 continuesRestartGoal,
               );
             }).pipe(
+              Effect.onExit((exit) =>
+                Exit.isFailure(exit) && isCanvasDiscussion(turnInput.threadId)
+                  ? endPin(turnInput.threadId)
+                  : Effect.void,
+              ),
               // Kept until the turn starts: Codex can report the turn it started on load until then.
               Effect.tap(() =>
                 Effect.sync(() => {
@@ -10384,6 +10427,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           steerTurn: Effect.fn("CodexAdapter.steerTurn")(
             function* (turnInput) {
               const threadId = yield* getNativeThreadId(turnInput.providerThread);
+              if (
+                isolated(threadId) ||
+                isCanvasDiscussion(turnInput.providerThread.appThreadId ?? "")
+              )
+                return yield* toProtocolError("A pin cannot be steered.");
               const latestTurnId = latestRunTurnId(turnInput.providerTurnId);
               const held = heldGoalTurn(turnInput.providerThread, latestTurnId);
               const providerTurnId =
@@ -11532,6 +11580,16 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           forkThread: Effect.fn("CodexAdapter.forkThread")(
             function* (threadInput) {
               const threadId = yield* getNativeThreadId(threadInput.sourceProviderThread);
+              if (
+                isolated(threadId) ||
+                isCanvasDiscussion(threadInput.sourceProviderThread.appThreadId ?? "") ||
+                isCanvasDiscussion(threadInput.targetThreadId)
+              )
+                return yield* new ProviderAdapter.ProviderAdapterForkThreadError({
+                  driver: CODEX_PROVIDER,
+                  providerThreadId: threadInput.sourceProviderThread.id,
+                  cause: "A pin cannot be forked.",
+                });
               const boundary = yield* resolveCodexForkBoundary(threadInput);
               const mcpServers = yield* readMcpServers(
                 threadInput.runtimePolicy?.cwd,

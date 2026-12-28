@@ -30,6 +30,7 @@ interface AssistantMentionTarget {
   readonly environmentId: EnvironmentId;
   readonly editorsOnly?: boolean;
   readonly assistants: readonly AssistantAddress[];
+  readonly canvasProviders?: ReadonlySet<string>;
   readonly canvasApps?: ReadonlySet<string>;
   readonly editorRecipients?: readonly (AssistantAddress & {
     readonly editorProvider: ProviderInstanceId;

@@ -326,6 +326,16 @@ const make = Effect.gen(function* () {
         );
         if (matches.length === 0) return;
         const item = matches[0]!;
+        if (
+          isCanvasRead(caller.threadId) &&
+          (identity.driver !== "codex" ||
+            canvasTool !== "agent_native_read_elements" ||
+            item.type !== "dynamic_tool" ||
+            item.toolName !== canvasTool ||
+            expectedInput !== "{}" ||
+            stableStringify(item.input) !== "{}")
+        )
+          return false;
         const prefix =
           identity.driver === "codex"
             ? isCanvasRead(caller.threadId)

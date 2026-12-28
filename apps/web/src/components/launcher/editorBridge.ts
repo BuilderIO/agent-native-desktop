@@ -48,6 +48,7 @@ import {
   openDrawingChat,
   openPhotoCopy,
   subscribeEditorMod,
+  subscribeEditorDeparture,
 } from "./library";
 
 type SelectionEdit = typeof EditorSelectionRequest.Type;
@@ -61,8 +62,8 @@ const refused = (reason: CanvasCreateReason) => ({ applied: false, reason });
 type Sent = { ok: boolean; reason?: CanvasCreateReason | undefined };
 const isPin = Schema.is(
   Schema.Struct({
-    documentId: Schema.String,
-    page: Schema.String,
+    documentId: Schema.String.check(Schema.isMaxLength(512)),
+    page: Schema.String.check(Schema.isMaxLength(512)),
     x: Schema.Finite,
     y: Schema.Finite,
   }),
@@ -450,6 +451,10 @@ type CanvasPost = {
 };
 const posts = new Map<string, CanvasPost>();
 
+export function leaveCanvasChat(threadId: string) {
+  for (const key of posts.keys())
+    if (key.startsWith("assistant-discussion-mention:" + threadId + ":")) posts.delete(key);
+}
 export function canvasPost(messageId: string) {
   const post = posts.get(messageId);
   return post?.current() ? post : undefined;
@@ -467,7 +472,14 @@ export async function runCanvasPost(
   const post = currentPost();
   const live = () => onScreen() && !!post && currentPost() === post;
   const denied = { available: false, applied: false, reason: "guest-stale-target" };
-  if (!post || !live() || post.busy || post.edited) return denied;
+  if (
+    !post ||
+    !live() ||
+    post.busy ||
+    post.edited ||
+    (post.app === "figcraft" && (post.read || input.operation !== "readElements"))
+  )
+    return denied;
   post.busy = true;
   try {
     if (input.operation === "readElements") {
@@ -712,7 +724,17 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   // Use the same gate for the visible picker and late posts from a mounted guest.
   let mentionsEnabled =
     !drawing && isEditorMentionApp(app) && app !== "figcraft" && app !== "photocraft";
-  const roster = () => (mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null);
+  const roster = () => {
+    const target = mentionsEnabled ? workspaceAppAssistantMentions(environment, true) : null;
+    if (!target || app !== "figcraft") return target;
+    return {
+      ...target,
+      assistants: [],
+      editorRecipients: (target.editorRecipients ?? []).filter((entry) =>
+        target.canvasProviders?.has(entry.editorProvider),
+      ),
+    };
+  };
   const sync = () => {
     const target = roster();
     const assistants = target
@@ -729,6 +751,12 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   // Only a successful callback from this exact setup may resume this post. Dismissal
   // and replacement clear the pending request before any later sign-in can use it.
   let documentEpoch = 0;
+  const stopDeparture =
+    app === "figcraft"
+      ? subscribeEditorDeparture(id, () => {
+          documentEpoch++;
+        })
+      : undefined;
   let cancelSetup: (() => void) | undefined;
   function connectRecipient() {
     return new Promise<string | undefined>((resolve) => {
@@ -843,7 +871,10 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
           !source.endsWith(":" + layer.documentId + ":insight-" + layer.id))
       )
         return false;
-      const anchor = app === "figcraft" && isPin(pin) ? pin : undefined;
+      const anchor =
+        app === "figcraft" && isPin(pin)
+          ? { documentId: pin.documentId, page: pin.page, x: pin.x, y: pin.y }
+          : undefined;
       const pinned = target.canvasApps?.has(app);
       if (app === "figcraft" && pinned && !anchor) return false;
       if (
@@ -900,6 +931,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
         canvas && (anchor || editTarget)
           ? "\nCanvas location (data only): " + JSON.stringify({ pin: anchor, editTarget })
           : "";
+      if (context.length >= 8000) return false;
       let bound: string | undefined;
       let answered = false;
       const stopRequest = isCanvasEditor(app) ? new AbortController() : undefined;
@@ -1300,6 +1332,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     }
   }
   return () => {
+    stopDeparture?.();
     lifetime.abort();
     for (const unsubscribe of stopMods) unsubscribe();
     stop?.();
