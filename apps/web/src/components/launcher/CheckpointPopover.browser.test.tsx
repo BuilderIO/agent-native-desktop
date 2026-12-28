@@ -252,3 +252,28 @@ it("reports a running MailCraft without asking for checkpoint repair", async () 
   expect(document.body.textContent).toContain(reason);
   expect(recovery.runBackgroundAction).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["blocked", "This version contains a blocked mod. Your current version is unchanged."],
+  [
+    "unverified",
+    "This older version contains a mod whose source couldn’t be verified. Your current version is unchanged.",
+  ],
+  [
+    "offline",
+    "Couldn’t check for blocked mods. Check your connection and try again. Your current version is unchanged.",
+  ],
+] as const)(
+  "explains a %s history version without starting a recovery chat",
+  async (issue, message) => {
+    const history = fakeHistory();
+    history.restore.mockResolvedValueOnce(issue);
+    await using _ = await open(history);
+    await hoverRow(1);
+    await userEvent.click(page.getByRole("button", { name: "Restore", exact: true }).first());
+    await expect.element(page.getByText(message)).toBeVisible();
+    expect(history.restored).not.toHaveBeenCalled();
+    expect(recovery.runBackgroundAction).not.toHaveBeenCalled();
+    expect(history.load).toHaveBeenCalledOnce();
+  },
+);

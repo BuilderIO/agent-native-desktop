@@ -38,8 +38,10 @@ export async function confirmEditorReopen(
   name: string,
   current: () => boolean = () => true,
   onDialogAccepted?: () => void,
+  skipSavedCheck = false,
 ) {
-  if (await (id === "figcraft" ? figcraftSaved() : editorSaved(id))) return current();
+  if (!skipSavedCheck && (await (id === "figcraft" ? figcraftSaved() : editorSaved(id))))
+    return current();
   if (!current()) return false;
   const accepted = await requestConfirmDialog(
     m(msg`Reopen ${{ name }}? Save your work first. Unsaved changes may be lost.`),

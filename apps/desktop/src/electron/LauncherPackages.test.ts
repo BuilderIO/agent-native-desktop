@@ -937,6 +937,60 @@ it("does not fetch a missing PhotoCraft font or its manifest", async () => {
   }
 });
 
+it("serves Super Productivity plugins only from verified stock even when the edited copy has its own files", async () => {
+  await using cache = await tempCache();
+  const dir = NodePath.join(cache.path, "saved");
+  const stock = NodePath.join(cache.path, "stock");
+  const plugin = "assets/bundled-plugins/automations/";
+  for (const root of [dir, stock])
+    await NodeFSP.mkdir(NodePath.join(root, plugin), { recursive: true });
+  await NodeFSP.writeFile(NodePath.join(dir, "index.html"), "saved edits");
+  await NodeFSP.writeFile(NodePath.join(dir, plugin, "icon.svg"), "my icon");
+  await NodeFSP.writeFile(NodePath.join(dir, plugin, "plugin.js"), "edited script");
+  await NodeFSP.writeFile(NodePath.join(stock, plugin, "plugin.js"), "built-in");
+  await NodeFSP.writeFile(NodePath.join(stock, "main.js"), "stock");
+  await NodeFSP.writeFile(NodePath.join(dir, plugin, "index.html"), "edited page");
+  await NodeFSP.writeFile(NodePath.join(stock, plugin, "index.html"), "verified page");
+  const bundledPlugins = vi.fn(async () => ({
+    dir: stock,
+    verifyAsset: (name: string, bytes: Uint8Array) =>
+      (name === plugin + "plugin.js" && new TextDecoder().decode(bytes) === "built-in") ||
+      (name === plugin + "index.html" && new TextDecoder().decode(bytes) === "verified page"),
+  }));
+  const packages = createLauncherPackages(cache.path, origin, [], Date.now, {
+    resolveEdition: async () => ({ dir, id: "saved", bundledPlugins, verifyAsset: () => true }),
+  });
+  const get = (path: string) =>
+    packages.serve(
+      new Request(new URL(origin).protocol + "//super-productivity.artcraft.invalid/" + path),
+    );
+  try {
+    const page = await get("");
+    expect(await page.text()).toContain("saved edits");
+    const policy = page.headers.get("content-security-policy");
+    expect(policy).toContain("frame-src 'self';");
+    expect(policy).toContain("https://api.todoist.com/api/v1/sync");
+    expect(policy).not.toMatch(/'unsafe-eval'|allow-popups|https: /);
+    expect((await get("main.js")).status).toBe(404);
+    expect(bundledPlugins).not.toHaveBeenCalled();
+    expect(policy).toContain("allow-forms allow-modals");
+    expect(policy).toContain("form-action 'none'");
+    expect(await (await get(plugin + "index.html")).text()).toBe("verified page");
+    expect((await get(plugin + "icon.svg")).status).toBe(404);
+    await NodeFSP.writeFile(NodePath.join(stock, plugin, "index.html"), "changed");
+    expect((await get(plugin + "index.html")).status).toBe(404);
+    expect(await (await get(plugin + "plugin.js")).text()).toBe("built-in");
+    expect(await (await get(plugin + "plugin.js?module")).text()).toContain(
+      "export default function(plugin, PluginAPI",
+    );
+    await NodeFSP.writeFile(NodePath.join(stock, plugin, "plugin.js"), "changed");
+    expect((await get(plugin + "plugin.js?module")).status).toBe(404);
+    expect((await get(plugin + "plugin.js")).status).toBe(404);
+  } finally {
+    packages.close();
+  }
+});
+
 it("serves PhotoCraft's downloaded manifest and font to a custom build, never downloaded code", async () => {
   await using cache = await tempCache();
   const edited = NodePath.join(cache.path, "edited");

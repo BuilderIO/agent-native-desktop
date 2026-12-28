@@ -1,3 +1,7 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Prepare the pinned static site inside its isolated install folder.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeModule from "node:module";
+import * as NodePath from "node:path";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
 import { jsoncrackMods } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/jsoncrackMods.ts";
 
@@ -13,10 +17,33 @@ const release = {
   entrySha256: "",
 } as const;
 
+// The pinned @monaco-editor/react peer is installed by pnpm before Next
+// exports the site. Keep AMD chunks and worker paths relative to the loader.
+async function prepareEditor(source: string) {
+  const app = NodePath.join(source, "apps/www");
+  const react = NodeModule.createRequire(NodePath.join(app, "package.json")).resolve(
+    "@monaco-editor/react",
+  );
+  const manifest = NodeModule.createRequire(react).resolve("monaco-editor/package.json");
+  const root = NodePath.dirname(await NodeFSP.realpath(manifest));
+  if (!root.startsWith((await NodeFSP.realpath(source)) + NodePath.sep))
+    throw new Error("Expected Monaco in the pinned JSON Crack workspace.");
+  const editor = NodePath.join(app, "src/features/editor/TextEditor.tsx");
+  const original = await NodeFSP.readFile(editor, "utf8");
+  const url = "https://unpkg.com/monaco-editor@0.55.1/min/vs";
+  if (!original.includes(url)) throw new Error("Unexpected JSON Crack editor source.");
+  for (const name of ["LICENSE", "ThirdPartyNotices.txt", "min/vs"]) {
+    await NodeFSP.cp(NodePath.join(root, name), NodePath.join(app, "public/monaco", name), {
+      recursive: true,
+    });
+  }
+  await NodeFSP.writeFile(editor, original.replaceAll(url, "/monaco/min/vs"));
+}
+
 export const jsoncrack: LocalWebManifest = {
   id: "jsoncrack",
   name: "JSON Crack",
-  version: "5.0.0",
+  version: "5.0.0-local.1",
   repo: "https://github.com/AykutSarac/jsoncrack.com",
   license: "Apache-2.0",
   release: {
@@ -25,9 +52,11 @@ export const jsoncrack: LocalWebManifest = {
   },
   staticSite: {
     root: "site",
+    previous: { version: "5.0.0", allowedReadOrigins: ["https://unpkg.com"] },
     build: {
       sourceRoot: sourceFolder,
       prereqFilters: ["jsoncrack-react"],
+      prepare: prepareEditor,
       buildFilter: "www",
       outputDir: "apps/www/out",
       env: { NEXT_PUBLIC_DISABLE_EXTERNAL_MODE: "true" },
@@ -42,7 +71,6 @@ export const jsoncrack: LocalWebManifest = {
     blobUrls: true,
     downloadFilenames: ["jsoncrack.json", "jsoncrack.yaml", "jsoncrack.xml", "jsoncrack.csv"],
     imageDataExtensions: ["png", "jpeg", "svg"],
-    allowedReadOrigins: ["https://unpkg.com"],
   },
   mods: jsoncrackMods,
   promptHint:
