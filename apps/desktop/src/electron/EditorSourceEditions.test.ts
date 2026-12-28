@@ -4879,6 +4879,8 @@ describe("unsaved edits across editor transactions", () => {
     upgrade = false,
     header = start[0]!,
     fileName = "app.ts",
+    safety?: ReturnType<typeof createCommunitySafety>,
+    extra = false,
   ) {
     const opening = start.with(0, header);
     const fixture = await excalidrawFixture(
@@ -4889,9 +4891,21 @@ describe("unsaved edits across editor transactions", () => {
       title,
       fileName,
     );
-    const { mgr1, appFile, rev, change } = fixture;
+    const { appFile, rev, change } = fixture;
+    const mgr1 = safety ? fixture.makeMgr(safety) : fixture.mgr1;
     if (!agent) return fixture;
     await NodeFSP.writeFile(appFile, full([...opening, title("Stock"), ...end, early]));
+    if (extra)
+      await NodeFSP.writeFile(
+        NodePath.join(fixture.wsDir, "excalidraw-app/theme.ts"),
+        "export const theme = true;\n",
+      );
+    if (safety)
+      await safety.begin(id, {
+        sha: patchSha(await mgr1.diff(id)),
+        title: "Theme",
+        revision: "b".repeat(40),
+      });
     if (upgrade) await addBundledPatch(root, "excalidraw-app/defaults.ts");
     const mods = [
       {
@@ -5020,6 +5034,50 @@ describe("unsaved edits across editor transactions", () => {
     );
     expect(installed).toContain(early);
   });
+  it.each([false, true])(
+    "checks the pending mod before an adapted Store build and keeps its origin (upgrade=%s)",
+    async (upgrade) => {
+      await using tmp = await NodeFSP.mkdtempDisposable(
+        NodePath.join(NodeOS.tmpdir(), "editor-adapt-"),
+      );
+      const revision = "b".repeat(40);
+      let revoked = [revision];
+      const safety = createCommunitySafety(tmp.path, async () => ({
+        status: 200,
+        json: { revoked },
+      }));
+      const adapt = (folder: string) =>
+        setup(NodePath.join(tmp.path, folder), true, upgrade, undefined, undefined, safety);
+      await expect(adapt("blocked")).rejects.toThrow("blocked");
+      expect(await safety.pending(id)).toMatchObject({ revision });
+      revoked = [];
+      const { makeMgr } = await adapt("allowed");
+      expect(await safety.pending(id)).toBeUndefined();
+      expect((await makeMgr(safety).personalEdition(id)).origins).toMatchObject([{ revision }]);
+      revoked = [revision];
+      await expect(safety.assertAllowed(id)).rejects.toThrow("blocked");
+    },
+  );
+
+  it.each([false, true])(
+    "keeps the unbuilt part of a community draft pending after an adapted Store build (upgrade=%s)",
+    async (upgrade) => {
+      await using tmp = await NodeFSP.mkdtempDisposable(
+        NodePath.join(NodeOS.tmpdir(), "editor-partial-"),
+      );
+      const safety = createCommunitySafety(tmp.path, async () => ({
+        status: 200,
+        json: { revoked: [] },
+      }));
+      const { makeMgr } = await setup(tmp.path, true, upgrade, undefined, undefined, safety, true);
+      const cold = makeMgr(safety);
+      expect(await cold.diff(id)).toContain("theme.ts");
+      const revision = "b".repeat(40);
+      expect(await safety.pending(id)).toMatchObject({ revision });
+      expect((await cold.personalEdition(id)).origins).toMatchObject([{ revision }]);
+    },
+  );
+
   it("keeps an approved contribution and personal line across a bundled change", async () => {
     await using tmp = await NodeFSP.mkdtempDisposable(
       NodePath.join(NodeOS.tmpdir(), "editor-base-"),

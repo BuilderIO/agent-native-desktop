@@ -18,6 +18,11 @@ export interface CommunityModOrigin {
   readonly repo?: string;
   readonly hosts?: readonly string[];
 }
+export interface AdaptedDraft {
+  readonly origin: CommunityModOrigin;
+  readonly finalSha: string;
+  readonly remaining?: boolean;
+}
 interface Ledger {
   /** A community change that is in an app's draft and not yet kept. */
   pending: Record<string, CommunityModOrigin>;
@@ -214,19 +219,34 @@ export function createCommunitySafety(
   return {
     assertInstalledAllowed,
     origins,
+    async checkAdaptation(app: string, saved: Version | undefined, patch: string) {
+      await assertInstalledAllowed(await origins(app, saved));
+      const origin = (await read()).pending[app];
+      if (!origin) return;
+      await check(patch, origin);
+      return { origin, finalSha: patchSha(patch) };
+    },
     async snapshot(
       app: string,
       old: { saved?: Version | undefined; previous?: Version | undefined } | undefined,
       next: { saved?: Version | undefined; previous?: Version | undefined },
       restored?: Origins,
-      keepDraft = false,
+      keepDraft: boolean | AdaptedDraft = false,
     ) {
       const current = await origins(app, old?.saved);
       if (next.previous && next.previous.id === old?.saved?.id)
         next.previous = { ...next.previous, origins: current };
-      // A Store operation or an upgrade may publish while carrying a separate
-      // draft in the checkout. Only an explicit Keep can consume that draft.
-      const consumed = keepDraft ? (await read()).pending[app] : undefined;
+      // An adaptation can include only part of the draft. Record what was built
+      // and clear only the exact pending change that was checked, once fully kept.
+      const adapted = typeof keepDraft === "object" ? keepDraft : undefined;
+      const consumed = adapted
+        ? adapted.remaining
+          ? undefined
+          : adapted.origin
+        : keepDraft
+          ? (await read()).pending[app]
+          : undefined;
+      const included = adapted ? { ...adapted.origin, finalSha: adapted.finalSha } : consumed;
       const saved = next.saved;
       if (!saved) return consumed;
       const undo = saved.id === old?.previous?.id;
@@ -235,8 +255,8 @@ export function createCommunitySafety(
         saved.origins ??
         (undo
           ? current.filter((row) => row.edition !== old?.saved?.id)
-          : consumed
-            ? [...current, consumed]
+          : included
+            ? [...current, included]
             : current);
       next.saved = {
         ...saved,
@@ -424,5 +444,5 @@ export function createCommunitySafety(
 
 export type CommunityVersions = Pick<
   ReturnType<typeof createCommunitySafety>,
-  "origins" | "snapshot" | "checkRestore" | "publish" | "discard" | "pending"
+  "checkAdaptation" | "origins" | "snapshot" | "checkRestore" | "publish" | "discard" | "pending"
 >;

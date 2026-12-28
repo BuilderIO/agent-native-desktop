@@ -1394,7 +1394,9 @@ it("binds unkept and edited checkpoints to their actual commit, even with identi
   revoked = [first];
   await expect(engine.restoreCheckpoint(draft)).rejects.toThrow("blocked");
   // Identical files still need the newly selected commit.
+  await safety.begin("t3", { title: "Unrelated", sha: "c".repeat(64) });
   await engine.restoreCheckpoint(kept);
+  expect(await safety.pending("t3")).toBeUndefined();
   expect((await engine.checkpoints()).checkpoints.find((entry) => entry.current)?.id).toBe(kept);
   await safety.assertAllowed("t3");
   revoked = [second];

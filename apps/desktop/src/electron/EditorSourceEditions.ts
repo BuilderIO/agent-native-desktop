@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
+import type { AdaptedDraft } from "./CommunitySafety.ts";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import {
   bundleMailCraft,
@@ -1158,7 +1159,10 @@ export function createEditorSourceEditions(
     async function publish(
       old: State | undefined,
       next: State,
-      opts: { readonly deferCleanup?: boolean; readonly keepDraft?: boolean } = {},
+      opts: {
+        readonly deferCleanup?: boolean;
+        readonly keepDraft?: boolean | AdaptedDraft | undefined;
+      } = {},
     ) {
       // The app may have reopened while a build was running.
       if (old?.saved && old.saved.id !== next.saved?.id) await options.beforeEditionSwitch?.(id);
@@ -2927,6 +2931,7 @@ export function createEditorSourceEditions(
       draftPatch?: string,
       reverse = false,
       expectedOriginal?: string,
+      adapted?: AdaptedDraft,
     ) {
       if (state.preview || state.pendingTree)
         throw new Error("Finish the current source change first.");
@@ -3123,7 +3128,13 @@ export function createEditorSourceEditions(
         try {
           await repo.replace(latest, projected, pending);
           change.signal.throwIfAborted();
-          await publish(pending, { ...next, draftMods: [...preserved] });
+          await publish(
+            pending,
+            { ...next, draftMods: [...preserved] },
+            {
+              keepDraft: adapted && { ...adapted, remaining: projected !== target },
+            },
+          );
         } catch (error) {
           // Only this exact pre-write rejection proves no Git apply ran. Drop our
           // journal by compare-and-swap, without touching the newer draft.
@@ -3216,6 +3227,11 @@ export function createEditorSourceEditions(
         replacements.includes(false)
       )
         throw new Error("The reviewed patch or editor version changed.");
+      // An overlapping adaptation includes the local changes in the Store patch.
+      // Gate both the normal build and the build on a newer bundled base.
+      const adapted = addition?.draftPatch
+        ? await options.community?.checkAdaptation(communityId, state.saved, addition.patch)
+        : undefined;
       const base = await loadBasePatches(spec, basePatchesDir(id));
       if (state.active.revision === spec.revision && state.active.basePatchDigest !== base.digest) {
         // Never retarget an agent's reviewed snapshot. Undo and removal belong
@@ -3224,7 +3240,7 @@ export function createEditorSourceEditions(
           throw new ReviewedError("draft-changed", "Your changes moved. Try again.");
         if (change.operation === "install" || change.operation === "update") {
           change.signal.throwIfAborted();
-          return upgrade(true, { state, change, addition, expectedOriginal });
+          return upgrade(true, { state, change, addition, expectedOriginal, adapted });
         }
       }
       const repo = checkout(state.active);
@@ -3296,6 +3312,7 @@ export function createEditorSourceEditions(
             draftPatch,
             !!removing,
             expectedOriginal,
+            adapted,
           ))
         ) {
           const recovery =
@@ -3450,7 +3467,11 @@ export function createEditorSourceEditions(
             ) {
               restoring = rows;
               try {
-                await publish(state, { ...state, saved: { ...state.saved, origins: rows } });
+                await publish(
+                  state,
+                  { ...state, saved: { ...state.saved, origins: rows } },
+                  { keepDraft: true },
+                );
               } finally {
                 restoring = undefined;
               }
@@ -4031,6 +4052,7 @@ export function createEditorSourceEditions(
         state: State;
         change: ReviewedChange;
         addition?: AdaptedMod | undefined;
+        adapted?: AdaptedDraft | undefined;
         expectedOriginal?: string | undefined;
       },
       signal?: AbortSignal,
@@ -4382,6 +4404,7 @@ export function createEditorSourceEditions(
           ? await commitIsolated(updated, candidate, resolved.change, resolved.mods)
           : updated;
         if (install) installed = next.saved;
+        let adapted = resolved && request?.adapted;
         if (carried) {
           const target = await candidate.savedTree(next.saved);
           let draft = carried.tree;
@@ -4445,6 +4468,7 @@ export function createEditorSourceEditions(
             });
           }
           const withEdits = await candidate.tree();
+          if (adapted && withEdits !== target) adapted = { ...adapted, remaining: true };
           const source = addition?.draftPatch ? (merged ?? patchedBase) : target;
           if (!(await checkedDraft(candidate, expected, draft, source, withEdits)))
             throw new ReviewedConflict({
@@ -4473,7 +4497,7 @@ export function createEditorSourceEditions(
         upgradeSignal.throwIfAborted();
         checkpointTitle = install ? reviewedTitle(install) : `Updated ${spec.name}`;
         install?.beforePublish?.();
-        await publish(state, next);
+        await publish(state, next, { keepDraft: adapted });
       } catch (error) {
         if (installed) await NodeFSP.rm(paths.dir(installed), { recursive: true, force: true });
         if (stock) await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });

@@ -1093,7 +1093,7 @@ export function createSourceEditions(
           ) {
             restoring = rows;
             try {
-              await publish(state, { ...state, saved: { ...state.saved, origins: rows } });
+              await publish(state, { ...state, saved: { ...state.saved, origins: rows } }, true);
             } finally {
               restoring = undefined;
             }
