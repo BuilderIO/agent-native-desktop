@@ -186,6 +186,7 @@ async function buildStaticWebSite(
     signal: limited(),
     maxBuffer: 16 * 1024 * 1024,
   });
+  await build.prepare?.(sourceDir);
   for (const filter of [...(build.prereqFilters ?? []), build.buildFilter]) {
     await buildSlots.run(
       () => {

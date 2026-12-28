@@ -55,6 +55,7 @@ export interface LocalWebStaticSite {
   readonly build?: {
     readonly sourceRoot: string;
     readonly prereqFilters?: readonly string[];
+    readonly prepare?: (source: string) => Promise<void>;
     readonly buildFilter: string;
     readonly outputDir: string;
     readonly env?: Readonly<Record<string, string>>;

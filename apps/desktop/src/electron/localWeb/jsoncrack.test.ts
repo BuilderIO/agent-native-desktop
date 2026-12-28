@@ -1,3 +1,8 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Exercise the static site build in a temporary directory.
+import * as NodeFSP from "node:fs/promises";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { jsoncrack } from "./jsoncrack.ts";
 import { describe, expect, it } from "vite-plus/test";
 import {
   applyJsonPatch,
@@ -69,4 +74,39 @@ describe("JSON Crack mods", () => {
       expect(mod.description).not.toContain("\u2014");
     }
   });
+});
+
+it("builds JSON Crack with the installed Monaco peer, both workers and license notices", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "jsoncrack-"));
+  const app = NodePath.join(root.path, "apps/www");
+  const modules = NodePath.join(app, "node_modules");
+  const source = NodePath.join(app, "src/features/editor/TextEditor.tsx");
+  const write = async (path: string, text: string) => {
+    await NodeFSP.mkdir(NodePath.dirname(path), { recursive: true });
+    await NodeFSP.writeFile(path, text);
+  };
+  await write(
+    source,
+    'loader.config({paths:{vs:"https://unpkg.com/monaco-editor@0.55.1/min/vs"}})',
+  );
+  await write(
+    NodePath.join(modules, "@monaco-editor/react/index.js"),
+    'throw new Error("should not execute")',
+  );
+  const assets = [
+    "LICENSE",
+    "ThirdPartyNotices.txt",
+    "min/vs/loader.js",
+    "min/vs/assets/editor.worker.js",
+    "min/vs/assets/json.worker.js",
+  ];
+  await write(NodePath.join(modules, "monaco-editor/package.json"), '{"version":"0.55.1"}');
+  for (const file of assets) await write(NodePath.join(modules, "monaco-editor", file), file);
+  await jsoncrack.staticSite!.build!.prepare!(root.path);
+  expect(await NodeFSP.readFile(source, "utf8")).toBe(
+    'loader.config({paths:{vs:"/monaco/min/vs"}})',
+  );
+  for (const file of assets)
+    expect(await NodeFSP.readFile(NodePath.join(app, "public/monaco", file), "utf8")).toBe(file);
+  expect(jsoncrack.guest?.allowedReadOrigins).toBeUndefined();
 });
