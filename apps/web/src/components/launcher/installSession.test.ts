@@ -9,7 +9,12 @@ import { expect, it, vi } from "vite-plus/test";
 import { isProviderConnected } from "~/providerInstances";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
-import { sessionForThread, subscribeInstalls } from "./installSession";
+import {
+  installFailureShown,
+  pendingModInstall,
+  sessionForThread,
+  subscribeInstalls,
+} from "./installSession";
 
 const api = vi.hoisted(() => ({
   connected: false,
@@ -91,6 +96,10 @@ const scope = (id: string) => ({
   threadId: ThreadId.make(id),
 });
 const here = () => true;
+const needingAI = (appId: string, modId: string) => {
+  const item = pendingModInstall(appId, modId);
+  return item?.proceed ? item : undefined;
+};
 
 it("withdraws the entire pending selection on dismiss before any tool or thread starts", async () => {
   api.connected = false;
@@ -221,8 +230,11 @@ it("checks the account again between turns and when a stale tool attempts a clai
   await vi.waitFor(() => expect(sessionForThread(thread)?.items[1]?.state).toBe("connecting"));
   expect(api.sendTurn).toHaveBeenCalledTimes(count + 1);
   expect(claimInstallMod(thread, "stencil", "b")).toBe(false);
-  sessionForThread(thread)?.items[1]?.proceed?.();
+  // The mod's own row offers the same step as the chat.
+  expect(needingAI("stencil", "a")).toBeUndefined();
+  needingAI("stencil", "b")!.proceed!();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  expect(needingAI("stencil", "b")).toBeUndefined();
   api.connected = true;
   api.sendTurn.mockImplementationOnce(async () => {
     api.connected = false;
@@ -328,6 +340,9 @@ it("releases a failed thread creation and lets a new click start cleanly", async
   const failed = startAppInstall("paint", here, { modId: "color" });
   expect(await failed.thread).toBeNull();
   expect(failed.signal.aborted).toBe(true);
+  expect(api.notice).toHaveBeenLastCalledWith(
+    expect.objectContaining({ title: "Could not open the chat.", description: "paint" }),
+  );
   const retry = startAppInstall("paint", here, { modId: "color" });
   expect(await retry.thread).toEqual(scope("restart"));
   failed.cancel();
@@ -375,25 +390,58 @@ it.each(["connect", "dismiss"])(
   },
 );
 
-it("does not carry a pending Get to a replacement account on the same provider", async () => {
+it("asks for AI in the chat when the account changes while it opens, instead of ending silently", async () => {
   api.connected = true;
   const opening = Promise.withResolvers<ScopedThreadRef>();
   api.createThread.mockReturnValueOnce(opening.promise);
   const handle = startAppInstall("board", here, { modId: "grid" });
   const turn = handle.run();
   const ref = scope("switched");
+  const sent = api.sendTurn.mock.calls.length;
   api.profileId = "replacement";
   try {
     opening.resolve(ref);
-    expect(await handle.thread).toBeNull();
-    expect(await turn).toBe(false);
-    expect(handle.signal.aborted).toBe(true);
+    expect(await handle.thread).toEqual(ref);
+    await vi.waitFor(() => expect(needingAI("board", "grid")).toBeTruthy());
     expect(claimInstallMod(ref, "board", "grid")).toBe(false);
-    expect(sessionForThread(ref)).toBeUndefined();
+    handle.cancel();
+    expect(await turn).toBe(false);
+    expect(api.sendTurn).toHaveBeenCalledTimes(sent);
   } finally {
     api.profileId = "original";
     handle.cancel();
   }
+});
+
+it("still asks for the account when the continued Get that waited for it is cancelled", async () => {
+  const now = Date.UTC(2026, 0, 1);
+  vi.setSystemTime(now);
+  api.connected = true;
+  const sent = api.sendTurn.mock.calls.length;
+  const record = {
+    ...scope("continued"),
+    id: "continued",
+    appId: "easel",
+    modId: "a",
+    name: "a",
+    createdAt: now,
+    resumes: 1,
+    needsAI: true,
+  };
+  const a = startAppInstall("easel", here, { modId: "a", resume: { record, release() {} } });
+  const b = startAppInstall("easel", here, { modId: "b" });
+  const turns = [a.run(), b.run()];
+  try {
+    await vi.waitFor(() => expect(needingAI("easel", "a")).toBeTruthy());
+    a.cancel();
+    await vi.waitFor(() => expect(needingAI("easel", "b")).toBeTruthy());
+    expect(api.sendTurn).toHaveBeenCalledTimes(sent);
+  } finally {
+    a.cancel();
+    b.cancel();
+    vi.useRealTimers();
+  }
+  expect(await Promise.all(turns)).toEqual([false, false]);
 });
 
 it.each(["installed", "cancelled", "unverified"] as const)(
@@ -732,6 +780,80 @@ it("leaves out a mod cancelled during the first sign-in check", async () => {
   expect(context).not.toContain("dropped");
   kept.cancel();
   await Promise.all(running.map((run) => run.catch(() => {})));
+});
+
+it("continues every mod in a chat, in click order, once any of them got an account", async () => {
+  api.connected = true;
+  api.sendTurn.mockReset();
+  api.createThread.mockResolvedValueOnce(scope("shared-choice"));
+  const mods = ["etch-one", "etch-two"].map((modId) =>
+    startAppInstall("etch", here, { modId, nativeMod: true }),
+  );
+  const turns = mods.map((mod) => mod.run());
+  api.connected = false;
+  try {
+    await vi.waitFor(() =>
+      expect(needingAI("etch", "etch-one") && needingAI("etch", "etch-two")).toBeTruthy(),
+    );
+    needingAI("etch", "etch-two")!.proceed!();
+    await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+    api.connected = true;
+    completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+    await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalledTimes(2));
+    expect(readConnectAi()).toBeNull();
+    const [first, second] = api.sendTurn.mock.calls.map((call) => JSON.stringify(call[2]));
+    expect(first).toContain("etch-one");
+    expect(second).toContain("etch-two");
+  } finally {
+    for (const mod of mods) mod.cancel();
+    closeConnectAi();
+    await Promise.all(turns);
+    api.sendTurn.mockReset();
+  }
+});
+
+it("does not ask again for a mod cancelled while its group waited for AI", async () => {
+  api.connected = true;
+  api.sendTurn.mockReset();
+  api.sendTurn.mockImplementationOnce(async () => {
+    api.connected = false;
+  });
+  const thread = scope("smaller-group");
+  api.createThread.mockResolvedValueOnce(thread);
+  const errorShown = () =>
+    installFailureShown(
+      sessionForThread(thread)!.snapshot,
+      [],
+      { type: "user_message", messageId: api.sendTurn.mock.calls[0]![3].messageId } as Parameters<
+        typeof installFailureShown
+      >[2],
+      () => true,
+    );
+  const [kept, dropped] = ["kept", "dropped"].map((modId) =>
+    startAppInstall("mural", here, { modId, batchable: true }),
+  );
+  const turns = [kept!.run(), dropped!.run()];
+  try {
+    await vi.waitFor(() => expect(needingAI("mural", "kept")).toBeTruthy());
+    dropped!.cancel();
+    expect(errorShown()).toBe(false);
+    needingAI("mural", "kept")!.proceed!();
+    await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+    api.connected = true;
+    completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+    await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalledTimes(2));
+    const [first, second] = api.sendTurn.mock.calls.map((call) => JSON.stringify(call[2]));
+    expect(first).toContain("dropped");
+    expect(second).toContain("kept");
+    expect(second).not.toContain("dropped");
+    expect(errorShown()).toBe(false);
+  } finally {
+    kept!.cancel();
+    dropped!.cancel();
+    closeConnectAi();
+    await Promise.all(turns);
+    api.sendTurn.mockReset();
+  }
 });
 
 it("asks again when a chosen account signs out while its mod waits for the chat", async () => {

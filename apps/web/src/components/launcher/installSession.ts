@@ -18,6 +18,7 @@ import {
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { toastManager } from "~/components/ui/toast";
 import {
   readThreadLayout,
   rememberAppLaunch,
@@ -62,11 +63,14 @@ import {
   installRevision,
   isQuitting,
   expireInstall,
+  installTimeLeft,
+  savedInstallEnd,
   savedInstalls,
   saveInstall,
   stillChosen,
   writeSavedInstall,
   type HeldInstall,
+  type SavedInstall,
 } from "./savedInstalls";
 import { reportUnusableAccount, visitProviderSettings } from "./providerSettingsReturn";
 import { preferredAppChoice } from "./sourceAgent";
@@ -152,6 +156,8 @@ type Session = {
   tail: Promise<unknown>;
   setup?: Promise<Outcome>;
   model?: ModelSelection;
+  /** The person still has to choose an account, for every Get in here. */
+  mustAsk?: boolean;
   account?: ReturnType<typeof account>;
 };
 const sessions = new Map<string, Session>();
@@ -258,10 +264,23 @@ async function resumedInstall(thread: ScopedThreadRef) {
   off();
 }
 
+/** What a quit would interrupt. A Get that only waits for AI and can continue asks again later. */
 export function runningInstallNames() {
-  return [...sessions.values()].flatMap((session) =>
-    session.ref ? session.items.filter(pending).map((item) => item.name) : [],
-  );
+  return [...sessions.values()].flatMap(({ ref, items }) => {
+    if (!ref) return [];
+    const needsAI = items.some((item) => item.state === "connecting");
+    return items
+      .filter(
+        (item) =>
+          pending(item) &&
+          !(
+            (item.state === "connecting" || (needsAI && item.state === "queued")) &&
+            item.saved &&
+            !savedInstallEnd(item.saved.record, item.saved.record.revision, Date.now())
+          ),
+      )
+      .map((item) => item.name);
+  });
 }
 
 export function hasQueuedInstall(thread: ScopedThreadRef) {
@@ -283,16 +302,21 @@ function authorized(session: Session) {
 /** The install failure a chat still has to explain: nothing is running and nothing got installed. */
 export function installFailureShown(
   snapshot: Session["snapshot"],
+  saved: readonly SavedInstall[],
   sent: OrchestrationV2TurnItem | undefined,
   shownWithoutSession: (sent: OrchestrationV2TurnItem | undefined) => boolean,
 ) {
   const messageId = sent?.type === "user_message" ? sent.messageId : "";
   const owners = snapshot?.items.filter((item) => item.messageIds?.includes(messageId)) ?? [];
-  if (!owners.length) return shownWithoutSession(sent);
-  return owners.some(
-    (item) =>
-      item.messageIds?.at(-1) === messageId &&
-      (item.state === "unverified" || item.state === "cancelled"),
+  if (!owners.length) {
+    // After a restart, a Get that is still saved goes on or says what it needs.
+    if (messageId && saved.some((row) => !row.ended && row.messageId === messageId)) return false;
+    return shownWithoutSession(sent);
+  }
+  // Gets can share a turn. While one of them goes on, or went on in a later turn, it is not over.
+  return (
+    owners.every((item) => item.messageIds?.at(-1) === messageId && !pending(item)) &&
+    owners.some((item) => item.state === "unverified" || item.state === "cancelled")
   );
 }
 
@@ -632,12 +656,16 @@ async function connect(session: Session) {
 }
 
 function reopen(session: Session, { record }: HeldInstall, environmentId: EnvironmentId) {
-  const selected = selection();
+  // Without an account, or while the person still had to choose one, it asks again in its chat.
+  session.mustAsk = !!record.needsAI;
+  const selected = session.mustAsk ? undefined : selection();
   const ref = { environmentId: record.environmentId, threadId: record.threadId };
   const key = scopedThreadKey(ref);
-  if (!selected || environmentId !== record.environmentId || threads.get(key)?.active) return null;
-  session.model = selected;
-  session.account = account(selected.instanceId);
+  if (environmentId !== record.environmentId || threads.get(key)?.active) return null;
+  if (selected) {
+    session.model = selected;
+    session.account = account(selected.instanceId);
+  }
   session.ref = ref;
   threads.set(key, session);
   notify(session);
@@ -681,10 +709,10 @@ async function create(session: Session, options: Options) {
     ref.environmentId !== environmentId ||
     environmentId !== readPrimaryEnvironmentId() ||
     session.controller.signal.aborted ||
-    !sameLogin(session.account, account(selected.instanceId)) ||
     threads.get(scopedThreadKey(ref))?.active
   )
     return null;
+  // A sign-in that changed meanwhile sends nothing. The Get asks for AI in this chat instead.
   session.ref = ref;
   threads.set(scopedThreadKey(ref), session);
   notify(session);
@@ -868,12 +896,7 @@ async function dispatch(
   resumed = false,
 ): Promise<boolean> {
   const thread = await session.thread;
-  if (
-    !thread ||
-    signal.aborted ||
-    !session.model ||
-    thread.environmentId !== readPrimaryEnvironmentId()
-  )
+  if (!thread || signal.aborted || thread.environmentId !== readPrimaryEnvironmentId())
     return false;
   // A source repair may need its own turn in the same chat. Let earlier work drain first.
   const atom = environmentThreadDetails.quietThreadAtom(thread);
@@ -904,26 +927,25 @@ async function dispatch(
     item.cancel();
     return false;
   }
-  if (!surviving) {
-    await firstCheck(session, signal);
-    // Even an account chosen a moment ago can be signed out by now. The person then chooses again.
-    if (!authorized(session)) resumed = false;
-  }
+  if (!surviving) await firstCheck(session, signal);
   // The wait can outlast the choice. Only a turn that already carries it goes on. A new one, also
   // after a reply, a new model or a new sign-in, asks for what is still in time.
   if (!surviving) {
     for (const member of item.members ?? [item]) if (expireInstall(member.saved)) member.cancel();
     if (item.members) {
-      // One cancelled before its first request is left out. A follow-up keeps what was asked for.
+      // One cancelled while it waited for AI, or before its first request, is not asked for. Any
+      // other follow-up keeps what was asked for.
       item.members = item.members.filter(
-        (member) => !member.saved?.ended && (!member.signal.aborted || !!member.messageId),
+        (member) =>
+          !member.saved?.ended && (!member.signal.aborted || (!resumed && !!member.messageId)),
       );
       item.name = item.members.map((member) => member.name).join(", ");
     }
   }
   if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return false;
-  if (!authorized(session)) {
-    if (resumed) return false;
+  const mustAsk =
+    session.mustAsk || (item.members ?? [item]).some((member) => member.saved?.record.needsAI);
+  if (!session.model || !authorized(session) || (mustAsk && !resumed)) {
     session.serial = item;
     try {
       return await reconnect(session, item, signal);
@@ -983,7 +1005,9 @@ async function dispatch(
   for (const member of [item, ...(item.members ?? [])]) {
     if (member.signal.aborted) continue;
     member.messageId = messageId;
-    member.messageIds = [...(member.messageIds ?? []), messageId];
+    // The turn from before a restart is this Get's too, so its error stays out of the chat.
+    const earlierIds = member.messageIds ?? [member.saved?.record.messageId ?? messageId];
+    member.messageIds = [...earlierIds.filter((id) => id !== messageId), messageId];
     member.state = "starting";
     if (member.saved && (member !== item || !item.members)) {
       member.saved.record = { ...member.saved.record, messageId };
@@ -1272,6 +1296,7 @@ async function pause(
   signal.removeEventListener("abort", item.proceed);
   item.proceed = undefined;
   for (const member of item.members ?? []) member.proceed = undefined;
+  notify(session);
 }
 
 /**
@@ -1317,22 +1342,106 @@ async function recheckConnection(session: Session, signal: AbortSignal) {
   });
 }
 
-async function reconnect(session: Session, item: Item, signal: AbortSignal) {
-  await pause(session, item, "connecting", signal);
-  if (signal.aborted) return false;
-  const provider = await connect(session);
-  const model = provider && selection(provider);
-  if (!model) {
-    for (const request of session.items) request.cancel();
-    return false;
+/** Keeps the choice of account with the person, also for Gets queued behind this one. */
+function saveNeedsAI(session: Session, needsAI: boolean) {
+  session.mustAsk = needsAI;
+  for (const { saved, state } of session.items) {
+    if (!saved || !!saved.record.needsAI === needsAI) continue;
+    if (state !== "connecting" && state !== "queued") continue;
+    saved.record = { ...saved.record, needsAI };
+    writeSavedInstall(saved.record);
   }
-  session.model = model;
-  const next = account(model.instanceId);
-  if (!sameAccount(session.account, next)) session.connection++;
-  session.account = next;
-  if (signal.aborted) return false;
+}
+
+/** Ends continued Gets on time while nobody answers, even with the account picker open. */
+function expireWaiting(session: Session) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const check = () => {
+    // Another continued Get can still join the queue, so look again at least once a minute.
+    let next = 60_000;
+    for (const { saved, state, cancel } of session.items) {
+      if (state !== "connecting" && state !== "queued") continue;
+      const left = installTimeLeft(saved);
+      if (!saved || left === undefined) continue;
+      if (expireInstall(saved)) {
+        writeSavedInstall({ ...saved.record, ended: "expired" });
+        cancel();
+      } else next = Math.min(next, left + 1);
+    }
+    timer = setTimeout(check, next);
+  };
+  check();
+  return () => clearTimeout(timer);
+}
+
+async function reconnect(session: Session, item: Item, signal: AbortSignal) {
+  if (!(await askForAI(session, item, signal))) return false;
+  await earlierPicks(session, item, signal);
   item.firstRecovery ??= "reconnect";
   return dispatch(session, item, signal, true);
+}
+
+/** Sends in the order of the clicks. An installer can wait for the one picked before it. */
+async function earlierPicks(session: Session, item: Item, signal: AbortSignal) {
+  const index = session.items.indexOf(item.members?.[0] ?? item);
+  const sent = () => !session.items.slice(0, index).some((other) => other.state === "connecting");
+  if (signal.aborted || sent()) return;
+  const { promise, resolve } = Promise.withResolvers<void>();
+  const done = () => resolve();
+  const off = subscribeInstalls(() => sent() && done());
+  signal.addEventListener("abort", done, { once: true });
+  await promise;
+  signal.removeEventListener("abort", done);
+  off();
+}
+
+async function askForAI(session: Session, item: Item, signal: AbortSignal) {
+  // Right after a restart the account may only be late. The Get then goes on by itself, unless
+  // it was already waiting for the person to choose one.
+  const restarted =
+    !session.model &&
+    !session.mustAsk &&
+    !(item.members ?? [item]).some((member) => member.saved?.record.needsAI);
+  const paused = new AbortController();
+  if (restarted)
+    void waitForAtomValue({
+      registry: appAtomRegistry,
+      atom: environmentServerConfigsAtom,
+      predicate: hasAppProvider,
+      signal: AbortSignal.any([signal, paused.signal]),
+      timeoutMs: 60 * 60_000,
+    }).then((ready) => ready && item.proceed?.());
+  const asked = pause(session, item, "connecting", signal);
+  if (!restarted) saveNeedsAI(session, true);
+  const stopExpiry = expireWaiting(session);
+  try {
+    await asked;
+    paused.abort();
+    if (signal.aborted) return false;
+    // Another Get in this chat already got an account.
+    if (!session.mustAsk && authorized(session)) return true;
+    let provider = restarted ? selection()?.instanceId : undefined;
+    if (!provider) {
+      // From here the picker decides, also after another restart.
+      saveNeedsAI(session, true);
+      provider = await connect(session);
+    }
+    const model = provider && selection(provider);
+    if (!model) {
+      for (const request of session.items) request.cancel();
+      return false;
+    }
+    session.model = model;
+    const next = account(model.instanceId);
+    if (!sameAccount(session.account, next)) session.connection++;
+    session.account = next;
+    // The choice counts for the whole queue, even if this Get was cancelled meanwhile.
+    saveNeedsAI(session, false);
+    for (const other of session.items) if (other.state === "connecting") other.proceed?.();
+    return !signal.aborted;
+  } finally {
+    stopExpiry();
+  }
 }
 
 function pending(item: Item) {
@@ -1348,6 +1457,12 @@ export function pendingAppInstall(appId: string, includeSetup = false) {
   const session = activeSession(appId);
   const item = session?.snapshot?.items.find((entry) => !entry.modId && pending(entry));
   return includeSetup || session?.ref ? item : undefined;
+}
+
+export function pendingModInstall(appId: string, modId: string) {
+  return activeSession(appId)?.snapshot?.items.find(
+    (entry) => entry.modId === modId && pending(entry),
+  );
 }
 
 /** Stable until the install moves to another thread, so a view can follow the agent's requests. */
@@ -1403,10 +1518,17 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
       .then((ref) => {
         if (!ref) {
           // Dismissing setup already withdrew its selection. A pending one failed to get a thread.
-          for (const item of created.items) {
-            if (pending(item)) item.failureCategory = "install_thread";
+          const failed = created.items.filter(pending);
+          for (const item of failed) {
+            item.failureCategory = "install_thread";
             item.cancel();
           }
+          if (failed.length)
+            toastManager.add({
+              type: "error",
+              title: m(msg("Could not open the chat.")),
+              description: failed.map((item) => item.name).join(", "),
+            });
         }
         return ref;
       });
@@ -1514,6 +1636,10 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
         // A turn can already be out.
         if (item.messageId) {
           saved.record = { ...saved.record, messageId: item.messageId };
+          writeSavedInstall(saved.record);
+        }
+        if (owner.mustAsk) {
+          saved.record = { ...saved.record, needsAI: true };
           writeSavedInstall(saved.record);
         }
         item.saved = saved;
@@ -1656,7 +1782,7 @@ export function startCatalogInstall(
   options: Pick<Options, "router" | "workspace" | "name" | "resume">,
   repair = false,
 ) {
-  if (repair || hasAppProvider()) {
+  if (repair || options.resume || hasAppProvider()) {
     return startAppInstall(appId, current, {
       ...options,
       fromEditor: false,

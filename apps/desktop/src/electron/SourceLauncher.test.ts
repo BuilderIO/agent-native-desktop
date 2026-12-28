@@ -1013,6 +1013,89 @@ it("upgrades a reviewed pin and reloads an open guest only on explicit activatio
   expect(desktop.load).toHaveBeenCalledTimes(2);
   expect(await app.handle({ action: "status" })).toHaveProperty("updateError");
 });
+it("checks the matching GitHub web revision on Preview, Keep, Open and agent verification without blocking offline use or removal", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "web-withdrawal-"),
+  );
+  const apps = createLocalApps(NodePath.join(tmp.path, "projects"));
+  const { id, workspace } = await apps.create();
+  await NodeFSP.writeFile(NodePath.join(workspace, "public/index.html"), "<p>Timer</p>");
+  const revision = "a".repeat(40);
+  const pending = "b".repeat(40);
+  const meta = { repo: "maya/timer", revision, pinned: false, isPrivate: false };
+  await apps.setGithub(id, meta);
+  let revoked: string[] = [];
+  let online = false;
+  const transport = vi.fn(async () => {
+    if (!online) throw new Error("offline");
+    return { status: 200, json: { revoked } };
+  });
+  const launch = () =>
+    createSourceLauncher(
+      tmp.path,
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      transport,
+    );
+  const app = launch();
+  try {
+    const preview = { action: "localPreview", id } as const;
+    const open = { action: "localOpen", id } as const;
+    const { url } = (await app.handle(preview)) as { url: string };
+    const keep = { action: "localSave", id, reviewedUrl: url } as const;
+    online = true;
+    revoked = [revision];
+    await expect(app.handle(keep)).rejects.toThrow("blocked");
+    await expect(app.handle(preview)).rejects.toThrow("blocked");
+    await expect(app.handle({ action: "localVerify", workspace })).rejects.toThrow("blocked");
+    expect((await app.serve(new Request(url))).ok).toBe(false);
+    revoked = [];
+    await app.handle(keep);
+    online = false;
+    const saved = (await app.handle(open)) as { url: string };
+    expect(saved.url).toContain("-saved.");
+    online = true;
+    await apps.setGithub(id, { ...meta, pending });
+    revoked = [pending];
+    await expect(app.handle(preview)).rejects.toThrow("app update was blocked");
+    await expect(app.handle(keep)).rejects.toThrow("app update was blocked");
+    transport.mockClear();
+    await expect(app.handle(open)).resolves.toMatchObject({ url: saved.url });
+    expect((await app.serve(new Request(saved.url))).ok).toBe(true);
+    expect((await app.serve(new Request(new URL("/next", saved.url)))).ok).toBe(true);
+    expect(transport).not.toHaveBeenCalled();
+    revoked = [revision, pending];
+    await expect(app.handle(preview)).rejects.toThrow("app revision was blocked");
+    await apps.setGithub(id, meta);
+    revoked = [revision];
+    await expect(app.handle(preview)).rejects.toThrow("app revision was blocked");
+    await expect(app.handle(open)).rejects.toThrow("blocked");
+    expect((await app.serve(new Request(saved.url))).ok).toBe(false);
+  } finally {
+    await app.dispose();
+  }
+  online = false;
+  const restarted = launch();
+  try {
+    await expect(restarted.handle({ action: "localOpen", id })).rejects.toThrow("blocked");
+    await apps.setGithub(id, { ...meta, isPrivate: true });
+    transport.mockClear();
+    await restarted.handle({ action: "localOpen", id });
+    expect(transport).not.toHaveBeenCalled();
+    await apps.setGithub(id, meta);
+    await restarted.handle({ action: "localRemove", id });
+    expect(await apps.list()).toEqual([]);
+    expect(await NodeFSP.readFile(NodePath.join(workspace, "public/index.html"), "utf8")).toContain(
+      "Timer",
+    );
+  } finally {
+    await restarted.dispose();
+  }
+});
+
 it("opens a created app through an isolated origin and persists exactly the previewed files", async () => {
   await using app = await fixture();
   const result = await app.handle({ action: "create" });
@@ -1876,6 +1959,44 @@ it.each(["reviewedRemove", "reviewedUndo"] as const)(
     expect(ensurePackage).toHaveBeenCalledTimes(2);
   },
 );
+
+it("clears only the blocked edition after a packaged editor rolls back across versions", async () => {
+  const id = "notecraft";
+  const sha = "a".repeat(64);
+  let edition = "blocked";
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    phoneVersion: async () => edition,
+    rollbackVersion: async () => "previous",
+  });
+  const rollback = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("No previous package"))
+    .mockImplementation(async () => {
+      edition = "older";
+    });
+  await using app = await fixture(undefined, {
+    rollback,
+    ensure: vi.fn(),
+    installedVersion: async () => "current",
+    holdPage: vi.fn(),
+    servingEdition: vi.fn(),
+  });
+  await NodeFSP.writeFile(
+    NodePath.join(app.root, "community-mods.json"),
+    JSON.stringify({
+      lastRevoked: [sha],
+      installed: [{ app: id, sha, title: "Blocked", edition }],
+    }),
+  );
+  const status = { action: "modRevoked", id } as const;
+  const remove = { action: "editorRollback", id, reviewedDigest: sha } as const;
+  await expect(app.handle(remove)).rejects.toThrow("No previous package");
+  await expect(app.handle(status)).resolves.toMatchObject({ revoked: [{ sha, latest: true }] });
+  await app.handle(remove);
+  expect(rollback).toHaveBeenCalledWith(id, "previous");
+  await expect(app.handle(status)).resolves.toEqual({ revoked: [] });
+});
 
 describe("progress of a reviewed Get", () => {
   const apps = ["figcraft", "pdfcraft"] as const;
@@ -3346,6 +3467,34 @@ it("sends a mod for an app the editor cannot take to the full-source review", as
     await expect(
       linked.handle({ ...request, reviewedDigest: "0".repeat(32) }, owner),
     ).rejects.toThrow("Review this mod again");
+    const { BrowserWindow } = await import("electron");
+    const parent = {
+      isDestroyed: () => false,
+      isFocusable: () => true,
+      isVisible: () => true,
+      isMinimized: () => false,
+      show: vi.fn(),
+      focus: vi.fn(),
+    };
+    vi.mocked(BrowserWindow.fromWebContents).mockReturnValueOnce(
+      parent as unknown as Electron.BrowserWindow,
+    );
+    const dialog = Promise.withResolvers<{ response: number }>();
+    desktop.showMessageBox.mockClear().mockReturnValueOnce(dialog.promise);
+    const pending = linked.handle(request, owner);
+    try {
+      await vi.waitFor(() => expect(desktop.showMessageBox).toHaveBeenCalledOnce());
+      await expect(
+        linked.handle({ action: "cancelOpen", requestId: request.requestId }, owner),
+      ).resolves.toMatchObject({ cancelled: true });
+      await expect(pending).resolves.toMatchObject({ setupIssue: "cancelled" });
+      expect(desktop.showMessageBox).toHaveBeenCalledWith(
+        parent,
+        expect.objectContaining({ signal: expect.objectContaining({ aborted: true }) }),
+      );
+    } finally {
+      dialog.resolve({ response: 1 });
+    }
   } finally {
     vi.unstubAllGlobals();
     await linked.dispose();
