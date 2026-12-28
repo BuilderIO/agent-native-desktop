@@ -440,7 +440,7 @@ it.each(["blocked", "declined", "unverified", "failed"])(
     await screen.getByRole("button", { name: "Cancel" }).click();
     await expect.element(screen.getByText(/The cancelled mod may still be running/)).toBeVisible();
     expect(notifyReopen).toHaveBeenCalledWith([
-      { appId: "squoosh", id: "source-edition", update: true },
+      { appId: "squoosh", id: "cancelled-trial", update: true },
     ]);
     await screen.getByRole("button", { name: "Close" }).click();
   },

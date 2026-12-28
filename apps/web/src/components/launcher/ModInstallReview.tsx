@@ -30,6 +30,7 @@ import {
   editionTabs,
   noteModChanges,
 } from "./library";
+import { cancelledTrial } from "./localModRefresh";
 import { startModInstall } from "./modInstall";
 import { source, type GitHubModPreview, type PublishedMod, type SourceMod } from "./sourceClient";
 
@@ -453,7 +454,7 @@ export async function installImportedMod(
       const needsReopen = restored && builtTrial && !(await refresh(() => true));
       if (!restored || needsReopen) {
         outcome = "unverified";
-        if (needsReopen) noteModChanges([{ appId: id, id: "source-edition", update: true }]);
+        if (needsReopen) noteModChanges([{ appId: id, id: cancelledTrial, update: true }]);
         const thread = await session.thread;
         if (thread && !reviews.has(scopedThreadKey(thread))) {
           const problem = needsReopen

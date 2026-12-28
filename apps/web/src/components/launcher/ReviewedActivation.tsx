@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useSyncExternalStore } from "react";
 import { didReloadT3, isLocalBuildId, useLibrary } from "./library";
-import { trackLocalModRefresh } from "./localModRefresh";
+import { cancelledTrial, trackLocalModRefresh } from "./localModRefresh";
 import { hasPendingGets, subscribeToGets } from "./reviewedGetQueue";
 import { editorSaved } from "./editorDirty";
 import { ModReopenNotice } from "./ModReopenNotice";
@@ -28,7 +28,7 @@ export function ReviewedActivation({
   // unresponsive guests always need an explicit Reopen.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host owns the loaded guest and its document safety check.
   useEffect(() => {
-    if (busy || !pending.size || attempts.has(pending)) return;
+    if (busy || !pending.size || pending.has(cancelledTrial) || attempts.has(pending)) return;
     if (isLocalBuildId(appId) && onReload) {
       let current = true;
       void editorSaved(appId).then((saved) => {
@@ -54,7 +54,9 @@ export function ReviewedActivation({
   }, [appId, busy, pending, onReload]);
   return (
     <>
-      {appId === "excalidraw" && <LocalRefresh pending={pending} busy={busy} />}
+      {appId === "excalidraw" && !pending.has(cancelledTrial) && (
+        <LocalRefresh pending={pending} busy={busy} />
+      )}
       {/* Apps the host cannot reload safely keep unsaved work until the user chooses Reopen. */}
       {notice && appId !== "t3" && (
         <div className="pointer-events-none absolute inset-x-0 top-4 z-30 flex justify-center px-4">
