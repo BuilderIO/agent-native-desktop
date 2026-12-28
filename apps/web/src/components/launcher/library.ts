@@ -422,8 +422,23 @@ const dbeaverApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/dbeaver/dbeaver",
 };
+const genofficeApp: ArtcraftApp = {
+  id: "genoffice",
+  name: "GenOffice",
+  alternative: "Microsoft Office",
+  get summary() {
+    return m(msg("Edit documents, spreadsheets and slides in a separate Mac window."));
+  },
+  get category() {
+    return m(msg({ context: "application category" })`Documents`);
+  },
+  url: "",
+  source: "https://github.com/genspark-ai/genoffice",
+};
 export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 const nativeMailCraft = (id: string) => id === "mailcraft" && hasMacTools;
+/** Apps built from source into their own Mac app, with no web edition. */
+const nativeSource = (id: string) => nativeMailCraft(id) || id === genofficeApp.id;
 export async function browserMailbox() {
   if (!runtime || !nativeMailCraft("mailcraft")) throw new Error("MailCraft is unavailable.");
   const tab = liveTab("mailcraft");
@@ -437,6 +452,7 @@ export function isNativeApp(app: ArtcraftApp) {
     app.id === appflowyApp.id ||
     app.id === dbeaverApp.id ||
     app.id === mailspringApp.id ||
+    app.id === genofficeApp.id ||
     isExternalNativeApp(app)
   );
 }
@@ -449,6 +465,7 @@ export const editors = [
   appflowyApp,
   mailspringApp,
   dbeaverApp,
+  genofficeApp,
   studioApp,
   opendawApp,
   actualBudgetApp,
@@ -538,6 +555,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (needsAppleSilicon(app.id)) return hasMacTools && hasT3;
   if (isAppTab(app.id)) return hasWebRuntime(app.id);
   if (nativeMailCraft(app.id)) return true;
+  if (app.id === genofficeApp.id) return hasMacTools && hasT3;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   // Local editors open their release build, or build from pinned source on this device.
   if (isLocalBuild(app)) return canOpenSourceEdition(app);
@@ -556,6 +574,7 @@ export function canGet(app: ArtcraftApp) {
     return false;
   if (localPackage(app) || opensWebsite(app)) return true;
   if (nativeMailCraft(app.id)) return true;
+  if (app.id === genofficeApp.id) return hasMacTools && hasT3;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   if (usesLocalWeb(app.id)) return canLaunch(app);
   if (isAppTab(app.id))
@@ -2764,7 +2783,7 @@ export async function acquire(
   const reopenNative =
     current &&
     (((app.id === appflowyApp.id || app.id === dbeaverApp.id) && action === "open") ||
-      (nativeMailCraft(app.id) && action !== "check"));
+      (nativeSource(app.id) && action !== "check"));
   // A package update replaces the files behind a stable origin. Keep its open document intact.
   if (current && !reopenNative && !isExternalNativeApp(app)) {
     if (action === "get" && opensWebsite(app)) {
@@ -2917,6 +2936,18 @@ export async function acquire(
           throw new Error(status.setupError || m(msg("Could not install MailCraft.")));
       }
       mailVersion = status.activeVersion ?? status.version ?? editorSourceById(app.id)?.version;
+    }
+    let genOfficeVersion: string | undefined;
+    if (app.id === genofficeApp.id) {
+      let status = await source({ action: "editorStatus", id: app.id });
+      if (!status.nativeReady && action === "get") {
+        status = await installEditor(app.id, signal);
+        if (status.setupIssue === "cancelled" || signal?.aborted) return "declined" as const;
+      }
+      if (!status.nativeReady && action !== "check")
+        throw new Error(status.setupError || m(msg("Could not install GenOffice.")));
+      genOfficeVersion =
+        status.activeVersion ?? status.version ?? editorSourceById(app.id)?.version;
     }
     const appFlowyVersion =
       app.id === appflowyApp.id
@@ -3104,7 +3135,7 @@ export async function acquire(
       present(launched.nativeExternal.version ?? listing?.version ?? "");
       return;
     }
-    const sourceEditable = !nativeMailCraft(app.id) && !rustPackage && canOpenSourceEdition(app);
+    const sourceEditable = !nativeSource(app.id) && !rustPackage && canOpenSourceEdition(app);
     // A verified production build ships with the release. Opening it needs no checkout;
     // source setup waits until the user edits or adds a mod.
     const stockStatus =
@@ -3220,10 +3251,15 @@ export async function acquire(
     }
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
-      : mailVersion || appFlowyVersion || nativeDBeaver
+      : mailVersion || genOfficeVersion || appFlowyVersion || nativeDBeaver
         ? {
             url: "",
-            version: mailVersion ?? appFlowyVersion ?? nativeDBeaver?.dbeaver?.version ?? "26.3.0",
+            version:
+              mailVersion ??
+              genOfficeVersion ??
+              appFlowyVersion ??
+              nativeDBeaver?.dbeaver?.version ??
+              "26.3.0",
             checkedAt: Date.now(),
           }
         : nativeMailspring
@@ -3264,6 +3300,10 @@ export async function acquire(
         launched.version !== appFlowyVersion
       )
         throw new Error(m(msg("Could not open this app. Try again.")));
+    }
+    if (genOfficeVersion && action !== "check" && stillHere()) {
+      setGetStage(app.id, "opening");
+      await source({ action: "genofficeLaunch" });
     }
     signal?.throwIfAborted();
     if (opensWebsite(app)) {

@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- managed editions live inside this launcher's isolated desktop profile.
 import { ReviewedError } from "./ReviewedFailure.ts";
+import { createGenOfficeApp } from "./GenOfficeApp.ts";
 import { createMailCraftApp, readBrowserMailbox } from "./MailCraftApp.ts";
 import { personalRequest } from "@t3tools/shared/personalApps";
 import { personalApps } from "./PersonalApps.ts";
@@ -393,7 +394,7 @@ async function appleToolsReady(
   const spec = editorSourceById(appId);
   if (
     HostProcess.Platform.defaultValue() !== "darwin" ||
-    spec?.kind !== "rust-trunk" ||
+    (spec?.kind !== "rust-trunk" && spec?.kind !== "npm-electron") ||
     !spec.needsAppleTools
   )
     return true;
@@ -634,6 +635,7 @@ export const sourceRequest = Schema.Struct({
     "blenderAction",
     "blenderRemove",
     "appflowyStatus",
+    "genofficeLaunch",
     "mailcraftLaunch",
     "mailcraftChooseMailbox",
     "mailcraftBringMail",
@@ -1063,9 +1065,14 @@ export function createSourceLauncher(
       ? createMailCraftApp(NodePath.join(root, "mailcraft"), defaultAppFlowyRunner())
       : undefined;
   // Apps built from source into their own Mac app. Each closes before its bundle changes.
-  const nativeApps: Readonly<Record<string, { requireClosed: () => Promise<void> }>> = mailcraft
-    ? { mailcraft }
-    : {};
+  const genoffice =
+    HostProcess.Platform.defaultValue() === "darwin"
+      ? createGenOfficeApp(NodePath.join(root, "genoffice"), defaultAppFlowyRunner())
+      : undefined;
+  const nativeApps: Readonly<Record<string, { requireClosed: () => Promise<void> }>> = {
+    ...(genoffice && { genoffice }),
+    ...(mailcraft && { mailcraft }),
+  };
   const isNative = (id: string) => Object.hasOwn(nativeApps, id);
   // Serve saved browser mods from their original checkout, even during a Mac build.
   const browserMail = mailcraft
@@ -3115,6 +3122,16 @@ export function createSourceLauncher(
       return { setupIssue: result.tag === "Failed" ? "failed" : "cancelled" } as const;
     }
     if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
+    if (action === "genofficeLaunch") {
+      const { m } = await import("../i18n/messages.ts");
+      if (!genoffice || !owner) throw new Error(m(msg("GenOffice for Mac requires a Mac window.")));
+      const active = await launchEdition("genoffice");
+      if (!active) throw new Error(m(msg("Install GenOffice first.")));
+      if (active.preview)
+        throw new Error(m(msg("Keep or discard your GenOffice changes before opening the app.")));
+      tileNativeApp(owner, await genoffice.launch(active.dir), nativeExternalTile);
+      return {};
+    }
     if (
       action === "mailcraftLaunch" ||
       action === "mailcraftChooseMailbox" ||

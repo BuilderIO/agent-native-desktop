@@ -299,6 +299,7 @@ type Request = {
     | "blenderAction"
     | "blenderRemove"
     | "appflowyStatus"
+    | "genofficeLaunch"
     | "mailcraftLaunch"
     | "mailcraftChooseMailbox"
     | "mailcraftBringMail"

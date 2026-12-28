@@ -31,23 +31,19 @@ export interface NativeApp {
   readonly executable: string;
   readonly bundleId: string;
   /** Field of the saved edition that records the published executable. */
-  readonly hashKey: "mailCraftHash";
-  readonly build: {
-    readonly tool: "cargo";
-    readonly args: readonly string[];
-    /** Relative to the Cargo target folder. */
-    readonly binary: string;
-    readonly env: Readonly<Record<string, string>>;
-    readonly timeoutMs: number;
-  };
-  /** Checked-in property list template, relative to the source checkout. */
-  readonly infoPlist: {
+  readonly hashKey: "mailCraftHash" | "genOfficeHash";
+  /** File under `Contents` whose bytes differ between builds. Defaults to the executable. */
+  readonly identity?: string;
+  readonly build: NativeBuild;
+  /** Cargo builds only. Checked-in property list template, relative to the source checkout. */
+  readonly infoPlist?: {
     readonly template: string;
     readonly upstreamBundleId: string;
     /** Removed so the private build does not register for the system's files or links. */
     readonly handlers: RegExp;
   };
-  readonly icon: { readonly from: string; readonly to: string };
+  /** Cargo builds only. */
+  readonly icon?: { readonly from: string; readonly to: string };
   /** The source file every checkout must have, relative to the overridden `webDir`. */
   readonly entryFile: string;
   /** What the first build asks the user to accept. */
@@ -65,6 +61,27 @@ export interface NativeApp {
     readonly baseOnlyPaths: readonly string[];
   };
 }
+
+/** How Desktop turns a source checkout into the app. */
+export type NativeBuild = {
+  readonly env: Readonly<Record<string, string>>;
+  readonly timeoutMs: number;
+} & (
+  | {
+      readonly tool: "cargo";
+      readonly args: readonly string[];
+      /** Relative to the Cargo target folder. */
+      readonly binary: string;
+    }
+  | {
+      /** An npm workspace that electron-builder packages. */
+      readonly tool: "electron";
+      /** Root package scripts, run in order. */
+      readonly scripts: readonly string[];
+      /** Folder of the package that electron-builder packages, relative to the checkout. */
+      readonly app: string;
+    }
+);
 
 /** The spec for an app's Mac build: native fields replace those of its browser build. */
 export function nativeAppSpec<Spec extends { readonly macApp?: NativeApp }>(spec: Spec): Spec {
@@ -313,6 +330,20 @@ export interface StaticEditorSourceSpec {
   readonly editableRoots: readonly string[];
 }
 
+export interface NpmElectronEditorSourceSpec {
+  readonly kind: "npm-electron";
+  readonly id: "genoffice";
+  readonly name: string;
+  readonly source: string;
+  readonly version: string;
+  readonly revision: string;
+  readonly webDir: string;
+  readonly nodeMajor: 22;
+  readonly minRustMinor: number;
+  readonly needsAppleTools: true;
+  readonly editableRoots: readonly string[];
+}
+
 export type EditorSourceSpec = (
   | StandaloneNextSourceSpec
   | RustTrunkEditorSourceSpec
@@ -325,6 +356,7 @@ export type EditorSourceSpec = (
   | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
   | StaticEditorSourceSpec
+  | NpmElectronEditorSourceSpec
 ) &
   EditorCapabilities & {
     // A production build of the pinned source, published by release CI and fetched on Get.
@@ -1698,6 +1730,50 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     entryMarker: "JS Paint",
     editableRoots: ["index.html", "src/", "styles/"],
   },
+  {
+    kind: "npm-electron",
+    id: "genoffice",
+    name: "GenOffice",
+    source: "https://github.com/genspark-ai/genoffice",
+    version: "0.15.893",
+    revision: "2fe04a9e3ec7568f3bf1e4a31a35702b47e47e02",
+    webDir: "apps/shell",
+    nodeMajor: 22,
+    minRustMinor: 95,
+    needsAppleTools: true,
+    editableRoots: ["apps/", "packages/"],
+    isolate: true,
+    allowDraft: true,
+    requiresLocalEdition: true,
+    macApp: {
+      dataDir: "genoffice-mac",
+      profileDir: "genoffice",
+      name: "GenOffice",
+      // A different name from the maker's app, so the two never share a bundle or data folder.
+      executable: "GenOffice Mod",
+      bundleId: "com.agentnative.genoffice-mod",
+      hashKey: "genOfficeHash",
+      identity: "Resources/agent-native-build",
+      build: {
+        tool: "electron",
+        scripts: ["notices", "build:all"],
+        app: "apps/shell",
+        env: {},
+        timeoutMs: 3_600_000,
+      },
+      entryFile: "src/main/index.ts",
+      notice: { downloadGB: 1, freeGB: 6, minutes: 10 },
+      guide: {
+        editing: "You are editing upstream TypeScript for the GenOffice Mac app.",
+        keep: "- Keep the app's updater and usage analytics off.",
+      },
+      overrides: {
+        webDir: "apps/shell",
+        editableRoots: ["apps/", "packages/"],
+        baseOnlyPaths: [],
+      },
+    },
+  },
   ...(skylineRelease ? [skylineEditorSpec] : []),
   univerEditorSpec,
 ];
@@ -1754,6 +1830,8 @@ export const editorPatchIntents = {
   jspaint: sourcePackages["jspaint-mirror-brush"].manifest.metadata.intent,
   presenton: sourcePackages["presenton-comments"].manifest.metadata.intent,
   opendesign: sourcePackages["opendesign-comments"].manifest.metadata.intent,
+  genoffice:
+    "When I undo a sort or delete on a large sheet, bring back every row, including the ones below the visible area.",
   univer:
     "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",
 } as const;

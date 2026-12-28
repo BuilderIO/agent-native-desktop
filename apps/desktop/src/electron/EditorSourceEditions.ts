@@ -1,10 +1,13 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
 import type { AdaptedDraft, CommunityModOrigin } from "./CommunitySafety.ts";
+import { genOfficeSourcePatch } from "./GenOfficeSource.ts";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import {
+  buildElectronApp,
   bundleNativeApp,
   nativeBundle,
   nativeExecutable,
+  nativeIdentity,
   nativeService,
   publishNativeApp,
 } from "./NativeSourceApp.ts";
@@ -113,6 +116,8 @@ export const BUILD_DISK_FLOOR = 2 * GiB;
 export function buildStartBytes(spec: EditorSourceSpec, cold: boolean) {
   // Two Next outputs, dependencies, the managed Python environment and download caches.
   if (cold && spec.id === "presenton") return BUILD_DISK_FLOOR + 6 * GiB;
+  // A clean GenOffice build peaked at 4.6 GB. Each rebuild packages another 650 MB app.
+  if (spec.kind === "npm-electron") return BUILD_DISK_FLOOR + (cold ? 6 : 2) * GiB;
   const rust = spec.kind === "rust-trunk" || spec.kind === "npm-wasm";
   return BUILD_DISK_FLOOR + (rust && cold ? 8 : 1) * GiB;
 }
@@ -161,6 +166,7 @@ interface Edition {
   origins?: PersonalEdition["origins"];
   /** The published executable of a native app, under the name in its `hashKey`. */
   mailCraftHash?: string;
+  genOfficeHash?: string;
   personal?: boolean;
   id: string;
   digest: string;
@@ -578,7 +584,10 @@ function specReviewedMods(spec: EditorSourceSpec): ConfiguredReviewedMod[] {
   ];
 }
 
-const nativeBasePatches: Readonly<Record<string, string>> = { mailcraft: mailCraftSourcePatch };
+const nativeBasePatches: Readonly<Record<string, string>> = {
+  genoffice: genOfficeSourcePatch,
+  mailcraft: mailCraftSourcePatch,
+};
 
 async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
   // A native app can carry a Desktop-owned patch that its browser build must not get.
@@ -654,15 +663,18 @@ function workspaceGuide(spec: EditorSourceSpec) {
       "",
       `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
       "",
-      spec.kind === "node-rollup"
-        ? "You are editing Squoosh TypeScript and Preact source. Desktop builds it with Rollup."
-        : spec.kind === "node-angular"
-          ? "You are editing real upstream TypeScript/Angular source for this app."
-          : spec.id === "openpencil"
-            ? "You are editing OpenPencil's TypeScript and Vue source. Desktop builds it with Vite."
-            : spec.kind === "pnpm-next" || spec.kind === "npm-next-standalone"
-              ? "You are editing the app's TypeScript and React source. Desktop builds it with Next.js."
-              : "You are editing the upstream TypeScript source for this app.",
+      spec.native
+        ? spec.native.guide.editing
+        : spec.kind === "node-rollup"
+          ? "You are editing Squoosh TypeScript and Preact source. Desktop builds it with Rollup."
+          : spec.kind === "node-angular"
+            ? "You are editing real upstream TypeScript/Angular source for this app."
+            : spec.id === "openpencil"
+              ? "You are editing OpenPencil's TypeScript and Vue source. Desktop builds it with Vite."
+              : spec.kind === "pnpm-next" || spec.kind === "npm-next-standalone"
+                ? "You are editing the app's TypeScript and React source. Desktop builds it with Next.js."
+                : "You are editing the upstream TypeScript source for this app.",
+      ...(spec.native ? [spec.native.guide.keep] : []),
       ...(spec.kind === "npm-vite"
         ? [
             "- Telegram's API terms require sponsored messages to stay visible. Never hide, remove, filter or restyle them, and never touch files or code that mention them.",
@@ -1202,7 +1214,7 @@ export function createEditorSourceEditions(
       if (switchBundle && next.saved) {
         const files = new Map<string, string>();
         await verify(next.saved, files);
-        const hash = files.get("dist/" + nativeExecutable(native));
+        const hash = files.get("dist/" + nativeIdentity(native));
         if (!hash) throw new Error(`Missing ${spec.name} executable.`);
         next.saved = { ...next.saved, [native.hashKey]: hash };
       }
@@ -2337,20 +2349,33 @@ export function createEditorSourceEditions(
                 value.replace(/\{(profileDir|appDir|service)\}/g, (_, name) => values[name]!),
               ]),
             );
-            await run(spec, workspace, native.build.tool, [...native.build.args], {
+            const { execFile } = defaultAppFlowyRunner();
+            const options = {
               env: { ...buildEnv, ...env },
               timeout: native.build.timeoutMs,
               ...(latest && { source: { workspace, delta: latest } }),
-            });
-            await bundleNativeApp(
-              native,
-              workspace,
-              paths.targetDir,
-              outDir,
-              spec.version,
-              spec.revision,
-              defaultAppFlowyRunner().execFile,
-            );
+            };
+            if (native.build.tool === "electron") {
+              await NodeFSP.mkdir(outDir, { mode: 0o700, recursive: true });
+              await buildElectronApp(
+                native,
+                workspace,
+                outDir,
+                (cwd, program, args) => run(spec, cwd, program, args, options),
+                execFile,
+              );
+            } else {
+              await run(spec, workspace, native.build.tool, [...native.build.args], options);
+              await bundleNativeApp(
+                native,
+                workspace,
+                paths.targetDir,
+                outDir,
+                spec.version,
+                spec.revision,
+                execFile,
+              );
+            }
           } else if (spec.kind === "rust-trunk" && spec.build === "xtask-web") {
             // The repository's own bundler writes its site under the Cargo target directory.
             const site = NodePath.join(buildEnv.CARGO_TARGET_DIR ?? paths.targetDir, "web-site");
@@ -2429,7 +2454,10 @@ export function createEditorSourceEditions(
                   `${spec.name} build must keep <canvas id="${spec.canvasId}"> in index.html.`,
                 );
               }
-            } else if (!html.toLowerCase().includes(spec.entryMarker.toLowerCase())) {
+            } else if (
+              "entryMarker" in spec &&
+              !html.toLowerCase().includes(spec.entryMarker.toLowerCase())
+            ) {
               throw new Error(
                 `${spec.name} build must preserve the ${spec.name} entry document in index.html.`,
               );
@@ -2550,8 +2578,9 @@ export function createEditorSourceEditions(
         )?.isFile();
       }
       if (spec.kind === "static") return false;
+      if (native?.build.tool === "electron") return !(await read())?.saved;
       if (spec.kind !== "rust-trunk") return true;
-      if (native)
+      if (native?.build.tool === "cargo")
         return !(await exists(NodePath.join(paths.targetDir, native.build.binary)))?.isFile();
       // Only a finished compile is warm. An interrupted one can leave the target with no output.
       const out = NodePath.join(paths.targetDir, "wasm32-unknown-unknown", spec.cargoProfile);
@@ -3865,7 +3894,7 @@ export function createEditorSourceEditions(
       if (!hash) return false;
       const files = new Map<string, string>();
       return verify(saved, files).then(
-        () => files.get("dist/" + nativeExecutable(native)) === hash,
+        () => files.get("dist/" + nativeIdentity(native)) === hash,
         () => false,
       );
     }
@@ -3880,7 +3909,7 @@ export function createEditorSourceEditions(
     ) {
       if (!native || !(await verifiedBundle(saved))) return false;
       const matches = () =>
-        NodeFSP.readFile(NodePath.join(paths.appDir, nativeExecutable(native))).then(
+        NodeFSP.readFile(NodePath.join(paths.appDir, nativeIdentity(native))).then(
           (bytes) => NodeCrypto.hash("sha256", bytes) === saved[native.hashKey],
           () => false,
         );
@@ -5026,6 +5055,7 @@ export function createEditorSourceEditions(
       const stock: Edition = { ...state.saved, id: NodePath.basename(stage) };
       try {
         await NodeFSP.cp(paths.dir(state.saved), stage, {
+          verbatimSymlinks: true,
           recursive: true,
           mode: NodeFSP.constants.COPYFILE_FICLONE,
         });

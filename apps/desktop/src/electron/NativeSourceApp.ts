@@ -2,6 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { NativeApp } from "@agent-native/shell/editorSources";
 import { msg } from "gt-i18n";
 import { ReviewedError } from "./ReviewedFailure.ts";
@@ -12,6 +13,10 @@ export const nativeExecutable = (app: NativeApp) =>
   `${nativeBundle(app)}/Contents/MacOS/${app.executable}`;
 
 /** A per-profile name, so two Desktop profiles never share one Keychain entry. */
+/** The bundle file whose hash says which build is published. */
+export const nativeIdentity = (app: NativeApp) =>
+  app.identity ? `${nativeBundle(app)}/Contents/${app.identity}` : nativeExecutable(app);
+
 export function nativeService(app: NativeApp, profile: string) {
   return app.bundleId + "." + NodeCrypto.hash("sha256", NodePath.resolve(profile)).slice(0, 32);
 }
@@ -28,11 +33,14 @@ export async function bundleNativeApp(
   const bundle = NodePath.join(dist, nativeBundle(app));
   const contents = NodePath.join(bundle, "Contents");
   const executable = NodePath.join(dist, nativeExecutable(app));
-  const template = await NodeFSP.readFile(NodePath.join(workspace, app.infoPlist.template), "utf8");
+  const { infoPlist, icon, build } = app;
+  if (build.tool !== "cargo" || !infoPlist || !icon)
+    throw new Error(`${app.name} is not a Cargo app.`);
+  const template = await NodeFSP.readFile(NodePath.join(workspace, infoPlist.template), "utf8");
   // This private edition does not register as a system handler for files or links.
   const plist = template
-    .replace(app.infoPlist.handlers, "")
-    .replace(app.infoPlist.upstreamBundleId, app.bundleId)
+    .replace(infoPlist.handlers, "")
+    .replace(infoPlist.upstreamBundleId, app.bundleId)
     .replaceAll("@VERSION@", version)
     .replaceAll("@SHORT_VERSION@", version)
     .replaceAll("@BUILD_SHA@", revision);
@@ -40,14 +48,62 @@ export async function bundleNativeApp(
     throw new Error(`Unexpected ${app.name} bundle identifier.`);
   await NodeFSP.mkdir(NodePath.dirname(executable), { recursive: true });
   await NodeFSP.mkdir(NodePath.join(contents, "Resources"));
-  await NodeFSP.copyFile(NodePath.join(target, app.build.binary), executable);
+  await NodeFSP.copyFile(NodePath.join(target, build.binary), executable);
   await NodeFSP.chmod(executable, 0o755);
   await NodeFSP.copyFile(
-    NodePath.join(workspace, app.icon.from),
-    NodePath.join(contents, "Resources", app.icon.to),
+    NodePath.join(workspace, icon.from),
+    NodePath.join(contents, "Resources", icon.to),
   );
   await NodeFSP.writeFile(NodePath.join(contents, "Info.plist"), plist);
   await exec("/usr/bin/plutil", ["-lint", NodePath.join(contents, "Info.plist")]);
+  await exec("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", app.bundleId, bundle]);
+  await exec("/usr/bin/codesign", ["--verify", "--strict", "--deep", bundle]);
+}
+
+/** Installs, builds and packages an Electron source checkout into `dist`. */
+export async function buildElectronApp(
+  app: NativeApp,
+  workspace: string,
+  dist: string,
+  run: (cwd: string, program: "npm" | "node", args: string[]) => Promise<unknown>,
+  exec: AppFlowyRunner["execFile"],
+) {
+  const { build } = app;
+  if (build.tool !== "electron") throw new Error(`${app.name} is not an Electron app.`);
+  const lock = await NodeFSP.readFile(NodePath.join(workspace, "package-lock.json"));
+  const stamp = NodePath.join(workspace, "node_modules", ".agent-native-installed");
+  const installed = NodeCrypto.hash("sha256", lock);
+  // Mods cannot edit the lockfile, so a finished install is reused until the source changes.
+  if ((await NodeFSP.readFile(stamp, "utf8").catch(() => "")) !== installed) {
+    await run(workspace, "npm", ["ci", "--no-audit", "--no-fund"]);
+    await NodeFSP.writeFile(stamp, installed);
+  }
+  for (const script of build.scripts) await run(workspace, "npm", ["run", script]);
+  const output = NodePath.join(dist, "package");
+  const arch = HostProcess.Architecture.defaultValue() === "x64" ? "x64" : "arm64";
+  await run(NodePath.join(workspace, build.app), "node", [
+    NodePath.join(workspace, "node_modules/electron-builder/cli.js"),
+    "--mac",
+    "dir",
+    "--" + arch,
+    "--publish",
+    "never",
+    `-c.appId=${app.bundleId}`,
+    `-c.productName=${app.executable}`,
+    `-c.extraMetadata.productName=${app.executable}`,
+    `-c.directories.output=${output}`,
+    "-c.publish=null",
+    "-c.mac.notarize=false",
+    "-c.mac.identity=-",
+    "-c.mac.hardenedRuntime=false",
+  ]);
+  const bundle = NodePath.join(dist, nativeBundle(app));
+  await NodeFSP.rename(
+    NodePath.join(output, arch === "x64" ? "mac" : "mac-arm64", nativeBundle(app)),
+    bundle,
+  );
+  await NodeFSP.rm(output, { recursive: true, force: true });
+  await NodeFSP.writeFile(NodePath.join(dist, nativeIdentity(app)), NodeCrypto.randomUUID());
   await exec("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", app.bundleId, bundle]);
   await exec("/usr/bin/codesign", ["--verify", "--strict", "--deep", bundle]);
 }
@@ -76,8 +132,12 @@ export async function publishNativeApp(
     if (candidate) {
       await NodeFSP.cp(NodePath.join(candidate.dist, nativeBundle(app), "Contents"), next, {
         recursive: true,
+        // Framework links stay relative; a rewritten link would break the signature.
+        verbatimSymlinks: true,
       });
-      const binary = await NodeFSP.readFile(NodePath.join(next, "MacOS", app.executable));
+      const binary = await NodeFSP.readFile(
+        NodePath.join(next, app.identity ?? NodePath.join("MacOS", app.executable)),
+      );
       if (NodeCrypto.hash("sha256", binary) !== candidate.hash)
         throw new Error(`The staged ${app.name} executable has changed.`);
       await NodeFSP.mkdir(bundle, { recursive: true });
