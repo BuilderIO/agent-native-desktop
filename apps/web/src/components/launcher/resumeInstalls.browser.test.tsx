@@ -1249,9 +1249,11 @@ it("does not send a mod again that the person took out of the queue first", asyn
 });
 
 it.each([
-  { name: "installs a queued mod that Send now starts before it is taken back", same: true },
-  { name: "sends such a mod again once its turn for the previous account ends", same: false },
-])("$name", async ({ same }) => {
+  { name: "installs a queued mod that Send now starts before it is taken back", turn: "installs" },
+  { name: "sends it again in click order after a turn for the previous account", turn: "ends" },
+  { name: "sends both again when the previous account is refused once more", turn: "is refused" },
+])("$name", async ({ turn }) => {
+  const same = turn === "installs";
   using agent = setup();
   await using pair = await refusedPair(agent);
   const { server, thread, item } = pair;
@@ -1271,21 +1273,27 @@ it.each([
   await pair.connect("first");
   await vi.waitFor(() => expect(server.live()).toEqual([["second", "running"]]));
   expect(claimInstallMod(thread, "squoosh", "second")).toBe(same);
+  // The first one still waits for the server's answer here, and must keep its place.
+  if (turn === "ends") server.finish();
   answer.resolve();
-  await vi.waitFor(() =>
-    expect(server.live()).toEqual([
-      ["second", "running"],
-      ["first", "queued"],
-    ]),
-  );
+  if (turn !== "ends")
+    await vi.waitFor(() =>
+      expect(server.live()).toEqual([
+        ["second", "running"],
+        ["first", "queued"],
+      ]),
+    );
   if (same) return expect(item("second").state).toBe("installing");
-  server.finish();
+  if (turn === "is refused") server.refuse();
   await vi.waitFor(() =>
     expect(server.live()).toEqual([
       ["first", "running"],
       ["second", "queued"],
     ]),
   );
+  // The account chosen a moment ago is not asked for again.
+  expect(readConnectAi()).toBeNull();
+  expect(refresh).toHaveBeenCalledOnce();
 });
 
 it("says a refused mod stopped when the queue behind it cannot be cleared", async () => {

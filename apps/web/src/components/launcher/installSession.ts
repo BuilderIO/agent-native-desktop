@@ -1217,7 +1217,19 @@ async function dispatch(
     if (item.repair && !repairing && !item.claimed && !failure && !signal.aborted)
       return await dispatch(session, item, signal);
     const projection = appAtomRegistry.get(atom)?.projection;
-    const run = failure ? projection?.runs.find((r) => r.userMessageId === messageId) : undefined;
+    const ended = projection?.runs.find((r) => r.userMessageId === messageId);
+    // It ran for the account from before the person chose another, so its tool call was refused and
+    // its own refusal says nothing about the new one. A declined approval still decides.
+    if (
+      item.modId &&
+      item.connection !== session.connection &&
+      !item.claimed &&
+      !item.repair &&
+      !signal.aborted &&
+      !projection?.runtimeRequests?.some((request) => request.nodeId === ended?.rootNodeId)
+    )
+      return await reconnect(session, item, signal, !session.mustAsk && authorized(session));
+    const run = failure ? ended : undefined;
     const items = run
       ? projection?.turnItems.filter(
           (entry) => entry.runId === run.id && entry.type !== "user_message",
@@ -1237,15 +1249,6 @@ async function dispatch(
     ) {
       return await reconnect(session, item, signal);
     }
-    // It ran for the account from before the person chose another, so its tool call was refused.
-    if (
-      item.modId &&
-      item.connection !== session.connection &&
-      !item.claimed &&
-      !item.repair &&
-      !signal.aborted
-    )
-      return await dispatch(session, item, signal, true);
     if (failure && !item.claimed && !item.repair && !signal.aborted) {
       // Retry only an explicitly transient, otherwise empty Get. Never replay
       // a tool, an approval, a provider cooldown or a newer user's request.
