@@ -1897,6 +1897,12 @@ it("rechecks the displayed T3 listing and opens only a current revision for revi
       { action: "modCheck", id: "t3", reviewedPatch: entry.mod.patch },
     ]),
   );
+  nav.mockClear();
+  await screen.getByRole("button", { name: "Continue in chat" }).click();
+  expect(nav).toHaveBeenCalledWith({
+    to: "/$environmentId/$threadId",
+    params: expect.objectContaining({ threadId: expect.any(String) }),
+  });
 });
 
 it("keeps the offline retry button in view when another request fails", async () => {

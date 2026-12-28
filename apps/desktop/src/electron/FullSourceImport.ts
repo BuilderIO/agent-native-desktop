@@ -1,11 +1,13 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A reviewed ZIP is staged in a private folder and the an-mod CLI runs as a separate process.
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { limits } from "../../../../agent-native/upstream/packages/mods/src/modArchive.ts";
 import { inspectModPatch } from "../../../../agent-native/upstream/packages/mods/desktop/modSafety.ts";
-import { cliEnvironment } from "./CliApps.ts";
+import { cliEnvironment, forgetMissingCliApp } from "./CliApps.ts";
 import {
   AN_MOD_CLI_PACKAGE,
   awaitConfirmWithSignal,
@@ -60,8 +62,10 @@ export type FullSourceOutcome =
 
 export interface FullSourceDeps {
   readonly fetcher?: Fetcher;
+  readonly checkAppRevoked: (revision: string) => Promise<void>;
   readonly checkRevoked: (patch: string, origin: CommunityModOrigin) => Promise<void>;
   readonly exec?: CliExec;
+  readonly trash: (dir: string) => Promise<void>;
   readonly home?: string;
   readonly tmp?: string;
 }
@@ -74,6 +78,7 @@ interface Staged {
   readonly zip?: Buffer;
   /** A GitHub link is already pinned to the reviewed commit. */
   readonly link?: string;
+  readonly revision?: string;
 }
 
 const slug = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -164,7 +169,7 @@ export function createFullSourceImports(deps: FullSourceDeps) {
   function stage(
     parts: ReturnType<typeof describe> & { readonly appRevision: string },
     source: FullSourceReview["source"],
-    extra: { zip?: Buffer; link?: string },
+    extra: { zip?: Buffer; link?: string; revision?: string },
   ) {
     const reviewId = NodeCrypto.randomBytes(16).toString("hex");
     const { patch, hosts, ...shown } = parts;
@@ -178,13 +183,17 @@ export function createFullSourceImports(deps: FullSourceDeps) {
     return review;
   }
 
-  async function checkRevokedParts(parts: {
-    readonly patch: string;
-    readonly patchSha: string;
-    readonly title: string;
-    readonly hosts: readonly string[];
-  }) {
+  async function checkRevokedParts(
+    parts: {
+      readonly patch: string;
+      readonly patchSha: string;
+      readonly title: string;
+      readonly hosts: readonly string[];
+    },
+    revision?: string,
+  ) {
     await deps.checkRevoked(parts.patch, {
+      ...(revision && { revision }),
       sha: parts.patchSha,
       title: parts.title,
       hosts: parts.hosts,
@@ -192,17 +201,28 @@ export function createFullSourceImports(deps: FullSourceDeps) {
   }
 
   async function revoked(item: Staged) {
-    await checkRevokedParts({
-      patch: item.patch,
-      patchSha: item.review.patchSha,
-      title: item.review.title,
-      hosts: item.hosts,
-    });
+    await checkRevokedParts(
+      {
+        patch: item.patch,
+        patchSha: item.review.patchSha,
+        title: item.review.title,
+        hosts: item.hosts,
+      },
+      item.revision,
+    );
+    await deps.checkAppRevoked(item.review.appRevision);
   }
 
   async function resolveAppRevision(repo: string, signal?: AbortSignal) {
     const [owner, name] = repo.split("/") as [string, string];
-    return resolvePublicGitHubHead(fetcher, owner, name, signal ? { signal } : undefined);
+    const revision = await resolvePublicGitHubHead(
+      fetcher,
+      owner,
+      name,
+      signal ? { signal } : undefined,
+    );
+    await deps.checkAppRevoked(revision);
+    return revision;
   }
 
   return {
@@ -259,7 +279,7 @@ export function createFullSourceImports(deps: FullSourceDeps) {
         if (!(await fetchFile(fetcher, base("README.md"), limits["README.md"], options?.signal)))
           throw new Error("This mod is incomplete: README.md is missing.");
         const parts = describe(manifest, patch);
-        await checkRevokedParts(parts);
+        await checkRevokedParts(parts, commit);
         const appRevision = await resolveAppRevision(parts.repo, options?.signal);
         const url =
           `https://github.com/${location.owner}/${location.repo}/tree/${commit}` +
@@ -267,7 +287,7 @@ export function createFullSourceImports(deps: FullSourceDeps) {
         return stage(
           { ...parts, appRevision },
           { repo: location.owner + "/" + location.repo, url },
-          { link: url },
+          { link: url, revision: commit },
         );
       }
       if (provenanceError) throw provenanceError;
@@ -297,17 +317,22 @@ export function createFullSourceImports(deps: FullSourceDeps) {
       const signal = callerSignal
         ? AbortSignal.any([runController.signal, callerSignal])
         : runController.signal;
+      let discard: (() => Promise<void>) | undefined;
       try {
         const { review } = item;
         await revoked(item);
         if (signal.aborted) return { outcome: "cancelled" };
         if (!(await awaitConfirmWithSignal(confirm, review, signal)))
           return { outcome: "cancelled" };
+        await revoked(item);
+        if (signal.aborted) return { outcome: "cancelled" };
         const home = await NodeFSP.realpath(
           deps.home ?? (process.env.AGENT_NATIVE_PROFILE_ROOT || NodeOS.homedir()),
         );
         const parent = NodePath.join(home, "Agent Native Source");
         await NodeFSP.mkdir(parent, { recursive: true });
+        if ((await NodeFSP.realpath(parent)) !== parent)
+          throw new Error("A link is already where this app would be saved.");
         const dir = NodePath.join(
           parent,
           `${review.repo.replace("/", "-")}-${review.patchSha.slice(0, 12)}`,
@@ -315,9 +340,28 @@ export function createFullSourceImports(deps: FullSourceDeps) {
         const existing = await NodeFSP.lstat(dir).catch(() => undefined);
         if (existing && (!existing.isDirectory() || existing.isSymbolicLink()))
           throw new Error("A file is already where this app would be saved.");
-        if (!existing) await NodeFSP.mkdir(dir);
+        if (!existing) {
+          await NodeFSP.mkdir(dir, { mode: 0o700 });
+          const created = await NodeFSP.lstat(dir);
+          // Only this run's new folder is disposable. Keep partial checkouts recoverable
+          // in the Trash and never touch a replacement folder or an earlier install.
+          discard = async () => {
+            const current = await NodeFSP.lstat(dir);
+            if (
+              !current.isDirectory() ||
+              current.dev !== created.dev ||
+              current.ino !== created.ino ||
+              (await NodeFSP.realpath(dir)) !== dir
+            )
+              return;
+            if ((await NodeFSP.readdir(dir)).length) await deps.trash(dir);
+            else await NodeFSP.rmdir(dir);
+            await forgetMissingCliApp(home, dir, review.repo);
+          };
+        }
         if ((await NodeFSP.realpath(dir)) !== dir)
           throw new Error("A link is already where this app would be saved.");
+        await forgetMissingCliApp(home, dir, review.repo);
         await using staging = await NodeFSP.mkdtempDisposable(
           NodePath.join(deps.tmp ?? NodeOS.tmpdir(), "full-source-"),
         );
@@ -357,7 +401,8 @@ export function createFullSourceImports(deps: FullSourceDeps) {
         }
         const { state, root, source } = (result ?? {}) as Record<string, unknown>;
         if (state !== "started" && state !== "source_ready")
-          throw new Error("Could not prepare this app. Open the folder to check it.");
+          throw new Error(m(msg("Could not prepare this app. Try importing the mod again.")));
+        discard = undefined;
         // Only a folder the CLI created inside the new folder is ever shown to the person.
         const reported = typeof source === "string" ? source : root;
         const real =
@@ -370,6 +415,7 @@ export function createFullSourceImports(deps: FullSourceDeps) {
         if (signal.aborted || isAbortError(error)) return { outcome: "cancelled" };
         throw error;
       } finally {
+        await discard?.().catch(() => {});
         controllers.delete(runController);
         running = false;
       }
