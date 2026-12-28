@@ -270,7 +270,7 @@ describe("system browser OAuth", () => {
     registerAppSession(session, APP);
     const state = signedState({ hs: "t3code" });
     const mountPopup = (id: number) => {
-      views.set(id, { session, url: "about:blank", loadURL: vi.fn() });
+      views.set(id, { session, url: "about:blank", loadURL: vi.fn(async () => {}) });
       expect(registerAuthPopup(session, id, { parentId: 7, parentIsValid: () => true })).toBe(true);
     };
     mountPopup(8);
