@@ -64,9 +64,10 @@ const makeMacHarness = (checkForUpdates?: Effect.Effect<void>) =>
     ...(checkForUpdates ? { idleSeconds: 600, checkForUpdates } : {}),
     readyForAutomaticInstall: ElectronUpdater.make.readyForAutomaticInstall,
     pauseBackends: Effect.succeed(true),
-    quitAndInstall: ElectronUpdater.make
-      .quitAndInstall({ isSilent: true, isForceRunAfter: true })
-      .pipe(Effect.provideService(HostProcess.Platform, "darwin")),
+    quitAndInstall: (options) =>
+      ElectronUpdater.make
+        .quitAndInstall(options)
+        .pipe(Effect.provideService(HostProcess.Platform, "darwin")),
   });
 
 const startInstall = (harness: ReturnType<typeof makeHarness>, ready = true) =>
@@ -146,7 +147,8 @@ it.effect("hands off once when native staging finishes during the wait", () => {
   const harness = makeMacHarness();
   return Effect.gen(function* () {
     yield* startInstall(harness, false);
-    yield* TestClock.adjust("5 seconds");
+    yield* TestClock.adjust("15 seconds");
+    assert.notInclude(harness.installSteps, "startBackend");
     native.emit("update-downloaded");
     yield* flushCallbacks;
     assert.equal(native.quitAndInstall.mock.calls.length, 1);
@@ -175,14 +177,14 @@ it.effect("cancels only the failed Mac handoff's fallback when the user retries"
   const harness = makeMacHarness();
   return Effect.gen(function* () {
     const updates = yield* startInstall(harness);
-    yield* TestClock.adjust("5 seconds");
+    yield* TestClock.adjust("1 second");
     native.emit("error", new Error("installer refused"));
     yield* flushCallbacks;
     assert.equal((yield* updates.getState).errorContext, "install");
     yield* updates.install;
-    yield* TestClock.adjust("16 seconds");
+    yield* TestClock.adjust("2 seconds");
     assert.equal(native.quitAndInstall.mock.calls.length, 2);
-    yield* TestClock.adjust("5 seconds");
+    yield* TestClock.adjust("1 second");
     assert.equal(native.quitAndInstall.mock.calls.length, 3);
   }).pipe(Effect.scoped, Effect.provide(harness.layer));
 });

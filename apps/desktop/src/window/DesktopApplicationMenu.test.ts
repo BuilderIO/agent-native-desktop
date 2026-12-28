@@ -21,6 +21,7 @@ import * as DesktopCustomFrontend from "../app/DesktopCustomFrontend.ts";
 import * as ElectronShell from "../electron/ElectronShell.ts";
 import * as DesktopAppSettings from "../settings/DesktopAppSettings.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
+import { watchUnsavedEditors } from "./UnsavedEditors.ts";
 import * as DesktopApplicationMenu from "./DesktopApplicationMenu.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
@@ -241,17 +242,12 @@ const checkForUpdatesFromMacMenu = (
       throw new Error("Expected Check for Updates... menu item to have a click handler.");
     }
 
-    // Every stub completes synchronously, so the menu action has finished when click returns.
     checkForUpdates.click(
       {} as Electron.MenuItem,
       {} as Electron.BrowserWindow,
       {} as KeyboardEvent,
     );
-    const dialog = yield* Deferred.poll(shownMessageBox);
-    if (Option.isNone(dialog)) {
-      throw new Error("Check for Updates... finished without showing any dialog.");
-    }
-    return yield* dialog.value;
+    return yield* Deferred.await(shownMessageBox);
   });
 
 const pressPasteAsText = (
@@ -514,6 +510,29 @@ describe("DesktopApplicationMenu", () => {
         );
       }
     }),
+  );
+
+  it.effect("names running chats before the menu offers Restart and defaults to Later", () =>
+    Effect.gen(function* () {
+      const host = {
+        once: vi.fn(),
+        isDestroyed: () => false,
+        webContents: {
+          executeJavaScript: async (script: string) =>
+            script.includes("chats") ? ["Draw the onboarding flow"] : null,
+        },
+      } as unknown as Electron.BrowserWindow;
+      yield* Effect.acquireRelease(
+        Effect.sync(() => watchUnsavedEditors(host)),
+        (stop) => Effect.sync(stop),
+      );
+      const dialog = yield* checkForUpdatesFromMacMenu({
+        status: "downloaded",
+        downloadedVersion: "0.1.7",
+      });
+      assert.include(dialog.detail ?? "", "Draw the onboarding flow");
+      assert.equal(dialog.buttons?.[dialog.defaultId ?? 0], "Later");
+    }).pipe(Effect.scoped),
   );
 
   it.effect("acknowledges a menu click while another check is running", () =>

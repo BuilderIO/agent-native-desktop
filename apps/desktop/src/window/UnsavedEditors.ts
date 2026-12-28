@@ -797,6 +797,28 @@ export function confirmDiscardUnsavedEditors(
   });
 }
 
+export async function runningChatTitles() {
+  const script = `(() => {
+    const chats = [];
+    window.dispatchEvent(new CustomEvent(${JSON.stringify(CHECK_INSTALLS_EVENT)}, { detail: { chats } }));
+    return chats;
+  })()`;
+  const replies: unknown[] = await Promise.all(
+    [...watched]
+      .filter((window) => !window.isDestroyed())
+      .map((window) => ask(window.webContents, script)),
+  );
+  return [
+    ...new Set(
+      replies.flatMap((reply) =>
+        Array.isArray(reply)
+          ? reply.filter((title): title is string => typeof title === "string")
+          : [],
+      ),
+    ),
+  ];
+}
+
 export function hasWatchedEditorWindows(): boolean {
   return [...watched].some((window) => !window.isDestroyed());
 }
