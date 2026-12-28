@@ -1635,7 +1635,9 @@ export async function attachBuildThread(app: LocalApp, buildThread: string) {
   await persist().catch(persist);
   if (liveTab(app.id)?.app !== app) return;
   patch({
-    tabs: session.tabs.map((tab) => (tab.app === app ? { ...tab, buildThread } : tab)),
+    tabs: session.tabs.map((tab) =>
+      tab.app === app ? { ...tab, app: { ...app, buildThread }, buildThread } : tab,
+    ),
   });
 }
 

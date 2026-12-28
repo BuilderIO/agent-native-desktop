@@ -98,7 +98,7 @@ it("continues on the resumed thread's model after the composer moves to another 
   expect(persistSettings).toHaveBeenCalledTimes(1);
 });
 
-it("starts the held build with the selection made in Connect AI", async () => {
+it("starts a held build with Connect AI and resumes that same run after Stop", async () => {
   const { startedTurn } = setup();
   const composerRef: ComposerHandleRef = { current: composerShowing(threadAModel) };
   const held = RunId.make("held");
@@ -120,6 +120,20 @@ it("starts the held build with the selection made in Connect AI", async () => {
   expect(await startedTurn.promise).toEqual({
     threadId: threadA,
     runId: held,
+    modelSelection: threadBModel,
+  });
+  const stopped = setup();
+  await screen.rerender(
+    <ResumeButton
+      composerRef={composerRef}
+      persistSettings={async () => AsyncResult.success(undefined)}
+      build={{ held: undefined, expectedRun: held, connect: undefined }}
+    />,
+  );
+  await screen.getByRole("button", { name: "Resume" }).click();
+  expect(await stopped.startedTurn.promise).toMatchObject({
+    threadId: threadA,
+    expectedStoppedRunId: held,
     modelSelection: threadBModel,
   });
 });

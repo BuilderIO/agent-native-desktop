@@ -718,6 +718,7 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.optional(Schema.String.check(Schema.isMaxLength(800_000))),
     }),
   ),
+  draftOnly: Schema.optional(Schema.Boolean),
   buildThread: Schema.optional(Schema.String.check(Schema.isMaxLength(512))),
   displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
@@ -2389,6 +2390,7 @@ export function createSourceLauncher(
       inactivePreviewId,
       chatSave,
       reviewedUrl,
+      draftOnly,
       buildThread,
       displayName,
       frequency,
@@ -4005,9 +4007,9 @@ export function createSourceLauncher(
           await github.rollback(id);
           break;
         case "localRemove":
+          await apps.remove(id, draftOnly, buildThread);
           closeLocalAppView(id + ":preview");
           closeLocalAppView(id);
-          await apps.remove(id);
           break;
         default:
           throw new Error("Unknown app action.");

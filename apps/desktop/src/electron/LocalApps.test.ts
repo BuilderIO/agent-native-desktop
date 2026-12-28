@@ -226,6 +226,16 @@ it("rejects a previous preview even when another window has previewed the latest
   expect(await (await apps.serve(new Request(await apps.open(id)))).text()).toBe("second");
 });
 
+it("refuses a stale draft deletion queued behind Keep in another window", async () => {
+  await using root = await temp();
+  const { apps, id } = await setup(root.path);
+  const preview = await apps.preview(id);
+  const keep = apps.save(id, preview);
+  await expect(apps.remove(id, true)).rejects.toThrow("saved");
+  await keep;
+  expect(await apps.open(id)).toBeTruthy();
+});
+
 it("keeps the original chat through Keep, restart and rollback without sharing it with phones", async () => {
   await using root = await temp();
   const { apps, id, index } = await setup(root.path);

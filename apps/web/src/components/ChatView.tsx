@@ -3945,10 +3945,9 @@ export default function ChatView(props: ChatViewProps) {
     serverProjection &&
     !isWorking &&
     (heldBuildRun ||
-      !activeLatestRun ||
-      activeLatestRun.status === "interrupted" ||
-      activeLatestRun.status === "cancelled" ||
-      activeLatestRun.status === "failed")
+      activeLatestRun?.status === "interrupted" ||
+      activeLatestRun?.status === "cancelled" ||
+      activeLatestRun?.status === "failed")
       ? editorTab.app
       : null;
   const { onResume, isResuming } = useComposerResume({

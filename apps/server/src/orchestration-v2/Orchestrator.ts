@@ -18,7 +18,10 @@ import {
   runRanAfter,
   usageLimitBlockedRun,
 } from "@t3tools/shared/orchestrationV2ThreadError";
-import { manualContinuationRunId } from "@t3tools/shared/orchestrationV2ManualContinuation";
+import {
+  manualContinuationRunId,
+  unsentManualContinuationSource,
+} from "@t3tools/shared/orchestrationV2ManualContinuation";
 import { isListedThreadLineage, sameThreadGroup, threadIssueKeysEqual } from "@t3tools/contracts";
 import { canonicalizeGitCafePullRequestUrl } from "@t3tools/source-control-definitions/registry";
 import { threadPullRequestsOf } from "../sourceControl/threadPullRequests.ts";
@@ -8478,6 +8481,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
     }
+    // A build can stop before prompt acceptance. Let provider startup replay the original
+    // message and attachments, including across retries that also stopped before delivery.
+    const manualContinuationOfRunId =
+      command.manualContinuationOfRunId ??
+      (command.expectedStoppedRunId &&
+      unsentManualContinuationSource(
+        { manualContinuationOfRunId: command.expectedStoppedRunId },
+        projection,
+      )
+        ? command.expectedStoppedRunId
+        : undefined);
     if (command.usageLimitContinuationOfRunId !== undefined) {
       const run = usageLimitBlockedRun(projection.runs, projection.turnItems, null);
       const failure = latestRootProviderFailure(run, projection.turnItems);
@@ -8860,7 +8874,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     const continuedRunId =
       command.restartContinuationOfRunId ??
       command.usageLimitContinuationOfRunId ??
-      command.manualContinuationOfRunId;
+      manualContinuationOfRunId;
     const outputSchema =
       command.outputSchema ??
       (continuedRunId === undefined
@@ -9081,7 +9095,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       }
     }
     const notification =
-      command.manualContinuationOfRunId === undefined
+      manualContinuationOfRunId === undefined
         ? command.notification
         : {
             source: { kind: "system" as const },
@@ -9089,7 +9103,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             summary: "Resumed thread",
           };
     const dispatchText =
-      command.manualContinuationOfRunId !== undefined
+      manualContinuationOfRunId !== undefined
         ? ""
         : delegatedCompletion === undefined
           ? command.text
@@ -9490,9 +9504,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.restartContinuationOfRunId === undefined
           ? {}
           : { restartContinuationOfRunId: command.restartContinuationOfRunId }),
-        ...(command.manualContinuationOfRunId === undefined
-          ? {}
-          : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
+        ...(manualContinuationOfRunId === undefined ? {} : { manualContinuationOfRunId }),
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
@@ -9908,9 +9920,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.restartContinuationOfRunId === undefined
           ? {}
           : { restartContinuationOfRunId: command.restartContinuationOfRunId }),
-        ...(command.manualContinuationOfRunId === undefined
-          ? {}
-          : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
+        ...(manualContinuationOfRunId === undefined ? {} : { manualContinuationOfRunId }),
         ...(command.usageLimitContinuationOfRunId === undefined
           ? {}
           : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),
@@ -10776,9 +10786,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       ...(command.restartContinuationOfRunId === undefined
         ? {}
         : { restartContinuationOfRunId: command.restartContinuationOfRunId }),
-      ...(command.manualContinuationOfRunId === undefined
-        ? {}
-        : { manualContinuationOfRunId: command.manualContinuationOfRunId }),
+      ...(manualContinuationOfRunId === undefined ? {} : { manualContinuationOfRunId }),
       ...(command.usageLimitContinuationOfRunId === undefined
         ? {}
         : { usageLimitContinuationOfRunId: command.usageLimitContinuationOfRunId }),

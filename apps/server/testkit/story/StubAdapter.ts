@@ -222,6 +222,7 @@ export const make = (input: {
             threadId: turn.threadId,
             runId: turn.runId,
             messageId: turn.message.messageId,
+            attachmentIds: turn.message.attachments.map((item) => item.id),
             text: turn.message.text,
             model: turn.modelSelection.model,
             cwd: turn.runtimePolicy.cwd,

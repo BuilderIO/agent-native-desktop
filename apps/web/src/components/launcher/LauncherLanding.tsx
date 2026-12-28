@@ -72,7 +72,9 @@ export function LauncherLanding() {
         name={editor.app.name}
         buildThread={editor.buildThread}
         savedThread={
-          isLocalApp(editor.app) && editor.app.saved ? (editor.app.buildThread ?? null) : undefined
+          isLocalApp(editor.app) && (editor.app.saved || editor.app.hasPreview)
+            ? (editor.app.buildThread ?? null)
+            : undefined
         }
         unfinished={
           isLocalApp(editor.app) && !editor.app.saved && !editor.app.hasPreview && !editor.url

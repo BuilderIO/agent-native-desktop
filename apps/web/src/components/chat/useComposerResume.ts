@@ -13,7 +13,7 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { newMessageId } from "~/lib/utils";
 import type { ComposerHandleRef } from "../../composerHandleContext";
 import { DEFAULT_INTERACTION_MODE } from "../../types";
@@ -99,7 +99,11 @@ export function useComposerResume(input: ComposerResumeInput) {
 
   const acceptedRun = useRef<RunId | null>(null);
   const acceptedBuild = useRef<string | null>(null);
-  const buildKey = build ? JSON.stringify([routeThreadKey, build.held ?? build.expectedRun]) : null;
+  const buildKey = build ? JSON.stringify([routeThreadKey, build.held, build.expectedRun]) : null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The server can stop the same run after releasing it from the held queue.
+  useEffect(() => {
+    if (acceptedBuild.current !== buildKey) acceptedBuild.current = null;
+  }, [buildKey]);
   const onResume = async () => {
     if (
       !activeThread ||

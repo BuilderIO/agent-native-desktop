@@ -28,6 +28,20 @@ export function takeFreshAppThread(ref: ScopedThreadRef) {
   return fresh.delete(scopedThreadKey(ref));
 }
 
+export async function readBuildBeforeRemoval(ref: ScopedThreadRef) {
+  const { orchestrationEnvironment } = await import("~/state/orchestration");
+  const atom = orchestrationEnvironment.threadFamily({
+    environmentId: ref.environmentId,
+    input: { threadId: ref.threadId },
+  });
+  appAtomRegistry.refresh(atom);
+  const family = await Effect.runPromise(
+    AtomRegistry.getResult(appAtomRegistry, atom, { suspendOnWaiting: true }),
+  );
+  const row = family.threads.find((thread) => thread.id === ref.threadId);
+  return row && presentThreadShell(ref.environmentId, row);
+}
+
 export function launchTab(key: string): LauncherTabKey | undefined {
   const app = readAppLaunch(key);
   return app && appLaunchTab(app);

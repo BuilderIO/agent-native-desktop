@@ -214,7 +214,11 @@ it.each(["localOpen", "localPreview", "localSave"])(
     );
     await remove.click();
     await vi.waitFor(() =>
-      expect(mocks.source).toHaveBeenCalledWith({ action: "localRemove", id: "reading" }),
+      expect(mocks.source).toHaveBeenCalledWith({
+        action: "localRemove",
+        id: "reading",
+        ...(action === "localOpen" ? {} : { draftOnly: true }),
+      }),
     );
   },
 );

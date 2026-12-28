@@ -99,13 +99,22 @@ export function resolveAppShortcutThread(
         continue;
       const threadRef = { environmentId, threadId: thread.id };
       const key = scopedThreadKey(threadRef);
-      if (
-        appThread != null ? key !== appThread : !thread.latestRun || thread.lineage?.parentThreadId
-      )
-        continue;
-      const visited = threadMeaningfulActivityAt(thread);
-      if (!best || visited > best.visited)
-        best = { key, target: { kind: "server", threadRef }, pinned: false, visited };
+      const saved = input.savedThread !== undefined;
+      const pinned = saved && thread.pinnedAt != null;
+      if (key !== appThread) {
+        if (thread.lineage?.parentThreadId || (!thread.latestRun && !pinned)) continue;
+        if (appThread != null && (!saved || !matches(key, thread.originApp))) continue;
+      }
+      if (best?.pinned && !pinned) continue;
+      const visited = saved
+        ? Math.max(
+            threadMeaningfulActivityAt(thread),
+            launcherThreads.get(key)?.visitedAt ?? 0,
+            thread.lastVisitedAt ? Date.parse(thread.lastVisitedAt) : 0,
+          )
+        : threadMeaningfulActivityAt(thread);
+      if (!best || best.pinned !== pinned || visited > best.visited)
+        best = { key, target: { kind: "server", threadRef }, pinned, visited };
     }
     // A kept app whose original chat was removed can reuse a later launcher chat.
     if (best || input.buildThread !== undefined) return best;

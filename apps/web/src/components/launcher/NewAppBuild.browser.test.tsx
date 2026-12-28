@@ -43,6 +43,7 @@ const mock = vi.hoisted(() => ({
   saves: 0,
   remove: vi.fn(),
   buildThread: "",
+  hasPreview: false,
   preview: vi.fn(async () => ({ url: "data:text/html,<h1>Reading list</h1>" })),
 }));
 vi.mock("./sourceClient", async (original) => ({
@@ -58,10 +59,19 @@ vi.mock("./sourceClient", async (original) => ({
       return { changed: true };
     }
     if (action === "localRemove") return mock.remove();
+    if (action === "localOpenPreview") return { url: "data:text/html,<h1>Daymark preview</h1>" };
     if (action === "localOpen") return { url: "data:text/html,<h1>Saved reading list</h1>" };
     if (action === "localList" && mock.buildThread)
       return {
-        apps: [{ id: "reading", name: "Daymark", draft: true, buildThread: mock.buildThread }],
+        apps: [
+          {
+            id: "reading",
+            name: "Daymark",
+            draft: true,
+            buildThread: mock.buildThread,
+            hasPreview: mock.hasPreview,
+          },
+        ],
       };
     if (action === "localList")
       return {
@@ -97,6 +107,7 @@ vi.mock(import("./useSourceChat"), async (original) => ({
 function setup() {
   mock.saves = 0;
   mock.buildThread = "";
+  mock.hasPreview = false;
   mock.preview.mockReset();
   return {
     [Symbol.dispose]() {
@@ -262,6 +273,44 @@ it("opens the first working preview, respects a closed pane and saves the app", 
   });
 });
 
+it.each(["empty", "plan", "preview"])(
+  "opens a draft with %s in its own chat without a false failure",
+  async (kind) => {
+    using _fixture = setup();
+    const history = threadWithHistory("daymark-" + kind, kind === "empty" ? 0 : 1);
+    const ref = { environmentId: ENVIRONMENT_ID, threadId: history.id };
+    mock.buildThread = scopedThreadKey(ref);
+    mock.hasPreview = kind === "preview";
+    mock.preview.mockRejectedValueOnce(new Error("Create public/index.html to preview this app."));
+    await using launcher = await renderLocalApp(history);
+    using _binding = {
+      [Symbol.dispose]: provideEditableAppProject(async () => ({
+        project: readProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID))!,
+      })),
+    };
+    await act(() => {
+      launchFakeThread(history);
+    });
+    expect(await waitForThreadShell(ref)).toBe(true);
+    await launcher.button("Daymark").click();
+    await vi.waitFor(() =>
+      expect(launcher.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${history.id}`),
+    );
+    if (kind === "preview") {
+      await vi.waitFor(() =>
+        expect(
+          launcher.app.container.querySelector("[data-style-tab] iframe")?.getAttribute("src"),
+        ).toContain("Daymark preview"),
+      );
+    } else {
+      await expect.element(launcher.editor).toBeVisible();
+      if (kind === "plan") await vi.waitFor(() => expect(mock.preview).toHaveBeenCalled());
+    }
+    expect(launcher.button("Resume").query()).toBeNull();
+    expect(page.getByText("Build failed", { exact: true }).query()).toBeNull();
+  },
+);
+
 it("reopens an interrupted build from My Apps and resumes the original run", async () => {
   using _fixture = setup();
   const history = threadWithHistory("daymark", 1);
@@ -309,14 +358,15 @@ it("reopens an interrupted build from My Apps and resumes the original run", asy
   );
   expect(useComposerDraftStore.getState().getComposerDraft(ref)?.prompt).toBe("Keep this idea");
   await button("Delete").click();
-  await expect.element(button("Remove")).toBeVisible();
+  const confirmDelete = page.getByRole("alertdialog").getByRole("button", { name: "Delete" });
+  await expect.element(confirmDelete).toBeVisible();
   const completed = threadWithHistory("daymark", 3).runs[2]!;
   await act(async () => {
     launchFakeThread({ ...retry, runs: [run, failed, completed] });
     await emitThreadEvent(history.id, { type: "run.created", payload: completed });
   });
   await vi.waitFor(() => expect(readThreadShell(ref)?.latestRun?.runId).toBe(completed.id));
-  await button("Remove").click();
+  await confirmDelete.click();
   await expect.element(button("Keep")).toBeEnabled();
   expect(mock.remove).not.toHaveBeenCalled();
 });

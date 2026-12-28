@@ -1004,9 +1004,13 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       throw new Error("Choose a folder without existing copies of this app.");
     }),
 
-    remove: change((dir, state) =>
-      publish(dir, state, { ...state, removed: true, preview: undefined }),
-    ),
+    remove: change(async (dir, state, _id, draftOnly = false, buildThread?: string) => {
+      if (draftOnly && state.saved)
+        throw new Error("This app has been saved. Reopen it from My Apps.");
+      if (draftOnly && buildThread && state.buildThread !== buildThread)
+        throw new Error("The app conversation changed. Reopen it from My Apps.");
+      await publish(dir, state, { ...state, removed: true, preview: undefined });
+    }),
 
     async serve(request: Request, checkDocument?: (id: string, preview: boolean) => Promise<void>) {
       const target = new URL(request.url);

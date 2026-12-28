@@ -415,6 +415,7 @@ it("retries a failed build chat write before attaching the tab", async () => {
   await library.attachBuildThread(app, "local:build");
   expect(source).toHaveBeenCalledTimes(2);
   expect(library.liveTab(app.id)?.buildThread).toBe("local:build");
+  expect(library.liveTab(app.id)?.app).toMatchObject({ buildThread: "local:build" });
 });
 
 it("restores a saved local app by ID and keeps a neighboring draft mounted", async () => {

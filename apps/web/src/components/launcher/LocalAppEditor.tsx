@@ -6,7 +6,8 @@ import {
   fulfillGuestFrameFocus,
   registerAppCaptureTarget,
 } from "@agent-native/shell";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { readBuildBeforeRemoval } from "./appThread";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -455,10 +456,7 @@ export function LocalAppEditor({
         if (!current || stopIfBlocked(err)) return;
         const cleaned = safeLocalError(err, "");
         // No index yet (e.g. a question or plan turn): wait for the next turn without alerting.
-        if (/Create public\/index\.html/i.test(formatLauncherError(err, ""))) {
-          if (!buildDraft) setError(gt`Build failed`);
-          return;
-        }
+        if (/Create public\/index\.html/i.test(formatLauncherError(err, ""))) return;
         if (requested.current?.run !== buildRun || requested.current.recovering) return;
         requested.current.recovering = true;
         void recoverBuild(cleaned || gt`Build failed`, buildRun);
@@ -467,7 +465,7 @@ export function LocalAppEditor({
     return () => {
       current = false;
     };
-  }, [buildDraft, buildRun, id, gt, recoverBuild, stopIfBlocked]);
+  }, [buildRun, id, gt, recoverBuild, stopIfBlocked]);
   const staged = ready?.run === buildRun ? ready.edition : null;
   const acceptVerifiedPreview = useStableCallback((next: LocalAppEdition) => {
     acceptPreview(next);
@@ -775,8 +773,10 @@ export function LocalAppEditor({
     switch (action) {
       case "localRemove":
         return requestConfirmDialog(
-          gt`Remove ${{ name: app.name }} from My Apps? Its source files will stay on this computer.`,
-          { variant: "destructive", confirmLabel: gt`Remove` },
+          app.saved
+            ? gt`Remove ${{ name: app.name }} from My Apps? Its source files will stay on this computer.`
+            : `${gt`Delete "${{ name: app.name }}"?`}\n${gt`The conversation stays with the thread. Files stay in their current folder.`}`,
+          { variant: "destructive", confirmLabel: app.saved ? gt`Remove` : gt`Delete` },
         );
       case "localDiscard":
         return requestConfirmDialog(
@@ -798,22 +798,25 @@ export function LocalAppEditor({
       async () => {
         if (action === "localSave") setCanSave(false);
         else if (!(await confirmChange(action))) return;
-        if (
-          (action === "localRemove" || action === "localDiscard") &&
-          !app.saved &&
-          threadRef &&
-          buildThread
-        ) {
-          const latest = readThreadShell(threadRef);
+        const discardDraft = !app.saved && (action === "localRemove" || action === "localDiscard");
+        const owner = buildThread ?? app.buildThread;
+        if (discardDraft && owner) {
+          const ref = parseScopedThreadKey(owner);
+          const latest = ref && (await readBuildBeforeRemoval(ref));
+          const active =
+            threadRuntimeIsActive(latest?.runtime) ||
+            threadRuntimeIsActive(ref && readThreadShell(ref)?.runtime);
           if (
             !latest ||
-            threadRuntimeIsActive(latest.runtime) ||
-            latest.latestRun?.runId !== thread?.latestRun?.runId ||
+            active ||
+            (threadRef &&
+              owner === scopedThreadKey(threadRef) &&
+              latest.latestRun?.runId !== thread?.latestRun?.runId) ||
             liveTab(app.id)?.app !== app
           ) {
             toastManager.add({
               type: "warning",
-              title: threadRuntimeIsActive(latest?.runtime)
+              title: active
                 ? gt({ context: "agent status" })`Running`
                 : gt`Your edits changed. Review them again before discarding.`,
             });
@@ -839,7 +842,8 @@ export function LocalAppEditor({
           changed = result.changed;
         } else {
           await source({
-            action: action === "localDiscard" && !app.saved ? "localRemove" : action,
+            action: discardDraft ? "localRemove" : action,
+            ...(discardDraft ? { draftOnly: true, ...(owner ? { buildThread: owner } : {}) } : {}),
             id,
           });
         }

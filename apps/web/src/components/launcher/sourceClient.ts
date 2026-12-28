@@ -386,6 +386,7 @@ type Request = {
   expiresAt?: number;
   cancel?: boolean;
   hold?: boolean;
+  draftOnly?: boolean;
   buildThread?: string;
   displayName?: string;
   macApp?: { name: string; url: string; icon?: string };

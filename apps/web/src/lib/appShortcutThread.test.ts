@@ -82,6 +82,18 @@ describe("desktop app shortcut destination", () => {
     expect(pick({ ...input, savedThread: key(build) })?.key).toBe(key(build));
     expect(pick({ ...input, savedThread: null })?.key).toBe(key(build));
     expect(pick(input)).toBeNull();
+    const newer = { ...build, id: ThreadId.make("newer"), lastVisitedAt: at(60) };
+    const saved = {
+      ...input,
+      savedThread: key(build),
+      launchTab: () => "editor:local:daymark",
+      threads: [empty, build, newer],
+    };
+    expect(pick(saved)?.key).toBe(key(newer));
+    expect(pick({ ...saved, threads: [newer, { ...build, pinnedAt: at(1) }] })?.key).toBe(
+      key(build),
+    );
+    expect(pick({ ...saved, launchTab: () => "editor:local:other" })?.key).toBe(key(build));
   });
 
   it("returns to a stopped first build after restart instead of a newer empty chat", () => {

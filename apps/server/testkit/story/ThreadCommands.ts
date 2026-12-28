@@ -192,6 +192,20 @@ export const Thread = {
       ),
   }),
 
+  resumeBuild: (threadId: ThreadId): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: "resume stopped build",
+    threadId,
+    build: Effect.fn("Story.Thread.resumeBuild")(function* (ctx, tid) {
+      const { runs } = yield* projectionOf(ctx.orchestrator, tid);
+      const source = yield* orFail(runs.at(-1), "Expected a stopped build");
+      return {
+        ...dispatchMessage(ctx, tid, "continue", "Continue", { type: "start_immediately" }, {}),
+        expectedStoppedRunId: source.id,
+      };
+    }),
+  }),
+
   continue: (threadId: ThreadId): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: "resume last interrupted run",
