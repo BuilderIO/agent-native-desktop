@@ -4,8 +4,11 @@ import * as NodeModule from "node:module";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 
-// Keep the existing screenshots until each replacement recording is approved.
-const stillsOnly = new Set(["photocraft", "hyperframes"]);
+// Older pins have different recordings. Only use the approved clip and poster together.
+const approvedPairs = new Map([
+  ["t3", { video: "c170af928b", poster: "ef81d8920e" }],
+  ["hyperframes", { video: "02a1500d45", poster: "83018c0d3d" }],
+]);
 const site = "packages/docs/app/components/store-site";
 export const promoSources = [
   "store-content.ts",
@@ -43,11 +46,13 @@ export async function syncStorePromos(stage: string, git: (...args: string[]) =>
     );
     const { slideCredits } = await import(base + "guides/picture-credits.ts");
     for (const app of apps) {
-      if (stillsOnly.has(app.id)) continue;
+      // Keep the existing screenshots until the replacement recording is approved.
+      if (app.id === "photocraft") continue;
       const clip = appClip(app);
       if (!clip) continue;
-      // Earlier website pins include a sped-up recording of T3.
-      if (app.id === "t3" && !clip.src.endsWith("?v=c170af928b")) continue;
+      const pair = approvedPairs.get(app.id);
+      if (pair && !clip.src.endsWith("?v=" + pair.video)) continue;
+      if (pair && !clip.poster.endsWith("?v=" + pair.poster)) continue;
       promos[app.id] = { ...clip, ...slideCredits({ src: clip.poster, clip }) };
     }
   } finally {

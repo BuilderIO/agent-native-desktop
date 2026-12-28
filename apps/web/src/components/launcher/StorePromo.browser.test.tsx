@@ -78,16 +78,14 @@ it("uses a real gallery image and complete listing for every desktop promo", asy
   }
 });
 
-it("keeps unapproved clips off both surfaces and the Squoosh comparison in its gallery", () => {
-  for (const id of ["photocraft", "hyperframes"]) {
-    expect(appPromo(id)).toBeUndefined();
-    expect(featureImage(id)).toBe(galleryImages(id)![0]);
-  }
+it("keeps PhotoCraft on stills and the Squoosh comparison in its gallery", () => {
+  expect(appPromo("photocraft")).toBeUndefined();
+  expect(featureImage("photocraft")).toBe(galleryImages("photocraft")![0]);
   expect(featureImage("squoosh")).not.toBe(galleryImages("squoosh")![0]);
 });
 
-it.each(["figcraft", "excalidraw", "zen"])(
-  "shares the offline %s poster on the tile and in detail without autoplay under reduced motion",
+it.each(["figcraft", "excalidraw", "zen", "hyperframes"])(
+  "keeps %s artwork available offline without autoplay under reduced motion",
   async (id) => {
     const match = window.matchMedia.bind(window);
     const reduced = vi
@@ -97,7 +95,7 @@ it.each(["figcraft", "excalidraw", "zen"])(
       );
     onTestFinished(() => reduced.mockRestore());
     const app = editors.find((entry) => entry.id === id)!;
-    const clip = appPromo(id)!;
+    const clip = appPromo(id);
     await using screen = await render(
       <GTProvider translations={{ en: {} }} locale="en">
         <TooltipProvider>
@@ -109,6 +107,13 @@ it.each(["figcraft", "excalidraw", "zen"])(
       </GTProvider>,
     );
     const videos = screen.container.querySelectorAll("video");
+    // Pins before the replacement HyperFrames recording keep the original gallery.
+    if (!clip) {
+      expect(id).toBe("hyperframes");
+      expect(videos).toHaveLength(0);
+      expect(featureImage(id)).toBe(galleryImages(id)![0]);
+      return;
+    }
     expect(videos).toHaveLength(2);
     for (const video of videos) {
       const poster = video.previousElementSibling as HTMLImageElement;
