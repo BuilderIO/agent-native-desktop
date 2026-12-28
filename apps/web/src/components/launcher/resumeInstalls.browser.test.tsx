@@ -630,6 +630,7 @@ it("keeps a Get that waits for AI, without holding up a quit", async () => {
   downloads("squoosh");
   const { install, done } = get("squoosh");
   await vi.waitFor(() => expect(savedInstalls()[0]?.messageId).toBeTruthy());
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
   expect(runningInstalls()).toHaveLength(1);
   signedIn = false;
   agent.end(sentTo()[0]!, "failed");
