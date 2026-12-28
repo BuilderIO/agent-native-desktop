@@ -25,7 +25,7 @@ export function isOfficeCadAppId(id: string): id is OfficeCadAppId {
   return OFFICE_CAD_ID_SET.has(id);
 }
 
-export type OfficeCadNativeManifest = Omit<UpstreamNativeExternalManifest, "id"> & {
+type OfficeCadNativeManifest = Omit<UpstreamNativeExternalManifest, "id"> & {
   readonly id: OfficeCadAppId;
 };
 
@@ -61,7 +61,7 @@ function isolatedXdgEnv(profile: string) {
   };
 }
 
-export const LIBREOFFICE_NATIVE_MANIFEST: OfficeCadNativeManifest = {
+const LIBREOFFICE_NATIVE_MANIFEST: OfficeCadNativeManifest = {
   id: "libreoffice",
   name: "LibreOffice",
   version: "26.8.4",
@@ -105,7 +105,7 @@ export const LIBREOFFICE_NATIVE_MANIFEST: OfficeCadNativeManifest = {
   }),
 };
 
-export const FREECAD_NATIVE_MANIFEST: OfficeCadNativeManifest = {
+const FREECAD_NATIVE_MANIFEST: OfficeCadNativeManifest = {
   id: "freecad",
   name: "FreeCAD",
   version: "26.3.0",
@@ -155,7 +155,7 @@ export const FREECAD_NATIVE_MANIFEST: OfficeCadNativeManifest = {
   }),
 };
 
-export const THUNDERBIRD_NATIVE_MANIFEST: OfficeCadNativeManifest = {
+const THUNDERBIRD_NATIVE_MANIFEST: OfficeCadNativeManifest = {
   id: "thunderbird",
   name: "Thunderbird",
   version: "162.0",
@@ -208,7 +208,7 @@ export const THUNDERBIRD_NATIVE_MANIFEST: OfficeCadNativeManifest = {
   }),
 };
 
-export const ZETTLR_NATIVE_MANIFEST: OfficeCadNativeManifest = {
+const ZETTLR_NATIVE_MANIFEST: OfficeCadNativeManifest = {
   id: "zettlr",
   name: "Zettlr",
   version: "4.11.1",
@@ -231,7 +231,8 @@ export const ZETTLR_NATIVE_MANIFEST: OfficeCadNativeManifest = {
   mods: [],
   editableRelativeDir: "data",
   editableFiles: [],
-  syncProfile: (profile, _enabled, state) => prepareIsolatedDirs(profile, "Zettlr", ["data"], state),
+  syncProfile: (profile, _enabled, state) =>
+    prepareIsolatedDirs(profile, "Zettlr", ["data"], state),
   // Pass both Electron's --user-data-dir (isolates requestSingleInstanceLock before main.ts)
   // and Zettlr's own --data-dir (isolates userData and logs).
   buildLaunch: (profile, baseEnv) => {
@@ -243,7 +244,7 @@ export const ZETTLR_NATIVE_MANIFEST: OfficeCadNativeManifest = {
   },
 };
 
-export const MUCOMMANDER_NATIVE_MANIFEST: OfficeCadNativeManifest = {
+const MUCOMMANDER_NATIVE_MANIFEST: OfficeCadNativeManifest = {
   id: "mucommander",
   name: "muCommander",
   version: "1.6.2",

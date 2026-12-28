@@ -95,7 +95,7 @@ async function fixture(manifest: NativeExternalManifest, plistVersion = manifest
 }
 
 describe("Office & CAD native apps", () => {
-  it("registers pinned HTTPS manifests with checksums, bundle metadata and no system handoff", () => {
+  it("registers pinned HTTPS manifests with checksums and no system handoff", () => {
     for (const id of OFFICE_CAD_APP_IDS) {
       expect(isNativeExternalAppId(id), id).toBe(true);
       const manifest = OFFICE_CAD_NATIVE_MANIFESTS[id];

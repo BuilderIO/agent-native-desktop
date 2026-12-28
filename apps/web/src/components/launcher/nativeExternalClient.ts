@@ -606,9 +606,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     version: "26.8.4",
     source: "https://git.libreoffice.org/core",
     website: "https://www.libreoffice.org/",
-    summary: msg(
-      "Edit spreadsheets, documents and presentations locally on an Apple silicon Mac.",
-    ),
+    summary: msg("Edit spreadsheets, documents and presentations locally on an Apple silicon Mac."),
     category: msg("Documents"),
     alternative: "Microsoft Office",
     storeEnabled: true,
@@ -634,9 +632,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     version: "162.0",
     source: "https://github.com/thunderbird/thunderbird-desktop",
     website: "https://www.thunderbird.net/",
-    summary: msg(
-      "Manage email, calendars, contacts and feeds in an isolated profile on your Mac.",
-    ),
+    summary: msg("Manage email, calendars, contacts and feeds in an isolated profile on your Mac."),
     category: msg("Communication"),
     alternative: "Gmail and Outlook",
     storeEnabled: true,
