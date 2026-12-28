@@ -5293,7 +5293,6 @@ export function createSourceLauncher(
             reportFallback(editorSourceById(id)?.name ?? id);
             return undefined;
           }
-          let plugins: Promise<BundledStock | undefined> | undefined;
           return {
             dir: active.dir,
             id: active.id,
@@ -5301,7 +5300,7 @@ export function createSourceLauncher(
             // Older saved, original and Undo builds have no generated plugin files.
             // Keep their code and edits, and fetch the matching stock only on demand.
             ...(spec?.kind === "node-angular" && spec.stock && active.version === spec.version
-              ? { bundledPlugins: () => (plugins ??= stockDownloads.ensure(spec)) }
+              ? { bundledPlugins: () => stockDownloads.ensure(spec) }
               : {}),
             handleRuntime: runtimeHandler(id, active.dir),
             bundledFonts:

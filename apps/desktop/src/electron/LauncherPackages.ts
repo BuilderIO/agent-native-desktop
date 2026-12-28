@@ -1558,18 +1558,18 @@ export function createLauncherPackages(
         let asset = name;
         const wasm = name.endsWith(".wasm");
         const limit = wasm ? maxEditionWasm : maxDownload;
-        // Plugin pages have access to the editor's storage. Never take them
-        // from an editable checkout, even when its own digest is valid.
-        const pluginPage =
-          id === "super-productivity" && /^assets\/bundled-plugins\/[^/]+\/index\.html$/.test(name);
+        // Upstream ignores this directory, so local changes can escape review.
+        // Serve every plugin asset from verified stock.
+        const pluginAsset =
+          id === "super-productivity" && name.startsWith("assets/bundled-plugins/");
         if (
-          pluginPage &&
+          pluginAsset &&
           !edition.bundledPlugins &&
           (edition.id !== "stock" || !edition.verifyAsset)
         )
           return new Response(null, { status: 404 });
         let file =
-          pluginPage && edition.bundledPlugins
+          pluginAsset && edition.bundledPlugins
             ? undefined
             : await editionFile(edition.dir, asset, limit);
         if (!file && id === "photocraft" && name.startsWith("app/snippets/")) {
@@ -1587,12 +1587,7 @@ export function createLauncherPackages(
         let data = await file?.bytes();
         if (data && edition.verifyAsset && !edition.verifyAsset(asset, data))
           return new Response(null, { status: 404 });
-        if (
-          !data &&
-          id === "super-productivity" &&
-          name.startsWith("assets/bundled-plugins/") &&
-          edition.bundledPlugins
-        ) {
+        if (pluginAsset && edition.bundledPlugins) {
           const stock = await edition.bundledPlugins().catch(() => undefined);
           if (!stock) return new Response(null, { status: 503 });
           data = await readEditionFile(stock.dir, name);
