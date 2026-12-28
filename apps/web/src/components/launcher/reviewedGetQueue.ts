@@ -9,6 +9,7 @@ import {
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { isProviderConnected } from "~/providerInstances";
 import { modLoadOutcome } from "./modLoad";
 import { startModInstall } from "./modInstall";
 import { requestConnectAi } from "~/lib/connectAi";
@@ -616,7 +617,7 @@ function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string |
         if (!config) return;
         const driver = plan === "chatgpt" ? "codex" : plan === "claude" ? "claudeAgent" : undefined;
         const candidates = config.providers.filter(
-          (p) => p.driver === driver && p.enabled && p.auth.status === "authenticated",
+          (p) => p.driver === driver && p.enabled && isProviderConnected(p),
         );
         const provider =
           selection?.instanceId ??

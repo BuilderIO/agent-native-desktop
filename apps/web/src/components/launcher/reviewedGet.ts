@@ -17,7 +17,11 @@ import * as Schema from "effect/Schema";
 import { resolveComposerDraftKey, useComposerDraftStore } from "~/composerDraftStore";
 import { modContext } from "~/lib/appViewContext";
 import { newMessageId, randomUUID } from "~/lib/utils";
-import { isProviderInstanceHealthy, providerInstanceEntriesFor } from "~/providerInstances";
+import {
+  isProviderConnected,
+  isProviderInstanceHealthy,
+  providerInstanceEntriesFor,
+} from "~/providerInstances";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readProject, readThreadShell } from "~/state/entities";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
@@ -95,7 +99,7 @@ export function connected(
     !!account &&
     isProviderInstanceHealthy(account) &&
     account.installed &&
-    account.snapshot.auth.status === "authenticated" &&
+    isProviderConnected(account.snapshot) &&
     account.models.some((model) => model.slug === target.modelSelection.model)
   );
 }

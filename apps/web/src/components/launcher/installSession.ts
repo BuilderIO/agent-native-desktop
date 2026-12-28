@@ -18,6 +18,7 @@ import {
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
+import { isProviderConnected } from "~/providerInstances";
 import { toastManager } from "~/components/ui/toast";
 import {
   readThreadLayout,
@@ -541,9 +542,7 @@ async function prompt(
         appAtomRegistry
           .get(environmentServerConfigsAtom)
           .get(environmentId)
-          ?.providers.filter(
-            (p) => p.enabled && p.installed && p.auth.status === "authenticated",
-          ) ?? [];
+          ?.providers.filter((p) => p.enabled && p.installed && isProviderConnected(p)) ?? [];
       const before = accounts();
       const original = account();
       // Only a connection made during this visit can resume the pending Get.
@@ -607,8 +606,7 @@ async function prompt(
       .get(environmentServerConfigsAtom)
       .get(environmentId)
       ?.providers.some(
-        (entry) =>
-          entry.instanceId === provider && entry.enabled && entry.auth.status === "authenticated",
+        (entry) => entry.instanceId === provider && entry.enabled && isProviderConnected(entry),
       );
     toastManager.add({
       type: "error",

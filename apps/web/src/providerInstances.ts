@@ -68,6 +68,14 @@ export function isProviderInstanceHealthy(entry: ProviderInstanceEntry): boolean
   );
 }
 
+/**
+ * Signed in, or ready without a sign-in: a custom endpoint and some CLIs report "unknown" for good.
+ * A provider that needs a sign-in reports "unauthenticated".
+ */
+export function isProviderConnected({ status, auth }: Pick<ServerProvider, "status" | "auth">) {
+  return auth.status === "authenticated" || (auth.status === "unknown" && status === "ready");
+}
+
 /** Also true after a check that only failed or ran late: an earlier check's models stay offered. */
 export function isProviderInstancePickerReady(entry: ProviderInstanceEntry): boolean {
   if (isProviderInstanceHealthy(entry)) return true;
@@ -321,7 +329,7 @@ export function sourceModModel(
     entry.isAvailable &&
     entry.installed &&
     entry.status === "ready" &&
-    entry.snapshot.auth.status === "authenticated";
+    isProviderConnected(entry.snapshot);
   const resolution = resolveModAdaptationModel({
     driverKind: entry.driverKind,
     availableModels: ready
