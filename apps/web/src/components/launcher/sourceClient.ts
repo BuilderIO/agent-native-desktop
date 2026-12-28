@@ -166,9 +166,12 @@ type Request = {
     | "cliOpen"
     | "cliRemoveMod"
     | "localWorkspace"
+    | "localDraftState"
+    | "localOpenPreview"
     | "localPreview"
     | "localOpen"
     | "localSave"
+    | "localStartBuild"
     | "localRename"
     | "localDiscard"
     | "localRollback"
@@ -386,6 +389,8 @@ type Request = {
   expiresAt?: number;
   cancel?: boolean;
   hold?: boolean;
+  draftOnly?: boolean;
+  buildThread?: string;
   displayName?: string;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
@@ -575,6 +580,8 @@ type Reply = Partial<SourceStatus> & {
   name?: string;
   opened?: boolean;
   closed?: boolean;
+  buildThread?: string;
+  reviewedUrl?: string;
   apps?: Array<{
     isPrivate?: boolean;
     cliMods?: readonly { id: string; name: string }[];
@@ -583,6 +590,8 @@ type Reply = Partial<SourceStatus> & {
     updatedAt: number;
     canRollback: boolean;
     draft?: boolean;
+    hasPreview?: boolean;
+    buildThread?: string;
   }>;
   url?: string;
   crossOriginIsolated?: boolean;
