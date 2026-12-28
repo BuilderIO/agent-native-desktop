@@ -100,6 +100,7 @@ interface YarnWorkspaceEditorSourceSpec extends Omit<
 > {
   readonly kind: "yarn-workspace";
   readonly id: "actual-budget" | "affine";
+  readonly sparseRules?: readonly string[];
 }
 
 export interface NodeRollupEditorSourceSpec extends Omit<
@@ -449,6 +450,8 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     id: "affine",
     name: "AFFiNE",
     source: "https://github.com/toeverything/AFFiNE",
+    // These two are under AFFiNE's Enterprise Edition license and the web build needs neither.
+    sparseRules: ["/*", "!/packages/backend/", "!/packages/common/native/"],
     version: "0.27.5",
     revision: "c74befc12203a9655b3317c75fb497005a045254",
     reviewedPatchSha256: sourcePackages["affine-export-markdown"].patchId,

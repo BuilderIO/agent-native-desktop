@@ -3911,7 +3911,7 @@ export async function removeEditor(
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
     else if (isExternalNativeApp(app)) await source({ action: "nativeExternalRemove", id: app.id });
-    else if (sourceEditor || app.web) {
+    else if (sourceEditor || app.web || isolatedSourceTabs.has(app.id)) {
       if (!runtime) throw new Error(m(msg("Could not remove this app.")));
       await runtime.remove(app.id);
     }

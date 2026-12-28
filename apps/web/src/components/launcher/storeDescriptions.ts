@@ -1465,7 +1465,7 @@ const notes: Readonly<Record<string, string>> = {
     "Unofficial local build from Pireel’s pinned AGPL-3.0-only source, not made or endorsed by Pireel’s authors. AI chat, transcription and generation are not included. Uploads are limited to 100 MiB each. Only a small set of Google Fonts loads offline, and sound effects, background removal and strong noise reduction are unavailable.",
   ),
   affine: msg(
-    "Unofficial local build of AFFiNE’s web edition. AI, sync, sharing and sign-in are unavailable. Export your docs before removing the app.",
+    "Unofficial local build of AFFiNE’s web edition. AI, sync, sharing and sign-in are unavailable. Your docs stay on this computer if you remove the app.",
   ),
   "actual-budget": msg(
     "Unofficial local build of Actual Budget. Bank connections and server sync are unavailable. Export a backup before removing the app.",

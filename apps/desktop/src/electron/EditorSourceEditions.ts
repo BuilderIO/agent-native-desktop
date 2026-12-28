@@ -1201,7 +1201,7 @@ export function createEditorSourceEditions(
           : sourceUrl;
       await run(spec, stage, "git", ["init", "--quiet"]);
       // Directories under another license are filtered out before any file is downloaded.
-      const sparseRules = isPnpmEditorSource(spec) ? spec.sparseRules : undefined;
+      const sparseRules = "sparseRules" in spec ? spec.sparseRules : undefined;
       const sparse = !!sparseRules && sourceUrl === spec.source;
       await run(spec, stage, "git", [
         "fetch",
@@ -2157,6 +2157,7 @@ export function createEditorSourceEditions(
           } else if (spec.kind === "yarn-workspace" && spec.id === "affine") {
             const yarn = ".yarn/releases/yarn-4.18.0.cjs";
             const env = {
+              YARN_ENABLE_IMMUTABLE_INSTALLS: "1",
               BUILD_TYPE: "stable",
               PUBLIC_PATH: "/",
               HUSKY: "0",
@@ -4053,7 +4054,7 @@ export function createEditorSourceEditions(
         const sameRevision = state.active.revision === spec.revision;
         // A sparse checkout may be missing blobs. Otherwise the existing pin is
         // already local, and replay must also work when upstream is unavailable.
-        const local = sameRevision && !(isPnpmEditorSource(spec) && spec.sparseRules);
+        const local = sameRevision && !("sparseRules" in spec && spec.sparseRules);
         await fetchRepo(stage, local ? old.workspace : spec.source, spec.revision);
         await writeExcludeAndGuide(stage);
         const candidate = checkout(nextRef);

@@ -638,6 +638,7 @@ const ideas = new Map(
         patchSummary: msg("Get a reminder about any line or to-do."),
         icon: FileSearchIcon,
         instructions: sourcePackages["affine-reminders"].manifest.metadata.intent,
+        patchSha256: sourcePackages["affine-reminders"].patchId,
       },
     ],
     "actual-budget": [
