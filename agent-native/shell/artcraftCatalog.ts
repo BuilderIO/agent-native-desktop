@@ -34,7 +34,8 @@ export const editorDownloads: Partial<
     | "wordcraft"
     | "notecraft"
     | "mailcraft"
-    | "lightcraft",
+    | "lightcraft"
+    | "pdfcraft",
     Pick<NonNullable<ArtcraftApp["web"]>, "url" | "sha256">
   >
 > = teamPins;
@@ -131,6 +132,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.23.2",
       url: "https://github.com/storytold/pdfcraft/releases/download/v0.23.2/pdfcraft-web-0.23.2.zip",
       sha256: "b5e754838b000e4ad1633cfe9f73b268a3a1dc905ffcfbfdbadd530c9358dedb",
+      ...editorDownloads.pdfcraft,
       matchTheme: true,
     },
   },
