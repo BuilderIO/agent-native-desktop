@@ -1,5 +1,5 @@
 import { useGT } from "gt-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   applyChange,
   FORMAT,
@@ -15,7 +15,11 @@ import {
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Textarea } from "../ui/textarea";
-import { nativeExternalStatus, type NativeExternalAppStatus } from "./nativeExternalClient";
+import {
+  nativeExternalHandySnippets,
+  nativeExternalStatus,
+  type NativeExternalAppStatus,
+} from "./nativeExternalClient";
 
 function ownsHandy(status: NativeExternalAppStatus) {
   return (
@@ -41,6 +45,56 @@ export function HandyTranscriptTools({ status }: { status: NativeExternalAppStat
       format={modes.includes(FORMAT)}
       snippets={modes.includes(SNIPPETS)}
     />
+  );
+}
+
+function LiveSnippets({ phrases }: { phrases: Snippet[] }) {
+  const gt = useGT();
+  const [state, setState] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function send(change?: Snippet[] | "off") {
+    setBusy(true);
+    setState(await nativeExternalHandySnippets(change).catch(() => "failed"));
+    setBusy(false);
+  }
+  // Snippets may still be on from an earlier visit: ask Desktop once when the panel opens.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reads the hook file on disk, which no atom holds.
+  useEffect(() => {
+    void nativeExternalHandySnippets().then(setState, () => setState("failed"));
+  }, []);
+
+  const messages: Record<string, string> = {
+    on: gt`On. Say only a saved phrase and Handy types its replacement.`,
+    broken: gt`Snippets aren’t running, so dictation is typed unchanged.`,
+    "other-hook": gt`Handy already runs its own transcription script, so it was left unchanged.`,
+    "edited-snippets": gt`The saved snippet file was edited, so it was left unchanged.`,
+    multiline: gt`Snippets used while dictating must be one line.`,
+    failed: gt`Couldn’t change snippets. Open Handy once, then try again.`,
+  };
+  return (
+    <div className="space-y-2 border-t pt-3">
+      <h4 className="font-medium">{gt`While you dictate`}</h4>
+      <p role="status" className="text-muted-foreground">
+        {messages[state] ??
+          gt`Say only a saved phrase to type its replacement. Phrases stay on this Mac until you turn this off.`}
+      </p>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy || !phrases.length}
+          onClick={() => void send(phrases)}
+        >
+          {state === "on" ? gt`Update phrases` : gt`Turn on`}
+        </Button>
+        {(state === "on" || state === "broken") && (
+          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void send("off")}>
+            {gt`Turn off`}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -393,6 +447,7 @@ function TranscriptSession({
               setValue("");
             }}
           >{gt`Save phrase`}</Button>
+          <LiveSnippets phrases={phrases} />
         </div>
       )}
     </section>

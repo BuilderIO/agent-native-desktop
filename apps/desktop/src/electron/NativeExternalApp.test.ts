@@ -196,6 +196,16 @@ describe("createNativeExternalApps", () => {
     ]);
     await apps.setMod("handy", "spoken-formatting", false);
     expect((await apps.status("handy")).enabledMods).toEqual(["voice-snippets"]);
+    const data = NodePath.join(base.accountHome!, "Library/Application Support/com.pais.handy");
+    await NodeFSP.mkdir(data, { recursive: true });
+    const phrases = [{ phrase: "my sample address", value: "42 Example Street" }];
+    expect(await apps.handyLiveSnippets(phrases)).toBe("on");
+    expect(await apps.handyLiveSnippets()).toBe("on");
+    await apps.setMod("handy", "voice-snippets", false);
+    expect(await apps.handyLiveSnippets()).toBe("off");
+    await expect(apps.handyLiveSnippets(phrases)).rejects.toThrow(/Add Voice snippets/);
+    await NodeFSP.rm(data, { recursive: true });
+    await apps.setMod("handy", "voice-snippets", true);
     await apps.setMod("handy", "voice-snippets", false);
     expect((await apps.status("handy")).enabledMods).toEqual([]);
   });
