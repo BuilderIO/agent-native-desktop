@@ -6,7 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { scanModText } from "@t3tools/shared/modPrivacy";
 import { exportManifest, isPng, manifestFile } from "./CommunityManifest.ts";
-import type { createGitHubApps } from "./GitHubApps.ts";
+import type { createGitHubApps, GitHubRevocationCheckResult } from "./GitHubApps.ts";
 import type { createLocalApps } from "./LocalApps.ts";
 
 export const communityCaps = {
@@ -14,7 +14,11 @@ export const communityCaps = {
   description: 500,
   recipeBytes: 16 * 1024,
   imageBytes: 512 * 1024,
+  reason: 500,
 } as const;
+
+export const communityAppListingPrompt =
+  "Prepare the listing assets for this app locally. Write a specific 2-3 sentence plain-language description (500 characters max: state the concrete user outcome, what the app does, and any limit; avoid vague marketing or internal jargon like draft, preview, or patch). Refine these files in place when the user requests changes. Write listing.json last each time. Do not push, deploy or change the app. Write listing.json with name (1-80 characters, matching app.json) and description (500 max), app.yaml with the build and verification steps (16 KiB max), icon.png, tile-1.png and tile-2.png (PNG, each under 512 KiB, stripped of metadata chunks such as tEXt, iTXt, zTXt, eXIf, iCCP, and tIME). For icon.png, use actual art from upstream when available and license-compatible, or create a clear original new icon that reads crisply at 32px. For tile-1.png and tile-2.png, capture two distinct, real screenshots of the running saved app using only synthetic data in an isolated local session and verify both PNGs at card size (~280-320px wide) so layout and text stay legible. Never draw fake mockups, placeholder cards, or solid-color images, and never use personal data, emails, local paths, or existing browser profiles. If you cannot verify the images, stop and ask. Do not sign in, submit, upload, or publish anything. Call app_open_publish_app again to verify all files and open the listing for review.";
 
 export interface CommunityDraft {
   repo?: string;
@@ -25,11 +29,16 @@ export interface CommunityDraft {
   tiles: [string, string];
   recipe: string;
 }
-export type CommunityListing = CommunityDraft & {
+export type CommunityListing = {
+  id: string;
   repo: string;
   revision: string;
-  id: string;
   stars: number;
+  name: string;
+  description: string;
+  icon: string;
+  tiles: string[];
+  recipe: string;
 };
 
 export type CommunityErrorCode =
@@ -44,6 +53,7 @@ export type CommunityErrorCode =
   | "repo-exists"
   | "github"
   | "unauthorized"
+  | "revoked"
   | "unavailable";
 
 // oxlint-disable-next-line effecttsgo/extends-native-error -- thrown across the Electron IPC boundary outside an Effect runtime.
@@ -66,6 +76,7 @@ class CommunityAppsError extends Error {
           ? "Sign in to GitHub with GitHub CLI before publishing."
           : "GitHub could not publish this app. Check repository access and retry.",
       unauthorized: "Sign in to Agent Native to submit your app.",
+      revoked: "This app revision was blocked and can’t be installed.",
       unavailable: "Apps & Mods could not accept this request. Try again.",
     };
     super([messages[code], ...reasons].join(" "));
@@ -94,13 +105,29 @@ export interface CommunityDeps {
   transport?: CommunityTransport;
   run?: CommandRunner;
   tmp?: () => Promise<string>;
+  /** App data folder where the last validated public app withdrawal list is cached atomically. */
+  cacheDir?: string;
 }
 
 const listPath = "/_agent-native/community-apps";
+const revocationCacheName = "community-app-revocations.json";
+const maxRevocationCacheBytes = 4 * 1024 * 1024;
 const dataUrl = /^data:image\/png;base64,([A-Za-z0-9+/]+={0,2})$/;
 const repoName = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 const revisionName = /^[a-f0-9]{40}$/;
+const revocationToken = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 const slugName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+const controlChars = /\p{Cc}/u;
+
+export const isValidCommunityRepo = (value: unknown): value is string =>
+  typeof value === "string" &&
+  repoName.test(value) &&
+  !value.endsWith("/.") &&
+  !value.endsWith("/..") &&
+  !value.endsWith(".git");
+
+export const isValidCommunityRevision = (value: unknown): value is string =>
+  typeof value === "string" && revisionName.test(value);
 
 const defaultTransport: CommunityTransport = async () => {
   throw new Error("Dispatch is not connected");
@@ -138,15 +165,21 @@ const validImage = (value: unknown): value is string => {
   return !!match && decodedBytes(match[1]!) <= communityCaps.imageBytes;
 };
 
-const validText = (name: unknown, description: unknown, recipe: unknown) =>
-  typeof name === "string" &&
-  name.trim() !== "" &&
-  name.length <= communityCaps.name &&
-  typeof description === "string" &&
-  description.trim() !== "" &&
-  description.length <= communityCaps.description &&
-  typeof recipe === "string" &&
-  Buffer.byteLength(recipe) <= communityCaps.recipeBytes;
+const validOptionalText = (value: unknown, max: number) =>
+  value === undefined || value === null || (typeof value === "string" && value.length <= max);
+
+const validOptionalRecipe = (value: unknown) =>
+  value === undefined ||
+  value === null ||
+  (typeof value === "string" && Buffer.byteLength(value) <= communityCaps.recipeBytes);
+
+const validOptionalIcon = (value: unknown) =>
+  value === undefined || value === null || value === "" || validImage(value);
+
+const validOptionalTiles = (value: unknown): value is string[] | undefined | null =>
+  value === undefined ||
+  value === null ||
+  (Array.isArray(value) && value.length <= 2 && value.every(validImage));
 
 function parseListing(value: unknown): CommunityListing | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -154,30 +187,38 @@ function parseListing(value: unknown): CommunityListing | undefined {
   const { id, repo, revision, stars, name, description, icon, tiles, recipe } = item;
   if (
     typeof id !== "string" ||
-    typeof repo !== "string" ||
-    !repoName.test(repo) ||
-    typeof revision !== "string" ||
-    !revisionName.test(revision) ||
-    typeof stars !== "number" ||
-    !Number.isFinite(stars) ||
-    stars < 0 ||
-    !validText(name, description, recipe) ||
-    !validImage(icon) ||
-    !Array.isArray(tiles) ||
-    tiles.length !== 2 ||
-    !tiles.every(validImage)
+    !id.trim() ||
+    id.length > 128 ||
+    !isValidCommunityRepo(repo) ||
+    !isValidCommunityRevision(revision)
+  )
+    return undefined;
+  const parsedStars = stars === undefined || stars === null ? 0 : stars;
+  if (typeof parsedStars !== "number" || !Number.isFinite(parsedStars) || parsedStars < 0)
+    return undefined;
+  const fallbackName = repo.split("/")[1]!.slice(0, communityCaps.name);
+  const parsedName = name === undefined || name === null ? fallbackName : name;
+  if (
+    typeof parsedName !== "string" ||
+    parsedName.trim() === "" ||
+    parsedName.length > communityCaps.name ||
+    controlChars.test(parsedName) ||
+    !validOptionalText(description, communityCaps.description) ||
+    !validOptionalRecipe(recipe) ||
+    !validOptionalIcon(icon) ||
+    !validOptionalTiles(tiles)
   )
     return undefined;
   return {
     id,
     repo,
     revision,
-    stars,
-    name: name as string,
-    description: description as string,
-    icon,
-    tiles: [tiles[0] as string, tiles[1] as string],
-    recipe: recipe as string,
+    stars: parsedStars,
+    name: parsedName.trim(),
+    description: typeof description === "string" ? description : "",
+    icon: typeof icon === "string" ? icon : "",
+    tiles: Array.isArray(tiles) ? tiles : [],
+    recipe: typeof recipe === "string" ? recipe : "",
   };
 }
 
@@ -466,6 +507,123 @@ export function createCommunityApps(
     }
   }
 
+  const revocationFailed = "Could not check for blocked apps. Check your connection and try again.";
+  const cacheFile = deps.cacheDir ? NodePath.join(deps.cacheDir, revocationCacheName) : undefined;
+  let lastRevoked: Set<string> | undefined;
+  let cacheQueue: Promise<unknown> = Promise.resolve();
+
+  const parseRevocationList = (value: unknown): Set<string> | undefined => {
+    const items = (value as { revoked?: unknown } | null)?.revoked;
+    if (
+      !Array.isArray(items) ||
+      !items.every((entry) => typeof entry === "string" && revocationToken.test(entry))
+    )
+      return undefined;
+    return new Set(items.map((entry) => entry.toLowerCase()));
+  };
+
+  function persistRevocations(blocked: ReadonlySet<string>): Promise<void> {
+    if (!cacheFile) return Promise.resolve();
+    const payload = JSON.stringify({ revoked: [...blocked] });
+    const next = cacheQueue.then(async () => {
+      const dir = NodePath.dirname(cacheFile);
+      await NodeFSP.mkdir(dir, { recursive: true, mode: 0o700 });
+      if (!(await NodeFSP.lstat(dir)).isDirectory()) return;
+      const temp = NodePath.join(dir, `.${revocationCacheName}.${NodeCrypto.randomUUID()}.tmp`);
+      try {
+        await NodeFSP.writeFile(temp, payload, { flag: "wx", mode: 0o600 });
+        await NodeFSP.rename(temp, cacheFile);
+      } catch (error) {
+        await NodeFSP.rm(temp, { force: true }).catch(() => {});
+        throw error;
+      }
+    });
+    cacheQueue = next.catch(() => {});
+    return next;
+  }
+
+  async function readCachedRevocations(): Promise<Set<string> | undefined> {
+    if (!cacheFile) return undefined;
+    await cacheQueue;
+    const info = await NodeFSP.lstat(cacheFile).catch(() => undefined);
+    if (!info?.isFile() || info.nlink !== 1 || info.size > maxRevocationCacheBytes)
+      return undefined;
+    let handle: NodeFSP.FileHandle;
+    try {
+      handle = await NodeFSP.open(
+        cacheFile,
+        (NodeFSP.constants?.O_RDONLY ?? 0) | O_NOFOLLOW | (NodeFSP.constants?.O_NONBLOCK ?? 0),
+      );
+    } catch {
+      return undefined;
+    }
+    try {
+      const opened = await handle.stat();
+      if (
+        !opened.isFile() ||
+        opened.ino !== info.ino ||
+        opened.dev !== info.dev ||
+        opened.size !== info.size
+      )
+        return undefined;
+      const bytes = await handle.readFile();
+      if (bytes.length > maxRevocationCacheBytes) return undefined;
+      return parseRevocationList(JSON.parse(bytes.toString("utf8")));
+    } catch {
+      return undefined;
+    } finally {
+      await handle.close();
+    }
+  }
+
+  async function revocations(): Promise<Set<string>> {
+    let body: unknown;
+    try {
+      body = await send({ method: "GET", path: listPath + "/revocations" });
+    } catch {
+      throw new CommunityAppsError("unavailable", [revocationFailed]);
+    }
+    const blocked = parseRevocationList(body);
+    if (!blocked) throw new CommunityAppsError("unavailable", [revocationFailed]);
+    lastRevoked = blocked;
+    // Best effort: the fresh list still gates this operation when the cache write fails.
+    await persistRevocations(blocked).catch(() => {});
+    return blocked;
+  }
+
+  async function checkRevoked(
+    revision: string,
+    options: { readonly failClosed?: boolean } = {},
+  ): Promise<GitHubRevocationCheckResult> {
+    if (!revocationToken.test(revision))
+      throw new CommunityAppsError("invalid", ["Pin the install to the full 40-character commit."]);
+    const normalized = revision.toLowerCase();
+    let blocked: Set<string>;
+    try {
+      blocked = await revocations();
+    } catch (error) {
+      if (
+        options.failClosed !== false ||
+        !(error instanceof CommunityAppsError) ||
+        error.code !== "unavailable"
+      )
+        throw error;
+      const known = lastRevoked ?? (await readCachedRevocations());
+      if (known?.has(normalized)) throw new CommunityAppsError("revoked");
+      return { skipped: true, usedCache: known !== undefined };
+    }
+    if (blocked.has(normalized)) throw new CommunityAppsError("revoked");
+    return { skipped: false, usedCache: false };
+  }
+
+  async function verifyPin(repo: string, revision: string): Promise<void> {
+    if (!isValidCommunityRepo(repo))
+      throw new CommunityAppsError("invalid", ["Enter a GitHub repository as owner/name."]);
+    if (!isValidCommunityRevision(revision))
+      throw new CommunityAppsError("invalid", ["Pin the install to the full 40-character commit."]);
+    await checkRevoked(revision);
+  }
+
   return {
     async list(): Promise<CommunityListing[]> {
       const body = await send({ method: "GET", path: listPath });
@@ -478,6 +636,28 @@ export function createCommunityApps(
         : [];
     },
 
+    revocations,
+    checkRevoked,
+    verifyPin,
+
+    async report(id: string, revision: string, reason: string): Promise<void> {
+      const trimmed = reason.trim();
+      if (
+        typeof id !== "string" ||
+        !id.trim() ||
+        id.length > 128 ||
+        !isValidCommunityRevision(revision) ||
+        !trimmed ||
+        trimmed.length > communityCaps.reason
+      )
+        throw new CommunityAppsError("invalid", ["Say what is wrong with this app."]);
+      await send({
+        method: "POST",
+        path: listPath + "/report",
+        body: { id: id.trim(), revision, reason: trimmed },
+      });
+    },
+
     async preview(id: string): Promise<CommunityDraft> {
       const { draft, fingerprint } = await inspect(id);
       approved.set(id, fingerprint);
@@ -488,7 +668,7 @@ export function createCommunityApps(
       id: string,
       slug?: string,
       target?: { account: string; repo: string },
-    ): Promise<{ repo: string; status: "pending" }> {
+    ): Promise<{ repo: string; revision: string; status: "approved" | "pending" }> {
       if (running.has(id)) throw new CommunityAppsError("busy");
       running.add(id);
       try {
@@ -522,17 +702,20 @@ export function createCommunityApps(
           }
         }
         if (target && draft.repo !== target.repo) throw new CommunityAppsError("changed");
+        if (!isValidCommunityRevision(draft.revision))
+          throw new CommunityAppsError("invalid", ["revision"]);
         const body = await send({
           method: "POST",
           path: listPath,
           body: draft,
           ...(target ? { headers: { "X-Agent-Native-Store-Account": target.account } } : {}),
         });
-        if ((body as { status?: unknown } | null)?.status !== "pending")
+        const status = (body as { status?: unknown } | null)?.status;
+        if (status !== "approved" && status !== "pending")
           throw new CommunityAppsError("unavailable", ["response"]);
         pending.delete(id);
         approved.delete(id);
-        return { repo: draft.repo!, status: "pending" };
+        return { repo: draft.repo!, revision: draft.revision, status };
       } finally {
         running.delete(id);
       }

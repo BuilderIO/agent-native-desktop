@@ -291,6 +291,40 @@ it("keeps a drawing on failed status, declined reopen and a late answer for a re
   }
 });
 
+it("reserves space above the native app view for Reopen until the tab refreshes", async () => {
+  const app = editors.find((entry) => entry.id === "hyperframes")!;
+  mocks.source.mockImplementation(async ({ action }) =>
+    action === "open" ? { version: "1" } : action === "close" ? { closed: true } : {},
+  );
+  await acquire(app, "open");
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  try {
+    const slot = () =>
+      screen.container.querySelector('[data-style-tab="hyperframes"] .size-full.overflow-auto')!;
+    const initial = slot().getBoundingClientRect();
+    noteModChanges([{ appId: app.id, id: "cancelled-trial", update: true }]);
+    const button = screen.getByRole("button", { name: "Reopen", exact: true });
+    await expect.element(button).toBeVisible();
+    const bounds = slot().getBoundingClientRect();
+    expect(bounds.height).toBeGreaterThan(0);
+    expect(bounds.top).toBeGreaterThanOrEqual(button.element().getBoundingClientRect().bottom);
+    expect(bounds.bottom).toBeCloseTo(initial.bottom);
+    expect(await reloadApp(app.id, () => true)).toBe("reopened");
+    await expect.element(button).not.toBeInTheDocument();
+    expect(slot().getBoundingClientRect().height).toBeCloseTo(initial.height);
+  } finally {
+    closeEditor(app.id);
+  }
+});
+
 it("reports a placed app tab and propagates a failed host open", async () => {
   vi.clearAllMocks();
   const app = editors.find((entry) => entry.id === "hyperframes")!;

@@ -48,7 +48,16 @@ export function privateAppDrafts(
         (typeof repo !== "string" || !/^[a-z0-9-]+\/[a-z0-9._-]+$/i.test(repo))
       )
         throw new Error("Invalid publication receipt.");
-      return { id: data.id, repo };
+      const status = "status" in data ? data.status : undefined;
+      if (status !== undefined && status !== "approved" && status !== "pending")
+        throw new Error("Invalid publication receipt.");
+      const revision = "revision" in data ? data.revision : undefined;
+      if (
+        revision !== undefined &&
+        (typeof revision !== "string" || !/^[a-f0-9]{40}$/.test(revision))
+      )
+        throw new Error("Invalid publication receipt.");
+      return { id: data.id, repo, status, revision };
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
       return undefined;
@@ -57,7 +66,13 @@ export function privateAppDrafts(
   async function status(digest: string) {
     const saved = await load(digest);
     if (!saved) return;
-    if (saved.repo) return { id: saved.id, repo: saved.repo, status: "pending" };
+    if (saved.repo)
+      return {
+        id: saved.id,
+        repo: saved.repo,
+        ...(saved.revision ? { revision: saved.revision } : {}),
+        status: saved.status ?? "pending",
+      };
     if (!transport) throw new Error("Sign in to Agent Native to check review.");
     const receipt = readReceipt(
       await transport({ method: "GET", path: path + "?id=" + encodeURIComponent(saved.id) }),
@@ -120,13 +135,26 @@ export function privateAppDrafts(
       });
       return receipt;
     },
-    async published(digest: string, repo: string, imported = false) {
+    async published(
+      digest: string,
+      repo: string,
+      imported = false,
+      listingStatus: "approved" | "pending" = "pending",
+      revision?: string,
+    ) {
       const receipt = imported ? { id: repo } : await load(digest);
       if (!receipt) throw new Error("Missing app review receipt.");
       if (imported) await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
-      await NodeFSP.writeFile(receiptFile(digest), JSON.stringify({ ...receipt, repo }), {
-        mode: 0o600,
-      });
+      await NodeFSP.writeFile(
+        receiptFile(digest),
+        JSON.stringify({
+          ...receipt,
+          repo,
+          status: listingStatus,
+          ...(revision ? { revision } : {}),
+        }),
+        { mode: 0o600 },
+      );
     },
     async verify(id: string, listing: CommunityDraft, expected: string, receiptId?: string) {
       const { digest } = await snapshot(id, listing);
@@ -136,7 +164,11 @@ export function privateAppDrafts(
         return;
       }
       const review = await status(digest);
-      if (review?.status !== "approved" || (receiptId && review.id !== receiptId))
+      if (
+        review?.status !== "approved" ||
+        ("repo" in review && review.repo) ||
+        (receiptId && review.id !== receiptId)
+      )
         throw new Error("Submit your saved app for private review first.");
     },
   };

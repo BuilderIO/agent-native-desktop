@@ -23,6 +23,8 @@ export const communityTransport = Effect.fn("desktop.communityTransport")(functi
     if (
       ![
         "/dispatch/_agent-native/community-apps",
+        "/dispatch/_agent-native/community-apps/report",
+        "/dispatch/_agent-native/community-apps/revocations",
         "/dispatch/_agent-native/community-mod-review",
         "/dispatch/_agent-native/community-mod-review/report",
         "/dispatch/_agent-native/community-mod-review/revocations",

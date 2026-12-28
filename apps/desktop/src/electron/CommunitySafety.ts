@@ -95,14 +95,17 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     (!!origin.finalSha && list.has(origin.finalSha)) ||
     (!!origin.revision && list.has(origin.revision));
 
+  async function checkRevoked(patch: string, origin: CommunityModOrigin) {
+    const list = await revoked();
+    if (isRevoked(list, origin) || list.has(patchSha(patch)))
+      throw new Error("This mod was blocked and can’t be installed.");
+  }
   /**
    * The fixed gate. Runs before community code is staged and again before the final diff is built
    * or kept. Nothing, including an AI verdict or a person's consent, can waive it.
    */
   async function check(patch: string, origin: CommunityModOrigin): Promise<CommunityInspection> {
-    const list = await revoked();
-    if (isRevoked(list, origin) || list.has(patchSha(patch)))
-      throw new Error("This mod was blocked and can’t be installed.");
+    await checkRevoked(patch, origin);
     const found = inspectModPatch(patch, origin.hosts);
     if (found.blocked.length)
       throw new Error("Blocked by safety checks: " + found.blocked.join("; "));
@@ -111,6 +114,8 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
 
   return {
     check,
+    /** Only the withdrawn-mod list. The full-source route leaves content blocking to an-mod. */
+    checkRevoked,
     async assertAllowed(app: string) {
       await queue;
       const installed = (await read()).installed.filter((item) => item.app === app);

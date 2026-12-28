@@ -1,3 +1,4 @@
+import { cancelledTrial } from "./localModRefresh";
 import { photoFillAccess } from "./photoFillAccess";
 import { plannotatorHint } from "~/lib/plannotatorHint";
 import type { AppManageResult, ClientTelemetryProperties } from "@t3tools/contracts";
@@ -2063,7 +2064,7 @@ export function nativeTransferActive(signal: AbortSignal) {
   return !signal.aborted && nativeTransfers.has(signal);
 }
 
-async function cancellableGet(request: Parameters<typeof source>[0], signal?: AbortSignal) {
+export async function cancellableGet(request: Parameters<typeof source>[0], signal?: AbortSignal) {
   const requestId = randomUUID();
   let drain: Promise<unknown> | undefined;
   const cancel = () => {
@@ -3351,10 +3352,14 @@ export function noteModChanges(
     if (!relevant.length) return tab;
     const pendingMods = new Set(tab.pendingMods);
     const updatedMods = new Set(tab.updatedMods);
+    // The next requested change can refresh normally. Until that reload settles,
+    // even undoing it won't put the saved app back in sync with the running trial.
     for (const { id, update } of relevant) {
+      const replacesTrial = id !== cancelledTrial && pendingMods.delete(cancelledTrial);
+      if (replacesTrial) updatedMods.delete(cancelledTrial);
       // An update leaves the mod installed but changes its code, so no later change gives the
       // frame back the code it runs. Such a change stays pending until a reload settles it.
-      if (update) {
+      if (update || replacesTrial) {
         pendingMods.add(id);
         updatedMods.add(id);
       } else if (pendingMods.has(id) && !updatedMods.has(id)) {

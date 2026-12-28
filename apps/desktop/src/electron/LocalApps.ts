@@ -38,9 +38,12 @@ Before finishing, trace a reload with a non-default saved value. The page must
 display it immediately, and the first edit must start from that value.
 When the user asks to publish the app or refine its listing, prepare the
 listing locally. At the workspace root write app.yaml with setup steps (16 KiB),
-icon.png, tile-1.png and tile-2.png (512 KiB each) and listing.json with name
-matching app.json and a short one-sentence description. Use original artwork
-without private information. Write listing.json last, including after refinements.
+icon.png (actual art from upstream when available and license-compatible, or a
+clear original icon legible at 32px), tile-1.png and tile-2.png (two real PNG
+screenshots of the running saved app using only synthetic data, verified at card
+size ~280-320px wide, 512 KiB max each, metadata stripped) and listing.json with
+name matching app.json and a specific 2-3 sentence description without marketing
+fluff or private information. Write listing.json last, including after refinements.
 Do not deploy, publish or push. Leave Preview and Save to the launcher.
 Only app.json and public/ are included in previews and version history.
 `;

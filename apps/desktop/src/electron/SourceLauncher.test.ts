@@ -3194,9 +3194,12 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
   let body = JSON.stringify(hosted);
   const revoked: string[] = [];
   vi.stubGlobal("fetch", async (url: string) =>
-    url === "https://raw.githubusercontent.com/example/linked/HEAD/mod.t3mod.json"
-      ? new Response(body)
-      : new Response("", { status: 404 }),
+    url === "https://api.github.com/repos/example/linked/commits/HEAD"
+      ? new Response("c".repeat(40))
+      : url ===
+          "https://raw.githubusercontent.com/example/linked/" + "c".repeat(40) + "/mod.t3mod.json"
+        ? new Response(body)
+        : new Response("", { status: 404 }),
   );
   const linked = createSourceLauncher(
     NodePath.join(tmp.path, "linked"),
@@ -3233,6 +3236,116 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
     // A blocked patch is refused before the draft changes, whatever the person approved.
     revoked.push(NodeCrypto.hash("sha256", hosted.patch));
     await expect(linked.handle(request, owner)).rejects.toThrow("was blocked");
+  } finally {
+    vi.unstubAllGlobals();
+    await linked.dispose();
+  }
+});
+
+it("sends a mod for an app the editor cannot take to the full-source review", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "full-source-github-"),
+  );
+  const { editorOpts } = await squooshTestSource(tmp);
+  const commit = "c".repeat(40);
+  const manifest = {
+    schemaVersion: 2,
+    kind: "source",
+    defaultOn: false,
+    app: "other-editor",
+    id: "server-change",
+    version: 1,
+    title: "Server change",
+    summary: "Changes the server.",
+    description: "Changes the server.",
+    author: "example",
+    base: "a".repeat(40),
+    target: { repo: "someone/other-editor", subdir: "." },
+    metadata: { intent: "Changes the server.", networkHosts: [], checks: [] },
+  };
+  const hosted: Record<string, string> = {
+    "mod.json": JSON.stringify(manifest),
+    "README.md": "# Server change\n",
+    "changes.patch":
+      "diff --git a/server/main.ts b/server/main.ts\n--- a/server/main.ts\n+++ b/server/main.ts\n@@ -1 +1 @@\n-a\n+b\n",
+  };
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url === "https://api.github.com/repos/someone/other-editor/commits/HEAD")
+      return new Response("a".repeat(40));
+    if (url === "https://api.github.com/repos/example/linked/commits/HEAD")
+      return new Response(commit);
+    const [, name] =
+      /^https:\/\/raw\.githubusercontent\.com\/example\/linked\/(?:HEAD|c{40})\/(.+)$/.exec(url) ??
+      [];
+    const body = name ? hosted[name] : undefined;
+    return body === undefined ? new Response("", { status: 404 }) : new Response(body);
+  });
+  {
+    using _windows = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("win32");
+    const windowsLauncher = createSourceLauncher(
+      NodePath.join(tmp.path, "windows"),
+      "t3code://app",
+      () => undefined,
+      true,
+      undefined,
+      undefined,
+      async () => ({ status: 200, json: { revoked: [] } }),
+      undefined,
+      editorOpts,
+    );
+    try {
+      await expect(
+        windowsLauncher.handle(
+          { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
+          windowOwner(),
+        ),
+      ).rejects.toThrow("isn’t available on Windows yet");
+      await expect(
+        windowsLauncher.handle(
+          { action: "modFullSourceRun", requestId: "test-windows", reviewedDigest: "a".repeat(64) },
+          windowOwner(),
+        ),
+      ).rejects.toThrow("isn’t available on Windows yet");
+    } finally {
+      await windowsLauncher.dispose();
+    }
+  }
+  const linked = createSourceLauncher(
+    NodePath.join(tmp.path, "linked"),
+    "t3code://app",
+    () => undefined,
+    true,
+    undefined,
+    undefined,
+    async () => ({ status: 200, json: { revoked: [] } }),
+    undefined,
+    editorOpts,
+  );
+  try {
+    const owner = windowOwner();
+    const reply = (await linked.handle(
+      { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
+      owner,
+    )) as { modUrl?: unknown; fullSource?: { reviewId: string; repo: string; files: string[] } };
+    expect(reply.modUrl).toBeUndefined();
+    expect(reply.fullSource).toMatchObject({
+      repo: "someone/other-editor",
+      appRevision: "a".repeat(40),
+      files: ["server/main.ts"],
+      source: { url: `https://github.com/example/linked/tree/${commit}` },
+    });
+    // Nothing runs without the window that asked, or for a review Desktop never made.
+    const request = {
+      action: "modFullSourceRun" as const,
+      requestId: "run-confirmed",
+      reviewedDigest: reply.fullSource!.reviewId,
+    };
+    await expect(
+      linked.handle(request, { isDestroyed: () => true } as Electron.WebContents),
+    ).rejects.toThrow("Review this mod again");
+    await expect(
+      linked.handle({ ...request, reviewedDigest: "0".repeat(32) }, owner),
+    ).rejects.toThrow("Review this mod again");
   } finally {
     vi.unstubAllGlobals();
     await linked.dispose();

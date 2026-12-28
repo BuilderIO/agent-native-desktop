@@ -840,6 +840,8 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
             : "";
       return repo ? `Import ${repo} from GitHub.` : "Import an app from GitHub.";
     }
+    case "agent_native_app_import_mod":
+      return "Review a mod from GitHub.";
     case "agent_native_app_verify_import":
       return "Verify the imported local app preview.";
     case "agent_native_app_open_recent":

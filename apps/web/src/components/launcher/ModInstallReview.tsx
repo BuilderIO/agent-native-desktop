@@ -8,10 +8,11 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { m } from "~/i18n/messages";
+import { trackDesktopEvent } from "../../lib/analytics";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
 import { ModCode } from "./T3ModCard";
-import { ReportMod } from "./ReportMod";
+import { ReportListing } from "./ReportListing";
 import {
   askChecker,
   giveCheckConsent,
@@ -228,7 +229,7 @@ export function ModInstallReview({ thread }: { thread: ScopedThreadRef }) {
         <Button size="sm" variant="outline" onClick={() => review.decide(false)}>
           {problem ? gt`Close` : gt`Cancel`}
         </Button>
-        {community?.report && <ReportMod {...community.report} />}
+        {community?.report && <ReportListing {...community.report} />}
       </div>
     </div>
   );
@@ -377,7 +378,8 @@ export async function installImportedMod(
       const repo = listed?.repo;
       details = {
         app: id,
-        author: linked?.author ?? repo?.split("/")[0],
+        // Linked and ZIP manifests can claim any author. Only credit a directory-bound repository.
+        author: repo?.split("/")[0],
         powerful: t3 || !!editorSourceById(id),
         ...(listed && { report: { repo: listed.repo, revision: listed.revision } }),
         ...safety,
@@ -424,6 +426,15 @@ export async function installImportedMod(
         kept.reopenRequired || (!t3 && !displayed && editionTabs(id).length)
           ? "reload"
           : "installed";
+      const listingId = listed?.id;
+      if (listingId) {
+        trackDesktopEvent("desktop.mod.install_finished", {
+          appId: id,
+          modId: `community:${listingId}`,
+          modKind: "community",
+          outcome: "succeeded",
+        });
+      }
       window.dispatchEvent(new Event("launcher-mods-changed"));
     }
   } catch (error) {
