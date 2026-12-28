@@ -115,51 +115,6 @@ export function buildStartBytes(spec: EditorSourceSpec, cold: boolean) {
   return BUILD_DISK_FLOOR + (rust && cold ? 8 : 1) * GiB;
 }
 
-// Runs a build that rewrites some source files, then puts back the bytes they had before,
-// including the person's own edits. The copy beside the checkout survives a killed app, so the
-// next build restores it instead of keeping the build's rewrite.
-export async function keepingFiles(
-  root: string,
-  files: readonly string[],
-  work: () => Promise<void>,
-): Promise<void> {
-  const journal = `${root}.kept.json`;
-  const saved = await NodeFSP.readFile(journal, "utf8").catch(() => undefined);
-  const kept: (string | null)[] = saved
-    ? JSON.parse(saved)
-    : await Promise.all(
-        files.map((file) =>
-          NodeFSP.readFile(NodePath.join(root, file), "base64").catch(
-            (error: NodeJS.ErrnoException) => {
-              if (error.code === "ENOENT") return null;
-              throw error;
-            },
-          ),
-        ),
-      );
-  const restore = () =>
-    Promise.all(
-      files.map((file, index) => {
-        const path = NodePath.join(root, file);
-        const bytes = kept[index];
-        return typeof bytes === "string"
-          ? NodeFSP.writeFile(path, bytes, "base64")
-          : NodeFSP.rm(path, { force: true });
-      }),
-    );
-  if (saved) await restore();
-  else {
-    await NodeFSP.writeFile(`${journal}.tmp`, JSON.stringify(kept));
-    await NodeFSP.rename(`${journal}.tmp`, journal);
-  }
-  try {
-    await work();
-  } finally {
-    await restore();
-    await NodeFSP.rm(journal, { force: true });
-  }
-}
-
 // The step a tool run belongs to. Anything this cannot place, such as a git command that only
 // inspects the checkout, stays unnamed rather than guessed.
 function failureStage(program: string, args: readonly string[]): FailureEvidence["stage"] {
@@ -2223,13 +2178,22 @@ export function createEditorSourceEditions(
               PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1",
               SENTRYCLI_SKIP_DOWNLOAD: "1",
             };
-            // Without the left-out folders, AFFiNE's install rewrites its workspace lists.
+            // Without the left-out folders, AFFiNE's install rewrites these, so they are restored
+            // afterwards. Refuse to start if one already differs, so nobody's edit is discarded.
             const rewritten = [
               "tsconfig.json",
               "tools/revert-update/tsconfig.json",
               "tools/utils/src/workspace.gen.ts",
             ];
-            await keepingFiles(workspace, rewritten, async () => {
+            const edited = (
+              await run(spec, workspace, "git", ["diff", "--name-only", "HEAD", "--", ...rewritten])
+            ).trim();
+            if (edited) {
+              throw new Error(
+                `Only regular source files in ${spec.editableRoots.join(" and ")} can be edited (${edited.split("\n")[0]} is not allowed).`,
+              );
+            }
+            try {
               await run(
                 spec,
                 workspace,
@@ -2249,7 +2213,15 @@ export function createEditorSourceEditions(
                 timeout: 600_000,
                 ...(latest && { source: { workspace, delta: latest } }),
               });
-            });
+            } finally {
+              await run(spec, workspace, "git", [
+                "checkout",
+                "--quiet",
+                "HEAD",
+                "--",
+                ...rewritten,
+              ]);
+            }
             await finalizeWorkspaceDist(spec, NodePath.join(webDir, "dist"), outDir);
           } else if (spec.kind === "yarn-workspace") {
             const yarn = ".yarn/releases/yarn-4.17.1.cjs";
