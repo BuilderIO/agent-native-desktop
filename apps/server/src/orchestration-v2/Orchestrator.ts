@@ -12,6 +12,7 @@ import type {
 } from "@t3tools/contracts";
 import {
   latestExecutedRun,
+  latestUnheldRun,
   latestRootProviderFailure,
   orchestrationV2WorktreePending,
   runRanAfter,
@@ -8360,7 +8361,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     // Idle compaction looks for old delegated results. Manual continuation needs delivery evidence
     // from earlier attempts in its chain.
     const needsHistory =
-      command.idleCompaction !== undefined || command.manualContinuationOfRunId !== undefined;
+      command.idleCompaction !== undefined ||
+      command.manualContinuationOfRunId !== undefined ||
+      command.expectedStoppedRunId !== undefined;
     let projection = yield* getProjectionWithPendingEvents(
       command.threadId,
       events,
@@ -8378,6 +8381,27 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           }
         : undefined,
     );
+    if (command.expectedStoppedRunId !== undefined) {
+      const latest = latestUnheldRun(projection.runs);
+      if (
+        command.dispatchMode.type !== "start_immediately" ||
+        (latest?.id ?? null) !== command.expectedStoppedRunId ||
+        (latest &&
+          latest.status !== "cancelled" &&
+          latest.status !== "failed" &&
+          latest.status !== "interrupted") ||
+        projection.runs.some((run) => isActiveRun(run) || run.status === "queued") ||
+        projection.runtimeRequests.some((request) => request.status === "pending") ||
+        projection.thread.archivedAt !== null ||
+        projection.thread.deletedAt !== null
+      ) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: "This thread can no longer be resumed from that run.",
+        });
+      }
+    }
     if (command.steerFollowUpOfRunId !== undefined) {
       const source = projection.runs.find((run) => run.id === command.steerFollowUpOfRunId);
       if (

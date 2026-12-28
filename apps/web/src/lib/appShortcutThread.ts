@@ -18,6 +18,7 @@ type ShortcutThread = Pick<
   | "settledOverride"
   | "createdAt"
 > & {
+  readonly lineage?: EnvironmentThreadShell["lineage"];
   readonly projectId?: ProjectId | undefined;
   readonly latestUserMessageAt?: string | null | undefined;
   readonly latestUserAuthoredMessageAt?: string | null | undefined;
@@ -55,7 +56,7 @@ export function resolveAppShortcutThread(
     environmentId: EnvironmentId;
     appKey: string;
     projectId?: ProjectId;
-    buildThread?: string | undefined;
+    buildThread?: string | null | undefined;
     editor?: boolean;
     /** When set, a chat with no meaningful activity in the last 12 hours is not resumed. */
     resumeWindow?: { now: number };
@@ -84,6 +85,28 @@ export function resolveAppShortcutThread(
     const saved = launcherThreads.get(key);
     return saved ? saved.tabs.includes(`workspace:${appKey}`) : input.lastApp(key) === appKey;
   };
+  if (input.buildThread !== undefined && input.projectId) {
+    for (const thread of input.threads) {
+      if (
+        thread.environmentId !== environmentId ||
+        thread.projectId !== input.projectId ||
+        thread.deletedAt
+      )
+        continue;
+      const threadRef = { environmentId, threadId: thread.id };
+      const key = scopedThreadKey(threadRef);
+      if (
+        input.buildThread !== null
+          ? key !== input.buildThread
+          : !thread.latestRun || thread.lineage?.parentThreadId
+      )
+        continue;
+      const visited = threadMeaningfulActivityAt(thread);
+      if (!best || visited > best.visited)
+        best = { key, target: { kind: "server", threadRef }, pinned: false, visited };
+    }
+    return best;
+  }
   for (const thread of input.threads) {
     if (
       thread.environmentId !== environmentId ||
@@ -97,9 +120,6 @@ export function resolveAppShortcutThread(
     if (best?.pinned && !pinned) continue;
     const threadRef = { environmentId, threadId: thread.id };
     const key = scopedThreadKey(threadRef);
-    // An unfinished app owns its build chat even after the ordinary resume window expires.
-    if (input.projectId && input.buildThread === key)
-      return { key, target: { kind: "server", threadRef } as const, pinned, visited: 0 };
     if (!matches(key, thread.originApp)) continue;
     const activity = input.resumeWindow && threadMeaningfulActivityAt(thread);
     if (

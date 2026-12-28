@@ -4054,6 +4054,59 @@ it.effect.each(["remote completion", "interrupt", "cancel wake", "child follow-u
   },
 );
 
+it.effect("accepts only one resume of the same cancelled build across windows", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const store = yield* ProjectionStore.ProjectionStoreV2;
+    const threadId = ThreadId.make("thread:cancelled-build");
+    yield* orchestrator.dispatch({
+      type: "thread.create",
+      threadId,
+      commandId: CommandId.make("create"),
+      projectId: ProjectId.make("project"),
+      title: "Daymark",
+      createdBy: "user",
+      creationSource: "web",
+      modelSelection,
+      runtimeMode: "approval-required",
+      interactionMode: "default",
+      branch: null,
+      worktreePath: null,
+    });
+    const request = (id: string) => ({
+      type: "message.dispatch" as const,
+      threadId,
+      createdBy: "user" as const,
+      creationSource: "web" as const,
+      commandId: CommandId.make(id),
+      messageId: MessageId.make(id),
+      text: "Continue",
+      attachments: [],
+      dispatchMode: { type: "start_immediately" as const },
+    });
+    yield* orchestrator.dispatch({ ...request("first"), dispatchMode: { type: "defer_start" } });
+    const original = (yield* store.getThreadProjection(threadId)).runs[0]!;
+    const now = yield* DateTime.now;
+    yield* store.apply({
+      id: EventId.make("cancel"),
+      type: "run.updated",
+      threadId,
+      occurredAt: now,
+      payload: { ...original, status: "cancelled", startedAt: now, completedAt: now },
+    });
+    const stale = yield* Effect.result(
+      orchestrator.dispatch({ ...request("stale"), expectedStoppedRunId: null }),
+    );
+    assert.isTrue(Result.isFailure(stale));
+    yield* orchestrator.dispatch({ ...request("window-a"), expectedStoppedRunId: original.id });
+    const second = yield* Effect.result(
+      orchestrator.dispatch({ ...request("window-b"), expectedStoppedRunId: original.id }),
+    );
+    assert.isTrue(Result.isFailure(second));
+    assert.lengthOf((yield* store.getThreadProjection(threadId)).runs, 2);
+  }).pipe(Effect.provide(layerTest)),
+);
+
 const connectionRetryCases = [
   "ordinary",
   "canvas",

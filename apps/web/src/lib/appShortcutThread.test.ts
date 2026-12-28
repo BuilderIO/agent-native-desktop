@@ -79,6 +79,39 @@ describe("desktop app shortcut destination", () => {
     expect(target?.key).toBe(key(build));
   });
 
+  it("recovers the original project chat even when archived or settled, but never a deleted chat", () => {
+    const projectId = ProjectId.make("daymark");
+    const build = {
+      ...recent,
+      projectId,
+      latestRun: { requestedAt: at(1), startedAt: at(2), completedAt: at(3) },
+    };
+    const input = {
+      source: "launcher" as const,
+      editor: true,
+      projectId,
+      appKey: "local:daymark",
+      buildThread: key(build),
+    };
+    expect(pick({ ...input, threads: [{ ...build, archivedAt: at(4) }] })?.key).toBe(key(build));
+    expect(pick({ ...input, threads: [{ ...build, settledOverride: "settled" }] })?.key).toBe(
+      key(build),
+    );
+    expect(pick({ ...input, threads: [{ ...build, deletedAt: at(4) }] })).toBeNull();
+    expect(
+      pick({
+        ...input,
+        buildThread: null,
+        threads: [
+          { ...pin, projectId },
+          build,
+          { ...build, id: draft.threadId, projectId: ProjectId.make("other") },
+        ],
+      })?.key,
+    ).toBe(key(build));
+    expect(pick({ ...input, buildThread: null, threads: [{ ...pin, projectId }] })).toBeNull();
+  });
+
   it("reuses the original editor pin after a restart, even when another app was focused", () => {
     const editor = {
       editor: true,

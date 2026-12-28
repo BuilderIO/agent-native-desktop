@@ -1,7 +1,9 @@
 import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
-import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import * as Effect from "effect/Effect";
+import { AtomRegistry } from "effect/reactivity";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
+import { presentThreadShell, type EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import {
   appLaunchTab,
@@ -14,7 +16,8 @@ import { useLauncherThreads, type LauncherTabKey } from "~/launcherThreadTabs";
 import { resolveAppShortcutThread } from "~/lib/appShortcutThread";
 import { newThreadId } from "~/lib/utils";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
-import { readThreadShells, waitForThreadShell } from "~/state/entities";
+import { orchestrationEnvironment } from "~/state/orchestration";
+import { readThreadShells, resolveAppChatThread, waitForThreadShell } from "~/state/entities";
 import { threadEnvironment } from "~/state/threads";
 import { launcherThreadDefaults } from "./launcherThreadDefaults";
 
@@ -43,7 +46,7 @@ export function appThread(
   title: string,
   entry: ShellAppEntry | null,
   matchProjectId?: ProjectId,
-  buildThread?: string,
+  buildThread?: string | null,
 ) {
   const key = JSON.stringify([project.environmentId, tab]);
   const existing = opening.get(key);
@@ -61,12 +64,38 @@ async function findOrCreate(
   title: string,
   entry: ShellAppEntry | null,
   matchProjectId: ProjectId | undefined,
-  buildThread: string | undefined,
+  buildThread: string | null | undefined,
 ) {
   const { environmentId } = project;
   const store = useComposerDraftStore.getState();
   const editor = launchEditor(tab.slice("editor:".length));
   const originApp = entry && shellAppKey(entry);
+  let threads = readThreadShells();
+  if (buildThread !== undefined && matchProjectId) {
+    const ref = buildThread && parseScopedThreadKey(buildThread);
+    if (ref && ref.environmentId === environmentId) {
+      const stored = await resolveAppChatThread(ref);
+      if (stored === undefined) throw new Error("Could not load the app chat.");
+      threads = stored ? [stored] : [];
+    }
+    if (
+      !threads.some(
+        (row) =>
+          row.environmentId === environmentId &&
+          row.projectId === matchProjectId &&
+          (buildThread || (row.latestRun && !row.lineage.parentThreadId)),
+      )
+    ) {
+      const atom = orchestrationEnvironment.archivedShellSnapshot({ environmentId, input: {} });
+      appAtomRegistry.refresh(atom);
+      const snapshot = await Effect.runPromise(
+        AtomRegistry.getResult(appAtomRegistry, atom, { suspendOnWaiting: true }),
+      );
+      threads = snapshot.threads
+        .filter((row) => row.projectId === matchProjectId)
+        .map((row) => presentThreadShell(environmentId, row));
+    }
+  }
   const match = resolveAppShortcutThread({
     source: "launcher",
     environmentId,
@@ -75,12 +104,38 @@ async function findOrCreate(
     editor: !entry,
     buildThread,
     resumeWindow: { now: Date.now() },
-    threads: readThreadShells(),
+    threads,
     drafts: store.draftThreadsByThreadKey,
     launcherThreads: useLauncherThreads.getState(),
     launchTab,
   });
-  if (match?.target.kind === "server") return match.target.threadRef;
+  if (match?.target.kind === "server") {
+    const ref = match.target.threadRef;
+    if (buildThread !== undefined) {
+      const row = threads.find(
+        (item) => item.environmentId === environmentId && item.id === ref.threadId,
+      );
+      if (row?.archivedAt) {
+        const result = await runAtomCommand(
+          appAtomRegistry,
+          threadEnvironment.unarchive,
+          { environmentId, input: { threadId: ref.threadId } },
+          { reportFailure: false },
+        );
+        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      }
+      if (row?.settledOverride === "settled") {
+        const result = await runAtomCommand(
+          appAtomRegistry,
+          threadEnvironment.unsettle,
+          { environmentId, input: { threadId: ref.threadId, reason: "user" } },
+          { reportFailure: false },
+        );
+        if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+      }
+    }
+    return ref;
+  }
   const draft = match && store.getDraftSession(match.target.draftId);
   const ref = { environmentId, threadId: draft?.threadId ?? newThreadId() };
   const { modelSelection, runtimeMode } = launcherThreadDefaults(project);

@@ -34,7 +34,7 @@ import {
 import { isLauncherIndex } from "~/lib/appLauncher";
 import { Button } from "../ui/button";
 import { Spinner } from "../ui/spinner";
-import { setEditor, useLibrary } from "./library";
+import { attachBuildThread, isLocalApp, setEditor, useLibrary, type LocalApp } from "./library";
 import { editableAppProject } from "~/lib/editableAppProject";
 import { resolveAppInstallThread } from "./installSession";
 import { isExternalNativeApp } from "./nativeExternalClient";
@@ -71,6 +71,11 @@ export function LauncherLanding() {
         tab={`editor:${editor.app.id}`}
         name={editor.app.name}
         buildThread={editor.buildThread}
+        unfinished={
+          isLocalApp(editor.app) && !editor.app.saved && !editor.app.hasPreview && !editor.url
+            ? editor.app
+            : undefined
+        }
         openingJobs={editor.openingJobs}
         entry={null}
       />
@@ -114,7 +119,9 @@ function AppRecent({
   entry,
   openingJobs,
   buildThread,
+  unfinished,
 }: {
+  unfinished?: LocalApp | undefined;
   buildThread?: string | undefined;
   tab: LauncherTabKey;
   name: string;
@@ -145,7 +152,11 @@ function AppRecent({
       const project = bound?.project ?? (await scratch.openScratchProject(environment));
       if (!current()) return;
       if (!project) return null;
-      ref = await appThread(project, tab, name, entry, bound?.project.id, buildThread);
+      const recover = unfinished && bound ? (buildThread ?? null) : undefined;
+      ref = await appThread(project, tab, name, entry, bound?.project.id, recover);
+      if (!current()) return;
+      if (unfinished && bound && scopedThreadKey(ref) !== buildThread)
+        await attachBuildThread(unfinished, scopedThreadKey(ref));
       if (!current()) return;
       if (bound?.workspace && id && takeFreshAppThread(ref)) {
         setEditor(id, true, { source: bound.workspace });
@@ -155,6 +166,7 @@ function AppRecent({
     const saved = readThreadLayout(key);
     if (saved && !useLauncherThreads.getState().has(key)) visitThreadTabs(key, saved);
     const chat =
+      !!unfinished ||
       key === buildThread ||
       (openingJobs && bindOpeningModJobs(modJobStore, openingJobs, ref)) ||
       (useLauncherThreads.getState().get(key)?.chat ??

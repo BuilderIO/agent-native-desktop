@@ -484,6 +484,7 @@ export const sourceRequest = Schema.Struct({
     "cliRemoveMod",
     "appOpened",
     "localWorkspace",
+    "localOpenPreview",
     "localPreview",
     "localOpen",
     "localSave",
@@ -3883,9 +3884,11 @@ export function createSourceLauncher(
             ...(caps?.downloads ? { downloads: true } : {}),
           };
         }
+        case "localOpenPreview":
         case "localPreview": {
           await github.assertAllowed(id, true);
-          const url = await apps.preview(id);
+          const url =
+            action === "localOpenPreview" ? await apps.openPreview(id) : await apps.preview(id);
           const caps = await apps.capabilities(id, "preview");
           return {
             url,

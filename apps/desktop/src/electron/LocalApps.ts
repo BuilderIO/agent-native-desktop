@@ -419,6 +419,8 @@ async function readState(dir: string, file = "editions.json"): Promise<State> {
     if (source !== undefined && (typeof source !== "string" || !/^s[a-f0-9]{24}$/.test(source)))
       throw new Error("Invalid local app source snapshot.");
   }
+  if (typeof state.buildThread !== "string" || !/^[^:]+:.+$/.test(state.buildThread))
+    delete state.buildThread;
   if (state.displayName !== undefined) appName(state.displayName);
   for (const edition of [state.saved, state.previous, state.preview]) {
     if (!edition) continue;
@@ -750,6 +752,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
               updatedAt: item.state.updatedAt,
               canRollback: false,
               draft: true,
+              ...(item.state.preview && item.state.buildThread ? { hasPreview: true } : {}),
               ...(item.state.buildThread ? { buildThread: item.state.buildThread } : {}),
             });
         }
@@ -758,7 +761,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
     },
 
     startBuild: change(async (dir, state, _id, buildThread: string) => {
-      if (state.saved || state.buildThread) return;
+      if (state.saved || state.buildThread === buildThread) return;
       await publish(dir, state, { ...state, buildThread });
     }),
 
@@ -909,6 +912,12 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       if (captured.digest !== saved.digest || !phoneCompatible(captured.capabilities))
         throw new Error("Stored app files changed");
       return { files, headers: buildHeaders("'none'", captured.capabilities) };
+    },
+
+    async openPreview(id: string) {
+      const { state } = await project(id);
+      if (!state.preview || state.saved) throw new Error("Missing app preview.");
+      return url(id, state.preview.id);
     },
 
     async open(id: string) {

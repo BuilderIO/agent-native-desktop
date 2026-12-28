@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { StoreInstallCount, communityInstallItem } from "./StoreInstallCount";
 import { ReportListing } from "./ReportListing";
 import { AppGetProgress, usePendingAppInstall } from "./AppGetProgress";
@@ -280,7 +281,7 @@ function AgentSetup({
       onSettled?.({ status: "opened" });
       await nav({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
       if (signal?.aborted) return;
-      startLocalApp(id, undefined, importedName);
+      startLocalApp(id, undefined, importedName, scopedThreadKey(ref));
       close();
     } catch (e) {
       if (!signal?.aborted) fail(formatLauncherError(e, gt`Could not start the agent.`));

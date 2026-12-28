@@ -3902,15 +3902,22 @@ export default function ChatView(props: ChatViewProps) {
     }),
   );
   // Sending to a provider that is not installed or signed in only starts a run that fails.
+  const buildNeedsConnection =
+    editorTab?.buildThread === routeThreadKey &&
+    (!selectedProviderEntry ||
+      !selectedProviderEntry.enabled ||
+      !selectedProviderEntry.installed ||
+      activeProviderStatus?.auth.status === "unauthenticated");
   const providerRequiresSetup =
-    phase !== "running" &&
-    multipleModelSelections === null &&
-    (activeProviderStatus === null
-      ? serverConfig !== null &&
-        lockedProvider === null &&
-        connected.length === 0 &&
-        (!checking || checkTimedOut === true)
-      : welcomeSetupFor(activeProviderStatus) !== null);
+    buildNeedsConnection ||
+    (phase !== "running" &&
+      multipleModelSelections === null &&
+      (activeProviderStatus === null
+        ? serverConfig !== null &&
+          lockedProvider === null &&
+          connected.length === 0 &&
+          (!checking || checkTimedOut === true)
+        : welcomeSetupFor(activeProviderStatus) !== null));
   const providerNeedsSetup = canManageProviders && providerRequiresSetup;
   const connectAiBeforeSend = useConnectAiBeforeSend({
     environmentId,
@@ -3926,14 +3933,37 @@ export default function ChatView(props: ChatViewProps) {
     serverRuntime.status === "failed";
   const resumeAvailable =
     canResume && (!transportRetry || !providerRequiresSetup) && missingWorkspace === null;
+  const heldBuildRun =
+    editorTab?.buildThread === routeThreadKey
+      ? serverProjection?.runs.find((run) => run.status === "queued" && run.queueHeld)?.id
+      : undefined;
+  const stoppedBuild =
+    editorTab?.buildThread === routeThreadKey &&
+    serverProjection &&
+    !isWorking &&
+    (heldBuildRun ||
+      !activeLatestRun ||
+      activeLatestRun.status === "interrupted" ||
+      activeLatestRun.status === "cancelled" ||
+      activeLatestRun.status === "failed")
+      ? editorTab.app
+      : null;
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
     currentRouteThreadKeyRef,
     activeThread,
-    resumableRunId,
+    resumableRunId:
+      stoppedBuild && activeLatestRun?.runId !== resumableRunId ? null : resumableRunId,
     transportRetry,
     canResume: resumeAvailable,
+    build: stoppedBuild
+      ? {
+          expectedRun: activeLatestRun?.runId ?? null,
+          held: heldBuildRun,
+          connect: providerNeedsSetup ? connectAiBeforeSend : undefined,
+        }
+      : undefined,
     isSendBusy,
     isRevertingCheckpoint,
     threadDetailLoading,
@@ -4131,14 +4161,6 @@ export default function ChatView(props: ChatViewProps) {
   };
   const sendPreviewAnnotationStable = useStableCallback(sendPreviewAnnotation);
   const onComposerResumeStable = useStableCallback(onResume);
-  const stoppedBuild =
-    editorTab?.buildThread === routeThreadKey &&
-    !isWorking &&
-    (activeLatestRun?.status === "interrupted" ||
-      activeLatestRun?.status === "cancelled" ||
-      activeLatestRun?.status === "failed")
-      ? editorTab.app
-      : null;
   const onComposerCompactContextStable = useStableCallback(onCompactContext);
   // Rebuilt on every item update but only read from key handlers, so the composer can skip those.
   const readPromptHistoryStable = useStableCallback(readPromptHistory);
@@ -5125,19 +5147,11 @@ export default function ChatView(props: ChatViewProps) {
                                       !!missingWorkspace ||
                                       !!activePendingApproval ||
                                       !!activePendingUserInput ||
-                                      (resumableRunId !== null && !resumeAvailable)
+                                      (providerRequiresSetup && !canManageProviders)
                                     }
-                                    onClick={() => {
-                                      if (resumableRunId !== null) void onResume();
-                                      else
-                                        void deliverAppChat({
-                                          prompt: gt`Continue`,
-                                          submit: true,
-                                          reveal: true,
-                                        });
-                                    }}
+                                    onClick={() => void onResume()}
                                   >
-                                    {gt`Resume`}
+                                    {providerNeedsSetup ? gt`Connect AI` : gt`Resume`}
                                   </Button>
                                 </>
                               ),

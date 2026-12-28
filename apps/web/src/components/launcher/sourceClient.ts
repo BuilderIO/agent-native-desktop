@@ -166,6 +166,7 @@ type Request = {
     | "cliOpen"
     | "cliRemoveMod"
     | "localWorkspace"
+    | "localOpenPreview"
     | "localPreview"
     | "localOpen"
     | "localSave"
@@ -575,6 +576,7 @@ type Reply = Partial<SourceStatus> & {
     updatedAt: number;
     canRollback: boolean;
     draft?: boolean;
+    hasPreview?: boolean;
     buildThread?: string;
   }>;
   url?: string;

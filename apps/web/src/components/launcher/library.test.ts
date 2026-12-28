@@ -404,6 +404,19 @@ it("restores an installed editor after restart and skips uninstalled editors", a
   expect(ensure).toHaveBeenCalledTimes(2);
 });
 
+it("retries a failed build chat write before attaching the tab", async () => {
+  setup();
+  const source = vi.fn().mockRejectedValueOnce(new Error("busy")).mockResolvedValue({});
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  library.startLocalApp("daymark");
+  const app = library.liveTab("local:daymark")!.app;
+  if (!library.isLocalApp(app)) throw new Error("Missing app");
+  await library.attachBuildThread(app, "local:build");
+  expect(source).toHaveBeenCalledTimes(2);
+  expect(library.liveTab(app.id)?.buildThread).toBe("local:build");
+});
+
 it("restores a saved local app by ID and keeps a neighboring draft mounted", async () => {
   setup();
   const apps = [

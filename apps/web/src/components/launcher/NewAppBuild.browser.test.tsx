@@ -18,7 +18,7 @@ import { act } from "../../../test/render";
 import { DraftId, useComposerDraftStore } from "~/composerDraftStore";
 import { page, userEvent } from "vite-plus/test/browser";
 import { provideEditableAppProject } from "~/lib/editableAppProject";
-import { readProject, waitForThreadShell } from "~/state/entities";
+import { readProject, readThreadShell, waitForThreadShell } from "~/state/entities";
 import { readThreadLayout } from "~/appChatStore";
 
 vi.mock(
@@ -41,6 +41,7 @@ vi.mock("./publicationChat", () => ({
 }));
 const mock = vi.hoisted(() => ({
   saves: 0,
+  remove: vi.fn(),
   buildThread: "",
   preview: vi.fn(async () => ({ url: "data:text/html,<h1>Reading list</h1>" })),
 }));
@@ -56,6 +57,7 @@ vi.mock("./sourceClient", async (original) => ({
       mock.saves++;
       return { changed: true };
     }
+    if (action === "localRemove") return mock.remove();
     if (action === "localOpen") return { url: "data:text/html,<h1>Saved reading list</h1>" };
     if (action === "localList" && mock.buildThread)
       return {
@@ -296,10 +298,25 @@ it("reopens an interrupted build from My Apps and resumes the original run", asy
   });
   await expect.element(page.getByText("Build failed", { exact: true })).toBeVisible();
   expect(mock.preview).not.toHaveBeenCalled();
+  await act(() => {
+    useComposerDraftStore.getState().setPrompt(ref, "Keep this idea");
+  });
+  await button("Resume").click();
+  await vi.waitFor(() =>
+    expect(dispatchedCommands()).toContainEqual(
+      expect.objectContaining({ threadId: history.id, expectedStoppedRunId: failed.id }),
+    ),
+  );
+  expect(useComposerDraftStore.getState().getComposerDraft(ref)?.prompt).toBe("Keep this idea");
+  await button("Delete").click();
+  await expect.element(button("Remove")).toBeVisible();
   const completed = threadWithHistory("daymark", 3).runs[2]!;
   await act(async () => {
     launchFakeThread({ ...retry, runs: [run, failed, completed] });
     await emitThreadEvent(history.id, { type: "run.created", payload: completed });
   });
+  await vi.waitFor(() => expect(readThreadShell(ref)?.latestRun?.runId).toBe(completed.id));
+  await button("Remove").click();
   await expect.element(button("Keep")).toBeEnabled();
+  expect(mock.remove).not.toHaveBeenCalled();
 });

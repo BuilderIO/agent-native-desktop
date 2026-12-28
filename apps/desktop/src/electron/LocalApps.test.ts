@@ -235,6 +235,15 @@ it("keeps the first build chat discoverable across restarts even before the firs
   const file = join(workspace, "public/partial.js");
   await NodeFSP.writeFile(file, "unfinished");
   expect(await launcher(root.path).list()).toMatchObject([{ id, buildThread: "local:daymark" }]);
+  const index = join(workspace, "public/index.html");
+  await NodeFSP.writeFile(index, "working");
+  const preview = await reopened.preview(id);
+  await NodeFSP.writeFile(index, "unfinished");
+  const cold = launcher(root.path);
+  expect(await cold.openPreview(id)).toBe(preview);
+  expect(await (await cold.serve(new Request(preview))).text()).toBe("working");
+  await reopened.startBuild(id, "local:replacement");
+  expect(await apps.list()).toMatchObject([{ id, buildThread: "local:replacement" }]);
   await reopened.remove(id);
   expect(await apps.list()).toEqual([]);
   expect(await NodeFSP.readFile(file, "utf8")).toBe("unfinished");

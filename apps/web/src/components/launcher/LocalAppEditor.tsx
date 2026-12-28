@@ -243,16 +243,21 @@ export function LocalAppEditor({
   const thread = useQuietThreadShell(threadRef);
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const [rename, setRename] = useState<string | null>(null);
-  const [preview, setPreview] = useState("");
-  const [previewCoi, setPreviewCoi] = useState(false);
-  const [previewDownloads, setPreviewDownloads] = useState(false);
-  const [canSave, setCanSave] = useState(false);
+  const restored = !app.saved && app.hasPreview ? url : "";
+  const [preview, setPreview] = useState(restored);
+  const [previewCoi, setPreviewCoi] = useState(!!restored && crossOriginIsolated);
+  const [previewDownloads, setPreviewDownloads] = useState(!!restored && downloads);
+  const [canSave, setCanSave] = useState(!!restored);
   const [blockedUpdate, setBlockedUpdate] = useState(false);
   const [blocked, setBlocked] = useState(!!app.blocked);
   const restricted = blocked || blockedUpdate;
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The app pane is hidden until its first preview loads.
+  useEffect(() => {
+    if (error && attached && !visible) toastManager.add({ type: "error", title: error });
+  }, [error, attached, visible]);
   const primary = usePrimaryEnvironmentId();
   const project = useProject(
     thread && threadRef
@@ -287,19 +292,26 @@ export function LocalAppEditor({
     });
   }
 
-  const promotedKey =
-    buildDraft && promoted && thread?.latestRun ? scopedThreadKey(promoted) : null;
+  const promotedKey = buildDraft && promoted ? scopedThreadKey(promoted) : app.buildThread;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist the promoted chat with its workspace before the agent writes any files.
   useEffect(() => {
-    if (!promotedKey || buildThread || app.saved || liveTab(app.id)?.app !== app) return;
-    attachBuildThread(app, promotedKey);
-    void source({ action: "localStartBuild", id, buildThread: promotedKey }).catch(() => {
+    if (
+      !promotedKey ||
+      buildThread ||
+      app.hasPreview ||
+      preview ||
+      url ||
+      app.saved ||
+      liveTab(app.id)?.app !== app
+    )
+      return;
+    void attachBuildThread(app, promotedKey).catch(() => {
       toastManager.add({
         type: "error",
         title: gt`Couldn’t finish this step. Try again or review your changes.`,
       });
     });
-  }, [app, buildThread, promotedKey, gt, id]);
+  }, [app, buildThread, promotedKey, preview, url, gt]);
 
   // A completed turn can be a question or a plan. Only a validated snapshot
   // from this draft's own promoted thread may open the preview.
@@ -441,7 +453,10 @@ export function LocalAppEditor({
         if (!current || stopIfBlocked(err)) return;
         const cleaned = safeLocalError(err, "");
         // No index yet (e.g. a question or plan turn): wait for the next turn without alerting.
-        if (/Create public\/index\.html/i.test(formatLauncherError(err, ""))) return;
+        if (/Create public\/index\.html/i.test(formatLauncherError(err, ""))) {
+          if (!buildDraft) setError(gt`Build failed`);
+          return;
+        }
         if (requested.current?.run !== buildRun || requested.current.recovering) return;
         requested.current.recovering = true;
         void recoverBuild(cleaned || gt`Build failed`, buildRun);
@@ -450,7 +465,7 @@ export function LocalAppEditor({
     return () => {
       current = false;
     };
-  }, [buildRun, id, gt, recoverBuild, stopIfBlocked]);
+  }, [buildDraft, buildRun, id, gt, recoverBuild, stopIfBlocked]);
   const staged = ready?.run === buildRun ? ready.edition : null;
   const acceptVerifiedPreview = useStableCallback((next: LocalAppEdition) => {
     acceptPreview(next);
@@ -781,6 +796,28 @@ export function LocalAppEditor({
       async () => {
         if (action === "localSave") setCanSave(false);
         else if (!(await confirmChange(action))) return;
+        if (
+          (action === "localRemove" || action === "localDiscard") &&
+          !app.saved &&
+          threadRef &&
+          buildThread
+        ) {
+          const latest = readThreadShell(threadRef);
+          if (
+            !latest ||
+            threadRuntimeIsActive(latest.runtime) ||
+            latest.latestRun?.runId !== thread?.latestRun?.runId ||
+            liveTab(app.id)?.app !== app
+          ) {
+            toastManager.add({
+              type: "warning",
+              title: threadRuntimeIsActive(latest?.runtime)
+                ? gt({ context: "agent status" })`Running`
+                : gt`Your edits changed. Review them again before discarding.`,
+            });
+            return;
+          }
+        }
         const attempt = ++generation.current;
         let changed = false;
         if (action === "localSave") {

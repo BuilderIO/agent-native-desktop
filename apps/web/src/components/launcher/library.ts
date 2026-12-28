@@ -580,6 +580,7 @@ type Library = {
 };
 export type LocalApp = ArtcraftApp & {
   buildThread?: string;
+  hasPreview?: boolean;
   localId: string;
   blocked?: boolean;
   isPrivate?: boolean;
@@ -615,6 +616,7 @@ export async function readLocalApps() {
     .filter((app) => !isDesktopHostId(app.id))
     .map((app) => {
       const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
+      if (app.draft && app.hasPreview) entry.hasPreview = true;
       if (app.draft && app.buildThread) entry.buildThread = app.buildThread;
       if (app.isPrivate) entry.isPrivate = true;
       return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
@@ -1453,8 +1455,14 @@ export async function createNewApp(chat: (workspace: string, prompt: string) => 
   }
 }
 
-export function startLocalApp(id: string, buildDraft?: DraftId, name?: string) {
+export function startLocalApp(
+  id: string,
+  buildDraft?: DraftId,
+  name?: string,
+  importedThread?: string,
+) {
   const app = localApp(id, name?.trim() || m(msg("New app")), false);
+  if (importedThread) app.buildThread = importedThread;
   patch({
     tabs: [...session.tabs, { app, url: "", version: "", buildDraft }],
     active: app.id,
@@ -1492,7 +1500,7 @@ export interface LocalAppEdition {
 }
 
 export async function localAppEdition(
-  action: "localOpen" | "localPreview",
+  action: "localOpen" | "localPreview" | "localOpenPreview",
   id: string,
 ): Promise<LocalAppEdition> {
   const reply = await source({ action, id });
@@ -1546,9 +1554,11 @@ async function loadLocalTab(app: LocalApp): Promise<Tab> {
         if (!workspace) throw error;
         return { url: "", crossOriginIsolated: false, downloads: false };
       })
-    : { url: "", crossOriginIsolated: false, downloads: false };
+    : app.hasPreview
+      ? await localAppEdition("localOpenPreview", app.localId)
+      : { url: "", crossOriginIsolated: false, downloads: false };
   return {
-    buildThread: app.buildThread,
+    buildThread: app.hasPreview ? undefined : app.buildThread,
     app: "blocked" in edition ? { ...app, blocked: true } : app,
     url: edition.url,
     version: "",
@@ -1607,12 +1617,23 @@ export async function openLocalApp(app: LocalApp, publish = false) {
       return;
     }
   }
+  const mounted = liveTab(app.id);
+  if (
+    mounted &&
+    !app.saved &&
+    isLocalApp(mounted.app) &&
+    (mounted.app.name !== app.name || mounted.app.hasPreview !== app.hasPreview)
+  )
+    updateLocalApp(app, mounted.url);
   recordLaunch(app.id, "local");
   setEditor(app.id);
   if (publish && canPublishApp(app)) patch({ appPublication: "prepare" });
 }
 
-export function attachBuildThread(app: LocalApp, buildThread: string) {
+export async function attachBuildThread(app: LocalApp, buildThread: string) {
+  const persist = () => source({ action: "localStartBuild", id: app.localId, buildThread });
+  await persist().catch(persist);
+  if (liveTab(app.id)?.app !== app) return;
   patch({
     tabs: session.tabs.map((tab) => (tab.app === app ? { ...tab, buildThread } : tab)),
   });
