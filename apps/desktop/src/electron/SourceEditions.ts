@@ -63,6 +63,7 @@ const source = "apps/web/src";
 const maxPatch = 2 * 1024 * 1024;
 
 interface Edition {
+  origins?: PersonalEdition["origins"];
   personal?: boolean;
   id: string;
   digest: string;
@@ -281,16 +282,20 @@ export function createSourceEditions(
   // Names the version the next published save creates. Mutations are serialized.
   let checkpointTitle: string | undefined;
   let restoredFrom: string | undefined;
+  let restoring: PersonalEdition["origins"];
   async function publish(old: State, next: State) {
-    if (old.saved && old.saved.id !== next.saved?.id)
-      await community?.archive("t3", old.saved.sourceDigest);
+    const switching =
+      old.saved?.id !== next.saved?.id || old.saved?.origins !== next.saved?.origins;
+    if (switching) await community?.snapshot("t3", old, next, restoring);
     if (old.saved?.personal && next.saved && next.saved.id !== old.previous?.id)
       next.saved = { ...next.saved, personal: true };
     const stage = NodePath.join(root, NodeCrypto.randomUUID());
     await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
     try {
       await unchanged(old);
-      await NodeFSP.rename(stage, stateFile);
+      const commit = () => NodeFSP.rename(stage, stateFile);
+      if (switching && community) await community.publish("t3", next.saved, commit);
+      else await commit();
     } catch (error) {
       await NodeFSP.rm(stage, { force: true });
       throw error;
@@ -333,12 +338,14 @@ export function createSourceEditions(
         await book.record({
           ...entry,
           tree: await repo.savedTree(old.saved),
+          origins: next.previous?.id === old.saved.id ? next.previous.origins : old.saved.origins,
           personal: old.saved.personal,
           title: "Earlier changes",
         });
       await book.record({
         ...entry,
         tree: await repo.savedTree(next.saved),
+        origins: next.saved?.origins,
         personal: next.saved?.personal,
         title,
         restoredFrom,
@@ -853,7 +860,6 @@ export function createSourceEditions(
       saved: previous,
       skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
     });
-    await community?.restorePrevious("t3", previous);
     return previous ? dist(previous) : undefined;
   }
   async function discard(reviewedPatch?: string) {
@@ -1019,7 +1025,7 @@ export function createSourceEditions(
     const saved = await repo.savedTree(state.saved);
     const draft = await repo.snapshot();
     return {
-      checkpoints: await createCheckpoints(repo.git).entries(saved, baseTree),
+      checkpoints: await createCheckpoints(repo.git).entries(saved, baseTree, state.saved?.origins),
       dirty: draft !== saved,
       savedDigest: state.saved
         ? await history.authoredDigest(delta(state.saved)).catch(() => undefined)
@@ -1033,6 +1039,7 @@ export function createSourceEditions(
     const draft = await repo.snapshot();
     await createCheckpoints(repo.git).record({
       tree: draft,
+      origins: await community?.origins("t3", state.saved, draft !== saved),
       personal: state.saved?.personal,
       baseTree: await repo.savedTree(),
       baseRevision: state.active.revision,
@@ -1058,7 +1065,8 @@ export function createSourceEditions(
     if (state.saved.sourceDigest && NodeCrypto.hash("sha256", patch) !== state.saved.sourceDigest)
       throw new Error("The saved source patch is invalid.");
     validatePersonalPatch(patch, validPatch);
-    return { base: pin, patch };
+    const origins = await community?.origins("t3", state.saved);
+    return { base: pin, patch, ...(origins && { origins }) };
   }
 
   async function restoreCheckpoint(target: RestoreTarget) {
@@ -1070,14 +1078,28 @@ export function createSourceEditions(
     if (typeof target === "string") await verify(state.saved);
     const client = await restoreSource(target, state, repo, {
       ...(community && {
-        checkRestore: (patch: string) =>
-          community.checkRestore("t3", patch, state.saved?.sourceDigest),
-        savedId: async () => (await read()).saved?.id,
+        draftOrigins: () => community!.origins("t3", state.saved, true),
+        async sameSource(rows) {
+          if (
+            state.saved &&
+            rows &&
+            JSON.stringify(rows) !== JSON.stringify(state.saved.origins ?? [])
+          ) {
+            restoring = rows;
+            try {
+              await publish(state, { ...state, saved: { ...state.saved, origins: rows } });
+            } finally {
+              restoring = undefined;
+            }
+          } else if (await community?.pending("t3")) await community?.discard("t3");
+        },
+        checkRestore: community.checkRestore,
       }),
       personalEdition: () => personalEdition(state),
       valid: validPatch,
       history,
-      async build(patch, personal, title, from) {
+      async build(patch, personal, title, rows, from) {
+        restoring = rows;
         checkpointTitle = title;
         restoredFrom = from;
         try {
@@ -1085,6 +1107,7 @@ export function createSourceEditions(
         } finally {
           checkpointTitle = undefined;
           restoredFrom = undefined;
+          restoring = undefined;
         }
       },
     });
@@ -1267,6 +1290,7 @@ export function createSourceEditions(
     ),
     restoreCheckpoint: mutation((id: string) => restoreCheckpoint(id)),
     // Published pointers change atomically and replay retains the working edition. Opening it need not wait on a build.
+    savedModVersion: async () => (await read()).saved,
     phoneVersion: async () => (await read()).saved?.id,
     async phoneAssets(version: string) {
       const { saved } = await read();

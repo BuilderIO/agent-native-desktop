@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Community install records stay beside the launcher's local editions.
+import * as Schema from "effect/Schema";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -21,8 +22,10 @@ interface Ledger {
   /** A community change that is in an app's draft and not yet kept. */
   pending: Record<string, CommunityModOrigin>;
   installed: (CommunityModOrigin & { app: string })[];
-  /** The full saved patch identifies a version even after uninstall or a History rebuild. */
-  versions?: Record<string, CommunityModOrigin[]>;
+  /** Only one active Personal Apps revision per account and app. */
+  personal?: Record<string, { revision: string; origins: readonly CommunityModOrigin[] }>;
+  switching?: { app: string; edition: string | undefined; origins: readonly CommunityModOrigin[] };
+  mailSeparated?: boolean;
   /** The last revocation list that passed validation. Reopen may trust it offline; installs never do. */
   lastRevoked?: string[];
 }
@@ -30,19 +33,56 @@ export type CommunityInspection = ReturnType<typeof inspectModPatch>;
 
 export const patchSha = (patch: string) => NodeCrypto.hash("sha256", patch);
 
-export function createCommunitySafety(root: string, transport?: CommunityTransport) {
+export class BlockedModError extends Schema.TaggedError<BlockedModError>()("BlockedModError", {
+  message: Schema.String,
+}) {
+  static blocked() {
+    return new BlockedModError({
+      message: "A mod was blocked. Remove it in Apps & Mods before opening this app.",
+    });
+  }
+}
+
+type Origins = readonly CommunityModOrigin[];
+type Version = { id: string; origins?: Origins | undefined };
+
+function select(ledger: Ledger, app: string, origins: Origins) {
+  delete ledger.pending[app];
+  ledger.installed = ledger.installed.filter((row) => row.app !== app);
+  for (const origin of origins) ledger.installed.push({ ...origin, app });
+}
+
+export function createCommunitySafety(
+  root: string,
+  transport?: CommunityTransport,
+  activeVersion?: (app: string) => Promise<Version | undefined>,
+) {
   const file = NodePath.join(root, "community-mods.json");
   let queue: Promise<unknown> = Promise.resolve();
 
+  let placements: { ledger: Ledger; expires: number } | undefined;
   async function read(): Promise<Ledger> {
     try {
       const value = JSON.parse(await NodeFSP.readFile(file, "utf8")) as Partial<Ledger>;
-      return {
+      const ledger: Ledger = {
         pending: value.pending ?? {},
         installed: value.installed ?? [],
-        ...(value.versions && { versions: value.versions }),
+        ...(value.personal && { personal: value.personal }),
+        ...(value.mailSeparated && { mailSeparated: true }),
         ...(value.lastRevoked !== undefined && { lastRevoked: value.lastRevoked }),
       };
+      // A crash between the two renames leaves the edition pointer as the authority.
+      const change = value.switching;
+      if (change && activeVersion) {
+        const saved = await activeVersion(change.app);
+        // A same-tree restore replaces only metadata and retains its edition id.
+        if (
+          saved?.id === change.edition &&
+          JSON.stringify(saved?.origins ?? []) === JSON.stringify(change.origins)
+        )
+          select(ledger, change.app, change.origins);
+      }
+      return ledger;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return { pending: {}, installed: [] };
       // An unreadable ledger must not silently drop what has to be rechecked.
@@ -51,13 +91,18 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
       });
     }
   }
-  function update(change: (ledger: Ledger) => void) {
+  async function persist(ledger: Ledger) {
+    await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
+    await NodeFSP.writeFile(file + ".tmp", JSON.stringify(ledger), { mode: 0o600 });
+    await NodeFSP.rename(file + ".tmp", file);
+    placements = undefined;
+  }
+
+  function update(change: (ledger: Ledger) => void | Promise<void>) {
     const next = queue.then(async () => {
       const ledger = await read();
-      change(ledger);
-      await NodeFSP.mkdir(root, { recursive: true, mode: 0o700 });
-      await NodeFSP.writeFile(file + ".tmp", JSON.stringify(ledger), { mode: 0o600 });
-      await NodeFSP.rename(file + ".tmp", file);
+      await change(ledger);
+      await persist(ledger);
     });
     queue = next.catch(() => {});
     return next;
@@ -110,7 +155,9 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
       if ((error as { invalidRevocations?: unknown }).invalidRevocations) throw error;
       const known = validRevocations((await read()).lastRevoked);
       if (!known) throw error;
-      return new Set(known);
+      const tokens = new Set(known);
+      recent = { tokens, expires: performance.now() + 60_000 };
+      return tokens;
     }
   }
   const isRevoked = (
@@ -138,96 +185,143 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     return found;
   }
 
-  async function archive(app: string, digest?: string) {
-    if (!digest || digest === patchSha("")) return;
+  async function origins(app: string, saved: Version | undefined, draft = false): Promise<Origins> {
     await queue;
-    const key = app + ":" + digest;
     const ledger = await read();
-    if (ledger.versions?.[key] || !ledger.installed.some((row) => row.app === app)) return;
-    await update((next) => {
-      next.versions ??= {};
-      const rows = next.installed.filter((row) => row.app === app);
-      next.versions[key] ??= rows;
-      // Older installations predate the version index. A single-mod checkpoint can
-      // still be identified by its exact original or fitted patch.
-      for (const row of rows) {
-        next.versions[app + ":" + row.sha] ??= [row];
-        if (row.finalSha) next.versions[app + ":" + row.finalSha] ??= [row];
-      }
-    });
+    const rows = saved?.origins ?? ledger.installed.filter((row) => row.app === app);
+    const pending = draft && ledger.pending[app];
+    return pending ? [...rows, pending] : rows;
   }
 
-  function selectVersion(app: string, rows: CommunityModOrigin[], edition?: string) {
-    return update((ledger) => {
-      ledger.installed = ledger.installed.filter((row) => row.app !== app);
-      for (const [index, row] of rows.entries())
-        ledger.installed.push({
-          ...row,
-          app,
-          ...(edition && index === rows.length - 1 && { edition }),
-        });
-    });
+  async function assertInstalledAllowed(
+    installed: readonly Pick<CommunityModOrigin, "sha" | "revision" | "finalSha">[],
+    reuseRecent = false,
+  ) {
+    if (!installed.length) return;
+    const list =
+      reuseRecent && recent && performance.now() < recent.expires
+        ? recent.tokens
+        : await installedRevocations();
+    if (installed.some((origin) => isRevoked(list, origin))) throw BlockedModError.blocked();
   }
 
   return {
-    archive,
-    async restorePrevious(
+    assertInstalledAllowed,
+    origins,
+    async snapshot(
       app: string,
-      previous: { id: string; sourceDigest?: string } | undefined,
+      old: { saved?: Version | undefined; previous?: Version | undefined } | undefined,
+      next: { saved?: Version | undefined; previous?: Version | undefined },
+      restored?: Origins,
     ) {
-      if (!previous?.sourceDigest) return;
-      await queue;
-      const rows = (await read()).versions?.[app + ":" + previous.sourceDigest];
-      if (rows) await selectVersion(app, rows, previous.id);
+      const current = await origins(app, old?.saved);
+      if (next.previous && next.previous.id === old?.saved?.id)
+        next.previous = { ...next.previous, origins: current };
+      const saved = next.saved;
+      if (!saved) return;
+      const undo = saved.id === old?.previous?.id;
+      const rows =
+        restored ??
+        saved.origins ??
+        (undo
+          ? current.filter((row) => row.edition !== old?.saved?.id)
+          : await origins(app, old?.saved, true));
+      next.saved = {
+        ...saved,
+        origins: rows.map((row, index) =>
+          index === rows.length - 1 &&
+          (restored ||
+            !row.edition ||
+            (row.edition === old?.saved?.id && next.previous?.id !== old?.saved?.id))
+            ? { ...row, edition: saved.id }
+            : row,
+        ),
+      };
     },
-    // Older MailCraft installs used one app id for two independent checkouts.
-    async separateBrowserMail(browser: string, native?: string) {
+    // Write the source list before switching to code that needs it. Serializing the
+    // two file writes also keeps concurrent withdrawal reads off a half-changed app.
+    async publish(app: string, saved: Version | undefined, commit: () => Promise<void>) {
       await queue;
-      const belongs = (row: Ledger["installed"][number]) =>
-        row.app === "mailcraft" && (row.edition === browser || (!native && !row.edition));
-      if (!(await read()).installed.some(belongs)) return;
-      await update((ledger) => {
-        for (const row of ledger.installed.filter(belongs)) {
-          if (browser !== native) row.app = "mailcraft-browser";
-          else if (
-            !ledger.installed.some(
-              (other) => other.app === "mailcraft-browser" && other.sha === row.sha,
-            )
-          )
-            ledger.installed.push({ ...row, app: "mailcraft-browser" });
-        }
+      const rows = saved?.origins ?? [];
+      const ledger = await read();
+      if (!rows.length && !ledger.pending[app] && !ledger.installed.some((r) => r.app === app))
+        return commit();
+      let committed = false;
+      await update(async (next) => {
+        next.switching = { app, edition: saved?.id, origins: rows };
+        await persist(next);
+        await commit();
+        committed = true;
+        delete next.switching;
+        select(next, app, rows);
+      }).catch((error: unknown) => {
+        // The new edition is live. Its durable switch record can finish recovery on read.
+        if (!committed || !activeVersion) throw error;
       });
     },
-    async checkRestore(app: string, patch: string, currentDigest?: string) {
+    async forgetPersonal(owner: string, app: string, revision: string) {
+      await update((ledger) => {
+        const key = owner + ":" + app;
+        if (ledger.personal?.[key]?.revision === revision) delete ledger.personal[key];
+      });
+    },
+    rememberPersonal(owner: string, app: string, revision: string, rows: Origins) {
+      return update((ledger) => {
+        ledger.personal ??= {};
+        const key = owner + ":" + app;
+        ledger.personal[key] = { revision, origins: rows };
+      });
+    },
+    async personalOrigins(owner: string, app: string, revision: string) {
       await queue;
-      const digest = patchSha(patch);
+      const saved = (await read()).personal?.[owner + ":" + app];
+      return saved?.revision === revision ? saved.origins : undefined;
+    },
+    // The old Mac launcher used one key. Browser saves predate the Mac switch;
+    // editionless legacy rows and the whole stack up to its browser tip belong there.
+    async separateBrowserMail(browser: string, native?: string) {
+      await queue;
       const ledger = await read();
-      const rows =
-        digest === currentDigest
-          ? ledger.installed.filter((row) => row.app === app)
-          : (ledger.versions?.[app + ":" + digest] ?? []);
-      if (patch && (rows.length || transport)) {
-        const list = await installedRevocations();
-        if (list.has(digest) || rows.some((row) => isRevoked(list, row)))
-          throw new Error("A mod was blocked. Remove it in Apps & Mods before opening this app.");
-      }
-      // A failed build must leave the current version's protections in place.
-      return (edition?: string) => selectVersion(app, rows, edition);
+      if (ledger.mailSeparated || !ledger.installed.some((row) => row.app === "mailcraft")) return;
+      await update((next) => {
+        const end = next.installed.findLastIndex(
+          (row) => row.app === "mailcraft" && row.edition === browser,
+        );
+        const rows = next.installed.filter(
+          (row, i) =>
+            row.app === "mailcraft" &&
+            (!native ||
+              !row.edition ||
+              (i <= end && row.edition !== native) ||
+              row.edition === browser),
+        );
+        for (const row of rows) {
+          if (native && row.edition === native)
+            next.installed.push({ ...row, app: "mailcraft-browser" });
+          else row.app = "mailcraft-browser";
+        }
+        next.mailSeparated = true;
+      });
+    },
+    async checkRestore(patch: string, rows: Origins, personal: boolean) {
+      if (!patch || (!rows.length && !personal)) return;
+      const list = await installedRevocations();
+      if (list.has(patchSha(patch)) || rows.some((row) => isRevoked(list, row)))
+        throw BlockedModError.blocked();
     },
     check,
     /** Only the withdrawn-mod list. The full-source route leaves content blocking to an-mod. */
     checkRevoked,
     async assertAllowed(app: string, reuseRecent = false) {
       await queue;
-      const installed = (await read()).installed.filter((item) => item.app === app);
-      if (!installed.length) return;
-      const list =
-        reuseRecent && recent && performance.now() < recent.expires
-          ? recent.tokens
-          : await installedRevocations();
-      if (installed.some((origin) => isRevoked(list, origin))) {
-        throw new Error("A mod was blocked. Remove it in Apps & Mods before opening this app.");
-      }
+      const ledger =
+        reuseRecent && placements && performance.now() < placements.expires
+          ? placements.ledger
+          : await read();
+      const installed = ledger.installed.filter((item) => item.app === app);
+      if (reuseRecent && (!installed.length || (recent && performance.now() < recent.expires)))
+        placements = { ledger, expires: recent?.expires ?? performance.now() + 60_000 };
+      await assertInstalledAllowed(installed, reuseRecent);
     },
     async pending(app: string) {
       await queue;
@@ -304,5 +398,5 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
 
 export type CommunityVersions = Pick<
   ReturnType<typeof createCommunitySafety>,
-  "archive" | "checkRestore" | "restorePrevious"
+  "origins" | "snapshot" | "checkRestore" | "publish" | "discard" | "pending"
 >;

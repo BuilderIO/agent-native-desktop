@@ -828,6 +828,110 @@ it("does not reveal a tab hidden while its withdrawal check was running", async 
   }
 });
 
+it.each(["opencode", "actual-budget", "hyperframes"] as const)(
+  "keeps clean %s sessions alive through transient open and bounds failures and recovers",
+  async (id) => {
+    editorHooks.wrap = (editions) => ({
+      ...editions,
+      activeDist: async () => ({ dir: "fixture", id: "saved", preview: false, original: false }),
+    });
+    using studio = vi.spyOn(HyperFrames, "createHyperFrames");
+    using code = vi.spyOn(OpenCode, "createOpenCode");
+    using isolated = vi.spyOn(Isolated, "createIsolatedEditorTab");
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "tab-transient-"),
+    );
+    const sha = "c".repeat(64);
+    const ledgerPath = NodePath.join(root.path, "community-mods.json");
+    const validLedger = JSON.stringify({
+      installed: [{ app: id, sha, title: "Compact" }],
+    });
+    await NodeFSP.writeFile(ledgerPath, validLedger);
+    let mode: "down" | "captive" | "clean" | "revoked" = "down";
+    const app = createSourceLauncher(
+      root.path,
+      "t3code://app",
+      undefined,
+      true,
+      undefined,
+      undefined,
+      async () => {
+        if (mode === "down") throw new Error("offline");
+        if (mode === "captive") return { status: 200, json: { revoked: ["captive"] } };
+        return { status: 200, json: { revoked: mode === "revoked" ? [sha] : [] } };
+      },
+    );
+    try {
+      const tab = (
+        id === "hyperframes"
+          ? studio.mock.results[0]!.value
+          : id === "opencode"
+            ? code.mock.results[0]!.value
+            : isolated.mock.results[0]!.value
+      ) as ReturnType<typeof OpenCode.createOpenCode>;
+      const resolveActive =
+        id === "hyperframes"
+          ? studio.mock.calls[0]![1]!.activeFrontendDist!
+          : id === "opencode"
+            ? code.mock.calls[0]![1]!.activeFrontendDist!
+            : isolated.mock.calls[0]![0].activeDist;
+      const session = Symbol(id);
+      using _token = vi.spyOn(tab, "sessionToken").mockReturnValue(session);
+      using open = vi.spyOn(tab, "open").mockResolvedValue({ version: "saved" });
+      using close = vi.spyOn(tab, "close").mockResolvedValue(false);
+      using bounds = vi.spyOn(tab, "bounds").mockImplementation(() => {});
+      const owner = windowOwner();
+      const rect = { x: 0, y: 0, width: 800, height: 600 };
+
+      await expect(app.handle({ action: "bounds", id, rect }, owner)).resolves.toEqual({});
+      await expect(app.handle({ action: "open", id }, owner)).rejects.toThrow("Could not check");
+      await expect(resolveActive()).rejects.toThrow("Could not check");
+
+      mode = "captive";
+      await expect(app.handle({ action: "bounds", id, rect }, owner)).resolves.toEqual({});
+      await expect(app.handle({ action: "open", id }, owner)).rejects.toThrow("Could not check");
+      await expect(resolveActive()).rejects.toThrow("Could not check");
+
+      mode = "clean";
+      await NodeFSP.writeFile(ledgerPath, "{");
+      await expect(app.handle({ action: "bounds", id, rect }, owner)).resolves.toEqual({});
+      await expect(app.handle({ action: "open", id }, owner)).rejects.toThrow("Could not read");
+      await expect(resolveActive()).rejects.toThrow("Could not read");
+
+      expect(bounds).toHaveBeenCalledTimes(3);
+      for (const call of bounds.mock.calls) expect(call).toEqual([owner, rect]);
+      bounds.mockClear();
+      expect(close).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+
+      await NodeFSP.writeFile(ledgerPath, validLedger);
+      await expect(app.handle({ action: "bounds", id, rect }, owner)).resolves.toEqual({});
+      expect(bounds).toHaveBeenCalledExactlyOnceWith(owner, rect);
+      await expect(app.handle({ action: "open", id }, owner)).resolves.toEqual({
+        version: "saved",
+      });
+      expect(open).toHaveBeenCalledExactlyOnceWith(owner);
+      await expect(resolveActive()).resolves.toMatchObject({ id: "saved" });
+
+      mode = "revoked";
+      await expect(app.handle({ action: "open", id }, owner)).rejects.toThrow("A mod was blocked");
+      await expect(app.handle({ action: "bounds", id, rect }, owner)).resolves.toMatchObject({
+        blocked: true,
+      });
+      expect(bounds).toHaveBeenLastCalledWith(owner, null);
+      expect(bounds).toHaveBeenCalledTimes(2);
+      if (id === "hyperframes") {
+        expect(close).toHaveBeenCalledExactlyOnceWith({ confirm: true, expectedSession: session });
+        expect(open).toHaveBeenCalledOnce();
+      } else {
+        expect(close).not.toHaveBeenCalled();
+      }
+    } finally {
+      await app.dispose();
+    }
+  },
+);
+
 it("checks a withdrawn commit before handing saved files to native tabs", async () => {
   let edition: "saved" | "original" | "none" = "saved";
   editorHooks.wrap = (editions) => ({

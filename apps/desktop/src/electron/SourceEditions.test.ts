@@ -1333,6 +1333,52 @@ it("never reports a clean history when the private snapshot is locked", async ()
   expect(await NodeFSP.readFile(css, "utf8")).toContain("blue");
 });
 
+it("binds unkept and edited checkpoints to their actual commit, even with identical patches", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "draft-history-"),
+  );
+  const { pin, css } = await setup(root.path);
+  const first = "a".repeat(40);
+  const second = "b".repeat(40);
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(root.path, async () => ({ status: 200, json: { revoked } }));
+  const engine = createSourceEditions(root.path, pin, undefined, safety);
+  const stage = async (revision: string) => {
+    const patch = await engine.apply(addition(), true);
+    await safety.begin("t3", { title: "Theme", sha: patchSha(patch), revision });
+    return patch;
+  };
+  await stage(first);
+  await engine.saveCheckpoint();
+  const draft = (await engine.checkpoints()).checkpoints[0]!.id;
+  await engine.restoreCheckpoint("original");
+  await safety.discard("t3");
+  const patch = await stage(second);
+  await engine.preview(patch);
+  await engine.save();
+  await safety.keep("t3", await engine.phoneVersion());
+  const kept = (await engine.checkpoints()).checkpoints[0]!.id;
+  expect(kept).not.toBe(draft);
+  await NodeFSP.writeFile(css, "body { color: red; }\n");
+  await engine.restoreCheckpoint("original");
+  const edited = (await engine.checkpoints()).checkpoints.find(
+    (row) => row.title === "Before restoring Original",
+  )!;
+  revoked = [second];
+  await expect(engine.restoreCheckpoint(kept)).rejects.toThrow("blocked");
+  await expect(engine.restoreCheckpoint(edited.id)).rejects.toThrow("blocked");
+  await engine.restoreCheckpoint(draft);
+  await safety.assertAllowed("t3");
+  revoked = [first];
+  await expect(engine.restoreCheckpoint(draft)).rejects.toThrow("blocked");
+  // Identical files still need the newly selected commit.
+  await engine.restoreCheckpoint(kept);
+  expect((await engine.checkpoints()).checkpoints.find((entry) => entry.current)?.id).toBe(kept);
+  await safety.assertAllowed("t3");
+  revoked = [second];
+  await expect(safety.assertAllowed("t3")).rejects.toThrow("blocked");
+});
+
 it("checks withdrawn commits before History and Personal Apps restore even after rollback", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "restore-mod-"),
@@ -1344,9 +1390,9 @@ it("checks withdrawn commits before History and Personal Apps restore even after
   const reopen = () => createSourceEditions(root.path, pin, undefined, safety);
   const engine = reopen();
   const patch = await engine.apply(addition(), true);
+  await safety.begin("t3", { sha: patchSha(patch), title: "First", revision });
   await engine.preview(patch);
   await engine.save();
-  await safety.begin("t3", { sha: patchSha(patch), title: "First", revision });
   await safety.keep("t3", await engine.phoneVersion());
   const saved = await engine.personalEdition();
   const first = (await engine.checkpoints()).checkpoints[0]!;

@@ -156,6 +156,7 @@ export class BuildDiskSpaceError extends ReviewedError {
 }
 
 interface Edition {
+  origins?: PersonalEdition["origins"];
   mailCraftHash?: string;
   personal?: boolean;
   id: string;
@@ -248,6 +249,7 @@ export interface EditorPackageStatusInfo {
 
 export interface EditorSourceEditionsOptions {
   readonly community?: import("./CommunitySafety.ts").CommunityVersions;
+  readonly browserMail?: boolean;
   readonly keepUnfinishedOnRemove?: boolean;
   readonly servingEdition?: ((id: string, editionId: string) => boolean) | undefined;
   readonly beforeEditionSwitch?: (id: string) => Promise<void>;
@@ -1017,6 +1019,7 @@ export function createEditorSourceEditions(
   function appManager(id: string) {
     const spec = requireSpec(id);
     const paths = appPaths(id);
+    const communityId = options.browserMail ? "mailcraft-browser" : id;
     const nativeMail = spec.kind === "rust-trunk" && spec.build === "mailcraft-mac";
     const history = createModHistory(NodePath.join(paths.appDir, "history"), {
       app: id,
@@ -1114,6 +1117,7 @@ export function createEditorSourceEditions(
     // Names the version the next published save creates. Calls for one app are serialized.
     let checkpointTitle: string | undefined;
     let restoredFrom: string | undefined;
+    let restoring: PersonalEdition["origins"];
     // Every saved version lands in the history. History never blocks a save.
     async function track(old: State | undefined, next: State) {
       const moved = !!old && old.active.id !== next.active.id;
@@ -1134,12 +1138,14 @@ export function createEditorSourceEditions(
           await book.record({
             ...entry,
             tree: await repo.savedTree(old.saved),
+            origins: next.previous?.id === old.saved.id ? next.previous.origins : old.saved.origins,
             personal: old.saved.personal,
             title: "Earlier changes",
           });
         await book.record({
           ...entry,
           tree: await repo.savedTree(next.saved),
+          origins: next.saved?.origins,
           personal: next.saved?.personal,
           title,
           restoredFrom,
@@ -1156,8 +1162,16 @@ export function createEditorSourceEditions(
     ) {
       // The app may have reopened while a build was running.
       if (old?.saved && old.saved.id !== next.saved?.id) await options.beforeEditionSwitch?.(id);
-      if (old?.saved && old.saved.id !== next.saved?.id && !isStock(old, old.saved))
-        await options.community?.archive(id, old.saved.sourceDigest);
+      const switching =
+        !!options.community &&
+        (old?.saved?.id !== next.saved?.id || old?.saved?.origins !== next.saved?.origins);
+      if (switching)
+        await options.community?.snapshot(
+          communityId,
+          old,
+          next,
+          next.saved && isStock(next, next.saved) ? [] : restoring,
+        );
       // Only later, independent changes can be shared from a private restore.
       if (
         old?.saved?.personal &&
@@ -1181,7 +1195,11 @@ export function createEditorSourceEditions(
       await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
       try {
         await unchanged(old);
-        const commitState = () => NodeFSP.rename(stage, paths.stateFile);
+        const commit = () => NodeFSP.rename(stage, paths.stateFile);
+        const commitState = () =>
+          switching && options.community
+            ? options.community.publish(communityId, next.saved, commit)
+            : commit();
         if (switchMail) {
           await options.beforeEditionSwitch?.(id);
           await publishDockBundle(next.saved, commitState);
@@ -3355,7 +3373,11 @@ export function createEditorSourceEditions(
       const saved = await repo.savedTree(state.saved);
       const draft = await repo.snapshot();
       return {
-        checkpoints: await createCheckpoints(repo.git).entries(saved, await repo.baseTree()),
+        checkpoints: await createCheckpoints(repo.git).entries(
+          saved,
+          await repo.baseTree(),
+          state.saved?.origins,
+        ),
         dirty: draft !== saved,
         savedDigest: state.saved
           ? await history.authoredDigest(paths.delta(state.saved)).catch(() => undefined)
@@ -3371,6 +3393,7 @@ export function createEditorSourceEditions(
       const draft = await repo.snapshot();
       await createCheckpoints(repo.git).record({
         tree: draft,
+        origins: await options.community?.origins(communityId, state.saved, draft !== saved),
         personal: state.saved?.personal,
         baseTree: await repo.baseTree(),
         baseRevision: state.active.revision,
@@ -3401,7 +3424,8 @@ export function createEditorSourceEditions(
       if (NodeCrypto.hash("sha256", patch) !== state.saved.sourceDigest)
         throw new Error("The saved source patch is invalid.");
       validatePersonalPatch(patch, (text) => validEditorPatch(spec, text));
-      return { base, patch };
+      const origins = await options.community?.origins(communityId, state.saved);
+      return { base, patch, ...(origins && { origins }) };
     }
 
     async function restoreCheckpoint(target: RestoreTarget) {
@@ -3415,14 +3439,29 @@ export function createEditorSourceEditions(
       if (typeof target === "string") await verify(state.saved);
       await restoreSource(target, state, repo, {
         ...(options.community && {
-          checkRestore: (patch: string) =>
-            options.community!.checkRestore(id, patch, state.saved?.sourceDigest),
-          savedId: async () => (await read())?.saved?.id,
+          draftOrigins: () => options.community!.origins(communityId, state.saved, true),
+          async sameSource(rows) {
+            if (
+              state.saved &&
+              rows &&
+              JSON.stringify(rows) !== JSON.stringify(state.saved.origins ?? [])
+            ) {
+              restoring = rows;
+              try {
+                await publish(state, { ...state, saved: { ...state.saved, origins: rows } });
+              } finally {
+                restoring = undefined;
+              }
+            } else if (await options.community?.pending(communityId))
+              await options.community?.discard(communityId);
+          },
+          checkRestore: options.community.checkRestore,
         }),
         personalEdition: () => personalEdition(state),
         valid: (patch) => validEditorPatch(spec, patch),
         history,
-        async build(patch, personal, title, from) {
+        async build(patch, personal, title, rows, from) {
+          restoring = rows;
           checkpointTitle = title;
           restoredFrom = from;
           try {
@@ -3430,6 +3469,7 @@ export function createEditorSourceEditions(
           } finally {
             checkpointTitle = undefined;
             restoredFrom = undefined;
+            restoring = undefined;
           }
         },
       });
@@ -3974,7 +4014,6 @@ export function createEditorSourceEditions(
         saved: previous,
         skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
       });
-      await options.community?.restorePrevious(id, previous);
       previewing.delete(id);
       showingOriginal.delete(id);
       return status();
@@ -4713,8 +4752,6 @@ export function createEditorSourceEditions(
       }
       if (!plan) return;
       const { state, preserve } = plan;
-      if (state?.saved && !isStock(state, state.saved))
-        await options.community?.archive(id, state.saved.sourceDigest);
       // Keep personal source and its Git history out of both the active
       // inventory and the workspace path reused by a subsequent Get.
       const retained = preserve
@@ -5229,6 +5266,7 @@ export function createEditorSourceEditions(
         const state = await read();
         return state?.saved && !isStock(state, state.saved) ? state.saved.id : undefined;
       },
+      savedModVersion: async () => (await read())?.saved,
       async phoneVersion() {
         return (await read())?.saved?.id;
       },
@@ -5466,6 +5504,7 @@ export function createEditorSourceEditions(
       return promise;
     },
     modVersion: (id: string) => appManager(id).modVersion(),
+    savedModVersion: (id: string) => appManager(id).savedModVersion(),
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),
     canLaunchMailCraft: () => appManager("mailcraft").canLaunchMailCraft(),

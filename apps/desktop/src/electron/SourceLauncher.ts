@@ -28,7 +28,12 @@ import {
 } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
-import { createCommunitySafety, patchSha, type CommunityModOrigin } from "./CommunitySafety.ts";
+import {
+  BlockedModError,
+  createCommunitySafety,
+  patchSha,
+  type CommunityModOrigin,
+} from "./CommunitySafety.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createDeveloperToolsApps, isDeveloperToolAppId } from "./DeveloperToolsApps.ts";
 import { createAppTab } from "./AppTab.ts";
@@ -196,6 +201,7 @@ const isReviewedCommand = Schema.is(Schema.Literals(reviewedCommands));
 const isMeetilyModelsRequired = Schema.is(MeetilyModelsRequired);
 
 // A version that no longer fits is an answer the History list shows, not a failure.
+const isBlockedMod = Schema.is(BlockedModError);
 const isCheckpointConflict = Schema.is(CheckpointConflictError);
 function conflictReply(error: unknown): { conflict: true } {
   if (isCheckpointConflict(error)) return { conflict: true };
@@ -833,7 +839,11 @@ export function createSourceLauncher(
     env: cliEnvironment,
   });
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
-  const safety = createCommunitySafety(root, transport);
+  const safety = createCommunitySafety(root, transport, async (id) => {
+    if (id === "t3") return editions.savedModVersion();
+    if (id === "mailcraft-browser") return browserMail?.savedModVersion("mailcraft");
+    return editorEditions.savedModVersion(id);
+  });
   const fullSource = createFullSourceImports({
     checkRevoked: safety.checkRevoked,
     checkAppRevoked: checkRevokedStrict,
@@ -844,7 +854,7 @@ export function createSourceLauncher(
     ...(transport ? { transport } : {}),
     cacheDir: root,
   });
-  const cli = createCliApps();
+  const cli = createCliApps(undefined, safety);
   const usage = createAppUsage(root);
   const check = () => void github.checkUpdates(usage.recent).catch(() => {});
   // oxlint-disable-next-line effecttsgo/global-timers -- The polling timer belongs to the launcher and stops on disposal.
@@ -1033,6 +1043,8 @@ export function createSourceLauncher(
         basePatchesDir: editorModsDir,
         servingEdition: packages?.servingEdition,
         keepUnfinishedOnRemove: true,
+        community: safety,
+        browserMail: true,
       })
     : undefined;
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
@@ -1044,7 +1056,10 @@ export function createSourceLauncher(
         : spec;
     },
     async beforeEditionSwitch(id) {
-      if (id === "mailcraft") await mailcraft?.requireClosed();
+      if (id === "mailcraft") {
+        await splitMail();
+        await mailcraft?.requireClosed();
+      }
     },
     livePatch: liveMods.patch,
     preparePresenton: (workspace, node) => preparePresenton(workspace, presentonRoot, node),
@@ -2194,6 +2209,7 @@ export function createSourceLauncher(
             }
             return true;
           },
+          safety,
         ).then((personal) => ({ personal }));
       return input.operation === "restore" ? withLocalModWork(sync) : sync();
     }
@@ -4640,15 +4656,13 @@ export function createSourceLauncher(
         const token = tab.sessionToken?.();
         if (token && stockSessions.get(id) !== token && editorEditions.supported(id)) {
           try {
-            if (blockedSessions.get(id) === token)
-              throw new Error(
-                "A mod was blocked. Remove it in Apps & Mods before opening this app.",
-              );
+            if (blockedSessions.get(id) === token) throw BlockedModError.blocked();
             await safety.assertAllowed(id);
           } catch (error) {
-            if (tab.sessionToken?.() !== token) throw error;
+            if (!isBlockedMod(error) || tab.sessionToken?.() !== token) throw error;
             if (id === "opencode" || id === "actual-budget") {
               blockedSessions.set(id, token);
+              placements.delete(id);
               tab.bounds(owner, null);
               throw error;
             }
@@ -4672,11 +4686,15 @@ export function createSourceLauncher(
           if (blockedSessions.get(id) === token) return { blocked: true };
           try {
             await safety.assertAllowed(id, true);
-          } catch {
+          } catch (error) {
             if (placements.get(id) !== placement || tab.sessionToken?.() !== token) return {};
-            blockedSessions.set(id, token);
-            tab.bounds(owner, null);
-            return { blocked: true };
+            if (isBlockedMod(error)) {
+              blockedSessions.set(id, token);
+              tab.bounds(owner, null);
+              return { blocked: true };
+            }
+            // Keep the existing view usable through a temporary failure. This moves
+            // only this live session. New sessions still go through launchEdition.
           }
           if (placements.get(id) !== placement || tab.sessionToken?.() !== token) return {};
         }

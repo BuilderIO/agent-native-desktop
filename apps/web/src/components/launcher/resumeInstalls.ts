@@ -1,6 +1,7 @@
 import { CHECK_INSTALLS_EVENT, QUITTING_EVENT } from "@agent-native/shell/unsavedEditors";
 import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
+import { getOnboardingProviderState } from "~/onboarding/providerReadiness.logic";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { environmentThreadDetails, environmentThreadShells } from "~/state/threads";
@@ -165,14 +166,21 @@ export async function resumeInstalls(environmentId: EnvironmentId, launcher: () 
     (row) => !row.ended && row.environmentId === environmentId,
   );
   if (!pending.length) return;
-  const ready = await waitForAtomValue({
+  // Without an account each Get asks for one in its chat, so only wait until that is known.
+  await waitForAtomValue({
     registry: appAtomRegistry,
     atom: environmentServerConfigsAtom,
-    predicate: () => hasAppProvider(),
+    predicate: (configs) => {
+      const providers = configs.get(environmentId)?.providers;
+      return (
+        hasAppProvider() ||
+        (!!providers?.length &&
+          providers.every((provider) => getOnboardingProviderState(provider) !== "checking"))
+      );
+    },
     timeoutMs: 60_000,
   });
-  // No account answered yet. Keep the Gets for a start that has one.
-  if (!ready) return;
+  if (!appAtomRegistry.get(environmentServerConfigsAtom).has(environmentId)) return;
   await Promise.all(
     [...new Set(pending.map((row) => row.appId))].map(async (appId) => {
       const rows = pending.filter((row) => row.appId === appId);

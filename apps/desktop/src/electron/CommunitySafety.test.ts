@@ -82,27 +82,58 @@ it("reopens offline from the last validated revocations, installs never do, and 
   ).rejects.toThrow("Could not check");
 });
 
-it("retains legacy single-mod commits when a whole stack is removed", async () => {
-  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "stack-"));
-  const revision = "d".repeat(40);
-  const client = createCommunitySafety(root.path, async () => ({
+it("restores local edits offline without requesting the community list", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "local-only-"));
+  const offline = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  const safety = createCommunitySafety(root.path, offline);
+  await safety.checkRestore("local edits", [], false);
+  expect(offline).not.toHaveBeenCalled();
+  await expect(safety.checkRestore("unknown download", [], true)).rejects.toThrow(
+    "Could not check",
+  );
+});
+
+it("selects the protected stack on restart only if the edition pointer switched", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "switched-"));
+  const revision = "b".repeat(40);
+  const row = { sha: patchSha("mod"), title: "Board", revision };
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, "community-mods.json"),
+    JSON.stringify({
+      switching: { app: "t3", edition: "new", origins: [row] },
+      lastRevoked: [revision],
+    }),
+  );
+  const open = (id: string, origins = [row]) =>
+    createCommunitySafety(root.path, undefined, async () => ({ id, origins })).assertAllowed("t3");
+  await expect(open("new", [])).resolves.toBeUndefined();
+  await expect(open("new")).rejects.toThrow("blocked");
+  await expect(open("old")).resolves.toBeUndefined();
+});
+
+it("separates the entire legacy browser MailCraft stack, including editionless mods", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "browser-"));
+  const revision = "b".repeat(40);
+  const safety = createCommunitySafety(root.path, async () => ({
     status: 200,
     json: { revoked: [revision] },
   }));
-  await client.begin("figcraft", {
-    sha: patchSha("original"),
-    finalSha: patchSha("fitted"),
-    title: "First",
-    revision,
-  });
-  await client.keep("figcraft", "first");
-  await client.begin("figcraft", { sha: patchSha("second"), title: "Second" });
-  await client.keep("figcraft", "second");
-  await client.archive("figcraft", patchSha("both"));
-  await client.removed("figcraft");
-  for (const patch of ["original", "fitted", "both"])
-    await expect(client.checkRestore("figcraft", patch)).rejects.toThrow("blocked");
-  await expect(client.checkRestore("figcraft", "second")).resolves.toBeTypeOf("function");
+  for (const edition of [undefined, "one", "two", "mac"]) {
+    await safety.begin("mailcraft", {
+      sha: patchSha(edition ?? "legacy"),
+      title: edition ?? "Legacy",
+      ...(!edition || edition === "one" ? { revision } : {}),
+    });
+    await safety.keep("mailcraft", edition);
+  }
+  await safety.separateBrowserMail("two", "mac");
+  await safety.assertAllowed("mailcraft");
+  await safety.removed("mailcraft");
+  await expect(safety.assertAllowed("mailcraft-browser")).rejects.toThrow("blocked");
+  const rows = await safety.revokedInstalls(async () => "two");
+  expect(rows.map((row) => row.title)).toEqual(["Legacy", "one"]);
 });
 
 it("shares withdrawal reads and reuses the answer for banners while new launches check again", async () => {

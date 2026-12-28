@@ -27,6 +27,7 @@ import {
   editorCommandDeadline,
   validEditorPatch,
 } from "./EditorSourceEditions.ts";
+import * as AppleTools from "./AppleTools.ts";
 import * as AdaptedMods from "./AdaptedMods.ts";
 import * as ReviewedTransaction from "./ReviewedTransaction.ts";
 import { createReviewedInstaller } from "./ReviewedInstaller.ts";
@@ -7648,6 +7649,8 @@ if [ "$1" = "install" ]; then /bin/mkdir -p node_modules/vite/bin; : > node_modu
 it.each(["stdout", "stderr"])(
   "retains openDAW's V8 failure on %s despite a long stack and npm's stderr summary",
   async (stream) => {
+    // The fixture simulates the entire toolchain so both streams reach the failing npm build on macOS.
+    using _appleTools = vi.spyOn(AppleTools, "hasAppleTools").mockResolvedValue(true);
     await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "daw-heap-"));
     const bin = NodePath.join(tmp.path, "bin");
     const npm = NodePath.join(tmp.path, "lib/node_modules/npm/bin");
@@ -7695,7 +7698,6 @@ it.each(["stdout", "stderr"])(
       env: {
         PATH: bin,
         RUSTUP_HOME: tmp.path,
-        DEVELOPER_DIR: tmp.path,
         NODE_OPTIONS: "--enable-source-maps",
       },
       freeBytes: async () => 64e9,
@@ -7719,15 +7721,15 @@ it("refuses a withdrawn FigCraft stack from History and Personal Apps after unin
   await editor.ensureTools(id, async () => true);
   const cwd = await editor.prepare(id);
   const patch = await editor.stageReviewed(id);
+  await safety.begin(id, { sha: patchSha(patch), title: "Theme", revision });
   await editor.preview(id, patch);
   await editor.save(id);
-  await safety.begin(id, { sha: patchSha(patch), title: "Theme", revision });
   await safety.keep(id, await editor.modVersion(id));
   await NodeFSP.appendFile(NodePath.join(cwd, "apps/figcraft-web/src/web.rs"), "// second\n");
   const next = await editor.diff(id);
+  await safety.begin(id, { sha: patchSha(next), title: "Shortcuts" });
   await editor.preview(id, next);
   await editor.save(id);
-  await safety.begin(id, { sha: patchSha(next), title: "Shortcuts" });
   await safety.keep(id, await editor.modVersion(id));
   const saved = await editor.personalEdition(id);
   const [last, first] = (await editor.checkpoints(id)).checkpoints;
