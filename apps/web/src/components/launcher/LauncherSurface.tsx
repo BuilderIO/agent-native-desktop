@@ -615,16 +615,18 @@ export function LauncherSurface({
   const listing = panel === "chat" && active && proposalMessage && proposalWorkspace;
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
   // A saved app that is still starting already owns the saved split, so the chat never fills the window.
+  const owner = thread && scopedThreadKey(thread);
+  const building =
+    !!tab?.buildDraft || (!!tab?.buildThread && (!owner || tab.buildThread === owner));
   const show =
     !signingIn &&
-    ((!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening);
+    ((!!tab && !appPaneHidden && !(sideChat && building) && (home || sideChat)) || !!opening);
   const session = useSyncExternalStore(subscribeInstalls, () =>
     thread ? sessionForThread(thread)?.snapshot : undefined,
   );
   const request = session?.items.findLast((item) => !item.modId);
   const app = session && editors.find((editor) => editor.id === session.appId);
   const verified = request?.state === "installed";
-  const owner = thread && scopedThreadKey(thread);
   const hasLayout = useLauncherThreads((threads) => !!owner && threads.has(owner));
   const arriving = verified && !!app && !active && !hasLayout && !!library.installed[app.id];
   const [dismissed, dismiss] = useState<AbortSignal>();
@@ -808,6 +810,7 @@ export function LauncherSurface({
                 photo,
                 pendingMods,
                 buildDraft,
+                buildThread,
                 crossOriginIsolated,
                 downloads,
               } = guestTab;
@@ -846,6 +849,7 @@ export function LauncherSurface({
                       <LocalAppEditor
                         actionsHost={localAppActions}
                         buildDraft={buildDraft}
+                        buildThread={buildThread}
                         app={app}
                         url={url}
                         crossOriginIsolated={crossOriginIsolated}

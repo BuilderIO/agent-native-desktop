@@ -404,11 +404,84 @@ it("restores an installed editor after restart and skips uninstalled editors", a
   expect(ensure).toHaveBeenCalledTimes(2);
 });
 
+it("retries a failed build chat write before attaching the tab", async () => {
+  setup();
+  const source = vi.fn().mockRejectedValueOnce(new Error("busy")).mockResolvedValue({});
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  library.startLocalApp("daymark");
+  const app = library.liveTab("local:daymark")!.app;
+  if (!library.isLocalApp(app)) throw new Error("Missing app");
+  await library.attachBuildThread(app, "local:build");
+  expect(source).toHaveBeenCalledTimes(2);
+  expect(library.liveTab(app.id)?.buildThread).toBe("local:build");
+  expect(library.liveTab(app.id)?.app).toMatchObject({ buildThread: "local:build" });
+});
+
+it("opens the kept app when another window retired its listed preview", async () => {
+  setup();
+  const app = { id: "daymark", name: "Daymark", draft: true, hasPreview: true };
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "localList") return { apps: [app] };
+    if (action === "localOpenPreview") throw new Error("Missing app preview.");
+    return { url: "about:blank#saved" };
+  });
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  const [draft] = await library.readLocalApps();
+  app.draft = false;
+  await library.openLocalApp(draft!);
+  expect(library.liveTab("local:daymark")).toMatchObject({
+    app: { saved: true },
+    url: "about:blank#saved",
+  });
+});
+
+it("mounts an import only after persistence and recovers the stored chat after a lost reply", async () => {
+  setup();
+  const write = Promise.withResolvers<void>();
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "localStartBuild") {
+      await write.promise;
+      throw new Error("lost reply");
+    }
+    return { buildThread: "local:stored" };
+  });
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  const opening = library.startImportedApp("daymark", "Daymark", "local:attempted");
+  expect(library.liveTab("local:daymark")).toBeUndefined();
+  write.resolve();
+  await opening;
+  expect(source).toHaveBeenLastCalledWith({ action: "localDraftState", id: "daymark" });
+  expect(library.liveTab("local:daymark")).toMatchObject({
+    app: { buildThread: "local:stored" },
+    buildThread: "local:stored",
+  });
+});
+
+it("opens an import verified before the build chat write completed", async () => {
+  setup();
+  const source = vi.fn(async ({ action }: { action: string }) => {
+    if (action === "localDraftState")
+      return { buildThread: "local:import", reviewedUrl: "about:blank#verified" };
+    if (action === "localOpenPreview") return { url: "about:blank#verified" };
+    return {};
+  });
+  vi.stubGlobal("launcherPackages", { source });
+  const library = await import("./library");
+  await library.startImportedApp("daymark", "Daymark", "local:import");
+  const tab = library.liveTab("local:daymark");
+  expect(tab?.app).toMatchObject({ buildThread: "local:import", hasPreview: true });
+  expect(tab?.buildThread).toBeUndefined();
+  expect(tab?.url).toBe("about:blank#verified");
+});
+
 it("restores a saved local app by ID and keeps a neighboring draft mounted", async () => {
   setup();
   const apps = [
     { id: "draft", name: "Notes", draft: true },
-    { id: "saved", name: "Notes", draft: false },
+    { id: "saved", name: "Notes", draft: false, buildThread: "local:original" },
   ];
   const source = vi.fn(async ({ action, id }: { action: string; id?: string }) =>
     action === "localList" ? { apps } : { url: "about:blank#" + id },
@@ -421,6 +494,9 @@ it("restores a saved local app by ID and keeps a neighboring draft mounted", asy
 
   await library.restoreEditorTab("local:saved", true);
   expect(library.visibleChatEditor()).toBe("local:saved");
+  const tab = library.liveTab("local:saved");
+  expect(tab?.app).toMatchObject({ saved: true, buildThread: "local:original" });
+  expect(tab?.buildThread).toBeUndefined();
   expect(source).toHaveBeenLastCalledWith({ action: "localOpen", id: "saved" });
   source.mockClear();
   await library.restoreEditorTab("local:draft", true);
