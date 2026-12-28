@@ -57,6 +57,7 @@ import { COMPOSITOR_NATIVE_MANIFEST } from "./CompositorSupport.ts";
 import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
+import { KDENLIVE_NATIVE_MANIFEST } from "./KdenliveSupport.ts";
 import { ANARLOG_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/AnarlogSupport.ts";
 import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
@@ -2470,6 +2471,7 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   rustyfiles: RUSTYFILES_NATIVE_MANIFEST,
   ...NATIVE_CODE_EDITOR_MANIFESTS,
   audacity: AUDACITY_NATIVE_MANIFEST,
+  kdenlive: KDENLIVE_NATIVE_MANIFEST,
   anarlog: {
     ...ANARLOG_NATIVE_MANIFEST,
     mods: anarlogToolListings.map(({ id, name, summary }) => ({
@@ -3149,7 +3151,12 @@ function run([id]) {
           line.slice(firstToken.length).trimStart() !== executable
         )
           return null;
-      } else if (manifest.id === "musescore" || manifest.id === "helio" || manifest.id === "hex") {
+      } else if (
+        manifest.id === "musescore" ||
+        manifest.id === "helio" ||
+        manifest.id === "kdenlive" ||
+        manifest.id === "hex"
+      ) {
         const executable = NodePath.join(
           managedAppPath,
           "Contents",
@@ -3674,7 +3681,9 @@ function run([id]) {
         if (!enabled) menuTool.stop();
         return statusImpl();
       }
-      if (manifest.id !== "handy" && manifest.guardWhileRunning && (await readRunningLaunch())) {
+      // Kdenlive's mods are scripts it never loads, so they can change while it is open.
+      const loadsMods = manifest.id !== "handy" && manifest.id !== "kdenlive";
+      if (loadsMods && manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(
           `Quit the running isolated ${manifest.name} instance before changing layout settings.`,
         );
@@ -4257,6 +4266,7 @@ function run([id]) {
         "meetily",
         "openwhispr",
         "anarlog",
+        "kdenlive",
       ].includes(manifest.id);
       if (
         running &&

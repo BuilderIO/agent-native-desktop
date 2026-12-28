@@ -17,7 +17,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
-import { starCount } from "./ProjectLinks";
+import { starCount, repo } from "./ProjectLinks";
 import { LauncherHome } from "./LauncherHome";
 import { ModsPage } from "../mods/ModsPage";
 import {
@@ -1172,7 +1172,9 @@ it("queues Gets from uninstalled Store entries and restores progress on return",
 
 it("only counts stars for apps with a repository", () => {
   for (const app of editors) {
-    expect(starCount(app), app.name).toBeGreaterThanOrEqual(0);
+    // Projects hosted elsewhere have no GitHub stars to show.
+    if (repo(app).startsWith("https://")) expect(starCount(app), app.name).toBeUndefined();
+    else expect(starCount(app), app.name).toBeGreaterThanOrEqual(0);
     expect(app.summary.trim(), app.name).not.toBe("");
     expect(app.summary, app.name).not.toBe(app.category);
   }
