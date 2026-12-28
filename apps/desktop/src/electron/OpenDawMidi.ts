@@ -40,6 +40,7 @@ export function startOpenDawMidi(
       closed = true;
       clearTimeout(timeout);
       signal.removeEventListener("abort", stop);
+      child.stdout.off("readable", drain);
       ipc.off("opendaw-midi-connected", connected);
       ipc.off("opendaw-midi-consumed", consumed);
       if (child.exitCode === null) child.kill();
@@ -69,7 +70,8 @@ export function startOpenDawMidi(
       waiting = undefined;
       drain();
     }
-    // Keep one batch in flight. The pipe backs up instead of accumulating renderer IPC.
+    // Pull all available chunks together. A keyboard may write each event separately,
+    // so waiting for a renderer reply per chunk cannot keep up with pitch bends.
     function drain() {
       if (closed || waiting) return;
       if (contents.isDestroyed()) return stop();
@@ -78,7 +80,10 @@ export function startOpenDawMidi(
         const end = buffer.indexOf("\n");
         if (end === -1) {
           if (buffer.length > 11) return stop();
-          break;
+          const chunk: string | null = child.stdout.read();
+          if (chunk === null) break;
+          buffer += chunk;
+          continue;
         }
         if (end > 11) return stop();
         const line = buffer.slice(0, end);
@@ -102,10 +107,10 @@ export function startOpenDawMidi(
           return stop();
         batch.push(data);
       }
-      if (batch.length === 0) {
-        if (!child.stdout.readableLength) deadline = undefined;
-        child.stdout.resume();
-      } else {
+      // An incomplete batch drained the entire pipe. Give the next reply its own
+      // timeout, but keep one deadline while complete batches are queued.
+      if (batch.length < 128) deadline = undefined;
+      if (batch.length > 0) {
         waitFor("consumed");
         contents.send("opendaw-midi-message", batch);
       }
@@ -117,11 +122,7 @@ export function startOpenDawMidi(
     child.once("exit", stop);
     child.stdout.once("error", stop);
     child.stdout.once("end", stop);
-    child.stdout.setEncoding("ascii").on("data", (chunk: string) => {
-      child.stdout.pause();
-      buffer += chunk;
-      drain();
-    });
+    child.stdout.setEncoding("ascii").on("readable", drain);
     if (signal.aborted) stop();
   });
 }

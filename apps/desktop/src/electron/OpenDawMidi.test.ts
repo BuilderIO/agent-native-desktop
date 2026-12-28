@@ -11,10 +11,15 @@ function start() {
     setEncoding() {
       return this;
     }
-    pause() {}
-    resume() {}
+    pending = "";
+    read() {
+      const value = this.pending;
+      this.pending = "";
+      return value || null;
+    }
     write(data: string) {
-      this.emit("data", data);
+      this.pending += data;
+      this.emit("readable");
     }
     end() {
       this.emit("end");
@@ -174,4 +179,25 @@ it("never sends a batch to a destroyed guest", async () => {
   stdout.write("144 60 127\n");
   expect(child.kill).toHaveBeenCalledTimes(1);
   expect(send).not.toHaveBeenCalled();
+});
+
+it("coalesces separately written pitch bends while a busy page acknowledges every 15 ms", async () => {
+  vi.useFakeTimers();
+  const { stdout, result, connect, consume, send, disconnected, page } = start();
+  stdout.write("ready\n");
+  expect(await result).toBe(true);
+  connect();
+  for (let i = 1; i <= 10000; i++) {
+    stdout.write(i === 1 ? "144 60 94\n" : i === 10000 ? "128 60 0\n" : "224 1 64\n");
+    vi.advanceTimersByTime(1);
+    if (i % 15 === 0) consume();
+  }
+  consume();
+  consume();
+  expect(disconnected).not.toHaveBeenCalled();
+  const notes = send.mock.calls.flatMap(([, batch]) => batch);
+  expect(notes).toHaveLength(10000);
+  expect(notes[0]).toEqual([144, 60, 94]);
+  expect(notes.at(-1)).toEqual([128, 60, 0]);
+  page.abort();
 });
