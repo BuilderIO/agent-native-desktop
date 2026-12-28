@@ -213,7 +213,7 @@ const ZETTLR_NATIVE_MANIFEST: OfficeCadNativeManifest = {
   name: "Zettlr",
   version: "4.11.1",
   minCompatibleVersion: "4.11.1",
-  minDarwinMajor: 21,
+  minDarwinMajor: 22,
   sourceUrl: "https://github.com/Zettlr/Zettlr",
   license: "GPL-3.0-only",
   urls: ["https://github.com/Zettlr/Zettlr/releases/download/v4.11.1/Zettlr-4.11.1-arm64.dmg"],
