@@ -78,6 +78,7 @@ const websites = new Map([
   ["hex", "https://anoma.ly/hex"],
   ["helio", "https://helio.fm/"],
   ["audacity", "https://www.audacityteam.org/"],
+  ["kdenlive", "https://kdenlive.org/"],
   ["mixxx", "https://mixxx.org/"],
   ["solidcraft", "https://solidcraft.io/"],
   ["notecraft", "https://notecraft.cloud/"],
@@ -133,7 +134,11 @@ export function ProjectLinks({ app }: { app?: ArtcraftApp }) {
         target="_blank"
       >
         <CodeXmlIcon aria-hidden="true" className="size-3.5" />
-        {app ? gt`GitHub repository` : gt`Framework on GitHub`}
+        {!app
+          ? gt`Framework on GitHub`
+          : source.startsWith("https://github.com/")
+            ? gt`GitHub repository`
+            : new URL(source).hostname}
       </a>
     </div>
   );

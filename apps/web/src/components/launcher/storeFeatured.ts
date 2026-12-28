@@ -20,7 +20,7 @@ const desktopPitches = {
   zen: msg("A Firefox-based browser with workspaces and split views."),
   openpencil: msg("Design screens and .fig files on a local canvas."),
   univer: msg("Edit spreadsheets built on an open-source engine."),
-  "code-server": msg("Run VS Code in a browser tab."),
+  "code-server": msg("An open-source VS Code you can customize."),
   openslide: msg("Build React slide decks with your coding agent."),
   openclaw: msg("An open-source AI assistant that runs on your own computer."),
   ghostty: msg("A fast, GPU-accelerated terminal with a native interface."),
@@ -33,6 +33,7 @@ const desktopPitches = {
   musescore: msg("Free, open-source software for writing sheet music."),
   helio: msg("Open-source music sequencer with exotic scales."),
   audacity: msg("Edit and record multitrack audio offline."),
+  kdenlive: msg("Free and open-source video editor."),
 };
 
 export const desktopPromoIds = Object.keys(desktopPitches);

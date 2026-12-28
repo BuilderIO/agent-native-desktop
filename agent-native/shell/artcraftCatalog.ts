@@ -35,6 +35,8 @@ export const editorDownloads: Partial<
     | "notecraft"
     | "mailcraft"
     | "lightcraft"
+    | "designcraft"
+    | "cadcraft"
     | "pdfcraft",
     Pick<NonNullable<ArtcraftApp["web"]>, "url" | "sha256">
   >
@@ -164,6 +166,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       version: "0.22.0",
       url: "https://github.com/storytold/designcraft/releases/download/v0.22.0/designcraft-web-0.22.0.zip",
       sha256: "8c7359147ee37299e06c3b3a1bac14bdae28abe1f69f6c0a05522358959ddaa9",
+      ...editorDownloads.designcraft,
     },
   },
   {
@@ -226,6 +229,7 @@ export const artcraftCatalog: readonly ArtcraftApp[] = [
       url: "https://github.com/storytold/cadcraft/releases/download/v0.21.0/cadcraft-web-0.21.0.zip",
       sha256: "196dcb94489b088079790378ee331765d7abf4738da262563ceb08019b408ee3",
       matchTheme: true,
+      ...editorDownloads.cadcraft,
     },
   },
   {

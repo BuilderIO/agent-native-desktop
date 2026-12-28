@@ -22,9 +22,9 @@ import { editorShortcutHref } from "@t3tools/shared/appShortcutLink";
 import { useMacShortcutMenu } from "../appPane/useMacAppMenu";
 import { formatLauncherError, mailCraftBlocked, mailCraftQuitMessage } from "./launcherError";
 import { artcraftIcons } from "./icons";
-import { canLaunch, editors, isNativeApp, t3App } from "./library";
+import { canLaunch, editors, isNativeApp, showCustomMods, t3App } from "./library";
 import { ExcalidrawEditionMenu } from "./excalidrawEditionControls";
-import { AdvancedMenuItems, useAdvancedActions } from "./customModAdvanced";
+import { AdvancedMenuItems, runAdvancedAction, useAdvancedActions } from "./customModAdvanced";
 import type { HistorySlot } from "./historySlot";
 import { source, supportsProductionBuild, productionBuild } from "./sourceClient";
 
@@ -57,11 +57,23 @@ export function ManagedAppMenu({
     setBuild(undefined);
     void productionBuild(appId, "status").then(setBuild, () => setBuild(null));
   }
+  const listed = editors.find((entry) => entry.id === appId);
   // Nothing saved means nothing to rebuild: no items, so no separators around them either.
   const buildItems =
-    builds && build?.rebuildable !== false ? <BuildActions appId={appId} status={build} /> : null;
+    builds && build?.updatePending ? (
+      <MenuItem
+        disabled={build.building}
+        onClick={() => {
+          if (!runAdvancedAction(appId, "review")) showCustomMods();
+        }}
+      >
+        <DownloadIcon />
+        {gt`Update ${{ name: listed?.name ?? appId }}`}
+      </MenuItem>
+    ) : builds && build?.rebuildable !== false ? (
+      <BuildActions appId={appId} status={build} />
+    ) : null;
   // Standalone Mac apps already have their own launcher.
-  const listed = editors.find((entry) => entry.id === appId);
   const shortcut = useMacShortcutMenu(
     listed && appId !== "t3" && !isNativeApp(listed) && canLaunch(listed)
       ? { name: listed.name, url: editorShortcutHref(listed.id), artwork: artcraftIcons[listed.id] }

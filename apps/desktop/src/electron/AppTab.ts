@@ -902,6 +902,13 @@ export function createAppTab(app: TabApp) {
       if (separate) current.popup.show();
       else current.popup.dock();
     },
+    // Safety decisions target the exact running session, independent of which
+    // window requested a restore. Never transfer ownership or close unsaved work.
+    hideSession(token: symbol) {
+      if (current?.token !== token) return;
+      current.rect = null;
+      layout(current);
+    },
     bounds(owner: Electron.WebContents, rect: Electron.Rectangle | null, separate = false) {
       if (!current || current.owner !== owner) {
         if (rect && owner !== closingOwner) throw new Error("App is closed.");
