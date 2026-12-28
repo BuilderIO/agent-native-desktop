@@ -23814,6 +23814,7 @@
     ["name"],
     ". Free up disk space and try again."
   ],
+  "f6774baffb1158ec": "Can’t reach the download address. Check your connection and try again.",
   "278b18b9f46053f5": ["Could not download ", ["name"], ". Check your connection and try again."],
   "cea19a1a20b54e79": "Preparing…",
   "27cfce9147f299b8": [["action"], " ", ["name"]],
