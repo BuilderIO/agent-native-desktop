@@ -311,7 +311,9 @@ export async function restoreSource<
   options: {
     personalEdition(): Promise<PersonalEdition>;
     valid(patch: string): boolean;
-    legacyOrigins?(digest: string): Promise<{ exact: Origins | undefined; known: Origins }>;
+    legacyOrigins?(
+      digest: string,
+    ): Promise<{ exact: Origins | undefined; known: Origins; hadCommunityMods: boolean }>;
     history: {
       list(): Promise<ModHistoryEntry[]>;
       staging(land: () => Promise<void>): Promise<void>;
@@ -341,11 +343,15 @@ export async function restoreSource<
   // one normalized diff per save. Peel those layers off a private index, newest
   // first. No checkout files or commits are changed by this lookup.
   async function recoverOrigins(entry: Checkpoint, patch: string) {
-    const { exact, known } = await options.legacyOrigins!(patchSha(patch));
+    const { exact, known, hadCommunityMods } = await options.legacyOrigins!(patchSha(patch));
     if (exact) return exact;
     const found: CommunityModOrigin[] = [];
     const layers = await history.list();
     const checkpoints = await book.list();
+    // An upgrade, an unsaved change or the bounded edit log can leave a gap
+    // in purely local history. A gap alone is not evidence of a community mod.
+    const hasCommunityHistory =
+      hadCommunityMods || checkpoints.some((item) => item.origins?.length);
     // The per-edit log is bounded. A retained exact stack can also prove
     // the version just below its top layer, including a purely local prefix.
     const newer = checkpoints[checkpoints.findIndex((item) => item.id === entry.id) - 1];
@@ -404,7 +410,10 @@ export async function restoreSource<
         }
         const bundled = localTransitions.some((item) => {
           const prior = checkpoints[checkpoints.indexOf(item) + 1];
-          return item.tree === tree && (prior ? prior.tree === before : before === entry.baseTree);
+          return (
+            item.tree === tree &&
+            (!hasCommunityHistory || (prior ? prior.tree === before : before === entry.baseTree))
+          );
         });
         if (!bundled) return refuse();
       }
@@ -414,7 +423,7 @@ export async function restoreSource<
     const digest = patchSha(patch);
     for (const row of known)
       if ((row.finalSha === digest || row.sha === digest) && !found.includes(row)) found.push(row);
-    if (tree !== entry.baseTree) {
+    if (tree !== entry.baseTree && (hasCommunityHistory || found.length)) {
       await options.checkRestore?.(patch, found.length ? found : undefined, false);
       throw new CheckpointUnverifiedError();
     }

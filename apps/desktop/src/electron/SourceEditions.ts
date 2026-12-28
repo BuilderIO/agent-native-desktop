@@ -1132,7 +1132,7 @@ export function createSourceEditions(
             }
           } else if (await community?.pending("t3")) await community?.discard("t3");
         },
-        checkRestore: community.checkRestore,
+        checkRestore: (...args) => community!.checkRestore("t3", ...args),
       }),
       personalEdition: () => personalEdition(state),
       valid: validPatch,

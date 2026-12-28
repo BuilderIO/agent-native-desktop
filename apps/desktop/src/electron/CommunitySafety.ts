@@ -38,7 +38,7 @@ interface Ledger {
     origins: Origins;
     consumed?: CommunityModOrigin | undefined;
   };
-  hadCommunityMods?: boolean;
+  communityApps?: string[];
   mailSeparated?: boolean;
   /** The last revocation list that passed validation. Reopen may trust it offline; installs never do. */
   lastRevoked?: string[];
@@ -94,15 +94,18 @@ export function createCommunitySafety(
         ...(value.mailSeparated && { mailSeparated: true }),
         ...(value.lastRevoked !== undefined && { lastRevoked: value.lastRevoked }),
       };
-      // An empty installed list after uninstall is not a never-modded profile.
-      if (
-        value.hadCommunityMods ||
-        ledger.installed.length ||
-        Object.keys(ledger.pending).length ||
-        Object.values(ledger.personal ?? {}).some((item) => item.origins.length) ||
-        value.switching?.origins.length
-      )
-        ledger.hadCommunityMods = true;
+      // Keep evidence after an uninstall, scoped to the affected app. Older
+      // profiles have the records below but no per-app history marker.
+      const apps = new Set(value.communityApps);
+      for (const row of ledger.installed) apps.add(row.app);
+      for (const row of ledger.legacy ?? []) apps.add(row.app);
+      for (const app of Object.keys(ledger.pending)) apps.add(app);
+      for (const [key, rows] of Object.entries(ledger.legacyStacks ?? {}))
+        if (rows.length) apps.add(key.slice(0, key.lastIndexOf(":")));
+      for (const [key, item] of Object.entries(ledger.personal ?? {}))
+        if (item.origins.length) apps.add(key.slice(key.lastIndexOf(":") + 1));
+      if (value.switching?.origins.length) apps.add(value.switching.app);
+      if (apps.size) ledger.communityApps = [...apps];
       // A crash between the two renames leaves the edition pointer as the authority.
       const change = value.switching;
       if (change && activeVersion) {
@@ -194,12 +197,12 @@ export function createCommunitySafety(
       recent = { tokens: result, live: true, expires: performance.now() + 60_000 };
     return result;
   }
-  async function installedRevocations(fresh = false, legacyLocal = false) {
+  async function installedRevocations(fresh = false, legacyLocal?: string) {
     return getInstalledRevocations(fresh, legacyLocal).catch((cause: unknown) => {
       throw new ModCheckUnavailable({ message: failed, cause });
     });
   }
-  async function getInstalledRevocations(fresh: boolean, legacyLocal: boolean) {
+  async function getInstalledRevocations(fresh: boolean, legacyLocal?: string) {
     try {
       if (fresh) return await revoked(true);
       // Share the deadline as well as the fetch. After a timeout the pending fetch
@@ -222,7 +225,11 @@ export function createCommunitySafety(
       const ledger = await read();
       // A pre-tracking local edit can predate the first visit to the Store.
       // Never extend this exception to downloads or remember it as a verified list.
-      if (legacyLocal && !ledger.hadCommunityMods && ledger.lastRevoked === undefined)
+      if (
+        legacyLocal &&
+        !ledger.communityApps?.includes(legacyLocal) &&
+        ledger.lastRevoked === undefined
+      )
         return new Set<string>();
       const known = validRevocations(ledger.lastRevoked);
       if (!known) throw error;
@@ -291,7 +298,7 @@ export function createCommunitySafety(
       if (matches.length) return matches;
     }
     const retained = ledger.installed.filter((row) => row.app === app && row.edition !== saved?.id);
-    if (digest && ledger.hadCommunityMods && !retained.length)
+    if (digest && ledger.communityApps?.includes(app) && !retained.length)
       return [{ sha: digest, title: "Earlier changes" }];
     return retained;
   }
@@ -406,10 +413,22 @@ export function createCommunitySafety(
           : included
             ? [...current, included]
             : removed?.length
-              ? current.filter(
-                  (row) =>
-                    !removed.includes(row.sha) && !(row.finalSha && removed.includes(row.finalSha)),
-                )
+              ? current.filter((row) => {
+                  if (
+                    !removed.includes(row.sha) &&
+                    !(row.finalSha && removed.includes(row.finalSha))
+                  )
+                    return true;
+                  // A linked patch may have been kept together with other edits.
+                  // Only the exact pre-install source proves all of them are gone.
+                  if (!row.finalSha || row.finalSha === row.sha) return false;
+                  return !(
+                    old?.saved &&
+                    row.edition === old.saved.id &&
+                    saved.sourceDigest !== undefined &&
+                    saved.sourceDigest === old.previous?.sourceDigest
+                  );
+                })
               : current);
       // Recheck after the build, while the old edition and pending draft are intact.
       // Undo may expose another blocked layer, which must remain removable.
@@ -526,13 +545,23 @@ export function createCommunitySafety(
       await queue;
       const ledger = await read();
       return {
+        hadCommunityMods: ledger.communityApps?.includes(app) ?? false,
         exact: ledger.legacyStacks?.[app + ":" + digest],
         known: ledger.legacy?.filter((row) => row.app === app) ?? [],
       };
     },
-    async checkRestore(patch: string, rows: Origins | undefined, personal: boolean, fresh = false) {
+    async checkRestore(
+      app: string,
+      patch: string,
+      rows: Origins | undefined,
+      personal: boolean,
+      fresh = false,
+    ) {
       if (!patch || (rows?.length === 0 && !personal)) return;
-      const list = await installedRevocations(fresh, !personal && rows === undefined);
+      const list = await installedRevocations(
+        fresh,
+        !personal && rows === undefined ? app : undefined,
+      );
       if (list.has(patchSha(patch)) || rows?.some((row) => isRevoked(list, row)))
         throw BlockedModError.blocked();
     },

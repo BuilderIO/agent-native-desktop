@@ -3498,7 +3498,7 @@ export function createEditorSourceEditions(
             } else if (await options.community?.pending(communityId))
               await options.community?.discard(communityId);
           },
-          checkRestore: options.community.checkRestore,
+          checkRestore: (...args) => options.community!.checkRestore(communityId, ...args),
         }),
         personalEdition: () => personalEdition(state),
         valid: (patch) => validEditorPatch(spec, patch),

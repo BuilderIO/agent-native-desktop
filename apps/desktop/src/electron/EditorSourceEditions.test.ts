@@ -4780,6 +4780,32 @@ it("names the conflicting files and leaves the old workspace alone when unsaved 
   expect(await mgr1.prepare(id)).toBe(wsDir);
 });
 
+it("restores a Store mod installed during upgrade without a mod ledger", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "store-upgrade-"),
+  );
+  const { makeMgr, wsDir, change, mgr1 } = await excalidrawFixture(tmp.path);
+  const id = "excalidraw";
+  await NodeFSP.appendFile(NodePath.join(wsDir, "excalidraw-app/index.html"), "<!-- mine -->\n");
+  await mgr1.preview(id, await mgr1.diff(id));
+  await mgr1.save(id);
+  await addBundledPatch(tmp.path, "excalidraw-app/defaults.ts");
+  const mgr = makeMgr();
+  await mgr.applyReviewed(id, change);
+  const [entry] = (await mgr.checkpoints(id)).checkpoints;
+  await mgr.restoreCheckpoint(id, "original");
+  await expect(NodeFSP.stat(NodePath.join(tmp.path, "community-mods.json"))).rejects.toMatchObject({
+    code: "ENOENT",
+  });
+  const safety = createCommunitySafety(tmp.path, async () => ({
+    status: 200,
+    json: { revoked: [] },
+  }));
+  const updated = makeMgr(safety);
+  await updated.restoreCheckpoint(id, entry!.id);
+  expect((await updated.batchPatch(id))?.installed).toBe(true);
+});
+
 it("removes the linked Excalidraw origin with its code and guards the damaged-build fallback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-stack-"));
   const { makeMgr, wsDir, change, rev } = await excalidrawFixture(tmp.path);

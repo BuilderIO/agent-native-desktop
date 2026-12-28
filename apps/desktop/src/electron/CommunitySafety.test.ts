@@ -88,9 +88,9 @@ it("restores local edits offline without requesting the community list", async (
     throw new Error("offline");
   });
   const safety = createCommunitySafety(root.path, offline);
-  await safety.checkRestore("local edits", [], false);
+  await safety.checkRestore("t3", "local edits", [], false);
   expect(offline).not.toHaveBeenCalled();
-  await expect(safety.checkRestore("unknown download", [], true)).rejects.toThrow(
+  await expect(safety.checkRestore("t3", "unknown download", [], true)).rejects.toThrow(
     "Could not check",
   );
 });
@@ -103,15 +103,31 @@ it("allows offline legacy History only on a profile without community mods", asy
     throw new Error("offline");
   };
   const safety = createCommunitySafety(root.path, offline);
-  await safety.checkRestore("old local edit", undefined, false);
-  await expect(safety.checkRestore("other machine", undefined, true)).rejects.toThrow(
+  await safety.checkRestore("t3", "old local edit", undefined, false);
+  await expect(safety.checkRestore("t3", "other machine", undefined, true)).rejects.toThrow(
     "Could not check",
   );
   await safety.begin("t3", { sha: patchSha("mod"), title: "Theme" });
   await safety.removed("t3");
   await expect(
-    createCommunitySafety(root.path, offline).checkRestore("old edit", undefined, false),
+    createCommunitySafety(root.path, offline).checkRestore("t3", "old edit", undefined, false),
   ).rejects.toThrow("Could not check");
+});
+
+it("keeps offline Undo local for an unrelated app", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "local-undo-"));
+  const offline = async () => {
+    throw new Error("offline");
+  };
+  const safety = createCommunitySafety(root.path, offline);
+  await safety.begin("t3", { sha: patchSha("mod"), title: "Theme" });
+  await safety.removed("t3");
+  const cold = createCommunitySafety(root.path, offline);
+  await cold.checkRestore("excalidraw", "local edit", undefined, false);
+  const previous = { id: "old", sourceDigest: patchSha("local") };
+  const next = { saved: previous };
+  await cold.snapshot("excalidraw", { saved: { id: "new", origins: [] }, previous }, next);
+  expect(next.saved).toMatchObject({ origins: [] });
 });
 
 it("selects the protected stack on restart only if the edition pointer switched", async () => {

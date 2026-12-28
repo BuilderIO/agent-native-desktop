@@ -1406,7 +1406,11 @@ export function createSourceLauncher(
   async function standaloneStatus() {
     const enabled = !!standaloneRoot && t3Supported && (await isT3Standalone(standaloneAppPath()));
     if (!enabled) return { enabled };
-    const clientDir = await editions.current();
+    const clientDir = await editions.current().catch((error: unknown) => {
+      if (isBlockedMod(error)) return null;
+      throw error;
+    });
+    if (clientDir === null) return { enabled, updatePending: false, reopenBlocked: true };
     const updatePending = await standaloneUpdatePending(standaloneAppPath(), clientDir);
     return { enabled, updatePending, reopenBlocked: !!standaloneRetry };
   }
@@ -4331,6 +4335,15 @@ export function createSourceLauncher(
           : artcraftCatalog.find((app) => app.id === id)?.web;
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
+        // A blocked backup cannot run, but the person still needs status and recovery actions.
+        if (action === "editorStatus")
+          return editionUrl(reply).catch((error: unknown) => {
+            if (isBlockedMod(error)) return reply;
+            throw error;
+          });
+        return editionUrl(reply);
+      }
+      async function editionUrl<T extends object>(reply: T) {
         if (mailcraft && id === "mailcraft")
           return {
             ...reply,

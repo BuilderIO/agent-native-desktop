@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Exercise real Git patches and an offline production-builder fixture in disposable directories.
+import { createModHistory } from "./ModProposals.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
@@ -1452,6 +1453,100 @@ it("drops only the removed linked patch and rejects undo after withdrawal", asyn
   await safety.assertAllowed("t3");
   await expect(app.rollback()).rejects.toThrow("blocked");
 });
+it("preserves the origin of a partially removed linked patch", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "partial-"));
+  const { pin, css } = await setup(root.path);
+  let revoked: string[] = [];
+  const revision = "a".repeat(40);
+  const safety = createCommunitySafety(root.path, async () => ({ status: 200, json: { revoked } }));
+  const app = createSourceEditions(root.path, pin, undefined, safety);
+  await app.apply(addition(), true);
+  await NodeFSP.writeFile(css, "body { color: teal; }\n");
+  const patch = await app.diff();
+  await safety.begin("t3", {
+    sha: patchSha(addition()),
+    finalSha: patchSha(patch),
+    revision,
+    title: "Theme",
+  });
+  await app.preview(patch);
+  await app.save();
+  await app.applyReviewed({
+    operation: "remove",
+    patches: [{ id: "theme", name: "Theme", patch: addition() }],
+    signal: new AbortController().signal,
+  });
+  expect((await app.personalEdition()).patch).toContain("teal");
+  revoked = [revision];
+  await expect(safety.assertAllowed("t3")).rejects.toThrow("blocked");
+});
+
+it.each([
+  "upgrade",
+  "Save version",
+  "Before restoring",
+  "pruned history",
+  "after Personal Apps restore",
+])("restores %s without a mod ledger", async (kind) => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "old-local-"));
+  const { engine, pin, cwd, update } = await setup(root.path);
+  await NodeFSP.writeFile(
+    NodePath.join(cwd, "apps/web/src/Example.ts"),
+    "export const local = true;\n",
+  );
+  let app = engine;
+  let base = pin;
+  if (kind === "Save version") {
+    await engine.saveCheckpoint();
+  } else if (kind === "Before restoring") {
+    await engine.restoreCheckpoint("original");
+  } else {
+    await engine.preview(await engine.diff());
+    await engine.save();
+    if (kind === "upgrade") {
+      base = await update("body { margin: 0; }\n");
+      app = createSourceEditions(root.path, base);
+      expect(await app.upgrade()).toBe("updated");
+    } else if (kind === "pruned history") {
+      const history = createModHistory(NodePath.join(root.path, "history"), {
+        app: "t3",
+        version: "1",
+      });
+      for (let i = 0; i < 41; i++)
+        await history.record({
+          kind: "edit",
+          base,
+          patch: addition("apps/web/src/Later" + i + ".ts"),
+        });
+      expect(await history.list()).toHaveLength(40);
+    } else {
+      const source = await engine.personalEdition();
+      await engine.rollback();
+      await engine.restorePersonal(source, "");
+      const [account] = (await engine.checkpoints()).checkpoints;
+      await engine.restoreCheckpoint("original");
+      await engine.restoreCheckpoint(account!.id);
+      await NodeFSP.rm(NodePath.join(root.path, "history"), { force: true, recursive: true });
+    }
+  }
+  const entries = (await app.checkpoints()).checkpoints;
+  const entry =
+    kind === "Before restoring"
+      ? entries.find((row) => row.title === "Before restoring Original")
+      : entries[0];
+  if (kind !== "Before restoring") await app.restoreCheckpoint("original");
+  await expect(NodeFSP.stat(NodePath.join(root.path, "community-mods.json"))).rejects.toMatchObject(
+    { code: "ENOENT" },
+  );
+  const safety = createCommunitySafety(root.path, async () => ({
+    status: 200,
+    json: { revoked: [] },
+  }));
+  const updated = createSourceEditions(root.path, base, undefined, safety);
+  await updated.restoreCheckpoint(entry!.id);
+  expect((await updated.personalEdition()).patch).toContain("export const local");
+});
+
 it.each(["Store", "Personal Apps", "unverified"])(
   "checks pre-tracking %s layers against their actual base",
   async (kind) => {
@@ -1483,6 +1578,10 @@ it.each(["Store", "Personal Apps", "unverified"])(
       status: 200,
       json: { revoked: [] },
     }));
+    if (kind === "unverified") {
+      await safety.begin("t3", { sha: patchSha("older mod"), title: "Theme" });
+      await safety.removed("t3");
+    }
     const updated = createSourceEditions(root.path, pin, undefined, safety);
     if (kind === "unverified")
       await expect(updated.restoreCheckpoint(entry!.id)).rejects.toThrow("verified");

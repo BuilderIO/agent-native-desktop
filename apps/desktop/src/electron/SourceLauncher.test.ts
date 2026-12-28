@@ -2357,6 +2357,31 @@ async function clickUpdate() {
   desktop.updateShortcut(() => true);
 }
 
+it("returns status without a runnable URL for a blocked fallback", async () => {
+  await using data = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "blocked-fallback-"),
+  );
+  const { BlockedModError } = await import("./CommunitySafety.ts");
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    activeDist: async () => {
+      throw BlockedModError.blocked();
+    },
+  });
+  desktop.dataRoot.mockReturnValueOnce(data.path);
+  await using app = await fixture();
+  await expect(
+    app.handle({ action: "editorStatus", id: "excalidraw" }),
+  ).resolves.not.toHaveProperty("editionUrl");
+  await app.handle({ action: "shortcutPreference", enabled: true }, windowOwner());
+  desktop.macExists.mockResolvedValueOnce(true);
+  desktop.current.mockRejectedValueOnce(BlockedModError.blocked());
+  await expect(app.handle({ action: "standaloneStatus" })).resolves.toMatchObject({
+    enabled: true,
+    reopenBlocked: true,
+  });
+});
+
 it("repairs a stale native edition without its sidecar and does not double-open the replacement", async () => {
   await using data = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "missing-config-"),
