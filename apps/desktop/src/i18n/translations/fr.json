@@ -368,5 +368,9 @@
   "37ae56b8d455fd5f": "La configuration peut installer des paquets et lancer l’application sur votre ordinateur.",
   "8c07620cb9b63c81": "Continuer sans la dernière vérification de sécurité ?",
   "3c254ecc5803d302": "Nous avons consulté une liste enregistrée des applications bloquées. Les blocages récents peuvent en être absents. Continuez uniquement si vous faites confiance à cette source.",
-  "bc766e3da52d186f": "Nous n’avons pas pu vérifier si cette application a été bloquée. Continuez uniquement si vous faites confiance à cette source."
+  "bc766e3da52d186f": "Nous n’avons pas pu vérifier si cette application a été bloquée. Continuez uniquement si vous faites confiance à cette source.",
+  "9b94fea37859ad13": "Une application ouverte a empêché le redémarrage. Enregistrez votre travail et réessayez.",
+  "c41fac85bb423877": "Desktop est resté ouvert. Enregistrez votre travail et réessayez de redémarrer.",
+  "d35e15e79ab8b8eb": "Fil sans titre",
+  "fb3e75ac436e176f": "Desktop n’a pas pu installer la mise à jour. Réessayez."
 }
