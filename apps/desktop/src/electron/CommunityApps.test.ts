@@ -401,8 +401,8 @@ it("lists public apps including fallback entries without manifest or artwork, wh
     status: 200,
     json: {
       apps: [
-        good,
-        bare,
+        { ...good, featured: true },
+        { ...bare, featured: "true" },
         { ...good, repo: "../x" },
         { ...good, icon: "data:image/png;base64,!" },
         { ...good, recipe: "x".repeat(16385) },
@@ -412,7 +412,7 @@ it("lists public apps including fallback entries without manifest or artwork, wh
   });
   const community = createCommunityApps(apps, noGitHub, { transport });
   expect(await community.list()).toEqual([
-    good,
+    { ...good, featured: true },
     {
       id: "2",
       repo: "acme/plain-app",

@@ -2,7 +2,7 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import type { CommunityTransport } from "./CommunityApps.ts";
+import { isValidCommunityRepo, type CommunityTransport } from "./CommunityApps.ts";
 import { validateSourceModPackage } from "./SourceModPackage.ts";
 import type { readModProposal } from "./ModProposals.ts";
 import { PublicationSignInRequired } from "./StorePublication.ts";
@@ -160,37 +160,90 @@ export function createModReview(root: string, transport?: CommunityTransport) {
         throw new Error("The mod is on GitHub. Retry to confirm the listing.");
       return result;
     },
+    directory,
     async list() {
-      const { mods } = ((await request("GET")) ?? {}) as { mods?: unknown };
-      if (!Array.isArray(mods)) throw new Error("Could not read the Community mod list.");
-      return mods.flatMap((entry: unknown) => {
-        try {
-          const source = githubSource(entry);
-          if (!source) return [];
-          const { mod, listing, id } = entry as Proposal & { id?: unknown };
-          const clean = validateSourceModPackage(mod);
-          if (
-            typeof listing.title !== "string" ||
-            typeof listing.summary !== "string" ||
-            !Array.isArray(listing.screenshots) ||
-            !listing.screenshots.every(
-              (v) => typeof v === "string" && v.startsWith("data:image/png;base64,"),
-            )
-          )
-            return [];
-          return [
-            {
-              ...(typeof id === "string" && { id }),
-              mod: clean,
-              listing,
-              ...source,
-              installable: (entry as { installable?: unknown }).installable === true,
-            },
-          ];
-        } catch {
-          return [];
-        }
-      });
+      return (await directory()).managed;
     },
   };
+  async function directory() {
+    const { mods } = ((await request("GET")) ?? {}) as { mods?: unknown };
+    if (!Array.isArray(mods)) throw new Error("Could not read the Community mod list.");
+    const linkedMods: {
+      id: string;
+      repo: string;
+      revision: string;
+      path: string;
+      digest: string;
+      linked: true;
+      mod: { app: string };
+      listing: Pick<Proposal["listing"], "title" | "summary" | "screenshots">;
+    }[] = [];
+    const managed = mods.flatMap((entry: unknown) => {
+      try {
+        const source = githubSource(entry);
+        if (!source) return [];
+        const { mod, listing, id } = entry as Proposal & { id?: unknown };
+        const item = entry as Record<string, unknown>;
+        const checks = item.checks as { basic?: unknown; aiScan?: unknown } | undefined;
+        if (
+          item.revoked ||
+          item.blocked ||
+          item.status === "revoked" ||
+          checks?.basic === "failed" ||
+          checks?.aiScan === "failed"
+        )
+          return [];
+        if (
+          typeof listing.title !== "string" ||
+          typeof listing.summary !== "string" ||
+          !Array.isArray(listing.screenshots) ||
+          !listing.screenshots.every(
+            (v) => typeof v === "string" && v.startsWith("data:image/png;base64,"),
+          )
+        )
+          return [];
+        if ("target" in mod) {
+          // Directory metadata is for display only. Review the pinned package
+          // through the GitHub importer, never as a patch for the claimed app.
+          const target = mod.target as { repo?: unknown; subdir?: unknown } | null;
+          if (
+            !source.path ||
+            typeof id !== "string" ||
+            !id ||
+            checks?.basic !== "passed" ||
+            target?.subdir !== "." ||
+            !isValidCommunityRepo(target.repo)
+          )
+            return [];
+          linkedMods.push({
+            id,
+            linked: true,
+            ...source,
+            path: source.path,
+            digest: NodeCrypto.hash("sha256", JSON.stringify(source)),
+            mod: { app: target.repo },
+            listing: {
+              title: listing.title,
+              summary: listing.summary,
+              screenshots: listing.screenshots,
+            },
+          });
+          return [];
+        }
+        const clean = validateSourceModPackage(mod);
+        return [
+          {
+            ...(typeof id === "string" && { id }),
+            mod: clean,
+            listing,
+            ...source,
+            installable: (entry as { installable?: unknown }).installable === true,
+          },
+        ];
+      } catch {
+        return [];
+      }
+    });
+    return { managed, linkedMods };
+  }
 }

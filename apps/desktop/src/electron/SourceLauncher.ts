@@ -3296,10 +3296,13 @@ export function createSourceLauncher(
         throw new Error("Review the current submission before withdrawing.");
       return { receipt: await modReview.withdraw(reviewedDigest, receiptId) };
     }
-    if (action === "modDirectory")
+    if (action === "modDirectory") {
+      const { managed, linkedMods } = await modReview.directory();
       return {
-        publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),
+        publicMods: managed.map((row) => ({ ...row, digest: proposalHash(row) })),
+        linkedMods,
       };
+    }
     if (action === "modRefresh") return { modsChanged: await liveMods.refresh() };
     if (action === "modCheck") {
       if (!id || reviewedPatch === undefined)

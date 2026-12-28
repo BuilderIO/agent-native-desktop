@@ -391,3 +391,38 @@ it("recovers only an identical GitHub tree after an interrupted initial repo cre
     false,
   );
 });
+
+it("keeps GitHub targets out of the editor installer and lists only checked, pinned links", async () => {
+  const linked = {
+    ...proposal,
+    ...github,
+    id: "linked",
+    checks: { basic: "passed", aiScan: "not_run" },
+    mod: { ...proposal.mod, app: "t3", target: { repo: "example/editor", subdir: "." } },
+  };
+  const client = createModReview("unused", async () => ({
+    status: 200,
+    json: {
+      mods: [
+        linked,
+        { ...linked, revoked: true },
+        { ...linked, blocked: true },
+        { ...linked, checks: { basic: "failed" } },
+        { ...linked, checks: { basic: "passed", aiScan: "failed" } },
+        { ...linked, revision: "main" },
+        { ...linked, path: "mods/../unsafe" },
+        { ...linked, mod: { ...linked.mod, target: { repo: "example/editor", subdir: "lib" } } },
+        { ...linked, mod: { ...linked.mod, target: { repo: "../bad", subdir: "." } } },
+      ],
+    },
+  }));
+  const result = await client.directory();
+  expect(result.linkedMods).toHaveLength(1);
+  expect(result.linkedMods[0]).toMatchObject({
+    ...github,
+    mod: { app: "example/editor" },
+    listing: { title: "Focus" },
+  });
+  expect(result.linkedMods[0]?.mod).not.toHaveProperty("patch");
+  expect(await client.list()).toEqual([]);
+});

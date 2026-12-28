@@ -38,6 +38,7 @@ export type CommunityListing = {
   repo: string;
   revision: string;
   stars: number;
+  featured?: boolean;
   name: string;
   description: string;
   icon: string;
@@ -220,6 +221,7 @@ function parseListing(value: unknown): CommunityListing | undefined {
     repo,
     revision,
     stars: parsedStars,
+    ...(item.featured === true && { featured: true }),
     name: parsedName.trim(),
     description: typeof description === "string" ? description : "",
     icon: typeof icon === "string" ? icon : "",
