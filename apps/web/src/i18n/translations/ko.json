@@ -23835,6 +23835,7 @@
   "28fb301aa7e1fe31": "Save or discard your unsaved edits in Custom mods first.",
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["먼저 ", ["name"], " 앱을 종료한 다음 삭제하세요."],
+  "05838d3e84986b19": "Immich를 사용하려면 메모리가 6GB 이상인 컴퓨터가 필요합니다.",
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
   "973b53486c9ba186": "다른 설치가 끝나기를 기다리는 중",
   "9b3047496bbd0e99": "Setting up build tools. Happens once.",

@@ -99,6 +99,8 @@ export function uninstallQuitMessage(app: { id: string; name: string }) {
 // Only these exact host refusals are safe to show in place of a generic install failure.
 export function nativeInstallRefusal(id: string, detail: string | undefined) {
   if (id === "handy") return handyRefusal(id, detail);
+  if (id === "immich" && detail === "Immich needs a computer with at least 6 GB of memory.")
+    return "immichMemory" as const;
   if (id !== "openwhispr") return;
   if (detail === "Could not check for other copies of OpenWhispr.")
     return "openWhisprLookup" as const;
@@ -138,6 +140,8 @@ export function nativeInstallRefusalMessage(
     reason === "handyLibrary"
   )
     return handyMessage(reason);
+  if (reason === "immichMemory")
+    return m(msg("Immich needs a computer with at least 6 GB of memory."));
   if (reason === "openWhisprRunningShared")
     return m(
       msg(
