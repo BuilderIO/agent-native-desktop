@@ -154,9 +154,13 @@ async function publishedStack(root: string) {
     for (const mod of job.stack.mods) {
       // an-mod records the publisher in source. commit belongs to the local applied tree.
       const revision =
-        typeof mod?.source === "string" ? /@([a-f0-9]{40})$/.exec(mod.source)?.[1] : undefined;
+        typeof mod?.source === "string"
+          ? /@([a-f0-9]{40})$/i.exec(mod.source)?.[1]?.toLowerCase()
+          : undefined;
       const sha =
-        typeof mod?.digest === "string" && /^[a-f0-9]{64}$/.test(mod.digest) ? mod.digest : "";
+        typeof mod?.digest === "string" && /^[a-f0-9]{64}$/i.test(mod.digest)
+          ? mod.digest.toLowerCase()
+          : "";
       if (revision || sha) origins.push({ sha, ...(revision && { revision }) });
       if (typeof mod?.id !== "string" || !slug.test(mod.id) || !commit.test(mod.commit)) continue;
       const name =
@@ -305,13 +309,15 @@ export function createCliApps(
         return;
       }
       if (!(await confirm(app.name, app.root))) return false;
-      const stack = await publishedStack(app.root).catch(() => {
-        throw new Error("Could not verify the installed mods. Check this app with an-mod.");
-      });
+      const readStack = () =>
+        publishedStack(app.root).catch(() => {
+          throw new Error("Could not verify the installed mods. Check this app with an-mod.");
+        });
+      const stack = await readStack();
       if (stack?.origins.length) await safety.assertInstalledAllowed(stack.origins);
       if (
         (await readApp(home, key).catch(() => undefined))?.raw !== app.raw ||
-        (stack && (await publishedStack(app.root).catch(() => undefined))?.target !== stack.target)
+        (await readStack())?.target !== stack?.target
       )
         throw new Error("The an-mod installation changed. Try again.");
       await run(home, app);
