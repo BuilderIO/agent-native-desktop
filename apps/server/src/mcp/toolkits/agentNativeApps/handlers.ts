@@ -22,6 +22,7 @@ import {
   CanvasCreateReason,
   EditorChartReadResult,
   type EditorBackgroundRequest,
+  type EditorCadRequest,
   type EditorContentRequest,
   type EditorSceneReadRequest,
   type EditorSceneUpdateRequest,
@@ -991,6 +992,7 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
     | Omit<typeof EditorContentRequest.Type, "confirm">
     | Omit<typeof EditorSceneUpdateRequest.Type, "confirm">
     | Omit<typeof EditorBackgroundRequest.Type, "confirm">
+    | Omit<typeof EditorCadRequest.Type, "confirm">
     | typeof EditorSceneReadRequest.Type,
 ) {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
@@ -2138,6 +2140,21 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               ? "Not updated: the person is dragging, resizing or rotating a shape. Wait until they let go, read the elements again, then retry."
               : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
       );
+    }),
+  ),
+  agent_native_solid_model: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const result = yield* editCanvas({ ...input, operation: "cadEdit" });
+      const detail = typeof result?.detail === "string" ? result.detail : undefined;
+      const outcome = canvasEditResult(
+        result,
+        detail ?? "Done.",
+        "Not confirmed. Read the design and check the visible model and approval before trying again.",
+      );
+      // The guest says why a step was refused and whether it was undone.
+      return result?.applied !== true && detail && outcome.reason === "legacy"
+        ? { applied: false, message: detail }
+        : outcome;
     }),
   ),
   agent_native_set_canvas_background: McpToolAccess.actsAsCaller((input) =>

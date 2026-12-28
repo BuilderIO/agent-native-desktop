@@ -70,6 +70,7 @@ import {
   editorScene,
   readSelectedChart,
   readVisibleScene,
+  editVisibleModel,
   setVisibleBackground,
   updateVisibleScene,
 } from "../launcher/editorBridge";
@@ -90,6 +91,7 @@ import {
   EditorPrepareSourceRequest,
   ThreadId,
   EditorBackgroundRequest,
+  EditorCadRequest,
   EditorChartReadRequest,
   EditorContentRequest,
   EditorSceneReadRequest,
@@ -125,6 +127,7 @@ const decodeInput = Schema.decodeUnknownSync(
     EditorSelectionRequest,
     EditorSceneUpdateRequest,
     EditorBackgroundRequest,
+    EditorCadRequest,
     EditorSceneReadRequest,
     EditorChartReadRequest,
     EditorApplySourceRequest,
@@ -149,6 +152,7 @@ const CANVAS_OPERATIONS = new Set<string | undefined>([
   "updateElements",
   "setBackground",
   "readElements",
+  "cadEdit",
 ]);
 
 function previousUser(messages: readonly OrchestrationV2ConversationMessage[] | undefined) {
@@ -298,7 +302,9 @@ export function WorkspaceAppAutomation({
               // A request that gave up is refused below as hidden, even if the chat is back.
               if (held) {
                 const editing =
-                  input.operation === "updateElements" || input.operation === "setBackground";
+                  input.operation === "updateElements" ||
+                  input.operation === "setBackground" ||
+                  input.operation === "cadEdit";
                 if (editing) scene = chats.whenLeft(installThread)?.scene;
                 gaveUp = !(await held) || (editing && !scene);
               }
@@ -371,6 +377,8 @@ export function WorkspaceAppAutomation({
               response = await editVisibleSelection(input, onScreen);
             } else if (input.operation === "updateElements") {
               response = await updateVisibleScene(input, onScreen);
+            } else if (input.operation === "cadEdit") {
+              response = await editVisibleModel(input, onScreen);
             } else if (input.operation === "setBackground") {
               response = await setVisibleBackground(input, onScreen);
             } else if (input.operation === "appControl") {
