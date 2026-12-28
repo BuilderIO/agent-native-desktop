@@ -41,7 +41,7 @@ const installs = vi.hoisted(() => ({
 }));
 vi.mock("./installSession", async (original) => ({
   ...(await original<typeof import("./installSession")>()),
-  modInstallNeedingAI: installs.needingAI,
+  pendingModInstall: installs.needingAI,
 }));
 
 const openModChat = vi.hoisted(() => vi.fn(async () => {}));

@@ -7,7 +7,7 @@ import {
 import { expect, it, vi } from "vite-plus/test";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
-import { modInstallNeedingAI, sessionForThread, subscribeInstalls } from "./installSession";
+import { pendingModInstall, sessionForThread, subscribeInstalls } from "./installSession";
 
 const api = vi.hoisted(() => ({
   connected: false,
@@ -81,6 +81,10 @@ const scope = (id: string) => ({
   threadId: ThreadId.make(id),
 });
 const here = () => true;
+const needingAI = (appId: string, modId: string) => {
+  const item = pendingModInstall(appId, modId);
+  return item?.proceed ? item : undefined;
+};
 
 it("withdraws the entire pending selection on dismiss before any tool or thread starts", async () => {
   api.connected = false;
@@ -212,10 +216,10 @@ it("checks the account again between turns and when a stale tool attempts a clai
   expect(api.sendTurn).toHaveBeenCalledTimes(count + 1);
   expect(claimInstallMod(thread, "stencil", "b")).toBe(false);
   // The mod's own row offers the same step as the chat.
-  expect(modInstallNeedingAI("stencil", "a")).toBeUndefined();
-  modInstallNeedingAI("stencil", "b")!.proceed!();
+  expect(needingAI("stencil", "a")).toBeUndefined();
+  needingAI("stencil", "b")!.proceed!();
   await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
-  expect(modInstallNeedingAI("stencil", "b")).toBeUndefined();
+  expect(needingAI("stencil", "b")).toBeUndefined();
   api.connected = true;
   api.sendTurn.mockImplementationOnce(async () => {
     api.connected = false;
@@ -383,7 +387,7 @@ it("asks for AI in the chat when the account changes while it opens, instead of 
   try {
     opening.resolve(ref);
     expect(await handle.thread).toEqual(ref);
-    await vi.waitFor(() => expect(modInstallNeedingAI("board", "grid")).toBeTruthy());
+    await vi.waitFor(() => expect(needingAI("board", "grid")).toBeTruthy());
     expect(claimInstallMod(ref, "board", "grid")).toBe(false);
     handle.cancel();
     expect(await turn).toBe(false);

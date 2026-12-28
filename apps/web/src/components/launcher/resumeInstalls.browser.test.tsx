@@ -630,7 +630,7 @@ it("keeps a Get that waits for AI, without holding up a quit", async () => {
   agent.end(sentTo()[0]!, "failed");
   await vi.waitFor(() => expect(runningInstalls()).toEqual([]));
   expect(quit()).toEqual([]);
-  expect(savedInstalls()).toHaveLength(1);
+  expect(savedInstalls()).toMatchObject([{ needsAI: true }]);
   install.cancel();
   await done;
 });
@@ -659,6 +659,28 @@ it("asks for AI again after a restart and then continues the same Get", async ()
   await connect.click();
   await vi.waitFor(() => expect(sentTo()).toEqual(["chat-squoosh"]));
   await stop(agent, "squoosh");
+});
+
+it("leaves the account to the person if the Get already waited for that choice", async () => {
+  using _agent = setup();
+  save("squoosh", { needsAI: true });
+  await reopen();
+  await using screen = await render(<Notices id="chat-squoosh" />);
+  await expect.element(screen.getByRole("button", { name: "Connect AI" })).toBeVisible();
+  expect(sendTurn).not.toHaveBeenCalled();
+  await screen.getByRole("button", { name: /^Cancel/ }).click();
+  await vi.waitFor(() => expect(savedInstalls()).toEqual([]));
+});
+
+it("ends a Get that waits for AI when its hour is over, and lets go of it", async () => {
+  using _agent = setup();
+  signedIn = false;
+  save("squoosh", { createdAt: now - 60 * 60_000 + 1_000 });
+  await reopen();
+  vi.setSystemTime(now + 2_000);
+  await vi.waitFor(() => expect(outcome("squoosh")).toBe("expired"), { timeout: 5_000 });
+  await vi.waitFor(async () => expect((await navigator.locks.query()).held).toEqual([]));
+  expect(sendTurn).not.toHaveBeenCalled();
 });
 
 it("replaces a held turn only once the server has withdrawn it", async () => {

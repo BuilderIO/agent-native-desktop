@@ -2,13 +2,14 @@ import { useGT } from "gt-react";
 import { useSyncExternalStore, type ComponentProps } from "react";
 import { XIcon } from "lucide-react";
 import { Button } from "../ui/button";
-import { modInstallNeedingAI, subscribeInstalls } from "./installSession";
+import { pendingModInstall, subscribeInstalls } from "./installSession";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { StoreActionButton } from "./StoreActionButton";
 
-export function useModNeedingAI(appId: string | undefined, modId: string | undefined) {
+/** The mod's running or waiting Get, whichever view or restart it came from. */
+export function useModInstall(appId: string | undefined, modId: string | undefined) {
   return useSyncExternalStore(subscribeInstalls, () =>
-    appId && modId ? modInstallNeedingAI(appId, modId) : undefined,
+    appId && modId ? pendingModInstall(appId, modId) : undefined,
   );
 }
 
@@ -22,8 +23,8 @@ export function ModGetProgress({
   modId?: string | undefined;
 }) {
   const gt = useGT();
-  const item = useModNeedingAI(appId, modId);
-  if (!item) return <ReviewedProgress {...props} />;
+  const item = useModInstall(appId, modId);
+  if (item?.state !== "connecting" || !item.proceed) return <ReviewedProgress {...props} />;
   const reason = gt`Connect AI to finish installing ${{ name: props.name }}`;
   return (
     <span className="inline-flex shrink-0 items-center gap-1">

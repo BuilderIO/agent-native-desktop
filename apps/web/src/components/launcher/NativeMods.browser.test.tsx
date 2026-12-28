@@ -17,16 +17,23 @@ vi.mock("./modInstall", async (original) => ({
   }) satisfies typeof import("./modInstall").runModInstall,
 }));
 
-const installs = vi.hoisted(() => ({ needingAI: vi.fn((_app: string): unknown => undefined) }));
+const installs = vi.hoisted(() => ({
+  pending: vi.fn((_app: string): unknown => undefined),
+  listeners: new Set<() => void>(),
+}));
 vi.mock("./installSession", async (original) => ({
   ...(await original<typeof import("./installSession")>()),
-  modInstallNeedingAI: installs.needingAI,
+  pendingModInstall: installs.pending,
+  subscribeInstalls(listener: () => void) {
+    installs.listeners.add(listener);
+    return () => void installs.listeners.delete(listener);
+  },
 }));
 
 it("offers Connect AI for a Get resumed after a restart, which this card did not start", async () => {
   const waiting = { state: "connecting", proceed: vi.fn(), cancel: vi.fn() };
-  installs.needingAI.mockImplementation((app) => (app === "zed" ? waiting : undefined));
-  using _reset = { [Symbol.dispose]: () => void installs.needingAI.mockReset() };
+  installs.pending.mockImplementation((app) => (app === "zed" ? waiting : undefined));
+  using _reset = { [Symbol.dispose]: () => void installs.pending.mockReset() };
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
       <TooltipProvider>
@@ -48,6 +55,11 @@ it("offers Connect AI for a Get resumed after a restart, which this card did not
   expect(waiting.proceed).toHaveBeenCalledOnce();
   await screen.getByRole("button", { name: "Cancel resumed" }).click();
   expect(waiting.cancel).toHaveBeenCalledOnce();
+  // Once the step is used the row keeps its progress instead of offering Get again.
+  installs.pending.mockReturnValue({ ...waiting, proceed: undefined });
+  for (const listener of installs.listeners) listener();
+  await expect.element(screen.getByRole("progressbar")).toBeVisible();
+  await expect.element(screen.getByRole("button", { name: /^Get/ })).not.toBeInTheDocument();
 });
 
 it("keeps the first writer ahead of the third when the middle Get stops before its claim", async () => {

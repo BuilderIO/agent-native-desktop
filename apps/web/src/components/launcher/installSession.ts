@@ -63,6 +63,7 @@ import {
   installRevision,
   isQuitting,
   expireInstall,
+  installTimeLeft,
   savedInstalls,
   saveInstall,
   stillChosen,
@@ -690,8 +691,8 @@ async function connect(session: Session) {
 }
 
 function reopen(session: Session, { record }: HeldInstall, environmentId: EnvironmentId) {
-  // Without an account it still takes its chat back, and asks for one there.
-  const selected = selection();
+  // Without an account, or while the person still had to choose one, it asks again in its chat.
+  const selected = record.needsAI ? undefined : selection();
   const ref = { environmentId: record.environmentId, threadId: record.threadId };
   const key = scopedThreadKey(ref);
   if (environmentId !== record.environmentId || threads.get(key)?.active) return null;
@@ -970,7 +971,8 @@ async function dispatch(
     }
   }
   if (signal.aborted || thread.environmentId !== readPrimaryEnvironmentId()) return false;
-  if (!session.model || !authorized(session)) {
+  const mustAsk = (item.members ?? [item]).some((member) => member.saved?.record.needsAI);
+  if (!session.model || !authorized(session) || (mustAsk && !resumed)) {
     if (resumed) return false;
     session.serial = item;
     try {
@@ -1130,18 +1132,8 @@ async function dispatch(
           return true;
         }
       }
-      if (stopped && !appAtomRegistry.get(shellAtom)?.source?.latestRunStopRequested) {
+      if (stopped && !appAtomRegistry.get(shellAtom)?.source?.latestRunStopRequested)
         quitUnder(item);
-        // Losing the sign-in can end the turn too. That is no Stop from the person.
-        if (
-          !isQuitting() &&
-          !item.claimed &&
-          !item.repair &&
-          !signal.aborted &&
-          !authorized(session)
-        )
-          return await reconnect(session, item, signal);
-      }
       item.cancel();
       return false;
     }
@@ -1353,9 +1345,37 @@ async function recheckConnection(session: Session, signal: AbortSignal) {
   });
 }
 
+/** Keeps the choice of account with the person, also for Gets queued behind this one. */
+function saveNeedsAI(session: Session, needsAI: boolean) {
+  for (const { saved, state } of session.items) {
+    if (!saved || !!saved.record.needsAI === needsAI) continue;
+    if (state !== "connecting" && state !== "queued") continue;
+    saved.record = { ...saved.record, needsAI };
+    writeSavedInstall(saved.record);
+  }
+}
+
 async function reconnect(session: Session, item: Item, signal: AbortSignal) {
-  // Right after a restart the account may only be late. The Get then goes on by itself.
-  const restarted = !session.model;
+  const members = item.members ?? [item];
+  // A continued choice ends on time even if nobody answers.
+  const timers = members.flatMap((member) => {
+    const left = installTimeLeft(member.saved);
+    if (left === undefined) return [];
+    return setTimeout(() => expireInstall(member.saved) && member.cancel(), Math.max(0, left) + 1);
+  });
+  const connected = await askForAI(session, item, signal).finally(() => {
+    for (const timer of timers) clearTimeout(timer);
+  });
+  if (!connected) return false;
+  item.firstRecovery ??= "reconnect";
+  return dispatch(session, item, signal, true);
+}
+
+async function askForAI(session: Session, item: Item, signal: AbortSignal) {
+  // Right after a restart the account may only be late. The Get then goes on by itself, unless
+  // it was already waiting for the person to choose one.
+  const restarted =
+    !session.model && !(item.members ?? [item]).some((member) => member.saved?.record.needsAI);
   const paused = new AbortController();
   if (restarted)
     void waitForAtomValue({
@@ -1365,7 +1385,9 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal) {
       signal: AbortSignal.any([signal, paused.signal]),
       timeoutMs: 60 * 60_000,
     }).then((ready) => ready && item.proceed?.());
-  await pause(session, item, "connecting", signal);
+  const asked = pause(session, item, "connecting", signal);
+  if (!restarted) saveNeedsAI(session, true);
+  await asked;
   paused.abort();
   if (signal.aborted) return false;
   const provider = (restarted && selection()?.instanceId) || (await connect(session));
@@ -1379,8 +1401,8 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal) {
   if (!sameAccount(session.account, next)) session.connection++;
   session.account = next;
   if (signal.aborted) return false;
-  item.firstRecovery ??= "reconnect";
-  return dispatch(session, item, signal, true);
+  saveNeedsAI(session, false);
+  return true;
 }
 
 function pending(item: Item) {
@@ -1398,10 +1420,9 @@ export function pendingAppInstall(appId: string, includeSetup = false) {
   return includeSetup || session?.ref ? item : undefined;
 }
 
-/** Set while a mod's Get waits for AI to be connected again. */
-export function modInstallNeedingAI(appId: string, modId: string) {
+export function pendingModInstall(appId: string, modId: string) {
   return activeSession(appId)?.snapshot?.items.find(
-    (entry) => entry.modId === modId && entry.state === "connecting" && entry.proceed,
+    (entry) => entry.modId === modId && pending(entry),
   );
 }
 
@@ -1576,6 +1597,10 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
         // A turn can already be out.
         if (item.messageId) {
           saved.record = { ...saved.record, messageId: item.messageId };
+          writeSavedInstall(saved.record);
+        }
+        if (owner.model && owner.items.some((entry) => entry.state === "connecting")) {
+          saved.record = { ...saved.record, needsAI: true };
           writeSavedInstall(saved.record);
         }
         item.saved = saved;
