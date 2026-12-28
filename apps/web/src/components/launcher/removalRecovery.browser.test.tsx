@@ -15,6 +15,7 @@ import {
   removalReceipt,
   removeEditor,
   restoreEditorTab,
+  toggleMod,
 } from "./library";
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
 import { editorDirtyScript } from "../../../../desktop/src/electron/EditorDirtyGuest.ts";
@@ -94,6 +95,7 @@ it.each([
   async (outcome) => {
     vi.clearAllMocks();
     rememberNativeInstall(app.id, "1");
+    if (outcome === "clean") toggleMod(app.id, "agent-mentions", true);
     const receipt = removalReceipt(app.id);
     let installed = true;
     const sibling = { appId: "excalidraw", id: "other", installed: true, name: "Paste Table" };
@@ -144,7 +146,11 @@ it.each([
       await screen.getByRole("button", { name: "Remove FigCraft" }).click();
       const dialog = page.getByRole("alertdialog");
       if (outcome !== "dirty") {
-        await dialog.getByText("1 installed mod").click();
+        await dialog
+          .getByText(outcome === "clean" ? "2 installed mods" : "1 installed mod")
+          .click();
+        if (outcome === "clean")
+          await expect.element(dialog.getByText("Agent mentions for FigCraft")).toBeVisible();
         await expect.element(dialog.getByText("Align layers")).toBeVisible();
         await expect.element(dialog.getByText("Paste Table")).not.toBeInTheDocument();
       }
