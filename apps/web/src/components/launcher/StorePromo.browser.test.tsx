@@ -498,7 +498,7 @@ it("shows one full-width Discover hero with its whole picture and working arrows
     expect(art.bottom).toBeLessThanOrEqual(card.bottom + 1);
     const title = rail.getByText("Excalidraw", { exact: true }).element();
     expect(title.scrollWidth).toBeLessThanOrEqual(title.clientWidth);
-    const pitch = hero.querySelector("button[aria-labelledby]")!.querySelectorAll("span")[1]!;
+    const pitch = hero.querySelector('[id$="-pitch"]')!;
     const action = hero
       .querySelectorAll(":scope > div:last-child button")[1]!
       .getBoundingClientRect();
