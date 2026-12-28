@@ -5003,6 +5003,8 @@ export function createSourceLauncher(
       editions.stopQueuedBuilds();
       appflowySource.stopQueuedBuilds();
       dbeaverSource.stopQueuedBuilds();
+      // Closing a tab also cancels the runtime build it may be waiting for.
+      const closingTabs = Array.from(tabs.values(), (tab) => tab.close());
       editorEditions.stopBuilds();
       await installer.close();
       if (signalPath) NodeFS.unwatchFile(signalPath, launched);
@@ -5019,7 +5021,7 @@ export function createSourceLauncher(
         developerTools.dispose(),
         openDesign.stop(),
         presenton.stop(),
-        ...Array.from(tabs.values(), (tab) => tab.close()),
+        ...closingTabs,
       ]);
     },
   };

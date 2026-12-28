@@ -135,6 +135,7 @@ export interface AppFlowySourceOptions {
     exec: AppFlowySourceExec,
     signal: AbortSignal,
     developerDir?: string,
+    report?: (stage: GetStage) => void,
   ) => Promise<void>;
   /** Folders searched for build tools after PATH. Defaults to the usual install folders. */
   readonly toolDirs?: readonly string[];
@@ -472,7 +473,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       !tools.missing.includes("xcode") &&
       tools.missing.length
     ) {
-      await options.prepareTools(exec, waiting, tools.env.DEVELOPER_DIR);
+      await options.prepareTools(exec, waiting, tools.env.DEVELOPER_DIR, report);
       tools = await probeTools();
     }
     if (tools.missing.length) {
@@ -701,7 +702,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
         throw new Error("Review your AppFlowy changes before building a new edition.");
       }
       report("installing");
-      await options.prepareTools?.(exec, signal, tools.env.DEVELOPER_DIR);
+      await options.prepareTools?.(exec, signal, tools.env.DEVELOPER_DIR, report);
       signal.throwIfAborted();
       if ((await head()) !== commit || (await diff()))
         throw new Error("AppFlowy changes moved during setup.");

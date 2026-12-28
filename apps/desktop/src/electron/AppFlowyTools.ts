@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { AppFlowySourceExec } from "./AppFlowySource.ts";
+import type { GetStage } from "./BackgroundGet.ts";
 import { buildSlots } from "./buildSlots.ts";
 import { downloadVerified } from "./EditorBuildTools.ts";
 
@@ -53,7 +54,12 @@ export function appFlowyTools(root: string, download = downloadVerified) {
     GIT_TERMINAL_PROMPT: "0",
   };
 
-  async function prepare(exec: AppFlowySourceExec, signal: AbortSignal, developerDir?: string) {
+  async function prepare(
+    exec: AppFlowySourceExec,
+    signal: AbortSignal,
+    developerDir?: string,
+    report: (stage: GetStage) => void = () => {},
+  ) {
     signal.throwIfAborted();
     await NodeFSP.mkdir(home, { recursive: true, mode: 0o700 });
     const options = {
@@ -161,8 +167,12 @@ export function appFlowyTools(root: string, download = downloadVerified) {
     ] as const) {
       await ensure(command, "cargo/bin/" + command, async () => {
         await buildSlots.run(
-          () => run(path("cargo/bin/cargo"), "install", "--locked", crate, "--version", version),
+          () => {
+            report("installing");
+            return run(path("cargo/bin/cargo"), "install", "--locked", crate, "--version", version);
+          },
           signal,
+          () => report("waiting"),
         );
       });
     }
