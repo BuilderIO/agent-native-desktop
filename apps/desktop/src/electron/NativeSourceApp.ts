@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Build, publish and track a profile-local macOS bundle.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
+import { disk } from "./EditionFs.ts";
 import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { NativeApp } from "@agent-native/shell/editorSources";
@@ -102,7 +103,7 @@ export async function buildElectronApp(
     NodePath.join(output, arch === "x64" ? "mac" : "mac-arm64", nativeBundle(app)),
     bundle,
   );
-  await NodeFSP.rm(output, { recursive: true, force: true });
+  await disk.rm(output, { recursive: true, force: true });
   await NodeFSP.writeFile(NodePath.join(dist, nativeIdentity(app)), NodeCrypto.randomUUID());
   await exec("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", app.bundleId, bundle]);
   await exec("/usr/bin/codesign", ["--verify", "--strict", "--deep", bundle]);
@@ -122,7 +123,7 @@ export async function publishNativeApp(
   // Publishes and repairs share the edition queue. Only abandoned stages remain here.
   for (const entry of await NodeFSP.readdir(dir, { withFileTypes: true })) {
     if (entry.isDirectory() && /^\.publish-[a-zA-Z0-9]{6}$/.test(entry.name))
-      await NodeFSP.rm(NodePath.join(dir, entry.name), { recursive: true, force: true });
+      await disk.rm(NodePath.join(dir, entry.name), { recursive: true, force: true });
   }
   const stage = await NodeFSP.mkdtemp(NodePath.join(dir, ".publish-"));
   const next = NodePath.join(stage, "new");
@@ -130,7 +131,7 @@ export async function publishNativeApp(
   let moved = false;
   try {
     if (candidate) {
-      await NodeFSP.cp(NodePath.join(candidate.dist, nativeBundle(app), "Contents"), next, {
+      await disk.cp(NodePath.join(candidate.dist, nativeBundle(app), "Contents"), next, {
         recursive: true,
         // Framework links stay relative; a rewritten link would break the signature.
         verbatimSymlinks: true,
@@ -156,12 +157,12 @@ export async function publishNativeApp(
       if (candidate) await NodeFSP.rename(next, contents);
       await commit();
     } catch (error) {
-      if (candidate) await NodeFSP.rm(contents, { recursive: true, force: true });
+      if (candidate) await disk.rm(contents, { recursive: true, force: true });
       if (moved) await NodeFSP.rename(old, contents);
       throw error;
     }
   } finally {
-    await NodeFSP.rm(stage, { recursive: true, force: true }).catch(() => undefined);
+    await disk.rm(stage, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 

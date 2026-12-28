@@ -54,6 +54,7 @@ import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
+import { disk } from "./EditionFs.ts";
 import * as NodePath from "node:path";
 import type { GetStage } from "./BackgroundGet.ts";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
@@ -356,7 +357,7 @@ async function finalizeWorkspaceDist(
     for (const entry of await NodeFSP.readdir(dir, { withFileTypes: true })) {
       const file = NodePath.join(dir, entry.name);
       if (entry.isDirectory()) await prune(file);
-      else if (entry.name.endsWith(".map")) await NodeFSP.rm(file);
+      else if (entry.name.endsWith(".map")) await disk.rm(file);
     }
   }
   await prune(built);
@@ -455,7 +456,7 @@ async function pruneInterruptedPublications(appDir: string) {
     if (!marker) continue;
     const proof = await exists(marker).catch(() => undefined);
     if (!proof?.isFile() || proof.size !== 0) continue;
-    await NodeFSP.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    await disk.rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
@@ -489,10 +490,10 @@ async function overlaySkylineBrand(source: string, mods: string) {
   }
   const pub = NodePath.join(source, "public");
   for (const name of ["get", "share", "unsupported.png"]) {
-    await NodeFSP.rm(NodePath.join(pub, name), { recursive: true, force: true });
+    await disk.rm(NodePath.join(pub, name), { recursive: true, force: true });
   }
   for (const name of await NodeFSP.readdir(pub)) {
-    if (name.includes("-dev")) await NodeFSP.rm(NodePath.join(pub, name), { recursive: true });
+    if (name.includes("-dev")) await disk.rm(NodePath.join(pub, name), { recursive: true });
   }
 }
 
@@ -1113,7 +1114,7 @@ export function createEditorSourceEditions(
         const retired = checkout(ref);
         await retired
           .assertClean(saved)
-          .then(() => NodeFSP.rm(retired.workspace, { recursive: true, force: true }))
+          .then(() => disk.rm(retired.workspace, { recursive: true, force: true }))
           .catch(() => undefined);
       }
       for (const item of [old.stock, old.preview, old.saved, old.previous]) {
@@ -1123,9 +1124,7 @@ export function createEditorSourceEditions(
           !options.servingEdition?.(id, item.id) &&
           ![next.stock, next.preview, next.saved, next.previous].some((e) => e?.id === item.id)
         ) {
-          await NodeFSP.rm(paths.dir(item), { recursive: true, force: true }).catch(
-            () => undefined,
-          );
+          await disk.rm(paths.dir(item), { recursive: true, force: true }).catch(() => undefined);
         }
       }
     }
@@ -1234,7 +1233,7 @@ export function createEditorSourceEditions(
           await publishDockBundle(next.saved, commitState, !!opts.keepDraft && !restoring);
         } else await commitState();
       } catch (error) {
-        await NodeFSP.rm(stage, { force: true });
+        await disk.rm(stage, { force: true });
         throw error;
       }
       savedAppsChanged();
@@ -1300,7 +1299,7 @@ export function createEditorSourceEditions(
         }
         return fontsDir;
       } finally {
-        await NodeFSP.rm(stage, { recursive: true, force: true });
+        await disk.rm(stage, { recursive: true, force: true });
       }
     }
 
@@ -1563,7 +1562,7 @@ export function createEditorSourceEditions(
         });
 
       async function saveBasePatchesCopy(patches: readonly string[]) {
-        await NodeFSP.rm(basePatchCache, { recursive: true, force: true });
+        await disk.rm(basePatchCache, { recursive: true, force: true });
         await NodeFSP.mkdir(basePatchCache, { recursive: true, mode: 0o700 });
         for (const [idx, text] of patches.entries()) {
           await NodeFSP.writeFile(
@@ -1620,7 +1619,7 @@ export function createEditorSourceEditions(
               (await NodeFSP.readFile(path, "utf8")) ===
                 (await angularPackageScript(NodePath.dirname(path)))
             ) {
-              await NodeFSP.rm(path, { force: true });
+              await disk.rm(path, { force: true });
               continue;
             }
           }
@@ -1978,7 +1977,7 @@ export function createEditorSourceEditions(
         }
         // A partial copy is never used. Yarn installs from scratch.
         for (const dir of modules)
-          await NodeFSP.rm(NodePath.join(target, dir), { recursive: true, force: true });
+          await disk.rm(NodePath.join(target, dir), { recursive: true, force: true });
         return false;
       }
 
@@ -2113,7 +2112,7 @@ export function createEditorSourceEditions(
                 filter: (path) => path !== demo,
               });
             }
-            await NodeFSP.rm(scratch, { recursive: true, force: true });
+            await disk.rm(scratch, { recursive: true, force: true });
           } else if (spec.kind === "npm-wasm") {
             await buildOpenDaw({ workspace, webDir, outDir, spec, run, baseEnv });
           } else if (spec.kind === "node-rollup") {
@@ -2138,7 +2137,7 @@ export function createEditorSourceEditions(
             await checkDirectory(NodePath.join(scratch, ".tmp/build"));
             await checkDirectory(output);
             await NodeFSP.rename(output, outDir);
-            await NodeFSP.rm(scratch, { recursive: true, force: true });
+            await disk.rm(scratch, { recursive: true, force: true });
           } else if (spec.kind === "npm-next-standalone") {
             if (!options.preparePresenton) throw new Error("Presenton setup is unavailable.");
             await options.preparePresenton(workspace, (await tools.command(spec, "node")).program);
@@ -2160,7 +2159,7 @@ export function createEditorSourceEditions(
                 { env, timeout: 900_000 },
               );
             }
-            await NodeFSP.rm(output, { recursive: true, force: true });
+            await disk.rm(output, { recursive: true, force: true });
             await run(spec, webDir, "npm", ["run", "build"], {
               env: { ...env, NODE_ENV: "production" },
               timeout: 900_000,
@@ -2197,7 +2196,7 @@ export function createEditorSourceEditions(
               ],
               { env: buildEnv },
             );
-            await NodeFSP.rm(scratch, { recursive: true, force: true });
+            await disk.rm(scratch, { recursive: true, force: true });
           } else if (spec.kind === "node-angular") {
             await ensureAngularDepsAndPrereqs(workspace);
             const loadEnvScript = NodePath.join(workspace, "tools/load-env.js");
@@ -2232,9 +2231,9 @@ export function createEditorSourceEditions(
             const browserOut = NodePath.join(ngOut, "browser");
             const sourceOut = (await exists(browserOut))?.isDirectory() ? browserOut : ngOut;
             await checkDirectory(sourceOut);
-            await NodeFSP.rm(outDir, { recursive: true, force: true });
+            await disk.rm(outDir, { recursive: true, force: true });
             await NodeFSP.rename(sourceOut, outDir);
-            await NodeFSP.rm(ngOut, { recursive: true, force: true });
+            await disk.rm(ngOut, { recursive: true, force: true });
           } else if (spec.kind === "yarn-workspace") {
             const yarn = ".yarn/releases/yarn-4.17.1.cjs";
             const env = { YARN_ENABLE_IMMUTABLE_INSTALLS: "1" };
@@ -2288,7 +2287,7 @@ export function createEditorSourceEditions(
               throw new Error(`${spec.name} source contains a directory that is not MIT licensed.`);
             }
             const built = NodePath.join(webDir, spec.distDir);
-            await NodeFSP.rm(built, { recursive: true, force: true });
+            await disk.rm(built, { recursive: true, force: true });
             await run(spec, webDir, spec.build.program, [...spec.build.args], {
               env: buildEnv,
               timeout: 900_000,
@@ -2334,7 +2333,7 @@ export function createEditorSourceEditions(
               },
             );
             if (inPlace) {
-              await NodeFSP.rm(outDir, { recursive: true, force: true });
+              await disk.rm(outDir, { recursive: true, force: true });
               await NodeFSP.rename(NodePath.join(webDir, "dist"), outDir);
             }
           } else if (native) {
@@ -2379,7 +2378,7 @@ export function createEditorSourceEditions(
           } else if (spec.kind === "rust-trunk" && spec.build === "xtask-web") {
             // The repository's own bundler writes its site under the Cargo target directory.
             const site = NodePath.join(buildEnv.CARGO_TARGET_DIR ?? paths.targetDir, "web-site");
-            await NodeFSP.rm(site, { recursive: true, force: true });
+            await disk.rm(site, { recursive: true, force: true });
             await run(spec, webDir, "cargo", ["xtask", "web", "--dev"], {
               env: buildEnv,
               timeout: 1_800_000,
@@ -2472,7 +2471,7 @@ export function createEditorSourceEditions(
           candidate.digest = await fingerprint(stage);
           return candidate;
         } catch (error) {
-          await NodeFSP.rm(stage, { recursive: true, force: true });
+          await disk.rm(stage, { recursive: true, force: true });
           if (
             error instanceof Error &&
             "missingNativeModule" in error &&
@@ -2635,7 +2634,7 @@ export function createEditorSourceEditions(
         const result = await work().catch(async (error: unknown) => {
           if (!(guard.signal.reason instanceof BuildDiskSpaceError)) throw error;
           // The Cargo cache is the build's own scratch output and is what grows during a build.
-          await NodeFSP.rm(paths.targetDir, { recursive: true, force: true });
+          await disk.rm(paths.targetDir, { recursive: true, force: true });
           throw guard.signal.reason;
         });
         if (action !== "prepare" && shown) {
@@ -2715,7 +2714,7 @@ export function createEditorSourceEditions(
             await fetchRepo(stage, spec.source, spec.revision);
             await writeExcludeAndGuide(stage);
             const dest = NodePath.join(paths.appDir, ref.id);
-            await NodeFSP.rm(dest, { recursive: true, force: true });
+            await disk.rm(dest, { recursive: true, force: true });
             await NodeFSP.rename(stage, dest);
             const repo = checkout(ref);
             await repo.saveBasePatchesCopy(base.patches);
@@ -2733,13 +2732,13 @@ export function createEditorSourceEditions(
             try {
               await publish(state, { active: ref, ...(stock ? { stock } : {}) });
             } catch (error) {
-              if (stock) await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
+              if (stock) await disk.rm(paths.dir(stock), { recursive: true, force: true });
               throw error;
             }
             await refresh(repo.workspace);
             return repo.workspace;
           } finally {
-            await NodeFSP.rm(stage, { recursive: true, force: true });
+            await disk.rm(stage, { recursive: true, force: true });
           }
         },
         signal,
@@ -2843,7 +2842,7 @@ export function createEditorSourceEditions(
       await using _ = {
         [Symbol.asyncDispose]: async () => {
           if (!state) return;
-          await NodeFSP.rm(NodePath.join(paths.appDir, state.active.id, ".git", indexName), {
+          await disk.rm(NodePath.join(paths.appDir, state.active.id, ".git", indexName), {
             force: true,
           });
         },
@@ -2921,7 +2920,7 @@ export function createEditorSourceEditions(
           build: (tree, delta) =>
             trackJob("preview", () => isolated.build(tree, delta, mods), change.signal),
           stockless: !!spec.requiresLocalEdition,
-          retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
+          retire: (edition) => disk.rm(paths.dir(edition), { recursive: true, force: true }),
         },
       );
       return next;
@@ -3214,7 +3213,7 @@ export function createEditorSourceEditions(
         }
       } catch (error) {
         if (next.saved && next.saved.id !== state.saved?.id && change.operation !== "undo")
-          await NodeFSP.rm(paths.dir(next.saved), { recursive: true, force: true });
+          await disk.rm(paths.dir(next.saved), { recursive: true, force: true });
         throw error;
       }
       return true;
@@ -3411,7 +3410,7 @@ export function createEditorSourceEditions(
                 () => repo.build(tree, delta, resolved.mods, recovery),
                 change.signal,
               ),
-            retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
+            retire: (edition) => disk.rm(paths.dir(edition), { recursive: true, force: true }),
             // The hosted Excalidraw fallback cannot reopen a board stored on the local origin.
             stockless: isPnpmEditorSource(spec) || !!spec.requiresLocalEdition,
           }).catch(async (error: unknown) => {
@@ -3832,7 +3831,7 @@ export function createEditorSourceEditions(
       if (chatSave?.resume && !(await matchesSave(state, before, chatSave.thread)))
         throw new Error("The interrupted save no longer matches these changes.");
       if (chatSave && !chatSave.resume) {
-        await NodeFSP.rm(saveFile, { force: true });
+        await disk.rm(saveFile, { force: true });
         await NodeFSP.writeFile(saveFile, saveFingerprint(state, before, chatSave.thread), {
           flag: "wx",
           mode: 0o600,
@@ -3860,10 +3859,10 @@ export function createEditorSourceEditions(
         }
         return { editionId: candidate.id, distDir: paths.dist(candidate) };
       } catch (error) {
-        if (candidate) await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
+        if (candidate) await disk.rm(paths.dir(candidate), { recursive: true, force: true });
         throw error;
       } finally {
-        if (chatSave) await NodeFSP.rm(saveFile, { force: true }).catch(() => undefined);
+        if (chatSave) await disk.rm(saveFile, { force: true }).catch(() => undefined);
       }
     }
 
@@ -3994,7 +3993,7 @@ export function createEditorSourceEditions(
       } catch (error) {
         previewing.delete(id);
         showingOriginal.delete(id);
-        await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
+        await disk.rm(paths.dir(candidate), { recursive: true, force: true });
         throw error;
       }
     }
@@ -4631,10 +4630,10 @@ export function createEditorSourceEditions(
         install?.beforePublish?.();
         await publish(state, next, { keepDraft: adapted });
       } catch (error) {
-        if (installed) await NodeFSP.rm(paths.dir(installed), { recursive: true, force: true });
-        if (stock) await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
-        if (saved) await NodeFSP.rm(paths.dir(saved), { recursive: true, force: true });
-        await NodeFSP.rm(stage, { recursive: true, force: true, maxRetries: 3 });
+        if (installed) await disk.rm(paths.dir(installed), { recursive: true, force: true });
+        if (stock) await disk.rm(paths.dir(stock), { recursive: true, force: true });
+        if (saved) await disk.rm(paths.dir(saved), { recursive: true, force: true });
+        await disk.rm(stage, { recursive: true, force: true, maxRetries: 3 });
         throw error;
       } finally {
         untrack();
@@ -4859,7 +4858,7 @@ export function createEditorSourceEditions(
       if (!state) {
         for (const entry of await NodeFSP.readdir(paths.appDir, { withFileTypes: true })) {
           if (entry.isDirectory() && /^\.uninstall-[a-zA-Z0-9]{6}$/.test(entry.name))
-            await NodeFSP.rm(NodePath.join(paths.appDir, entry.name), {
+            await disk.rm(NodePath.join(paths.appDir, entry.name), {
               recursive: true,
               force: true,
             });
@@ -4944,7 +4943,7 @@ export function createEditorSourceEditions(
         throw error;
       }
       savedAppsChanged();
-      await NodeFSP.rm(trash, { recursive: true, force: true });
+      await disk.rm(trash, { recursive: true, force: true });
       // Documents and unrelated directories under this profile are never ours.
       if (!(await NodeFSP.readdir(paths.appDir)).length) await NodeFSP.rmdir(paths.appDir);
     }
@@ -5054,7 +5053,7 @@ export function createEditorSourceEditions(
       const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "edition-"));
       const stock: Edition = { ...state.saved, id: NodePath.basename(stage) };
       try {
-        await NodeFSP.cp(paths.dir(state.saved), stage, {
+        await disk.cp(paths.dir(state.saved), stage, {
           verbatimSymlinks: true,
           recursive: true,
           mode: NodeFSP.constants.COPYFILE_FICLONE,
@@ -5062,7 +5061,7 @@ export function createEditorSourceEditions(
         await verify(stock);
         await publish(state, { ...state, stock });
       } catch (error) {
-        await NodeFSP.rm(stage, { recursive: true, force: true });
+        await disk.rm(stage, { recursive: true, force: true });
         throw error;
       }
     }
@@ -5081,13 +5080,13 @@ export function createEditorSourceEditions(
       for (const entry of await NodeFSP.readdir(paths.appDir, { withFileTypes: true })) {
         const { name } = entry;
         if (entry.isFile() && /^\.editions-[a-f0-9]{32}\.tmp$/.test(name)) {
-          await NodeFSP.rm(NodePath.join(paths.appDir, name), { force: true });
+          await disk.rm(NodePath.join(paths.appDir, name), { force: true });
         } else if (
           state?.active &&
           /^(?:edition|workspace|original|fetch|reviewed)-[a-zA-Z0-9]{6}$/.test(name) &&
           !kept.has(name)
         )
-          await NodeFSP.rm(NodePath.join(paths.appDir, name), { recursive: true, force: true });
+          await disk.rm(NodePath.join(paths.appDir, name), { recursive: true, force: true });
       }
     }
 
@@ -5121,7 +5120,7 @@ export function createEditorSourceEditions(
       try {
         await publish(state, { ...state, stock });
       } catch (error) {
-        await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
+        await disk.rm(paths.dir(stock), { recursive: true, force: true });
         throw error;
       }
       return true;

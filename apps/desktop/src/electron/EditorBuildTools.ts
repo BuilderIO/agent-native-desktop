@@ -1432,6 +1432,12 @@ export function createEditorBuildTools(
       ]);
       if (!node || !rust || (program !== "node" && program !== "npm"))
         throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
+      // The downloaded Node carries npm's files but no `npm` command for its scripts to call.
+      await NodeFSP.symlink(npmCli(node), NodePath.join(NodePath.dirname(node), "npm")).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code !== "EEXIST") throw error;
+        },
+      );
       return {
         program: node,
         ...(program === "npm" ? { prefixArgs: [npmCli(node)] } : {}),
