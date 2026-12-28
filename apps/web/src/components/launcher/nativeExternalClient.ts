@@ -646,6 +646,19 @@ async function request(
 
 export const nativeExternalStatus = (id: NativeExternalAppId) =>
   request("nativeExternalStatus", id);
+/** Reads live snippets, turns them on with these phrases, or turns them "off". */
+export async function nativeExternalHandySnippets(
+  change?: readonly { phrase: string; value: string }[] | "off",
+): Promise<string> {
+  const reply = await source({
+    action: "nativeExternalHandySnippets",
+    id: "handy",
+    ...(change === "off" ? { enabled: false } : change ? { snippets: change } : {}),
+  });
+  if (!reply.liveSnippets) throw new Error("Missing live snippet state.");
+  return reply.liveSnippets;
+}
+
 export async function nativeExternalSetMod(
   id: NativeExternalAppId,
   modId: string,
