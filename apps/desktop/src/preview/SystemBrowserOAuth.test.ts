@@ -34,6 +34,7 @@ import {
   configureSystemBrowserOAuth,
   divertGoogleConsent,
   isOAuthStartRequest,
+  installPaneConsentHandoff,
 } from "./SystemBrowserOAuth.ts";
 
 const APP = "https://labs.agent-native.com";
@@ -65,6 +66,32 @@ afterEach(() => {
 });
 
 describe("system browser OAuth", () => {
+  it.each(["will-navigate", "will-redirect"] as const)(
+    "preserves the pane on %s until Google returns",
+    (eventName) => {
+      const { view, openExternal } = setup();
+      const on = vi.fn();
+      installPaneConsentHandoff(
+        {
+          id: 7,
+          getURL: () => APP + "/calendar-2/settings",
+          on,
+        } as unknown as Electron.WebContents,
+        APP,
+        vi.fn(),
+      );
+      const listener = on.mock.calls.find(([name]) => name === eventName)?.[1];
+      const state = signedState({ hs: "t3code" });
+      const preventDefault = vi.fn();
+      listener({ preventDefault }, consentUrl(state), false, true);
+      expect(preventDefault).toHaveBeenCalledOnce();
+      expect(openExternal).toHaveBeenCalledOnce();
+      expect(view.loadURL).not.toHaveBeenCalled();
+      completeSystemBrowserOAuth("t3code://app/oauth-callback?state=" + state);
+      expect(view.loadURL).toHaveBeenCalledWith(CALLBACK + "?state=" + state);
+    },
+  );
+
   it("marks only the app's own Google sign-in and connection start requests", () => {
     expect(
       isOAuthStartRequest(

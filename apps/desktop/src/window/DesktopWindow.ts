@@ -1,3 +1,4 @@
+import { installPaneConsentHandoff } from "../preview/SystemBrowserOAuth.ts";
 import {
   appAuthOrigin,
   appPopupGate,
@@ -1024,6 +1025,11 @@ export const make = Effect.gen(function* () {
           .catch(() => runPromise(logWindowWarning("Unable to report blocked app navigation")));
       };
       if (isAuthAppSession(contents.session)) {
+        const paneOrigin = appAuthOrigin(contents.session);
+        if (paneOrigin)
+          installPaneConsentHandoff(contents, paneOrigin, () =>
+            reportAppNavigationError("provider-error"),
+          );
         const detachReporter = registerAppNavigationReporter(
           contents.session,
           contents.id,

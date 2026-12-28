@@ -61,6 +61,25 @@ function stateHandoffScheme(state: string): unknown {
   }
 }
 
+/** A renderer navigation can be vetoed before Chromium replaces its current document. */
+export function installPaneConsentHandoff(
+  view: Electron.WebContents,
+  appOrigin: string,
+  onOpenFailed: () => void,
+): void {
+  const intercept = (event: Electron.Event, url: string) => {
+    if (
+      URL.parse(view.getURL())?.origin === appOrigin &&
+      divertGoogleConsent(url, view.id, onOpenFailed)
+    )
+      event.preventDefault();
+  };
+  view.on("will-navigate", intercept);
+  view.on("will-redirect", (event, url, _inPlace, mainFrame) => {
+    if (mainFrame) intercept(event, url);
+  });
+}
+
 /** Opens a Google consent the app server marked for this desktop in the system browser. */
 export function divertGoogleConsent(
   url: string,
