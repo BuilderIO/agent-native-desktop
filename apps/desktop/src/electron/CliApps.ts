@@ -123,12 +123,8 @@ async function publishedStack(root: string) {
   }
 }
 
-async function run(
-  home: string,
-  app: Awaited<ReturnType<typeof readApp>>,
-  remove?: readonly string[],
-) {
-  const { id, root } = app;
+/** The only variables an an-mod child gets. It never inherits the app's tokens. */
+export function cliEnvironment(home: string) {
   const path = [
     ...new Set([
       ...(process.env.PATH ?? "").split(NodePath.delimiter).filter(NodePath.isAbsolute),
@@ -138,12 +134,21 @@ async function run(
       "/bin",
     ]),
   ];
+  return { HOME: home, PATH: path.join(NodePath.delimiter), GIT_TERMINAL_PROMPT: "0" };
+}
+
+async function run(
+  home: string,
+  app: Awaited<ReturnType<typeof readApp>>,
+  remove?: readonly string[],
+) {
+  const { id, root } = app;
   const args = remove ? ["remove", ...remove, "--repo", id] : ["open", id];
   args.push("--dir", dirname(root), "--json");
   await using temp = await NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "an-mod-"));
   const options = {
     cwd: temp.path,
-    env: { HOME: home, PATH: path.join(NodePath.delimiter), GIT_TERMINAL_PROMPT: "0" },
+    env: cliEnvironment(home),
     timeout: 120_000,
     maxBuffer: 64 * 1024,
   };

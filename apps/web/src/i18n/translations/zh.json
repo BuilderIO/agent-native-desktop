@@ -22625,7 +22625,7 @@
   "61e7024334925439": ["在应用和模组中查看 ", ["name"], ""],
   "fbecd088fa73cff9": "Import",
   "561e544a5c1c9511": "Community apps",
-  "66bb6c44a87acb88": "Import a GitHub repo or create an app, then submit it for review from My Apps.",
+  "6c2d63cd6f3111a4": "导入 GitHub 仓库或创建应用，然后从 My Apps 将其发布到“应用和模组”。",
   "6d6b56d4ddbbc1bf": "Update from GitHub",
   "06bbde7d06a9f469": "Publish app",
   "c0bb0d767546a9b3": "Connect another account",
@@ -22636,6 +22636,20 @@
   "8362772927167437": "Open the app and choose Import mod to preview your download.",
   "f5d3461c08771992": "无法下载这个模组。请重新打开应用和模组，然后重试。",
   "c12c39b23cff1324": "Download mod",
+  "f55fbc4609512eb0": "关于社区代码",
+  "874052b0956dd86b": "社区代码可以更改应用的任何部分。它可能会读取你的文件、运行命令或通过互联网发送数据。",
+  "0d63e71a531e7250": [
+    "仅在信任 ",
+    {
+      "t": "a",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "v": "v"
+      }
+    },
+    " 时才安装。此代码尚未经过独立审核。"
+  ],
   "d4e63a8bc5b97821": "Could not set up source editing. Try again.",
   "ada48762d58309c8": [
     "Source folder: ",
@@ -22832,9 +22846,14 @@
     ]
   ],
   "4b7096b5f36ce18a": "Could not read this mod.",
+  "f317888a3f9126d4": [["title"], " 的源代码已准备就绪"],
+  "20bb56515f5e334a": "这是一个文件夹，而不是已安装的应用。",
+  "4ae9ae2d4f3d11bb": "无法获取此源代码。",
   "43d8b354860333f6": "Import mod from GitHub",
+  "db7af60c99ab5b4a": "仅在信任分享此文件的人时才安装。此代码尚未经过独立审核。它可能会读取你的文件、运行命令或通过互联网发送数据。",
   "2692baac76b6f33d": "未在应用和模组中上架。仅安装你信任的人发布的模组。",
   "675b49627ef68c20": "Paste a link to a mod’s repository, folder or mod.json.",
+  "510a50ca6cc3202a": "在更改中发现：",
   "c6fe16f84053cd32": "GitHub mod URL",
   "186c8308fda6a36a": "Public repositories only. Branch and folder links work too.",
   "f31d61f09bc3ba8f": "选择 ZIP",
@@ -23412,6 +23431,7 @@
   "81c10201e46da67a": "Sketch a flowchart by hand.",
   "2e83914e9e3343ea": "Turn text into a flowchart.",
   "310483454e2e98d1": "Related apps",
+  "eafbcd21f7ea505f": "此应用有什么问题？",
   "f36014610e68a4ab": "举报已发送。",
   "4ad9c747ac74f6b6": "举报",
   "c051f836d899482c": "此模组有什么问题？",
@@ -23730,6 +23750,15 @@
   "017e17ea286baf3e": "Deck created with a title, story and closing slide",
   "5be341a5ed063ce3": "Add speaker notes to every slide",
   "1a09d37b6c57349e": "Notes added to all five slides",
+  "cbda553b075aadfb": [
+    [
+      "count",
+      "plural",
+      {
+        "other": [["formatted"], " 次安装"]
+      }
+    ]
+  ],
   "c2b328e7aec2e510": "Could not save the listing.",
   "9a21d711ed059243": "模组 ZIP",
   "bf91110437f69e4b": ["已导出：", ["name"]],
@@ -23742,9 +23771,9 @@
   "5544f9fe30e42d03": "发布失败。请重试。",
   "46c3e0b48baa3769": "Check review status",
   "032587b272c05884": "发布后，你的模组将在 GitHub 上公开，并在通过基本检查后列入“应用和模组”。",
-  "55875ce8248ecef3": "你的应用文件和详情将在审核前于 GitHub 公开。撤回后仍保持公开。",
-  "6dae30dde4d28e73": "仅你的详情和公开的 GitHub 链接会发送给审核员。",
-  "8e211bd66321c33e": "Only reviewers receive your app files, listing and screenshots. Publishing makes them public on GitHub.",
+  "a235a29cf7a32346": "你的应用文件和详情将在 GitHub 上公开，并列入“应用和模组”。撤回后仍保持公开。",
+  "1718ed9f8ec77e3c": "你的详情和公开的 GitHub 链接将在通过基本检查后列入“应用和模组”。",
+  "1c2cb319ef8897c5": "仅审核员会收到你的应用文件、详情和截图。发布后，这些内容将在 GitHub 上公开，并列入“应用和模组”。",
   "f88b7cfde6563aae": "详情",
   "cf39e31e00f6a3d7": "View files",
   "1f44e4fb7f529cb1": "Close listing",
@@ -23767,6 +23796,7 @@
   "19203a78fbc7587a": "Publish on GitHub",
   "1b51b0d5fb00f898": "Submit for review",
   "3e6ce6429f0a4a7a": "基本检查已完成。立即安装：应用和模组 → 导入模组。",
+  "e3d0ead115bb543e": "在 GitHub 上公开。已列入“应用和模组”。",
   "1ffe657e7e9cdd79": "已在 GitHub 公开。等待批准。",
   "4811486e62d1f20a": "Copy GitHub link",
   "e3dd7349bbddbd48": "包内文件",

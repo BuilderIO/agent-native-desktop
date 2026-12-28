@@ -188,6 +188,7 @@ type Request = {
     | "modDownload"
     | "modUrlPreview"
     | "modFilePreview"
+    | "modFullSourceRun"
     | "modCheck"
     | "modFitSource"
     | "modReport"
@@ -196,6 +197,7 @@ type Request = {
     | "githubStatus"
     | "githubUpdate"
     | "communityList"
+    | "communityReport"
     | "communityPreview"
     | "communityDraft"
     | "communityStamp"
@@ -429,7 +431,8 @@ export type AppListing = {
   repo?: string;
   revision?: string;
 };
-export type CommunityListing = AppListing & {
+export type CommunityListing = Omit<AppListing, "tiles"> & {
+  tiles: string[];
   id: string;
   repo: string;
   revision: string;
@@ -453,7 +456,24 @@ export type GitHubModPreview = {
   author?: string;
   source: { repo: string; url: string };
 };
+/** A mod that changes an app's own files beyond what the editor edits. Desktop hands it to an-mod. */
+export type FullSourceReview = {
+  reviewId: string;
+  appRevision: string;
+  repo: string;
+  app: string;
+  title: string;
+  summary: string;
+  author?: string;
+  files: string[];
+  notes: string[];
+  source: { repo: string; url: string };
+};
+export type FullSourceOutcome =
+  | { outcome: "opened" | "source"; folder: string }
+  | { outcome: "cancelled" };
 export type PublishedMod = ProposedMod & {
+  id?: string;
   digest: string;
   repo: string;
   revision: string;
@@ -502,6 +522,8 @@ type Reply = Partial<SourceStatus> & {
   publicMods?: PublishedMod[];
   modsChanged?: boolean;
   modUrl?: GitHubModPreview;
+  fullSource?: FullSourceReview;
+  fullSourceRun?: FullSourceOutcome;
   safety?: { warnings: string[]; hosts: string[]; files: string[] };
   fitSource?: { patch: string; files: { path: string; content: string }[] };
   revoked?: { app: string; sha: string; title: string; latest: boolean }[];
@@ -517,7 +539,8 @@ type Reply = Partial<SourceStatus> & {
   };
   listings?: CommunityListing[];
   listing?: AppListing;
-  submission?: { repo: string; status: "pending" };
+  submission?: { repo: string; revision?: string; status: "approved" | "pending" };
+  communityAppCliRun?: FullSourceOutcome & { revision: string };
   prompt?: string;
   applied?: boolean;
   claimed?: boolean;

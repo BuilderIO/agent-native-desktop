@@ -6,6 +6,7 @@ import { ModRowsSkeleton } from "./StoreSkeleton";
 import { rankStore } from "@t3tools/shared/storeSearch";
 import { StoreActionButton } from "./StoreActionButton";
 import { ModCard } from "./ModCard";
+import { communityInstallItem } from "./StoreInstallCount";
 import { ScreenshotGallery } from "./StoreGallery";
 import { ReviewedProgress } from "./ReviewedProgress";
 import { useStoreDirectory } from "./StoreDirectory";
@@ -16,7 +17,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { canLaunch, editors, showModListing } from "./library";
 import { StoreListingPane } from "./StoreListingPane";
-import { ReportMod } from "./ReportMod";
+import { ReportListing } from "./ReportListing";
 import { RevokedMods } from "./RevokedMods";
 import { source, type PublishedMod } from "./sourceClient";
 
@@ -90,6 +91,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
               name={m.listing.title}
               appName={editors.find((app) => app.id === m.mod.app)?.name}
               creator={m.repo.split("/")[0]}
+              installItem={communityInstallItem(m.id)}
               summary={m.listing.summary}
               fallbackGallery={
                 <ScreenshotGallery name={m.listing.title} images={m.listing.screenshots} />
@@ -140,7 +142,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
-                <ReportMod repo={m.repo} revision={m.revision} />
+                <ReportListing repo={m.repo} revision={m.revision} />
                 <Button
                   disabled={preparing.has(m.digest)}
                   variant="outline"

@@ -182,7 +182,7 @@ it("keeps unsaved PhotoCraft work on return, then refreshes the saved frame once
     </script>${framePaintScript(location.origin)}</body>`;
   const url = URL.createObjectURL(new Blob([html], { type: "text/html" }));
   const pending = new Set(["photocraft:darkroom"]);
-  const editor = (visible: boolean) => (
+  const editor = (visible: boolean, changes = pending) => (
     <EditorFrame
       editorId="photocraft"
       name="PhotoCraft"
@@ -190,7 +190,7 @@ it("keeps unsaved PhotoCraft work on return, then refreshes the saved frame once
       unified={false}
       appearance={undefined}
       visible={visible}
-      pending={pending}
+      pending={changes}
     />
   );
   try {
@@ -200,6 +200,13 @@ it("keeps unsaved PhotoCraft work on return, then refreshes the saved frame once
     await vi.waitFor(() => expect(shown.some((paint) => paint.url === url)).toBe(true));
     const old = frame.contentDocument!;
     expect(frame.dataset.unsavedChanges).toBeUndefined();
+    const probe = vi.spyOn(frame.contentWindow!, "postMessage");
+    await screen.rerender(editor(true, new Set(["cancelled-trial"])));
+    expect(probe).not.toHaveBeenCalledWith(
+      expect.objectContaining({ channel: "photocraft:dirty" }),
+      expect.anything(),
+    );
+    probe.mockRestore();
     await screen.rerender(editor(true));
     await vi.waitFor(() => expect(frame.dataset.unsavedChanges).toBe("true"));
     expect(await refreshPhotoCraft(() => true)).toBe(false);

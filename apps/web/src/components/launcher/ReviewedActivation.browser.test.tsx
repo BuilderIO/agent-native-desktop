@@ -90,6 +90,8 @@ it("offers manual Reopen immediately after cancelling a trial without refreshing
   host.close.mockClear();
   host.restore.mockClear();
   await using screen = await render(view(new Set(["cancelled-trial"])));
+  expect(screen.container.textContent).toContain("The cancelled mod may still be running.");
+  expect(screen.container.textContent).not.toContain("Updates applied.");
   const reopen = screen.getByRole("button", { name: "Reopen" });
   expect(reopen.query()).not.toBeNull();
   expect(host.close).not.toHaveBeenCalled();
@@ -181,6 +183,20 @@ function buildFrame(dirty: boolean | undefined) {
     },
   };
 }
+
+it("leaves a declined trial running until the next wanted local build", async () => {
+  using frame = buildFrame(false);
+  const reload = vi.fn();
+  host.busy = false;
+  const build = (change: string) => (
+    <ReviewedActivation appId="posthog" pending={new Set([change])} onReload={reload} />
+  );
+  await using screen = await render(build("cancelled-trial"));
+  expect(frame.probe).not.toHaveBeenCalled();
+  expect(reload).not.toHaveBeenCalled();
+  await screen.rerender(build("posthog:buttons"));
+  await vi.waitFor(() => expect(reload).toHaveBeenCalledOnce());
+});
 
 it("reloads PostHog once on its saved build after an automatic save", async () => {
   using frame = buildFrame(false);
