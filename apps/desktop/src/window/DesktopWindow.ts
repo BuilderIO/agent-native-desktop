@@ -1130,7 +1130,14 @@ export const make = Effect.gen(function* () {
                       }
                       runFork(Fiber.interrupt(timer));
                       timer = runFork(
-                        Effect.sleep(30 * 60_000).pipe(Effect.andThen(Effect.sync(close))),
+                        Effect.sleep(10 * 60_000).pipe(
+                          Effect.andThen(
+                            Effect.sync(() => {
+                              if (valid()) reportAppNavigationError("timeout");
+                              close();
+                            }),
+                          ),
+                        ),
                       );
                       externalAuthorizeUrl = authorizeUrl;
                       stopStartupTimer?.();
@@ -1168,7 +1175,13 @@ export const make = Effect.gen(function* () {
                 child.webContents.on(
                   "did-fail-load",
                   (_event, code, _description, _url, isMainFrame) => {
-                    if (isMainFrame && code === -20 && _url === externalAuthorizeUrl) return;
+                    if (
+                      isMainFrame &&
+                      code === -20 &&
+                      externalAuthorizeUrl &&
+                      URL.parse(_url)?.href === URL.parse(externalAuthorizeUrl)?.href
+                    )
+                      return;
                     if (isMainFrame && code !== -3) {
                       reportAppNavigationError();
                       close();
@@ -1213,7 +1226,8 @@ export const make = Effect.gen(function* () {
                       const next = URL.parse(target);
                       if (
                         next?.origin === expectedOrigin &&
-                        next.pathname === "/_agent-native/google/callback"
+                        (next.pathname === "/_agent-native/google/callback" ||
+                          next.pathname === mount + "/_agent-native/google/callback")
                       )
                         reachedCallback = true;
                     },
