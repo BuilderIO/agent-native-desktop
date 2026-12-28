@@ -1062,11 +1062,12 @@ export const make = Effect.gen(function* () {
           contents.setWindowOpenHandler(({ url }) => {
             // A mounted Labs app opens its Builder.io connect popup blank (or on its own waiting page) and then
             // navigates it; the gate keeps that window on the connect flow.
+            const validParent = parentIsValid();
+            const parentUrl = validParent ? contents.getURL() : "";
+            const initial = validParent && isInitialPopupUrl(url, expectedOrigin, parentUrl);
             const gate =
-              parentIsValid() && !isInitialPopupUrl(url, expectedOrigin)
-                ? appPopupGate(url, expectedOrigin, contents.getURL())
-                : undefined;
-            if (parentIsValid() && !isInitialPopupUrl(url, expectedOrigin) && !gate) {
+              validParent && !initial ? appPopupGate(url, expectedOrigin, parentUrl) : undefined;
+            if (validParent && !initial && !gate) {
               // Any other link a page opens in a new window opens in the in-app browser, like a browser tab.
               if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
                 openInAppBrowser(url);
@@ -1077,7 +1078,7 @@ export const make = Effect.gen(function* () {
               }
               return { action: "deny" };
             }
-            if (!parentIsValid() || popup) {
+            if (!validParent || popup) {
               reportAppNavigationError();
               return { action: "deny" };
             }

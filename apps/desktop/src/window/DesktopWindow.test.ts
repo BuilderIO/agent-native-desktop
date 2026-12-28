@@ -1101,7 +1101,7 @@ describe("DesktopWindow", () => {
       }),
   );
 
-  it.effect("admits the Builder.io connect popup from a mounted Labs app and nothing else", () =>
+  it.effect("opens mounted app sign-in flows in the app session", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
       const openedExternalUrls: unknown[] = [];
@@ -1148,6 +1148,11 @@ describe("DesktopWindow", () => {
             await ready;
             return handlers[1]!;
           });
+
+        const calendar = yield* attachGuest(`${labs}/calendar-2/`, 30);
+        const zoomStart = `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start?scope=user`;
+        assert.equal(calendar({ url: zoomStart }).action, "allow");
+        assert.deepEqual(vi.mocked(fakeWindow.window.webContents.send).mock.calls, []);
 
         const analytics = yield* attachGuest(`${labs}/analytics-2/settings`, 31);
         // The exact URLs from the Analytics Builder.io connect flow.

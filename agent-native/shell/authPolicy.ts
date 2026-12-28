@@ -70,8 +70,15 @@ export function appAuthOrigin(session: object): string | undefined {
 export function isAuthAppSession(session: object): boolean {
   return appAuthOrigin(session) !== undefined;
 }
-export function isInitialPopupUrl(url: string, origin = CRM_ORIGIN): boolean {
-  return isAuthOrigin(origin) && url === `${origin}/_agent-native/oauth/popup`;
+export function isInitialPopupUrl(url: string, origin = CRM_ORIGIN, parentUrl?: string): boolean {
+  if (!isAuthOrigin(origin)) return false;
+  if (url === `${origin}/_agent-native/oauth/popup`) return true;
+  if (!parentUrl) return false;
+  const basePath = appBasePath(parentUrl, origin);
+  return (
+    basePath !== undefined &&
+    isAppPath(url, origin, `${basePath}/_agent-native/connections/oauth/zoom/start`, true)
+  );
 }
 const POPUP_WAITING_PATH = "/_agent-native/oauth/popup";
 const BUILDER_CONNECT_PATH = "/_agent-native/builder/connect";
