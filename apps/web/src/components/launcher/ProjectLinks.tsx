@@ -129,7 +129,11 @@ export function ProjectLinks({ app }: { app?: ArtcraftApp }) {
         target="_blank"
       >
         <CodeXmlIcon aria-hidden="true" className="size-3.5" />
-        {app ? gt`GitHub repository` : gt`Framework on GitHub`}
+        {!app
+          ? gt`Framework on GitHub`
+          : source.startsWith("https://github.com/")
+            ? gt`GitHub repository`
+            : new URL(source).hostname}
       </a>
     </div>
   );

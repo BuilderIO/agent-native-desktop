@@ -28892,7 +28892,7 @@
   "35c494ce59241844": "Dopasuj JPEG do limitu rozmiaru, na przykład 50 KB, bez zgadywania przy suwaku jakości.",
   "cd77838e7bccb0ef": "Najpierw zamknij MailCraft, aby zapisać pracę.",
   "5fec83414b289652": "Anulowany mod może nadal działać. Zapisz pracę i ponownie otwórz aplikację.",
-  "0e1da39c6e81cde2": "Kdenlive otwiera się we własnym oknie z oddzielnym profilem. Najpierw zapisz projekt. Mody pracują na kopii ostatniej zapisanej wersji. Wybierz Plik > Otwórz, aby zobaczyć kopię. Jeśli Kdenlive zapyta o niezapisane zmiany, wybierz Anuluj, aby zachować je na ekranie.",
+  "25352933ee9dfcd2": "Kdenlive otwiera się we własnym oknie i z własnymi ustawieniami. Okna otwierania i zapisywania w macOS nadal dzielą ostatni folder i rozmiar z każdym innym Kdenlive. Najpierw zapisz projekt. Mody pracują na kopii ostatniej zapisanej wersji. Wybierz Plik > Otwórz, aby zobaczyć kopię. Jeśli Kdenlive zapyta o niezapisane zmiany, wybierz Anuluj, aby zachować je na ekranie.",
   "42846fd7bbdcb49b": "Montuj wideo na wielu ścieżkach na Macu z układem Apple.",
   "c8740767a77c804d": "Wytnij pauzy",
   "2c69e81b64d4ded7": "Utwórz krótszą kopię osi czasu bez fragmentów ciszy.",

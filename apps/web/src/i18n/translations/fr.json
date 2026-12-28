@@ -27352,7 +27352,7 @@
   "35c494ce59241844": "Adaptez un JPEG à une limite de taille, par exemple 50 Ko, sans deviner avec le curseur de qualité.",
   "cd77838e7bccb0ef": "Quittez d’abord MailCraft pour enregistrer votre travail.",
   "5fec83414b289652": "Le mod annulé est peut-être encore actif. Enregistrez votre travail et rouvrez l’application.",
-  "0e1da39c6e81cde2": "Kdenlive s’ouvre dans sa propre fenêtre avec un profil séparé. Enregistrez d’abord. Les mods travaillent sur une copie du dernier projet enregistré. Choisissez Fichier > Ouvrir pour voir la copie. Si Kdenlive signale des modifications non enregistrées, choisissez Annuler pour les garder à l’écran.",
+  "25352933ee9dfcd2": "Kdenlive s’ouvre dans sa propre fenêtre avec ses propres réglages. Les fenêtres Ouvrir et Enregistrer de macOS partagent toujours le dernier dossier et la taille avec tout autre Kdenlive. Enregistrez d’abord. Les mods travaillent sur une copie du dernier projet enregistré. Choisissez Fichier > Ouvrir pour voir la copie. Si Kdenlive signale des modifications non enregistrées, choisissez Annuler pour les garder à l’écran.",
   "42846fd7bbdcb49b": "Montez une vidéo sur plusieurs pistes sur un Mac à puce Apple.",
   "c8740767a77c804d": "Couper les pauses",
   "2c69e81b64d4ded7": "Créez une copie plus courte du montage en supprimant les silences.",

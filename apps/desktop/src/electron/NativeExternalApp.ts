@@ -3049,7 +3049,12 @@ function run([id]) {
           line.slice(firstToken.length).trimStart() !== executable
         )
           return null;
-      } else if (manifest.id === "musescore" || manifest.id === "helio" || manifest.id === "hex") {
+      } else if (
+        manifest.id === "musescore" ||
+        manifest.id === "helio" ||
+        manifest.id === "kdenlive" ||
+        manifest.id === "hex"
+      ) {
         const executable = NodePath.join(
           managedAppPath,
           "Contents",
@@ -3572,7 +3577,9 @@ function run([id]) {
         if (!enabled) menuTool.stop();
         return statusImpl();
       }
-      if (manifest.id !== "handy" && manifest.guardWhileRunning && (await readRunningLaunch())) {
+      // Kdenlive's mods are scripts it never loads, so they can change while it is open.
+      const loadsMods = manifest.id !== "handy" && manifest.id !== "kdenlive";
+      if (loadsMods && manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(
           `Quit the running isolated ${manifest.name} instance before changing layout settings.`,
         );
@@ -4101,6 +4108,7 @@ function run([id]) {
         "meetily",
         "openwhispr",
         "anarlog",
+        "kdenlive",
       ].includes(manifest.id);
       if (
         running &&

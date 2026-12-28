@@ -189,7 +189,6 @@ const nativeReloadIds = new Set([
   "codeedit",
   "helio",
   "audacity",
-  "kdenlive",
   "mixxx",
   "drawio",
   "compositor",

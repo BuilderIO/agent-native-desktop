@@ -27241,7 +27241,7 @@
   "35c494ce59241844": "Ajusta un JPEG a un límite de tamaño, como 50 KB, sin jugar con el control de calidad.",
   "cd77838e7bccb0ef": "Cierra MailCraft primero para que guarde tu trabajo.",
   "5fec83414b289652": "Es posible que el mod cancelado siga ejecutándose. Guarda tu trabajo y vuelve a abrir la app.",
-  "0e1da39c6e81cde2": "Kdenlive se abre en su propia ventana con un perfil independiente. Guarda primero. Los mods trabajan sobre una copia del último proyecto guardado. Elige Archivo > Abrir para ver la copia. Si Kdenlive pregunta por cambios sin guardar, elige Cancelar para mantenerlos en pantalla.",
+  "25352933ee9dfcd2": "Kdenlive se abre en su propia ventana y con sus propios ajustes. Las ventanas Abrir y Guardar de macOS siguen compartiendo la última carpeta y el tamaño con cualquier otro Kdenlive. Guarda primero. Los mods trabajan sobre una copia del último proyecto guardado. Elige Archivo > Abrir para ver la copia. Si Kdenlive pregunta por cambios sin guardar, elige Cancelar para mantenerlos en pantalla.",
   "42846fd7bbdcb49b": "Edita vídeo en varias pistas en un Mac con chip de Apple.",
   "c8740767a77c804d": "Cortar las pausas",
   "2c69e81b64d4ded7": "Crea una copia más corta de la línea de tiempo sin silencios.",

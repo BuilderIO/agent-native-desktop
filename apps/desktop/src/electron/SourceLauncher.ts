@@ -974,7 +974,8 @@ export function createSourceLauncher(
             id !== "handy" &&
             id !== "meetily" &&
             id !== "openwhispr" &&
-            id !== "anarlog",
+            id !== "anarlog" &&
+            id !== "kdenlive",
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
