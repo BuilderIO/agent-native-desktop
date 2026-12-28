@@ -1378,14 +1378,15 @@ describe("DesktopWindow", () => {
         assert.equal(signIn.guest.loadURL.mock.calls.length, 0);
         assert.deepEqual(openedExternalUrls, []);
 
-        const zoom = yield* openSignIn(53, `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start`);
-        const redirect = zoom.popup.listeners.get("will-redirect")!;
-        zoom.popup.url = "https://zoom.example/authorize";
-        redirect({}, `${labs}/calendar-2/_agent-native/connections/oauth/zoom/callback`, false, true);
-        redirect({}, `${labs}/calendar-2/settings`, false, true);
-        zoom.popup.listeners.get("did-navigate")!({}, `${labs}/calendar-2/settings`);
-        assert.equal(zoom.popup.destroy.mock.calls.length, 1);
-        assert.equal(zoom.guest.reload.mock.calls.length, 1);
+        for (const [id, event] of [[53, "will-redirect"], [54, "will-navigate"]] as const) {
+          const zoom = yield* openSignIn(id, `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start`);
+          zoom.popup.url = "https://zoom.example/authorize";
+          zoom.popup.listeners.get(event)!({}, `${labs}/calendar-2/_agent-native/connections/oauth/zoom/callback`, false, true);
+          zoom.popup.listeners.get("did-navigate")!({}, `${labs}/calendar-2/settings`);
+          assert.equal(zoom.popup.destroy.mock.calls.length, 1);
+          assert.equal(zoom.guest.reload.mock.calls.length, 0);
+          assert.equal(zoom.guest.loadURL.mock.calls.length, 0);
+        }
 
         const failed = yield* openSignIn(52);
         failed.popup.listeners.get("did-fail-load")!({}, -105, "", "", true);

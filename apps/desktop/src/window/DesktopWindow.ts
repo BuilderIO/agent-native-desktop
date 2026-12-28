@@ -1163,10 +1163,14 @@ export const make = Effect.gen(function* () {
                   const callbackPath = startUrl.pathname.replace(/\/start$/, "/callback");
                   const mount = startUrl.pathname.slice(0, marker);
                   let reachedCallback = false;
-                  child.webContents.on("will-redirect", (_event, target, _inPlace, mainFrame) => {
-                    if (!mainFrame || !valid()) return;
+                  const noteCallback = (target: string) => {
                     const next = URL.parse(target);
-                    if (next?.origin === expectedOrigin && next.pathname === callbackPath) reachedCallback = true;
+                    if (next?.origin === expectedOrigin && next.pathname === callbackPath)
+                      reachedCallback = true;
+                  };
+                  child.webContents.on("will-navigate", (_event, target) => noteCallback(target));
+                  child.webContents.on("will-redirect", (_event, target, _inPlace, mainFrame) => {
+                    if (mainFrame) noteCallback(target);
                   });
                   child.webContents.on("did-navigate", (_event, target) => {
                     const next = URL.parse(target);
@@ -1174,7 +1178,6 @@ export const make = Effect.gen(function* () {
                     if (next.pathname !== mount && !next.pathname.startsWith(mount + "/")) return;
                     if (next.pathname.includes("/_agent-native/")) return;
                     close();
-                    contents.reload();
                   });
                 }
                 const timer = runFork(
