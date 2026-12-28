@@ -1,4 +1,4 @@
-import { authPopupParentId } from "@agent-native/shell/authPolicy";
+import { authPopupParentId, notifyPopupExternalConsent } from "@agent-native/shell/authPolicy";
 import { LABS_ORIGIN, isConnectedWorkspaceOrigin } from "@agent-native/shell/appProfile";
 import { webContents } from "electron";
 
@@ -94,8 +94,9 @@ export function divertGoogleConsent(
       !(redirectUri.protocol === "http:" && redirectUri.hostname === "127.0.0.1"))
   )
     return false;
-  const app = sourceApp(webContents.fromId(webContentsId));
-  if (!app) return false;
+  const view = webContents.fromId(webContentsId);
+  const app = sourceApp(view);
+  if (!view || !app) return false;
   const now = config.now?.() ?? performance.now();
   const callback = `${redirectUri.origin}${redirectUri.pathname}`;
   // A pane runs one consent per callback at a time: a retry replaces the attempt it abandoned, so
@@ -114,10 +115,14 @@ export function divertGoogleConsent(
     expiresAt: now + PENDING_TTL_MS,
   };
   pending.set(state, attempt);
+  notifyPopupExternalConsent(view.session, webContentsId, true);
   const failed = () => {
     if (pending.get(state) !== attempt) return;
     pending.delete(state);
-    if (sourceApp(webContents.fromId(webContentsId)) === attempt.sourceApp) onOpenFailed?.();
+    if (sourceApp(webContents.fromId(webContentsId)) === attempt.sourceApp) {
+      notifyPopupExternalConsent(view.session, webContentsId, false);
+      onOpenFailed?.();
+    }
   };
   void config.openExternal(parsed.href).then((opened) => {
     if (!opened) failed();

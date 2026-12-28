@@ -21,6 +21,7 @@ type Scope = {
   readonly parentId: number;
   readonly parentIsValid: () => boolean;
   readonly onBlockedNavigation?: (host: string) => void;
+  readonly externalConsent?: (opened: boolean) => void;
   readonly gate?: PopupGate | undefined;
 };
 const sessions = new WeakMap<object, string>();
@@ -191,6 +192,10 @@ export function registerAuthPopup(session: object, id: number, scope: Scope): bo
     return false;
   entries.set(id, scope);
   return true;
+}
+export function notifyPopupExternalConsent(session: object, id: number, opened: boolean): void {
+  const scope = popups.get(session)?.get(id);
+  if (scope?.parentIsValid()) scope.externalConsent?.(opened);
 }
 export function authPopupParentId(session: object, id: number): number | undefined {
   const scope = popups.get(session)?.get(id);

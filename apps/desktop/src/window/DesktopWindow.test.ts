@@ -47,6 +47,7 @@ vi.mock("electron", async (importOriginal) => {
       authPopups.created.push(popup);
       return {
         destroy: popup.destroy,
+        hide: vi.fn(),
         isDestroyed: () => destroyed,
         on: windowEvents.on.bind(windowEvents),
         once: windowEvents.once.bind(windowEvents),
@@ -107,7 +108,7 @@ import {
 import * as PreviewManager from "../preview/Manager.ts";
 import * as PreviewPasskeys from "../preview/Passkeys.ts";
 import { setUnsavedEditorsDeps } from "./UnsavedEditors.ts";
-import { registerAppSession } from "@agent-native/shell/authPolicy";
+import { notifyPopupExternalConsent, registerAppSession } from "@agent-native/shell/authPolicy";
 
 const environmentInput = {
   dirname: "/repo/apps/desktop/dist-electron",
@@ -1373,7 +1374,7 @@ describe("DesktopWindow", () => {
               popup.listeners.emit("will-navigate", { preventDefault }, url);
               return preventDefault.mock.calls.length;
             };
-            return { guest, popup, navigate };
+            return { guest, popup, navigate, child, retry: handlers[1]! };
           });
 
         const signIn = yield* openSignIn(51);
@@ -1418,6 +1419,20 @@ describe("DesktopWindow", () => {
           assert.equal(zoom.guest.reload.mock.calls.length, 0);
           assert.equal(zoom.guest.loadURL.mock.calls.length, 0);
         }
+
+        const bigquery = `${labs}/calendar-2/_agent-native/connections/oauth/bigquery/start`;
+        const cancelled = yield* openSignIn(55, bigquery);
+        notifyPopupExternalConsent(cancelled.child.session, cancelled.child.id, true);
+        assert.equal(cancelled.retry({ url: bigquery }).action, "allow");
+        assert.equal(cancelled.popup.destroy.mock.calls.length, 1);
+        const refused = yield* openSignIn(56, bigquery);
+        notifyPopupExternalConsent(refused.child.session, refused.child.id, false);
+        assert.equal(refused.popup.destroy.mock.calls.length, 1);
+        const completed = yield* openSignIn(57, bigquery);
+        notifyPopupExternalConsent(completed.child.session, completed.child.id, true);
+        completed.popup.url = `${labs}/calendar-2/_agent-native/oauth/popup?complete=workspace-connection`;
+        completed.popup.listeners.emit("did-finish-load");
+        assert.equal(completed.popup.destroy.mock.calls.length, 1);
 
         const failed = yield* openSignIn(52);
         failed.popup.listeners.emit("did-fail-load", {}, -105, "", "", true);

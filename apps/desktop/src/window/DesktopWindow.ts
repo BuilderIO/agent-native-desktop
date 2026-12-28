@@ -1059,6 +1059,7 @@ export const make = Effect.gen(function* () {
           };
           const appSession = contents.session;
           let popup: Electron.BrowserWindow | undefined;
+          let replaceExternalPopup: (() => void) | undefined;
           contents.setWindowOpenHandler(({ url }) => {
             // A mounted Labs app opens its Builder.io connect popup blank (or on its own waiting page) and then
             // navigates it; the gate keeps that window on the connect flow.
@@ -1078,6 +1079,7 @@ export const make = Effect.gen(function* () {
               }
               return { action: "deny" };
             }
+            if (validParent) replaceExternalPopup?.();
             if (!validParent || popup) {
               reportAppNavigationError();
               return { action: "deny" };
@@ -1119,6 +1121,14 @@ export const make = Effect.gen(function* () {
                     parentId: contents.id,
                     parentIsValid: valid,
                     gate,
+                    externalConsent: (opened) => {
+                      if (!opened) {
+                        close();
+                        return;
+                      }
+                      replaceExternalPopup = close;
+                      child.hide();
+                    },
                     onBlockedNavigation: (host) => {
                       reportAppNavigationError("blocked", host);
                       close();
@@ -1180,6 +1190,16 @@ export const make = Effect.gen(function* () {
                     close();
                   });
                 }
+                child.webContents.on("did-finish-load", () => {
+                  if (replaceExternalPopup !== close || !valid()) return;
+                  const page = URL.parse(child.webContents.getURL());
+                  if (
+                    page?.origin === expectedOrigin &&
+                    page.pathname.endsWith("/_agent-native/oauth/popup") &&
+                    page.searchParams.get("complete") === "workspace-connection"
+                  )
+                    close();
+                });
                 const timer = runFork(
                   Effect.sleep(
                     initial && startUrl?.pathname !== "/_agent-native/oauth/popup"
@@ -1206,10 +1226,15 @@ export const make = Effect.gen(function* () {
                   contents.off("destroyed", close);
                   window.off("closed", close);
                   Electron.app.off("before-quit", close);
-                  popup = undefined;
+                  if (replaceExternalPopup === close) replaceExternalPopup = undefined;
+                  if (popup === child) popup = undefined;
                 });
                 child.once("ready-to-show", () => {
-                  if (!ElectronWindow.isBackgroundProof() && !child.isDestroyed())
+                  if (
+                    replaceExternalPopup !== close &&
+                    !ElectronWindow.isBackgroundProof() &&
+                    !child.isDestroyed()
+                  )
                     child.showInactive();
                 });
                 return child.webContents;
