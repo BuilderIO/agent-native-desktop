@@ -119,13 +119,13 @@ export function createCheckpoints(git: Git) {
     return rows;
   }
 
-  async function list(): Promise<Checkpoint[]> {
+  async function list(count = limit): Promise<Checkpoint[]> {
     const head = await tip();
     if (!head) return [];
     const out = await git([
       "log",
       "--first-parent",
-      `--max-count=${limit * 2}`,
+      `--max-count=${count * 2}`,
       "--format=%H%x1f%P%x1f%T%x1f%ct%x1f%B%x1e",
       head,
     ]);
@@ -146,7 +146,7 @@ export function createCheckpoints(git: Git) {
         baseTree: (await git(["rev-parse", `${anchor}^{tree}`])).trim(),
         baseRevision,
       });
-      if (entries.length >= limit) break;
+      if (entries.length >= count) break;
     }
     return entries;
   }
@@ -348,13 +348,50 @@ export async function restoreSource<
     const found: CommunityModOrigin[] = [];
     const layers = await history.list();
     const checkpoints = await book.list();
+    // A restore inherits the outgoing version's privacy marker. Follow only
+    // older links with identical content and base to find the actual source.
+    let index = checkpoints.findIndex((item) => item.id === entry.id);
+    while (entry.restoredFrom && index >= 0) {
+      const prior = checkpoints.findIndex(
+        (item, i) =>
+          i > index &&
+          item.id === entry.restoredFrom &&
+          item.tree === entry.tree &&
+          item.baseTree === entry.baseTree,
+      );
+      if (prior < 0) break;
+      index = prior;
+      entry = checkpoints[prior]!;
+      if (entry.origins) return entry.origins;
+    }
+    const newer = checkpoints[index - 1];
+    const accountOnly =
+      entry.personal &&
+      !checkpoints
+        .slice(index + 1)
+        .some(
+          (item) =>
+            !item.personal &&
+            !item.origins?.length &&
+            item.baseTree === entry.baseTree &&
+            item.tree === entry.tree,
+        );
+    // Older linked installs used an edit title, even when their eventual
+    // removal went through the Store and cleared the installed record.
+    const removedLink =
+      newer?.title.startsWith("Removed ") &&
+      entry.title.startsWith("Edited ") &&
+      newer.baseTree === entry.baseTree &&
+      checkpoints[index + 1]?.tree === newer.tree;
     // An upgrade, an unsaved change or the bounded edit log can leave a gap
     // in purely local history. A gap alone is not evidence of a community mod.
     const hasCommunityHistory =
-      hadCommunityMods || checkpoints.some((item) => item.origins?.length);
+      hadCommunityMods ||
+      accountOnly ||
+      removedLink ||
+      checkpoints.some((item) => item.origins?.length);
     // The per-edit log is bounded. A retained exact stack can also prove
     // the version just below its top layer, including a purely local prefix.
-    const newer = checkpoints[checkpoints.findIndex((item) => item.id === entry.id) - 1];
     if (known.length && newer && newer.baseTree === entry.baseTree && newer.tree !== entry.tree) {
       const next = await options.legacyOrigins!(
         patchSha(await repo.patch(entry.baseTree, newer.tree)),
@@ -400,6 +437,7 @@ export async function restoreSource<
             item.baseTree === entry.baseTree,
         );
         if (account) {
+          if (accountOnly) return refuse();
           // Account restores replace the entire tree. Keep the original checksum
           // even when local edits have since been layered over that version.
           found.unshift({
