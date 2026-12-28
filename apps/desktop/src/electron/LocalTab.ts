@@ -59,6 +59,9 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
         : [];
     }),
   );
+  // Copy buttons need the browser clipboard. Reading what the person copied elsewhere stays denied.
+  const canCopy = (permission: string, requestingOrigin: string) =>
+    permission === "clipboard-sanitized-write" && URL.parse(requestingOrigin)?.origin === origin;
   return isolatedView(
     (url) => localAppOrigin(url) === origin,
     (url, method) => {
@@ -81,6 +84,7 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
     preload,
     guest && {
       session: Electron.session.fromPath(guest.storage),
+      permissions: { check: canCopy, request: canCopy },
       ...(guest.serverDownload
         ? { server: { origin, rule: guest.serverDownload, headers: guest.headers } }
         : {}),
