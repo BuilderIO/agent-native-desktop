@@ -1411,6 +1411,46 @@ describe("DesktopWindow", () => {
           assert.equal(zoom.guest.loadURL.mock.calls.length, 0);
         }
 
+        const start = `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start`;
+        const stalled = yield* openSignIn(55, start);
+        const active = yield* openSignIn(56, start);
+        active.popup.listeners.emit("did-navigate", {}, "https://zoom.example/signin");
+        const progressing = yield* openSignIn(57, start);
+        yield* TestClock.adjust(15_000);
+        progressing.popup.listeners.emit(
+          "will-redirect",
+          {},
+          "https://zoom.example/signin",
+          false,
+          true,
+        );
+        yield* TestClock.adjust(5_001);
+        assert.equal(progressing.popup.destroy.mock.calls.length, 0);
+        yield* TestClock.adjust(15_000);
+        assert.equal(progressing.popup.destroy.mock.calls.length, 1);
+        assert.include(JSON.stringify(fakeWindow.executeJavaScript.mock.calls), "timeout");
+        assert.equal(stalled.popup.destroy.mock.calls.length, 1);
+        assert.equal(stalled.guest.reload.mock.calls.length, 0);
+        assert.equal(active.popup.destroy.mock.calls.length, 0);
+        assert.equal(
+          stalled.guest.setWindowOpenHandler.mock.calls.at(-1)![0]({ url: start }).action,
+          "allow",
+        );
+        active.popup.listeners.emit(
+          "will-redirect",
+          {},
+          start.replace("/start", "/callback"),
+          false,
+          true,
+        );
+        active.popup.listeners.emit(
+          "did-navigate",
+          {},
+          `${labs}/calendar-2/settings?oauth_error=denied`,
+        );
+        assert.equal(active.popup.destroy.mock.calls.length, 1);
+        assert.include(JSON.stringify(fakeWindow.executeJavaScript.mock.calls), "provider-error");
+
         const failed = yield* openSignIn(52);
         failed.popup.listeners.emit("did-fail-load", {}, -105, "", "", true);
         assert.equal(failed.popup.destroy.mock.calls.length, 1);
