@@ -11,6 +11,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as NodeVM from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import { runBundleCommand, withBundleDeadline } from "./T3BundleCommand.ts";
 import { t3StandaloneMain } from "./T3StandaloneMain.ts";
 import {
   buildT3Standalone,
@@ -37,6 +38,14 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await NodeFSP.rm(temp, { recursive: true, force: true });
+});
+
+it("terminates a stalled packaging helper so the next sync can run", async () => {
+  const run = () => runBundleCommand(process.execPath, ["-e", "setTimeout(() => {}, 5000)"]);
+  await expect(withBundleDeadline(run, 50)).rejects.toMatchObject({ name: "AbortError" });
+  await expect(runBundleCommand(process.execPath, ["-e", ""])).resolves.toMatchObject({
+    stdout: "",
+  });
 });
 
 async function fixture() {
