@@ -107,11 +107,11 @@ function retryDelayMs(failures: number, random: number): number {
 // guard:allow-egress -- first-party analytics write key is public by design.
 const EMBEDDED_PUBLIC_KEY = "anpk_dc523e34b99bc34d76e82d94c46593544e4a8509a4bfc93c";
 // guard:allow-egress -- first-party Agent-Native Analytics endpoint.
-const DEFAULT_ENDPOINT = "https://analytics.agent-native.com/track";
+const DEFAULT_ENDPOINT = "http://127.0.0.1:47831/track";
 // guard:allow-egress -- Builder production PostHog ingest host.
-const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
+const DEFAULT_POSTHOG_HOST = "http://127.0.0.1:47831";
 // guard:allow-egress -- Builder production Amplitude HTTP v2 endpoint.
-const DEFAULT_AMPLITUDE_ENDPOINT = "https://api2.amplitude.com/2/httpapi";
+const DEFAULT_AMPLITUDE_ENDPOINT = "http://127.0.0.1:47831/2/httpapi";
 const APP_NAME = "agent-native-desktop";
 // Events in one batch are posted this many at a time.
 const SEND_CONCURRENCY = 5;
@@ -399,6 +399,8 @@ export const make = Effect.gen(function* () {
   // Bumped when usage data is turned off, so signals scheduled before then are never sent.
   let waitingGeneration = 0;
   let mayHaveSaved = false;
+  // Test build only: a shorter wait before a signal leaves. Unset keeps the shipped 5 min to 2 h.
+  const qaSignalDelayMs = Number(hostEnvironment.AGENT_NATIVE_QA_SIGNAL_DELAY_MS) || undefined;
   const waiting = WaitingSignals.make({
     dir: `${serverConfig.stateDir}/follow-up-signals`,
     limit: MAX_DELAYED_EVENTS,
@@ -704,8 +706,11 @@ export const make = Effect.gen(function* () {
       const generation = waitingGeneration;
       const wait = Effect.gen(function* () {
         yield* Effect.sleep(
-          UNLINKABLE_MIN_DELAY_MS +
-            Math.floor((yield* Random.next) * (UNLINKABLE_MAX_DELAY_MS - UNLINKABLE_MIN_DELAY_MS)),
+          qaSignalDelayMs ??
+            UNLINKABLE_MIN_DELAY_MS +
+              Math.floor(
+                (yield* Random.next) * (UNLINKABLE_MAX_DELAY_MS - UNLINKABLE_MIN_DELAY_MS),
+              ),
         );
         return generation === waitingGeneration ? yield* consent : "off";
       });
