@@ -130,6 +130,28 @@ it("keeps offline Undo local for an unrelated app", async () => {
   expect(next.saved).toMatchObject({ origins: [] });
 });
 
+it("keeps a legacy withdrawal after a crash before the repaired pointer is renamed", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "repair-crash-"),
+  );
+  const row = { app: "t3", sha: patchSha("mod"), title: "Theme", edition: "before" };
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, "community-mods.json"),
+    JSON.stringify({
+      installed: [row],
+      switching: { app: "t3", edition: "same", origins: [] },
+      lastRevoked: [row.sha],
+    }),
+  );
+  const open = (committed: boolean) =>
+    createCommunitySafety(root.path, undefined, async () => ({
+      id: "same",
+      ...(committed ? { origins: [] } : {}),
+    })).assertAllowed("t3");
+  await expect(open(false)).rejects.toThrow("blocked");
+  await expect(open(true)).resolves.toBeUndefined();
+});
+
 it("selects the protected stack on restart only if the edition pointer switched", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "switched-"));
   const revision = "b".repeat(40);
