@@ -717,10 +717,11 @@ export const make = Effect.gen(function* () {
           return;
         }
         if (saved !== undefined && !(yield* waiting.take(saved))) return;
+        // A shared trace ID would link this signal to the activity that produced it.
         yield* Effect.forEach(sinks, (sink) => sink.sendBatch([entry]), {
           concurrency: "unbounded",
           discard: true,
-        });
+        }).pipe(Effect.provideService(HttpClient.TracerPropagationEnabled, false));
       }).pipe(
         Effect.ensuring(
           Effect.sync(() => {
