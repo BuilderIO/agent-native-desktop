@@ -6,6 +6,7 @@ import { createContext, Fragment, useContext, useRef, useState, type ReactNode }
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { createPortal } from "react-dom";
 import { StoreShare, StoreDetailHeader } from "./StoreShare";
+import { officialModInstallItem, StoreInstallCount } from "./StoreInstallCount";
 import { modLink } from "./storeLinks";
 import { useStoreGet } from "./storeGet";
 import { ModAction, ModAppLabel, ModListing } from "./ModListing";
@@ -60,6 +61,7 @@ type ModCardProps = {
   // Blocks Get and Manage only. People can still read a mod while the installer is busy.
   actionsDisabled?: boolean | undefined;
   promoId?: string | undefined;
+  installItem?: string | undefined;
   detailOnly?: boolean;
   error?: string | undefined;
   feedback?: ReactNode;
@@ -238,6 +240,7 @@ export function ModCard(props: ModCardProps) {
     </>
   );
   if (detail || props.detailOnly) {
+    const installItem = props.installItem ?? officialModInstallItem(promoId);
     const description = (promoId && modDescription(promoId)) || summary;
     const showDescription = !images.length || description !== pitch;
     const body = (
@@ -271,23 +274,28 @@ export function ModCard(props: ModCardProps) {
             <h3 className="text-lg font-semibold tracking-tight">
               <StoreTitle>{name}</StoreTitle>
             </h3>
-            {app && (
-              <p className="text-sm text-muted-foreground">
-                <ModAppLabel app={app} />
-                {props.creator && " · "}
-                {creatorOwner ? (
-                  <a
-                    href={"https://github.com/" + creatorOwner}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="hover:text-foreground hover:underline hover:underline-offset-2"
-                  >
-                    {"@" + creatorOwner}
-                  </a>
-                ) : (
-                  props.creator && "@" + props.creator
-                )}
+            {app ? (
+              <p className="flex flex-wrap items-center gap-x-1.5 text-sm text-muted-foreground">
+                <span>
+                  <ModAppLabel app={app} />
+                  {props.creator && " · "}
+                  {creatorOwner ? (
+                    <a
+                      href={"https://github.com/" + creatorOwner}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="hover:text-foreground hover:underline hover:underline-offset-2"
+                    >
+                      {"@" + creatorOwner}
+                    </a>
+                  ) : (
+                    props.creator && "@" + props.creator
+                  )}
+                </span>
+                <StoreInstallCount kind="mod" item={installItem} prefix="·" />
               </p>
+            ) : (
+              <StoreInstallCount kind="mod" item={installItem} className="mt-1" />
             )}
           </div>
           <div

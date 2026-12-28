@@ -31,6 +31,11 @@ import packageJson from "../../package.json" with { type: "json" };
 import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import { getTelemetryIdentity, type TelemetryOwner } from "./Identify.ts";
+import {
+  DEFAULT_STORE_INSTALLS_ENDPOINT,
+  isStoreInstallMetricsBlocked,
+  makeStoreInstallReporter,
+} from "./StoreInstallMetrics.ts";
 import * as WaitingSignals from "./WaitingSignals.ts";
 
 declare const __AGENT_NATIVE_BUILD_POSTHOG_API_KEY__: string | undefined;
@@ -162,6 +167,7 @@ const buildAmplitudeEndpoint =
 const TelemetryEnvConfig = Config.all({
   publicKey: Config.String("AGENT_NATIVE_ANALYTICS_PUBLIC_KEY").pipe(Config.option),
   endpoint: Config.String("AGENT_NATIVE_ANALYTICS_ENDPOINT").pipe(Config.option),
+  storeInstallsEndpoint: Config.String("AGENT_NATIVE_STORE_INSTALLS_ENDPOINT").pipe(Config.option),
   posthogApiKey: Config.Redacted("AGENT_NATIVE_POSTHOG_API_KEY").pipe(Config.option),
   fallbackPosthogApiKey: Config.Redacted("POSTHOG_API_KEY").pipe(Config.option),
   posthogHost: Config.String("AGENT_NATIVE_POSTHOG_HOST").pipe(Config.option),
@@ -352,6 +358,16 @@ export const make = Effect.gen(function* () {
     () => EMBEDDED_PUBLIC_KEY,
   );
   const endpoint = Option.getOrElse(nonEmpty(telemetryConfig.endpoint), () => DEFAULT_ENDPOINT);
+  const storeInstallsEndpoint = Option.getOrElse(
+    nonEmpty(telemetryConfig.storeInstallsEndpoint),
+    () => DEFAULT_STORE_INSTALLS_ENDPOINT,
+  );
+  const reportStoreInstall = makeStoreInstallReporter({
+    httpClient,
+    endpoint: storeInstallsEndpoint,
+    installId,
+    isBlocked: () => isStoreInstallMetricsBlocked(hostEnvironment, ServerConfig.buildOrigin),
+  });
   const posthogApiKey = Option.getOrUndefined(
     Option.orElse(
       Option.orElse(nonEmpty(Option.map(telemetryConfig.posthogApiKey, Redacted.value)), () =>
@@ -788,6 +804,7 @@ export const make = Effect.gen(function* () {
           });
         }
       }
+      yield* Effect.forkIn(reportStoreInstall(event, properties), scope);
       return true;
     },
   );

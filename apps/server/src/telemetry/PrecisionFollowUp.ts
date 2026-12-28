@@ -103,6 +103,7 @@ export const OWN_APP_TOOLS: ReadonlySet<string> = new Set([
   "agent_native_app_call",
   "agent_native_app_get",
   "agent_native_app_import_github",
+  "agent_native_app_import_mod",
   "agent_native_app_open",
   "agent_native_app_open_recent",
   "agent_native_app_pin_to_dock",

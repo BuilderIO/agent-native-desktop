@@ -276,12 +276,21 @@
   "580774b29b1a5a39": ["Testar “", ["title"], "” no app?"],
   "e2fba3a4956129df": "Este mod ainda não foi testado na sua versão. O código pode acessar seus arquivos e dados com as permissões do app. Confira a mudança antes de salvar.",
   "a7fabf71d5bd4365": "Testar no app",
+  "310d586584b93bd0": "A instalação de apps e mods a partir do código-fonte ainda não está disponível no Windows.",
   "e886e30cd733c749": "O MailCraft para Mac precisa de uma janela do Mac.",
   "dfd822211ad2ee20": "Instale o MailCraft primeiro.",
   "c47a2a8f75dad5ce": "Mantenha ou descarte as alterações no MailCraft antes de abrir o aplicativo.",
   "ca9a878d9b5b286f": "Usar uma cópia desta caixa de correio no lugar da atual?",
   "40d33eaafd005d27": "A caixa de correio atual será mantida neste Mac.",
   "9a4bf5d87cee109b": "Usar cópia",
+  "3c444a014b6744ca": [
+    "Só instale se você confiar em @",
+    ["account"],
+    ". Este código não foi revisado de forma independente. O código da comunidade pode alterar qualquer parte do app. Ele pode ler seus arquivos, executar comandos ou enviar dados pela internet."
+  ],
+  "db7af60c99ab5b4a": "Só instale se você confiar na pessoa que compartilhou este arquivo. Este código não foi revisado de forma independente. Ele pode ler seus arquivos, executar comandos ou enviar dados pela internet.",
+  "3cdc82d6554f7846": "Continuar",
+  "6cc2f8bec5d5ada7": ["Instalar “", ["name"], "” do GitHub?"],
   "8f598612eabe32e6": "This changes the mod stack and may run project code. Only continue if you trust this folder.",
   "b033eba4a749cd54": "This runs project code on your Mac. Only open it if you trust this folder.",
   "90299b5abb6fab51": ["Remove ", ["mods"], " from ", ["name"], " with an-mod?"],
@@ -339,5 +348,15 @@
   "1ba265fbe3f2953c": "Salve os rascunhos abertos na caixa de correio do navegador e aguarde até que as alterações sejam salvas. Depois, tente novamente.",
   "5d27811822f97c44": "Não há uma caixa de correio salva no navegador para copiar.",
   "9175cedbc2313d03": "O MailCraft não iniciou.",
-  "7e04e60a0cb07fe1": "Verifique a janela do MailCraft para terminar de abrir esta caixa de correio."
+  "7e04e60a0cb07fe1": "Verifique a janela do MailCraft para terminar de abrir esta caixa de correio.",
+  "4bbb11548da542ca": ["Instalar e abrir “", ["title"], "”?"],
+  "b74ff81ebe31cd50": [
+    "O app vem de ",
+    ["repo"],
+    ". Continue somente se confiar no app e no mod. A configuração pode instalar pacotes e executar o app no computador."
+  ],
+  "37ae56b8d455fd5f": "A configuração pode instalar pacotes e executar o app no computador.",
+  "8c07620cb9b63c81": "Continuar sem a verificação de segurança mais recente?",
+  "3c254ecc5803d302": "Consultamos uma lista salva de apps bloqueados. Bloqueios recentes podem não aparecer. Continue apenas se confiar nessa fonte.",
+  "bc766e3da52d186f": "Não foi possível verificar se este app foi bloqueado. Continue apenas se confiar nessa fonte."
 }
