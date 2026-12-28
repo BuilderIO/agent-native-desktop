@@ -165,7 +165,9 @@ function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, 
       outcome === "openWhisprConflict" ||
       outcome === "openWhisprLookup" ||
       outcome === "openWhisprSeparate" ||
-      outcome === "openWhisprNewer"
+      outcome === "openWhisprNewer" ||
+      outcome === "immichMemory" ||
+      outcome === "immichDownload"
         ? outcome
         : undefined;
     const failureMessage = refusal

@@ -202,9 +202,13 @@ async function libraryId(root: string) {
 
 const dockerRequired =
   "Immich needs a running local Docker Engine and Docker Compose 2.23.1 or newer.";
-// The Store recognises this wording and shows its own "not enough free space" message.
+// The Store recognises these sentences and shows them translated, so keep them in step.
+export const downloadFailed =
+  "Immich could not finish downloading. Check your internet connection and try again.";
+const volumesUnverified =
+  "Immich could not verify the library volumes. Check your local Docker engine.";
 const spaceRequired = "Not enough free space for Immich. Free up disk space and try again.";
-const memoryRequired = "Immich needs a computer with at least 6 GB of memory.";
+export const memoryRequired = "Immich needs a computer with at least 6 GB of memory.";
 
 function dockerFailure(output: string) {
   if (/no space left on device|disk quota exceeded/i.test(output)) return spaceRequired;
@@ -266,6 +270,9 @@ export async function localImmichDocker(root: string) {
           ...options,
           signal,
           timeout,
+          // A CLI waiting on a stuck daemon ignores SIGTERM. Compose gets the gentle stop, so
+          // that it takes its own plugin down with it.
+          killSignal: args[0] === "compose" ? "SIGTERM" : "SIGKILL",
           maxBuffer: 1024 * 1024,
           encoding: "utf8",
         },
@@ -295,6 +302,10 @@ async function project(base: string, signal: AbortSignal) {
   const root = await immichDirectory(base);
   const library = await libraryId(root);
   const config = JSON.stringify(immichCompose(library));
+  // Uninstall removes this folder, so without it this is a Get, until one finishes.
+  if (!(await installed(root))) {
+    await NodeFSP.writeFile(NodePath.join(root, getPending), "", { mode: 0o600 });
+  }
   const engine = await localImmichDocker(root);
   const version = await engine.run(["compose", "version", "--short"], signal);
   if (!parseSemver(version) || compareSemverVersions(version, "2.23.1") < 0) {
@@ -322,7 +333,22 @@ async function project(base: string, signal: AbortSignal) {
   };
 }
 
-async function removeLeftovers(
+// The sweep at Desktop start and one from an Open must not take the same run down together.
+let sweeping: Promise<unknown> = Promise.resolve();
+
+function removeLeftovers(...args: Parameters<typeof sweepLeftovers>) {
+  const signal = args[3];
+  const sweep = sweeping.then(() => sweepLeftovers(...args));
+  sweeping = sweep.catch(() => {});
+  // A caller with its own limit does not wait out the sweep ahead of it.
+  const stopped = new Promise<never>((_, reject) => {
+    if (signal.aborted) reject(signal.reason);
+    else signal.addEventListener("abort", () => reject(signal.reason), { once: true });
+  });
+  return Promise.race([sweep, stopped]);
+}
+
+async function sweepLeftovers(
   library: string,
   engine: Engine,
   compose: (project: string) => (args: string[], signal?: AbortSignal) => Promise<string>,
@@ -351,14 +377,13 @@ async function removeLeftovers(
 }
 
 /** Removes containers an earlier crash left behind, so none stays running until the next Open. */
-export async function cleanUpImmich(base: string) {
+export async function cleanUpImmich(base: string, signal = AbortSignal.timeout(120_000)) {
   if (!immichSupportedOnHost()) return;
   const library = await readLibraryId(base);
-  if (!library) return;
+  if (!library || !(await installed(base))) return;
   const root = await immichDirectory(base);
   const engine = await localImmichDocker(root);
   const config = JSON.stringify(immichCompose(library));
-  const signal = AbortSignal.timeout(120_000);
   await removeLeftovers(
     library,
     engine,
@@ -372,13 +397,60 @@ export async function cleanUpImmich(base: string) {
 export async function removeImmichDownloads(base: string) {
   if (!immichSupportedOnHost()) return;
   const library = await readLibraryId(base);
-  if (!library) return;
-  await cleanUpImmich(base);
+  if (!library || !(await installed(base))) return;
+  // Uninstall finishes even if Docker stops answering.
+  const signal = AbortSignal.timeout(60_000);
+  await cleanUpImmich(base, signal);
   const engine = await localImmichDocker(await immichDirectory(base));
   await NodeFSP.rm(NodePath.join(base, "models-ready"), { force: true });
-  await engine.run(["volume", "rm", library + "-" + modelVolume]).catch(() => {});
-  // Docker refuses to remove an image another container still uses.
-  for (const ref of Object.keys(images)) await engine.run(["image", "rm", ref]).catch(() => {});
+  await engine.run(["volume", "rm", library + "-" + modelVolume], signal).catch(() => {});
+  // Another Immich library on this Docker needs the same images.
+  const libraries = await engine.run(
+    ["volume", "ls", "--filter", "label=" + owner, "--format", '{{.Label "' + owner + '"}}'],
+    signal,
+  );
+  if (libraries.split("\n").some((other) => other && other !== library)) return;
+  // Only Immich's own images, and only those this library downloaded. Docker keeps one that
+  // any container, running or stopped, still uses.
+  for (const ref of await downloadedImages(base)) {
+    await engine.run(["image", "rm", ref], signal).catch(() => {});
+  }
+  await NodeFSP.rm(NodePath.join(base, downloaded), { force: true });
+}
+
+const getPending = "get-pending";
+const downloaded = "downloaded-images";
+const installed = (base: string) =>
+  NodeFSP.stat(NodePath.join(base, "runtime")).then(
+    () => true,
+    () => false,
+  );
+
+async function downloadedImages(base: string) {
+  const list = await NodeFSP.readFile(NodePath.join(base, downloaded), "utf8").catch(
+    (error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return "";
+    },
+  );
+  return [image, mlImage].filter((ref) => list.split("\n").includes(ref));
+}
+
+// Notes which of Immich's own images are about to arrive, so Uninstall removes no others.
+async function noteDownloads(
+  { root, engine }: Awaited<ReturnType<typeof project>>,
+  signal: AbortSignal,
+) {
+  const noted = new Set<string>(await downloadedImages(root));
+  for (const ref of [image, mlImage]) {
+    await engine.run(["image", "inspect", "--format", "{{.Id}}", ref], signal).catch(() => {
+      signal.throwIfAborted();
+      noted.add(ref);
+    });
+  }
+  await NodeFSP.writeFile(NodePath.join(root, downloaded), [...noted].join("\n"), {
+    mode: 0o600,
+  });
 }
 
 // Registries sometimes answer "not found" for a pinned image that is there a moment later.
@@ -413,7 +485,7 @@ const downloadLimit = 45 * 60_000;
 async function freeBytes(engine: Engine, signal: AbortSignal) {
   // Docker inside a virtual machine keeps this folder where the host cannot measure it.
   return engine
-    .run(["info", "--format", "{{.DockerRootDir}}"], signal)
+    .run(["info", "--format", "{{.DockerRootDir}}"], signal, undefined, 30_000)
     .then((folder) => NodeFSP.statfs(folder))
     .then(
       ({ bavail, bsize }) => bavail * bsize,
@@ -451,7 +523,7 @@ async function checkRoom(runtime: Awaited<ReturnType<typeof project>>, signal: A
   if (!needed) return;
   const memory = Number(await runtime.engine.run(["info", "--format", "{{.MemTotal}}"], signal));
   // A 6 GB computer reports a little under that.
-  if (memory < 5e9) throw new Error(memoryRequired);
+  if (memory > 0 && memory < 5e9) throw new Error(memoryRequired);
   if ((await freeBytes(runtime.engine, signal)) < needed) throw new Error(spaceRequired);
 }
 
@@ -459,22 +531,17 @@ async function download(runtime: Awaited<ReturnType<typeof project>>, signal: Ab
   const limit = AbortSignal.any([signal, AbortSignal.timeout(downloadLimit)]);
   try {
     await checkRoom(runtime, limit);
+    await noteDownloads(runtime, limit);
     await pullImages(runtime, limit);
     await fetchModels(runtime, limit);
   } catch (error) {
     signal.throwIfAborted();
     const message = error instanceof Error ? error.message : "";
-    if (message === spaceRequired || message === memoryRequired) throw error;
+    if ([spaceRequired, memoryRequired, volumesUnverified].includes(message)) throw error;
     if ((await freeBytes(runtime.engine, signal)) < 5e8) {
       throw new Error(spaceRequired, { cause: error });
     }
-    if (limit.aborted) {
-      throw new Error(
-        "Immich could not finish downloading. Check your internet connection and try again.",
-        { cause: error },
-      );
-    }
-    throw error;
+    throw new Error(downloadFailed, { cause: error });
   }
 }
 
@@ -497,9 +564,7 @@ async function fetchModels(
       signal,
     );
   const before = await listed();
-  if (before && before !== volume + ":" + library) {
-    throw new Error("Immich could not verify the library volumes. Check your local Docker engine.");
-  }
+  if (before && before !== volume + ":" + library) throw new Error(volumesUnverified);
   const marker = NodePath.join(root, "models-ready");
   const ready = await NodeFSP.readFile(marker, "utf8").catch((error: NodeJS.ErrnoException) => {
     if (error.code !== "ENOENT") throw error;
@@ -509,48 +574,37 @@ async function fetchModels(
   if (!before) {
     await engine.run(["volume", "create", "--label", owner + "=" + library, volume], signal);
   }
-  try {
-    await retryDownload(async () => {
-      try {
-        await compose(
-          [
-            "--profile",
-            "models",
-            "up",
-            "--detach",
-            "--quiet-pull",
-            "--wait",
-            "--wait-timeout",
-            "1800",
-            "--pull",
-            "missing",
-            "models",
-          ],
-          signal,
-          downloadLimit,
-        );
-        await compose(
-          ["--profile", "models", "exec", "-T", "models", "sh", "-c", modelsPresent],
-          signal,
-          60_000,
-        );
-      } finally {
-        // A stuck or unhealthy container is never reused by the next attempt.
-        await compose(["--profile", "models", "down", "--timeout", "5"], undefined, 60_000).catch(
-          () => {},
-        );
-      }
-    }, signal);
-  } catch (error) {
-    signal.throwIfAborted();
-    if (error instanceof Error && [spaceRequired, memoryRequired].includes(error.message)) {
-      throw error;
+  await retryDownload(async () => {
+    try {
+      await compose(
+        [
+          "--profile",
+          "models",
+          "up",
+          "--detach",
+          "--quiet-pull",
+          "--wait",
+          "--wait-timeout",
+          "1800",
+          "--pull",
+          "missing",
+          "models",
+        ],
+        signal,
+        downloadLimit,
+      );
+      await compose(
+        ["--profile", "models", "exec", "-T", "models", "sh", "-c", modelsPresent],
+        signal,
+        60_000,
+      );
+    } finally {
+      // A stuck or unhealthy container is never reused by the next attempt.
+      await compose(["--profile", "models", "down", "--timeout", "5"], undefined, 60_000).catch(
+        () => {},
+      );
     }
-    throw new Error(
-      "Immich could not download its search and face models. Check your internet connection and try again.",
-      { cause: error },
-    );
-  }
+  }, signal);
   await NodeFSP.writeFile(marker, IMMICH_VERSION, { mode: 0o600 });
 }
 
@@ -564,30 +618,56 @@ export async function installImmich(base: string, signal: AbortSignal, beforePub
   }
   signal.throwIfAborted();
   beforePublish?.();
+  await NodeFSP.rm(NodePath.join(runtime.root, getPending), { force: true });
   return IMMICH_VERSION;
 }
 
 // An older library has its photos but not the search downloads. It opens at once without them,
-// and they download while it is open, for the next Open. One download per library.
-const adding = new Map<string, Promise<void>>();
+// and they download while it is open, for the next Open.
+async function addSearch(base: string, signal: AbortSignal) {
+  // Its own project, so taking the download down never touches the running app.
+  const runtime = await project(base, signal);
+  try {
+    await download(runtime, signal);
+  } finally {
+    runtime.release();
+  }
+}
 
-function addSearch(base: string, library: string, signal: AbortSignal) {
-  const pending =
-    adding.get(library) ??
-    (async () => {
-      // Its own project, so taking the download down never touches the running app.
-      const runtime = await project(base, signal);
-      try {
-        await download(runtime, signal);
-      } finally {
-        runtime.release();
-      }
-    })()
-      // Offline or cancelled: the library stays as it is and the next Open tries again.
-      .catch(() => {})
-      .finally(() => adding.delete(library));
-  adding.set(library, pending);
-  return pending;
+// Whether this library has ever run: a failed Get leaves its database empty.
+async function opened(
+  { root, library, engine }: Awaited<ReturnType<typeof project>>,
+  signal: AbortSignal,
+) {
+  if (await NodeFSP.stat(NodePath.join(root, getPending)).catch(() => undefined)) return false;
+  return engine
+    .run(
+      [
+        "run",
+        "--rm",
+        "--pull",
+        "never",
+        "--network",
+        "none",
+        "--volume",
+        library + "-database:/database:ro",
+        "--entrypoint",
+        "test",
+        databaseImage,
+        "-f",
+        "/database/PG_VERSION",
+      ],
+      signal,
+      undefined,
+      60_000,
+    )
+    .then(
+      () => true,
+      () => {
+        signal.throwIfAborted();
+        return false;
+      },
+    );
 }
 
 export function missingImmichVolumes(library: string, output: string, initialized: boolean) {
@@ -643,7 +723,6 @@ async function prepareVolumes(
   }
   if (missing.length) missingImmichVolumes(library, await inspect(), true);
   if (!initialized) await NodeFSP.writeFile(marker, library, { flag: "wx", mode: 0o600 });
-  return initialized !== undefined;
 }
 
 // Photos added before search and faces were on have neither. Immich only queues new uploads by
@@ -719,7 +798,8 @@ export async function startImmichRuntime(root: string, signal: AbortSignal) {
 
 async function launch(runtime: Awaited<ReturnType<typeof project>>, signal: AbortSignal) {
   const { engine } = runtime;
-  const existing = await prepareVolumes(runtime, signal);
+  await prepareVolumes(runtime, signal);
+  const existing = await opened(runtime, signal);
   const search = !existing || (await missingBytes(runtime, signal)) === 0;
   if (!existing) await download(runtime, signal);
   const compose = search ? runtime.compose : runtime.composeWithoutSearch;
@@ -744,8 +824,12 @@ async function launch(runtime: Awaited<ReturnType<typeof project>>, signal: Abor
         await bridge?.close();
       } finally {
         waiter?.kill();
-        await compose(["down", "--timeout", "15"]).finally(runtime.release);
-        await added;
+        try {
+          await compose(["down", "--timeout", "15"], undefined, 60_000);
+        } finally {
+          runtime.release();
+          await added;
+        }
       }
     })());
   try {
@@ -786,7 +870,9 @@ async function launch(runtime: Awaited<ReturnType<typeof project>>, signal: Abor
       monitor.once("error", () => resolve());
       monitor.once("close", () => resolve());
     });
-    if (!search) added = addSearch(runtime.root, runtime.library, downloads.signal);
+    await NodeFSP.rm(NodePath.join(runtime.root, getPending), { force: true });
+    // Offline or cancelled, the library stays as it is and the next Open tries again.
+    if (!search) added = addSearch(runtime.root, downloads.signal).catch(() => {});
     return { socket: bridge.socket, stop, exited };
   } catch (error) {
     await stop();

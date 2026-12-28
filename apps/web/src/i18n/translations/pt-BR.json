@@ -25014,6 +25014,7 @@
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["Feche ", ["name"], " e depois desinstale o aplicativo."],
   "05838d3e84986b19": "O Immich precisa de um computador com pelo menos 6 GB de memória.",
+  "94fd514f1b55380c": "O Immich não conseguiu concluir o download. Verifique sua conexão com a internet e tente novamente.",
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
   "973b53486c9ba186": "Aguardando outra instalação",
   "9b3047496bbd0e99": "Setting up build tools. Happens once.",

@@ -24713,6 +24713,7 @@
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["Quit ", ["name"], ", then uninstall it."],
   "05838d3e84986b19": "Immich needs a computer with at least 6 GB of memory.",
+  "94fd514f1b55380c": "Immich could not finish downloading. Check your internet connection and try again.",
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
   "973b53486c9ba186": "Waiting for another install",
   "9b3047496bbd0e99": "Setting up build tools. Happens once.",

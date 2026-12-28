@@ -101,6 +101,11 @@ export function nativeInstallRefusal(id: string, detail: string | undefined) {
   if (id === "handy") return handyRefusal(id, detail);
   if (id === "immich" && detail === "Immich needs a computer with at least 6 GB of memory.")
     return "immichMemory" as const;
+  if (
+    id === "immich" &&
+    detail === "Immich could not finish downloading. Check your internet connection and try again."
+  )
+    return "immichDownload" as const;
   if (id !== "openwhispr") return;
   if (detail === "Could not check for other copies of OpenWhispr.")
     return "openWhisprLookup" as const;
@@ -142,6 +147,10 @@ export function nativeInstallRefusalMessage(
     return handyMessage(reason);
   if (reason === "immichMemory")
     return m(msg("Immich needs a computer with at least 6 GB of memory."));
+  if (reason === "immichDownload")
+    return m(
+      msg("Immich could not finish downloading. Check your internet connection and try again."),
+    );
   if (reason === "openWhisprRunningShared")
     return m(
       msg(

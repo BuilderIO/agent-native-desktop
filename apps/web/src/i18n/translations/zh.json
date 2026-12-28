@@ -23448,6 +23448,7 @@
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["请先退出 ", ["name"], "，然后再卸载。"],
   "05838d3e84986b19": "Immich 需要至少 6 GB 内存的计算机。",
+  "94fd514f1b55380c": "Immich 未能完成下载。请检查网络连接后重试。",
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
   "973b53486c9ba186": "正在等待另一个安装完成",
   "9b3047496bbd0e99": "Setting up build tools. Happens once.",

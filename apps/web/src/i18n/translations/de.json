@@ -25065,6 +25065,7 @@
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["Beende ", ["name"], " und deinstalliere die App dann."],
   "05838d3e84986b19": "Immich benötigt einen Computer mit mindestens 6 GB Arbeitsspeicher.",
+  "94fd514f1b55380c": "Immich konnte den Download nicht abschließen. Prüfe deine Internetverbindung und versuche es erneut.",
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
   "973b53486c9ba186": "Wartet auf eine andere Installation",
   "9b3047496bbd0e99": "Setting up build tools. Happens once.",

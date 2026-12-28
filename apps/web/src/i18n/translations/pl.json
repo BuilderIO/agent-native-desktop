@@ -26663,6 +26663,7 @@
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["Zamknij aplikację ", ["name"], ", a następnie ją odinstaluj."],
   "05838d3e84986b19": "Immich wymaga komputera z co najmniej 6 GB pamięci.",
+  "94fd514f1b55380c": "Immich nie mógł dokończyć pobierania. Sprawdź połączenie z internetem i spróbuj ponownie.",
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
   "973b53486c9ba186": "Oczekiwanie na inną instalację",
   "9b3047496bbd0e99": "Setting up build tools. Happens once.",
