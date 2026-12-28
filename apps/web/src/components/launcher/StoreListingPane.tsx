@@ -34,6 +34,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { BoundedFileView, ModPatchReview, ModPatchSummary, isLargePatch } from "./ModPatchReview";
 import { Input } from "../ui/input";
+import { openSyncAccount } from "./personalLibrary";
 import { submitPublication } from "./publication";
 import { editors, rememberShownListing, useLibrary } from "./library";
 import { sourceBaseline } from "./sourceTurn";
@@ -64,7 +65,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
   const [incomplete, setIncomplete] = useState<IncompleteMod>();
   const [receipt, setReceipt] = useState<ReviewReceipt>();
   const [error, setError] = useState("");
-  const [unconfirmed, setUnconfirmed] = useState(false);
+  const [publicationIssue, setPublicationIssue] = useState<"store" | "github" | "unavailable">();
   const [editingAt, setEditingAt] = useState<number>();
   const editing = editingAt !== undefined;
   const [operation, setOperation] = useState<
@@ -82,6 +83,13 @@ function Listing({ id, workspace, close, preparing }: Props) {
     workspace && proposalMessage
       ? sourceBaseline(proposalMessage, id, workspace)?.selectedChange
       : undefined;
+
+  function applyReviewStatus(result: Awaited<ReturnType<typeof source>>) {
+    setReceipt(result.receipt);
+    setError(result.receiptError ?? "");
+    // Avoid a duplicate submission until the account and any earlier receipt are known.
+    setPublicationIssue(result.signInRequired ?? (result.receiptError ? "unavailable" : undefined));
+  }
 
   const load = useStableCallback(() => {
     if (reads.current === "working" || reads.current === "deferred") {
@@ -126,16 +134,13 @@ function Listing({ id, workspace, close, preparing }: Props) {
             digest,
           });
         else setDraft(null);
-        setReceipt(result.receipt);
-        // Already submitted: offering Submit again could upload it twice.
-        setError(result.receiptError ?? "");
-        setUnconfirmed(!!result.receiptError);
+        applyReviewStatus(result);
       },
       (e) => {
         if (read !== reads.current) return;
         reads.current = null;
         setOperation((current) => (current === "refresh" ? undefined : current));
-        setUnconfirmed(true);
+        setPublicationIssue("unavailable");
         setReceipt(undefined);
         setIncomplete(undefined);
         if (workspace) setDraft(null);
@@ -197,9 +202,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
           destination: result.destination,
           digest: result.proposalDigest,
         });
-        setReceipt(result.receipt);
-        setError(result.receiptError ?? "");
-        setUnconfirmed(!!result.receiptError);
+        applyReviewStatus(result);
         setEditingAt(undefined);
       } else setError(gt`Could not save the listing.`);
     } catch (e) {
@@ -266,7 +269,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
     (!(publishMod || createRepo || (draft?.kind === "app" && draft.app.repo)) ||
       !!destination.repo) &&
     !editing &&
-    !unconfirmed &&
+    !publicationIssue &&
     (!receipt ||
       receipt.status === "withdrawn" ||
       (isMod && receipt.status === "approved" && !receipt.repo) ||
@@ -311,7 +314,12 @@ function Listing({ id, workspace, close, preparing }: Props) {
   const repo = receipt?.repo;
   const publishedPath = receipt?.path ?? modPath;
   const showRefresh =
-    !editing && (checkLocal || (isMod && state) || draft === null || (error && !createRepo));
+    !editing &&
+    (publicationIssue === "store" ||
+      checkLocal ||
+      (isMod && state) ||
+      draft === null ||
+      (error && !createRepo));
   const refreshLabel = checkLocal ? gt`Check review status` : gt`Refresh`;
   const NoticeIcon = publishing || app?.repo ? GlobeIcon : LockKeyholeIcon;
   const notice = listing
@@ -543,6 +551,19 @@ function Listing({ id, workspace, close, preparing }: Props) {
                   <p className="min-w-0 flex-1 text-xs leading-4.5 text-muted-foreground">
                     {notice}
                   </p>
+                )}
+                {publicationIssue === "store" && !editing && (
+                  <Button
+                    size="sm"
+                    disabled={busy}
+                    onClick={() =>
+                      void openSyncAccount().catch(() =>
+                        toastManager.add({ type: "error", title: gt`Could not open the link` }),
+                      )
+                    }
+                  >
+                    {gt`Sign in`}
+                  </Button>
                 )}
                 {showRefresh && (
                   <Button
