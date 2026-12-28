@@ -99,7 +99,11 @@ import {
 import { isPreviewAnnotationPayload } from "./PickedElementPayload.ts";
 import { captureFavicon, safeHttpOrigin, selectFaviconCandidates } from "./FaviconCapture.ts";
 import { DEFAULT_RECORDING_INPUT_OPTIONS, type RecordingInputOptions } from "./RecordingInput.ts";
-import { appAuthOrigin, isInitialPopupUrl, isRegisteredAppSession } from "@agent-native/shell/authPolicy";
+import {
+  appAuthOrigin,
+  isInitialPopupUrl,
+  isRegisteredAppSession,
+} from "@agent-native/shell/authPolicy";
 import { holdBackgroundThrottlingOff } from "../window/backgroundThrottling.ts";
 
 export type PreviewNavStatus =
@@ -515,11 +519,14 @@ const POPUP_WINDOW_OPTIONS = {
  * OAuth needs a surviving popup opener. `blob:`, app links (behind the session's `openExternal`
  * prompt) and form POSTs stay in place.
  */
-export const previewWindowOpenAction = (details: {
-  readonly url: string;
-  readonly disposition: Electron.HandlerDetails["disposition"];
-  readonly postBody?: Electron.PostBody;
-}, appPopup = false): "popup" | "new-tab" | "navigate" | "deny" => {
+export const previewWindowOpenAction = (
+  details: {
+    readonly url: string;
+    readonly disposition: Electron.HandlerDetails["disposition"];
+    readonly postBody?: Electron.PostBody;
+  },
+  appPopup = false,
+): "popup" | "new-tab" | "navigate" | "deny" => {
   const protocol = URL.parse(details.url)?.protocol;
   // MSAL redirects on a denied blank popup; navigating the tab would destroy that fallback.
   if (protocol === undefined || IN_PLACE_DENIED_PROTOCOLS.has(protocol)) return "deny";

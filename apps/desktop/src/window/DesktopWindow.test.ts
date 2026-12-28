@@ -1152,7 +1152,10 @@ describe("DesktopWindow", () => {
         const calendar = yield* attachGuest(`${labs}/calendar-2/`, 30);
         const zoomStart = `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start?scope=user`;
         assert.equal(calendar({ url: zoomStart }).action, "allow");
-        assert.equal(calendar({ url: `${labs}/calendar-2/_agent-native/google/auth-url` }).action, "allow");
+        assert.equal(
+          calendar({ url: `${labs}/calendar-2/_agent-native/google/auth-url` }).action,
+          "allow",
+        );
         assert.deepEqual(vi.mocked(fakeWindow.window.webContents.send).mock.calls, []);
 
         const analytics = yield* attachGuest(`${labs}/analytics-2/settings`, 31);
@@ -1378,10 +1381,21 @@ describe("DesktopWindow", () => {
         assert.equal(signIn.guest.loadURL.mock.calls.length, 0);
         assert.deepEqual(openedExternalUrls, []);
 
-        for (const [id, event] of [[53, "will-redirect"], [54, "will-navigate"]] as const) {
-          const zoom = yield* openSignIn(id, `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start`);
+        for (const [id, event] of [
+          [53, "will-redirect"],
+          [54, "will-navigate"],
+        ] as const) {
+          const zoom = yield* openSignIn(
+            id,
+            `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start`,
+          );
           zoom.popup.url = "https://zoom.example/authorize";
-          zoom.popup.listeners.get(event)!({}, `${labs}/calendar-2/_agent-native/connections/oauth/zoom/callback`, false, true);
+          zoom.popup.listeners.get(event)!(
+            {},
+            `${labs}/calendar-2/_agent-native/connections/oauth/zoom/callback`,
+            false,
+            true,
+          );
           zoom.popup.listeners.get("did-navigate")!({}, `${labs}/calendar-2/settings`);
           assert.equal(zoom.popup.destroy.mock.calls.length, 1);
           assert.equal(zoom.guest.reload.mock.calls.length, 0);

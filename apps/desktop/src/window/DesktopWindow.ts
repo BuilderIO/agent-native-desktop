@@ -1181,7 +1181,11 @@ export const make = Effect.gen(function* () {
                   });
                 }
                 const timer = runFork(
-                  Effect.sleep(initial && startUrl?.pathname !== "/_agent-native/oauth/popup" ? 600_000 : 120_000).pipe(
+                  Effect.sleep(
+                    initial && startUrl?.pathname !== "/_agent-native/oauth/popup"
+                      ? 600_000
+                      : 120_000,
+                  ).pipe(
                     Effect.andThen(
                       Effect.sync(() => {
                         reportAppNavigationError("timeout");
