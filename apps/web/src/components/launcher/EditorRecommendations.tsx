@@ -49,6 +49,16 @@ export function editorRecommendations(appId: string, query = "", resolve: typeof
   return rankStore(choices, query, (item) => ({ ...item, modFor: appId }));
 }
 
+export function enabledEditorModNames(
+  appId: string,
+  flags: readonly string[],
+  resolve: typeof m = m,
+) {
+  return editorRecommendations(appId, "", resolve)
+    .filter(({ mod }) => runtimeModEnabled(mod, flags))
+    .map(({ name }) => name);
+}
+
 export function EditorRecommendation({
   appId,
   choice,
