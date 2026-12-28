@@ -195,7 +195,7 @@ describe("DesktopLifecycle", () => {
         notifyBlocked = resolve;
       });
       const state = {
-        quit: { phase: "running" as const, confirmed: false, held: false },
+        quit: DesktopState.makeQuitState(),
         quitting: yield* Ref.make(false),
         restoreAfterUpdateQuit: yield* Ref.make(Effect.void),
         backendReady: yield* Ref.make(false),

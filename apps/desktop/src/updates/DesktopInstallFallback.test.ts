@@ -189,6 +189,37 @@ it.effect("cancels only the failed Mac handoff's fallback when the user retries"
   }).pipe(Effect.scoped, Effect.provide(harness.layer));
 });
 
+it.effect("does not repeat the Mac install or restore work at 10 or 40 seconds into quit", () => {
+  const harness = makeMacHarness();
+  return Effect.gen(function* () {
+    const updates = yield* startInstall(harness);
+    const desktop = yield* DesktopState.DesktopState;
+    desktop.quit.phase = "allowed";
+    for (const interval of ["10 seconds", "30 seconds"] as const) {
+      yield* TestClock.adjust(interval);
+      assert.equal(native.quitAndInstall.mock.calls.length, 1);
+      assert.notInclude(harness.installSteps, "startBackend");
+      assert.isNull((yield* updates.getState).errorContext);
+    }
+  }).pipe(Effect.scoped, Effect.provide(harness.layer));
+});
+
+it.effect("ignores a Mac fallback error if the fallback itself started quitting", () => {
+  const harness = makeMacHarness();
+  return Effect.gen(function* () {
+    const updates = yield* startInstall(harness);
+    const desktop = yield* DesktopState.DesktopState;
+    native.quitAndInstall.mockImplementationOnce(() => {
+      desktop.quit.phase = "allowed";
+      throw new Error("quit already started");
+    });
+    yield* TestClock.adjust("10 seconds");
+    assert.equal(native.quitAndInstall.mock.calls.length, 2);
+    assert.isNull((yield* updates.getState).errorContext);
+    assert.notInclude(harness.installSteps, "startBackend");
+  }).pipe(Effect.scoped, Effect.provide(harness.layer));
+});
+
 it.effect("restores the session when the Mac fallback throws", () => {
   const harness = makeMacHarness();
   return Effect.gen(function* () {

@@ -26,6 +26,7 @@ import { errorTag } from "@t3tools/shared/observability";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -534,7 +535,12 @@ export const make = Effect.gen(function* () {
   const activeUpdateActionRef = yield* Ref.make<Option.Option<UpdateAction>>(Option.none());
   const serviceScope = yield* Effect.scope;
   const installAttemptRef = yield* Ref.make(
-    Option.none<{ readonly scope: Scope.Closeable; readonly version: string | null }>(),
+    Option.none<{
+      readonly scope: Scope.Closeable;
+      readonly version: string | null;
+      readonly automatic: boolean;
+      fallbackStarted: boolean;
+    }>(),
   );
   // A feed check can clear the error while retaining the same failed download.
   const failedInstalls = new Set<string>();
@@ -1242,7 +1248,12 @@ export const make = Effect.gen(function* () {
     );
     const restoreWindow = yield* Ref.getAndSet(desktopState.restoreAfterUpdateQuit, Effect.void);
     yield* restoreWindow;
-    if (message && Option.isSome(attempt) && attempt.value.version !== null) {
+    if (
+      message &&
+      Option.isSome(attempt) &&
+      !attempt.value.automatic &&
+      attempt.value.version !== null
+    ) {
       const version = attempt.value.version;
       yield* offerRetry(version, message);
     }
@@ -1318,10 +1329,13 @@ export const make = Effect.gen(function* () {
             yield* setState(reduceDesktopUpdateStateOnDownloadComplete(state, downloadedVersion));
           }
           const installScope = yield* Scope.fork(serviceScope);
-          yield* Ref.set(
-            installAttemptRef,
-            Option.some({ scope: installScope, version: downloadedVersion }),
-          );
+          const installAttempt = {
+            scope: installScope,
+            version: downloadedVersion,
+            automatic,
+            fallbackStarted: false,
+          };
+          yield* Ref.set(installAttemptRef, Option.some(installAttempt));
           const preparation = { error: deferredInstallError };
           deferredInstallError = Option.none();
           preparingInstall = preparation;
@@ -1349,11 +1363,27 @@ export const make = Effect.gen(function* () {
           if (yield* reportedFailure) {
             return { accepted: true, completed: false, failed: true };
           }
-          // A guest veto must precede the editor confirmation's pending-save discard callbacks.
+          if (automatic && hasWorkspaceGuests()) return yield* withdraw;
+          let discard: (() => void) | undefined;
+          if (hasWatchedEditorWindows()) {
+            const ready = yield* Effect.promise(() =>
+              automatic
+                ? flushWatchedEditors()
+                : (confirmUnsavedEditorsQuit("restart", (commit) => {
+                    discard = commit;
+                  }) ?? Promise.resolve(true)),
+            );
+            if (!ready) return yield* withdraw;
+          }
+          if (quitting()) return yield* withdraw;
+          if (yield* reportedFailure) {
+            return { accepted: true, completed: false, failed: true };
+          }
           if (
             hasWorkspaceGuests() &&
             (automatic || !(yield* Effect.promise(() => closeWorkspaceGuests())))
           ) {
+            if (!automatic) withdrawQuit();
             const result = yield* withdraw;
             if (!automatic && downloadedVersion !== null && !quitting()) {
               yield* offerRetry(
@@ -1364,15 +1394,7 @@ export const make = Effect.gen(function* () {
             return result;
           }
           if (quitting()) return yield* withdraw;
-          if (hasWatchedEditorWindows()) {
-            const ready = yield* Effect.promise(() =>
-              automatic
-                ? flushWatchedEditors()
-                : (confirmUnsavedEditorsQuit("restart") ?? Promise.resolve(true)),
-            );
-            if (!ready) return yield* withdraw;
-          }
-          if (quitting()) return yield* withdraw;
+          discard?.();
           yield* Ref.set(desktopState.quitting, true);
           const marked = yield* Effect.gen(function* () {
             yield* writeUpdateRestartMarker;
@@ -1442,17 +1464,25 @@ export const make = Effect.gen(function* () {
             return { accepted: false, completed: false, failed: false };
           }
           // quitAndInstall can return normally even when another listener vetoes quit.
+          const { quit } = desktopState;
+          const initialPhase = quit.changed;
           const onHandoff = Effect.gen(function* () {
-            yield* Effect.sleep("7 seconds");
-            if (desktopState.quit.phase !== "running") yield* Effect.sleep("13 seconds");
             while (true) {
               const attempt = yield* Ref.get(installAttemptRef);
               if (Option.isNone(attempt) || attempt.value.scope !== installScope) return;
-              const { phase } = desktopState.quit;
-              // An allowed quit can still stall. Never interrupt a prompt or pending cleanup.
-              if (phase === "running" || phase === "allowed") break;
-              yield* Effect.sleep("1 second");
+              const { phase, changed } = quit;
+              // A prompt or cleanup can take arbitrarily long. Give each new phase its own clock.
+              if (phase !== "running" && phase !== "allowed") {
+                yield* Deferred.await(changed);
+                continue;
+              }
+              const transition = yield* Deferred.await(changed).pipe(
+                Effect.timeoutOption(phase === "allowed" ? "60 seconds" : "7 seconds"),
+              );
+              if (Option.isNone(transition) && quit.changed === changed) break;
             }
+            const attempt = yield* Ref.get(installAttemptRef);
+            if (Option.isNone(attempt) || attempt.value.scope !== installScope) return;
             yield* recoverInstall(
               m(msg("Desktop stayed open. Save your work and try restarting again.")),
             );
@@ -1462,6 +1492,11 @@ export const make = Effect.gen(function* () {
           yield* electronUpdater
             .quitAndInstall({
               onHandoff,
+              beginFallback: () => {
+                if (quit.phase !== "running" || quit.changed !== initialPhase) return false;
+                installAttempt.fallbackStarted = true;
+                return true;
+              },
               isSilent: allowsSilentAutoInstall,
               isForceRunAfter: true,
               ...(automatic
@@ -1769,6 +1804,14 @@ export const make = Effect.gen(function* () {
       cause,
     });
     if (Option.isSome(activeAction) && activeAction.value === "install") {
+      // The second Mac call can throw or emit an error after Electron has accepted the quit.
+      const attempt = yield* Ref.get(installAttemptRef);
+      if (
+        Option.isSome(attempt) &&
+        attempt.value.fallbackStarted &&
+        desktopState.quit.phase !== "running"
+      )
+        return;
       yield* recoverInstall(m(msg("Desktop couldn’t install the update. Please try again.")));
       yield* logUpdaterError(error.message, {
         errorTag: error._tag,

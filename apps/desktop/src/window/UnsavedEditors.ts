@@ -784,13 +784,19 @@ function enqueueConfirm(key: ConfirmKey, run: () => Promise<boolean>): Promise<b
 export function confirmDiscardUnsavedEditors(
   windows: readonly BrowserWindow[],
   action: "quit" | "close" | "restart" | "reload",
+  deferDiscard?: (discard: () => void) => void,
 ): Promise<boolean> {
   const live = windows.filter((window) => !window.isDestroyed?.());
   if (live.length === 0) return Promise.resolve(true);
   return enqueueConfirm({ kind: "windows", action, targets: new Set(live) }, async () => {
     const accepted = await runConfirmDiscardUnsavedEditors(live, action);
     if (accepted) {
-      for (const save of pendingSaves.values()) if (live.includes(save.window)) save.onDiscard?.();
+      const saves = [...pendingSaves].filter(([, save]) => live.includes(save.window));
+      const discard = () => {
+        for (const [token, save] of saves) if (pendingSaves.has(token)) save.onDiscard?.();
+      };
+      if (deferDiscard) deferDiscard(discard);
+      else discard();
     }
     if (accepted && (action === "quit" || action === "restart")) await tellQuitting(true);
     return accepted;
@@ -826,9 +832,10 @@ export function hasWatchedEditorWindows(): boolean {
 /** Null when no window is watched, so a quit with nothing open never waits. */
 export function confirmUnsavedEditorsQuit(
   action: "quit" | "restart" = "quit",
+  deferDiscard?: (discard: () => void) => void,
 ): Promise<boolean> | null {
   const windows = [...watched].filter((window) => !window.isDestroyed());
-  return windows.length ? confirmDiscardUnsavedEditors(windows, action) : null;
+  return windows.length ? confirmDiscardUnsavedEditors(windows, action, deferDiscard) : null;
 }
 
 /** Ending the running turns must read as this quit, not as the person's Stop. */

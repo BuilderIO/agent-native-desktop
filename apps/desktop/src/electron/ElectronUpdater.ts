@@ -116,6 +116,7 @@ function schedulePlatformInstallFallback(
   platform: NodeJS.Platform,
   pending: Effect.Effect<void> | undefined,
   onHandoff: Effect.Effect<void>,
+  beginFallback: () => boolean,
 ): Effect.Effect<void, never, Scope.Scope> {
   if (platform !== "darwin") return Effect.void;
   // A staged handoff keeps its bounded fallback. An unfinished one must never enqueue a
@@ -132,6 +133,7 @@ function schedulePlatformInstallFallback(
       yield* Effect.sleep(PLATFORM_INSTALL_FALLBACK_MS);
     }
     yield* Effect.promise(drainT3Writes);
+    if (!pending && !beginFallback()) return;
     const result = drivePlatformInstall(platform, autoUpdater);
     if (result.error !== undefined || result.driven === "unavailable") {
       const error = new Error(result.error ?? "Platform installer unavailable");
@@ -355,6 +357,7 @@ export class ElectronUpdater extends Context.Service<
       readonly isForceRunAfter: boolean;
       readonly canProceed?: Effect.Effect<boolean>;
       readonly onDeferred?: Effect.Effect<void>;
+      readonly beginFallback?: () => boolean;
       readonly onHandoff?: Effect.Effect<void>;
     }) => Effect.Effect<void, ElectronUpdaterQuitAndInstallError, Scope.Scope>;
     readonly on: <Args extends ReadonlyArray<unknown>>(
@@ -529,6 +532,7 @@ export const make = ElectronUpdater.of({
     isForceRunAfter,
     canProceed,
     onDeferred,
+    beginFallback = () => true,
     onHandoff = Effect.void,
   }) {
     const platform = yield* HostProcess.Platform;
@@ -570,7 +574,7 @@ export const make = ElectronUpdater.of({
           cause,
         }),
     });
-    if (marked) yield* schedulePlatformInstallFallback(platform, pending, onHandoff);
+    if (marked) yield* schedulePlatformInstallFallback(platform, pending, onHandoff, beginFallback);
     if (!pending) yield* onHandoff;
   }),
   on: Effect.fn("ElectronUpdater.on")(function (eventName, listener) {

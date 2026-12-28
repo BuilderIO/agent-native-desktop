@@ -360,6 +360,29 @@ describe("DesktopUpdates", () => {
     },
   );
 
+  it.effect("shows an unattended failure in the update button without a retry dialog", () => {
+    const dialog = vi.fn<() => void>();
+    const harness = makeHarness({
+      idleSeconds: 600,
+      checkForUpdates: Effect.sync(() => harness.emit("update-not-available")),
+      pauseBackends: Effect.succeed(true),
+      onDialog: dialog,
+    });
+    return Effect.gen(function* () {
+      const updates = yield* DesktopUpdates.DesktopUpdates;
+      yield* updates.configure;
+      harness.emit("update-downloaded", { version: "1.2.4" });
+      yield* flushCallbacks;
+      yield* TestClock.adjust("1 minute");
+      assert.equal(harness.quitAndInstalls(), 1);
+      harness.emit("error", new Error("installer refused"));
+      yield* flushCallbacks;
+      assert.equal((yield* updates.getState).errorContext, "install");
+      assert.isTrue((yield* updates.getState).canRetry);
+      assert.lengthOf(dialog.mock.calls, 0);
+    }).pipe(Effect.scoped, Effect.provide(harness.layer));
+  });
+
   it.effect("auto-applies a newer release after a previous install did not apply", () => {
     const harness = makeHarness({
       installRecord: JSON.stringify({ fromVersion: "1.2.3", targetVersion: "1.2.4" }),
@@ -1598,12 +1621,36 @@ describe("DesktopUpdates", () => {
     }),
   );
 
+  it.effect("keeps workspace apps open when Restart is cancelled", () => {
+    const harness = makeHarness();
+    return Effect.gen(function* () {
+      using _watched = vi.spyOn(Editors, "hasWatchedEditorWindows").mockReturnValue(true);
+      using _guests = vi.spyOn(Guests, "hasWorkspaceGuests").mockReturnValue(true);
+      using close = vi.spyOn(Guests, "closeWorkspaceGuests").mockResolvedValue(true);
+      using prompt = vi.spyOn(Editors, "confirmUnsavedEditorsQuit").mockResolvedValue(false);
+      const updates = yield* DesktopUpdates.DesktopUpdates;
+      yield* updates.configure;
+      yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.4" }));
+      assert.isFalse((yield* updates.install).accepted);
+      assert.lengthOf(prompt.mock.calls, 1);
+      assert.lengthOf(close.mock.calls, 0);
+      assert.isEmpty(harness.installSteps);
+    }).pipe(Effect.scoped, Effect.provide(harness.layer));
+  });
+
   it.effect("leaves the backend running when a guest vetoes Restart", () => {
     const stop = vi.fn<() => void>();
     const harness = makeHarness({ stopBackend: Effect.sync(stop) });
     return Effect.gen(function* () {
       using _watched = vi.spyOn(Editors, "hasWatchedEditorWindows").mockReturnValue(true);
-      using discard = vi.spyOn(Editors, "confirmUnsavedEditorsQuit").mockResolvedValue(true);
+      const discard = vi.fn<() => void>();
+      using prompt = vi
+        .spyOn(Editors, "confirmUnsavedEditorsQuit")
+        .mockImplementation((_, defer) => {
+          defer?.(discard);
+          return Promise.resolve(true);
+        });
+      using withdrawn = vi.spyOn(Editors, "withdrawQuit");
       using _guests = vi.spyOn(Guests, "hasWorkspaceGuests").mockReturnValue(true);
       using _veto = vi.spyOn(Guests, "closeWorkspaceGuests").mockResolvedValue(false);
       const updates = yield* DesktopUpdates.DesktopUpdates;
@@ -1611,6 +1658,8 @@ describe("DesktopUpdates", () => {
       yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.4" }));
       assert.isFalse((yield* updates.install).accepted);
       assert.lengthOf(stop.mock.calls, 0);
+      assert.lengthOf(prompt.mock.calls, 1);
+      assert.lengthOf(withdrawn.mock.calls, 1);
       assert.lengthOf(discard.mock.calls, 0);
       assert.equal(harness.installRecords.size, 0);
       assert.isNull((yield* updates.getState).errorContext);
@@ -1725,7 +1774,7 @@ describe("DesktopUpdates", () => {
         assert.isTrue((yield* updates.install).accepted);
         state.quit.phase = "allowed";
         yield* Ref.set(state.restoreAfterUpdateQuit, Effect.sync(restore));
-        yield* TestClock.adjust("19 seconds");
+        yield* TestClock.adjust("59 seconds");
         assert.notInclude(harness.installSteps, "startBackend");
         assert.lengthOf(restore.mock.calls, 0);
         assert.isTrue(yield* Ref.get(state.quitting));
@@ -1739,7 +1788,7 @@ describe("DesktopUpdates", () => {
     },
   );
 
-  it.effect("waits for pending quit work before recovering a stalled handoff", () => {
+  it.effect("starts a fresh quit deadline after a two-minute confirmation", () => {
     const harness = makeHarness();
     return Effect.gen(function* () {
       const updates = yield* DesktopUpdates.DesktopUpdates;
@@ -1747,10 +1796,14 @@ describe("DesktopUpdates", () => {
       yield* updates.configure;
       yield* nextPublishedState(() => harness.emit("update-downloaded", { version: "1.2.4" }));
       yield* updates.install;
-      state.quit.phase = "waiting";
-      yield* TestClock.adjust("21 seconds");
+      state.quit.phase = "checking";
+      yield* TestClock.adjust("2 minutes");
       assert.notInclude(harness.installSteps, "startBackend");
+      state.quit.phase = "waiting";
+      yield* TestClock.adjust("10 seconds");
       state.quit.phase = "allowed";
+      yield* TestClock.adjust("59 seconds");
+      assert.notInclude(harness.installSteps, "startBackend");
       yield* TestClock.adjust("1 second");
       assert.include(harness.installSteps, "startBackend");
     }).pipe(Effect.scoped, Effect.provide(harness.layer));
