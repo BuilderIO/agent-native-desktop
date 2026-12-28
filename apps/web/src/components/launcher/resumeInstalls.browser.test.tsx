@@ -25,7 +25,13 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { PendingInstalls, useHasPendingInstalls } from "./InstallStatus";
 import { acquireFromChat } from "./installChat";
-import { matchesInstallRun, startCatalogInstall } from "./installSession";
+import {
+  installFailureShown,
+  matchesInstallRun,
+  sessionForThread,
+  startAppInstall,
+  startCatalogInstall,
+} from "./installSession";
 import { acquire, editors, isAppInstalled } from "./library";
 import { claimModTool } from "./modInstall";
 import { modJobGateway } from "./modJobGateway";
@@ -71,11 +77,13 @@ const empty: Detail = {
 };
 const read = appAtomRegistry.get.bind(appAtomRegistry);
 let made = 0;
+let signedIn = true;
 let now = Date.UTC(2026, 0, 1);
 
 function setup() {
   vi.clearAllMocks();
   localStorage.clear();
+  signedIn = true;
   quitting(false);
   pinned.answer.mockImplementation(async ({ id, ids }) => ({ installRevision: pin(id, ids?.[0]) }));
   cancelRun.mockReturnValue(Effect.succeed({ sequence: 1 } as never));
@@ -144,8 +152,8 @@ function setup() {
                 driver: "codex",
                 enabled: true,
                 installed: true,
-                status: "ready",
-                auth: { status: "authenticated" },
+                status: signedIn ? "ready" : "error",
+                auth: { status: signedIn ? "authenticated" : "unauthenticated" },
                 models: [{ slug: "test", name: "Test", isCustom: false }],
                 slashCommands: [],
                 skills: [],
@@ -616,6 +624,104 @@ const carried = (id: string, mods?: string[]): Turn["context"] => ({
       },
     },
   ],
+});
+
+it("keeps a Get that waits for AI, without holding up a quit", async () => {
+  using agent = setup();
+  downloads("squoosh");
+  const { install, done } = get("squoosh");
+  await vi.waitFor(() => expect(savedInstalls()[0]?.messageId).toBeTruthy());
+  await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+  expect(runningInstalls()).toHaveLength(1);
+  signedIn = false;
+  agent.end(sentTo()[0]!, "failed");
+  await vi.waitFor(() => expect(runningInstalls()).toEqual([]));
+  expect(quit()).toEqual([]);
+  expect(savedInstalls()).toMatchObject([{ needsAI: true }]);
+  install.cancel();
+  await done;
+});
+
+it("asks for AI again after a restart and then continues the same Get", async () => {
+  using agent = setup();
+  signedIn = false;
+  agent.show("chat-squoosh", {
+    messageId: "refused",
+    status: "failed",
+    context: carried("squoosh"),
+  });
+  save("squoosh", { messageId: "refused" as MessageId });
+  // The refused turn's raw error stays out of the chat.
+  const refused = { type: "user_message", messageId: "refused" } as Parameters<
+    typeof installFailureShown
+  >[2];
+  const errorShown = () =>
+    installFailureShown(
+      sessionForThread(chat("squoosh"))?.snapshot,
+      savedInstalls(),
+      refused,
+      () => true,
+    );
+  expect(errorShown()).toBe(false);
+  await reopen();
+  await using screen = await render(<Notices id="chat-squoosh" />);
+  const connect = screen.getByRole("button", { name: "Connect AI" });
+  await expect.element(connect).toBeVisible();
+  expect(sendTurn).not.toHaveBeenCalled();
+  expect(runningInstalls()).toEqual([]);
+  signedIn = true;
+  await connect.click();
+  await vi.waitFor(() => expect(sentTo()).toEqual(["chat-squoosh"]));
+  // Nor does it come back once the saved Get names the new turn.
+  expect(savedInstalls()[0]?.messageId).toBe(sent(0).messageId);
+  expect(errorShown()).toBe(false);
+  await stop(agent, "squoosh");
+});
+
+it("still asks before a quit that would lose a Get waiting for AI", async () => {
+  using _agent = setup();
+  signedIn = false;
+  save("squoosh", { resumes: 2 });
+  await reopen();
+  await using screen = await render(<Notices id="chat-squoosh" />);
+  await expect.element(screen.getByRole("button", { name: "Connect AI" })).toBeVisible();
+  // This was its last restart.
+  expect(runningInstalls()).toEqual(["Squoosh"]);
+  await screen.getByRole("button", { name: "Cancel Squoosh" }).click();
+  await vi.waitFor(() => expect(savedInstalls()).toEqual([]));
+});
+
+it("leaves the account to the person if the Get already waited for that choice", async () => {
+  using _agent = setup();
+  save("squoosh", { needsAI: true });
+  await reopen();
+  await using screen = await render(<Notices id="chat-squoosh" />);
+  await expect.element(screen.getByRole("button", { name: "Connect AI" })).toBeVisible();
+  // A Get added now waits for the same choice.
+  const added = startAppInstall("squoosh", () => false, { modId: "added", name: "Added" });
+  await vi.waitFor(() => expect(savedInstalls().map((row) => row.needsAI)).toEqual([true, true]));
+  await screen.getByRole("button", { name: "Cancel Squoosh" }).click();
+  expect(sendTurn).not.toHaveBeenCalled();
+  added.cancel();
+  await vi.waitFor(() => expect(savedInstalls()).toEqual([]));
+});
+
+it("ends a Get that waits for AI when its hour is over, and lets go of it", async () => {
+  using _agent = setup();
+  signedIn = false;
+  save("squoosh", { createdAt: now - 60 * 60_000 + 1_000 });
+  await reopen();
+  // Neither an open picker nor a newer Get behind it keeps the old one.
+  await using screen = await render(<Notices id="chat-squoosh" />);
+  await screen.getByRole("button", { name: "Connect AI" }).click();
+  await vi.waitFor(() => expect(savedInstalls()[0]?.needsAI).toBe(true));
+  const newer = startAppInstall("squoosh", () => false, { modId: "newer", name: "Newer" });
+  vi.setSystemTime(now + 2_000);
+  await vi.waitFor(() => expect(outcome("squoosh")).toBe("expired"), { timeout: 5_000 });
+  expect(newer.signal.aborted).toBe(false);
+  newer.cancel();
+  await vi.waitFor(async () => expect((await navigator.locks.query()).held).toEqual([]));
+  expect(sendTurn).not.toHaveBeenCalled();
 });
 
 it("replaces a held turn only once the server has withdrawn it", async () => {

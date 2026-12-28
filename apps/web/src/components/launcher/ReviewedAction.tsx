@@ -2,7 +2,8 @@ import { hasBackgroundAction, openBackgroundAction } from "./backgroundAction";
 import { useStoreGet } from "./storeGet";
 import { requestConfirmDialog } from "../../confirmDialog";
 import { requestConnectAi } from "~/lib/connectAi";
-import { ReviewedProgress, useRepairPhase } from "./ReviewedProgress";
+import { ModGetProgress } from "./ModGetProgress";
+import { useRepairPhase } from "./ReviewedProgress";
 import {
   Elapsed,
   roughDuration,
@@ -436,7 +437,9 @@ function PendingAction({
     (!item.operation || item.operation === "install");
   return (
     <ActionSlot chat={item.installChat ? (progress ?? chat) : chat}>
-      <ReviewedProgress
+      <ModGetProgress
+        appId={item.appId}
+        modId={item.id}
         label={phase ?? action.label}
         name={item.name}
         detail={installing && !phase ? stepLabel(gt, stage, action.label, item.phase) : undefined}
