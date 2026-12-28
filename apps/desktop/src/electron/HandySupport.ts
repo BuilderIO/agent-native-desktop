@@ -95,7 +95,7 @@ const handyPersonal =
 export async function handySession(
   runner: NativeExternalRunner,
   appPath: string,
-  action: "status" | "check" | "show" | "open" | "remove",
+  action: "status" | "check" | "open" | "remove",
   ...args: string[]
 ) {
   const { stdout } = await storeToolPath()
@@ -106,7 +106,7 @@ export async function handySession(
   const result = stdout.trim();
   if (result === "personal") throw new Error(handyPersonal);
   if (result === "running") throw new Error(handyQuit);
-  if (result === "idle" && action !== "open" && action !== "show") return null;
+  if (result === "idle" && action !== "open") return null;
   const match = /^([1-9]\d*):(\d{9,12}\.\d{6})$/.exec(result);
   if (!match || !Number.isSafeInteger(Number(match[1])) || Number(match[1]) < 2)
     throw new Error("Could not verify the Handy process.");

@@ -3853,6 +3853,10 @@ export const makeOpenCodeAdapter = Effect.fn("makeOpenCodeAdapter")(function* (
                   modelUnavailable === undefined
                     ? (error?.name ?? null)
                     : ORCHESTRATION_V2_MODEL_UNAVAILABLE_FAILURE_CODE,
+                signInRefused:
+                  modelUnavailable === undefined &&
+                  (error?.name === "ProviderAuthError" ||
+                    (error?.name === "APIError" && error.data.statusCode === 401)),
                 class: usageLimit ? "usage_limit" : "provider_error",
               });
               if (

@@ -17,6 +17,8 @@ struct Diagram {
         let id, label, parent: String
         let edge: Bool
         let bounds: CGRect
+        /// Group containers and `connectable="0"` cells can't take a line end.
+        let connectable: Bool
         let source, target: String?
         let start, end: CGPoint?
         var name: String { label.isEmpty ? "#\(id)" : label }
@@ -25,6 +27,19 @@ struct Diagram {
     struct Page {
         let id, name: String
         var cells: [String: Cell] = [:]
+        /// Every cell's parent, layers included, and the cells switched off.
+        var parents: [String: String] = [:]
+        var hidden: Set<String> = []
+
+        func isHidden(_ id: String) -> Bool {
+            var key: String? = id
+            for _ in 0..<64 {
+                guard let current = key else { return false }
+                if hidden.contains(current) { return true }
+                key = parents[current]
+            }
+            return false
+        }
 
         func origin(_ id: String) -> CGPoint? {
             var point = CGPoint.zero
@@ -103,8 +118,11 @@ struct Diagram {
             guard ids.insert(page.id).inserted else { throw Failure.invalid }
             for case let item as XMLElement in graph.children ?? [] {
                 guard let cell = item.name == "mxCell" ? item : item.elements(forName: "mxCell").first,
-                      cell.attr("vertex") == "1" || cell.attr("edge") == "1",
                       let id = item.attr("id") ?? cell.attr("id") else { continue }
+                // Layers are neither vertices nor edges, but they can be hidden.
+                if let parent = cell.attr("parent") { page.parents[id] = parent }
+                if cell.attr("visible") == "0" { page.hidden.insert(id) }
+                guard cell.attr("vertex") == "1" || cell.attr("edge") == "1" else { continue }
                 guard page.cells[id] == nil else { throw Failure.invalid }
                 let geometry = cell.elements(forName: "mxGeometry").first
                 func endpoint(_ key: String) -> CGPoint? {
@@ -112,14 +130,22 @@ struct Diagram {
                 }
                 let rawLabel = item.attr("label") ?? cell.attr("value") ?? ""
                 guard rawLabel.utf8.count <= 65536, page.cells.count < 50000 else { throw Failure.tooLarge }
-                let label = rawLabel
+                let style = (cell.attr("style") ?? "").split(separator: ";")
+                var text = rawLabel
                     .replacingOccurrences(of: "<[^>]*>", with: " ", options: .regularExpression)
                     .replacingOccurrences(of: "&nbsp;", with: " ")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                // HTML labels keep their own entities. `&amp;` goes last so it can't form new ones.
+                if style.contains("html=1") {
+                    for (entity, value) in [("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] {
+                        text = text.replacingOccurrences(of: entity, with: value)
+                    }
+                }
+                let label = text.trimmingCharacters(in: .whitespacesAndNewlines)
                 page.cells[id] = Cell(id: id, label: label, parent: cell.attr("parent") ?? "",
                     edge: cell.attr("edge") == "1",
                     bounds: CGRect(origin: geometry?.point ?? .zero,
                                    size: CGSize(width: geometry?.number("width") ?? 0, height: geometry?.number("height") ?? 0)),
+                    connectable: cell.attr("connectable") != "0" && !style.contains("group"),
                     source: cell.attr("source"), target: cell.attr("target"),
                     start: endpoint("sourcePoint"), end: endpoint("targetPoint"))
             }
@@ -127,48 +153,92 @@ struct Diagram {
         }
     }
 
-    func looseEnds() throws -> [Finding] {
-        var results: [Finding] = []
+    static let findingLimit = 500
+
+    func looseEnds() throws -> [Finding] { try looseEndReport().findings }
+
+    /// Ends near a shape come first. `omitted` counts the results past the limit.
+    func looseEndReport() throws -> (findings: [Finding], omitted: Int) {
+        var near: [Finding] = [], far: [Finding] = []
+        var total = 0
         var budget = 5_000_000
+        let reach: CGFloat = 12, tile: CGFloat = 256
+        func column(_ value: CGFloat) -> Int { Int((value / tile).rounded(.down)) }
+        func short(_ text: String) -> String { text.count > 80 ? String(text.prefix(79)) + "…" : text }
         for page in pages {
-            let shapes = page.cells.values.compactMap { cell -> (Cell, CGRect)? in
-                guard !cell.edge, !cell.bounds.isEmpty, let origin = page.origin(cell.id) else { return nil }
-                return (cell, CGRect(origin: origin, size: cell.bounds.size))
-            }.sorted { $0.0.id < $1.0.id }
+            // Bucket shapes by position, so large pages don't compare every end with every shape.
+            var buckets: [SIMD2<Int>: [(Cell, CGRect)]] = [:]
+            var large: [(Cell, CGRect)] = []
+            for cell in page.cells.values.sorted(by: { $0.id < $1.id }) {
+                guard !cell.edge, cell.connectable, !cell.bounds.isEmpty, !page.isHidden(cell.id),
+                      let origin = page.origin(cell.id) else { continue }
+                let box = CGRect(origin: origin, size: cell.bounds.size)
+                let zone = box.insetBy(dx: -reach, dy: -reach)
+                guard max(abs(zone.minX), abs(zone.minY), abs(zone.maxX), abs(zone.maxY)) < 1e9,
+                      zone.width < tile * 8, zone.height < tile * 8 else { large.append((cell, box)); continue }
+                for x in column(zone.minX)...column(zone.maxX) {
+                    for y in column(zone.minY)...column(zone.maxY) {
+                        buckets[SIMD2(x, y), default: []].append((cell, box))
+                    }
+                }
+            }
+            // Visio import represents a floating endpoint as an empty, zero-size vertex.
+            func isStub(_ cell: Cell) -> Bool { !cell.edge && cell.label.isEmpty && cell.bounds.size == .zero }
+            func connection(_ id: String?) -> Cell? {
+                id.flatMap { page.cells[$0] }.flatMap { isStub($0) ? nil : $0 }
+            }
             for line in page.cells.values.filter(\.edge).sorted(by: { $0.id < $1.id }) {
-                guard let offset = page.origin(line.parent) else { continue }
+                guard !page.isHidden(line.id), let offset = page.origin(line.parent) else { continue }
                 for (side, terminal, point, other) in [("Start", line.source, line.start, line.target),
                                                        ("End", line.target, line.end, line.source)] {
-                    let tip: CGPoint
-                    if let terminal {
-                        // Visio import represents a floating endpoint as an empty, zero-size vertex.
-                        guard let stub = page.cells[terminal], !stub.edge, stub.label.isEmpty,
-                              stub.bounds.size == .zero, let origin = page.origin(terminal) else { continue }
-                        tip = origin
-                    } else if let point {
-                        tip = CGPoint(x: point.x + offset.x, y: point.y + offset.y)
-                    } else { continue }
-                    budget -= shapes.count
-                    guard budget >= 0 else { throw Failure.tooLarge }
-                    var best: (Cell, CGFloat)?
-                    for (shape, box) in shapes where shape.id != other && shape.id != line.parent {
-                        let dx = max(box.minX - tip.x, tip.x - box.maxX)
-                        let dy = max(box.minY - tip.y, tip.y - box.maxY)
-                        let distance = box.contains(tip) ? -max(dx, dy) : hypot(max(0, dx), max(0, dy))
-                        if distance <= 12 && distance < (best?.1 ?? .infinity) { best = (shape, distance) }
+                    // A missing, empty or deleted terminal leaves the end free.
+                    guard connection(terminal) == nil else { continue }
+                    let tip: CGPoint?
+                    if let terminal, page.cells[terminal] != nil {
+                        tip = page.origin(terminal)
+                    } else {
+                        tip = point.map { CGPoint(x: $0.x + offset.x, y: $0.y + offset.y) }
                     }
+                    total += 1
+                    var best: (Cell, CGFloat)?
+                    if let tip, max(abs(tip.x), abs(tip.y)) < 1e9 {
+                        let candidates = [buckets[SIMD2(column(tip.x), column(tip.y))] ?? [], large]
+                        let count = candidates[0].count + candidates[1].count
+                        // Out of budget: keep listing ends, without the nearby-shape hint.
+                        if count <= budget {
+                            budget -= count
+                            for group in candidates {
+                                for (shape, box) in group where shape.id != other && shape.id != line.parent {
+                                    let dx = max(box.minX - tip.x, tip.x - box.maxX)
+                                    let dy = max(box.minY - tip.y, tip.y - box.maxY)
+                                    let distance = box.contains(tip) ? -max(dx, dy) : hypot(max(0, dx), max(0, dy))
+                                    if distance <= reach && distance < (best?.1 ?? .infinity) { best = (shape, distance) }
+                                }
+                            }
+                        }
+                    }
+                    guard (best == nil ? far.count : near.count) < Self.findingLimit else { continue }
+                    let connected = connection(other).map { short($0.name) } ?? "Not connected"
+                    let position = tip.map { "(\(Int(max(-1e9, min(1e9, $0.x)))), \(Int(max(-1e9, min(1e9, $0.y)))))   ·   " } ?? ""
+                    let name = "Line " + short(line.label.isEmpty ? "#\(line.id)" : line.label)
                     if let (shape, gap) = best {
-                        let from = other.flatMap { page.cells[$0]?.name } ?? line.name
-                        results.append(Finding(page: page.name, title: "\(side) near \(shape.name)",
-                            before: side == "End" ? from : shape.name, after: side == "End" ? shape.name : from,
-                            detail: "Line #\(line.id)   ·   \(Int(gap.rounded())) units from boundary   ·   (\(Int(tip.x)), \(Int(tip.y)))",
+                        let target = short(shape.name)
+                        near.append(Finding(page: page.name, title: "\(side) near \(target)",
+                            before: side == "End" ? connected : target, after: side == "End" ? target : connected,
+                            detail: "\(position)\(Int(gap.rounded())) units from boundary   ·   \(name)",
                             beforeCaption: side == "End" ? "From" : "Near",
                             afterCaption: side == "End" ? "Near" : "To"))
+                    } else {
+                        far.append(Finding(page: page.name, title: "\(side) not connected",
+                            before: side == "End" ? connected : "Not connected",
+                            after: side == "End" ? "Not connected" : connected,
+                            detail: position + name, beforeCaption: "From", afterCaption: "To"))
                     }
                 }
             }
         }
-        return results
+        let findings = Array((near + far).prefix(Self.findingLimit))
+        return (findings, total - findings.count)
     }
 
     func changes(to new: Diagram) -> [Finding] {
@@ -228,12 +298,13 @@ final class DiagramReview {
                 return try Diagram(file.read(upToCount: (16 << 20) + 1) ?? Data())
             }
             let diagram = try read(first)
-            let rows = try second.map { diagram.changes(to: try read($0)) } ?? diagram.looseEnds()
+            let report = try second.map { (findings: diagram.changes(to: try read($0)), omitted: 0) }
+                ?? diagram.looseEndReport()
             let names = [first, second].compactMap { $0?.lastPathComponent }.joined(separator: " → ")
             let panel = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
             panel.title = mode.title
             panel.isReleasedWhenClosed = false
-            panel.contentView = NSHostingView(rootView: DiagramResults(mode: mode, files: names, rows: rows) { [weak panel] in
+            panel.contentView = NSHostingView(rootView: DiagramResults(mode: mode, files: names, rows: report.findings, omitted: report.omitted) { [weak panel] in
                 panel?.close()
             })
             panel.setContentSize(panel.contentView!.fittingSize)
@@ -255,6 +326,7 @@ struct DiagramResults: View {
     let mode: DiagramReview.Mode
     let files: String
     let rows: [Diagram.Finding]
+    let omitted: Int
     let close: () -> Void
     @State private var index = 0
 
@@ -262,7 +334,7 @@ struct DiagramResults: View {
         VStack(alignment: .leading, spacing: 16) {
             Label(files, systemImage: "doc").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             if rows.isEmpty {
-                Text(mode == .loose ? "No loose ends within 12 units of a shape boundary." :
+                Text(mode == .loose ? "No unconnected ends found." :
                      "No page, label or connection changes found. Layout and styles aren’t compared.")
                     .frame(maxWidth: .infinity, minHeight: 100)
             } else {
@@ -270,7 +342,8 @@ struct DiagramResults: View {
                 HStack {
                     Text(item.page).fontWeight(.medium).lineLimit(1)
                     Spacer()
-                    Text("\(index + 1) of \(rows.count)").monospacedDigit().foregroundStyle(.secondary)
+                    Text("\(index + 1) of \(rows.count)" + (omitted > 0 ? ", and \(omitted) more" : ""))
+                        .monospacedDigit().foregroundStyle(.secondary)
                 }
                 Divider()
                 Text(item.title).font(.title2.bold()).lineLimit(2)
@@ -281,6 +354,7 @@ struct DiagramResults: View {
                     value(item.after, caption: item.afterCaption)
                 }
                 Text(item.detail).foregroundStyle(.secondary).lineLimit(2)
+                if mode == .loose { Text("Some free lines are intentional.").foregroundStyle(.secondary) }
             }
             Divider()
             HStack {
