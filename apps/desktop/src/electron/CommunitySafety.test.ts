@@ -82,6 +82,124 @@ it("reopens offline from the last validated revocations, installs never do, and 
   ).rejects.toThrow("Could not check");
 });
 
+it("restores local edits offline without requesting the community list", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "local-only-"));
+  const offline = vi.fn(async () => {
+    throw new Error("offline");
+  });
+  const safety = createCommunitySafety(root.path, offline);
+  await safety.checkRestore("t3", "local edits", [], false);
+  expect(offline).not.toHaveBeenCalled();
+  await expect(safety.checkRestore("t3", "unknown download", [], true)).rejects.toThrow(
+    "Could not check",
+  );
+});
+
+it("allows offline legacy History only on a profile without community mods", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "legacy-local-"),
+  );
+  const offline = async () => {
+    throw new Error("offline");
+  };
+  const safety = createCommunitySafety(root.path, offline);
+  await safety.checkRestore("t3", "old local edit", undefined, false);
+  await expect(safety.checkRestore("t3", "other machine", undefined, true)).rejects.toThrow(
+    "Could not check",
+  );
+  await safety.begin("t3", { sha: patchSha("mod"), title: "Theme" });
+  await safety.removed("t3");
+  await expect(
+    createCommunitySafety(root.path, offline).checkRestore("t3", "old edit", undefined, false),
+  ).rejects.toThrow("Could not check");
+});
+
+it("keeps offline Undo local for an unrelated app", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "local-undo-"));
+  const offline = async () => {
+    throw new Error("offline");
+  };
+  const safety = createCommunitySafety(root.path, offline);
+  await safety.begin("t3", { sha: patchSha("mod"), title: "Theme" });
+  await safety.removed("t3");
+  const cold = createCommunitySafety(root.path, offline);
+  await cold.checkRestore("excalidraw", "local edit", undefined, false);
+  const previous = { id: "old", sourceDigest: patchSha("local") };
+  const next = { saved: previous };
+  await cold.snapshot("excalidraw", { saved: { id: "new", origins: [] }, previous }, next);
+  expect(next.saved).toMatchObject({ origins: [] });
+});
+
+it("selects the protected stack on restart only if the edition pointer switched", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "switched-"));
+  const revision = "b".repeat(40);
+  const row = { sha: patchSha("mod"), title: "Board", revision };
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, "community-mods.json"),
+    JSON.stringify({
+      switching: { app: "t3", edition: "new", origins: [row] },
+      lastRevoked: [revision],
+    }),
+  );
+  const open = (id: string, origins = [row]) =>
+    createCommunitySafety(root.path, undefined, async () => ({ id, origins })).assertAllowed("t3");
+  await expect(open("new", [])).resolves.toBeUndefined();
+  await expect(open("new")).rejects.toThrow("blocked");
+  await expect(open("old")).resolves.toBeUndefined();
+});
+
+it.each(["two", "later-edit"])(
+  "separates the legacy browser MailCraft stack under %s",
+  async (tip) => {
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "browser-"));
+    const revision = "b".repeat(40);
+    const safety = createCommunitySafety(root.path, async () => ({
+      status: 200,
+      json: { revoked: [revision] },
+    }));
+    for (const edition of [undefined, "one", "two", "mac"]) {
+      await safety.begin("mailcraft", {
+        sha: patchSha(edition ?? "legacy"),
+        title: edition ?? "Legacy",
+        ...(!edition || edition === "one" || edition === "two" ? { revision } : {}),
+      });
+      await safety.keep("mailcraft", edition);
+    }
+    await safety.separateBrowserMail(tip, "mac", tip === "two" ? "one" : "two");
+    await safety.assertAllowed("mailcraft");
+    await safety.removed("mailcraft");
+    await expect(safety.assertAllowed("mailcraft-browser")).rejects.toThrow("blocked");
+    const rows = await safety.revokedInstalls(async () => tip);
+    expect(rows.map((row) => row.title)).toEqual(["Legacy", "one", "two"]);
+    expect(rows.at(-1)?.latest).toBe(tip === "two");
+  },
+);
+
+it("shares withdrawal reads and reuses the answer for banners while new launches check again", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-ledger-"));
+  const origin = { title: "Board", sha: patchSha("board") };
+  let revoked: string[] = [];
+  const fetchList = vi.fn(async () => ({ status: 200, json: { revoked } }));
+  const client = createCommunitySafety(root.path, fetchList);
+  await client.begin("board", origin);
+  await client.keep("board", "saved");
+  const show = () => client.revokedInstalls(async () => "saved", "board");
+  await Promise.all([show(), show()]);
+  await show();
+  expect(fetchList).toHaveBeenCalledTimes(1);
+  revoked = [origin.sha];
+  await expect(client.assertAllowed("board")).rejects.toThrow("A mod was blocked");
+  await expect(show()).resolves.toMatchObject([{ latest: true }]);
+  expect(fetchList).toHaveBeenCalledTimes(2);
+  // A stale row cannot block a reinstalled stock app. Viewing the original temporarily
+  // doesn't change the saved version, which must remain protected when selected again.
+  await expect(client.revokedInstalls(async () => undefined)).resolves.toEqual([]);
+  await expect(show()).resolves.toMatchObject([{ latest: true }]);
+  using _later = vi.spyOn(performance, "now").mockReturnValue(performance.now() + 61_000);
+  await show();
+  expect(fetchList).toHaveBeenCalledTimes(3);
+});
+
 it("shows an undeclared host as a warning but still refuses withdrawn or invalid patches", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-ledger-"));
   const patch = [
@@ -104,6 +222,43 @@ it("shows an undeclared host as a warning but still refuses withdrawn or invalid
   await expect(client.check("not a patch", origin)).rejects.toThrow("No source changes");
   revoked.push(origin.sha);
   await expect(client.check(patch, origin)).rejects.toThrow("blocked");
+});
+
+it("shares one short deadline for a stalled list and keeps known withdrawals blocked", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "slow-list-"));
+  const sha = patchSha("withdrawn");
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, "community-mods.json"),
+    JSON.stringify({
+      installed: [
+        { app: "blocked", sha, title: "Bad" },
+        { app: "clean", sha: patchSha("good"), title: "Good" },
+      ],
+      lastRevoked: [sha],
+    }),
+  );
+  const started = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<{ status: number; json: { revoked: string[] } }>();
+  const request = vi.fn(() => {
+    started.resolve();
+    return response.promise;
+  });
+  const client = createCommunitySafety(root.path, request);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const open = client.assertAllowed("clean");
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(3100);
+    await open;
+    await expect(client.assertAllowed("blocked")).rejects.toThrow("blocked");
+    await client.assertAllowed("clean");
+    expect(request).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+    const updated = client.checkRevoked("good", { sha: patchSha("good"), title: "Good" });
+    response.resolve({ status: 200, json: { revoked: [sha] } });
+    await updated;
+  }
 });
 
 it("reports the selected mod when a commit contains several listings", async () => {

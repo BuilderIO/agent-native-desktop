@@ -1,4 +1,8 @@
 import * as Schema from "effect/Schema";
+import type { ModHistoryEntry } from "./ModProposals.ts";
+import { patchSha, type CommunityModOrigin } from "./CommunitySafety.ts";
+
+type Origins = readonly CommunityModOrigin[];
 
 /**
  * A version history for a managed source checkout, kept on one private ref beside HEAD. Each
@@ -14,6 +18,7 @@ const limit = 50;
 export type Git = (args: string[], input?: string) => Promise<string>;
 
 export interface Checkpoint {
+  readonly origins?: Origins | undefined;
   readonly id: string;
   readonly title: string;
   readonly restoredFrom?: string | undefined;
@@ -40,6 +45,14 @@ export class CheckpointConflictError extends Schema.TaggedError<CheckpointConfli
   "CheckpointConflictError",
   { message: Schema.String, cause: Schema.optional(Schema.Unknown) },
 ) {}
+export class CheckpointUnverifiedError extends Schema.TaggedError<CheckpointUnverifiedError>()(
+  "CheckpointUnverifiedError",
+  {},
+) {
+  override get message() {
+    return "This mod’s source could not be verified.";
+  }
+}
 const conflict = (cause?: unknown) =>
   new CheckpointConflictError({
     message: "This version no longer fits the current app. Ask the agent to bring it back.",
@@ -49,7 +62,7 @@ const conflict = (cause?: unknown) =>
 const identity = ["-c", "user.name=Agent-Native", "-c", "user.email=checkpoints@localhost"];
 
 function trailer(body: string, key: string) {
-  return new RegExp(`^${key}: (.+)$`, "m").exec(body)?.[1]?.trim();
+  return new RegExp(`^${key}: ([^\\r\\n]+)`, "m").exec(body)?.[1]?.trim();
 }
 
 /** A short human title for the files a saved change touched. */
@@ -74,6 +87,20 @@ export function reviewedTitle(change: {
   return `${verb} ${names}`;
 }
 
+// A restore can give identical code a new edition id. Match the source commits,
+// not the transient ids of the builds that happened to contain them.
+function sameOrigins(a: Origins = [], b: Origins = []) {
+  return (
+    a.length === b.length &&
+    a.every((row, index) => {
+      const other = b[index]!;
+      return (
+        row.sha === other.sha && row.revision === other.revision && row.finalSha === other.finalSha
+      );
+    })
+  );
+}
+
 export function createCheckpoints(git: Git) {
   async function tip() {
     // An absent ref prints nothing. A failed read must not look like a new history.
@@ -81,6 +108,15 @@ export function createCheckpoints(git: Git) {
     if (!value) return undefined;
     if (!oid.test(value)) throw new Error("Invalid checkpoint history.");
     return value;
+  }
+
+  function origins(body: string): Origins | undefined {
+    const text = trailer(body, "Community-Mods");
+    if (!text) return undefined;
+    const rows = JSON.parse(text) as CommunityModOrigin[];
+    if (!Array.isArray(rows) || rows.some((row) => !row || !/^[a-f0-9]{64}$/.test(row.sha)))
+      throw new Error("Invalid checkpoint mod history.");
+    return rows;
   }
 
   async function list(): Promise<Checkpoint[]> {
@@ -103,6 +139,7 @@ export function createCheckpoints(git: Git) {
         id,
         title: body.split("\n")[0]?.trim() || "Saved changes",
         restoredFrom: trailer(body, "Restored-From"),
+        origins: origins(body),
         personal: trailer(body, "Personal") === "yes",
         at: Number(at),
         tree,
@@ -123,6 +160,7 @@ export function createCheckpoints(git: Git) {
 
   /** Appends a version unless it repeats the newest one. Returns whether one was added. */
   async function record(input: {
+    readonly origins?: Origins | undefined;
     readonly tree: string;
     readonly baseTree: string;
     readonly baseRevision: string;
@@ -139,7 +177,10 @@ export function createCheckpoints(git: Git) {
         .split("\u001f");
       const last = parents.split(" ").at(-1);
       const lastTree = last ? (await git(["rev-parse", `${last}^{tree}`])).trim() : undefined;
-      if (tree === input.tree && lastTree === input.baseTree) return false;
+      if (tree === input.tree && lastTree === input.baseTree) {
+        const body = await git(["log", "-1", "--format=%B", previous]);
+        if (sameOrigins(origins(body), input.origins)) return false;
+      }
       if (lastTree === input.baseTree) anchor = last;
     }
     anchor ??= (
@@ -149,6 +190,7 @@ export function createCheckpoints(git: Git) {
       input.title.replace(/\s+/g, " ").trim().slice(0, 120) || "Saved changes",
       "",
       `Base-Revision: ${input.baseRevision}`,
+      ...(input.origins ? ["Community-Mods: " + JSON.stringify(input.origins)] : []),
       ...(input.personal ? ["Personal: yes"] : []),
       ...(input.restoredFrom ? [`Restored-From: ${input.restoredFrom}`] : []),
       ...(input.basePatchDigest ? [`Base-Patch-Digest: ${input.basePatchDigest}`] : []),
@@ -196,9 +238,16 @@ export function createCheckpoints(git: Git) {
   }
 
   /** Newest first, then Original. The newest entry matching the saved tree is current. */
-  async function entries(savedTree: string, baseTree: string): Promise<CheckpointEntry[]> {
+  async function entries(
+    savedTree: string,
+    baseTree: string,
+    savedOrigins?: Origins,
+  ): Promise<CheckpointEntry[]> {
     const all = await list();
-    const currentId = all.find((entry) => entry.tree === savedTree)?.id;
+    const currentId = all.find(
+      (entry) =>
+        entry.tree === savedTree && (!savedOrigins || sameOrigins(entry.origins, savedOrigins)),
+    )?.id;
     return [
       ...all.map((entry) => ({
         id: entry.id,
@@ -221,6 +270,7 @@ export function createCheckpoints(git: Git) {
 export type Checkpoints = ReturnType<typeof createCheckpoints>;
 
 export interface PersonalEdition {
+  readonly origins?: Origins | undefined;
   readonly base: string;
   readonly patch: string;
 }
@@ -241,7 +291,7 @@ export type RestoreTarget = string | { edition: PersonalEdition; expectedPatch: 
 export async function restoreSource<
   S extends {
     active: { revision: string; basePatchDigest?: string };
-    saved?: { personal?: boolean } | undefined;
+    saved?: { personal?: boolean; origins?: Origins | undefined } | undefined;
   },
   T,
 >(
@@ -261,43 +311,193 @@ export async function restoreSource<
   options: {
     personalEdition(): Promise<PersonalEdition>;
     valid(patch: string): boolean;
-    history: { staging(land: () => Promise<void>): Promise<void>; unstage(): Promise<void> };
-    build(patch: string, personal: boolean, title: string, from?: string): Promise<T>;
+    legacyOrigins?(
+      digest: string,
+    ): Promise<{ exact: Origins | undefined; known: Origins; hadCommunityMods: boolean }>;
+    history: {
+      list(): Promise<ModHistoryEntry[]>;
+      staging(land: () => Promise<void>): Promise<void>;
+      unstage(): Promise<void>;
+    };
+    draftOrigins?(): Promise<Origins>;
+    sameSource?(rows: Origins | undefined): Promise<void>;
+    checkRestore?(
+      patch: string,
+      origins: Origins | undefined,
+      personal: boolean,
+      fresh?: boolean,
+    ): Promise<void>;
+    build(
+      patch: string,
+      personal: boolean,
+      title: string,
+      origins: Origins,
+      from?: string,
+      recheck?: () => Promise<void>,
+    ): Promise<T>;
   },
 ) {
   const { history } = options;
+  const book = createCheckpoints(repo.git);
+  // Older checkpoints contain a complete tree, but the local mod history records
+  // one normalized diff per save. Peel those layers off a private index, newest
+  // first. No checkout files or commits are changed by this lookup.
+  async function recoverOrigins(entry: Checkpoint, patch: string) {
+    const { exact, known, hadCommunityMods } = await options.legacyOrigins!(patchSha(patch));
+    if (exact) return exact;
+    const found: CommunityModOrigin[] = [];
+    const layers = await history.list();
+    const checkpoints = await book.list();
+    // An upgrade, an unsaved change or the bounded edit log can leave a gap
+    // in purely local history. A gap alone is not evidence of a community mod.
+    const hasCommunityHistory =
+      hadCommunityMods || checkpoints.some((item) => item.origins?.length);
+    // The per-edit log is bounded. A retained exact stack can also prove
+    // the version just below its top layer, including a purely local prefix.
+    const newer = checkpoints[checkpoints.findIndex((item) => item.id === entry.id) - 1];
+    if (known.length && newer && newer.baseTree === entry.baseTree && newer.tree !== entry.tree) {
+      const next = await options.legacyOrigins!(
+        patchSha(await repo.patch(entry.baseTree, newer.tree)),
+      );
+      const top = next.exact?.at(-1);
+      if (top && (top.finalSha ?? top.sha) === patchSha(await repo.patch(entry.tree, newer.tree)))
+        return next.exact!.slice(0, -1);
+    }
+    const refuse = async () => {
+      await options.checkRestore?.(patch, undefined, false);
+      throw new CheckpointUnverifiedError();
+    };
+    // "reviewed" was shared by bundled installs, imports and account restores.
+    // Only trust a Store operation for the exact transition recorded by Desktop.
+    const localTransitions = checkpoints.filter(
+      (item) =>
+        item.baseTree === entry.baseTree &&
+        item.baseRevision === entry.baseRevision &&
+        /^(Installed|Removed|Updated) /.test(item.title) &&
+        !item.restoredFrom,
+    );
+    let tree = entry.tree;
+    await repo.indexed(["read-tree", entry.tree]);
+    for (const layer of layers.reverse()) {
+      if (layer.base !== entry.baseRevision || Date.parse(layer.savedAt) >= (entry.at + 1) * 1000)
+        continue;
+      const matches = known.filter((row) => (row.finalSha ?? row.sha) === layer.sha256);
+      const applied = await repo
+        .indexed(["apply", "--reverse", "--cached", "--whitespace=nowarn", "-"], layer.patch)
+        .then(
+          () => true,
+          () => false,
+        );
+      if (!applied) continue;
+      const before = await repo.tree();
+      if (matches.length) found.unshift(...matches);
+      else if (layer.kind === "reviewed") {
+        const account = checkpoints.find(
+          (item) =>
+            item.tree === tree &&
+            item.personal &&
+            item.title === "Restored: My account" &&
+            item.baseTree === entry.baseTree,
+        );
+        if (account) {
+          // Account restores replace the entire tree. Keep the original checksum
+          // even when local edits have since been layered over that version.
+          found.unshift({
+            sha: patchSha(await repo.patch(entry.baseTree, tree)),
+            title: account.title,
+          });
+          return found;
+        }
+        const bundled = localTransitions.some((item) => {
+          const prior = checkpoints[checkpoints.indexOf(item) + 1];
+          return (
+            item.tree === tree &&
+            (!hasCommunityHistory || (prior ? prior.tree === before : before === entry.baseTree))
+          );
+        });
+        if (!bundled) return refuse();
+      }
+      tree = before;
+      if (tree === entry.baseTree) break;
+    }
+    const digest = patchSha(patch);
+    for (const row of known)
+      if ((row.finalSha === digest || row.sha === digest) && !found.includes(row)) found.push(row);
+    if (tree !== entry.baseTree && (hasCommunityHistory || found.length)) {
+      await options.checkRestore?.(patch, found.length ? found : undefined, false);
+      throw new CheckpointUnverifiedError();
+    }
+    return found.length ? found : undefined;
+  }
   async function apply(
     draft: string,
     saved: string,
     tree: string,
     personal: boolean,
     title: string,
+    sourcePatch: () => Promise<string>,
+    rows: Origins | undefined,
     from?: string,
   ) {
+    // Missing metadata is a legacy checkpoint, distinct from a known local-only edit.
+    const patch = await sourcePatch();
+    const download = typeof target !== "string";
+    if (entry && !rows && patch && options.legacyOrigins) rows = await recoverOrigins(entry, patch);
+    const check = options.checkRestore;
+    // A legacy entry matching the saved tree must still honor its known origins.
+    const savedOrigins = tree === saved ? state.saved?.origins : undefined;
+    if (!rows && savedOrigins?.length) rows = savedOrigins;
+    await check?.(patch, rows, download);
+    if (download && patch && !rows) rows = [{ sha: patchSha(patch), title }];
+    // Preserve unsaved work only after the requested version passes the check.
+    if (draft !== saved)
+      await book.record({
+        tree: draft,
+        origins: await options.draftOrigins?.(),
+        baseTree: await repo.savedTree(),
+        baseRevision: state.active.revision,
+        basePatchDigest: state.active.basePatchDigest,
+        personal: state.saved?.personal,
+        title: `Before restoring ${title}`,
+      });
+    // A legacy checkpoint or another machine's download has no commit list.
+    // Recheck its full patch after compilation, not the delta from the current tree.
+    const recheck =
+      check && ((entry && !entry.origins) || download)
+        ? () => check(patch, rows, download, true)
+        : undefined;
     if (tree === saved) {
       await repo.replace(draft, saved, state);
+      await options.sameSource?.(rows);
       return;
     }
     const replace = () => repo.replace(draft, tree, state);
-    if (personal) await history.staging(replace);
+    const imported = personal || !!rows?.length;
+    if (imported) await history.staging(replace);
     else await replace();
     try {
       return await options.build(
         await repo.patch(saved, tree),
         personal,
         `Restored: ${title}`,
+        rows ?? [],
         from,
+        recheck,
       );
     } catch (error) {
       // A concurrent edit must survive even when the build failed.
       await repo
         .replace(tree, draft, state)
-        .then(() => (personal && draft === saved ? history.unstage() : undefined))
+        .then(() => (imported && draft === saved ? history.unstage() : undefined))
         .catch(() => undefined);
       throw error;
     }
   }
 
+  const entry =
+    typeof target === "string" && target !== originalCheckpoint
+      ? await book.find(target)
+      : undefined;
   if (typeof target !== "string") {
     if (!(await repo.prepared())) throw new Error("Prepare the app before restoring a version.");
     const current = await options.personalEdition();
@@ -313,24 +513,23 @@ export async function restoreSource<
     const tree = await repo.tree();
     if ((await repo.patch(baseTree, tree)) !== patch)
       throw new Error("The source changes do not match the saved version.");
-    return apply(saved, saved, tree, true, "My account");
+    return apply(saved, saved, tree, true, "My account", async () => patch, target.edition.origins);
   }
 
   const baseTree = await repo.savedTree();
-  const book = createCheckpoints(repo.git);
-  const entry = target === originalCheckpoint ? undefined : await book.find(target);
+
   const title = entry?.title ?? "Original";
   const draft = await repo.snapshot();
   const saved = await repo.savedTree(state.saved);
-  if (draft !== saved)
-    await book.record({
-      tree: draft,
-      baseTree,
-      baseRevision: state.active.revision,
-      basePatchDigest: state.active.basePatchDigest,
-      personal: state.saved?.personal,
-      title: `Before restoring ${title}`,
-    });
   const tree = entry ? await book.replay(entry, baseTree) : baseTree;
-  return apply(draft, saved, tree, !!entry?.personal || !!state.saved?.personal, title, target);
+  return apply(
+    draft,
+    saved,
+    tree,
+    !!entry?.personal || !!state.saved?.personal,
+    title,
+    async () => (entry ? repo.patch(entry.baseTree, entry.tree) : ""),
+    entry ? entry.origins : [],
+    target,
+  );
 }

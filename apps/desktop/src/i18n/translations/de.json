@@ -275,6 +275,8 @@
   "03881846339df35b": "Apples Installationsprogramm öffnen",
   "79c32e1b62187b36": ["Could not load the selected build of ", ["name"], "."],
   "4596eaaece41ed69": "The launcher will try an earlier build or the original app. Check your changes in Mods before continuing.",
+  "a116d701bab19e70": "OpenCode schließen? Laufende Agenten werden möglicherweise unterbrochen.",
+  "ff3258fe4fa69e23": "Actual Budget schließen? Ungespeicherte Änderungen können verloren gehen.",
   "e1259233057dfa8d": "MailCraft für Mac erstellen?",
   "346a611e22176a2c": "Beim ersten Erstellen werden Quellcode, Abhängigkeiten und fehlende Werkzeuge geladen. Plane etwa 2 GB Downloads, 11 GB freien Speicherplatz und bis zu 40 Minuten ein. Nach einem Update oder einer Mod fragt macOS möglicherweise erneut, ob es deine gespeicherten E-Mail-Passwörter verwenden darf.",
   "1a1f6c37865a03ce": "Erstellen",

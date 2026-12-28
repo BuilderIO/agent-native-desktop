@@ -52,8 +52,17 @@ export type CheckpointList = {
 export type CheckpointHistory = {
   readonly load: () => Promise<CheckpointList>;
   readonly save: () => Promise<string>;
-  readonly restore: (id: string) => Promise<"conflict" | "declined" | { currentId?: string }>;
-  readonly restored?: () => void;
+  readonly restore: (
+    id: string,
+  ) => Promise<
+    | "conflict"
+    | "blocked"
+    | "unverified"
+    | "offline"
+    | "declined"
+    | { currentId?: string; blockedBeforeOpen?: boolean }
+  >;
+  readonly restored?: (blank?: boolean) => void;
   readonly ask: (request: string) => Promise<void>;
 };
 
@@ -152,7 +161,18 @@ export function CheckpointHistoryHost({
         setFailure(mailCraftQuitMessage());
         return "declined" as const;
       });
-      if (receipt === "declined") {
+      if (receipt === "unverified" || receipt === "offline") {
+        setFailure(
+          receipt === "unverified"
+            ? gt`This older version contains a mod whose source couldn’t be verified. Your current version is unchanged.`
+            : gt`Couldn’t check for blocked mods. Check your connection and try again. Your current version is unchanged.`,
+        );
+        setBusy(null);
+        return;
+      }
+      if (receipt === "declined" || receipt === "blocked") {
+        if (receipt === "blocked")
+          setFailure(gt`This version contains a blocked mod. Your current version is unchanged.`);
         setBusy(null);
         return;
       }
@@ -222,7 +242,10 @@ export function CheckpointHistoryHost({
     }
     if (next) setList(next);
     setStale(!next);
-    if (entry && next && verified(next)) history.restored?.();
+    if (entry && next && verified(next)) {
+      if (typeof receipt === "object" && receipt.blockedBeforeOpen) history.restored?.(true);
+      else history.restored?.();
+    }
     setBusy(null);
   }
   async function ask(request: string) {
@@ -381,15 +404,19 @@ function SourceHistory({
         id: app.id,
         checkpointId,
       });
+      if (reply.restoreIssue) return reply.restoreIssue;
+      if (reply.restoreBlocked) return "blocked";
       if (reply.conflict) return "conflict";
       if (reply.setupIssue === "cancelled" || reply.cancelled) return "declined";
       if (reply.setupIssue || (t3 ? !reply.applied : typeof reply.saved !== "boolean"))
         throw new Error("Restore is unconfirmed.");
-      return {};
+      return reply.blockedBeforeOpen ? { blockedBeforeOpen: true } : {};
     },
-    restored: () => {
+    restored: (blank) => {
       // Live documents stay open. The reopen notice names affected tabs.
-      noteModChanges([{ appId: app.id, id: randomUUID() }]);
+      if (blank)
+        window.dispatchEvent(new CustomEvent("launcher-restore-blank", { detail: app.id }));
+      else noteModChanges([{ appId: app.id, id: randomUUID() }]);
       window.dispatchEvent(new Event("launcher-source-updated"));
       window.dispatchEvent(new Event("launcher-mods-changed"));
     },
