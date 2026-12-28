@@ -1886,6 +1886,9 @@ it("keeps a failed native install out of Recent and exposes readiness before the
     "dbeaverInstall",
     "dbeaverInstall",
   ]);
+  source.mockResolvedValue({ dbeaver: { installed: true, version: "26.3.0" } });
+  await acquire(app, "open");
+  expect(source).toHaveBeenLastCalledWith({ action: "dbeaverLaunch" });
 });
 it("cancels only the AppFlowy request started for the queued mod", async () => {
   const { saved } = setup();

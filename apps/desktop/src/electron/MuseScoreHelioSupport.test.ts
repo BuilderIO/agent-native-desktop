@@ -36,6 +36,7 @@ async function fixture(manifest: NativeExternalManifest) {
       }
       if (file === "/usr/sbin/spctl" && !allowed) throw new Error("Rejected");
       if (file === "/usr/bin/open") bareOpens++;
+      if (file === "/usr/bin/osascript") return { stdout: "1", stderr: "" };
       if (file === "/bin/ps") {
         const last = launches.at(-1);
         const stdout = running && last ? `S ${last.file} ${last.args.join(" ")}` : "";

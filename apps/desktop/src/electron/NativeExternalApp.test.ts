@@ -95,6 +95,7 @@ function makeRunner(
         (args.length === 5 || (args.length === 6 && args[5]?.endsWith("/" + manifest.bundleName)))
       )
         return { stdout: "0", stderr: "" };
+      if (file === "/usr/bin/osascript" && args.length === 8) return { stdout: "1", stderr: "" };
       if (file === "/usr/bin/ditto") {
         const dest = args[args.length - 1]!;
         await createFakeBundle(dest, id);
@@ -365,8 +366,10 @@ describe("createNativeExternalApps", () => {
         if (file === "/bin/ps")
           return { stdout: "S " + NodePath.join(app, "Contents/MacOS/handy"), stderr: "" };
         if (file !== "tool") return runner.execFile(file, args);
-        if (args[0] === "--handy-open" || args[0] === "--handy-show") requests.push([...args]);
-        if (args[0] === "--handy-open") current = key;
+        if (args[0] === "--handy-open") {
+          requests.push([...args]);
+          current = key;
+        }
         return { stdout: current, stderr: "" };
       },
     });
@@ -375,13 +378,13 @@ describe("createNativeExternalApps", () => {
     }
     expect((await apps.launch("handy")).running).toBe(true);
     await apps.launch("handy");
-    expect(requests).toEqual([
-      ["--handy-open", app, "HANDY_DISABLE_UPDATER=1"],
-      ["--handy-show", app, key],
-    ]);
+    expect(requests).toEqual([["--handy-open", app, "HANDY_DISABLE_UPDATER=1"]]);
     current = process.pid + ":1798000000.123457";
     expect((await apps.status("handy")).running).toBe(false);
     await expect(apps.launch("handy")).rejects.toThrow(/Quit Handy first/);
+    expect(requests).toHaveLength(1);
+    current = "idle";
+    expect((await apps.launch("handy")).running).toBe(true);
     expect(requests).toHaveLength(2);
     current = "idle";
     await apps.remove("handy");
@@ -405,8 +408,9 @@ describe("createNativeExternalApps", () => {
         execFile: async (file, args) => {
           if (file === "/bin/ps") return { stdout: "S " + executable + " app", stderr: "" };
           if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
-          if (args.at(-1) === "anomaly.hex") return { stdout: count, stderr: "" };
-          activations.push(args.slice(-2));
+          if (args.length === 5 && args.at(-1) === "anomaly.hex")
+            return { stdout: count, stderr: "" };
+          activations.push(args.slice(4));
           return { stdout: "1", stderr: "" };
         },
       },
@@ -431,7 +435,7 @@ describe("createNativeExternalApps", () => {
       ["app"],
       expect.objectContaining({ HOME: apps.profileDir("hex") }),
     );
-    expect(activations).toEqual([[String(process.pid), executable]]);
+    expect(activations).toEqual([[String(process.pid), executable, managed, "anomaly.hex"]]);
   });
 
   it("confines Hex actions and selection to the exact running Store copy", async () => {
@@ -588,9 +592,10 @@ describe("createNativeExternalApps", () => {
     expect(await NodeFSP.readFile(file, "utf8")).toBe("private fixture");
   });
 
-  it.each(["meetily", "openwhispr"] as const)(
+  it.each(["meetily", "openwhispr", "handy", "hex", "anarlog"] as const)(
     "reopens only the recorded %s process and requires a visible window",
     async (id) => {
+      using _tool = vi.spyOn(storeTool, "storeToolPath").mockResolvedValue("tool");
       const root = await makeTempDir();
       const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
       const managed = NodePath.join(root, id, manifest.bundleName);
@@ -603,11 +608,14 @@ describe("createNativeExternalApps", () => {
         pid: process.pid,
         appPath: managed,
         source: "managed",
-        started: "123456789.1",
+        started: "123456789.123456",
       };
       await NodeFSP.writeFile(marker, JSON.stringify(record));
       const data = NodePath.join(root, id, "profile", "data");
-      const command = id === "openwhispr" ? executable + " --user-data-dir=" + data : executable;
+      let command = executable;
+      if (id === "openwhispr") command += " --user-data-dir=" + data;
+      if (id === "hex") command += " app";
+      if (id === "anarlog") command += " --profile " + NodePath.dirname(data);
       let started = record.started;
       let visible = true;
       let replaced = false;
@@ -634,6 +642,8 @@ describe("createNativeExternalApps", () => {
       const runner = makeRunner(id);
       const spawn = vi.fn(runner.spawn);
       const execFile = vi.fn<NativeExternalRunner["execFile"]>(async (file, args) => {
+        if (file === "tool")
+          return { stdout: id === "handy" ? process.pid + ":" + started : started, stderr: "" };
         if (file === "/bin/ps") {
           const stdout = args.includes("lstart=")
             ? started
@@ -662,6 +672,8 @@ describe("createNativeExternalApps", () => {
             deepUnwrap: identity,
           },
           $: {
+            NSApplicationActivateAllWindows: 1,
+            NSApplicationActivateIgnoringOtherApps: 2,
             NSRunningApplication: {
               runningApplicationWithProcessIdentifier: (pid: number) =>
                 pid === process.pid && !replaced ? guest : null,
@@ -691,9 +703,10 @@ describe("createNativeExternalApps", () => {
         .mockImplementation(async () => started);
       try {
         expect((await apps.launch(id)).running).toBe(true);
-        expect(guest.activateWithOptions).toHaveBeenCalledOnce();
+        expect(guest.activateWithOptions).toHaveBeenCalledExactlyOnceWith(3);
         expect(send).not.toHaveBeenCalled();
 
+        // A Space switch can finish after activation without needing a new window.
         visible = false;
         onDelay = () => {
           visible = true;
@@ -739,7 +752,8 @@ describe("createNativeExternalApps", () => {
         onDelay = () => {};
         onSend = () => {
           visible = true;
-          started = "123456790.2";
+          if (id === "hex") command = executable;
+          else started = "123456790.234567";
         };
         await expect(apps.launch(id)).rejects.toThrow(/closed or changed/i);
         expect(send).toHaveBeenCalledTimes(3);
@@ -1742,6 +1756,7 @@ describe("createNativeExternalApps", () => {
         systemSearchPaths: { zed: [systemApp], ghostty: [] },
         execFile: async (file, args) => {
           execCalls.push({ file, args });
+          if (file === "/usr/bin/osascript") return { stdout: "1", stderr: "" };
           if (file === "/usr/bin/codesign" && args[0] === "-dv") {
             return {
               stdout: "",
@@ -1780,8 +1795,8 @@ describe("createNativeExternalApps", () => {
       execCalls.some(
         ({ file, args }) =>
           file === "/usr/bin/osascript" &&
-          args.at(-1) === spawned[0]!.file &&
-          args.at(-2) === String(process.pid),
+          args[5] === spawned[0]!.file &&
+          args[4] === String(process.pid),
       ),
     ).toBe(true);
     // Never call `open -a` against a system bundle.
@@ -4081,9 +4096,13 @@ describe("createNativeExternalApps", () => {
       expect(spawned).toHaveLength(1);
 
       windows = "0";
-      await apps.launch(id);
       // Ghostty would start a second copy instead of handing over.
-      if (id === "ghostty") return expect(spawned).toHaveLength(1);
+      if (id === "ghostty") {
+        await expect(apps.launch(id)).rejects.toThrow(/could not show/i);
+        expect(spawned).toHaveLength(1);
+        return;
+      }
+      await apps.launch(id);
       expect(spawned).toHaveLength(2);
       const [first, again] = spawned;
       expect(again!.args).toEqual(

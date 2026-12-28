@@ -98,6 +98,7 @@ it("brings the selected native app forward without opening T3", async () => {
     ["dbeaver", "dbeaverLaunch"],
   ] as const) {
     await view.rerender(card(id));
+    await expect.element(page.getByText(/is open in a separate window/)).not.toBeInTheDocument();
     await page.getByRole("button", { name: "App options" }).click();
     await page.getByRole("menuitem", { name: "Bring to front" }).click();
     expect(mocks.call).toHaveBeenLastCalledWith({ action });

@@ -49,6 +49,7 @@ async function fixture(
     if (file === "/usr/bin/codesign" && args.includes("-dv")) {
       return { stdout: "", stderr: `Identifier=${bundleId}\nTeamIdentifier=${teamId}` };
     }
+    if (file === "/usr/bin/osascript") return { stdout: "1", stderr: "" };
     if (file === "/bin/ps" && running) {
       return { stdout: `S ${executable} ${profile}/settings`, stderr: "" };
     }

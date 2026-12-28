@@ -346,8 +346,8 @@ function zedAgentTasks(profileDir: string) {
 
 // Launch Services can select a personal window when the same app has several profiles.
 // Prints how many windows are on screen, waiting a moment for one to unhide or change Space.
-// No window titles or Screen Recording permission needed. For the two tray apps only,
-// hold the NSRunningApplication across activation and a possible PID-addressed reopen.
+// No window titles or Screen Recording permission needed. For a PID-addressed reopen,
+// hold the NSRunningApplication across activation and delivery.
 const activateProfileWindow = `
 ObjC.import("AppKit");
 ObjC.import("CoreGraphics");
@@ -375,7 +375,8 @@ function run([pid, executable, bundle, identifier]) {
     return windows;
   }
   verify();
-  const activated = app.activateWithOptions($.NSApplicationActivateIgnoringOtherApps);
+  const activated = app.activateWithOptions(
+    $.NSApplicationActivateIgnoringOtherApps | $.NSApplicationActivateAllWindows);
   if (!activated && !bundle) throw new Error("Could not activate the custom app window.");
   let windows = waitForWindow(10);
   if (!activated && windows) throw new Error("Could not activate the custom app window.");
@@ -400,7 +401,7 @@ function run([pid, executable, bundle, identifier]) {
  * Browsers that open a window in the running copy when started again on the same profile. A
  * macOS reopen event would do it too, but asks the person for permission to control the app.
  */
-const reopensWindow = (id: NativeExternalAppId) => id === "brave" || id === "zen";
+const reopensViaProfile = (id: NativeExternalAppId) => id === "brave" || id === "zen";
 
 /** Zen's isolation flags make a second start ignore the running copy; the profile still pins it. */
 function reopenLaunch(args: readonly string[], env: NodeJS.ProcessEnv) {
@@ -4075,10 +4076,6 @@ function run([id]) {
 
       // Check running state before syncing profile so live browser writes never race a running
       // instance, and a second Open on a system browser never spawns a duplicate profile run.
-      if (running && manifest.id === "handy") {
-        await handySession(runner, managedAppPath, "show", running.pid + ":" + running.started);
-        return statusImpl();
-      }
       if (
         running &&
         resolvedOptions.localExtensionDirs &&
@@ -4088,74 +4085,56 @@ function run([id]) {
           `Quit the running isolated ${manifest.name} instance before launching with opt-in local WebExtensions.`,
         );
       }
-      const isolatedProfile = [
-        "ghostty",
-        "zed",
-        "zen",
-        "brave",
-        "bruno",
-        "hex",
-        "handy",
-        "meetily",
-        "openwhispr",
-        "anarlog",
-      ].includes(manifest.id);
-      if (
-        running &&
-        (running.source === "managed" || isolatedProfile) &&
-        running.appPath === detected.appPath
-      ) {
+      if (running && running.appPath === detected.appPath) {
         const currentState = await readState();
         await attachLaunchTools(running.pid, running.appPath, currentState.enabledMods);
         // A bare Launch Services retry can race process exit and reopen the personal profile.
-        if (isolatedProfile) {
-          const tray =
-            manifest.id === "meetily" || manifest.id === "openwhispr" || manifest.id === "anarlog";
-          const verifyTrayProcess = async () => {
-            const current = await readRecordedLaunch();
-            if (
-              !running.started ||
-              !current ||
-              current.pid !== running.pid ||
-              current.started !== running.started ||
-              current.source !== "managed" ||
-              current.appPath !== detected.appPath
-            )
-              throw new Error(`${manifest.name} closed or changed while opening.`);
-          };
-          if (tray) await verifyTrayProcess();
-          const showError = () => new Error(`Could not show the running ${manifest.name} window.`);
-          let stdout: string;
-          try {
-            ({ stdout } = await runner.execFile("/usr/bin/osascript", [
-              "-l",
-              "JavaScript",
-              "-e",
-              activateProfileWindow,
-              String(running.pid),
-              detected.execPath,
-              ...(tray ? [detected.appPath, manifest.bundleId] : []),
-            ]));
-          } catch (error) {
-            if (!tray) throw error;
-            // The command contains the private executable and bundle paths.
-            throw showError();
-          }
-          if (tray) {
-            const status = await statusImpl();
-            await verifyTrayProcess();
-            if (!status.verified || !status.running || !/^[1-9]\d*$/.test(stdout.trim()))
-              throw showError();
-            return status;
-          }
-          if (stdout.trim() === "0" && reopensWindow(manifest.id)) {
-            await reopenWindow(running.pid, detected, resolvedOptions, currentState.enabledMods);
-          }
+        const useReopenEvent = !reopensViaProfile(manifest.id);
+        const verifyProcess = async () => {
+          const current = await readRecordedLaunch();
+          if (
+            !current ||
+            current.pid !== running.pid ||
+            current.started !== running.started ||
+            current.source !== running.source ||
+            current.appPath !== detected.appPath
+          )
+            throw new Error(`${manifest.name} closed or changed while opening.`);
+        };
+        if (useReopenEvent) await verifyProcess();
+        const showError = () => new Error(`Could not show the running ${manifest.name} window.`);
+        let stdout: string;
+        try {
+          ({ stdout } = await runner.execFile("/usr/bin/osascript", [
+            "-l",
+            "JavaScript",
+            "-e",
+            activateProfileWindow,
+            String(running.pid),
+            detected.execPath,
+            ...(useReopenEvent ? [detected.appPath, manifest.bundleId] : []),
+          ]));
+        } catch (error) {
+          if (!useReopenEvent) throw error;
+          // The command contains the private executable and bundle paths.
+          throw showError();
         }
+        if (useReopenEvent) {
+          const status = await statusImpl();
+          await verifyProcess();
+          if (!status.verified || !status.running || !/^[1-9]\d*$/.test(stdout.trim()))
+            throw showError();
+          return status;
+        }
+        if (stdout.trim() === "0") {
+          await reopenWindow(running.pid, detected, resolvedOptions, currentState.enabledMods);
+        }
+
         return statusImpl();
       }
+
       if (running && manifest.guardWhileRunning) {
-        return statusImpl();
+        throw new Error(`Quit the running copy of ${manifest.name} before opening this one.`);
       }
 
       const state = await readState();
