@@ -98,6 +98,21 @@ export function uninstallQuitMessage(app: { id: string; name: string }) {
 
 // Only these exact host refusals are safe to show in place of a generic install failure.
 export function nativeInstallRefusal(id: string, detail: string | undefined) {
+  if (
+    id === "compositor" &&
+    detail === "Update Agent-Native. Your projects need a newer version of Compositor."
+  )
+    return "compositorNewer" as const;
+  if (
+    id === "compositor" &&
+    detail === "Compositor changed. Reopen the Store to check the installed version."
+  )
+    return "compositorChanged" as const;
+  if (
+    id === "compositor" &&
+    detail === "Compositor needs 40 MB of free disk space. Free up space and try again."
+  )
+    return "compositorSpace" as const;
   if (id === "handy") return handyRefusal(id, detail);
   if (id !== "openwhispr") return;
   if (detail === "Could not check for other copies of OpenWhispr.")
@@ -129,6 +144,12 @@ export function nativeInstallRefusal(id: string, detail: string | undefined) {
 export function nativeInstallRefusalMessage(
   reason: NonNullable<ReturnType<typeof nativeInstallRefusal>>,
 ) {
+  if (reason === "compositorSpace")
+    return m(msg("Compositor needs 40 MB of free disk space. Free up space and try again."));
+  if (reason === "compositorChanged")
+    return m(msg("Compositor changed. Reopen the Store to check the installed version."));
+  if (reason === "compositorNewer")
+    return m(msg("Update Agent-Native. Your projects need a newer version of Compositor."));
   if (
     reason === "handyRunning" ||
     reason === "handyPersonal" ||
@@ -173,6 +194,10 @@ const launcherErrorPrefix =
 export function formatLauncherError(error: unknown, fallback: string): string {
   if (!(error instanceof Error)) return fallback;
   const cleaned = error.message.trim().replace(launcherErrorPrefix, "").trim();
+  if (cleaned === "This mod was blocked and can’t be installed.")
+    return m(msg("This mod was blocked and can’t be installed."));
+  if (cleaned === "A mod was blocked. Remove it in Apps & Mods before opening this app.")
+    return m(msg("A mod was blocked. Remove it in Apps & Mods before opening this app."));
   return cleaned || fallback;
 }
 

@@ -21,6 +21,7 @@ import {
   type ProviderDriverKind,
   type ProviderInteractionMode,
   type ThreadGroup,
+  type ThreadCompactionMode,
   type ThreadToolOverrides,
   ProjectId,
   type RunId,
@@ -123,6 +124,7 @@ export interface ThreadLaunchInput {
   readonly runtimeMode: RuntimeMode;
   readonly interactionMode: ProviderInteractionMode;
   readonly toolOverrides?: ThreadToolOverrides;
+  readonly compactionMode?: ThreadCompactionMode;
   /** The group a new thread starts in. */
   readonly group?: ThreadGroup;
   readonly workspaceStrategy: ThreadLaunchWorkspaceStrategy;
@@ -1679,6 +1681,9 @@ const make = Effect.gen(function* () {
               worktreePath: initialWorktreePath,
               ...(input.originApp == null ? {} : { originApp: input.originApp }),
               ...(input.toolOverrides === undefined ? {} : { toolOverrides: input.toolOverrides }),
+              ...(input.compactionMode === undefined
+                ? {}
+                : { compactionMode: input.compactionMode }),
               ...(input.group === undefined ? {} : { group: input.group }),
               ...(input.importedNativeThread === undefined
                 ? {}
