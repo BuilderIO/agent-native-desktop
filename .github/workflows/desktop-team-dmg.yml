@@ -498,6 +498,7 @@ jobs:
           diff -rq agent-native/upstream/mods/mailcraft "$resources/editor-mods/mailcraft"
           test -s "$resources/editor-mods/lightcraft/001-export-memory.patch"
           test -s "$resources/editor-mods/lightcraft/002-toast-contrast.patch"
+          test -s "$resources/editor-mods/lightcraft/003-export-downloads.patch"
           diff -rq agent-native/upstream/mods/lightcraft "$resources/editor-mods/lightcraft"
           test -s "$resources/editor-mods/pdfcraft/001-web-save-and-export.patch"
           diff -rq agent-native/upstream/mods/pdfcraft "$resources/editor-mods/pdfcraft"
