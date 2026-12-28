@@ -20,6 +20,7 @@ import {
   knownProviderFailureMessage,
   makeProviderFailure,
   makeProviderFailureTurnItem,
+  providerFailureTitle,
   MAX_PROVIDER_FAILURE_MESSAGE_LENGTH,
   ContextHandoffBudgetError,
   ContextHandoffBackgroundWorkError,
@@ -297,6 +298,28 @@ it.effect("keys terminal failure items by provider turn across retries and fallb
       providerTurnId: firstTurnId,
     });
 
+    const expired = makeProviderFailureTurnItem({
+      ...base,
+      providerTurnId: firstTurnId,
+      failure: makeProviderFailure({
+        cause: new ProviderAdapter.ProviderAdapterResumeThreadError({
+          driver,
+          providerSessionId: ProviderSessionId.make("pin-session"),
+          providerThreadId: base.providerThreadId,
+          cause: new ProviderAdapter.ProviderAdapterProtocolError({
+            driver,
+            reason: "canvas_pin_expired",
+            detail: "Expired",
+          }),
+        }),
+      }),
+    });
+    assert.equal(expired.failure.code, "canvas_pin_expired");
+    assert.equal(expired.title, "Read access ended");
+    const resumeTitle = "Provider turn failed to start";
+    assert.equal(providerFailureTitle(expired.failure, resumeTitle), "Read access ended");
+    assert.equal(providerFailureTitle(firstAttempt.failure, resumeTitle), resumeTitle);
+    assert.equal(firstAttempt.title, "Provider error");
     assert.notEqual(firstAttempt.id, retriedAttempt.id);
     assert.equal(firstAttempt.id, ingestorFallback.id);
     assert.equal(firstAttempt.ordinal, 101);

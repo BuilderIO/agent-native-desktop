@@ -852,7 +852,11 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     let delivered = false;
     try {
       const handle = connecting ? await connectRecipient() : requested;
-      if (!handle || superseded() || (pinNumber !== undefined && epoch !== documentEpoch))
+      if (
+        !handle ||
+        superseded() ||
+        (pinNumber !== undefined && (epoch !== documentEpoch || departure !== chatEpoch))
+      )
         return false;
       const target = roster();
       if (
