@@ -2,7 +2,13 @@ import { useGT, plural, part } from "gt-react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { source } from "./sourceClient";
 
-export type GetStage = "approval" | "downloading" | "installing" | "building" | "opening";
+export type GetStage =
+  | "approval"
+  | "downloading"
+  | "installing"
+  | "waiting"
+  | "building"
+  | "opening";
 type Entry = { readonly stage: GetStage; readonly startedAt: number };
 
 // The desktop reports setup stages. The launcher adds opening when it hands over to the app.
@@ -95,6 +101,7 @@ export function getStageLabel(
   stage: GetStage | undefined,
 ) {
   if (stage === "approval") return `${name} · ${gt`Waiting for approval`}`;
+  if (stage === "waiting") return `${name} · ${gt`Waiting for another install`}`;
   return stage === "downloading"
     ? gt`Downloading ${{ app: name }}…`
     : stage === "installing"
