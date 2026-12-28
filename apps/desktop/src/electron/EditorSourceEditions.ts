@@ -4885,8 +4885,10 @@ export function createEditorSourceEditions(
       await repo.assertClean(state.saved);
       const refs = await repo.git(["for-each-ref", "--format=%(refname)"]);
       const entries = await history.list();
+      // An update leaves the old checkout in `prior`. For a packaged Electron app it holds only
+      // the publisher's source and packages unless the person has edits.
       const preserve =
-        !!state.prior ||
+        (!!state.prior && spec.kind !== "npm-electron") ||
         !!state.draftMods?.length ||
         refs.split("\n").some((ref) => ref && ref !== "refs/agent-native/checkpoints") ||
         entries.some((entry) => entry.kind === "edit") ||
@@ -4947,7 +4949,10 @@ export function createEditorSourceEditions(
       await disk.rm(trash, { recursive: true, force: true });
       if (spec.kind === "npm-electron") {
         // Kept source keeps the user's edits, not the packages npm can fetch again.
-        if (retained) await removeAll([NodePath.join(retained, state.active.id, "node_modules")]);
+        if (retained) {
+          const kept = [state.active, state.prior].flatMap((edition) => edition?.id ?? []);
+          await removeAll(kept.map((name) => NodePath.join(retained, name, "node_modules")));
+        }
         await removeAll(await ownToolDirs(root, paths.appDir));
       }
       // Documents and unrelated directories under this profile are never ours.

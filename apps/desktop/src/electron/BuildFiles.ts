@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Measures and removes real files on disk.
 import type * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { disk } from "./EditionFs.ts";

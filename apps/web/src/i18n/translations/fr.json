@@ -24717,8 +24717,12 @@
     ["size"],
     "."
   ],
+  "c9a7d49d4293f344": "Mise à jour de GenOffice. Cela peut prendre quelques minutes.",
+  "d3a63bacfea68ac2": ["GenOffice ", ["version"], " est prêt à être installé."],
+  "740d4239c781cd9e": "Impossible de mettre à jour GenOffice. Quittez GenOffice, puis réessayez.",
   "65e3635c2903c668": "Ouvrir GenOffice",
   "c770916556f593a7": "Supprimer les fichiers de compilation",
+  "6b1da89bf7daab6e": "Mettre à jour",
   "c0d94d420e72fc24": [["name"], " has already closed."],
   "8d1a18a5f5051c43": ["Switch ", ["name"], " to your local edition?"],
   "7247938d49e09c7c": ["Download any images you want to keep before leaving ", ["host"], "."],

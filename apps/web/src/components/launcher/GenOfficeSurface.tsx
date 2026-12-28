@@ -1,6 +1,7 @@
 import { T, useGT } from "gt-react";
 import { useEffect, useState } from "react";
 import { Button } from "../ui/button";
+import { applyEditorUpdate } from "./installedAction";
 import { formatLauncherError } from "./launcherError";
 import { source } from "./sourceClient";
 
@@ -24,6 +25,7 @@ export function GenOfficeSurface() {
         {error ? gt`Try again` : <T>Open GenOffice</T>}
       </Button>
       {error && <p role="alert">{error}</p>}
+      <GenOfficeUpdate />
     </div>
   );
 }
@@ -34,6 +36,7 @@ export function GenOfficeBuildFiles({ busy }: { readonly busy: boolean }) {
   const [bytes, setBytes] = useState(0);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState("");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Keeps the size in step with files on disk, which the host writes while an install runs.
   useEffect(() => {
     if (busy) return;
     let current = true;
@@ -68,6 +71,49 @@ export function GenOfficeBuildFiles({ busy }: { readonly busy: boolean }) {
         <T>Delete build files</T>
       </Button>
       {error && <p role="alert">{error}</p>}
+    </div>
+  );
+}
+
+/** A newer GenOffice than the one built here, which only rebuilds when asked. */
+export function GenOfficeUpdate() {
+  const gt = useGT();
+  const [version, setVersion] = useState("");
+  const [updating, setUpdating] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Reads the installed edition from the host, which owns it.
+  useEffect(() => {
+    let current = true;
+    void source({ action: "editorStatus", id: "genoffice" }).then(
+      (status) => current && setVersion(status.updatePending ? (status.version ?? "") : ""),
+      () => current && setVersion(""),
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  if (!version) return null;
+  function update() {
+    setUpdating(true);
+    setFailed(false);
+    return applyEditorUpdate("genoffice", new AbortController().signal)
+      .then((result) => (result.status === "ok" ? setVersion("") : setFailed(true)))
+      .catch(() => setFailed(true))
+      .finally(() => setUpdating(false));
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+      <span>
+        {updating
+          ? gt`Updating GenOffice. This can take a few minutes.`
+          : gt`GenOffice ${{ version }} is ready to install.`}
+      </span>
+      <Button variant="outline" size="sm" disabled={updating} onClick={() => void update()}>
+        <T>Update</T>
+      </Button>
+      {failed && (
+        <p role="alert">{gt`Could not update GenOffice. Quit GenOffice, then try again.`}</p>
+      )}
     </div>
   );
 }

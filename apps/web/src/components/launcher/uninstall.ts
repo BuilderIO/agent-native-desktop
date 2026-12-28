@@ -166,7 +166,8 @@ async function uninstallDetails(app: ArtcraftApp): Promise<Details | undefined> 
     names:
       !status?.error &&
       !status?.loading &&
-      items?.length &&
+      // GenOffice has no mods, so an empty list is a complete answer for it.
+      (items?.length || (id === "genoffice" && items)) &&
       items.every((item) => typeof item.installed === "boolean")
         ? items.filter((item) => item.installed).map((item) => item.name)
         : undefined,
