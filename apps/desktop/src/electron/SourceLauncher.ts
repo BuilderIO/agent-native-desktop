@@ -1203,6 +1203,7 @@ export function createSourceLauncher(
         return { files: await editorEditions.phoneAssets(id, version), posthog: posthogPhone };
       if (phoneEditors.includes(id))
         return { files: await editorEditions.phoneAssets(id, version) };
+      await github.assertAllowed(id, false);
       return apps.phoneAssets(id, version);
     },
   );
@@ -3744,6 +3745,7 @@ export function createSourceLauncher(
       const localId = await apps.findByWorkspace(expectedWorkspace);
       if (!localId || (background && id !== localId))
         throw new Error("No local app matches this workspace.");
+      await github.assertAllowed(localId, true);
       const verification = await verifyLocalApp({ apps, id: localId, waitMs, background });
       const caps =
         background &&
@@ -3804,6 +3806,7 @@ export function createSourceLauncher(
         case "localWorkspace":
           return { workspace: await apps.workspace(id) };
         case "localOpen": {
+          await github.assertAllowed(id, false);
           const url = await apps.open(id);
           const caps = await apps.capabilities(id, "saved");
           await usage.opened(id).catch(() => {});
@@ -3814,6 +3817,7 @@ export function createSourceLauncher(
           };
         }
         case "localPreview": {
+          await github.assertAllowed(id, true);
           const url = await apps.preview(id);
           const caps = await apps.capabilities(id, "preview");
           return {
@@ -3829,14 +3833,15 @@ export function createSourceLauncher(
           if (!parsedUrl || !parsedUrl.hostname.startsWith(`${id}-`)) {
             throw new Error("Invalid local app URL.");
           }
+          const isSaved = parsedUrl.hostname === `${id}-saved.localapp.invalid`;
+          await github.assertAllowed(id, !isSaved);
           const head = await apps.serve(new Request(reviewedUrl, { method: "HEAD" }));
           if (!head.ok) throw new Error("Local app edition is unavailable.");
           const caps = await apps.capabilities(id, reviewedUrl);
-          const isSaved = parsedUrl.hostname === `${id}-saved.localapp.invalid`;
           closeLocalAppView(id);
           const tab = createLocalAppView({
             url: reviewedUrl,
-            serve: (request) => apps.serve(request),
+            serve: (request) => apps.serve(request, github.assertAllowed),
             capabilities: caps,
             ...(isSaved ? { storage: NodePath.join(root, "local-app-storage", id) } : {}),
           });
@@ -5112,7 +5117,7 @@ export function createSourceLauncher(
     handle,
     phoneApps,
     installedPhoneApps,
-    serve: (request: Request) => apps.serve(request),
+    serve: (request: Request) => apps.serve(request, github.assertAllowed),
     async beforeEditorRemove(id: string) {
       if (!editorEditions.supported(id)) {
         await styles.remove(id);
