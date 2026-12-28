@@ -153,6 +153,8 @@ type Session = {
   tail: Promise<unknown>;
   setup?: Promise<Outcome>;
   model?: ModelSelection;
+  /** Reopened while the person still had to choose an account. */
+  mustAsk?: boolean;
   account?: ReturnType<typeof account>;
 };
 const sessions = new Map<string, Session>();
@@ -692,7 +694,8 @@ async function connect(session: Session) {
 
 function reopen(session: Session, { record }: HeldInstall, environmentId: EnvironmentId) {
   // Without an account, or while the person still had to choose one, it asks again in its chat.
-  const selected = record.needsAI ? undefined : selection();
+  session.mustAsk = !!record.needsAI;
+  const selected = session.mustAsk ? undefined : selection();
   const ref = { environmentId: record.environmentId, threadId: record.threadId };
   const key = scopedThreadKey(ref);
   if (environmentId !== record.environmentId || threads.get(key)?.active) return null;
@@ -1355,18 +1358,29 @@ function saveNeedsAI(session: Session, needsAI: boolean) {
   }
 }
 
+/** Ends continued Gets on time while nobody answers, even with the account picker open. */
+function expireWaiting(session: Session) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const check = () => {
+    // Another continued Get can still join the queue, so look again at least once a minute.
+    let next = 60_000;
+    for (const { saved, state, cancel } of session.items) {
+      if (state !== "connecting" && state !== "queued") continue;
+      const left = installTimeLeft(saved);
+      if (!saved || left === undefined) continue;
+      if (expireInstall(saved)) {
+        writeSavedInstall({ ...saved.record, ended: "expired" });
+        cancel();
+      } else next = Math.min(next, left + 1);
+    }
+    timer = setTimeout(check, next);
+  };
+  check();
+  return () => clearTimeout(timer);
+}
+
 async function reconnect(session: Session, item: Item, signal: AbortSignal) {
-  const members = item.members ?? [item];
-  // A continued choice ends on time even if nobody answers.
-  const timers = members.flatMap((member) => {
-    const left = installTimeLeft(member.saved);
-    if (left === undefined) return [];
-    return setTimeout(() => expireInstall(member.saved) && member.cancel(), Math.max(0, left) + 1);
-  });
-  const connected = await askForAI(session, item, signal).finally(() => {
-    for (const timer of timers) clearTimeout(timer);
-  });
-  if (!connected) return false;
+  if (!(await askForAI(session, item, signal))) return false;
   item.firstRecovery ??= "reconnect";
   return dispatch(session, item, signal, true);
 }
@@ -1375,7 +1389,9 @@ async function askForAI(session: Session, item: Item, signal: AbortSignal) {
   // Right after a restart the account may only be late. The Get then goes on by itself, unless
   // it was already waiting for the person to choose one.
   const restarted =
-    !session.model && !(item.members ?? [item]).some((member) => member.saved?.record.needsAI);
+    !session.model &&
+    !session.mustAsk &&
+    !(item.members ?? [item]).some((member) => member.saved?.record.needsAI);
   const paused = new AbortController();
   if (restarted)
     void waitForAtomValue({
@@ -1387,22 +1403,28 @@ async function askForAI(session: Session, item: Item, signal: AbortSignal) {
     }).then((ready) => ready && item.proceed?.());
   const asked = pause(session, item, "connecting", signal);
   if (!restarted) saveNeedsAI(session, true);
-  await asked;
-  paused.abort();
-  if (signal.aborted) return false;
-  const provider = (restarted && selection()?.instanceId) || (await connect(session));
-  const model = provider && selection(provider);
-  if (!model) {
-    for (const request of session.items) request.cancel();
-    return false;
+  const stopExpiry = expireWaiting(session);
+  try {
+    await asked;
+    paused.abort();
+    if (signal.aborted) return false;
+    const provider = (restarted && selection()?.instanceId) || (await connect(session));
+    const model = provider && selection(provider);
+    if (!model) {
+      for (const request of session.items) request.cancel();
+      return false;
+    }
+    session.model = model;
+    const next = account(model.instanceId);
+    if (!sameAccount(session.account, next)) session.connection++;
+    session.account = next;
+    // The choice counts for the whole queue, even if this Get was cancelled meanwhile.
+    session.mustAsk = false;
+    saveNeedsAI(session, false);
+    return !signal.aborted;
+  } finally {
+    stopExpiry();
   }
-  session.model = model;
-  const next = account(model.instanceId);
-  if (!sameAccount(session.account, next)) session.connection++;
-  session.account = next;
-  if (signal.aborted) return false;
-  saveNeedsAI(session, false);
-  return true;
 }
 
 function pending(item: Item) {
@@ -1599,7 +1621,10 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
           saved.record = { ...saved.record, messageId: item.messageId };
           writeSavedInstall(saved.record);
         }
-        if (owner.model && owner.items.some((entry) => entry.state === "connecting")) {
+        if (
+          (owner.model || owner.mustAsk) &&
+          owner.items.some((entry) => entry.state === "connecting")
+        ) {
           saved.record = { ...saved.record, needsAI: true };
           writeSavedInstall(saved.record);
         }

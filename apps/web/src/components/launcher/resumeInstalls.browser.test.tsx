@@ -25,7 +25,12 @@ import { render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { PendingInstalls, useHasPendingInstalls } from "./InstallStatus";
 import { acquireFromChat } from "./installChat";
-import { installFailureShown, matchesInstallRun, startCatalogInstall } from "./installSession";
+import {
+  installFailureShown,
+  matchesInstallRun,
+  startAppInstall,
+  startCatalogInstall,
+} from "./installSession";
 import { acquire, editors, isAppInstalled } from "./library";
 import { claimModTool } from "./modInstall";
 import { modJobGateway } from "./modJobGateway";
@@ -667,8 +672,14 @@ it("leaves the account to the person if the Get already waited for that choice",
   await reopen();
   await using screen = await render(<Notices id="chat-squoosh" />);
   await expect.element(screen.getByRole("button", { name: "Connect AI" })).toBeVisible();
+  // A Get added now waits for the same choice.
+  const added = startAppInstall("squoosh", () => false, { modId: "added", name: "Added" });
+  await vi.waitFor(() => expect(savedInstalls().map((row) => row.needsAI)).toEqual([true, true]));
+  const turn = added.run();
+  await screen.getByRole("button", { name: "Cancel Squoosh" }).click();
+  expect(await turn).toBe(false);
   expect(sendTurn).not.toHaveBeenCalled();
-  await screen.getByRole("button", { name: /^Cancel/ }).click();
+  added.cancel();
   await vi.waitFor(() => expect(savedInstalls()).toEqual([]));
 });
 
@@ -677,8 +688,14 @@ it("ends a Get that waits for AI when its hour is over, and lets go of it", asyn
   signedIn = false;
   save("squoosh", { createdAt: now - 60 * 60_000 + 1_000 });
   await reopen();
+  // Neither an open picker nor a newer Get behind it keeps the old one.
+  await using screen = await render(<Notices id="chat-squoosh" />);
+  await screen.getByRole("button", { name: "Connect AI" }).click();
+  const newer = startAppInstall("squoosh", () => false, { modId: "newer", name: "Newer" });
   vi.setSystemTime(now + 2_000);
   await vi.waitFor(() => expect(outcome("squoosh")).toBe("expired"), { timeout: 5_000 });
+  expect(newer.signal.aborted).toBe(false);
+  newer.cancel();
   await vi.waitFor(async () => expect((await navigator.locks.query()).held).toEqual([]));
   expect(sendTurn).not.toHaveBeenCalled();
 });
