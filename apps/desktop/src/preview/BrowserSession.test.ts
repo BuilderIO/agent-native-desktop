@@ -1590,7 +1590,7 @@ describe("BrowserSession", () => {
           ["/calendar-2/_agent-native/google/auth-url", "subFrame"],
           ["/calendar-2/_agent-native/google/auth-url", "xhr"],
           ["/other/_agent-native/google/auth-url", "mainFrame"],
-        ]) {
+        ] as const) {
           assert.notProperty(
             send("https://labs.agent-native.com" + path, type, {})?.requestHeaders,
             OAUTH_HANDOFF_HEADER,
