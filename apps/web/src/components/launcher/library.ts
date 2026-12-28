@@ -1581,7 +1581,10 @@ async function loadLocalTab(app: LocalApp): Promise<Tab> {
       const current = (await readLocalApps()).find((item) => item.id === app.id);
       if (current?.saved) return loadLocalTab(current);
     }
-    if (isBlockedLocalApp(error)) return { ...tab, app: { ...app, blocked: true } };
+    if (isBlockedLocalApp(error)) {
+      const blockedApp: LocalApp = { ...app, blocked: true };
+      return { ...tab, app: blockedApp };
+    }
     if (!app.saved) throw error;
     const { workspace } = await source({ action: "localWorkspace", id: app.localId });
     if (!workspace) throw error;
