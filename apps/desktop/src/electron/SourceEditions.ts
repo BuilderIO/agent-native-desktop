@@ -24,6 +24,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
+import { serverDir, serverEntry } from "./T3Server.ts";
 import type { CommunityModOrigin, CommunityVersions } from "./CommunitySafety.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -59,7 +60,22 @@ export type { T3SetupPlan } from "./T3BuildTools.ts";
 // Existing workspaces predate the persisted checkout pointer and used this exact pin.
 const legacyRevision = "38bf07b48706076ac2138b0cb508312acc2feb15";
 const commit = /^[a-f0-9]{40}$/;
-const source = "apps/web/src";
+// The folders a mod may change, as Git pathspecs. SourcePathPolicy checks each file.
+const sources = ["apps/web/src", "apps/server/src", ":(glob)packages/*/src/**"];
+const outsideSources = [
+  "--",
+  ".",
+  ":(exclude)apps/web/src/**",
+  ":(exclude)apps/server/src/**",
+  ":(exclude,glob)packages/*/src/**",
+];
+const folders = "apps/web/src, apps/server/src or packages/*/src";
+
+/** Anything outside apps/web needs the edition's own server beside its client. */
+const changesServer = (patch: string) =>
+  patch
+    .split("\n")
+    .some((line) => line.startsWith("diff --git ") && !line.startsWith("diff --git a/apps/web/"));
 const maxPatch = 2 * 1024 * 1024;
 
 interface Edition {
@@ -171,6 +187,8 @@ export function createSourceEditions(
     DO_NOT_TRACK: "1",
     T3CODE_BUILT_DEV: "0",
     T3CODE_WEB_SOURCEMAP: "0",
+    // A shallow checkout has no release tag, so name the version the server reports.
+    APP_VERSION: t3Guest.version,
   };
 
   const tools = createT3BuildTools(root, env);
@@ -184,9 +202,9 @@ export function createSourceEditions(
     "",
     `Pinned upstream: ${t3Guest.source} (${t3Guest.version} @ ${pin.slice(0, 12)})`,
     "",
-    "You are editing the real upstream T3 web client.",
-    `- Allowed paths: \`${source}/**\`.`,
-    "- Do NOT edit anything outside that folder, including package files, lockfiles and configs. Leave package.json and branding.logic.* unchanged.",
+    "You are editing the real upstream T3 web client and server.",
+    "- Allowed paths: `apps/web/src/**`, `apps/server/src/**` and `packages/*/src/**`.",
+    "- Do NOT edit anything outside those folders, including package files, lockfiles and configs. Leave package.json, branding.logic.* and database migrations unchanged.",
     modEditingGuide(".ts, .tsx, .css, .json or .md"),
     "",
     modProposalGuide({
@@ -220,7 +238,8 @@ export function createSourceEditions(
         {
           cwd,
           env: gitIndex ? { ...command.env, GIT_INDEX_FILE: gitIndex } : command.env,
-          timeout: 300_000,
+          // The server install downloads far more than the web one.
+          timeout: args[0] === "install" ? 1_200_000 : 300_000,
           maxBuffer: 12 * 1024 * 1024,
           encoding: "utf8",
         },
@@ -404,13 +423,14 @@ export function createSourceEditions(
     const workspace = NodePath.join(root, id);
     const web = NodePath.join(workspace, "apps/web");
     const vp = NodePath.join(web, "node_modules/.bin/vp");
+    const server = NodePath.join(workspace, "apps/server");
     const incomplete = NodePath.join(workspace, ".git", "launcher-installing");
     const repair = NodePath.join(workspace, ".git", "launcher-vp-repair");
     // pnpm's executable shim can survive deletion of the package it launches.
-    async function buildReady() {
-      const shim = await exists(vp);
+    async function buildReady(app = web) {
+      const shim = await exists(NodePath.join(app, "node_modules/.bin/vp"));
       if (!shim?.isFile() || (shim.mode & 0o111) === 0) return false;
-      const pkg = NodePath.join(web, "node_modules/vite-plus");
+      const pkg = NodePath.join(app, "node_modules/vite-plus");
       const command = await NodeFSP.readFile(NodePath.join(pkg, "package.json"), "utf8")
         .then((text): unknown => JSON.parse(text)?.bin?.vp)
         .catch(() => undefined);
@@ -434,9 +454,8 @@ export function createSourceEditions(
     }
     async function checkWorkspace() {
       await checkCheckout();
-      const outside = ["--", ".", ":(exclude)apps/web/src/**"];
       if (
-        (await git(["diff", "--no-ext-diff", "--name-only", revision, ...outside])).trim() ||
+        (await git(["diff", "--no-ext-diff", "--name-only", revision, ...outsideSources])).trim() ||
         (
           await git([
             "ls-files",
@@ -445,15 +464,16 @@ export function createSourceEditions(
             "--exclude=.DS_Store",
             `--exclude=${modGuideFile}`,
             `--exclude=${modProposalFolder}`,
-            ...outside,
+            ...outsideSources,
           ])
         ).trim()
       )
         throw new Error(
-          "Only apps/web/src can be customized. Restore changes outside this folder before building.",
+          `Only ${folders} can be customized. Restore changes outside these folders before building.`,
         );
     }
-    async function install() {
+    // Server packages are fetched only for the first change that needs them.
+    async function install(withServer = false) {
       await checkWorkspace();
       const installed = await exists(vp);
       if (installed && !installed.isFile())
@@ -461,7 +481,9 @@ export function createSourceEditions(
       // pnpm can create its shims before an interrupted install finishes.
       const pending = await exists(incomplete);
       if (pending && !pending.isFile()) throw new Error("Invalid T3 install marker.");
-      if (pending || !(await buildReady())) {
+      const ready = async () =>
+        (await buildReady()) && (!withServer || (await buildReady(server)));
+      if (pending || !(await ready())) {
         if (!pending) await NodeFSP.writeFile(incomplete, revision, { flag: "wx" });
         const install = await NodeFSP.mkdtemp(NodePath.join(root, "install-"));
         try {
@@ -473,11 +495,12 @@ export function createSourceEditions(
             "@t3tools/web...",
             "--filter",
             "@t3tools/monorepo",
+            ...(withServer ? ["--filter", "t3..."] : []),
             "--store-dir",
             NodePath.join(install, "store"),
             "--reporter=append-only",
           ]);
-          if (!(await buildReady())) throw new Error("T3 setup did not finish.");
+          if (!(await ready())) throw new Error("T3 setup did not finish.");
           await NodeFSP.unlink(incomplete);
         } finally {
           await NodeFSP.rm(install, { recursive: true, force: true });
@@ -497,7 +520,7 @@ export function createSourceEditions(
     async function snapshot() {
       await checkWorkspace();
       await indexed(["read-tree", revision]);
-      await indexed(["add", "--all", "--force", "--", source]);
+      await indexed(["add", "--all", "--force", "--", ...sources]);
       return tree();
     }
     async function patch(from: string, to: string) {
@@ -512,7 +535,7 @@ export function createSourceEditions(
       ]);
       if (Buffer.byteLength(text) > maxPatch || (text && !validPatch(text)))
         throw new Error(
-          "Only regular web source files in apps/web/src are supported. Use a plain-text patch up to 2 MB.",
+          `Only regular source files in ${folders} are supported. Use a plain-text patch up to 2 MB.`,
         );
       return text;
     }
@@ -600,6 +623,8 @@ export function createSourceEditions(
       signal?: AbortSignal,
     ) {
       const text = await patch(revision, before);
+      const withServer = changesServer(text);
+      if (withServer && !(await buildReady(server))) await install(true);
       const stage = await NodeFSP.mkdtemp(NodePath.join(root, "edition-"));
       const candidate = {
         id: NodePath.basename(stage),
@@ -609,9 +634,17 @@ export function createSourceEditions(
       try {
         try {
           await buildSlots.run(
-            () => {
+            async () => {
               onWaiting(false);
-              return run(web, vp, ["build", "--outDir", dist(candidate)]);
+              await run(web, vp, ["build", "--outDir", dist(candidate)]);
+              // T3Host and T3Native run this server in place of the release's own.
+              if (withServer)
+                await run(server, NodePath.join(server, "node_modules/.bin/vp"), [
+                  "pack",
+                  "--out-dir",
+                  serverDir(dist(candidate)),
+                  "--no-sourcemap",
+                ]);
             },
             signal ? AbortSignal.any([signal, queued.signal]) : queued.signal,
             () => onWaiting(true),
@@ -622,6 +655,8 @@ export function createSourceEditions(
         await NodeFSP.rm(repair, { force: true });
         if (!(await exists(NodePath.join(dist(candidate), "index.html")))?.isFile())
           throw new Error("T3 build did not produce index.html.");
+        if (withServer && !(await exists(serverEntry(dist(candidate))))?.isFile())
+          throw new Error("T3 build did not produce its server.");
         if (before !== (await snapshot()))
           throw new Error("The draft changed during the build. Preview it again.");
         await NodeFSP.writeFile(changes(candidate), text, { flag: "wx" });
@@ -767,7 +802,7 @@ export function createSourceEditions(
 
   async function apply(input: string, requireClean = false, threeWay = false) {
     if (Buffer.byteLength(input) > maxPatch || !validPatch(input))
-      throw new Error("Choose a plain-text Git patch for apps/web/src up to 2 MB.");
+      throw new Error(`Choose a plain-text Git patch for ${folders} up to 2 MB.`);
     const state = await recover(await read());
     const active = checkout(state.active);
     if (requireClean && state.active.revision !== pin)
