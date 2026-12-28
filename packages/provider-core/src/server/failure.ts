@@ -375,9 +375,9 @@ export function makeProviderFailure(input: {
     ? REQUEST_TOO_LARGE_MESSAGE
     : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
-  // An adapter that passes its own text has read the error itself; Kiro uses -32000 for other errors.
+  // A caller that names a code has read the error itself; Kiro uses -32000 for other errors.
   const signInRefused =
-    input.signInRefused ?? (input.message === undefined && curated.signInRefused === true);
+    input.signInRefused ?? (input.code == null && curated.signInRefused === true);
   const rawCode = signInRefused
     ? ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE
     : (input.code ?? stringField(input.cause, "code") ?? null);

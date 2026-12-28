@@ -203,7 +203,7 @@ function piRequestFailure(message: string, retryable: boolean | null = null) {
     class: "provider_error",
     message,
     retryable,
-    signInRefused: message.startsWith("401 "),
+    signInRefused: /^401\b/.test(message),
   });
 }
 
