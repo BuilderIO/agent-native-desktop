@@ -1177,6 +1177,7 @@ describe("DesktopWindow", () => {
         assert.equal(unmounted({ url: "about:blank" }).action, "deny");
         const other = yield* attachGuest(`${labs}/analytics-2/settings`, 33);
         // Another app's waiting page is just a link: the in-app browser opens it, never a window of ours.
+        assert.equal(other({ url: zoomStart }).action, "deny");
         const otherWaiting = `${labs}/mail-2/_agent-native/oauth/popup?x=1`;
         assert.equal(other({ url: otherWaiting }).action, "deny");
         assert.equal(other({ url: "javascript:void(0)" }).action, "deny");
