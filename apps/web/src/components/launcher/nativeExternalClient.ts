@@ -21,6 +21,7 @@ export type NativeExternalAppId =
   | "hex"
   | "meetily"
   | "openwhispr"
+  | "anarlog"
   | "audacity"
   | "mixxx";
 
@@ -46,6 +47,7 @@ export interface NativeExternalAppStatus {
   readonly editableWorkspace: string;
   readonly canRollbackEdit: boolean;
   readonly hasProfileChanges?: boolean;
+  readonly earlierLibrary?: boolean;
   readonly profileEditId?: string;
   readonly restoredEditId?: string;
   readonly enabledMods: readonly string[];
@@ -127,6 +129,20 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     mods: nativeToolListings.filter((mod) => mod.appId === "meetily"),
   },
   {
+    id: "anarlog",
+    name: "Anarlog",
+    version: "2.0.22",
+    source: "https://github.com/fastrepl/anarlog",
+    website: "https://anarlog.so/",
+    summary: msg(
+      "Apple Speech transcription on macOS 26+. Summaries need Apple Intelligence on this Mac.",
+    ),
+    category: msg("Audio"),
+    // Finder and URL launches bypass --profile and the network sandbox.
+    storeEnabled: false,
+    mods: nativeToolListings.filter((mod) => mod.appId === "anarlog"),
+  },
+  {
     id: "openwhispr",
     name: "OpenWhispr",
     version: "1.12.8",
@@ -193,7 +209,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://handy.computer/",
     summary: msg("Dictate into any text field with speech recognition on your Mac."),
     category: msg("Audio"),
-    storeEnabled: false,
+    storeEnabled: true,
     mods: handyToolListings,
   },
   {

@@ -31,6 +31,27 @@ describe("store search", () => {
     ]);
   });
 
+  it("keeps Anarlog out of search and mod suggestions", () => {
+    for (const query of [
+      "Anarlog",
+      "apple speech",
+      "verify dates and amounts",
+      "missing memo lines",
+    ]) {
+      expect(ids(query)).not.toContain("anarlog");
+      expect(suggestStoreMods(query, "Audio").some((app) => app.id === "anarlog")).toBe(false);
+    }
+  });
+
+  it("fills all three suggestion slots even when a hidden mod matches best", () => {
+    const matches = suggestStoreMods(
+      "check names against transcript correct speaker labels replace repeated names",
+      "Audio",
+    );
+    expect(matches.flatMap((app) => app.mods)).toHaveLength(3);
+    expect(matches.map((app) => app.id).sort()).toEqual(["meetily", "openwhispr"]);
+  });
+
   it("finds Meetily Community and both meeting copy tools in Audio", () => {
     expect(ids("Meetily")[0]).toBe("meetily");
     expect(ids("manual speaker labels")).toContain("meetily");
@@ -40,6 +61,16 @@ describe("store search", () => {
       expect.stringMatching(/^Label speakers:/),
     ]);
     expect(searchStoreApps("Meetily", "Drawing").some((app) => app.id === "meetily")).toBe(false);
+  });
+
+  it("finds Handy and the tools for editing a copy of a transcript", () => {
+    expect(ids("Handy")[0]).toBe("handy");
+    expect(ids("Handy spoken formatting")[0]).toBe("handy");
+    expect(ids("Handy voice snippets")[0]).toBe("handy");
+    expect(searchStoreApps("Handy", "Audio")[0]?.mods).toEqual([
+      expect.stringMatching(/^Spoken formatting:/),
+      expect.stringMatching(/^Voice snippets:/),
+    ]);
   });
 
   it("finds Hex by name and by its local transcription and vocabulary tools", () => {
@@ -147,6 +178,11 @@ describe("store search", () => {
     for (const { appId, id, name } of rows) {
       const app = storeSearchCatalog.find((entry) => entry.id === appId);
       const key = appId + ":" + id;
+      if (appId === "anarlog") {
+        expect(app).toBeUndefined();
+        expect(ids(key)).not.toContain(appId);
+        continue;
+      }
       expect(
         app?.mods.filter((mod) => mod.id === id),
         key,

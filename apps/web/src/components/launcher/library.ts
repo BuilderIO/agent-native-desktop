@@ -84,11 +84,10 @@ type Runtime = {
 };
 import {
   formatLauncherError,
-  mailCraftBlocked,
   mailCraftQuitMessage,
-  openWhisprRefusal,
-  openWhisprRefusalMessage,
-  openWhisprRemovalBlocked,
+  nativeInstallRefusal,
+  nativeInstallRefusalMessage,
+  nativeRemovalBlocked,
   uninstallQuitMessage,
 } from "./launcherError";
 export { formatLauncherError };
@@ -2641,7 +2640,7 @@ export async function acquire(
 ) {
   if (typeof input !== "string" && "install" in input) {
     const { install } = input;
-    let failureReason: "spaceFailed" | "downloadFailed" | ReturnType<typeof openWhisprRefusal>;
+    let failureReason: "spaceFailed" | "downloadFailed" | ReturnType<typeof nativeInstallRefusal>;
     const done = await runStoreInstall(
       app.id,
       install,
@@ -2659,7 +2658,7 @@ export async function acquire(
         if (result.status === "failed") {
           if (result.detail === installHints.space) failureReason = "spaceFailed";
           else if (result.detail === installHints.download) failureReason = "downloadFailed";
-          else failureReason = openWhisprRefusal(app.id, result.detail);
+          else failureReason = nativeInstallRefusal(app.id, result.detail);
         }
         return result;
       },
@@ -3266,10 +3265,10 @@ export async function acquire(
         issue = installSummary;
         repairable = false;
       }
-      const refusal = openWhisprRefusal(app.id, detail);
+      const refusal = nativeInstallRefusal(app.id, detail);
       if (refusal) {
         issue = detail;
-        installSummary = openWhisprRefusalMessage(refusal);
+        installSummary = nativeInstallRefusalMessage(refusal);
         repairable = false;
       }
       if (nativeMailCraft(app.id) && detail === mailCraftQuitMessage()) {
@@ -3287,7 +3286,9 @@ export async function acquire(
       });
     }
     if (!stillHere()) return "superseded" as const;
-    const reason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
+    const rawReason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
+    const blocked = nativeInstallRefusal(app.id, rawReason);
+    const reason = blocked ? nativeInstallRefusalMessage(blocked) : rawReason;
     patch({
       error:
         app.id === t3App.id &&
@@ -3786,15 +3787,19 @@ export function removalReceipt(id: string) {
   return session.library.installed[id];
 }
 
-export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<boolean>) {
+export async function removeEditor(
+  app: ArtcraftApp,
+  verify?: () => Promise<boolean>,
+  onFailure?: (message: string) => void,
+) {
   const receipt = removalReceipt(app.id);
   if (session.busy || appBusy(app.id)) return false;
   clearInstallFailure(app.id);
   patch({ busy: app.id, error: "" });
-  // The host can refuse cleanup while the user has pending edits. Keep the
-  // live source document open until its removal has succeeded.
+  // A refused removal must leave the native pane or source document open.
   const sourceEditor = nativeMailCraft(app.id) || (canOpenSourceEdition(app) && !opensWebsite(app));
-  if (!sourceEditor) {
+  const closeAfterRemoval = sourceEditor || isNativeApp(app);
+  if (!closeAfterRemoval) {
     if (isAppTab(app.id)) {
       if (liveTab(app.id) && !(await closeAppTab(app.id, { force: true }))) {
         patch({ busy: null });
@@ -3847,7 +3852,7 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
     const link = personalLinkKey(app.id);
     if (localStorage.getItem(link)) localStorage.removeItem(link);
     window.dispatchEvent(new Event("launcher-mods-changed"));
-    if (sourceEditor) {
+    if (closeAfterRemoval) {
       if (isAppTab(app.id)) {
         if (liveTab(app.id)) await closeAppTab(app.id, { force: true });
       } else closeEditor(app.id);
@@ -3855,14 +3860,16 @@ export async function removeEditor(app: ArtcraftApp, verify?: () => Promise<bool
     if (receipt) trackAppRemoved(app.id);
     return true;
   } catch (error) {
-    if (mailCraftBlocked(app.id, error) || openWhisprRemovalBlocked(app.id, error)) {
-      patch({ busy: null, error: uninstallQuitMessage(app.id) });
+    if (isNativeApp(app) && nativeRemovalBlocked(app, error)) {
+      patch({ busy: null, error: uninstallQuitMessage(app) });
       return "busy" as const;
     }
-    patch({
-      busy: null,
-      error: error instanceof Error ? error.message : m(msg("Could not remove this app.")),
-    });
+    const fallback = m(msg("Could not remove this app."));
+    const detail = formatLauncherError(error, fallback);
+    // Keep filesystem paths and command output out of the notification.
+    const message = /[\\/\r\n]/.test(detail) ? fallback : detail;
+    patch({ busy: null, error: message });
+    onFailure?.(message);
     return false;
   }
 }

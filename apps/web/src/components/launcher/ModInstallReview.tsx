@@ -1,3 +1,4 @@
+import { reloadApp } from "./appRestarts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
@@ -28,7 +29,9 @@ import {
   syncInstalledSourceApp,
   isAppInstalled,
   editionTabs,
+  noteModChanges,
 } from "./library";
+import { cancelledTrial } from "./localModRefresh";
 import { startModInstall } from "./modInstall";
 import { source, type GitHubModPreview, type PublishedMod, type SourceMod } from "./sourceClient";
 
@@ -52,6 +55,7 @@ type Review = {
   built: boolean;
   community?: Community | undefined;
   problem?: string | undefined;
+  retryApp?: string;
   decide: (approved: boolean) => void;
 };
 const reviews = new Map<string, Review>();
@@ -66,7 +70,7 @@ function changed() {
 
 function confirm(
   thread: ScopedThreadRef,
-  review: Pick<Review, "patch" | "built" | "community" | "problem">,
+  review: Pick<Review, "patch" | "built" | "community" | "problem" | "retryApp">,
   signal: AbortSignal,
 ) {
   signal.throwIfAborted();
@@ -173,7 +177,9 @@ export function ModInstallReview({ thread }: { thread: ScopedThreadRef }) {
   const blocked = typeof community?.ai === "object" && community.ai.verdict === "block";
   return (
     <div className="max-h-80 space-y-2 overflow-auto border-b border-border px-4 py-2 text-sm">
-      {problem ? (
+      {review.retryApp ? (
+        <p role="alert">{gt`Save your work, then close and reopen ${{ app: review.retryApp }} to apply mod changes.`}</p>
+      ) : problem ? (
         <p role="alert" className="text-destructive wrap-anywhere">
           {problem}
         </p>
@@ -211,7 +217,13 @@ export function ModInstallReview({ thread }: { thread: ScopedThreadRef }) {
             disabled={community?.ai === "checking"}
             onClick={() => review.decide(true)}
           >
-            {built ? gt`Keep` : !community ? gt`Build preview` : gt`Try in app`}
+            {review.retryApp
+              ? gt`Try again`
+              : built
+                ? gt`Keep`
+                : !community
+                  ? gt`Build preview`
+                  : gt`Try in app`}
           </Button>
         )}
         <Button size="sm" variant="outline" onClick={() => review.decide(false)}>
@@ -293,6 +305,21 @@ export async function installImportedMod(
   const { signal } = session;
   let outcome: Parameters<typeof session.finish>[0] = "unverified";
   let reply: Awaited<typeof session.claimed>;
+  let trial: string | undefined;
+  let displayed = false;
+  let builtTrial = false;
+  const t3 = id === "t3";
+  const refresh = async (current: () => boolean) => {
+    const tabs = editionTabs(id);
+    // Copy tabs share the underlying app. Never reload one document behind another.
+    if (tabs.some((tab) => tab.app.id.startsWith("photo-copy-"))) return false;
+    for (const tab of tabs) {
+      const result = await reloadApp(tab.app.id, current);
+      if (result !== "blocked" && result !== "declined") displayed = true;
+      if (result !== "reopened") return false;
+    }
+    return true;
+  };
   try {
     reply = await session.claimed;
     if (!reply || signal.aborted) return;
@@ -300,7 +327,7 @@ export async function installImportedMod(
     if (!thread || signal.aborted) return;
     const app = editors.find((candidate) => candidate.id === id);
     if (!app || !(await acquireForMod(app, signal, { authorized: true })) || signal.aborted) return;
-    const t3 = id === "t3";
+
     // Listed and linked mods are a stranger's code. Team and built-in mods carry no listing or source.
     const listed = "listing" in entry ? entry : undefined;
     const linked = "source" in entry ? entry : undefined;
@@ -334,6 +361,9 @@ export async function installImportedMod(
       return;
     }
     const patch = staged.patch;
+    // stageImported starts from a clean saved tree. The host compares the full
+    // patch atomically on discard so subsequent edits cannot be overwritten.
+    if (community && patch && !staged.setupIssue) trial = patch;
     if (!patch || staged.setupIssue || signal.aborted) return;
     reply(
       "ok",
@@ -369,18 +399,33 @@ export async function installImportedMod(
         ? { action: "preview", reviewedPatch: patch }
         : { action: "editorPreview", id, reviewedPatch: patch },
     );
+    builtTrial = !!built.previewing && !t3;
     if (!built.previewing || built.setupIssue || signal.aborted) return;
+    if (trial && !t3) {
+      while (!(await refresh(() => !signal.aborted))) {
+        signal.throwIfAborted();
+        const retry = await confirm(thread, { patch, built: true, retryApp: app.name }, signal);
+        if (!retry) {
+          outcome = "cancelled";
+          return;
+        }
+      }
+    }
     if (!(await confirm(thread, { patch, built: true, community: approved.community }, signal))) {
       outcome = "cancelled";
       return;
     }
     const live = await source(t3 ? { action: "review" } : { action: "editorReview", id });
     if (live.patch !== patch || signal.aborted) return;
+    trial = undefined;
     const kept = await source(t3 ? { action: "save" } : { action: "editorSave", id });
     if (kept.saved && !kept.previewing && !kept.setupIssue) {
       if (!t3) await syncInstalledSourceApp(id);
       if (!isAppInstalled(id)) return;
-      outcome = kept.reopenRequired || (!t3 && editionTabs(id).length) ? "reload" : "installed";
+      outcome =
+        kept.reopenRequired || (!t3 && !displayed && editionTabs(id).length)
+          ? "reload"
+          : "installed";
       const listingId = listed?.id;
       if (listingId) {
         trackDesktopEvent("desktop.mod.install_finished", {
@@ -402,6 +447,34 @@ export async function installImportedMod(
         void confirm(thread, { patch: "", built: false, problem: why }, signal).catch(() => {});
     }
   } finally {
-    session.finish(signal.aborted ? "cancelled" : outcome);
+    if (trial) {
+      // Discard only the bytes we staged. A failed build also needs cleanup.
+      let restored = false;
+      try {
+        const discarded = await source(
+          t3
+            ? { action: "discard", reviewedPatch: trial }
+            : { action: "editorDiscard", id, reviewedPatch: trial },
+        );
+        restored = !discarded.setupIssue && !discarded.previewing;
+      } catch {
+        // A changed draft belongs to the user. Keep it available in Custom mods.
+        restored = false;
+      }
+      window.dispatchEvent(new Event("launcher-mods-changed"));
+      const needsReopen = restored && builtTrial && !(await refresh(() => true));
+      if (!restored || needsReopen) {
+        outcome = "unverified";
+        if (needsReopen) noteModChanges([{ appId: id, id: cancelledTrial, update: true }]);
+        const thread = await session.thread;
+        if (thread && !reviews.has(scopedThreadKey(thread))) {
+          const problem = needsReopen
+            ? m(msg`The cancelled mod may still be running. Save your work, then reopen the app.`)
+            : m(msg`Your edits changed. Review them again before discarding.`);
+          void confirm(thread, { patch: "", built: false, problem }, new AbortController().signal);
+        }
+      }
+    }
+    session.finish(outcome);
   }
 }

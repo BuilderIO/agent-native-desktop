@@ -57,9 +57,11 @@ vi.mock("./library", () => ({
     { id: "photocraft", name: "PhotoCraft" },
     { id: "t3", name: "T3" },
     { id: "ghostty", name: "Ghostty" },
+    { id: "anarlog", name: "Anarlog" },
     { id: "meetily", name: "Meetily Community" },
     { id: "openwhispr", name: "OpenWhispr" },
     { id: "hex", name: "Hex" },
+    { id: "handy", name: "Handy" },
     ...["zed", "dbeaver", "appflowy", "mailspring"].map((id) => ({ id, name: id })),
     { id: "zen", name: "Zen" },
     { id: "brave", name: "Brave" },
@@ -496,17 +498,18 @@ function nativeFixture(app = "zed") {
 }
 
 it.each([
-  ["correct-transcript", "Correct transcript", "Label speakers"],
-  ["label-speakers", "Label speakers", "Correct transcript"],
-] as const)("verifies the Meetily %s switch without claiming a live edit", async (id, on, off) => {
-  const app = "meetily";
+  ["meetily", "0.5.1", "correct-transcript", "Correct transcript", "Label speakers"],
+  ["meetily", "0.5.1", "label-speakers", "Label speakers", "Correct transcript"],
+  ["anarlog", "2.0.22", "check-summary-details", "Check summary details", "Find missed notes"],
+  ["anarlog", "2.0.22", "find-missed-notes", "Find missed notes", "Check summary details"],
+] as const)("verifies %s %s %s without claiming a live edit", async (app, version, id, on, off) => {
   const { nativeExternalListing } = await import("./nativeExternalClient");
   const listing = nativeExternalListing(app);
   nativeFixture(app);
   const saved = (enabled: boolean) => ({
     ...host.native,
-    version: "0.5.1",
-    pinnedVersion: "0.5.1",
+    version,
+    pinnedVersion: version,
     appPath: "/private/test.app",
     profileDir: "/private/profile",
     editableWorkspace: "",
@@ -523,12 +526,13 @@ it.each([
   expect(result.status).toBe("ok");
   expect(result.state?.installedMods).toMatchObject([{ id, configured: true, enabled: null }]);
   for (const text of [
-    "0.5.1",
+    version,
     on + " is on",
     off + " is off",
     "macOS menu bar",
-    "Replace or Replace all",
-    "Label selection",
+    ...(app === "anarlog"
+      ? ["Summary and Transcript", "Memo and Summary", "Mark reviewed"]
+      : ["Replace or Replace all", "Label selection"]),
   ])
     expect(result.message).toContain(text);
   expect(result.message.match(/explicitly attached/g)).toHaveLength(1);
@@ -594,11 +598,34 @@ it.each([
   },
 );
 
-it("verifies Hex switches separately from the running guest", async () => {
-  const app = "hex";
-  const id = "batch-transcription";
-  const version = "3.9.1";
-  const location = "macOS menu bar";
+it.each([
+  {
+    app: "hex",
+    version: "3.9.1",
+    id: "batch-transcription",
+    location: "macOS menu bar",
+    details: [
+      "Batch transcription is on",
+      "Vocabulary from writing is off",
+      "Choose recordings…",
+      "Find terms",
+    ],
+  },
+  {
+    app: "handy",
+    version: "0.10.3",
+    id: "spoken-formatting",
+    location: "Handy’s panel",
+    details: [
+      "Spoken formatting is on",
+      "Voice snippets is off",
+      "Edit a copy",
+      "Format selection",
+      "Expand selection",
+    ],
+  },
+])("verifies $app switches separately from the running guest", async (fixture) => {
+  const { app, id, version, location, details } = fixture;
   const { nativeExternalListing } = await import("./nativeExternalClient");
   const listing = nativeExternalListing(app);
   expect(listing?.version).toBe(version);
@@ -622,15 +649,7 @@ it("verifies Hex switches separately from the running guest", async () => {
   const reply = await appControl({ action: "installMod", app, mods: [id] }, context);
   expect(reply.status).toBe("ok");
   expect(host.setMod).toHaveBeenCalledWith(app, id, true);
-  for (const part of [
-    version,
-    "Batch transcription is on",
-    "Vocabulary from writing is off",
-    location,
-    "Choose recordings…",
-    "Find terms",
-  ])
-    expect(reply.message).toContain(part);
+  for (const part of [version, location, ...details]) expect(reply.message).toContain(part);
   expect(reply.state?.native?.nextStep).toBe(reply.message);
   expect(reply.state?.installedMods).toMatchObject([{ id, configured: true, enabled: null }]);
   expect(JSON.stringify(reply)).not.toContain("/private/");
@@ -641,7 +660,9 @@ it("verifies Hex switches separately from the running guest", async () => {
   expect(stale.status).toBe("failed");
   expect(stale.message).toContain("Could not verify");
   host.native = { ...saved(true), verified: false };
-  expect((await readLiveAppState(app))?.native?.nextStep).not.toContain(location);
+  const unverified = (await readLiveAppState(app))?.native?.nextStep;
+  expect(unverified).not.toContain(details[0]);
+  if (app === "hex") expect(unverified).not.toContain(location);
 });
 
 it("reads the native process and policy without treating saved settings as running mods", async () => {

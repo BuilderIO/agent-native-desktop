@@ -666,6 +666,7 @@ export const sourceRequest = Schema.Struct({
   waitMs: Schema.optional(Schema.Finite),
   retryStartup: Schema.optional(Schema.Boolean),
   reviewedPatch: Schema.optional(text),
+  inactivePreviewId: Schema.optional(text),
   chatSave: Schema.optional(
     Schema.Struct({
       thread: Schema.NonEmptyString.check(Schema.isMaxLength(2048)),
@@ -944,7 +945,12 @@ export function createSourceLauncher(
         id,
         {
           // Leave terminals and recording apps running until the user quits them.
-          canQuit: id !== "ghostty" && id !== "meetily" && id !== "openwhispr",
+          canQuit:
+            id !== "ghostty" &&
+            id !== "handy" &&
+            id !== "meetily" &&
+            id !== "openwhispr" &&
+            id !== "anarlog",
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
@@ -1091,7 +1097,7 @@ export function createSourceLauncher(
       }): Promise<boolean | void>;
       sessionToken?(): symbol | undefined;
       unsavedTarget?(): UnsavedViewTarget | undefined;
-      checkUnsaved?(): Promise<boolean>;
+      checkUnsaved?(): Promise<boolean | undefined>;
     }
   >([
     ["worldmonitor", createAppTab({ id: "worldmonitor" })],
@@ -2339,6 +2345,7 @@ export function createSourceLauncher(
       page,
       retryStartup,
       reviewedPatch,
+      inactivePreviewId,
       chatSave,
       reviewedUrl,
       displayName,
@@ -4086,7 +4093,15 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus": {
-          const status = await editorEditions.status(id);
+          const edition = await editorEditions.status(id);
+          // The draft name is optional. Install and launch still enforce the safety record.
+          const pending = edition.preview
+            ? await safety.pending(id).catch(() => undefined)
+            : undefined;
+          const status = {
+            ...edition,
+            ...(pending?.title && { communityDraftTitle: pending.title }),
+          };
           // An earlier Desktop could publish the edition without updating its package.
           if (
             web &&
@@ -4169,8 +4184,11 @@ export function createSourceLauncher(
           return withEditionUrl(saved);
         }
         case "editorDiscard": {
-          const discarded = await editorEditions.discard(id, reviewedPatch);
-          await safety.discard(id);
+          const discarded =
+            inactivePreviewId !== undefined
+              ? await editorEditions.discardInactivePreview(id, inactivePreviewId)
+              : await editorEditions.discard(id, reviewedPatch);
+          if (!("dirty" in discarded && discarded.dirty)) await safety.discard(id);
           return withEditionUrl(discarded);
         }
         case "editorRollback": {
@@ -4551,7 +4569,7 @@ export function createSourceLauncher(
         : { meeting: { token: result.token, title: result.title, count: result.count } };
     }
     if (action === "nativeSelection") {
-      if (id === "openwhispr") return { nativeSelectedText: "" };
+      if (id === "openwhispr" || id === "anarlog") return { nativeSelectedText: "" };
       if (id === "hex") {
         const focused = () =>
           !!owner && !owner.isDestroyed() && owner.getType() === "window" && owner.isFocused();
