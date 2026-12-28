@@ -580,6 +580,7 @@ type Library = {
 };
 export type LocalApp = ArtcraftApp & {
   localId: string;
+  blocked?: boolean;
   isPrivate?: boolean;
   cliMods?: readonly { id: string; name: string }[];
   saved: boolean;
@@ -1477,16 +1478,25 @@ export function subscribeVerifiedLocalPreview(
   };
 }
 
+// Electron keeps the error message but drops CommunityAppsError.code.
+export function isBlockedLocalApp(error: unknown) {
+  return formatLauncherError(error, "").endsWith(
+    "This app revision was blocked and can’t be installed.",
+  );
+}
+
 async function loadLocalTab(app: LocalApp): Promise<Tab> {
   const edition = app.saved
     ? await localAppEdition("localOpen", app.localId).catch(async (error) => {
+        if (isBlockedLocalApp(error))
+          return { url: "", crossOriginIsolated: false, downloads: false, blocked: true };
         const { workspace } = await source({ action: "localWorkspace", id: app.localId });
         if (!workspace) throw error;
         return { url: "", crossOriginIsolated: false, downloads: false };
       })
     : { url: "", crossOriginIsolated: false, downloads: false };
   return {
-    app,
+    app: "blocked" in edition ? { ...app, blocked: true } : app,
     url: edition.url,
     version: "",
     ...(edition.crossOriginIsolated ? { crossOriginIsolated: true } : {}),

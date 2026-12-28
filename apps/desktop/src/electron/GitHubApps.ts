@@ -663,9 +663,21 @@ export function createGitHubApps(
     if (!confirm)
       throw new Error("Could not check for blocked apps. Check your connection and try again.");
     if (!(await confirm(context))) throw new DOMException("Cancelled", "AbortError");
+    // A withdrawal may have become available while the offline warning was open.
+    await options.checkRevoked?.(context.revision, { failClosed: false });
+  }
+
+  async function checkEdition(meta: Meta | undefined, preview: boolean) {
+    if (!meta || meta.isPrivate) return;
+    const revision = preview ? (meta.pending ?? meta.revision) : meta.revision;
+    await options.checkRevoked?.(revision, { failClosed: false });
   }
 
   return {
+    async assertAllowed(id: string, preview: boolean) {
+      await checkEdition(await readMeta(id), preview);
+    },
+
     async importRepo(
       repoInput: string,
       revision?: string,
@@ -868,6 +880,7 @@ export function createGitHubApps(
     save: (id: string, reviewedUrl: string) =>
       locked(id, async () => {
         const meta = await readMeta(id);
+        await checkEdition(meta, true);
         if (!meta?.pending) return apps.save(id, reviewedUrl);
         return apps.save(id, reviewedUrl, meta);
       }),

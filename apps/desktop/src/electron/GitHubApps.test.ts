@@ -1179,6 +1179,21 @@ it("blocks cached withdrawals across restart and confirms skipped checks for dir
     isPrivate: false,
   });
 
+  // The service recovered with a withdrawal while the warning was on screen.
+  online = false;
+  await expect(
+    first.hub.importRepo("acme/public", undefined, {
+      confirmSkippedRevocationCheck: async () => {
+        online = true;
+        revoked.push(publicRepo.first);
+        return true;
+      },
+    }),
+  ).rejects.toThrow("blocked");
+  revoked.pop();
+  await first.community.revocations();
+  expect(await first.local.list()).toHaveLength(1);
+
   // Restart offline: private imports and updates work with no service and no confirmation.
   online = false;
   requests.length = 0;
