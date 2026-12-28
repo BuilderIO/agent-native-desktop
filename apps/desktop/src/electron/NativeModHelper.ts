@@ -1,7 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Electron owns the lifetime of its bundled macOS helper.
 // oxlint-disable effecttsgo/global-timers -- Bound the startup handshake with the native process.
+// oxlint-disable effecttsgo/global-date -- Bound retries by wall time.
 import * as NodeChildProcess from "node:child_process";
-import * as NodeTimers from "node:timers/promises";
+import * as NodeTimersPromises from "node:timers/promises";
 
 export function createNativeModHelper(
   resolve: (pid: number, appPath: string) => Promise<{ file: string; args: string[] }>,
@@ -36,7 +37,7 @@ export function createNativeModHelper(
       }
       const current = active?.child === child;
       if (current && child.exitCode !== null && Date.now() < giveUp) {
-        await NodeTimers.setTimeout(retryMs);
+        await NodeTimersPromises.setTimeout(retryMs);
         if (active?.child === child) continue;
       } else if (current) active = undefined;
       throw new Error(failure);

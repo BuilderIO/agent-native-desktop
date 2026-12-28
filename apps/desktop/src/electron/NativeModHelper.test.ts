@@ -1,11 +1,13 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Runs a real helper process.
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeTimersPromises from "node:timers/promises";
 import { expect, it } from "vite-plus/test";
 import { createNativeModHelper } from "./NativeModHelper.ts";
 
-it.skipIf(NodeOS.platform() === "win32")(
+it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   "starts a helper that an app refused while it was still opening",
   async () => {
     await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "helper-"));
@@ -27,7 +29,7 @@ it.skipIf(NodeOS.platform() === "win32")(
   },
 );
 
-it.skipIf(NodeOS.platform() === "win32")("stops trying once it is stopped", async () => {
+it.skipIf(HostProcess.Platform.defaultValue() === "win32")("stops trying once it is stopped", async () => {
   const helper = createNativeModHelper(
     async () => ({ file: "/usr/bin/false", args: [] }),
     "Could not start.",
@@ -35,6 +37,7 @@ it.skipIf(NodeOS.platform() === "win32")("stops trying once it is stopped", asyn
   );
   const started = helper.start(1, "/App.app");
   const refused = expect(started).rejects.toThrow("Could not start.");
-  setTimeout(() => helper.stop(), 50);
+  await NodeTimersPromises.setTimeout(50);
+  helper.stop();
   await refused;
 });
