@@ -307,6 +307,7 @@ export interface MergeThreadBackInput extends CommandMetadata {
 }
 
 export interface ResumeThreadQueueInput extends ThreadCommandInput {
+  readonly modelSelection?: ModelSelection;
   readonly runId?: RunId;
 }
 
@@ -1310,7 +1311,11 @@ export const resumeThreadQueue = Effect.fn("EnvironmentCommands.resumeThreadQueu
     dispatch({
       ...(input.runId === undefined
         ? { type: "queue.resume" as const }
-        : { type: "queued-run.start" as const, runId: input.runId }),
+        : {
+            type: "queued-run.start" as const,
+            runId: input.runId,
+            ...(input.modelSelection ? { modelSelection: input.modelSelection } : {}),
+          }),
       commandId: yield* allocateCommandId(input),
       threadId: input.threadId,
     }),

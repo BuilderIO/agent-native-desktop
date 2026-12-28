@@ -440,8 +440,10 @@ export function LocalAppEditor({
   useEffect(() => {
     if (!buildRun) return;
     let current = true;
-    if (requested.current?.run !== buildRun)
+    if (requested.current?.run !== buildRun) {
+      setError("");
       requested.current = { run: buildRun, edition: localAppEdition("localPreview", id) };
+    }
     void requested.current.edition.then(
       (edition) => {
         if (current) {

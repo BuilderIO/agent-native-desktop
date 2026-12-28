@@ -3989,6 +3989,7 @@ export const OrchestrationV2Command = Schema.Union([
   }),
   Schema.Struct({
     type: Schema.Literal("queued-run.start"),
+    modelSelection: Schema.optional(ModelSelection),
     commandId: CommandId,
     threadId: ThreadId,
     runId: RunId,

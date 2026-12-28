@@ -167,6 +167,7 @@ import {
 } from "@t3tools/client-runtime/state/subagentRuntime";
 import {
   getUserQueuedThreadRuns,
+  heldBuildRunId,
   threadCanSteer,
   threadSupportsProviderHandoff,
 } from "@t3tools/client-runtime/state/thread-workflows";
@@ -3903,6 +3904,8 @@ export default function ChatView(props: ChatViewProps) {
   );
   // Sending to a provider that is not installed or signed in only starts a run that fails.
   const buildNeedsConnection =
+    serverConfig !== null &&
+    (!checking || checkTimedOut === true) &&
     editorTab?.buildThread === routeThreadKey &&
     (!selectedProviderEntry ||
       !selectedProviderEntry.enabled ||
@@ -3934,8 +3937,8 @@ export default function ChatView(props: ChatViewProps) {
   const resumeAvailable =
     canResume && (!transportRetry || !providerRequiresSetup) && missingWorkspace === null;
   const heldBuildRun =
-    editorTab?.buildThread === routeThreadKey
-      ? serverProjection?.runs.find((run) => run.status === "queued" && run.queueHeld)?.id
+    editorTab?.buildThread === routeThreadKey && serverProjection && hasHeldQueuedRuns && !isWorking
+      ? heldBuildRunId(serverProjection, activeLatestRun?.status)
       : undefined;
   const stoppedBuild =
     editorTab?.buildThread === routeThreadKey &&

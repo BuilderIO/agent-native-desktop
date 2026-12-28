@@ -97,6 +97,9 @@ it("promotes only reviewed bytes and keeps the saved app independent of ongoing 
   expect(await apps.list()).toMatchObject([
     { id, name: "Planner", draft: true, canRollback: false },
   ]);
+  const coldDraft = launcher(root.path);
+  expect(await coldDraft.list()).toMatchObject([{ id, hasPreview: true }]);
+  expect(await coldDraft.openPreview(id)).toBe(preview);
   await expect(apps.open(id)).rejects.toThrow("Save");
   await NodeFSP.writeFile(script, "other()");
   await expect(apps.save(id, preview)).rejects.toThrow("changed");

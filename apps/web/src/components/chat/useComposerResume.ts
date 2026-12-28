@@ -122,8 +122,19 @@ export function useComposerResume(input: ComposerResumeInput) {
     // Commands settle into a result, so this always runs.
     let retryDispatched = false;
     const resume = async () => {
-      if (build?.held)
-        return resumeThreadQueue({ environmentId, input: { threadId, runId: build.held } });
+      if (build?.held) {
+        const selection = build.connect
+          ? composerRef.current?.getSendContext().selectedModelSelection
+          : undefined;
+        return resumeThreadQueue({
+          environmentId,
+          input: {
+            threadId,
+            runId: build.held,
+            ...(selection ? { modelSelection: selection } : {}),
+          },
+        });
+      }
       if (resumableRunId === null && !build) {
         return resumeThreadQueue({ environmentId, input: { threadId } });
       }

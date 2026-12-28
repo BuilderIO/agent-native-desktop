@@ -752,7 +752,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
               updatedAt: item.state.updatedAt,
               canRollback: false,
               draft: true,
-              ...(item.state.preview && item.state.buildThread ? { hasPreview: true } : {}),
+              ...(item.state.preview ? { hasPreview: true } : {}),
               ...(item.state.buildThread ? { buildThread: item.state.buildThread } : {}),
             });
         }

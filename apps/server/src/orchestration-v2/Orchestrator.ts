@@ -8390,7 +8390,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           latest.status !== "cancelled" &&
           latest.status !== "failed" &&
           latest.status !== "interrupted") ||
-        projection.runs.some((run) => isActiveRun(run) || run.status === "queued") ||
+        projection.runs.some(
+          (run) => isActiveRun(run) || (run.status === "queued" && !run.queueHeld),
+        ) ||
         projection.runtimeRequests.some((request) => request.status === "pending") ||
         projection.thread.archivedAt !== null ||
         projection.thread.deletedAt !== null
@@ -18757,15 +18759,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         const projection = { thread, runs, messages };
         const selectedRunId = command.type === "queued-run.start" ? command.runId : undefined;
         const selectedRun = queued.find((run) => run.id === selectedRunId);
+        const selection = command.type === "queued-run.start" ? command.modelSelection : undefined;
+        const selectedMessage =
+          selectedRun && messages.find((message) => message.id === selectedRun.userMessageId);
         if (selectedRunId !== undefined) {
-          const selectedMessage = projection.messages.find(
-            (message) => message.id === selectedRun?.userMessageId,
-          );
           if (
             selectedRun === undefined ||
             selectedMessage === undefined ||
             selectedMessage.delegatedCompletion !== undefined ||
             selectedMessage.notification !== undefined ||
+            (selection &&
+              (!selectedRun.queueHeld ||
+                isStoreInstallContext(selectedMessage.context) ||
+                selectedMessage.context?.guest !== undefined)) ||
             projection.runs.some(isActiveRun)
           ) {
             return yield* new OrchestratorDispatchError({
@@ -18777,9 +18783,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
         const nextRun = selectedRun ?? queuedRunsInDeliveryOrder(projection)[0];
         const nextInstanceId =
-          nextRun === undefined
+          selection?.instanceId ??
+          (nextRun === undefined
             ? projection.thread.providerInstanceId
-            : queuedRunModelSelection(projection, nextRun).instanceId;
+            : queuedRunModelSelection(projection, nextRun).instanceId);
         // A manual start only honors a usage limit on the latest executed run.
         const latest = latestExecutedRun(runs);
         if (latest?.status === "failed" && latest.providerInstanceId === nextInstanceId) {
@@ -18830,6 +18837,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           });
         }
         const now = yield* DateTime.now;
+        if (selection && selectedRun && selectedMessage) {
+          yield* ensureGoalCommandSupported(command, selectedMessage, selection.instanceId);
+          if (selectedMessage.followsThreadSelection) {
+            const { followsThreadSelection: _, ...pinned } = selectedMessage;
+            yield* emit(
+              events,
+              command,
+            )({
+              type: "message.updated",
+              threadId: command.threadId,
+              runId: selectedRun.id,
+              providerInstanceId: selection.instanceId,
+              occurredAt: now,
+              payload: { ...pinned, updatedAt: now },
+            });
+          }
+        }
         // A turn-end capture can defer the start; the selected message stays next in line.
         const messageOrder =
           selectedRun === undefined
@@ -18842,6 +18866,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
               ];
         for (const run of queued) {
           const position = messageOrder.indexOf(run);
+          const updated =
+            selection && run === selectedRun
+              ? { ...run, modelSelection: selection, providerInstanceId: selection.instanceId }
+              : run;
           yield* emit(
             events,
             command,
@@ -18849,10 +18877,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             type: "run.updated",
             threadId: command.threadId,
             runId: run.id,
-            providerInstanceId: run.providerInstanceId,
+            providerInstanceId: updated.providerInstanceId,
             occurredAt: now,
             payload: {
-              ...run,
+              ...updated,
               queueHeld: false,
               ...(position === -1 ? {} : { queuePosition: position + 1 }),
             },

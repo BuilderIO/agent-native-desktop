@@ -42,6 +42,7 @@ function composerShowing(selectedModelSelection: typeof threadAModel) {
 }
 
 function ResumeButton(props: {
+  readonly build?: Parameters<typeof useComposerResume>[0]["build"];
   readonly composerRef: ComposerHandleRef;
   readonly persistSettings: () => Promise<AtomCommandResult<void, unknown>>;
 }) {
@@ -50,8 +51,9 @@ function ResumeButton(props: {
     routeThreadKey: "environment:test:thread:a",
     currentRouteThreadKeyRef: { current: "environment:test:thread:a" },
     activeThread: { id: threadA, interactionMode: "plan" } as never,
-    transportRetry: true,
-    resumableRunId: RunId.make("run:disconnected"),
+    build: props.build,
+    transportRetry: !props.build,
+    resumableRunId: props.build ? null : RunId.make("run:disconnected"),
     canResume: true,
     isSendBusy: false,
     isRevertingCheckpoint: false,
@@ -94,4 +96,30 @@ it("continues on the resumed thread's model after the composer moves to another 
   });
   await screen.getByRole("button", { name: "Resume" }).click();
   expect(persistSettings).toHaveBeenCalledTimes(1);
+});
+
+it("starts the held build with the selection made in Connect AI", async () => {
+  const { startedTurn } = setup();
+  const composerRef: ComposerHandleRef = { current: composerShowing(threadAModel) };
+  const held = RunId.make("held");
+  await using screen = await render(
+    <ResumeButton
+      composerRef={composerRef}
+      persistSettings={async () => AsyncResult.success(undefined)}
+      build={{
+        held,
+        expectedRun: null,
+        connect: async () => {
+          composerRef.current = composerShowing(threadBModel);
+          return true;
+        },
+      }}
+    />,
+  );
+  await screen.getByRole("button", { name: "Resume" }).click();
+  expect(await startedTurn.promise).toEqual({
+    threadId: threadA,
+    runId: held,
+    modelSelection: threadBModel,
+  });
 });
