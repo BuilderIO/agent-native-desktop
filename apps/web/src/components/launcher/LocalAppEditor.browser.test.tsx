@@ -13,6 +13,7 @@ import {
   liveTab,
   setEditor,
   stageVerifiedLocalPreview,
+  startImportedApp,
   startLocalApp,
 } from "./library";
 import "~/index.css";
@@ -125,7 +126,15 @@ function setup() {
   vi.clearAllMocks();
   mocks.scratch = false;
   mocks.recover.mockResolvedValue({ status: "unavailable", message: "" });
-  const state = { ready: false, saved: 0, changed: false, broken: false, same: false };
+  const state = {
+    buildThread: "",
+    hasPreview: false,
+    ready: false,
+    saved: 0,
+    changed: false,
+    broken: false,
+    same: false,
+  };
   mocks.source.mockImplementation(async ({ action, id }) => {
     if (action === "create") return { workspace: "/projects/reading", id: "reading" };
     if (action === "localList") {
@@ -138,6 +147,7 @@ function setup() {
                   name: "Reading list",
                   updatedAt: state.saved,
                   draft: !state.saved,
+                  hasPreview: state.hasPreview,
                   canRollback: state.saved > 1,
                 },
               ]
@@ -146,7 +156,14 @@ function setup() {
     }
     if (id !== "reading") throw new Error("Wrong workspace");
     switch (action) {
+      case "localDraftState":
+        return {
+          ...(state.buildThread ? { buildThread: state.buildThread } : {}),
+          ...(state.hasPreview ? { reviewedUrl: "about:blank#blocked" } : {}),
+        };
       case "localStartBuild":
+        state.buildThread = "local:import";
+        break;
       case "localRename":
         break;
       case "localWorkspace":
@@ -200,12 +217,13 @@ function renderLauncher() {
   );
 }
 
-it.each(["localOpen", "localPreview", "localSave"])(
+it.each(["localOpen", "localOpenPreview", "localPreview", "localSave"])(
   "offers removal instead of repair when %s finds a blocked version",
   async (action) => {
     using fixture = setup();
     fixture.state.ready = true;
     fixture.state.saved = action === "localOpen" ? 1 : 0;
+    fixture.state.hasPreview = action === "localOpenPreview";
     const original = mocks.source.getMockImplementation()!;
     mocks.source.mockImplementation(async (request) => {
       if (request.action === action)
@@ -215,7 +233,7 @@ it.each(["localOpen", "localPreview", "localSave"])(
       return original(request);
     });
     await using screen = await renderLauncher();
-    if (action === "localOpen")
+    if (action === "localOpen" || action === "localOpenPreview")
       await screen.getByRole("button", { name: "Reading list", exact: true }).click();
     else {
       await act(() => startLocalApp("reading"));
@@ -239,6 +257,7 @@ it.each(["localOpen", "localPreview", "localSave"])(
         action: "localRemove",
         id: "reading",
         ...(action === "localOpen" ? {} : { draftOnly: true }),
+        ...(action === "localOpenPreview" ? { reviewedUrl: "about:blank#blocked" } : {}),
         ...(action === "localSave" ? { reviewedUrl: "about:blank#preview" } : {}),
       }),
     );
@@ -528,7 +547,7 @@ it("reveals a verified import after Stop and allows Discard after its chat leave
   mocks.route = { kind: "server", threadRef: { environmentId: "local", threadId: "import" } };
   mocks.turn = { mode: "auto", running: true, runId: "import" };
   await using screen = await renderLauncher();
-  await act(() => startLocalApp("reading", undefined, "Reading list", "local:import"));
+  await act(() => startImportedApp("reading", "Reading list", "local:import"));
   await vi.waitFor(() => expect(liveTab("local:reading")?.buildThread).toBe("local:import"));
   await act(() =>
     stageVerifiedLocalPreview({
@@ -544,6 +563,7 @@ it("reveals a verified import after Stop and allows Discard after its chat leave
   expect(screen.container.querySelector("iframe")?.getAttribute("src")).toBe(
     "about:blank#verified",
   );
+  fixture.state.buildThread = "local:stored";
   mocks.beforeRemoval.mockResolvedValueOnce(undefined);
   await screen.getByRole("button", { name: "Discard", exact: true }).click();
   await vi.waitFor(() =>
@@ -551,7 +571,7 @@ it("reveals a verified import after Stop and allows Discard after its chat leave
       action: "localRemove",
       id: "reading",
       draftOnly: true,
-      buildThread: "local:import",
+      buildThread: "local:stored",
       reviewedUrl: "about:blank#verified",
     }),
   );

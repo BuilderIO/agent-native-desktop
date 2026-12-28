@@ -365,7 +365,7 @@ export function LocalAppEditor({
         const draft = apps.find((item) => item.localId === id);
         if (!draft || draft.saved || draft.name === app.name || liveTab(app.id)?.app !== app)
           return;
-        updateLocalApp(draft, url, {
+        updateLocalApp({ ...app, name: draft.name }, url, {
           crossOriginIsolated: next.crossOriginIsolated,
           downloads: next.downloads,
         });
@@ -803,10 +803,15 @@ export function LocalAppEditor({
   function change(action: Change) {
     return run(
       async () => {
+        const discardDraft = !app.saved && (action === "localRemove" || action === "localDiscard");
+        // A blocked preview cannot be opened. Snapshot its identity before confirmation,
+        // and check the persisted chat even if a previous write lost its reply.
+        const draftState = discardDraft
+          ? await source({ action: "localDraftState", id })
+          : undefined;
+        const owner = draftState?.buildThread;
         if (action === "localSave") setCanSave(false);
         else if (!(await confirmChange(action))) return;
-        const discardDraft = !app.saved && (action === "localRemove" || action === "localDiscard");
-        const owner = buildThread ?? app.buildThread;
         if (discardDraft && owner) {
           const ref = parseScopedThreadKey(owner);
           const latest = ref && (await readBuildBeforeRemoval(ref));
@@ -851,7 +856,8 @@ export function LocalAppEditor({
           }
           changed = result.changed;
         } else {
-          const reviewedUrl = staged?.url || verified?.url || preview || url;
+          const reviewedUrl =
+            staged?.url || verified?.url || preview || url || (blocked && draftState?.reviewedUrl);
           await source({
             action: discardDraft ? "localRemove" : action,
             ...(discardDraft

@@ -166,6 +166,7 @@ type Request = {
     | "cliOpen"
     | "cliRemoveMod"
     | "localWorkspace"
+    | "localDraftState"
     | "localOpenPreview"
     | "localPreview"
     | "localOpen"
@@ -576,6 +577,8 @@ type Reply = Partial<SourceStatus> & {
   name?: string;
   opened?: boolean;
   closed?: boolean;
+  buildThread?: string;
+  reviewedUrl?: string;
   apps?: Array<{
     isPrivate?: boolean;
     cliMods?: readonly { id: string; name: string }[];

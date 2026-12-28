@@ -1455,17 +1455,38 @@ export async function createNewApp(chat: (workspace: string, prompt: string) => 
   }
 }
 
-export function startLocalApp(
-  id: string,
-  buildDraft?: DraftId,
-  name?: string,
-  importedThread?: string,
-) {
+export function startLocalApp(id: string, buildDraft?: DraftId, name?: string) {
   const app = localApp(id, name?.trim() || m(msg("New app")), false);
-  if (importedThread) app.buildThread = importedThread;
+  mountLocalTab({ app, url: "", version: "", buildDraft });
+}
+
+async function persistBuildThread(id: string, buildThread: string) {
+  const persist = () => source({ action: "localStartBuild", id, buildThread });
+  await persist().catch(persist);
+}
+
+export async function startImportedApp(
+  id: string,
+  name: string | undefined,
+  thread: string,
+  signal?: AbortSignal,
+) {
+  // A lost reply need not mean a failed write. Verification may also have
+  // published a preview before there was an editor to receive the event.
+  await persistBuildThread(id, thread).catch(() => undefined);
+  const stored = await source({ action: "localDraftState", id });
+  if (signal?.aborted) return;
+  const app = localApp(id, name?.trim() || m(msg("New app")), false);
+  if (stored.buildThread) app.buildThread = stored.buildThread;
+  if (stored.reviewedUrl) app.hasPreview = true;
+  const tab = await loadLocalTab(app);
+  if (!signal?.aborted) mountLocalTab(tab);
+}
+
+function mountLocalTab(tab: Tab) {
   patch({
-    tabs: [...session.tabs, { app, url: "", version: "", buildDraft }],
-    active: app.id,
+    tabs: [...session.tabs, tab],
+    active: tab.app.id,
     sideChat: true,
     requestedMod: null,
     requestedModDigest: undefined,
@@ -1546,25 +1567,26 @@ export function isBlockedLocalApp(error: unknown) {
 }
 
 async function loadLocalTab(app: LocalApp): Promise<Tab> {
-  const edition = app.saved
-    ? await localAppEdition("localOpen", app.localId).catch(async (error) => {
-        if (isBlockedLocalApp(error))
-          return { url: "", crossOriginIsolated: false, downloads: false, blocked: true };
-        const { workspace } = await source({ action: "localWorkspace", id: app.localId });
-        if (!workspace) throw error;
-        return { url: "", crossOriginIsolated: false, downloads: false };
-      })
-    : app.hasPreview
-      ? await localAppEdition("localOpenPreview", app.localId)
-      : { url: "", crossOriginIsolated: false, downloads: false };
-  return {
-    buildThread: app.saved || app.hasPreview ? undefined : app.buildThread,
-    app: "blocked" in edition ? { ...app, blocked: true } : app,
-    url: edition.url,
-    version: "",
-    ...(edition.crossOriginIsolated ? { crossOriginIsolated: true } : {}),
-    ...(edition.downloads ? { downloads: true } : {}),
-  };
+  const tab = { app, url: "", version: "" };
+  if (!app.saved && !app.hasPreview) return { ...tab, buildThread: app.buildThread };
+  try {
+    const edition = await localAppEdition(
+      app.saved ? "localOpen" : "localOpenPreview",
+      app.localId,
+    );
+    return { ...tab, ...edition };
+  } catch (error) {
+    if (!app.saved) {
+      // Keep in another window retires the preview while My Apps still lists it.
+      const current = (await readLocalApps()).find((item) => item.id === app.id);
+      if (current?.saved) return loadLocalTab(current);
+    }
+    if (isBlockedLocalApp(error)) return { ...tab, app: { ...app, blocked: true } };
+    if (!app.saved) throw error;
+    const { workspace } = await source({ action: "localWorkspace", id: app.localId });
+    if (!workspace) throw error;
+    return tab;
+  }
 }
 
 export function canPublishApp(app: LocalApp) {
@@ -1622,6 +1644,7 @@ export async function openLocalApp(app: LocalApp, publish = false) {
     mounted &&
     !app.saved &&
     isLocalApp(mounted.app) &&
+    !mounted.app.saved &&
     (mounted.app.name !== app.name || mounted.app.hasPreview !== app.hasPreview)
   )
     updateLocalApp(app, mounted.url);
@@ -1631,8 +1654,7 @@ export async function openLocalApp(app: LocalApp, publish = false) {
 }
 
 export async function attachBuildThread(app: LocalApp, buildThread: string) {
-  const persist = () => source({ action: "localStartBuild", id: app.localId, buildThread });
-  await persist().catch(persist);
+  await persistBuildThread(app.localId, buildThread);
   if (liveTab(app.id)?.app !== app) return;
   patch({
     tabs: session.tabs.map((tab) =>

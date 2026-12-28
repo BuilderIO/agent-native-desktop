@@ -919,6 +919,15 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       return { files, headers: buildHeaders("'none'", captured.capabilities) };
     },
 
+    async draftState(id: string) {
+      const { state } = await project(id);
+      if (state.saved) throw new Error("This app has been saved. Reopen it from My Apps.");
+      return {
+        ...(state.buildThread ? { buildThread: state.buildThread } : {}),
+        ...(state.preview ? { reviewedUrl: url(id, state.preview.id) } : {}),
+      };
+    },
+
     async openPreview(id: string) {
       const { state } = await project(id);
       if (!state.preview || state.saved) throw new Error("Missing app preview.");

@@ -58,6 +58,7 @@ vi.mock("./sourceClient", async (original) => ({
       mock.saves++;
       return { changed: true };
     }
+    if (action === "localDraftState") return { buildThread: mock.buildThread };
     if (action === "localRemove") return mock.remove();
     if (action === "localOpenPreview") return { url: "data:text/html,<h1>Daymark preview</h1>" };
     if (action === "localOpen") return { url: "data:text/html,<h1>Saved reading list</h1>" };

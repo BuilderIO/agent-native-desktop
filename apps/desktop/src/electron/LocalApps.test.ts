@@ -234,6 +234,17 @@ it("refuses Discard when another window attached a build after the dialog opened
   expect(await apps.list()).toMatchObject([{ id, buildThread: "local:building" }]);
 });
 
+it("can remove a blocked draft using metadata without opening its preview", async () => {
+  await using root = await temp();
+  const { apps, id } = await setup(root.path);
+  const preview = await apps.preview(id);
+  const reopened = launcher(root.path);
+  const draft = await reopened.draftState(id);
+  expect(draft.reviewedUrl).toBe(preview);
+  await reopened.remove(id, true, draft.buildThread, draft.reviewedUrl);
+  expect(await reopened.list()).toEqual([]);
+});
+
 it("only discards the preview confirmed in this window", async () => {
   await using root = await temp();
   const { apps, id, index } = await setup(root.path);

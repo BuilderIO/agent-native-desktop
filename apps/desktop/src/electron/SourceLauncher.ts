@@ -485,6 +485,7 @@ export const sourceRequest = Schema.Struct({
     "cliRemoveMod",
     "appOpened",
     "localWorkspace",
+    "localDraftState",
     "localOpenPreview",
     "localPreview",
     "localOpen",
@@ -3870,6 +3871,8 @@ export function createSourceLauncher(
     if (action.startsWith("local")) {
       if (!id) throw new Error("Choose a local app.");
       switch (action) {
+        case "localDraftState":
+          return apps.draftState(id);
         case "localStartBuild":
           if (!buildThread) throw new Error("Missing app conversation.");
           await apps.startBuild(id, buildThread);
