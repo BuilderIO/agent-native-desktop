@@ -28,6 +28,7 @@ import { acquireFromChat } from "./installChat";
 import {
   installFailureShown,
   matchesInstallRun,
+  sessionForThread,
   startAppInstall,
   startCatalogInstall,
 } from "./installSession";
@@ -653,8 +654,15 @@ it("asks for AI again after a restart and then continues the same Get", async ()
   // The refused turn's raw error stays out of the chat.
   const refused = { type: "user_message", messageId: "refused" } as Parameters<
     typeof installFailureShown
-  >[1];
-  expect(installFailureShown(undefined, refused, () => true)).toBe(false);
+  >[2];
+  const errorShown = () =>
+    installFailureShown(
+      sessionForThread(chat("squoosh"))?.snapshot,
+      savedInstalls(),
+      refused,
+      () => true,
+    );
+  expect(errorShown()).toBe(false);
   await reopen();
   await using screen = await render(<Notices id="chat-squoosh" />);
   const connect = screen.getByRole("button", { name: "Connect AI" });
@@ -664,7 +672,23 @@ it("asks for AI again after a restart and then continues the same Get", async ()
   signedIn = true;
   await connect.click();
   await vi.waitFor(() => expect(sentTo()).toEqual(["chat-squoosh"]));
+  // Nor does it come back once the saved Get names the new turn.
+  expect(savedInstalls()[0]?.messageId).toBe(sent(0).messageId);
+  expect(errorShown()).toBe(false);
   await stop(agent, "squoosh");
+});
+
+it("still asks before a quit that would lose a Get waiting for AI", async () => {
+  using _agent = setup();
+  signedIn = false;
+  save("squoosh", { resumes: 2 });
+  await reopen();
+  await using screen = await render(<Notices id="chat-squoosh" />);
+  await expect.element(screen.getByRole("button", { name: "Connect AI" })).toBeVisible();
+  // This was its last restart.
+  expect(runningInstalls()).toEqual(["Squoosh"]);
+  await screen.getByRole("button", { name: "Cancel Squoosh" }).click();
+  await vi.waitFor(() => expect(savedInstalls()).toEqual([]));
 });
 
 it("leaves the account to the person if the Get already waited for that choice", async () => {

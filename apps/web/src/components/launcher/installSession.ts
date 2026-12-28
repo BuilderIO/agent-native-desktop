@@ -64,11 +64,13 @@ import {
   isQuitting,
   expireInstall,
   installTimeLeft,
+  savedInstallEnd,
   savedInstalls,
   saveInstall,
   stillChosen,
   writeSavedInstall,
   type HeldInstall,
+  type SavedInstall,
 } from "./savedInstalls";
 import { reportUnusableAccount, visitProviderSettings } from "./providerSettingsReturn";
 import { preferredAppChoice } from "./sourceAgent";
@@ -262,7 +264,7 @@ async function resumedInstall(thread: ScopedThreadRef) {
   off();
 }
 
-/** What a quit would interrupt. A saved Get that only waits for AI asks again after the restart. */
+/** What a quit would interrupt. A Get that only waits for AI and can continue asks again later. */
 export function runningInstallNames() {
   return [...sessions.values()].flatMap(({ ref, items }) => {
     if (!ref) return [];
@@ -271,7 +273,11 @@ export function runningInstallNames() {
       .filter(
         (item) =>
           pending(item) &&
-          !(item.saved && (item.state === "connecting" || (needsAI && item.state === "queued"))),
+          !(
+            (item.state === "connecting" || (needsAI && item.state === "queued")) &&
+            item.saved &&
+            !savedInstallEnd(item.saved.record, item.saved.record.revision, Date.now())
+          ),
       )
       .map((item) => item.name);
   });
@@ -296,6 +302,7 @@ function authorized(session: Session) {
 /** The install failure a chat still has to explain: nothing is running and nothing got installed. */
 export function installFailureShown(
   snapshot: Session["snapshot"],
+  saved: readonly SavedInstall[],
   sent: OrchestrationV2TurnItem | undefined,
   shownWithoutSession: (sent: OrchestrationV2TurnItem | undefined) => boolean,
 ) {
@@ -303,8 +310,7 @@ export function installFailureShown(
   const owners = snapshot?.items.filter((item) => item.messageIds?.includes(messageId)) ?? [];
   if (!owners.length) {
     // After a restart, a Get that is still saved goes on or says what it needs.
-    if (messageId && savedInstalls().some((row) => !row.ended && row.messageId === messageId))
-      return false;
+    if (messageId && saved.some((row) => !row.ended && row.messageId === messageId)) return false;
     return shownWithoutSession(sent);
   }
   return owners.some(
@@ -926,7 +932,10 @@ async function dispatch(
   if (!surviving) {
     for (const member of item.members ?? [item]) if (expireInstall(member.saved)) member.cancel();
     if (item.members) {
-      item.members = item.members.filter((member) => !member.saved?.ended);
+      // One cancelled while it waited for AI is not asked for again.
+      item.members = item.members.filter(
+        (member) => !member.saved?.ended && !(resumed && member.signal.aborted),
+      );
       item.name = item.members.map((member) => member.name).join(", ");
     }
   }
@@ -994,7 +1003,9 @@ async function dispatch(
   for (const member of [item, ...(item.members ?? [])]) {
     if (member.signal.aborted) continue;
     member.messageId = messageId;
-    member.messageIds = [...(member.messageIds ?? []), messageId];
+    // The turn from before a restart is this Get's too, so its error stays out of the chat.
+    const earlierIds = member.messageIds ?? [member.saved?.record.messageId ?? messageId];
+    member.messageIds = [...earlierIds.filter((id) => id !== messageId), messageId];
     member.state = "starting";
     if (member.saved && (member !== item || !item.members)) {
       member.saved.record = { ...member.saved.record, messageId };
@@ -1367,6 +1378,8 @@ async function askForAI(session: Session, item: Item, signal: AbortSignal) {
     await asked;
     paused.abort();
     if (signal.aborted) return false;
+    // Another Get in this chat already got an account.
+    if (!session.mustAsk && authorized(session)) return true;
     let provider = restarted ? selection()?.instanceId : undefined;
     if (!provider) {
       // From here the picker decides, also after another restart.
@@ -1384,6 +1397,7 @@ async function askForAI(session: Session, item: Item, signal: AbortSignal) {
     session.account = next;
     // The choice counts for the whole queue, even if this Get was cancelled meanwhile.
     saveNeedsAI(session, false);
+    for (const other of session.items) if (other.state === "connecting") other.proceed?.();
     return !signal.aborted;
   } finally {
     stopExpiry();

@@ -213,7 +213,8 @@ export function NativeModCard({
       installed={mod.installed}
       pending={!!job || !!resumed}
       setupNote={
-        resumed?.state === "queued" || (job?.phase === "waiting" && job.installing)
+        install?.state !== "connecting" &&
+        (resumed?.state === "queued" || (job?.phase === "waiting" && job.installing))
           ? gt`Queued`
           : undefined
       }

@@ -670,3 +670,58 @@ it.each([
     api.createThread.mockReset();
   },
 );
+
+it("continues every mod in a chat once one of them got an account", async () => {
+  api.connected = true;
+  api.sendTurn.mockReset();
+  api.createThread.mockResolvedValueOnce(scope("shared-choice"));
+  const mods = ["a", "b"].map((modId) => startAppInstall("etch", here, { modId, nativeMod: true }));
+  const turns = mods.map((mod) => mod.run());
+  api.connected = false;
+  try {
+    await vi.waitFor(() => expect(needingAI("etch", "a") && needingAI("etch", "b")).toBeTruthy());
+    needingAI("etch", "a")!.proceed!();
+    await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+    api.connected = true;
+    completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+    await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalledTimes(2));
+    expect(readConnectAi()).toBeNull();
+  } finally {
+    for (const mod of mods) mod.cancel();
+    closeConnectAi();
+    await Promise.all(turns);
+    api.sendTurn.mockReset();
+  }
+});
+
+it("does not ask again for a mod cancelled while its group waited for AI", async () => {
+  api.connected = true;
+  api.sendTurn.mockReset();
+  api.sendTurn.mockImplementationOnce(async () => {
+    api.connected = false;
+  });
+  api.createThread.mockResolvedValueOnce(scope("smaller-group"));
+  const [kept, dropped] = ["kept", "dropped"].map((modId) =>
+    startAppInstall("mural", here, { modId, batchable: true }),
+  );
+  const turns = [kept!.run(), dropped!.run()];
+  try {
+    await vi.waitFor(() => expect(needingAI("mural", "kept")).toBeTruthy());
+    dropped!.cancel();
+    needingAI("mural", "kept")!.proceed!();
+    await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+    api.connected = true;
+    completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+    await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalledTimes(2));
+    const [first, second] = api.sendTurn.mock.calls.map((call) => JSON.stringify(call[2]));
+    expect(first).toContain("dropped");
+    expect(second).toContain("kept");
+    expect(second).not.toContain("dropped");
+  } finally {
+    kept!.cancel();
+    dropped!.cancel();
+    closeConnectAi();
+    await Promise.all(turns);
+    api.sendTurn.mockReset();
+  }
+});
