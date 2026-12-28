@@ -9,6 +9,7 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as TestClock from "effect/testing/TestClock";
 
+import type * as NodeEvents from "node:events";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
@@ -20,61 +21,66 @@ vi.mock("../electron/ElectronProtocol.ts", async (importOriginal) => ({
 const authPopups = vi.hoisted(() => ({
   created: [] as Array<{
     readonly destroy: ReturnType<typeof vi.fn>;
-    readonly listeners: Map<string, (...args: readonly unknown[]) => void>;
+    readonly listeners: NodeEvents.EventEmitter;
     url: string;
   }>,
 }));
 
-vi.mock("electron", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("electron")>()),
-  app: { once: vi.fn(), off: vi.fn() },
-  webContents: { getAllWebContents: vi.fn(() => []) },
-  BrowserWindow: vi.fn(function (options: { webPreferences?: { session?: unknown } }) {
-    const listeners = new Map<string, (...args: readonly unknown[]) => void>();
-    let destroyed = false;
-    const popup = {
-      destroy: vi.fn(() => {
-        destroyed = true;
-      }),
-      listeners,
-      url: "about:blank",
-    };
-    authPopups.created.push(popup);
-    return {
-      destroy: popup.destroy,
-      isDestroyed: () => destroyed,
-      on: vi.fn(),
-      once: vi.fn(),
-      webContents: {
-        id: 900 + authPopups.created.length,
-        session: options.webPreferences?.session,
-        getURL: () => popup.url,
-        setWindowOpenHandler: vi.fn(),
-        on: (name: string, listener: (...args: readonly unknown[]) => void) =>
-          listeners.set(name, listener),
-      },
-    };
-  }),
-  systemPreferences: {
-    subscribeNotification: vi.fn(),
-    unsubscribeNotification: vi.fn(),
-  },
-  session: {
-    fromPartition: vi.fn(() => ({
-      getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 t3code/1.2.3"),
-      setPermissionRequestHandler: vi.fn(),
-      setUserAgent: vi.fn(),
-    })),
-  },
-  screen: {
-    getAllDisplays: vi.fn(() => [
-      {
-        bounds: { x: 0, y: 0, width: 1920, height: 1080 },
-      },
-    ]),
-    getDisplayMatching: vi.fn(() => ({ workAreaSize: { width: 1024, height: 1040 } })),
-  },
-}));
+vi.mock("electron", async (importOriginal) => {
+  const { EventEmitter } = await import("node:events");
+  return {
+    ...(await importOriginal<typeof import("electron")>()),
+    app: { once: vi.fn(), off: vi.fn() },
+    webContents: { getAllWebContents: vi.fn(() => []) },
+    BrowserWindow: vi.fn(function (options: { webPreferences?: { session?: unknown } }) {
+      const listeners = new EventEmitter();
+      const windowEvents = new EventEmitter();
+      let destroyed = false;
+      const popup = {
+        destroy: vi.fn(() => {
+          destroyed = true;
+          windowEvents.emit("closed");
+        }),
+        listeners,
+        url: "about:blank",
+      };
+      authPopups.created.push(popup);
+      return {
+        destroy: popup.destroy,
+        isDestroyed: () => destroyed,
+        on: windowEvents.on.bind(windowEvents),
+        once: windowEvents.once.bind(windowEvents),
+        webContents: {
+          id: 900 + authPopups.created.length,
+          session: options.webPreferences?.session,
+          getURL: () => popup.url,
+          setWindowOpenHandler: vi.fn(),
+          on: (name: string, listener: (...args: readonly unknown[]) => void) =>
+            listeners.on(name, listener),
+        },
+      };
+    }),
+    systemPreferences: {
+      subscribeNotification: vi.fn(),
+      unsubscribeNotification: vi.fn(),
+    },
+    session: {
+      fromPartition: vi.fn(() => ({
+        getUserAgent: vi.fn(() => "Mozilla/5.0 Electron/41.5.0 t3code/1.2.3"),
+        setPermissionRequestHandler: vi.fn(),
+        setUserAgent: vi.fn(),
+      })),
+    },
+    screen: {
+      getAllDisplays: vi.fn(() => [
+        {
+          bounds: { x: 0, y: 0, width: 1920, height: 1080 },
+        },
+      ]),
+      getDisplayMatching: vi.fn(() => ({ workAreaSize: { width: 1024, height: 1040 } })),
+    },
+  };
+});
 
 import * as DesktopAssets from "../app/DesktopAssets.ts";
 import * as DesktopConfig from "../app/DesktopConfig.ts";
@@ -224,6 +230,7 @@ function makeFakeBrowserWindow() {
     once: vi.fn((eventName: string, listener: (...args: readonly unknown[]) => void) => {
       registerWindowListener(eventName, listener, true);
     }),
+    off: removeWindowListener,
     removeListener: removeWindowListener,
     restore: vi.fn(),
     setBackgroundColor: vi.fn(),
@@ -1101,7 +1108,7 @@ describe("DesktopWindow", () => {
       }),
   );
 
-  it.effect("admits the Builder.io connect popup from a mounted Labs app and nothing else", () =>
+  it.effect("opens mounted app sign-in flows in the app session", () =>
     Effect.gen(function* () {
       const fakeWindow = makeFakeBrowserWindow();
       const openedExternalUrls: unknown[] = [];
@@ -1149,6 +1156,16 @@ describe("DesktopWindow", () => {
             return handlers[1]!;
           });
 
+        const calendar = yield* attachGuest(`${labs}/calendar-2/`, 30);
+        const zoomStart = `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start?scope=user`;
+        assert.equal(calendar({ url: zoomStart }).action, "allow");
+        assert.equal(
+          calendar({ url: `${labs}/calendar-2/_agent-native/connections/oauth/slack/start` })
+            .action,
+          "allow",
+        );
+        assert.deepEqual(vi.mocked(fakeWindow.window.webContents.send).mock.calls, []);
+
         const analytics = yield* attachGuest(`${labs}/analytics-2/settings`, 31);
         // The exact URLs from the Analytics Builder.io connect flow.
         assert.equal(analytics({ url: "about:blank" }).action, "allow");
@@ -1172,13 +1189,14 @@ describe("DesktopWindow", () => {
         assert.equal(unmounted({ url: "about:blank" }).action, "deny");
         const other = yield* attachGuest(`${labs}/analytics-2/settings`, 33);
         // Another app's waiting page is just a link: the in-app browser opens it, never a window of ours.
+        assert.equal(other({ url: zoomStart }).action, "deny");
         const otherWaiting = `${labs}/mail-2/_agent-native/oauth/popup?x=1`;
         assert.equal(other({ url: otherWaiting }).action, "deny");
         assert.equal(other({ url: "javascript:void(0)" }).action, "deny");
         assert.deepEqual(openedExternalUrls, []);
         assert.deepEqual(
           vi.mocked(fakeWindow.window.webContents.send).mock.calls.map(([, url]) => url),
-          [connect, otherWaiting],
+          [connect, zoomStart, otherWaiting],
         );
         // The two refusals that went nowhere tell the guest's page; admitted popups and browser links don't.
         assert.equal(fakeWindow.executeJavaScript.mock.calls.length, 2);
@@ -1306,7 +1324,7 @@ describe("DesktopWindow", () => {
         const didAttach = fakeWindow.webContentsListeners.get("did-attach-webview");
         if (!didAttach) return yield* Effect.die("did-attach-webview listener was not registered");
 
-        const openSignIn = (id: number) =>
+        const openSignIn = (id: number, url = `${labs}/_agent-native/oauth/popup`) =>
           Effect.promise(async () => {
             const handlers: Array<
               (details: { url: string }) => {
@@ -1337,13 +1355,14 @@ describe("DesktopWindow", () => {
             };
             didAttach({}, guest);
             await ready;
-            const opened = handlers[1]!({ url: `${labs}/_agent-native/oauth/popup` });
+            const opened = handlers[1]!({ url });
             assert.equal(opened.action, "allow");
-            opened.createWindow!({ webPreferences: {} });
+            const child = opened.createWindow!({ webPreferences: {} }) as Electron.WebContents;
+            assert.strictEqual(child.session, guestSession);
             const popup = authPopups.created.at(-1)!;
             const navigate = (url: string) => {
               const preventDefault = vi.fn();
-              popup.listeners.get("will-navigate")!({ preventDefault }, url);
+              popup.listeners.emit("will-navigate", { preventDefault }, url);
               return preventDefault.mock.calls.length;
             };
             return { guest, popup, navigate };
@@ -1361,7 +1380,7 @@ describe("DesktopWindow", () => {
         assert.equal(signIn.popup.destroy.mock.calls.length, 0);
         assert.equal(signIn.guest.reload.mock.calls.length, 0);
         // A superseded load still aborts quietly; any other failure still closes the window.
-        signIn.popup.listeners.get("did-fail-load")!({}, -3, "", "", true);
+        signIn.popup.listeners.emit("did-fail-load", {}, -3, "", "", true);
         assert.equal(signIn.popup.destroy.mock.calls.length, 0);
 
         assert.equal(signIn.navigate(link), 1);
@@ -1370,8 +1389,30 @@ describe("DesktopWindow", () => {
         assert.equal(signIn.guest.loadURL.mock.calls.length, 0);
         assert.deepEqual(openedExternalUrls, []);
 
+        for (const [id, event] of [
+          [53, "will-redirect"],
+          [54, "will-navigate"],
+        ] as const) {
+          const zoom = yield* openSignIn(
+            id,
+            `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start`,
+          );
+          zoom.popup.url = "https://zoom.example/authorize";
+          zoom.popup.listeners.emit(
+            event,
+            {},
+            `${labs}/calendar-2/_agent-native/connections/oauth/zoom/callback`,
+            false,
+            true,
+          );
+          zoom.popup.listeners.emit("did-navigate", {}, `${labs}/calendar-2/settings`);
+          assert.equal(zoom.popup.destroy.mock.calls.length, 1);
+          assert.equal(zoom.guest.reload.mock.calls.length, 0);
+          assert.equal(zoom.guest.loadURL.mock.calls.length, 0);
+        }
+
         const failed = yield* openSignIn(52);
-        failed.popup.listeners.get("did-fail-load")!({}, -105, "", "", true);
+        failed.popup.listeners.emit("did-fail-load", {}, -105, "", "", true);
         assert.equal(failed.popup.destroy.mock.calls.length, 1);
         assert.equal(failed.guest.reload.mock.calls.length, 0);
       }).pipe(Effect.provide(layer));
