@@ -13232,6 +13232,11 @@
     ["usage"],
     " 内存。macOS 可能会将其计入 Agent-Native 的内存总量。"
   ],
+  "d403348d10303b67": [
+    "安装或运行应用和模组占用了约 ",
+    ["cores"],
+    " 个 CPU 核心，因此智能体和构建运行缓慢。"
+  ],
   "e28a7704624db93b": [["target"], " is not online in Agent-Native."],
   "d28e2886615166c0": "Start Agent-Native there, then reconnect to link without a pairing code.",
   "8249fadcbf6442ae": [

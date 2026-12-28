@@ -14353,6 +14353,11 @@
     ["usage"],
     ". O macOS pode incluir essa memória no total do Agent-Native."
   ],
+  "d403348d10303b67": [
+    "Instalar ou executar apps e mods usa cerca de ",
+    ["cores"],
+    " dos núcleos da CPU, então agentes e builds ficam lentos."
+  ],
   "e28a7704624db93b": [["target"], " is not online in Agent-Native."],
   "d28e2886615166c0": "Start Agent-Native there, then reconnect to link without a pairing code.",
   "8249fadcbf6442ae": [

@@ -14395,6 +14395,11 @@
     ["usage"],
     ". macOS kann diesen Speicher zu Agent-Native zählen."
   ],
+  "d403348d10303b67": [
+    "Das Installieren oder Ausführen von Apps und Mods belegt etwa ",
+    ["cores"],
+    " der CPU-Kerne. Agenten und Builds laufen deshalb langsam."
+  ],
   "e28a7704624db93b": [["target"], " is not online in Agent-Native."],
   "d28e2886615166c0": "Start Agent-Native there, then reconnect to link without a pairing code.",
   "8249fadcbf6442ae": [

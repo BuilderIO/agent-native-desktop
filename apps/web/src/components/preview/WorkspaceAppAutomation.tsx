@@ -421,6 +421,7 @@ export function WorkspaceAppAutomation({
                       scopeThreadRef(environmentId, ThreadId.make(request.threadId)),
                       input,
                       onScreen,
+                      router,
                     )
                   : isVisible(request.threadId)
                     ? await manageApp({
