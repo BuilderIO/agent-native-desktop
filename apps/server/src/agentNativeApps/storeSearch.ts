@@ -43,9 +43,35 @@ const liveWorkspaceApps: readonly BaseStoreApp[] = (DESKTOP_WORKSPACES[0]?.apps 
   },
 );
 
-const liveArtcraftApps: readonly BaseStoreApp[] = artcraftCatalog
-  .filter((app) => app.web || isSourceEditableEditor(app.id))
-  .map(({ id, name, category, summary }) => ({ id, name, category, tagline: summary }));
+const liveArtcraftApps: readonly BaseStoreApp[] = [
+  ...artcraftCatalog
+    .filter((app) => app.web || isSourceEditableEditor(app.id))
+    .map(({ id, name, category, summary }) => ({ id, name, category, tagline: summary })),
+  {
+    id: "gimp",
+    name: "GIMP",
+    category: "Photography",
+    tagline: "Retouch photos, paint with layers and build custom filters on your Mac.",
+  },
+  {
+    id: "inkscape",
+    name: "Inkscape",
+    category: "Design",
+    tagline: "Draw logos, icons and multipage SVG illustrations on your Mac.",
+  },
+  {
+    id: "material-maker",
+    name: "Material Maker",
+    category: "3D",
+    tagline: "Build procedural textures and 3D materials from connected blocks.",
+  },
+  {
+    id: "frescobaldi",
+    name: "Frescobaldi",
+    category: "Audio",
+    tagline: "Write and preview LilyPond sheet music from plain text on your Mac.",
+  },
+];
 
 const guestIds = Object.keys(GUEST_STARTER_APPS) as Array<keyof typeof GUEST_STARTER_APPS>;
 function modsFor(id: string) {

@@ -74,7 +74,6 @@ export interface NativeExternalListing {
   readonly website: string;
   readonly summary: string;
   readonly category: string;
-  readonly alternative?: string;
   /** List only verified native integrations with a working Get path. */
   readonly storeEnabled: boolean;
   readonly mods: readonly NativeExternalModCopy[];
@@ -607,7 +606,6 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://www.gimp.org/",
     summary: msg("Retouch photos, paint with layers and build custom filters on your Mac."),
     category: msg("Photography"),
-    alternative: "Adobe Photoshop",
     storeEnabled: true,
     mods: [],
   },
@@ -619,7 +617,6 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://inkscape.org/",
     summary: msg("Draw logos, icons and multipage SVG illustrations on your Mac."),
     category: msg("Design"),
-    alternative: "Adobe Illustrator",
     storeEnabled: true,
     mods: [],
   },
@@ -631,7 +628,6 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://www.materialmaker.org/",
     summary: msg("Build procedural textures and 3D materials from connected blocks."),
     category: msg("3D"),
-    alternative: "Substance Designer",
     storeEnabled: true,
     mods: [],
   },
@@ -643,7 +639,6 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
     website: "https://frescobaldi.org/",
     summary: msg("Write and preview LilyPond sheet music from plain text on your Mac."),
     category: msg("Audio"),
-    alternative: "Sibelius",
     storeEnabled: true,
     mods: [],
   },
@@ -663,7 +658,6 @@ export const nativeExternalCatalog: readonly ArtcraftApp[] = nativeExternalListi
     get category() {
       return m(entry.category);
     },
-    ...(entry.alternative ? { alternative: entry.alternative } : {}),
     url: "",
     source: entry.source,
   }),

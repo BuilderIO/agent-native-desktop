@@ -423,7 +423,16 @@ it("keeps the same viewport and focus when a local workspace arrives while pagin
   await expect.element(screen.getByText("Loading mods…")).not.toBeInTheDocument();
   expect(screen.getByRole("main").element().scrollTop).toBe(top);
   await expect.element(next).toHaveFocus();
-  await vi.waitFor(() => expect(grid().scrollLeft + grid().clientWidth).toBe(grid().scrollWidth));
+  await vi.waitFor(() => {
+    const el = grid();
+    const gap = parseFloat(getComputedStyle(el).columnGap);
+    const stride = (el.firstElementChild?.getBoundingClientRect().width ?? 0) + gap;
+    const target = Math.min(
+      Math.max(1, Math.round((el.clientWidth + gap) / stride)) * stride,
+      el.scrollWidth - el.clientWidth,
+    );
+    expect(Math.abs(el.scrollLeft - target)).toBeLessThanOrEqual(2);
+  });
   const left = grid().scrollLeft;
   const all = screen.getByRole("button", { name: "View all Creative tools apps" });
   creative.element().scrollIntoView({ block: "start", behavior: "instant" });
