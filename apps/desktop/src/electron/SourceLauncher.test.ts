@@ -3948,7 +3948,10 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
       if (args[5] !== "preview") throw new Error("Missing screenshot");
       return { ...partial, mod: createSourceModStore().list()[0]! };
     };
-    await expect(open()).resolves.toEqual({ incompleteMod: partial });
+    await expect(open()).resolves.toEqual({
+      proposalStamp: expect.any(String),
+      incompleteMod: partial,
+    });
     await expect(submit("a".repeat(64))).rejects.toThrow("Missing screenshot");
     expect(calls).toEqual([]);
     proposalOnDisk.read = complete;

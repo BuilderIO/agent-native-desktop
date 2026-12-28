@@ -1001,7 +1001,8 @@ export function showModListing(
   workspace: string,
   messageId?: string,
   preparedApp?: string,
-  options?: { stamp?: string | undefined; automatic?: boolean },
+  /** Set by automatic opens, which skip a version the listing has already shown. */
+  automaticStamp?: string,
 ) {
   const ordinary = preparedApp && visibleChatEditor() === preparedApp && !session.styleWorkspace;
   if (
@@ -1010,10 +1011,7 @@ export function showModListing(
       ordinary ||
       (!messageId && session.proposalWorkspace === workspace))
   ) {
-    if (messageId && options?.stamp !== undefined) {
-      if (options.automatic && shownListings.get(workspace) === options.stamp) return;
-      rememberShownListing(workspace, options.stamp);
-    }
+    if (automaticStamp !== undefined && shownListings.get(workspace) === automaticStamp) return;
     patch({
       ...(messageId && session.panel === "mods" && session.modsBesideChat
         ? { panel: "chat" as const }

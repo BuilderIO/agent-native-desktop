@@ -3442,6 +3442,11 @@ export function createSourceLauncher(
         (action !== "modProposal" || !owner || owner.isDestroyed() || !reviewedDigest)
       )
         throw new Error("Open the listing before editing.");
+      // Taken before the read, so a change made during it still counts as newer.
+      const read =
+        action === "modProposal" && !listingEdit
+          ? await modListingStamp(expectedWorkspace)
+          : undefined;
       const proposal = await readModProposal(
         expectedWorkspace,
         id,
@@ -3453,6 +3458,7 @@ export function createSourceLauncher(
       if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
       if (proposal.missingScreenshots)
         return {
+          ...(read?.stamp && { proposalStamp: read.stamp }),
           incompleteMod: {
             listing: proposal.listing,
             missingScreenshots: proposal.missingScreenshots,
@@ -3460,7 +3466,7 @@ export function createSourceLauncher(
         };
       const digest = proposalHash(proposal);
       if (action === "modProposal") {
-        const saved = listingEdit ? await modListingStamp(expectedWorkspace) : undefined;
+        const { stamp } = read ?? (await modListingStamp(expectedWorkspace));
         const status = await reviewStatus(
           transport,
           () => modReview.status(proposal),
@@ -3478,7 +3484,7 @@ export function createSourceLauncher(
         );
         return {
           modDraft: proposal,
-          ...(saved && { proposalStamp: saved.stamp }),
+          ...(stamp && { proposalStamp: stamp }),
           proposalDigest: digest,
           modBundle: { id: bundle.id, path: bundle.path, files: bundle.files },
           // The draft is local. A review status that cannot be read must not hide it.

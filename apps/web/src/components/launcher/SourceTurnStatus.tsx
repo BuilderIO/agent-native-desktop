@@ -165,14 +165,10 @@ function SourceResult({
       !failed &&
       (!baseline.prepared || baseline.listingRequested || baseline.proposalIncomplete);
     if (listingVisible || ready)
-      showModListing(workspace, messageId, baseline.prepared ? id : undefined, {
-        stamp,
-        automatic: true,
-      });
+      showModListing(workspace, messageId, baseline.prepared ? id : undefined, stamp);
   });
   const [check, setCheck] = useState<{
     digest: string | null;
-    stamp?: string | undefined;
     detail?: string;
     running?: string | null;
   }>();
@@ -185,7 +181,7 @@ function SourceResult({
         const running = (await runningSourceBuild(id, workspace)) ?? null;
         if (current) {
           const stamp = result.proposalStamp;
-          setCheck({ digest: result.draftDigest ?? null, running, stamp });
+          setCheck({ digest: result.draftDigest ?? null, running });
           if (result.hasProposal || stamp) {
             const changed = baseline?.digest != null && stamp && baseline.stamp !== stamp;
             showProposal(changed ? "changed" : "existing");
@@ -293,11 +289,7 @@ function SourceResult({
         <Button
           size="sm"
           variant="outline"
-          onClick={() =>
-            showModListing(workspace, messageId, baseline?.prepared ? id : undefined, {
-              stamp: check?.stamp,
-            })
-          }
+          onClick={() => showModListing(workspace, messageId, baseline?.prepared ? id : undefined)}
         >
           {gt`Review mod listing`}
         </Button>

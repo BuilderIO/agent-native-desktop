@@ -939,9 +939,7 @@ it.each([true, false])(
       incomplete = false;
       title = "Focus panel";
       // app_open_publish_mod can show the listing before the agent finishes speaking.
-      showModListing(workspace, "two", prepared ? app.id : undefined, {
-        stamp: title + image + incomplete,
-      });
+      showModListing(workspace, "two", prepared ? app.id : undefined);
       await partial.getByRole("button", { name: "Edit details" }).click();
       const name = partial.getByRole("textbox", { name: "Name" });
       const description = partial.getByRole("textbox", { name: "Description" });
@@ -1474,4 +1472,118 @@ it("keeps an unsaved browser draft mounted when rolling back MailCraft for Mac",
   } finally {
     closeEditor(app.id);
   }
+});
+
+// A listing whose version is its title, with loads that a test can hold back and release late.
+async function openListing(name: string) {
+  vi.clearAllMocks();
+  const app = editors.find((entry) => entry.id === "excalidraw")!;
+  // The launcher remembers shown versions per workspace for the whole session.
+  const workspace = `/fixture/listing-${name}`;
+  const listing = { title: "", hold: false, held: [] as Array<() => void> };
+  const digest = (title: string) => title.charCodeAt(0).toString(16).repeat(32);
+  const proposal = (title: string) => ({
+    proposalStamp: title,
+    proposalDigest: digest(title),
+    receipt: { id: "receipt", status: "rejected" },
+    modDraft: {
+      mod: { app: app.id, base: "a".repeat(40), patch: "-initial\n+focused" },
+      listing: { title, summary: "One panel.", extras: { icon: "🎯" }, tags: [], screenshots: [] },
+    },
+  });
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "sourceDraft")
+      return { draftDigest: "", hasProposal: !!listing.title, proposalStamp: listing.title };
+    if (request.action !== "modProposal") return {};
+    const edit = request.listingEdit as { title: string } | undefined;
+    if (edit) {
+      if (request.reviewedDigest !== digest(listing.title)) throw new Error("Listing changed.");
+      listing.title = edit.title;
+    }
+    const result = proposal(listing.title);
+    if (!listing.hold) return result;
+    const late = Promise.withResolvers<Record<string, unknown>>();
+    listing.held.push(() => late.resolve(result));
+    return late.promise;
+  });
+  await page.viewport(1180, 800);
+  await acquire(app, "open");
+  setEditor(app.id, true, { source: workspace });
+  await rememberSourceDraft(workspace, "listing");
+  listing.title = "Original";
+  const view = (visit: number) => (
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen w-screen bg-background text-foreground">
+        <LauncherSurface>
+          <SourceTurnStatus
+            key={visit}
+            workspace={workspace}
+            messageId="listing"
+            pending={false}
+            settled
+            failed={false}
+          />
+        </LauncherSurface>
+      </div>
+    </GTProvider>
+  );
+  const screen = await render(view(0));
+  const pane = screen.getByRole("region", { name: "Listing" });
+  const shows = (title: string) =>
+    expect.element(pane.getByRole("article", { name: title })).toBeVisible();
+  await shows("Original");
+  return { screen, view, pane, shows, listing, workspace, digest };
+}
+
+it("ignores older listing reads once editing or a newer read starts", async () => {
+  const { screen, pane, shows, listing, workspace, digest } = await openListing("reads");
+  await using _screen = screen;
+  listing.hold = true;
+  listing.title = "Newer";
+  showModListing(workspace, "listing");
+  await vi.waitFor(() => expect(listing.held).toHaveLength(1));
+  await pane.getByRole("button", { name: "Edit details" }).click();
+  const name = pane.getByRole("textbox", { name: "Name" });
+  await name.fill("Mine");
+  listing.held[0]!();
+  await pane.getByRole("button", { name: "Save details" }).click();
+  // The form still saves against the version it was opened on, so newer data survives.
+  expect(mocks.source).toHaveBeenCalledWith(
+    expect.objectContaining({ listingEdit: expect.anything(), reviewedDigest: digest("Original") }),
+  );
+  await expect.element(pane.getByRole("alert")).toHaveTextContent("Listing changed.");
+  await expect.element(name).toHaveValue("Mine");
+
+  listing.hold = false;
+  await pane.getByRole("button", { name: "Cancel" }).click();
+  await shows("Newer");
+
+  listing.hold = true;
+  await pane.getByRole("button", { name: "Refresh" }).click();
+  await vi.waitFor(() => expect(listing.held).toHaveLength(2));
+  listing.hold = false;
+  listing.title = "Latest";
+  showModListing(workspace, "listing");
+  await shows("Latest");
+  listing.held[1]!();
+  await page.viewport(1179, 800);
+  await shows("Latest");
+});
+
+it("keeps a saved listing closed after reviewing it again", async () => {
+  const { screen, view, pane, shows } = await openListing("reopen");
+  await using _screen = screen;
+  await pane.getByRole("button", { name: "Edit details" }).click();
+  await pane.getByRole("textbox", { name: "Name" }).fill("Saved");
+  await pane.getByRole("button", { name: "Save details" }).click();
+  await shows("Saved");
+  await pane.getByRole("button", { name: "Close listing" }).click();
+  const review = screen.getByRole("button", { name: "Review mod listing" });
+  await review.click();
+  await shows("Saved");
+  await pane.getByRole("button", { name: "Close listing" }).click();
+  // Returning to the thread checks the turn again.
+  await screen.rerender(view(1));
+  await expect.element(review).toBeVisible();
+  expect(pane.query()).toBeNull();
 });
