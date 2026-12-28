@@ -936,6 +936,97 @@ it.each(["opencode", "actual-budget", "hyperframes"] as const)(
   },
 );
 
+it.each([true, false])(
+  "only skips the prompt after a blocked first document (already served %s)",
+  async (served) => {
+    const id = "figcraft",
+      sha = "b".repeat(64);
+    let current: string | undefined = "blocked";
+    editorHooks.wrap = (editions) => ({
+      ...editions,
+      activeDist: async () =>
+        current ? { id: current, dir: "fixture", preview: false } : undefined,
+      modVersion: async () => current,
+      rollbackVersion: async () => undefined,
+      rollback: async () => {
+        current = undefined;
+        return editions.status(id);
+      },
+    });
+    await using app = await fixture();
+    if (served) await app.editorEdition(id, "");
+    await NodeFSP.writeFile(
+      NodePath.join(app.root, "community-mods.json"),
+      JSON.stringify({
+        installed: [{ app: id, sha, title: "Shape", edition: current }],
+        lastRevoked: [sha],
+      }),
+    );
+    await expect(app.editorEdition(id, "")).rejects.toThrow("A mod was blocked");
+    const result = await app.handle({ action: "editorRollback", id, reviewedDigest: sha });
+    expect("blockedBeforeOpen" in result && result.blockedBeforeOpen).toBe(!served);
+  },
+);
+it("distinguishes a blocked history version from a failed restore", async () => {
+  const { BlockedModError } = await import("./CommunitySafety.ts");
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    ensureTools: async () => {},
+    restoreCheckpoint: async () => {
+      throw BlockedModError.blocked();
+    },
+  });
+  await using app = await fixture();
+  await expect(
+    app.handle(
+      { action: "editorCheckpointRestore", id: "excalidraw", checkpointId: "b".repeat(40) },
+      windowOwner(),
+    ),
+  ).resolves.toEqual({ restoreBlocked: true });
+});
+it.each(["editorRollback", "editorCheckpointRestore"] as const)(
+  "hides the running withdrawn tab on %s without closing unsaved work",
+  async (action) => {
+    const id = "hyperframes";
+    const sha = "d".repeat(64);
+    let current: string | undefined = "blocked";
+    editorHooks.wrap = (editions) => ({
+      ...editions,
+      ensureTools: async () => {},
+      modVersion: async () => current,
+      rollback: async () => {
+        current = undefined;
+        return editions.status(id);
+      },
+      restoreCheckpoint: async () => {
+        current = undefined;
+        return editions.status(id);
+      },
+    });
+    using studio = vi.spyOn(HyperFrames, "createHyperFrames");
+    await using app = await fixture();
+    const owner = windowOwner();
+    const tab = studio.mock.results[0]!.value as ReturnType<typeof HyperFrames.createHyperFrames>;
+    using session = vi.spyOn(tab, "sessionToken").mockReturnValue(Symbol("old"));
+    using bounds = vi.spyOn(tab, "bounds").mockImplementation(() => {});
+    using close = vi.spyOn(tab, "close").mockResolvedValue(true);
+    await NodeFSP.writeFile(
+      NodePath.join(app.root, "community-mods.json"),
+      JSON.stringify({
+        installed: [{ app: id, sha, title: "Hidden", edition: "blocked" }],
+        lastRevoked: [sha],
+      }),
+    );
+    await app.handle({ action, id, checkpointId: "original" }, owner);
+    expect(current).toBeUndefined();
+    expect(bounds).toHaveBeenCalledWith(owner, null);
+    expect(close).not.toHaveBeenCalled();
+    expect(session).toHaveBeenCalled();
+    await expect(
+      app.handle({ action: "bounds", id, rect: { x: 0, y: 0, width: 400, height: 300 } }, owner),
+    ).resolves.toMatchObject({ blocked: true });
+  },
+);
 it("checks a withdrawn commit before handing saved files to native tabs", async () => {
   let edition: "saved" | "original" | "none" = "saved";
   editorHooks.wrap = (editions) => ({

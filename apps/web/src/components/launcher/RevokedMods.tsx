@@ -15,7 +15,13 @@ async function blockedMods(appId?: string) {
 }
 
 /** Kept community mods that were blocked afterward, with the way back. */
-export function RevokedMods({ appId, onRestored }: { appId?: string; onRestored?: () => void }) {
+export function RevokedMods({
+  appId,
+  onRestored,
+}: {
+  appId?: string;
+  onRestored?: (blockedBeforeOpen: boolean) => void;
+}) {
   const gt = useGT();
   const inPane = useContext(BlockedAppInPane);
   const [mods, setMods] = useState<Revoked[]>([]);
@@ -36,12 +42,14 @@ export function RevokedMods({ appId, onRestored }: { appId?: string; onRestored?
     };
     refresh();
     window.addEventListener("launcher-mods-changed", refresh);
+    window.addEventListener("launcher-source-updated", refresh);
     return () => {
       latest = undefined;
       window.removeEventListener("launcher-mods-changed", refresh);
+      window.removeEventListener("launcher-source-updated", refresh);
     };
   }, [appId]);
-  const restoreHint = gt`In History, restore a version from before this mod or choose Original.`;
+  const restoreHint = gt`Undo later changes until Remove mod appears, or choose Original in History.`;
   function remove(mod: Revoked) {
     setBusy(mod.sha);
     setFailed(undefined);
@@ -91,7 +99,7 @@ export function RevokedMods({ appId, onRestored }: { appId?: string; onRestored?
       (await blockedMods(mod.app)).some((item) => item.app === mod.app)
     )
       return;
-    if (onRestored) onRestored();
+    if (onRestored) onRestored(reply.blockedBeforeOpen === true);
     else noteModChanges([{ appId: mod.app, id: "source-edition", update: true }]);
   }
   return mods

@@ -203,7 +203,8 @@ const isMeetilyModelsRequired = Schema.is(MeetilyModelsRequired);
 // A version that no longer fits is an answer the History list shows, not a failure.
 const isBlockedMod = Schema.is(BlockedModError);
 const isCheckpointConflict = Schema.is(CheckpointConflictError);
-function conflictReply(error: unknown): { conflict: true } {
+function conflictReply(error: unknown): { conflict: true } | { restoreBlocked: true } {
+  if (isBlockedMod(error)) return { restoreBlocked: true };
   if (isCheckpointConflict(error)) return { conflict: true };
   throw error;
 }
@@ -1094,6 +1095,9 @@ export function createSourceLauncher(
   // Only launch paths use this gate. Status, rollback and the verified original stay available.
   const stockSessions = new Map<string, symbol>();
   const blockedSessions = new Map<string, symbol>();
+  // A missing dirty-probe reply never proves that the pane is empty. Once the
+  // protocol has resolved any edition (including stock), always ask before replacing it.
+  const firstDocument = new Map<string, "blocked" | "resolved">();
   const placements = new Map<string, symbol>();
   async function confirmBlockedClose(id: string, owner?: Electron.WebContents) {
     if (id !== "opencode" && id !== "actual-budget") return true;
@@ -1111,6 +1115,27 @@ export function createSourceLauncher(
       },
       owner,
     );
+  }
+  // A restore replaces the saved origin list. Quarantine a withdrawn session
+  // before losing that evidence, without closing unsaved work or a replacement tab.
+  async function protectRunningTab(app: string, owner?: Electron.WebContents) {
+    const running = tabs.get(app);
+    const token = running?.sessionToken?.();
+    if (
+      !running ||
+      !token ||
+      stockSessions.get(app) === token ||
+      blockedSessions.get(app) === token
+    )
+      return;
+    try {
+      await safety.assertAllowed(app);
+    } catch (error) {
+      if (!isBlockedMod(error) || running.sessionToken?.() !== token) return;
+      blockedSessions.set(app, token);
+      placements.delete(app);
+      if (owner) running.bounds(owner, null);
+    }
   }
   async function splitMail() {
     const browser = await browserMail?.modVersion("mailcraft");
@@ -2223,6 +2248,7 @@ export function createSourceLauncher(
                 void activatePending();
               }
             } else {
+              await protectRunningTab(app, owner);
               await editorEditions.restorePersonal(app, source, before);
             }
             return true;
@@ -3462,15 +3488,6 @@ export function createSourceLauncher(
       }
       if (!blocked.some((item) => item.app === app && item.latest && item.sha === reviewedDigest))
         throw new Error("The saved version changed. Refresh Apps & Mods.");
-      // Removing a saved mod doesn't change the code in a running native view.
-      // Keep that session hidden until the user agrees to close or reload it.
-      const running = app && tabs.get(app);
-      const token = running && running.sessionToken?.();
-      if (app && running && token && stockSessions.get(app) !== token) {
-        blockedSessions.set(app, token);
-        placements.delete(app);
-        if (owner) running.bounds(owner, null);
-      }
     }
     if (action === "modReport") {
       if (!repo || !revision || !reason?.trim())
@@ -4404,6 +4421,7 @@ export function createSourceLauncher(
           return withEditionUrl(discarded);
         }
         case "editorRollback": {
+          await protectRunningTab(id, owner);
           const before = await currentEdition(id);
           let restoredPackage = false;
           if (web && packages) {
@@ -4418,7 +4436,10 @@ export function createSourceLauncher(
             ? await editorEditions.status(id)
             : await editorEditions.rollback(id);
           await afterRollback(id, before);
-          return withEditionUrl(result);
+          const reply = await withEditionUrl(result);
+          return reviewedDigest && web && firstDocument.get(id) === "blocked"
+            ? { ...reply, blockedBeforeOpen: true }
+            : reply;
         }
         case "editorEnsureOriginal":
           await editorEditions.ensureOriginal(id);
@@ -4434,6 +4455,7 @@ export function createSourceLauncher(
           if (!checkpointId) throw new Error("Choose a version to restore.");
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
+          await protectRunningTab(id, owner);
           return await editorEditions
             .restoreCheckpoint(id, checkpointId)
             .then(withEditionUrl, conflictReply);
@@ -4705,8 +4727,8 @@ export function createSourceLauncher(
             }
             // Don't leave a withdrawn guest visible or close a replacement tab. Respect unsaved work.
             if (await tab.close({ confirm: true, expectedSession: token })) {
-              const next = await editorEditions.activeDist(id);
-              if (!next || next.original) return tab.open(owner);
+              await launchEdition(id);
+              return tab.open(owner);
             }
             throw error;
           }
@@ -5467,7 +5489,11 @@ export function createSourceLauncher(
       if (isolatedEditions.has(id)) return undefined;
       const editions = packageEditions(id);
       if (editions.supported(id)) {
-        const active = await launchEdition(id, editions);
+        const active = await launchEdition(id, editions).catch((error: unknown) => {
+          if (isBlockedMod(error) && !firstDocument.has(id)) firstDocument.set(id, "blocked");
+          throw error;
+        });
+        firstDocument.set(id, "resolved");
         if (active) {
           if (packageVersion && active.version && active.version !== packageVersion) {
             reportFallback(editorSourceById(id)?.name ?? id);

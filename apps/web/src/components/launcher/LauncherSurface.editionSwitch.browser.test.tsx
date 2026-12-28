@@ -1834,3 +1834,62 @@ it("keeps a saved listing closed after reviewing it again", async () => {
   await expect.element(review).toBeVisible();
   expect(pane.query()).toBeNull();
 });
+
+it.each(["figcraft", "photocraft"])(
+  "reopens a blocked first document in %s without asking to save a blank pane",
+  async (id) => {
+    vi.clearAllMocks();
+    mocks.mountCount = {};
+    const app = editors.find((item) => item.id === id)!;
+    let removed = false;
+    mocks.source.mockImplementation(async (request) => {
+      if (request.action === "editorRollback") {
+        removed = true;
+        return { blockedBeforeOpen: true };
+      }
+      return request.action === "modRevoked" && !removed
+        ? { revoked: [{ app: app.id, title: "Hidden", sha: "b".repeat(64), latest: true }] }
+        : {};
+    });
+    await acquire(app, "open");
+    setEditor(app.id, true);
+    try {
+      await using screen = await render(
+        <GTProvider translations={{ en: {} }} locale="en">
+          <div className="h-screen">
+            <LauncherSurface>
+              <RevokedMods />
+            </LauncherSurface>
+          </div>
+        </GTProvider>,
+      );
+      const pane = screen.getByRole("region", { name: "Editor" });
+      await expect.element(pane.getByText(/Hidden was blocked/)).toBeVisible();
+      const before = mocks.mountCount[app.id]!;
+      await pane.getByRole("button", { name: "Remove mod" }).click();
+      await vi.waitFor(() => expect(mocks.mountCount[app.id]).toBe(before + 1));
+      expect(mocks.confirm).not.toHaveBeenCalled();
+    } finally {
+      closeEditor(app.id);
+    }
+  },
+);
+it("refreshes the Installed warning when an edition change makes the mod removable", async () => {
+  vi.clearAllMocks();
+  let latest = false;
+  mocks.source.mockImplementation(async () => ({
+    revoked: [{ app: "figcraft", title: "Shape", sha: "b".repeat(64), latest }],
+  }));
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <RevokedMods />
+    </GTProvider>,
+  );
+  await expect.element(screen.getByText(/Shape was blocked/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Remove mod" }).all()).toHaveLength(0);
+  latest = true;
+  window.dispatchEvent(new Event("launcher-source-updated"));
+  await vi.waitFor(() =>
+    expect(screen.getByRole("button", { name: "Remove mod" }).all()).toHaveLength(1),
+  );
+});

@@ -135,15 +135,23 @@ export function createCommunitySafety(
       ? value
       : undefined;
   let reading: Promise<Set<string>> | undefined;
-  let recent: { tokens: Set<string>; expires: number } | undefined;
-  function revoked() {
-    reading ??= fetchRevocations().finally(() => {
-      reading = undefined;
+  let recent: { tokens: Set<string>; expires: number; live: boolean } | undefined;
+  let opening: Promise<Set<string>> | undefined;
+  let generation = 0;
+  function revoked(fresh = false) {
+    if (reading && !fresh) return reading;
+    opening = undefined;
+    recent = undefined;
+    const requestId = ++generation;
+    reading = fetchRevocations(requestId).finally(() => {
+      if (requestId === generation) {
+        reading = undefined;
+        opening = undefined;
+      }
     });
     return reading;
   }
-  async function fetchRevocations() {
-    recent = undefined;
+  async function fetchRevocations(requestId: number) {
     const value = await request("GET", reviewPath + "/revocations").catch((error: unknown) => {
       throw new Error(failed, { cause: error });
     });
@@ -151,23 +159,44 @@ export function createCommunitySafety(
     // A reachable but malformed answer fails closed. It is never masked by the cached list,
     // which only an unreachable check may fall back to, and only when reopening an app.
     if (!tokens) throw Object.assign(new Error(failed), { invalidRevocations: true });
+    // A late response from a timed-out open must not overwrite a newer publication check.
+    if (requestId !== generation) {
+      if (reading) return reading;
+      if (recent?.live) return recent.tokens;
+      throw new Error(failed);
+    }
     // Best effort: the fresh list still gates this operation when the cache write fails.
     await update((ledger) => void (ledger.lastRevoked = tokens)).catch(() => {});
     const result = new Set(tokens);
-    recent = { tokens: result, expires: performance.now() + 60_000 };
+    if (requestId === generation)
+      recent = { tokens: result, live: true, expires: performance.now() + 60_000 };
     return result;
   }
-  async function installedRevocations() {
+  async function installedRevocations(fresh = false) {
     try {
-      return await revoked();
+      if (fresh) return await revoked(true);
+      // Share the deadline as well as the fetch. After a timeout the pending fetch
+      // still refreshes the saved list, but further open checks fall back immediately.
+      if (!opening) {
+        const request = revoked();
+        let timer: ReturnType<typeof setTimeout>;
+        const timeout = new Promise<never>((_, reject) => {
+          // oxlint-disable-next-line effecttsgo/global-timers -- Limit the wait for the shared request while allowing the background refresh to finish.
+          timer = setTimeout(() => reject(new Error(failed)), 3000);
+        });
+        opening = Promise.race([request, timeout]).finally(() => clearTimeout(timer));
+      }
+      return await opening;
     } catch (error) {
       // Offline reopen trusts only a previously validated list, so known withdrawals still
       // block. No history, invalid history or a malformed fresh answer never bypasses.
       if ((error as { invalidRevocations?: unknown }).invalidRevocations) throw error;
+      const fallbackGeneration = generation;
       const known = validRevocations((await read()).lastRevoked);
       if (!known) throw error;
       const tokens = new Set(known);
-      recent = { tokens, expires: performance.now() + 60_000 };
+      if (fallbackGeneration === generation && !recent?.live)
+        recent = { tokens, live: false, expires: performance.now() + 60_000 };
       return tokens;
     }
   }
@@ -216,7 +245,16 @@ export function createCommunitySafety(
     if (installed.some((origin) => isRevoked(list, origin))) throw BlockedModError.blocked();
   }
 
+  async function checkPublication(rows: Origins, installing: boolean) {
+    if (!rows.length) return;
+    // A newly included community draft needs live verification. Existing editions
+    // retain the same validated offline fallback used before the build.
+    const list = installing ? await revoked(true) : await installedRevocations(true);
+    if (rows.some((row) => isRevoked(list, row))) throw BlockedModError.blocked();
+  }
+
   return {
+    checkPublication,
     assertInstalledAllowed,
     origins,
     async checkAdaptation(app: string, saved: Version | undefined, patch: string) {
@@ -258,6 +296,9 @@ export function createCommunitySafety(
           : included
             ? [...current, included]
             : current);
+      // Recheck after the build, while the old edition and pending draft are intact.
+      // Undo may expose another blocked layer, which must remain removable.
+      if (!undo) await checkPublication(rows, !!included && !restored);
       next.saved = {
         ...saved,
         origins: rows.map((row, index) =>
@@ -444,5 +485,13 @@ export function createCommunitySafety(
 
 export type CommunityVersions = Pick<
   ReturnType<typeof createCommunitySafety>,
-  "checkAdaptation" | "origins" | "snapshot" | "checkRestore" | "publish" | "discard" | "pending"
+  | "checkPublication"
+  | "assertInstalledAllowed"
+  | "checkAdaptation"
+  | "origins"
+  | "snapshot"
+  | "checkRestore"
+  | "publish"
+  | "discard"
+  | "pending"
 >;

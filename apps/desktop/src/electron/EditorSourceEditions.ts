@@ -1208,7 +1208,7 @@ export function createEditorSourceEditions(
             : commit();
         if (switchMail) {
           await options.beforeEditionSwitch?.(id);
-          await publishDockBundle(next.saved, commitState);
+          await publishDockBundle(next.saved, commitState, !!opts.keepDraft && !restoring);
         } else await commitState();
       } catch (error) {
         await NodeFSP.rm(stage, { force: true });
@@ -3227,6 +3227,14 @@ export function createEditorSourceEditions(
         replacements.includes(false)
       )
         throw new Error("The reviewed patch or editor version changed.");
+      if (
+        options.community &&
+        !addition?.draftPatch &&
+        (change.operation === "install" || change.operation === "update")
+      )
+        await options.community.assertInstalledAllowed(
+          await options.community.origins(communityId, state.saved),
+        );
       // An overlapping adaptation includes the local changes in the Store patch.
       // Gate both the normal build and the build on a newer bundled base.
       const adapted = addition?.draftPatch
@@ -3777,11 +3785,22 @@ export function createEditorSourceEditions(
       }
     }
 
-    function publishDockBundle(saved: Edition | undefined, commit: () => Promise<void>) {
+    function publishDockBundle(
+      saved: Edition | undefined,
+      commit: () => Promise<void>,
+      installing = false,
+    ) {
       return publishMailCraft(
         paths.appDir,
         saved && { dist: paths.dist(saved), hash: saved.mailCraftHash },
-        () => options.beforeEditionSwitch?.(id),
+        async () => {
+          if (saved && options.community)
+            await options.community.checkPublication(
+              await options.community.origins(communityId, saved),
+              installing,
+            );
+          await options.beforeEditionSwitch?.(id);
+        },
         commit,
       );
     }
@@ -4081,6 +4100,10 @@ export function createEditorSourceEditions(
       }
       if (existing.preview) throw new Error("Keep or discard your preview first.");
       const state = await recoverPending(existing);
+      if (!request && options.community && state.saved)
+        await options.community.assertInstalledAllowed(
+          await options.community.origins(communityId, state.saved),
+        );
       await initialize(paths.appDir);
       // A reviewed install carries unsaved edits onto the new base instead of refusing.
       // The old workspace stays untouched until the new one is published.

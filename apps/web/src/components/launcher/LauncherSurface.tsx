@@ -379,7 +379,7 @@ export function LauncherSurface({
     id: string,
     automatic?: ReadonlySet<string>,
     agent?: () => boolean,
-    ask?: boolean,
+    restore?: "blank" | "confirm",
   ): Promise<ReloadOutcome> => {
     const currentTab = liveTab(id);
     const generation = tabGeneration(id);
@@ -450,9 +450,10 @@ export function LauncherSurface({
     if ((automatic && isAppTab(id)) || id.startsWith("photo-copy-")) return "blocked";
     if (id === "photocraft") {
       const ready = () => current() && !hasPendingGets(id);
-      if (await refreshPhotoCraft(ready)) return verify();
-      if (!ask || !ready()) return "blocked";
-      if (!(await confirm(true))) return current() ? "declined" : "blocked";
+      if (restore !== "blank" && (await refreshPhotoCraft(ready))) return verify();
+      if (!restore || !ready()) return "blocked";
+      if (restore === "confirm" && !(await confirm(true)))
+        return current() ? "declined" : "blocked";
       if (!ready()) return "blocked";
       if (currentTab.pendingMods?.size) setTabEdition(id, currentTab.url);
       setEditions((prev) => ({ ...prev, [id]: (prev[id] ?? 0) + 1 }));
@@ -567,7 +568,8 @@ export function LauncherSurface({
           }));
           return "declined";
         }
-      } else if ((agent || ask) && !(await confirm())) return current() ? "declined" : "blocked";
+      } else if ((agent || restore === "confirm") && !(await confirm()))
+        return current() ? "declined" : "blocked";
       if (!current()) return "blocked";
       setPendingSwitches((prev) => {
         if (!(id in prev)) return prev;
@@ -578,7 +580,8 @@ export function LauncherSurface({
       setTabEdition(id, nextUrl, nextVersion);
     } else {
       if (automatic) return "blocked";
-      if ((agent || ask) && !(await confirm())) return current() ? "declined" : "blocked";
+      if ((agent || restore === "confirm") && !(await confirm()))
+        return current() ? "declined" : "blocked";
       if (!current()) return "blocked";
       if (currentTab.pendingMods?.size) setTabEdition(id, currentTab.url);
     }
@@ -596,10 +599,12 @@ export function LauncherSurface({
   );
   const reloadEdition = (id: string, automatic?: ReadonlySet<string>): Promise<void> =>
     trackAppRestart(id, () => queueReload(id, automatic)).then(() => undefined);
-  const restoreEdition = async (id: string) => {
+  const restoreEdition = async (id: string, blockedBeforeOpen: boolean) => {
     const opened = liveTab(id);
     const generation = tabGeneration(id);
-    const outcome = await trackAppRestart(id, () => queueReload(id, undefined, undefined, true));
+    const outcome = await trackAppRestart(id, () =>
+      queueReload(id, undefined, undefined, blockedBeforeOpen ? "blank" : "confirm"),
+    );
     if (
       outcome !== "reopened" &&
       outcome !== "unverified" &&
@@ -614,14 +619,14 @@ export function LauncherSurface({
     id: string,
     automatic?: ReadonlySet<string>,
     agent?: () => boolean,
-    ask?: boolean,
+    restore?: "blank" | "confirm",
   ): Promise<ReloadOutcome> => {
     const slot = reloadSlots.current.get(id) ?? {};
     reloadSlots.current.set(id, slot);
     if (slot.queued) return slot.queued;
     if (automatic && slot.running) return slot.running;
     const start = () => {
-      const run = reloadEditionNow(id, automatic, agent, ask)
+      const run = reloadEditionNow(id, automatic, agent, restore)
         .catch(() => "failed" as const)
         .finally(() => {
           if (slot.running === run) slot.running = undefined;
@@ -825,7 +830,7 @@ export function LauncherSurface({
               key={tab.app.id}
               appId={warningApp}
               {...(warningApp === tab.app.id && {
-                onRestored: () => void restoreEdition(warningApp),
+                onRestored: (blank: boolean) => void restoreEdition(warningApp, blank),
               })}
             />
           </div>

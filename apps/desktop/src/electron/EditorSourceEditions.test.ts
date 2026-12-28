@@ -4881,11 +4881,12 @@ describe("unsaved edits across editor transactions", () => {
     fileName = "app.ts",
     safety?: ReturnType<typeof createCommunitySafety>,
     extra = false,
+    onBuild?: (workspace: string, draftFile: string) => Promise<void>,
   ) {
     const opening = start.with(0, header);
     const fixture = await excalidrawFixture(
       root,
-      undefined,
+      onBuild && ((workspace) => onBuild(workspace, fixture.appFile)),
       [...end, ...footer],
       [...top, ...opening],
       title,
@@ -5059,6 +5060,33 @@ describe("unsaved edits across editor transactions", () => {
     },
   );
 
+  it.each([false, true])(
+    "refuses a community draft withdrawn during an adapted Store build (upgrade=%s)",
+    async (upgrade) => {
+      await using tmp = await NodeFSP.mkdtempDisposable(
+        NodePath.join(NodeOS.tmpdir(), "editor-withdraw-"),
+      );
+      const revision = "b".repeat(40);
+      let draftFile = "";
+      let withdrawn = false;
+      const safety = createCommunitySafety(tmp.path, async () => ({
+        status: 200,
+        json: { revoked: withdrawn ? [revision] : [] },
+      }));
+      await expect(
+        setup(tmp.path, true, upgrade, undefined, undefined, safety, false, async (_, file) => {
+          draftFile = file;
+          withdrawn = true;
+        }),
+      ).rejects.toThrow("blocked");
+      expect(withdrawn).toBe(true);
+      expect(await NodeFSP.readFile(draftFile, "utf8")).toBe(
+        full([...start, title("Stock"), ...end, early]),
+      );
+      expect(await safety.pending(id)).toMatchObject({ revision });
+      expect(await safety.origins(id, undefined)).toEqual([]);
+    },
+  );
   it.each([false, true])(
     "keeps the unbuilt part of a community draft pending after an adapted Store build (upgrade=%s)",
     async (upgrade) => {

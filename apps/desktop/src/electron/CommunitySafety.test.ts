@@ -188,3 +188,40 @@ it("shows an undeclared host as a warning but still refuses withdrawn or invalid
   revoked.push(origin.sha);
   await expect(client.check(patch, origin)).rejects.toThrow("blocked");
 });
+
+it("shares one short deadline for a stalled list and keeps known withdrawals blocked", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "slow-list-"));
+  const sha = patchSha("withdrawn");
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, "community-mods.json"),
+    JSON.stringify({
+      installed: [
+        { app: "blocked", sha, title: "Bad" },
+        { app: "clean", sha: patchSha("good"), title: "Good" },
+      ],
+      lastRevoked: [sha],
+    }),
+  );
+  const started = Promise.withResolvers<void>();
+  const response = Promise.withResolvers<{ status: number; json: { revoked: string[] } }>();
+  const request = vi.fn(() => {
+    started.resolve();
+    return response.promise;
+  });
+  const client = createCommunitySafety(root.path, request);
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const open = client.assertAllowed("clean");
+    await started.promise;
+    await vi.advanceTimersByTimeAsync(3100);
+    await open;
+    await expect(client.assertAllowed("blocked")).rejects.toThrow("blocked");
+    await client.assertAllowed("clean");
+    expect(request).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+    const updated = client.checkRevoked("good", { sha: patchSha("good"), title: "Good" });
+    response.resolve({ status: 200, json: { revoked: [sha] } });
+    await updated;
+  }
+});
