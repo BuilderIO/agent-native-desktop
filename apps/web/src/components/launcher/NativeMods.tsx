@@ -177,12 +177,13 @@ export function NativeModCard({
   const install = useModInstall(appId, mod.id);
   const resumed = job ? undefined : install;
   const externalCard = !compact && isExternalNativeApp({ id: appId });
+  const showExternalStatus = !!mod.unavailable && mod.installed;
   const common = {
     name: mod.name,
     summary: mod.summary,
     screenshotName: mod.screenshotName,
     requiresApp: job?.phase === "running" ? mod.requiresApp : undefined,
-    feedback: !externalCard && mod.status && (
+    feedback: (!externalCard || showExternalStatus) && mod.status && (
       <p role="status" className="text-xs wrap-anywhere text-muted-foreground">
         {mod.status}
       </p>
@@ -198,7 +199,9 @@ export function NativeModCard({
           {reason}
         </p>
       ) : null}
-      {externalCard && mod.status && <p className="text-sm text-muted-foreground">{mod.status}</p>}
+      {externalCard && !showExternalStatus && mod.status && (
+        <p className="text-sm text-muted-foreground">{mod.status}</p>
+      )}
       {mod.detail}
     </>
   );
