@@ -3352,6 +3352,14 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
       owner,
     )) as { modUrl: { digest: string; title: string } };
     expect(modUrl.title).toBe("Linked");
+    revoked.push("c".repeat(40));
+    await expect(
+      linked.handle(
+        { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
+        owner,
+      ),
+    ).rejects.toThrow("blocked");
+    revoked.pop();
     const request = {
       action: "editorStageUrl" as const,
       id: "squoosh",

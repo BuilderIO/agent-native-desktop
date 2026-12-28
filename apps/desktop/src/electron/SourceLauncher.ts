@@ -3360,13 +3360,17 @@ export function createSourceLauncher(
     if (action === "modReport") {
       if (!repo || !revision || !reason?.trim())
         throw new Error("Say what is wrong with this mod.");
-      await safety.report(repo, revision, reason.trim());
+      await safety.report(repo, revision, reason.trim(), receiptId);
       return {};
     }
     if (action === "modUrlPreview") {
       if (!modUrl) throw new Error("Paste a GitHub link to a mod.");
       return await previewOrFullSource(
-        () => previewGitHubMod(modUrl),
+        async () => {
+          const preview = await previewGitHubMod(modUrl);
+          await safety.checkRevoked(preview.mod.patch, originOf(preview.mod, preview.source));
+          return preview;
+        },
         () => fullSource.fromLink(modUrl),
       );
     }

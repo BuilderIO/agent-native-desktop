@@ -124,14 +124,24 @@ const repoName = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/[A-Za-z0-9._-]{1,100}$/;
 const revisionName = /^[a-f0-9]{40}$/;
 const revocationToken = /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 const slugName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
-const controlChars = /\p{Cc}/u;
+const controlChars = /[\p{Cc}\p{Bidi_Control}\uFFFD]/u;
+export const validListingText = (value: unknown, max: number): value is string =>
+  typeof value === "string" && !!value.trim() && value.length <= max && !controlChars.test(value);
+export function publicListing(item: Record<string, unknown>) {
+  return (
+    (item.status === undefined || item.status === "approved") &&
+    !item.withdrawn &&
+    !item.blocked &&
+    !item.revoked
+  );
+}
 
 export const isValidCommunityRepo = (value: unknown): value is string =>
   typeof value === "string" &&
   repoName.test(value) &&
   !value.endsWith("/.") &&
-  !value.endsWith("/..") &&
-  !value.endsWith(".git");
+  !value.includes("..") &&
+  !/-\/|^[^/]*--|\.git$/i.test(value);
 
 export const isValidCommunityRevision = (value: unknown): value is string =>
   typeof value === "string" && revisionName.test(value);
@@ -166,8 +176,9 @@ export const defaultRun: CommandRunner = (file, args, cwd) =>
 const decodedBytes = (base64: string) =>
   Math.floor((base64.length * 3) / 4) - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);
 
-const validImage = (value: unknown): value is string => {
-  if (typeof value !== "string") return false;
+export const validImage = (value: unknown): value is string => {
+  if (typeof value !== "string" || value.length > Math.ceil(communityCaps.imageBytes / 3) * 4 + 22)
+    return false;
   const match = dataUrl.exec(value);
   return !!match && decodedBytes(match[1]!) <= communityCaps.imageBytes;
 };
@@ -193,9 +204,8 @@ function parseListing(value: unknown): CommunityListing | undefined {
   const item = value as Record<string, unknown>;
   const { id, repo, revision, stars, name, description, icon, tiles, recipe } = item;
   if (
-    typeof id !== "string" ||
-    !id.trim() ||
-    id.length > 128 ||
+    !publicListing(item) ||
+    !validListingText(id, 128) ||
     !isValidCommunityRepo(repo) ||
     !isValidCommunityRevision(revision)
   )
@@ -211,6 +221,7 @@ function parseListing(value: unknown): CommunityListing | undefined {
     parsedName.length > communityCaps.name ||
     controlChars.test(parsedName) ||
     !validOptionalText(description, communityCaps.description) ||
+    (typeof description === "string" && controlChars.test(description.replaceAll(/\r?\n/g, ""))) ||
     !validOptionalRecipe(recipe) ||
     !validOptionalIcon(icon) ||
     !validOptionalTiles(tiles)
@@ -388,7 +399,7 @@ export function createCommunityApps(
     if (!entry) throw new CommunityAppsError("missing", ["app"]);
     const meta = await github.metadata(id);
     if (meta?.isPrivate) throw new CommunityAppsError("private", [meta.repo]);
-    if (meta && (!repoName.test(meta.repo) || !revisionName.test(meta.revision)))
+    if (meta && (!isValidCommunityRepo(meta.repo) || !revisionName.test(meta.revision)))
       throw new CommunityAppsError("invalid", ["repo"]);
     const assets = await readAssets(await apps.workspace(id));
     const draft: CommunityDraft = meta
@@ -413,7 +424,7 @@ export function createCommunityApps(
           throw new CommunityAppsError("github", [slug]);
         });
     const repo = (await api("user", ".login")) + "/" + slug;
-    if (!repoName.test(repo)) throw new CommunityAppsError("github", [slug]);
+    if (!isValidCommunityRepo(repo)) throw new CommunityAppsError("github", [slug]);
     const path = "repos/" + repo;
     const [name, visibility] = (await api(path, ".full_name, .visibility")).split(/\s+/);
     if (name?.toLowerCase() !== repo.toLowerCase())
@@ -471,7 +482,7 @@ export function createCommunityApps(
           return await recoverUpload(folder, state);
         }
         const repo = /github\.com\/([^/\s]+\/[^/\s]+?)(?:\.git)?\s*$/.exec(url)?.[1];
-        if (!repo || !repoName.test(repo) || (destination && destination !== repo))
+        if (!repo || !isValidCommunityRepo(repo) || (destination && destination !== repo))
           throw new CommunityAppsError("github", ["repo"]);
         state.repo = repo;
       }
@@ -671,10 +682,13 @@ export function createCommunityApps(
     async list(): Promise<CommunityListing[]> {
       const body = await send({ method: "GET", path: listPath });
       const items = (body as { apps?: unknown } | null)?.apps;
+      const seen = new Set<string>();
       return Array.isArray(items)
         ? items.flatMap((item) => {
             const listing = parseListing(item);
-            return listing ? [listing] : [];
+            if (!listing || seen.has(listing.id)) return [];
+            seen.add(listing.id);
+            return [listing];
           })
         : [];
     },

@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A downloaded package is materialized in a disposable folder so the offline package reader can check it.
+import { isValidCommunityRepo } from "./CommunityApps.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -47,7 +48,7 @@ export interface GitHubModPreview {
   readonly author?: string;
   /** Network hosts the package says it uses. Checked against the code. */
   readonly hosts?: readonly string[];
-  readonly source: { readonly repo: string; readonly url: string };
+  readonly source: { readonly repo: string; readonly url: string; readonly revision?: string };
 }
 
 /** A valid package for an app, or files, the in-editor route cannot take. */
@@ -61,8 +62,6 @@ export class UnsupportedModError extends Error {
 
 const invalidUrl =
   "Enter a GitHub link like https://github.com/owner/repo, or a link to a mod folder or mod.json.";
-const owners = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
-const repos = /^[\w.-]{1,100}$/;
 const refs = /^[\w.+@-]+$/;
 const manifests = ["mod.json", "mod.t3mod.json"] as const;
 // A file link may name any exported mod file, such as the `mod-<name>-<id>.t3mod.json` the Store saves.
@@ -140,8 +139,7 @@ export function parseModUrl(input: string): GitHubModLocation {
     } else throw new Error(invalidUrl);
   }
   repo = repo.replace(/\.git$/i, "");
-  if (!owners.test(owner) || !repos.test(repo) || repo === "." || repo === "..")
-    throw new Error(invalidUrl);
+  if (!isValidCommunityRepo(owner + "/" + repo)) throw new Error(invalidUrl);
 
   const leaf = rest.at(-1);
   const named = manifestFile(leaf);
@@ -385,7 +383,11 @@ function toPreview(parts: PackageParts, source: GitHubModPreview["source"]): Git
     throw new UnsupportedModError("This mod changes files outside the app's source folders.");
   const author = parts.author ?? mod.author;
   return {
-    digest: NodeCrypto.hash("sha256", JSON.stringify(mod)),
+    // A branch can move without changing the package. Approval belongs to the commit shown.
+    digest: NodeCrypto.hash(
+      "sha256",
+      JSON.stringify(source.revision ? [source.repo, source.revision, mod] : mod),
+    ),
     mod,
     title: parts.title ?? mod.name,
     summary: parts.summary ?? mod.intent ?? mod.instructions.split("\n")[0]!.slice(0, 280),
@@ -454,6 +456,7 @@ export async function previewGitHubMod(
     const path = [dir, location.file].filter(Boolean).join("/");
     return toPreview(parts, {
       repo: location.owner + "/" + location.repo,
+      revision: commit,
       url:
         "https://github.com/" +
         [location.owner, location.repo, location.file ? "blob" : "tree", commit, path]

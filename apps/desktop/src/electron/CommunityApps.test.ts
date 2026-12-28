@@ -401,7 +401,12 @@ it("lists public apps including fallback entries without manifest or artwork, wh
     status: 200,
     json: {
       apps: [
+        { ...good, id: "bad1", name: "one\u202etwo" },
+        { ...good, id: "bad2", description: "one\u2066two" },
+        { ...good, id: "bad3", status: "pending" },
+        { ...good, id: "bad4", withdrawn: true },
         { ...good, featured: true },
+        { ...good, name: "Duplicate" },
         { ...bare, featured: "true" },
         { ...good, repo: "../x" },
         { ...good, icon: "data:image/png;base64,!" },

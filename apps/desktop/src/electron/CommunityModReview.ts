@@ -2,7 +2,13 @@
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import { isValidCommunityRepo, type CommunityTransport } from "./CommunityApps.ts";
+import {
+  validImage,
+  validListingText,
+  publicListing,
+  isValidCommunityRepo,
+  type CommunityTransport,
+} from "./CommunityApps.ts";
 import { validateSourceModPackage } from "./SourceModPackage.ts";
 import type { readModProposal } from "./ModProposals.ts";
 import { PublicationSignInRequired } from "./StorePublication.ts";
@@ -13,10 +19,7 @@ const MOD_PATH = /^mods\/[a-z0-9]+(?:-[a-z0-9]+)*$/;
 function githubSource(value: unknown) {
   const { repo, revision, path: folder } = (value ?? {}) as Record<string, unknown>;
   if (
-    typeof repo !== "string" ||
-    !/^[a-z0-9][a-z0-9-]{0,38}\/[a-z0-9._-]{1,100}$/i.test(repo) ||
-    repo.endsWith("/.") ||
-    repo.endsWith("/..") ||
+    !isValidCommunityRepo(repo) ||
     typeof revision !== "string" ||
     !/^[a-f0-9]{40}$/.test(revision)
   )
@@ -178,6 +181,7 @@ export function createModReview(root: string, transport?: CommunityTransport) {
       mod: { app: string };
       listing: Pick<Proposal["listing"], "title" | "summary" | "screenshots">;
     }[] = [];
+    const seen = new Set<string>();
     const managed = mods.flatMap((entry: unknown) => {
       try {
         const source = githubSource(entry);
@@ -186,20 +190,19 @@ export function createModReview(root: string, transport?: CommunityTransport) {
         const item = entry as Record<string, unknown>;
         const checks = item.checks as { basic?: unknown; aiScan?: unknown } | undefined;
         if (
-          item.revoked ||
-          item.blocked ||
-          item.status === "revoked" ||
-          checks?.basic === "failed" ||
-          checks?.aiScan === "failed"
+          !publicListing(item) ||
+          (checks?.basic !== undefined && checks.basic !== "passed") ||
+          (checks?.aiScan !== undefined &&
+            checks.aiScan !== "passed" &&
+            checks.aiScan !== "not_run")
         )
           return [];
         if (
-          typeof listing.title !== "string" ||
-          typeof listing.summary !== "string" ||
+          !validListingText(listing.title, 120) ||
+          !validListingText(listing.summary, 600) ||
           !Array.isArray(listing.screenshots) ||
-          !listing.screenshots.every(
-            (v) => typeof v === "string" && v.startsWith("data:image/png;base64,"),
-          )
+          listing.screenshots.length > 2 ||
+          !listing.screenshots.every(validImage)
         )
           return [];
         if ("target" in mod) {
@@ -208,13 +211,15 @@ export function createModReview(root: string, transport?: CommunityTransport) {
           const target = mod.target as { repo?: unknown; subdir?: unknown } | null;
           if (
             !source.path ||
-            typeof id !== "string" ||
-            !id ||
+            !validListingText(id, 128) ||
             checks?.basic !== "passed" ||
             target?.subdir !== "." ||
             !isValidCommunityRepo(target.repo)
           )
             return [];
+          const key = source.repo.toLowerCase() + "/" + source.revision + "/" + source.path;
+          if (seen.has(key)) return [];
+          seen.add(key);
           linkedMods.push({
             id,
             linked: true,

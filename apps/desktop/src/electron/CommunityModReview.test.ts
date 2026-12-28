@@ -404,7 +404,30 @@ it("keeps GitHub targets out of the editor installer and lists only checked, pin
     status: 200,
     json: {
       mods: [
-        linked,
+        ...["pending", "withdrawn", "blocked", "rejected"].map((status) => ({ ...linked, status })),
+        { ...linked, withdrawn: true },
+        { ...linked, checks: { basic: "passed", aiScan: "pending" } },
+        { ...linked, id: "x".repeat(129) },
+        ...["", "x".repeat(121), "a\u202eb", "a\nb"].map((title) => ({
+          ...linked,
+          listing: { ...linked.listing, title },
+        })),
+        { ...linked, listing: { ...linked.listing, summary: "x".repeat(601) } },
+        {
+          ...linked,
+          listing: { ...linked.listing, screenshots: Array(3).fill("data:image/png;base64,AQ==") },
+        },
+        {
+          ...linked,
+          listing: {
+            ...linked.listing,
+            screenshots: ["data:image/png;base64," + "A".repeat(750000)],
+          },
+        },
+        ...["foo-/repo", "a--b/repo", "owner/repo.GIT", "owner/a..b"].map((repo) => ({
+          ...linked,
+          repo,
+        })),
         { ...linked, revoked: true },
         { ...linked, blocked: true },
         { ...linked, checks: { basic: "failed" } },
@@ -413,12 +436,15 @@ it("keeps GitHub targets out of the editor installer and lists only checked, pin
         { ...linked, path: "mods/../unsafe" },
         { ...linked, mod: { ...linked.mod, target: { repo: "example/editor", subdir: "lib" } } },
         { ...linked, mod: { ...linked.mod, target: { repo: "../bad", subdir: "." } } },
+        { ...linked, status: "approved" },
+        { ...linked, id: "duplicate" },
       ],
     },
   }));
   const result = await client.directory();
   expect(result.linkedMods).toHaveLength(1);
   expect(result.linkedMods[0]).toMatchObject({
+    id: "linked",
     ...github,
     mod: { app: "example/editor" },
     listing: { title: "Focus" },

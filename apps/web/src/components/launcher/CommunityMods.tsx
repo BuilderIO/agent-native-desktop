@@ -162,7 +162,11 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
                 </p>
               )}
               <div className="flex flex-wrap gap-2">
-                <ReportListing repo={m.repo} revision={m.revision} />
+                <ReportListing
+                  repo={m.repo}
+                  revision={m.revision}
+                  {...(m.id && { receiptId: m.id })}
+                />
                 {!("linked" in m) && (
                   <Button
                     disabled={preparing.has(m.digest)}
