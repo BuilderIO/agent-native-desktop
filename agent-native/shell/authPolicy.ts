@@ -81,9 +81,10 @@ export function isInitialPopupUrl(url: string, origin = CRM_ORIGIN, parentUrl?: 
     return false;
   if (!target.pathname.startsWith(basePath + "/")) return false;
   const path = target.pathname.slice(basePath.length);
+  const provider = /^\/_agent-native\/connections\/oauth\/([a-z0-9_-]+)\/start$/.exec(path)?.[1];
+  // Google-backed providers use the system-browser handoff and root callback.
   return (
-    path === "/_agent-native/google/auth-url" ||
-    /^\/_agent-native\/connections\/oauth\/[a-z0-9_-]+\/start$/.test(path)
+    !!provider && provider !== "gmail" && provider !== "bigquery" && !provider.startsWith("google_")
   );
 }
 const POPUP_WAITING_PATH = "/_agent-native/oauth/popup";
