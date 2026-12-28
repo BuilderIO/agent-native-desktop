@@ -981,7 +981,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
       publish(dir, state, { ...state, removed: true, preview: undefined }),
     ),
 
-    async serve(request: Request) {
+    async serve(request: Request, checkDocument?: (id: string, preview: boolean) => Promise<void>) {
       const target = new URL(request.url);
       const host = /^(app-[a-f0-9]{24})-(saved|v[a-f0-9]{24})\.localapp\.invalid$/.exec(
         target.host,
@@ -1021,6 +1021,12 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
             return missing();
           file = join(site, "index.html");
         }
+        // Check documents against known withdrawals without fetching on in-app navigation.
+        if (
+          request.method === "GET" &&
+          (NodePath.extname(file).toLowerCase() === ".html" || request.mode === "navigate")
+        )
+          await checkDocument?.(host[1]!, host[2] !== "saved");
         const data = await readFile(file);
         return new Response(request.method === "HEAD" ? null : new Uint8Array(data), {
           headers: {
