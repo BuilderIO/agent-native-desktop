@@ -17,7 +17,7 @@ export const editorDownloads = {
   },
   "gridcraft": {
     "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/gridcraft.zip",
-    "sha256": "1f1050a0351a6b16f9e1464d54cb9138bd21b4af5591a4ca68eaf73e82e4e452"
+    "sha256": "eaae0f8c38c4cb7a9715dc8cddec61ce37e47756ca53a3c207ad75cb14c5f2e6"
   },
   "deckcraft": {
     "url": "https://github.com/BuilderIO/agent-native-desktop-releases/releases/download/v0.2.2272/deckcraft.zip",
