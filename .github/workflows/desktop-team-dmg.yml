@@ -330,7 +330,17 @@ jobs:
             exit 1
           fi
 
-      - name: Setup dependencies
+      # Setup takes about a minute. A stalled hosted Mac once held the next release for 90 minutes.
+      - id: setup
+        name: Setup dependencies
+        continue-on-error: true
+        timeout-minutes: 10
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          install-args: --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
+      - name: Retry dependency setup
+        if: steps.setup.outcome == 'failure'
+        timeout-minutes: 10
         uses: ./.github/actions/setup-ci-deps
         with:
           install-args: --filter=@t3tools/desktop... --filter=t3... --filter=@t3tools/scripts...
