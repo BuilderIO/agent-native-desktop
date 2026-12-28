@@ -195,7 +195,9 @@ describe("DesktopLifecycle", () => {
         notifyBlocked = resolve;
       });
       const state = {
+        quit: { phase: "running" as const, confirmed: false, held: false },
         quitting: yield* Ref.make(false),
+        restoreAfterUpdateQuit: yield* Ref.make(Effect.void),
         backendReady: yield* Ref.make(false),
         canInstallUpdates: yield* Ref.make(false),
         primaryBackendStartup: yield* SubscriptionRef.make<DesktopState.PrimaryBackendStartup>({
@@ -427,7 +429,13 @@ describe("DesktopLifecycle", () => {
             }),
           ),
         ),
-        Layer.provideMerge(layerDesktopWindow()),
+        Layer.provideMerge(
+          layerDesktopWindow({
+            activate: Effect.sync(() => {
+              windowsDestroyed = false;
+            }),
+          }),
+        ),
         Layer.provideMerge(layerEnvironment),
         Layer.provideMerge(DesktopShutdown.layer),
         Layer.provideMerge(DesktopState.layer),
@@ -457,6 +465,12 @@ describe("DesktopLifecycle", () => {
 
           const state = yield* DesktopState.DesktopState;
           assert.isTrue(yield* Ref.get(state.quitting));
+
+          yield* Ref.set(state.quitting, false);
+          yield* yield* Ref.get(state.restoreAfterUpdateQuit);
+          assert.isFalse(windowsDestroyed);
+          appListeners.get("before-quit")?.(event);
+          assert.isTrue(prevented, "an ordinary quit must ask again after recovery");
         }),
       ).pipe(Effect.provide(layer));
     },

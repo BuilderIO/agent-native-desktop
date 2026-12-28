@@ -373,5 +373,9 @@
   "e6dbcb1f0ba532af": "Ten link do logowania jest nieprawidłowy.",
   "767e3b24cdb94f9d": "Nie ukończono logowania. Możesz zamknąć tę kartę.",
   "648572415646fa97": "Zalogowano. Możesz zamknąć tę kartę i wrócić do aplikacji.",
-  "444b911c0f1addfb": "Logowanie trwało zbyt długo. Spróbuj ponownie."
+  "444b911c0f1addfb": "Logowanie trwało zbyt długo. Spróbuj ponownie.",
+  "9b94fea37859ad13": "Otwarta aplikacja zablokowała ponowne uruchomienie. Zapisz pracę i spróbuj ponownie.",
+  "c41fac85bb423877": "Aplikacja Desktop pozostała otwarta. Zapisz pracę i spróbuj ponownie uruchomić aplikację.",
+  "d35e15e79ab8b8eb": "Wątek bez nazwy",
+  "fb3e75ac436e176f": "Nie udało się zainstalować aktualizacji aplikacji Desktop. Spróbuj ponownie."
 }
