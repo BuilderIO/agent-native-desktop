@@ -499,6 +499,8 @@ export const sourceRequest = Schema.Struct({
     "cliRemoveMod",
     "appOpened",
     "localWorkspace",
+    "localDraftState",
+    "localOpenPreview",
     "localPreview",
     "localOpen",
     "localSave",
@@ -506,6 +508,7 @@ export const sourceRequest = Schema.Struct({
     "localRollback",
     "localRemove",
     "localExport",
+    "localStartBuild",
     "localRename",
     "localViewOpen",
     "localViewBounds",
@@ -732,6 +735,8 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.optional(Schema.String.check(Schema.isMaxLength(800_000))),
     }),
   ),
+  draftOnly: Schema.optional(Schema.Boolean),
+  buildThread: Schema.optional(Schema.String.check(Schema.isMaxLength(512))),
   displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
   selectedChange: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -2533,6 +2538,8 @@ export function createSourceLauncher(
       trialId,
       chatSave,
       reviewedUrl,
+      draftOnly,
+      buildThread,
       displayName,
       frequency,
       id,
@@ -4035,6 +4042,12 @@ export function createSourceLauncher(
     if (action.startsWith("local")) {
       if (!id) throw new Error("Choose a local app.");
       switch (action) {
+        case "localDraftState":
+          return apps.draftState(id);
+        case "localStartBuild":
+          if (!buildThread) throw new Error("Missing app conversation.");
+          await apps.startBuild(id, buildThread);
+          break;
         case "localRename":
           await apps.rename(id, displayName ?? "");
           break;
@@ -4055,9 +4068,11 @@ export function createSourceLauncher(
             ...(caps?.downloads ? { downloads: true } : {}),
           };
         }
+        case "localOpenPreview":
         case "localPreview": {
           await github.assertAllowed(id, true);
-          const url = await apps.preview(id);
+          const url =
+            action === "localOpenPreview" ? await apps.openPreview(id) : await apps.preview(id);
           const caps = await apps.capabilities(id, "preview");
           return {
             url,
@@ -4166,9 +4181,9 @@ export function createSourceLauncher(
           await github.rollback(id);
           break;
         case "localRemove":
+          await apps.remove(id, draftOnly, buildThread, reviewedUrl);
           closeLocalAppView(id + ":preview");
           closeLocalAppView(id);
-          await apps.remove(id);
           break;
         default:
           throw new Error("Unknown app action.");
