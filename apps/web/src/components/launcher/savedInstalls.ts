@@ -128,16 +128,27 @@ export function forgetPendingInstalls(appId: string) {
   for (const row of read()) if (row.appId === appId && !row.ended) forgetSavedInstall(row.id);
 }
 
+const owned = new Set<string>();
+/** Whether this window holds it, so no other window is working on it. */
+export const ownsSavedInstall = (id: string) => owned.has(id);
+
 const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
 
 /** Null while another window owns it. The browser frees it when that window goes away. */
 export function holdSavedInstall(id: string): Promise<(() => void) | null> {
-  if (!locks) return Promise.resolve(() => {});
+  const own = (release?: () => void) => {
+    owned.add(id);
+    return () => {
+      owned.delete(id);
+      release?.();
+    };
+  };
+  if (!locks) return Promise.resolve(own());
   const held = Promise.withResolvers<(() => void) | null>();
   const done = Promise.withResolvers<void>();
   void locks
     .request(PREFIX + id, { ifAvailable: true }, (lock) => {
-      held.resolve(lock ? () => done.resolve() : null);
+      held.resolve(lock ? own(done.resolve) : null);
       return lock ? done.promise : undefined;
     })
     .catch(() => held.resolve(null));

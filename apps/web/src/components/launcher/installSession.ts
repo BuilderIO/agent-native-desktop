@@ -13,6 +13,7 @@ import {
   type OrchestrationV2TurnItem,
   type InstallRecovery,
   type ProviderInstanceId,
+  type RunId,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
@@ -65,6 +66,7 @@ import {
   expireInstall,
   installTimeLeft,
   savedInstallEnd,
+  ownsSavedInstall,
   savedInstalls,
   saveInstall,
   stillChosen,
@@ -158,8 +160,8 @@ type Session = {
   model?: ModelSelection;
   /** The person still has to choose an account, for every Get in here. */
   mustAsk?: boolean;
-  /** Turns taken back from the server's queue. Their Gets are sent again. */
-  withdrawn?: Set<string>;
+  /** Runs being taken back from the server's queue, and whether that worked. */
+  withdrawn?: Map<RunId, Promise<boolean>>;
   account?: ReturnType<typeof account>;
 };
 const sessions = new Map<string, Session>();
@@ -885,19 +887,21 @@ async function withdrawTurns(
   onlyHeld = true,
 ) {
   const atom = environmentThreadDetails.quietThreadAtom(thread);
-  const withdrawn = (session.withdrawn ??= new Set());
+  const withdrawn = (session.withdrawn ??= new Map());
+  const asked = new Set<string>();
   const refused = new AbortController();
   const cleared = () => {
     const projection = appAtomRegistry.get(atom)?.projection;
     if (!projection) return false;
+    // Another window's Get is not in here. It would take its own turn's end for a cancel.
     const ours = new Set<string>([
       ...session.items.flatMap((item) => item.messageId ?? []),
       ...savedInstalls().flatMap((row) =>
         !row.ended &&
         row.environmentId === thread.environmentId &&
         row.threadId === thread.threadId &&
-        row.messageId
-          ? row.messageId
+        ownsSavedInstall(row.id)
+          ? (row.messageId ?? [])
           : [],
       ),
     ]);
@@ -905,31 +909,21 @@ async function withdrawTurns(
       (run) =>
         run.status === "queued" && (run.queueHeld || !onlyHeld) && ours.has(run.userMessageId),
     );
-    for (const { id: runId, userMessageId } of queued) {
-      if (withdrawn.has(userMessageId)) continue;
-      withdrawn.add(userMessageId);
-      const mark = (from: Item["state"], to: Item["state"]) => {
-        for (const item of session.items)
-          if (item.messageId === userMessageId && item.state === from) item.state = to;
-        notify(session);
-      };
-      mark("starting", "connecting");
-      void runAtomCommand(
-        appAtomRegistry,
-        threadEnvironment.cancelQueuedRun,
-        { environmentId: thread.environmentId, input: { threadId: thread.threadId, runId } },
-        { reportFailure: false },
-      ).then((result) => {
-        if (result._tag === "Success") return;
+    for (const { id, userMessageId } of queued) {
+      if (asked.has(id)) continue;
+      asked.add(id);
+      const taken = withdrawn.get(id) ?? withdrawTurn(session, thread, id, userMessageId);
+      withdrawn.set(id, taken);
+      void taken.then((ok) => {
+        if (ok) return;
+        withdrawn.delete(id);
         // It may be refused because the run just moved on. That shows in the chat shortly.
-        withdrawn.delete(userMessageId);
-        mark("connecting", "starting");
         setTimeout(() => refused.abort(), 2_000);
       });
     }
     return !queued.length;
   };
-  return (
+  const done =
     cleared() ||
     (await waitForAtomValue({
       registry: appAtomRegistry,
@@ -937,14 +931,41 @@ async function withdrawTurns(
       signal: AbortSignal.any([signal, refused.signal]),
       timeoutMs: 30_000,
       predicate: cleared,
-    }))
+    }));
+  // The chat can show the end before the server's answer says whose it was.
+  if (done) await Promise.all(withdrawn.values());
+  return done;
+}
+
+/** True once the server took this turn back for us, and not for the person or because it began. */
+async function withdrawTurn(
+  session: Session,
+  thread: ScopedThreadRef,
+  runId: RunId,
+  messageId: MessageId,
+) {
+  const result = await runAtomCommand(
+    appAtomRegistry,
+    threadEnvironment.cancelQueuedRun,
+    { environmentId: thread.environmentId, input: { threadId: thread.threadId, runId } },
+    { reportFailure: false },
   );
+  if (result._tag !== "Success") return false;
+  // Not before the answer: until then the turn can still start, and its tool call must count.
+  for (const item of session.items)
+    if (item.messageId === messageId && item.state === "starting") item.state = "connecting";
+  notify(session);
+  return true;
 }
 
 /** The first request may still act, so a second one could install twice. Say it stopped. */
 function stopUnsent(item: Item) {
-  for (const member of item.members ?? [item])
-    if (member.saved && !member.signal.aborted) member.saved.ended ??= "stopped";
+  quitUnder(item);
+  for (const { saved, signal, lost } of item.members ?? [item]) {
+    if (!saved || signal.aborted || lost) continue;
+    saved.ended ??= "stopped";
+    writeSavedInstall({ ...saved.record, ended: saved.ended });
+  }
   item.cancel();
 }
 
@@ -1130,6 +1151,7 @@ async function dispatch(
     sent = true;
     let failure = false;
     let stopped = false;
+    let cancelled: RunId | undefined;
     // A connected install can legitimately outlast a turn's idle budget. Only the
     // current request inside the host transfer may extend it, never a consent dialog.
     let terminal: boolean;
@@ -1144,13 +1166,14 @@ async function dispatch(
           if (!run) return false;
           failure = run.status === "failed";
           stopped = ["cancelled", "interrupted", "rolled_back"].includes(run.status);
+          cancelled = run.status === "cancelled" ? run.id : undefined;
           return ["completed", "failed", "cancelled", "interrupted", "rolled_back"].includes(
             run.status,
           );
         },
       });
     } while (!terminal && !signal.aborted && item.claimed && nativeTransferActive(item.signal));
-    if (stopped && !signal.aborted && session.withdrawn?.has(messageId))
+    if (cancelled && (await session.withdrawn?.get(cancelled)) && !signal.aborted)
       return await reconnect(session, item, signal, !session.mustAsk && authorized(session));
     if (stopped || !terminal) {
       if (!terminal && !signal.aborted) {
@@ -1420,11 +1443,12 @@ async function reconnect(session: Session, item: Item, signal: AbortSignal, chos
       void withdrawTurns(session, thread, signal, false);
       if (!(await askForAI(session, item, signal))) return false;
     }
-    await earlierPicks(session, item, signal);
     if (!(await withdrawTurns(session, thread, signal))) {
       stopUnsent(item);
       return false;
     }
+    // Last, because one just taken back may have been picked before this one.
+    await earlierPicks(session, item, signal);
   } finally {
     unwatch();
   }
