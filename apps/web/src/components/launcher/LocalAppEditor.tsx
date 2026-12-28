@@ -6,6 +6,8 @@ import {
   fulfillGuestFrameFocus,
   registerAppCaptureTarget,
 } from "@agent-native/shell";
+import { readBuildBeforeRemoval } from "./appThread";
+import { parseScopedThreadKey, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadRuntimeIsActive } from "@t3tools/client-runtime/state/shell";
 import { useRouter } from "@tanstack/react-router";
 import { T, useGT } from "gt-react";
@@ -48,6 +50,7 @@ import { Button } from "../ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "../ui/empty";
 import { MenuItem, MenuSeparator } from "../ui/menu";
 import {
+  attachBuildThread,
   canPublishApp,
   takeAppPublication,
   reviewAppListing,
@@ -207,6 +210,7 @@ export function LocalAppEditor({
   crossOriginIsolated = false,
   downloads = false,
   buildDraft,
+  buildThread,
   actionsHost,
   visible = true,
   chatVisible,
@@ -216,6 +220,7 @@ export function LocalAppEditor({
   crossOriginIsolated?: boolean | undefined;
   downloads?: boolean | undefined;
   buildDraft?: DraftId | undefined;
+  buildThread?: string | undefined;
   actionsHost: HTMLDivElement | null;
   visible?: boolean;
   chatVisible: boolean;
@@ -225,7 +230,7 @@ export function LocalAppEditor({
   const chat = useSourceChat();
   const router = useRouter();
   const target = useThreadRouteTarget();
-  const { active, sideChat, appPublication } = useLibrary();
+  const { active, sideChat, appPublication, panel, appPaneHidden, pickerOpen } = useLibrary();
   const attached = active === app.id && sideChat;
   const [draft, setDraft] = useState(
     buildDraft ?? (chatVisible && target?.kind === "draft" ? target.draftId : null),
@@ -239,16 +244,21 @@ export function LocalAppEditor({
   const thread = useQuietThreadShell(threadRef);
   const updateMetadata = useOrchestrationCommand(threadEnvironment.updateMetadata);
   const [rename, setRename] = useState<string | null>(null);
-  const [preview, setPreview] = useState("");
-  const [previewCoi, setPreviewCoi] = useState(false);
-  const [previewDownloads, setPreviewDownloads] = useState(false);
-  const [canSave, setCanSave] = useState(false);
+  const restored = !app.saved && app.hasPreview ? url : "";
+  const [preview, setPreview] = useState(restored);
+  const [previewCoi, setPreviewCoi] = useState(!!restored && crossOriginIsolated);
+  const [previewDownloads, setPreviewDownloads] = useState(!!restored && downloads);
+  const [canSave, setCanSave] = useState(!!restored);
   const [blockedUpdate, setBlockedUpdate] = useState(false);
   const [blocked, setBlocked] = useState(!!app.blocked);
   const restricted = blocked || blockedUpdate;
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- The app pane is hidden until its first preview loads.
+  useEffect(() => {
+    if (error && attached && !visible) toastManager.add({ type: "error", title: error });
+  }, [error, attached, visible]);
   const primary = usePrimaryEnvironmentId();
   const project = useProject(
     thread && threadRef
@@ -283,16 +293,39 @@ export function LocalAppEditor({
     });
   }
 
+  const promotedKey = buildDraft && promoted ? scopedThreadKey(promoted) : app.buildThread;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Persist the promoted chat with its workspace before the agent writes any files.
+  useEffect(() => {
+    if (
+      !promotedKey ||
+      blocked ||
+      buildThread ||
+      app.hasPreview ||
+      preview ||
+      url ||
+      app.saved ||
+      liveTab(app.id)?.app !== app
+    )
+      return;
+    void attachBuildThread(app, promotedKey).catch(() => {
+      toastManager.add({
+        type: "error",
+        title: gt`Couldn’t finish this step. Try again or review your changes.`,
+      });
+    });
+  }, [app, blocked, buildThread, promotedKey, preview, url, gt]);
+
   // A completed turn can be a question or a plan. Only a validated snapshot
   // from this draft's own promoted thread may open the preview.
   const buildRun =
     !blocked &&
-    buildDraft &&
+    !preview &&
+    !app.saved &&
+    buildThread &&
     chatVisible &&
     !writing &&
     target?.kind === "server" &&
-    promoted?.threadId === target.threadRef.threadId &&
-    promoted.environmentId === target.threadRef.environmentId &&
+    buildThread === scopedThreadKey(target.threadRef) &&
     !thread?.hasPendingApprovals &&
     !thread?.hasPendingUserInput &&
     thread?.latestRun?.status === "completed"
@@ -314,7 +347,7 @@ export function LocalAppEditor({
     setChecking(false);
     setCanSave(false);
     setVerified(null);
-    setPreview("");
+    if (app.saved) setPreview("");
     if (update) setBlockedUpdate(true);
     else setBlocked(true);
     return true;
@@ -333,7 +366,7 @@ export function LocalAppEditor({
         const draft = apps.find((item) => item.localId === id);
         if (!draft || draft.saved || draft.name === app.name || liveTab(app.id)?.app !== app)
           return;
-        updateLocalApp(draft, url, {
+        updateLocalApp({ ...app, name: draft.name }, url, {
           crossOriginIsolated: next.crossOriginIsolated,
           downloads: next.downloads,
         });
@@ -410,8 +443,10 @@ export function LocalAppEditor({
   useEffect(() => {
     if (!buildRun) return;
     let current = true;
-    if (requested.current?.run !== buildRun)
+    if (requested.current?.run !== buildRun) {
+      setError("");
       requested.current = { run: buildRun, edition: localAppEdition("localPreview", id) };
+    }
     void requested.current.edition.then(
       (edition) => {
         if (current) {
@@ -433,7 +468,7 @@ export function LocalAppEditor({
       current = false;
     };
   }, [buildRun, id, gt, recoverBuild, stopIfBlocked]);
-  const staged = buildDraft && ready?.run === buildRun ? ready.edition : null;
+  const staged = ready?.run === buildRun ? ready.edition : null;
   const acceptVerifiedPreview = useStableCallback((next: LocalAppEdition) => {
     acceptPreview(next);
   });
@@ -462,8 +497,14 @@ export function LocalAppEditor({
       }),
     [id, acceptVerifiedPreview, withdrawVerifiedPreview],
   );
+  const canReveal = active === app.id && panel === "chat" && !appPaneHidden && !pickerOpen;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- A blocked import needs the removal screen even if verification never produced a preview.
+  useEffect(() => {
+    if ((blocked || preview) && buildThread && canReveal && !app.saved)
+      revealBuiltApp(app.id, buildThread);
+  }, [preview, blocked, buildThread, canReveal, app.saved, app.id]);
   function revealPreview() {
-    if (!buildDraft || !staged || !revealBuiltApp(app.id, buildDraft)) return;
+    if (!staged || !buildThread || !revealBuiltApp(app.id, buildThread)) return;
     acceptPreview(staged);
   }
 
@@ -740,8 +781,10 @@ export function LocalAppEditor({
     switch (action) {
       case "localRemove":
         return requestConfirmDialog(
-          gt`Remove ${{ name: app.name }} from My Apps? Its source files will stay on this computer.`,
-          { variant: "destructive", confirmLabel: gt`Remove` },
+          app.saved
+            ? gt`Remove ${{ name: app.name }} from My Apps? Its source files will stay on this computer.`
+            : `${gt`Delete "${{ name: app.name }}"?`}\n${gt`The conversation stays with the thread. Files stay in their current folder.`}`,
+          { variant: "destructive", confirmLabel: app.saved ? gt`Remove` : gt`Delete` },
         );
       case "localDiscard":
         return requestConfirmDialog(
@@ -761,8 +804,41 @@ export function LocalAppEditor({
   function change(action: Change) {
     return run(
       async () => {
+        const discardDraft = !app.saved && (action === "localRemove" || action === "localDiscard");
+        // A blocked preview cannot be opened. Snapshot its identity before confirmation,
+        // and check the persisted chat even if a previous write lost its reply.
+        const draftState = discardDraft
+          ? await source({ action: "localDraftState", id })
+          : undefined;
+        const owner = draftState?.buildThread;
         if (action === "localSave") setCanSave(false);
         else if (!(await confirmChange(action))) return;
+        if (discardDraft && owner) {
+          const ref = parseScopedThreadKey(owner);
+          const latest = ref && (await readBuildBeforeRemoval(ref));
+          const active =
+            latest &&
+            (threadRuntimeIsActive(latest.runtime) ||
+              threadRuntimeIsActive(ref && readThreadShell(ref)?.runtime));
+          // A successful active-family lookup omits archived and deleted chats. RPC failures throw.
+          if (
+            !ref ||
+            active ||
+            (latest &&
+              threadRef &&
+              owner === scopedThreadKey(threadRef) &&
+              latest.latestRun?.runId !== thread?.latestRun?.runId) ||
+            liveTab(app.id)?.app !== app
+          ) {
+            toastManager.add({
+              type: "warning",
+              title: active
+                ? gt({ context: "agent status" })`Running`
+                : gt`Your edits changed. Review them again before discarding.`,
+            });
+            return;
+          }
+        }
         const attempt = ++generation.current;
         let changed = false;
         if (action === "localSave") {
@@ -781,8 +857,17 @@ export function LocalAppEditor({
           }
           changed = result.changed;
         } else {
+          const reviewedUrl =
+            staged?.url || verified?.url || preview || url || (blocked && draftState?.reviewedUrl);
           await source({
-            action: action === "localDiscard" && !app.saved ? "localRemove" : action,
+            action: discardDraft ? "localRemove" : action,
+            ...(discardDraft
+              ? {
+                  draftOnly: true,
+                  ...(reviewedUrl ? { reviewedUrl } : {}),
+                  ...(owner ? { buildThread: owner } : {}),
+                }
+              : {}),
             id,
           });
         }
@@ -874,9 +959,16 @@ export function LocalAppEditor({
 
   function bindChat(node: HTMLDivElement | null) {
     if (!node) return;
-    return registerMenuAction(`launcher.localChat.${app.id}`, () => {
+    const unregisterDelete = registerMenuAction(`launcher.deleteBuild.${app.id}`, () => {
+      if (!busy && !writing && !app.saved && attached) void change("localRemove");
+    });
+    const unregisterChat = registerMenuAction(`launcher.localChat.${app.id}`, () => {
       if (!busy) void run(toggleChat, gt`Could not open the app workspace.`);
     });
+    return () => {
+      unregisterChat();
+      unregisterDelete();
+    };
   }
   function options(publishing?: ReactNode) {
     return (

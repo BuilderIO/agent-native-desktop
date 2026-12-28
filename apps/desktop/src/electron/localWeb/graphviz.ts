@@ -1,6 +1,8 @@
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
 import { graphvizMods } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/graphvizMods.ts";
 
+declare const __GRAPHVIZ_LZ_STRING__: string;
+
 const commit = "ecaf161aade6111e60f49abf03a5442a6f6beec5";
 const folder = `GraphvizOnline-${commit}`;
 
@@ -26,6 +28,8 @@ export const GRAPHVIZ_STORAGE_WARNING_ATTR = "data-an-graphviz-storage-warning";
 export const graphvizPersistScript = `(() => {
   if (window.__anGraphvizPersistInstalled) return;
   window.__anGraphvizPersistInstalled = true;
+  ${typeof __GRAPHVIZ_LZ_STRING__ === "string" ? __GRAPHVIZ_LZ_STRING__ : ""}
+  if (typeof LZString !== "undefined") globalThis.LZString = LZString;
   const DOT_KEY = ${JSON.stringify(GRAPHVIZ_DRAFT_STORAGE_KEY)};
   const ENGINE_KEY = ${JSON.stringify(GRAPHVIZ_ENGINE_STORAGE_KEY)};
   const FORMAT_KEY = ${JSON.stringify(GRAPHVIZ_FORMAT_STORAGE_KEY)};
@@ -140,6 +144,27 @@ export const graphvizPersistScript = `(() => {
       if (doc && typeof doc.getValue === "function") return doc.getValue();
       return typeof editor.getValue === "function" ? editor.getValue() : "";
     };
+
+    // Upstream sends the private gateway URL and diagram to a URL shortener.
+    // Build the public viewer's compressed URL locally, using only the current graph.
+    const shareUrl = document.querySelector("#shareurl");
+    if (shareUrl && globalThis.LZString) {
+      // The upstream toolbar clips both Share and the link in a split pane.
+      const toolbar = document.querySelector("#options");
+      if (toolbar) toolbar.style.flexWrap = "wrap";
+      shareUrl.style.minWidth = "0";
+      document.querySelector("#share")?.addEventListener("click", (event) => {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        const url = new URL("https://dreampuf.github.io/GraphvizOnline/");
+        if (engineEl?.value) url.searchParams.set("engine", engineEl.value);
+        if (formatEl?.value) url.searchParams.set("format", formatEl.value);
+        url.searchParams.set("compressed", globalThis.LZString.compressToEncodedURIComponent(readDot()));
+        shareUrl.value = url.href;
+        shareUrl.style.display = "inline";
+        shareUrl.select();
+      }, true);
+    }
 
     const showStorageWarning = () => {
       if (!document.body || typeof document.createElement !== "function") return;
