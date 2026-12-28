@@ -348,19 +348,45 @@ it("checks for a website drawing before asking and reads it only with consent", 
   const [website, local] = screen.container.querySelectorAll("iframe");
   const confirm = vi.fn(async () => false);
   let state: true | "occupied" | false = true;
+  let visible = true;
+  const announceReady = () =>
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin: url.slice(0, -1),
+        source: local!.contentWindow,
+        data: { channel: "excalidraw:preview-ready" },
+      }),
+    );
   function answer(frame: HTMLIFrameElement, result: () => boolean | "occupied") {
     return vi
       .spyOn(frame.contentWindow!, "postMessage")
       .mockImplementation(
-        (message: { action: string }, origin: unknown, ports?: Transferable[]) => {
+        (
+          message: { action: string; channel: string; drawing?: string },
+          origin: unknown,
+          ports?: Transferable[],
+        ) => {
           expect(origin).toBe(frame.src.slice(0, -1));
+          if (message.channel === "excalidraw:preview-probe") {
+            expect(frame).toBe(local);
+            if (visible) announceReady();
+            return;
+          }
+          const drawing = JSON.stringify({ elements: [{ id: "rectangle" }] });
+          if (message.action === "read" && frame === website)
+            return (ports![0] as MessagePort).postMessage(drawing, []);
+          if (message.action === "insert" && frame === local)
+            return (ports![0] as MessagePort).postMessage(
+              visible && message.drawing === drawing,
+              [],
+            );
           expect(message.action).toBe("empty");
           (ports![0] as MessagePort).postMessage(result(), []);
         },
       );
   }
   using _website = answer(website!, () => state);
-  using _local = answer(local!, () => true);
+  using _local = answer(local!, () => visible);
   const copy = () => copyWebsiteDrawing(website!, local!, confirm);
   expect(await copy()).toBe("empty");
   state = false;
@@ -369,4 +395,17 @@ it("checks for a website drawing before asking and reads it only with consent", 
   state = "occupied";
   expect(await copy()).toBeUndefined();
   expect(confirm).toHaveBeenCalledOnce();
+  visible = false;
+  confirm.mockResolvedValueOnce(true);
+  _local.mockClear();
+  _website.mockClear();
+  const pendingCopy = copy();
+  expect(_local).toHaveBeenCalledExactlyOnceWith(
+    { channel: "excalidraw:preview-probe" },
+    url.slice(0, -1),
+  );
+  expect(_website).not.toHaveBeenCalled();
+  visible = true;
+  announceReady();
+  expect(await pendingCopy).toBe(true);
 });
