@@ -652,6 +652,7 @@ export const sourceRequest = Schema.Struct({
   waitMs: Schema.optional(Schema.Finite),
   retryStartup: Schema.optional(Schema.Boolean),
   reviewedPatch: Schema.optional(text),
+  inactivePreviewId: Schema.optional(text),
   chatSave: Schema.optional(
     Schema.Struct({
       thread: Schema.NonEmptyString.check(Schema.isMaxLength(2048)),
@@ -917,7 +918,12 @@ export function createSourceLauncher(
         id,
         {
           // Leave terminals and recording apps running until the user quits them.
-          canQuit: id !== "ghostty" && id !== "meetily" && id !== "openwhispr" && id !== "anarlog",
+          canQuit:
+            id !== "ghostty" &&
+            id !== "handy" &&
+            id !== "meetily" &&
+            id !== "openwhispr" &&
+            id !== "anarlog",
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
@@ -1548,9 +1554,11 @@ export function createSourceLauncher(
         );
         for (const { patch, entry, isLive, removeToUpdate, undoCard } of rows) {
           const id = spec.id + ":" + patch.sha256;
+          const packageId = "id" in patch ? patch.id : patch.mod?.id;
           result.push({
             appId: spec.id,
             id,
+            ...(packageId && { packageId }),
             name: patch.name,
             description: patch.description,
             patch: entry.text,
@@ -2277,6 +2285,7 @@ export function createSourceLauncher(
       page,
       retryStartup,
       reviewedPatch,
+      inactivePreviewId,
       chatSave,
       reviewedUrl,
       displayName,
@@ -3868,7 +3877,15 @@ export function createSourceLauncher(
       }
       switch (action) {
         case "editorStatus": {
-          const status = await editorEditions.status(id);
+          const edition = await editorEditions.status(id);
+          // The draft name is optional. Install and launch still enforce the safety record.
+          const pending = edition.preview
+            ? await safety.pending(id).catch(() => undefined)
+            : undefined;
+          const status = {
+            ...edition,
+            ...(pending?.title && { communityDraftTitle: pending.title }),
+          };
           // An earlier Desktop could publish the edition without updating its package.
           if (
             web &&
@@ -3951,8 +3968,11 @@ export function createSourceLauncher(
           return withEditionUrl(saved);
         }
         case "editorDiscard": {
-          const discarded = await editorEditions.discard(id, reviewedPatch);
-          await safety.discard(id);
+          const discarded =
+            inactivePreviewId !== undefined
+              ? await editorEditions.discardInactivePreview(id, inactivePreviewId)
+              : await editorEditions.discard(id, reviewedPatch);
+          if (!("dirty" in discarded && discarded.dirty)) await safety.discard(id);
           return withEditionUrl(discarded);
         }
         case "editorRollback": {

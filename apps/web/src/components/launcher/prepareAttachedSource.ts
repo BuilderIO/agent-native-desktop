@@ -57,12 +57,17 @@ const decisions = new Map<
   }
 >();
 
-function attachedAppTurn(
-  ref: ScopedThreadRef,
-  appId: string,
-  runId: AppSettingRequest["runId"],
-  operation: "setAppSetting" | "prepareSource",
-) {
+export function isScratchChatFolder(worktreePath: string, root: string) {
+  const child = workspaceRelativeFilePath(worktreePath, root);
+  return (
+    !!child &&
+    child !== "." &&
+    !child.includes("/") &&
+    worktreePath.length === root.length + 1 + child.length
+  );
+}
+
+function attachedAppTurn(ref: ScopedThreadRef, appId: string, runId: AppSettingRequest["runId"]) {
   const key = scopedThreadKey(ref);
   const tab = useLauncherThreads.getState().get(key);
   return () => {
@@ -82,10 +87,9 @@ function attachedAppTurn(
     )
       return null;
     if (chat.worktreePath) {
-      if (operation !== "setAppSetting") return null;
       const project = readProject({ environmentId: ref.environmentId, projectId: chat.projectId });
-      const child = workspaceRelativeFilePath(chat.worktreePath, project?.workspaceRoot);
-      if (!project?.isScratch || !child || child === "." || child.includes("/")) return null;
+      if (!project?.isScratch || !isScratchChatFolder(chat.worktreePath, project.workspaceRoot))
+        return null;
     }
     return chat;
   };
@@ -97,7 +101,7 @@ export async function setVisibleAppSetting(
   visible: () => boolean,
 ) {
   const { change, runId } = input;
-  const attached = attachedAppTurn(ref, change.app, runId, input.operation);
+  const attached = attachedAppTurn(ref, change.app, runId);
   const current = () => visible() && activeEditorChat() === change.app && !!attached();
   if (!current()) return false;
   const result =
@@ -113,7 +117,7 @@ export async function prepareAttachedSource(
   visible: () => boolean,
 ) {
   const { appId, projectId, runId, messageId } = input;
-  const attached = attachedAppTurn(ref, appId, runId, input.operation);
+  const attached = attachedAppTurn(ref, appId, runId);
   const key = scopedThreadKey(ref);
   const project = { environmentId: ref.environmentId, projectId };
   const root = readProject(project)?.workspaceRoot;

@@ -173,6 +173,10 @@ private func unlinkedExecutable(_ pid: pid_t) -> String? {
 
 MainActor.assumeIsolated {
     let args = CommandLine.arguments
+    if args.count >= 3 && args[1].hasPrefix("--handy-") {
+        print(HandySession.run(args))
+        exit(0)
+    }
     if args.count == 3 && args[1] == "--anarlog-in-use" {
         // The private bundle belongs to this user. Return only whether it is busy,
         // never other processes' paths. Reject incomplete snapshots.

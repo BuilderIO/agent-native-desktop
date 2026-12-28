@@ -635,8 +635,11 @@ it.each([
   },
 );
 
-const openWhisprWarning =
+const legacyWarning =
   "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr. Starting at login opens it without the notes you keep in Agent-Native.";
+
+const openWhisprWarning =
+  "Quit OpenWhispr first, then uninstall it from Agent-Native. Keep “Launch at login” off in OpenWhispr.";
 
 async function refusedRemoval(id: string, reason: string, expected: string, status: string) {
   const target = editors.find((entry) => entry.id === id)!;
@@ -661,6 +664,16 @@ async function refusedRemoval(id: string, reason: string, expected: string, stat
     const done = uninstallApp(target);
     const dialog = page.getByRole("alertdialog");
     await expect.element(dialog).toBeVisible();
+    if (id === "openwhispr")
+      expect(dialog.element().textContent).toContain(
+        "OpenWhispr and its tools will be removed. Your notes, settings and models stay on this Mac.",
+      );
+    const content = dialog.element().textContent;
+    expect(content?.includes("Launch on Startup")).toBe(id === "handy");
+    if (id === "handy") {
+      expect(content).toContain("history, settings, models and chats stay on this Mac");
+      expect(content).toContain("turn off Launch on Startup in Handy’s Advanced settings first");
+    }
     await dialog.getByRole("button", { name: "Uninstall", exact: true }).click();
     expect(await done).toBe(status);
     await expect.element(page.getByText(expected, { exact: true })).toBeVisible();
@@ -676,6 +689,7 @@ async function refusedRemoval(id: string, reason: string, expected: string, stat
 }
 
 it.each([
+  ["openwhispr", legacyWarning, openWhisprWarning],
   ["openwhispr", openWhisprWarning, openWhisprWarning],
   [
     "openwhispr",

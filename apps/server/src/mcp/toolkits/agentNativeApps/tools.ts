@@ -441,6 +441,7 @@ const EditSelectionTool = Tool.make("agent_native_edit_selection", {
 
 const PrepareSourceTool = Tool.make("agent_native_prepare_source", {
   ...shared,
+  dependencies: [...shared.dependencies, ManagedProjectFolders],
   description:
     "Prepare the attached Desktop source editor for a requested UI or behavior change, including follow-ups. Skip when supportsSourceEditing is false. Call before looking for files. No arguments. For document, drawing or data edits use the app's content tools instead. If preparation stops, do not try other tools or request more access.",
   parameters: Tool.EmptyParams,
@@ -721,6 +722,7 @@ const AppPublishAppTool = appTool(
 );
 const AppDevModeTool = Tool.make("app_switch_to_dev_mode", {
   ...shared,
+  dependencies: [...shared.dependencies, ManagedProjectFolders],
   description:
     "Prepare dev mode for a requested app change. Skip if supportsSourceEditing is false. Stop unless prepared. Edit only the returned workspace. For native profiles follow the returned instructions. For local source call agent_native_apply_source.",
   parameters: Schema.Struct({ app: LauncherApp }),

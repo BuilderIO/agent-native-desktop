@@ -86,6 +86,17 @@ function view(pending: ReadonlySet<string>, { website = false, drawer = true, bu
   );
 }
 
+it("offers manual Reopen immediately after cancelling a trial without refreshing the drawing", async () => {
+  host.close.mockClear();
+  host.restore.mockClear();
+  await using screen = await render(view(new Set(["cancelled-trial"])));
+  const reopen = screen.getByRole("button", { name: "Reopen" });
+  expect(reopen.query()).not.toBeNull();
+  expect(host.close).not.toHaveBeenCalled();
+  await reopen.click();
+  expect(host.restore).toHaveBeenCalledWith("excalidraw", true);
+});
+
 it("shows local refresh progress until the tab acknowledges the saved drawing", async () => {
   const pending = new Set([id]);
   await using screen = await render(view(pending));
