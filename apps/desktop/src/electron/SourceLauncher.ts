@@ -28,7 +28,13 @@ import {
 } from "./ModRepository.ts";
 import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
-import { createCommunitySafety, patchSha, type CommunityModOrigin } from "./CommunitySafety.ts";
+import {
+  BlockedModError,
+  ModCheckUnavailable,
+  createCommunitySafety,
+  patchSha,
+  type CommunityModOrigin,
+} from "./CommunitySafety.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createDeveloperToolsApps, isDeveloperToolAppId } from "./DeveloperToolsApps.ts";
 import { createAppTab } from "./AppTab.ts";
@@ -191,14 +197,22 @@ import * as Schema from "effect/Schema";
 import { AppSetting, reviewedCommands } from "@t3tools/contracts";
 import { plannotatorTextSizeScript } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 import { msg } from "gt-i18n";
-import { CheckpointConflictError } from "./Checkpoints.ts";
+import { CheckpointConflictError, CheckpointUnverifiedError } from "./Checkpoints.ts";
 
 const isReviewedCommand = Schema.is(Schema.Literals(reviewedCommands));
 const isMeetilyModelsRequired = Schema.is(MeetilyModelsRequired);
 
 // A version that no longer fits is an answer the History list shows, not a failure.
+const isBlockedMod = Schema.is(BlockedModError);
+const isModCheckUnavailable = Schema.is(ModCheckUnavailable);
+const isUnverified = Schema.is(CheckpointUnverifiedError);
 const isCheckpointConflict = Schema.is(CheckpointConflictError);
-function conflictReply(error: unknown): { conflict: true } {
+function conflictReply(
+  error: unknown,
+): { conflict: true } | { restoreBlocked: true } | { restoreIssue: "unverified" | "offline" } {
+  if (isModCheckUnavailable(error)) return { restoreIssue: "offline" };
+  if (isUnverified(error)) return { restoreIssue: "unverified" };
+  if (isBlockedMod(error)) return { restoreBlocked: true };
   if (isCheckpointConflict(error)) return { conflict: true };
   throw error;
 }
@@ -515,6 +529,7 @@ export const sourceRequest = Schema.Struct({
     "modFitSource",
     "modReport",
     "modRevoked",
+    "modTrialBlocked",
     "githubImport",
     "githubStatus",
     "githubUpdate",
@@ -689,6 +704,7 @@ export const sourceRequest = Schema.Struct({
   waitMs: Schema.optional(Schema.Finite),
   retryStartup: Schema.optional(Schema.Boolean),
   reviewedPatch: Schema.optional(text),
+  trialId: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   inactivePreviewId: Schema.optional(text),
   chatSave: Schema.optional(
     Schema.Struct({
@@ -852,7 +868,11 @@ export function createSourceLauncher(
     env: cliEnvironment,
   });
   const modReview = createModReview(NodePath.join(root, "review-receipts"), transport);
-  const safety = createCommunitySafety(root, transport);
+  const safety = createCommunitySafety(root, transport, async (id) => {
+    if (id === "t3") return editions.savedModVersion();
+    if (id === "mailcraft-browser") return browserMail?.savedModVersion("mailcraft");
+    return editorEditions.savedModVersion(id);
+  });
   const fullSource = createFullSourceImports({
     checkRevoked: safety.checkRevoked,
     checkAppRevoked: checkRevokedStrict,
@@ -1052,9 +1072,12 @@ export function createSourceLauncher(
         basePatchesDir: editorModsDir,
         servingEdition: packages?.servingEdition,
         keepUnfinishedOnRemove: true,
+        community: safety,
+        browserMail: true,
       })
     : undefined;
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
+    community: safety,
     resolveSpec(id) {
       const spec = editorSourceById(id);
       return mailcraft && spec?.id === "mailcraft" && spec.kind === "rust-trunk"
@@ -1062,7 +1085,10 @@ export function createSourceLauncher(
         : spec;
     },
     async beforeEditionSwitch(id) {
-      if (id === "mailcraft") await mailcraft?.requireClosed();
+      if (id === "mailcraft") {
+        await splitMail();
+        await mailcraft?.requireClosed();
+      }
     },
     livePatch: liveMods.patch,
     preparePresenton: (workspace, node) => preparePresenton(workspace, presentonRoot, node),
@@ -1081,6 +1107,104 @@ export function createSourceLauncher(
   });
   const packageEditions = (id: string) =>
     id === "mailcraft" && browserMail ? browserMail : editorEditions;
+  // Only launch paths use this gate. Status, rollback and the verified original stay available.
+  const stockSessions = new Map<string, symbol>();
+  const blockedSessions = new Map<string, symbol>();
+  // A missing dirty-probe reply never proves that the pane is empty. Once the
+  // protocol has resolved any edition (including stock), always ask before replacing it.
+  const firstDocument = new Map<string, "blocked" | "resolved">();
+  const placements = new Map<string, symbol>();
+  async function confirmBlockedClose(id: string, owner?: Electron.WebContents) {
+    if (id !== "opencode" && id !== "actual-budget") return true;
+    const { m } = await import("../i18n/messages.ts");
+    return showSetupDialog(
+      {
+        type: "warning",
+        message:
+          id === "opencode"
+            ? m(msg("Close OpenCode? Running agents may be interrupted."))
+            : m(msg("Close Actual Budget? Unsaved changes may be lost.")),
+        buttons: [m(msg("Continue")), m(msg("Cancel"))],
+        defaultId: 1,
+        cancelId: 1,
+      },
+      owner,
+    );
+  }
+  // A restore replaces the saved origin list. Quarantine a withdrawn session
+  // before losing that evidence, without closing unsaved work or a replacement tab.
+  async function protectRunningTab(app: string) {
+    const running = tabs.get(app);
+    const token = running?.sessionToken?.();
+    if (
+      !running ||
+      !token ||
+      stockSessions.get(app) === token ||
+      blockedSessions.get(app) === token
+    )
+      return;
+    try {
+      await safety.assertAllowed(app, false, editorEditions.previewActive(app));
+    } catch (error) {
+      if (!isBlockedMod(error) || running.sessionToken?.() !== token) return;
+      blockedSessions.set(app, token);
+      placements.delete(app);
+      running.hideSession?.(token);
+    }
+  }
+  async function splitMail() {
+    const browser = await browserMail?.modVersion("mailcraft");
+    if (browser)
+      await safety.separateBrowserMail(
+        browser,
+        await editorEditions.modVersion("mailcraft"),
+        await browserMail?.modVersion("mailcraft", true),
+        await editorEditions.modVersion("mailcraft", true),
+      );
+  }
+  async function currentEdition(app: string) {
+    if (app === "t3") return editions.phoneVersion();
+    if (app === "mailcraft-browser") return browserMail?.modVersion("mailcraft");
+    if (app === "mailcraft") await splitMail();
+    return editorEditions.modVersion(app);
+  }
+  async function revokedMods(id?: string) {
+    if (!id || id === "mailcraft") await splitMail();
+    const blocked = await safety.revokedInstalls(
+      currentEdition,
+      id === "mailcraft" ? undefined : id,
+    );
+    return blocked.filter(
+      (item) => !id || item.app === id || (id === "mailcraft" && item.app === "mailcraft-browser"),
+    );
+  }
+  async function checkSavedMods(app: string) {
+    if (await currentEdition(app)) await safety.assertAllowed(app);
+  }
+  async function afterRollback(app: string, before: string | undefined) {
+    const after = await currentEdition(app);
+    if (!after) await safety.removed(app);
+    else if (before && before !== after) await safety.rolledBack(app, before);
+  }
+  async function launchEdition(id: string, editions = editorEditions) {
+    const active = await editions.activeDist(id);
+    if (active && !active.original) {
+      if (id === "mailcraft") await splitMail();
+      await safety.assertAllowed(
+        editions === browserMail ? "mailcraft-browser" : id,
+        false,
+        active.preview,
+      );
+    }
+    return active;
+  }
+  // A separate request for the original's assets says nothing about the running tab.
+  async function launchTabEdition(id: string) {
+    const session = tabs.get(id)?.sessionToken?.();
+    const active = await launchEdition(id);
+    if (session && (!active || active.original)) stockSessions.set(id, session);
+    return active;
+  }
   const openDesign = createOpenDesignRuntime(NodePath.join(root, "opendesign"));
   function runtimeHandler(id: string, dist: string) {
     if (id !== "opendesign" && id !== "presenton") return undefined;
@@ -1095,11 +1219,11 @@ export function createSourceLauncher(
   }
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
     onFallback: () => reportFallback("HyperFrames"),
-    activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
+    activeFrontendDist: () => launchTabEdition("hyperframes"),
   });
   const opencode = createOpenCode(NodePath.join(root, "opencode"), {
     onFallback: () => reportFallback("OpenCode"),
-    activeFrontendDist: () => editorEditions.activeDist("opencode"),
+    activeFrontendDist: () => launchTabEdition("opencode"),
   });
   const codeServerProjects = createCodeServerProjectStore<Electron.WebContents>(
     NodePath.join(root, "code-server"),
@@ -1125,6 +1249,7 @@ export function createSourceLauncher(
         readonly expectedSession?: symbol;
       }): Promise<boolean | void>;
       sessionToken?(): symbol | undefined;
+      hideSession?(token: symbol): void;
       unsavedTarget?(): UnsavedViewTarget | undefined;
       checkUnsaved?(): Promise<boolean | undefined>;
     }
@@ -1144,18 +1269,18 @@ export function createSourceLauncher(
     tabs.set(
       "actual-budget",
       createActualBudget(NodePath.join(root, "actual-budget"), () =>
-        editorEditions.activeDist("actual-budget"),
+        launchTabEdition("actual-budget"),
       ),
     );
     tabs.set(
       "pireel",
-      createPireel(NodePath.join(root, "pireel"), () => editorEditions.activeDist("pireel")),
+      createPireel(NodePath.join(root, "pireel"), () => launchTabEdition("pireel")),
     );
     tabs.set(
       "opendaw",
       createOpenDaw({
         root: NodePath.join(root, "opendaw"),
-        activeDist: () => editorEditions.activeDist("opendaw"),
+        activeDist: () => launchTabEdition("opendaw"),
       }),
     );
   }
@@ -1181,12 +1306,17 @@ export function createSourceLauncher(
   ]);
   const appearance = createT3AppearanceStore(NodePath.join(root, "t3-host"));
   let t3WaitingSince = 0;
-  const editions = createSourceEditions(NodePath.join(root, "t3-source"), undefined, (waiting) => {
-    if (!waiting && !t3WaitingSince) return;
-    // oxlint-disable-next-line effecttsgo/global-date -- The elapsed timer shows wall time since the wait began.
-    t3WaitingSince = waiting ? Date.now() : 0;
-    reportGetStage("t3", waiting ? "waiting" : null, t3WaitingSince);
-  });
+  const editions = createSourceEditions(
+    NodePath.join(root, "t3-source"),
+    undefined,
+    (waiting) => {
+      if (!waiting && !t3WaitingSince) return;
+      // oxlint-disable-next-line effecttsgo/global-date -- The elapsed timer shows wall time since the wait began.
+      t3WaitingSince = waiting ? Date.now() : 0;
+      reportGetStage("t3", waiting ? "waiting" : null, t3WaitingSince);
+    },
+    safety,
+  );
   const phoneEditors = ["excalidraw", "jspaint", ...(posthogPhone ? ["posthog"] : [])];
   // The Store's installed apps live in the window, which reports them here.
   let installedOnMac: ReadonlyArray<string> = [];
@@ -1221,6 +1351,7 @@ export function createSourceLauncher(
       return result;
     },
     async ({ id, version }) => {
+      if (id === "t3" || phoneEditors.includes(id)) await checkSavedMods(id);
       if (id === "t3" && t3Supported) {
         const { files, clientDir } = await editions.phoneAssets(version);
         return { files, guest: await host.phoneSession(clientDir) };
@@ -1258,6 +1389,7 @@ export function createSourceLauncher(
       if (disposed) return;
       if (!standaloneRoot) throw new Error("Install Agent Native in Applications first.");
       const clientDir = await editions.current();
+      if (clientDir) await safety.assertAllowed("t3");
       if ((await editions.status({ clientDir })).reopenRequired)
         throw new Error("The saved T3 edition is unavailable.");
       const result = await buildT3Standalone({
@@ -1279,7 +1411,11 @@ export function createSourceLauncher(
   async function standaloneStatus() {
     const enabled = !!standaloneRoot && t3Supported && (await isT3Standalone(standaloneAppPath()));
     if (!enabled) return { enabled };
-    const clientDir = await editions.current();
+    const clientDir = await editions.current().catch((error: unknown) => {
+      if (isBlockedMod(error)) return null;
+      throw error;
+    });
+    if (clientDir === null) return { enabled, updatePending: false, reopenBlocked: true };
     const updatePending = await standaloneUpdatePending(standaloneAppPath(), clientDir);
     return { enabled, updatePending, reopenBlocked: !!standaloneRetry };
   }
@@ -1394,7 +1530,7 @@ export function createSourceLauncher(
     onClientFailure?: (error: unknown) => Promise<void>,
   ) {
     if (closeRequested) return;
-    if (path) await safety.assertAllowed("t3");
+    if (path) await safety.assertAllowed("t3", false, preview);
     refreshSidebar = undefined;
     openingCustomClient = !!path;
     view ??= createT3View(
@@ -1807,7 +1943,10 @@ export function createSourceLauncher(
             ),
           ),
         );
-      } else await editorEditions.applyReviewed(appId, change);
+      } else {
+        if (change.operation === "undo") await protectRunningTab(appId);
+        await editorEditions.applyReviewed(appId, change);
+      }
     },
   });
   function requireMod(mod: unknown) {
@@ -2024,6 +2163,7 @@ export function createSourceLauncher(
       if (!automatic || (current?.updatePending && !current.preview && !current.skipAutomatic)) {
         if (automatic) reportReplay("running");
         try {
+          await checkSavedMods("t3");
           const outcome = await editions.upgrade(automatic);
           if (outcome === "skipped") return false;
         } catch (error) {
@@ -2135,10 +2275,12 @@ export function createSourceLauncher(
                 void activatePending();
               }
             } else {
+              await protectRunningTab(app);
               await editorEditions.restorePersonal(app, source, before);
             }
             return true;
           },
+          safety,
         ).then((personal) => ({ personal }));
       return input.operation === "restore" ? withLocalModWork(sync) : sync();
     }
@@ -2260,6 +2402,7 @@ export function createSourceLauncher(
       case "teamList":
       case "modDirectory":
       case "modReport":
+      case "modTrialBlocked":
       case "modRevoked":
       case "modRefresh":
       case "blenderStatus":
@@ -2389,6 +2532,7 @@ export function createSourceLauncher(
       retryStartup,
       reviewedPatch,
       inactivePreviewId,
+      trialId,
       chatSave,
       reviewedUrl,
       draftOnly,
@@ -2504,29 +2648,14 @@ export function createSourceLauncher(
       await safety.check(fitPatch, origin);
       return fitPatch;
     }
-    /** Records the community origin before the draft changes, so later builds are rechecked. */
-    async function stageCommunityDraft<T>(
-      app: string,
-      origin: CommunityModOrigin,
-      stage: () => Promise<T>,
-    ) {
-      const previous = await safety.pending(app);
-      await safety.begin(app, origin);
-      try {
-        return await stage();
-      } catch (error) {
-        await (previous ? safety.begin(app, previous) : safety.discard(app));
-        throw error;
-      }
-    }
     /** The final diff is what runs. It passes the fixed checks again right before that. */
     async function recheckCommunity(app: string, patch: () => Promise<string> | string) {
       const origin = await safety.pending(app);
-      await safety.assertAllowed(app);
+      await checkSavedMods(app);
       if (origin) {
         const finalPatch = await patch();
         await safety.check(finalPatch, origin);
-        await safety.begin(app, { ...origin, finalSha: patchSha(finalPatch) });
+        await safety.checked(app, origin, finalPatch);
       }
       return !!origin;
     }
@@ -2991,7 +3120,7 @@ export function createSourceLauncher(
       if (!mailcraft || !owner) throw new Error(m(msg("MailCraft for Mac requires a Mac window.")));
       if (action === "mailcraftPreviousMailbox" && !mailboxId)
         return { mailcraftCopies: await mailcraft.listMailboxes() };
-      const active = await editorEditions.activeDist("mailcraft");
+      const active = await launchEdition("mailcraft");
       if (!active) throw new Error(m(msg("Install MailCraft first.")));
       if (active.preview)
         throw new Error(m(msg("Keep or discard your MailCraft changes before opening the app.")));
@@ -3346,10 +3475,25 @@ export function createSourceLauncher(
       }
       return { fitSource: { patch: mod.patch, files } };
     }
-    const currentEdition = (app: string) =>
-      app === "t3" ? editions.phoneVersion() : editorEditions.phoneVersion(app);
+    if (action === "modTrialBlocked") {
+      if (!id) throw new Error("Choose an app.");
+      const pending = await safety.pending(id);
+      if (!pending || (trialId && !editorEditions.previewActive(id)))
+        return { blocked: false, ...(trialId && { trialEnded: true }) };
+      try {
+        await safety.assertInstalledAllowed([pending]);
+        return { blocked: false };
+      } catch (error) {
+        if (isBlockedMod(error)) return { blocked: true };
+        throw error;
+      }
+    }
     if (action === "modRevoked")
-      return { revoked: await safety.revokedInstalls(currentEdition, id) };
+      return {
+        revoked: (await revokedMods(id)).map((item) =>
+          item.app === "mailcraft-browser" ? { ...item, app: "mailcraft", browser: true } : item,
+        ),
+      };
     if (
       action === "productionBuild" ||
       action === "standaloneOpen" ||
@@ -3358,10 +3502,30 @@ export function createSourceLauncher(
       action === "editorUpgrade" ||
       action === "editorInstall"
     )
-      await safety.assertAllowed(id ?? "t3");
+      await checkSavedMods(id ?? "t3");
     if ((action === "editorRollback" || action === "rollback") && reviewedDigest) {
       const app = action === "rollback" ? "t3" : id;
-      const blocked = await safety.revokedInstalls(currentEdition, app);
+      const blocked = await revokedMods(app);
+      if (app === "mailcraft" && browserMail && checkpointId === "original") {
+        if (
+          !blocked.some((item) => item.app === "mailcraft-browser" && item.sha === reviewedDigest)
+        )
+          throw new Error("The saved version changed. Refresh Apps & Mods.");
+        await browserMail.ensureTools(app, (plan) => confirmEditorSetup(plan, owner));
+        return await browserMail.restoreCheckpoint(app, "original");
+      }
+      if (
+        app === "mailcraft" &&
+        browserMail &&
+        blocked.some(
+          (item) => item.app === "mailcraft-browser" && item.latest && item.sha === reviewedDigest,
+        )
+      ) {
+        const before = await currentEdition("mailcraft-browser");
+        const result = await browserMail.rollback(app);
+        await afterRollback("mailcraft-browser", before);
+        return result;
+      }
       if (!blocked.some((item) => item.app === app && item.latest && item.sha === reviewedDigest))
         throw new Error("The saved version changed. Refresh Apps & Mods.");
     }
@@ -4186,6 +4350,15 @@ export function createSourceLauncher(
           : artcraftCatalog.find((app) => app.id === id)?.web;
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
+        // A blocked backup cannot run, but the person still needs status and recovery actions.
+        if (action === "editorStatus")
+          return editionUrl(reply).catch((error: unknown) => {
+            if (isBlockedMod(error)) return reply;
+            throw error;
+          });
+        return editionUrl(reply);
+      }
+      async function editionUrl<T extends object>(reply: T) {
         if (mailcraft && id === "mailcraft")
           return {
             ...reply,
@@ -4272,39 +4445,40 @@ export function createSourceLauncher(
         case "editorApplyDraft": {
           if (!expectedWorkspace || !reviewedPatch || installer.active(id))
             throw new Error("Review the changes before building.");
-          const community = await recheckCommunity(id, () => reviewedPatch);
+          await recheckCommunity(id, () => reviewedPatch);
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
           await editorEditions.applyDraft(id, expectedWorkspace, reviewedPatch, chatSave);
-          if (community) await safety.keep(id, await currentEdition(id));
           return { applied: true };
         }
         case "editorPreview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");
-          await recheckCommunity(id, () => reviewedPatch);
+          const community = await recheckCommunity(id, () => reviewedPatch);
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
           const built = await editorEditions.preview(id, reviewedPatch);
           return withEditionUrl({
             ...(await editorEditions.status(id)),
             editionId: built.editionId,
+            ...(community && { trialId: built.editionId }),
           });
         }
         case "editorSave": {
-          const community = await recheckCommunity(id, () => editorEditions.diff(id));
+          await recheckCommunity(id, () => editorEditions.diff(id));
           const saved = await editorEditions.save(id);
-          if (community) await safety.keep(id, await currentEdition(id));
           return withEditionUrl(saved);
         }
         case "editorDiscard": {
+          const activeTrial = editorEditions.previewActive(id) && !!(await safety.pending(id));
+          if (activeTrial) await protectRunningTab(id);
           const discarded =
             inactivePreviewId !== undefined
               ? await editorEditions.discardInactivePreview(id, inactivePreviewId)
-              : await editorEditions.discard(id, reviewedPatch);
-          if (!("dirty" in discarded && discarded.dirty)) await safety.discard(id);
-          return withEditionUrl(discarded);
+              : await editorEditions.discard(id, reviewedPatch, trialId);
+          return withEditionUrl({ ...discarded, ...(activeTrial && { trialEnded: true }) });
         }
         case "editorRollback": {
+          await protectRunningTab(id);
           const before = await currentEdition(id);
           let restoredPackage = false;
           if (web && packages) {
@@ -4318,8 +4492,11 @@ export function createSourceLauncher(
           const result = restoredPackage
             ? await editorEditions.status(id)
             : await editorEditions.rollback(id);
-          if (before && before !== (await currentEdition(id))) await safety.rolledBack(id, before);
-          return withEditionUrl(result);
+          await afterRollback(id, before);
+          const reply = await withEditionUrl(result);
+          return reviewedDigest && web && firstDocument.get(id) === "blocked"
+            ? { ...reply, blockedBeforeOpen: true }
+            : reply;
         }
         case "editorEnsureOriginal":
           await editorEditions.ensureOriginal(id);
@@ -4335,9 +4512,14 @@ export function createSourceLauncher(
           if (!checkpointId) throw new Error("Choose a version to restore.");
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
-          return await editorEditions
+          await protectRunningTab(id);
+          const blank = web && firstDocument.get(id) === "blocked";
+          const reply = await editorEditions
             .restoreCheckpoint(id, checkpointId)
             .then(withEditionUrl, conflictReply);
+          return blank && firstDocument.get(id) === "blocked"
+            ? { ...reply, blockedBeforeOpen: true }
+            : reply;
         }
         case "editorShare":
           // Only the saved edition is ever offered, never the live draft.
@@ -4359,8 +4541,13 @@ export function createSourceLauncher(
           const origin = originOf(item as SourceModPackage);
           await safety.check(item.patch, origin);
           if (!(await allowUntested(id, origin, owner))) return setupReply("cancelled");
-          const patch = await stageCommunityDraft(id, origin, () =>
-            editorEditions.stageImported(id, item.patch, item.base),
+          const patch = await editorEditions.stageImported(
+            id,
+            item.patch,
+            item.base,
+            undefined,
+            false,
+            origin,
           );
           return { item, patch };
         }
@@ -4387,8 +4574,13 @@ export function createSourceLauncher(
           if (owner.isDestroyed()) return setupReply("cancelled");
           const { mod: item, origin } = await chosenCommunityMod(id);
           const input = await communityInput(item, origin);
-          const patch = await stageCommunityDraft(id, origin, () =>
-            editorEditions.stageImported(id, input, item.base, undefined, fit),
+          const patch = await editorEditions.stageImported(
+            id,
+            input,
+            item.base,
+            undefined,
+            fit,
+            origin,
           );
           return { item, patch };
         }
@@ -4420,10 +4612,13 @@ export function createSourceLauncher(
           await safety.check(pkg.patch, origin);
           if (!(await allowUntested(id, origin, owner))) return setupReply("cancelled");
           await requireCurrent();
-          const result = await stageCommunityDraft(id, origin, () =>
-            editorEditions.stageTeam(id, pkg.patch, pkg.base, teamUpdate(entry)),
+          const result = await editorEditions.stageTeam(
+            id,
+            pkg.patch,
+            pkg.base,
+            teamUpdate(entry),
+            origin,
           );
-          if (result.tag !== "Staged") await safety.discard(id);
           return {
             item: pkg,
             patch: result.patch,
@@ -4533,7 +4728,16 @@ export function createSourceLauncher(
           target: entry.unsavedTarget?.(),
         }));
       if (!force && owner && !owner.isDestroyed()) {
-        const host = Electron.BrowserWindow.fromWebContents(owner);
+        for (const [app, token] of blockedSessions) {
+          if (
+            ids.includes(app) &&
+            tabs.get(app)?.sessionToken?.() === token &&
+            !(await confirmBlockedClose(app, owner))
+          )
+            return { closed: false };
+        }
+        const { BrowserWindow } = await import("electron");
+        const host = BrowserWindow.fromWebContents(owner);
         const targets = captured
           .map((item) => item.target)
           .filter((item): item is UnsavedViewTarget => !!item);
@@ -4566,6 +4770,14 @@ export function createSourceLauncher(
     const tab = id && tabs.get(id);
     if (tab) {
       if (action === "close") {
+        const token = tab.sessionToken?.();
+        if (
+          !force &&
+          token &&
+          blockedSessions.get(id) === token &&
+          (!(await confirmBlockedClose(id, owner)) || tab.sessionToken?.() !== token)
+        )
+          return { closed: false };
         const closed =
           (await tab.close(
             force
@@ -4574,9 +4786,61 @@ export function createSourceLauncher(
           )) !== false;
         return { closed };
       } else if (action === "open" && owner) {
+        // An already running tab returns its current session without resolving its edition.
+        const token = tab.sessionToken?.();
+        if (token && stockSessions.get(id) !== token && editorEditions.supported(id)) {
+          try {
+            await safety.assertAllowed(id, false, editorEditions.previewActive(id));
+          } catch (error) {
+            if (!isBlockedMod(error) || tab.sessionToken?.() !== token) throw error;
+            blockedSessions.set(id, token);
+            placements.delete(id);
+            tab.hideSession?.(token);
+            if (id === "opencode" || id === "actual-budget") throw error;
+            // Don't leave a withdrawn guest visible or close a replacement tab. Respect unsaved work.
+            if (await tab.close({ confirm: true, expectedSession: token })) {
+              await launchEdition(id);
+              return tab.open(owner);
+            }
+            throw error;
+          }
+          if (blockedSessions.get(id) === token) {
+            // The saved edition is clean again. The hidden process still runs
+            // the withdrawn code, so never return it as the newly opened app.
+            if (
+              tab.sessionToken?.() !== token ||
+              !(await confirmBlockedClose(id, owner)) ||
+              tab.sessionToken?.() !== token ||
+              !(await tab.close({ confirm: true, expectedSession: token }))
+            )
+              return { cancelled: true };
+            await launchEdition(id);
+          }
+        }
         return tab.open(owner);
       } else if (action === "bounds" && owner) {
         if (still) return { still: await pictureOf(tab.capture(owner)) };
+        const token = tab.sessionToken?.();
+        // An old answer must never bring back a tab hidden or replaced during the check.
+        if (!rect) placements.delete(id);
+        else if (token && stockSessions.get(id) !== token && editorEditions.supported(id)) {
+          const placement = Symbol(id);
+          placements.set(id, placement);
+          if (blockedSessions.get(id) === token) return { blocked: true };
+          try {
+            await safety.assertAllowed(id, true, editorEditions.previewActive(id));
+          } catch (error) {
+            if (placements.get(id) !== placement || tab.sessionToken?.() !== token) return {};
+            if (isBlockedMod(error)) {
+              blockedSessions.set(id, token);
+              tab.hideSession?.(token);
+              return { blocked: true };
+            }
+            // Keep the existing view usable through a temporary failure. This moves
+            // only this live session. New sessions still go through launchEdition.
+          }
+          if (placements.get(id) !== placement || tab.sessionToken?.() !== token) return {};
+        }
         if (separate && id === "code-server") tab.bounds(owner, rect ?? null, true);
         else tab.bounds(owner, rect ?? null);
       } else throw new Error("Invalid app tab request.");
@@ -4927,9 +5191,7 @@ export function createSourceLauncher(
           installing = undefined;
           const origin = current?.origin ?? unlisted;
           const expected = origin
-            ? await stageCommunityDraft("t3", origin, () =>
-                current && fit ? editions.apply(input, true, true) : editions.apply(input, true),
-              )
+            ? await editions.apply(input, true, !!(current && fit), origin)
             : await editions.apply(input, true);
           const patch = await editions.diff();
           if (gitDir && patch === expected && reviewed?.some((entry) => entry.patch === item.patch))
@@ -4957,13 +5219,12 @@ export function createSourceLauncher(
             installer.active("t3")
           )
             throw new Error("Review the changes before building.");
-          const community = await recheckCommunity("t3", () => reviewedPatch);
+          await recheckCommunity("t3", () => reviewedPatch);
           const setupIssue = await setup();
           if (setupIssue) return { setupIssue };
           const clientDir = await editions.applyDraft(expectedWorkspace, reviewedPatch);
           await publishT3Client(clientDir);
           appliedDraft = true;
-          if (community) await safety.keep("t3", await currentEdition("t3"));
           return { applied: true };
         }
         case "preview": {
@@ -4985,9 +5246,8 @@ export function createSourceLauncher(
         }
         case "save":
           if (!previewing) throw new Error("Preview this change before saving.");
-          const community = await recheckCommunity("t3", () => editions.diff());
+          await recheckCommunity("t3", () => editions.diff());
           await editions.save();
-          if (community) await safety.keep("t3", await currentEdition("t3"));
           await refreshStandalone(true);
           if (installing) await team.installed(installing.item);
           installing = undefined;
@@ -4995,10 +5255,16 @@ export function createSourceLauncher(
           previewing = false;
           break;
         case "rollback": {
+          if (reviewedDigest && (host.workActive() || previewing || installer.active("t3")))
+            return { reopenBlocked: true };
           const before = await currentEdition("t3");
           await editions.rollback();
-          if (before && before !== (await currentEdition("t3")))
-            await safety.rolledBack("t3", before);
+          await afterRollback("t3", before);
+          if (reviewedDigest) {
+            if (!(await safety.revokedInstalls(currentEdition, "t3")).length)
+              await publishT3Client(await editions.current());
+            return {};
+          }
           await refreshStandalone(true);
           installing = undefined;
           await production();
@@ -5021,12 +5287,13 @@ export function createSourceLauncher(
           appliedDraft = true;
           return { applied: true };
         }
-        case "discard":
-          await editions.discard(reviewedPatch);
-          await safety.discard("t3");
+        case "discard": {
+          const discarded = await editions.discard(reviewedPatch);
           installing = undefined;
           if (previewing) await production();
+          if (discarded?.dirty) return { ...(await details()), dirty: true };
           break;
+        }
         case "pop":
           view?.popOut();
           break;
@@ -5226,6 +5493,8 @@ export function createSourceLauncher(
         if (id === "mailcraft" && browserMail) await editorEditions.remove(id);
         if (spec) await stockDownloads.remove(spec);
         await packageEditions(id).remove(id);
+        await safety.removed(id);
+        if (id === "mailcraft" && browserMail) await safety.removed("mailcraft-browser");
         await styles.remove(id);
       });
     },
@@ -5256,6 +5525,7 @@ export function createSourceLauncher(
         (await builds.paused(context.id))
       )
         throw new Error("Resume automatic builds or update the saved edition in Mods first.");
+      if (current.saved) await checkSavedMods(context.id);
       await editorEditions.upgrade(context.id, context.automatic);
     },
     async beforeEditorRollback(context: {
@@ -5298,11 +5568,14 @@ export function createSourceLauncher(
     },
     async editorEdition(id: string, packageVersion?: string) {
       if (isolatedEditions.has(id)) return undefined;
-      await safety.assertAllowed(id);
       const editions = packageEditions(id);
       const spec = editorSourceById(id);
       if (editions.supported(id)) {
-        const active = await editions.activeDist(id);
+        const active = await launchEdition(id, editions).catch((error: unknown) => {
+          if (isBlockedMod(error) && !firstDocument.has(id)) firstDocument.set(id, "blocked");
+          throw error;
+        });
+        firstDocument.set(id, "resolved");
         if (active) {
           if (packageVersion && active.version && active.version !== packageVersion) {
             reportFallback(editorSourceById(id)?.name ?? id);
