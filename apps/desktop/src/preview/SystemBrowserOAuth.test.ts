@@ -78,6 +78,14 @@ describe("system browser OAuth", () => {
     expect(
       isOAuthStartRequest(`${APP}/dispatch/_agent-native/google/auth-url?desktop=1`, APP),
     ).toBe(true);
+    for (const provider of ["zoom", "slack", "github"]) {
+      expect(
+        isOAuthStartRequest(
+          `${APP}/calendar-2/_agent-native/connections/oauth/${provider}/start`,
+          APP,
+        ),
+      ).toBe(false);
+    }
     expect(isOAuthStartRequest("https://evil.test/_agent-native/google/auth-url", APP)).toBe(false);
     expect(
       isOAuthStartRequest(`${APP}/mail-2/_agent-native/connections/oauth/gmail/callback`, APP),
