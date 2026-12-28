@@ -4,7 +4,7 @@ import { webContents } from "electron";
 
 export const OAUTH_HANDOFF_HEADER = "X-Agent-Native-OAuth-Handoff";
 const GOOGLE_CONNECTION_START =
-  /\/_agent-native\/connections\/oauth\/(?:google_[a-z0-9_]+|gmail|bigquery)\/start$/;
+  /^(?:\/[^/]+)?\/_agent-native\/connections\/oauth\/(?:google_[a-z0-9_]+|gmail|bigquery)\/start$/;
 const GOOGLE_SIGN_IN_PATH = "/_agent-native/google/auth-url";
 const PENDING_TTL_MS = 10 * 60_000;
 const GOOGLE_AUTHORIZE_PATHS = new Set(["/o/oauth2/auth", "/o/oauth2/v2/auth"]);
@@ -55,8 +55,11 @@ export function isOAuthStartRequest(url: string, appOrigin: string): boolean {
   const parsed = URL.parse(url);
   return (
     parsed !== null &&
+    !parsed.username &&
+    !parsed.password &&
     parsed.origin === appOrigin &&
-    (parsed.pathname.endsWith(GOOGLE_SIGN_IN_PATH) || GOOGLE_CONNECTION_START.test(parsed.pathname))
+    (/^\/(?:[^/]+\/)?_agent-native\/google\/auth-url$/.test(parsed.pathname) ||
+      GOOGLE_CONNECTION_START.test(parsed.pathname))
   );
 }
 
@@ -99,6 +102,10 @@ export function divertGoogleConsent(
   const parsed = URL.parse(url);
   if (
     parsed?.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    parsed.searchParams.getAll("redirect_uri").length !== 1 ||
+    parsed.searchParams.getAll("state").length !== 1 ||
     parsed.host !== "accounts.google.com" ||
     !GOOGLE_AUTHORIZE_PATHS.has(parsed.pathname)
   )
@@ -118,8 +125,13 @@ export function divertGoogleConsent(
   const app = sourceApp(view);
   if (!view || !app) return false;
   const now = config.now?.() ?? performance.now();
-  const start = googleStarts.get(view);
-  googleStarts.delete(view);
+  const parentId = authPopupParentId(view.session, view.id);
+  const owner = googleStarts.has(view)
+    ? view
+    : parentId !== undefined
+      ? webContents.fromId(parentId)
+      : undefined;
+  const start = owner && googleStarts.get(owner);
   const root = new URL(app).origin;
   const callback = redirectUri.href;
   const suffix = "/_agent-native/google/callback";
@@ -131,6 +143,10 @@ export function divertGoogleConsent(
     (!workspaceRelay && callback !== root + suffix && callback !== app.replace(/\/$/, "") + suffix)
   )
     return false;
+  const existing = pending.get(state);
+  if (existing && existing.expiresAt > now && existing.webContentsId !== webContentsId)
+    return false;
+  if (owner) googleStarts.delete(owner);
   // A pane runs one consent per callback at a time: a retry replaces the attempt it abandoned, so
   // that attempt's late return cannot navigate or focus the pane over the new one.
   for (const [key, entry] of pending) {
@@ -172,8 +188,20 @@ export function completeSystemBrowserOAuth(link: string): boolean {
     parsed.pathname !== "/oauth-callback"
   )
     return false;
+  if (
+    parsed.username ||
+    parsed.password ||
+    parsed.searchParams.getAll("state").length !== 1 ||
+    parsed.searchParams.getAll("redirect_uri").length > 1
+  )
+    return true;
   const state = parsed.searchParams.get("state") ?? "";
   const entry = pending.get(state);
+  if (
+    parsed.searchParams.has("redirect_uri") &&
+    parsed.searchParams.get("redirect_uri") !== entry?.redirectUri
+  )
+    return true;
   pending.delete(state);
   if (!entry || entry.expiresAt <= (config.now?.() ?? performance.now())) return true;
   const view = webContents.fromId(entry.webContentsId);

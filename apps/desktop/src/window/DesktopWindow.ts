@@ -1080,7 +1080,10 @@ export const make = Effect.gen(function* () {
               return { action: "deny" };
             }
             if (validParent) replaceExternalPopup?.();
-            if (validParent && popup && initial) return { action: "deny" };
+            if (validParent && popup && initial) {
+              if (popup.isVisible()) popup.focus();
+              return { action: "deny" };
+            }
             if (!validParent || popup) {
               reportAppNavigationError();
               return { action: "deny" };
@@ -1231,22 +1234,26 @@ export const make = Effect.gen(function* () {
                   const callbackPath = startUrl.pathname.replace(/\/start$/, "/callback");
                   const mount = startUrl.pathname.slice(0, marker);
                   let reachedCallback = false;
+                  const googleCallback = () =>
+                    URL.parse(
+                      URL.parse(externalAuthorizeUrl ?? "")?.searchParams.get("redirect_uri") ?? "",
+                    );
                   const noteCallback = (target: string) => {
                     const next = URL.parse(target);
-                    if (next?.origin === expectedOrigin && next.pathname === callbackPath)
+                    const google = googleCallback();
+                    if (
+                      next &&
+                      ((next.origin === expectedOrigin && next.pathname === callbackPath) ||
+                        (google &&
+                          next.origin === google.origin &&
+                          next.pathname === google.pathname))
+                    )
                       reachedCallback = true;
                   };
                   child.webContents.on(
                     "did-start-navigation",
                     (_event, target, _inPlace, mainFrame) => {
-                      if (!mainFrame || !externalAuthorizeUrl) return;
-                      const next = URL.parse(target);
-                      if (
-                        next?.origin === expectedOrigin &&
-                        (next.pathname === "/_agent-native/google/callback" ||
-                          next.pathname === mount + "/_agent-native/google/callback")
-                      )
-                        reachedCallback = true;
+                      if (mainFrame) noteCallback(target);
                     },
                   );
                   child.webContents.on("will-navigate", (_event, target) => noteCallback(target));
@@ -1262,7 +1269,13 @@ export const make = Effect.gen(function* () {
                     const next = URL.parse(target);
                     if (next?.protocol === "https:" || next?.protocol === "http:")
                       cancelStartupTimer();
-                    if (!valid() || !reachedCallback || next?.origin !== expectedOrigin) return;
+                    if (
+                      !valid() ||
+                      !reachedCallback ||
+                      !next ||
+                      (next.origin !== expectedOrigin && next.origin !== googleCallback()?.origin)
+                    )
+                      return;
                     if (
                       externalAuthorizeUrl &&
                       (status >= 400 || next.searchParams.has("oauth_error"))
@@ -1271,6 +1284,7 @@ export const make = Effect.gen(function* () {
                       close();
                       return;
                     }
+                    if (next.origin !== expectedOrigin) return;
                     if (next.pathname !== mount && !next.pathname.startsWith(mount + "/")) return;
                     if (next.pathname.includes("/_agent-native/")) return;
                     if (next.searchParams.has("oauth_error"))

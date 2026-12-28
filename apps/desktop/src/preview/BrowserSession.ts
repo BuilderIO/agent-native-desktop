@@ -1470,7 +1470,7 @@ ${{ url: truncateForPrompt(url) }}`),
           // Electron adds client hints to subresources only; sites that compare them across a session reject navigations without them.
           browserSession.webRequest.onBeforeSendHeaders(
             { urls: ["http://*/*", "https://*/*"] },
-            ({ url, method, resourceType, requestHeaders, webContentsId }, callback) => {
+            ({ url, method, resourceType, requestHeaders, webContentsId, frame }, callback) => {
               let next = gatewayHeaders({ url, requestHeaders });
               if (
                 (resourceType === "mainFrame" || resourceType === "subFrame") &&
@@ -1481,7 +1481,15 @@ ${{ url: truncateForPrompt(url) }}`),
               }
               if (appOrigin !== undefined && isOAuthStartRequest(url, appOrigin)) {
                 const handoffScheme = systemBrowserOAuthScheme();
-                if (handoffScheme && webContentsId !== undefined && resourceType === "mainFrame")
+                if (
+                  handoffScheme &&
+                  webContentsId !== undefined &&
+                  (resourceType === "mainFrame" ||
+                    (resourceType === "xhr" &&
+                      frame &&
+                      frame === electronWebContents.fromId(webContentsId)?.mainFrame &&
+                      URL.parse(frame.url)?.origin === appOrigin))
+                )
                   recordGoogleStart(webContentsId, url);
                 callback({
                   requestHeaders: handoffScheme
