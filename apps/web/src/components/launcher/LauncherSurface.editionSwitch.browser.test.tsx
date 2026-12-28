@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
+import { captureVisibleApp } from "../preview/captureVisibleApp";
 
 const mocks = vi.hoisted(() => ({
   source: vi.fn(async (_request: Record<string, unknown>) => ({}) as Record<string, unknown>),
@@ -79,7 +80,7 @@ vi.mock("./FigcraftTabs", async (original) => {
       }, [editorId]);
       return (
         <div data-testid={props.suspended ? undefined : `frame-${editorId}`} data-url={url}>
-          <div className="relative">
+          <div className="relative min-h-16">
             <actual.EditorFrame {...props} url="about:blank" appearance={undefined} />
           </div>
           <input
@@ -805,9 +806,32 @@ it.each([true, false])(
     await page.viewport(1180, 800);
     let title = "";
     let image = first;
+    let incomplete = true;
     mocks.source.mockImplementation(async (request) => {
+      if (request.action === "captureView" && request.id === app.id)
+        return {
+          capture: { ok: true, dataUrl: "data:image/png;base64,AAAA", width: 64, height: 64 },
+        };
       if (request.action === "sourceDraft")
-        return { draftDigest: "", hasProposal: !!title, proposalStamp: title && title + image };
+        return {
+          draftDigest: "",
+          hasProposal: !!title,
+          proposalStamp: title && title + image,
+          proposalIncomplete: incomplete,
+        };
+      if (request.action === "modProposal" && incomplete)
+        return {
+          incompleteMod: {
+            listing: {
+              title,
+              summary: "Switch between light and dark boards.",
+              extras: { icon: "🌙" },
+              tags: ["theme", "contrast"],
+              screenshots: [first],
+            },
+            missingScreenshots: [2],
+          },
+        };
       if (request.action === "modProposal")
         return {
           proposalDigest: (title === "Focus mode" ? "a" : image === first ? "b" : "c").repeat(64),
@@ -852,9 +876,35 @@ it.each([true, false])(
           true,
         );
       }
+      await requestListing("first-tile");
+      title = "Board theme";
+      await using screen = await render(view("first-tile"));
+      const board = page.getByLabelText("excalidraw unsaved board");
+      await board.fill("unsaved sketch");
+      const review = screen.getByRole("button", { name: "Review mod listing" });
+      await expect.element(review).toBeVisible();
+      await expect.element(board).toBeVisible();
+      expect(screen.getByRole("region", { name: "Listing" }).query()).toBeNull();
+      await expect(captureVisibleApp(() => true)).resolves.toMatchObject({ data: "AAAA" });
+      await review.click();
+      const partial = screen.getByRole("region", { name: "Listing" });
+      await expect.element(partial).toMatchTextContent("Add screenshot 2 before publishing.");
+      await expect(captureVisibleApp(() => true)).resolves.toEqual({});
+      await expect.element(partial).toMatchTextContent("Switch between light and dark boards.");
+      await expect.element(partial).toMatchTextContent("theme · contrast");
+      await expect.element(partial).toMatchTextContent("🌙");
+      await expect
+        .element(partial.getByRole("img", { name: /Board theme/ }).first())
+        .toHaveAttribute("src", first);
+      expect(partial.getByRole("button", { name: /Export|Publish|Submit/ }).query()).toBeNull();
+      await partial.getByRole("button", { name: "Back to app" }).click();
+      await expect.element(board).toBeVisible();
+      await expect.element(board).toHaveValue("unsaved sketch");
+      await expect(captureVisibleApp(() => true)).resolves.toMatchObject({ data: "AAAA" });
       await requestListing("one");
+      incomplete = false;
       title = "Focus mode";
-      await using screen = await render(view("one"));
+      await screen.rerender(view("one"));
       await expect.element(screen.getByText("Focus mode", { exact: true })).toBeVisible();
       await requestListing("two");
       title = "Focus panel";

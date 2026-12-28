@@ -176,7 +176,13 @@ function SourceResult({
               result.proposalStamp &&
               baseline.stamp !== result.proposalStamp;
             showProposal(changed ? "changed" : "existing");
-            if (changed && !failed && (!baseline.prepared || baseline.listingRequested))
+            // Auto-opening Listing would hide the editor needed for the next capture.
+            if (
+              changed &&
+              !result.proposalIncomplete &&
+              !failed &&
+              (!baseline.prepared || baseline.listingRequested)
+            )
               showModListing(workspace, messageId, baseline.prepared ? id : undefined);
           }
         }

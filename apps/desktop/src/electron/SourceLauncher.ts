@@ -206,9 +206,14 @@ async function proposalStamp(folder: string, names: readonly string[], identifie
       ),
     ),
   );
-  return files.slice(0, identifiers).some(Boolean)
+  const stamp = files.slice(0, identifiers).some(Boolean)
     ? NodeCrypto.hash("sha256", JSON.stringify(files))
     : "";
+  // listing.json and the artwork are required. Other identifiers (mod.json) are optional.
+  return {
+    stamp,
+    complete: !!files[0]?.[0] && files.slice(identifiers).every((file) => !!file?.[0]),
+  };
 }
 
 async function chooseFolder(
@@ -3435,8 +3440,16 @@ export function createSourceLauncher(
         pin,
         listingEdit && reviewedDigest ? { ...listingEdit, reviewedDigest } : undefined,
         selectedChange,
+        action === "modProposal" && !listingEdit ? "preview" : "complete",
       );
       if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
+      if (proposal.missingScreenshots)
+        return {
+          incompleteMod: {
+            listing: proposal.listing,
+            missingScreenshots: proposal.missingScreenshots,
+          },
+        };
       const digest = proposalHash(proposal);
       if (action === "modProposal") {
         const status = await reviewStatus(
@@ -3631,13 +3644,15 @@ export function createSourceLauncher(
         if (imported) return { proposalStamp: "" };
         const dir = await apps.workspace(id);
         return {
-          proposalStamp: await proposalStamp(dir, [
-            "listing.json",
-            "app.yaml",
-            "icon.png",
-            "tile-1.png",
-            "tile-2.png",
-          ]),
+          proposalStamp: (
+            await proposalStamp(dir, [
+              "listing.json",
+              "app.yaml",
+              "icon.png",
+              "tile-1.png",
+              "tile-2.png",
+            ])
+          ).stamp,
         };
       }
       if (action === "communityPreview") {
@@ -3961,7 +3976,7 @@ export function createSourceLauncher(
               interruptedSave: false,
             };
       const folder = NodePath.join(expectedWorkspace, modProposalFolder);
-      const stamp = await proposalStamp(
+      const { stamp, complete } = await proposalStamp(
         folder,
         ["listing.json", "mod.json", "tile-1.png", "tile-2.png"],
         2,
@@ -3969,7 +3984,13 @@ export function createSourceLauncher(
       return {
         ...(interruptedSave && { interruptedSave }),
         draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "",
-        ...(stamp ? { hasProposal: true, proposalStamp: stamp } : {}),
+        ...(stamp
+          ? {
+              hasProposal: true,
+              proposalStamp: stamp,
+              ...(!complete && { proposalIncomplete: true }),
+            }
+          : {}),
       };
     }
     if (action.startsWith("editor") || (action === "productionBuild" && id !== "t3")) {

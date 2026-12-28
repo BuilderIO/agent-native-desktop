@@ -1581,6 +1581,7 @@ it("checks source drafts without setup, approval, or preview and never returns f
   await expect(app.handle({ ...request, workspace: app.root })).resolves.toEqual({
     draftDigest: "",
     hasProposal: true,
+    proposalIncomplete: true,
     proposalStamp: expect.any(String),
   });
   await NodeFSP.rename(NodePath.join(folder, "mod.json"), NodePath.join(folder, "listing.json"));
@@ -1588,6 +1589,13 @@ it("checks source drafts without setup, approval, or preview and never returns f
   expect(listing).toMatchObject({ hasProposal: true, proposalStamp: expect.any(String) });
   await NodeFSP.writeFile(NodePath.join(folder, "tile-2.png"), "another tile");
   expect(await app.handle({ ...request, workspace: app.root })).not.toEqual(listing);
+  expect(await app.handle({ ...request, workspace: app.root })).toMatchObject({
+    proposalIncomplete: true,
+  });
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-1.png"), "first tile");
+  expect(await app.handle({ ...request, workspace: app.root })).not.toHaveProperty(
+    "proposalIncomplete",
+  );
   desktop.diff
     .mockResolvedValueOnce("earlier edit")
     .mockResolvedValueOnce("earlier edit")
@@ -3927,6 +3935,15 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
       owner,
     );
   try {
+    const complete = proposalOnDisk.read;
+    const partial = {
+      listing: { title: "Synthetic mod", screenshots: ["one"] },
+      missingScreenshots: [2],
+    };
+    proposalOnDisk.read = async () => ({ ...partial, mod: createSourceModStore().list()[0]! });
+    await expect(open()).resolves.toEqual({ incompleteMod: partial });
+    expect(calls).toEqual([]);
+    proposalOnDisk.read = complete;
     const first = (await open()) as { proposalDigest: string };
     const listingEdit = { title: "New name", icon: "✨", summary: "Synthetic edit" };
     await expect(
