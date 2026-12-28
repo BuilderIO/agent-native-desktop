@@ -27302,5 +27302,18 @@
   "9ac896a5565fa8d9": "Tragen Sie die Localhost-Adresse für Vite, Next.js, Astro oder Storybook mit einem Klick ein. Ihre Ports werden nicht gescannt.",
   "35c494ce59241844": "Passen Sie ein JPEG an eine Größengrenze an, zum Beispiel 50 KB, ohne am Qualitätsregler zu raten.",
   "cd77838e7bccb0ef": "Beende zuerst MailCraft, damit deine Arbeit gespeichert wird.",
-  "5fec83414b289652": "Die abgebrochene Mod läuft möglicherweise noch. Speichere deine Arbeit und öffne die App erneut."
+  "5fec83414b289652": "Die abgebrochene Mod läuft möglicherweise noch. Speichere deine Arbeit und öffne die App erneut.",
+  "25352933ee9dfcd2": "Kdenlive öffnet sich in einem eigenen Fenster mit eigenen Einstellungen. Die macOS-Fenster zum Öffnen und Sichern merken sich Ordner und Größe weiterhin gemeinsam mit jedem anderen Kdenlive. Speichere zuerst. Die Mods bearbeiten eine Kopie des zuletzt gespeicherten Projekts. Wähle Datei > Öffnen, um die Kopie anzusehen. Fragt Kdenlive nach ungespeicherten Änderungen, bleiben sie mit Abbrechen auf dem Bildschirm.",
+  "42846fd7bbdcb49b": "Bearbeite Videos auf mehreren Spuren auf einem Mac mit Apple Chip.",
+  "c8740767a77c804d": "Pausen entfernen",
+  "2c69e81b64d4ded7": "Erstelle eine kürzere Kopie der Zeitleiste ohne stille Pausen.",
+  "edd1962b4988866f": "Hochformatkopie erstellen",
+  "b1f037932c9dcaec": "Erstelle aus einem Querformatprojekt eine 9:16-Kopie, in der du jeden Clip einzeln anpassen kannst.",
+  "a07132fa3b2c1661": "Kdenlive ist ein kostenloser, quelloffener Videoeditor mit mehreren Spuren. Speichere zuerst, damit die optionalen Mods in einer Kopie des letzten Speicherstands Pausen kürzen oder ein Hochformatvideo erstellen können.",
+  "51b0e8bf15ef30b4": "Bearbeite Bild und Ton auf mehreren Spuren",
+  "7ca5deff89c737eb": "Optionale Mods entfernen Pausen oder erstellen eine Hochformatkopie",
+  "9caf8088ce29a350": "Die Mods arbeiten an einer Kopie und lassen die offene Zeitleiste unverändert",
+  "318f6ac76346f8d0": "Prüfe das neue Projekt über Datei > Öffnen",
+  "fb9d47fb9ac59e04": "Verwendet die geprüfte offizielle Version für Apple Chips (GPL-3.0) mit unveränderter Programmdatei und ohne Sprachmodelle. Keine Empfehlung von KDE.",
+  "710b1c608d7fbc3d": "Kostenloser, quelloffener Videoeditor."
 }
