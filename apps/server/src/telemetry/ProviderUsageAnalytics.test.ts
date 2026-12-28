@@ -25,6 +25,7 @@ import {
   RequestUsageLedger,
   layer,
   providerTurnProperties,
+  replyFailureReason,
   type ProviderTurnAnalyticsContext,
   type ProviderTurnSegment,
 } from "./ProviderUsageAnalytics.ts";
@@ -281,6 +282,27 @@ describe("request tool activity", () => {
     runId = "run-a",
     report: { status?: OrchestrationV2ProviderTurn["status"]; childrenRunning?: boolean } = {},
   ) => ledger.settle({ ...settled(runId), ...report }, label);
+
+  it.each([
+    ["api_error_401", "token_expired", "auth_expired"],
+    ["api_error_429", "busy", "rate_limit"],
+    ["process_exited_nonzero", "failed", "process_exit"],
+    [null, "ETIMEDOUT", "timeout"],
+    [null, "ECONNRESET", "network"],
+    ["untrusted name", "other", "unknown"],
+  ] as const)("reports a closed reason for %s / %s", (code, detail, expected) => {
+    const ledger = new RequestUsageLedger();
+    begin(ledger);
+    const failureReason = replyFailureReason({
+      class: "provider_error",
+      code,
+      retryable: null,
+      message: detail + " private@example.org",
+    });
+    const request = ledger.settle({ ...settled("run-a"), status: "failed", failureReason }, label);
+    expect(request?.failureReason).toBe(expected);
+    expect(JSON.stringify(request)).not.toContain("private@example.org");
+  });
 
   it("reports none only for a fully observed completed run on a covered provider", () => {
     const ledger = new RequestUsageLedger();

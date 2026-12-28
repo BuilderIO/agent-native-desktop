@@ -73,6 +73,24 @@ const PROVIDER_FAILURE_CATEGORIES: Partial<
   },
 };
 
+// Inspect provider diagnostics only. A tool's 401, a permission denial or a bare
+// process exit is not evidence that the provider account needs to sign in again.
+export function signInRejected(message: string | undefined): boolean {
+  if (!message || /\b(?:403|429|MCP)\b/i.test(message)) return false;
+  return (
+    /\b(?:invalid_grant|(?:invalid|expired)_(?:access_|refresh_)?token|(?:access_|refresh_)?token_(?:expired|revoked|invalid|invalidated)|refresh_token_reused|authentication_failed|unauthorized)\b/i.test(
+      message,
+    ) ||
+    /\b(?:not (?:logged|signed) in|please run \/login|(?:log|sign) in again|sign in with ChatGPT to use managed Codex|Claude could not authenticate)\b/i.test(
+      message,
+    ) ||
+    /\b(?:token|credentials|login session) (?:has |have |is |was )?(?:expired|revoked|invalid)\b/i.test(
+      message,
+    ) ||
+    /(?:^|API Error:\s*|status\s*[:=]?\s*|HTTP\s+)401\b/im.test(message)
+  );
+}
+
 // macOS privacy protection (TCC) refuses a CLI the project folder with EPERM.
 const PERMISSION_DENIED_OUTPUT = /\bEPERM\b|Operation not permitted/u;
 
@@ -173,6 +191,13 @@ function curatedCauseMessages(cause: unknown): {
           ) {
             return { known: `Codex rejected the goal: ${rejection}.`, category: categoryMessage() };
           }
+          if (signInRejected(rejection)) {
+            return {
+              known: "Codex could not authenticate. Sign in again.",
+              category: categoryMessage(),
+              signInRefused: true,
+            };
+          }
           const access =
             rejection === undefined ? null : CODEX_ACCESS_REQUIREMENT_REJECTION.exec(rejection);
           if (access !== null) {
@@ -210,6 +235,16 @@ function curatedCauseMessages(cause: unknown): {
         }
         case "AcpProcessExitedError":
         case "CodexAppServerProcessExitedError": {
+          if (
+            tag === "CodexAppServerProcessExitedError" &&
+            signInRejected(stringField(cause, "stderr"))
+          ) {
+            return {
+              known: "Codex could not authenticate. Sign in again.",
+              category: categoryMessage(),
+              signInRefused: true,
+            };
+          }
           const exit = `provider process exited${processExitStatus(cause)}`;
           const stage = category === undefined ? `The ${exit}` : `${category.summary}: the ${exit}`;
           const guidance = providerProcessExitGuidance((cause as Record<string, unknown>).stderr);
@@ -282,7 +317,7 @@ export function knownProviderFailureMessage(cause: unknown): string | undefined 
   return curatedCauseMessages(cause).known;
 }
 
-function stringField(value: unknown, key: "message" | "code"): string | undefined {
+function stringField(value: unknown, key: "message" | "code" | "stderr"): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   try {
     const candidate = (value as Record<string, unknown>)[key];

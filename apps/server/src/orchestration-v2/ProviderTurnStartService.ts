@@ -105,6 +105,7 @@ import {
   knownProviderFailureMessage,
   providerFailureTitle,
   makeProviderFailure,
+  signInRejected,
 } from "@t3tools/provider-core/server/failure";
 import * as RunExecutionService from "./RunExecutionService.ts";
 import * as RuntimePolicy from "./RuntimePolicy.ts";
@@ -761,6 +762,9 @@ export const layer: Layer.Layer<
           status,
           completedAt: now,
           childrenRunning: false,
+          ...(status === "failed" && input.item.type === "error"
+            ? { failureReason: ProviderUsageAnalytics.replyFailureReason(input.item.failure) }
+            : {}),
         });
         return "settled" as const;
       },
@@ -1172,12 +1176,19 @@ export const layer: Layer.Layer<
           readonly signal: string;
           readonly title: string;
           readonly error: Error;
+          readonly requiresSignIn?: boolean;
           readonly message?: string;
           readonly code?: string;
         }) {
+          const message = failed.message ?? startFailureMessage(failed.error);
           const failure = makeProviderFailure({
             cause: failed.error,
-            message: failed.message ?? startFailureMessage(failed.error),
+            message,
+            signInRefused:
+              (providerThread.driver === "codex" || providerThread.driver === "claudeAgent") &&
+              (failed.requiresSignIn || signInRejected(message))
+                ? true
+                : undefined,
             class: "provider_error",
             code: failed.code,
           });
@@ -1604,6 +1615,7 @@ export const layer: Layer.Layer<
         yield* settleStartFailure({
           signal: "provider-session-open-failure",
           title: "Provider session failed to open",
+          requiresSignIn,
           error: failure,
           ...(workspaceMissing
             ? { code: WORKSPACE_MISSING_ERROR_CODE, message: failure.message }
