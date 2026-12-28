@@ -128,7 +128,7 @@ test("team sync retries incomplete PR reads but never repeats a merge or dispatc
               echo "true $SHA" ;;
             */pulls/42/merge)
               echo merge >&3
-              if [ "$SCENARIO" = write; then incomplete; return 1; fi
+              if [ "$SCENARIO" = write ]; then incomplete; return 1; fi
               echo "$SHA" ;;
             run) echo dispatch >&3 ;;
             *) exit 1 ;;
