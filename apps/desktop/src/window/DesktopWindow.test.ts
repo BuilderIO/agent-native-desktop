@@ -179,7 +179,7 @@ function makeFakeBrowserWindow() {
       },
     },
     copyImageAt: vi.fn(),
-    executeJavaScript: vi.fn<() => Promise<unknown>>(() =>
+    executeJavaScript: vi.fn<(script: string) => Promise<unknown>>(() =>
       Promise.resolve({ synced: true, frames: [] }),
     ),
     focus: vi.fn(),
