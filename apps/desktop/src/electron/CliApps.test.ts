@@ -6,6 +6,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { createCliApps } from "./CliApps.ts";
+import { createCommunitySafety } from "./CommunitySafety.ts";
 
 const { join } = NodePath;
 
@@ -62,6 +63,59 @@ it("reads only published receipts from the correct branch and follows rollback w
   expect(await cli.list()).toMatchObject([{ id, cliMods: [] }]);
   expect(await NodeFSP.readFile(file, "utf8")).toBe(JSON.stringify(app));
 });
+
+it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+  "checks the published GitHub revision and patch before handing a saved app to a legacy CLI",
+  async () => {
+    await using temp = await NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "an-mod-"));
+    const home = await NodeFSP.realpath(temp.path);
+    const { git, operations, app, id } = await install(home);
+    const ref = "refs/heads/agent-native/mods/" + NodeCrypto.hash("sha256", "main").slice(0, 16);
+    const result = "b".repeat(40);
+    const revision = "d".repeat(40);
+    const digest = "e".repeat(64);
+    const mod = {
+      id: "grid",
+      commit: "c".repeat(40),
+      source: "example/mods/grid@" + revision.toUpperCase(),
+      digest: digest.toUpperCase(),
+    };
+    const job = { root: app.root, ref, result, stack: { schemaVersion: 1, mods: [mod] } };
+    const file = join(operations, NodeCrypto.randomUUID() + ".json");
+    await NodeFSP.writeFile(file, JSON.stringify(job));
+    await NodeFSP.writeFile(join(git, "packed-refs"), result + " " + ref + "\n");
+    await NodeFSP.writeFile(
+      join(home, "an-mod"),
+      `#!/bin/sh
+echo started > "$HOME/launched"
+echo '{"state":"started"}'
+`,
+      { mode: 0o700 },
+    );
+    let revoked: string[] = [];
+    const safety = createCommunitySafety(home, async () => ({ status: 200, json: { revoked } }));
+    const cli = createCliApps(home, safety);
+    vi.stubEnv("PATH", home);
+    try {
+      for (const token of [revision, digest]) {
+        revoked = [];
+        await expect(
+          cli.open(id, async () => {
+            revoked = [token];
+            return true;
+          }),
+        ).rejects.toThrow("A mod was blocked");
+      }
+      await expect(NodeFSP.stat(join(home, "launched"))).rejects.toMatchObject({ code: "ENOENT" });
+      revoked = [mod.commit]; // The local Git commit isn't the publisher's revision.
+      expect(await cli.open(id, async () => true)).toBe(true);
+      await NodeFSP.writeFile(file, "null");
+      await expect(cli.open(id, async () => true)).rejects.toThrow("installed mods");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  },
+);
 
 it("keeps same-slug copies distinct and refuses forged, redirected or changed launches", async () => {
   await using temp = await NodeFSP.mkdtempDisposable(join(NodeOS.tmpdir(), "an-mod-"));

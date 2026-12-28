@@ -124,14 +124,18 @@ vi.mock("electron", () => ({
 }));
 // Lets one test serve a synthetic proposal from disk without a managed source checkout.
 const proposalOnDisk = vi.hoisted(() => ({
-  read: undefined as undefined | ((workspace: string) => Promise<unknown>),
+  read: undefined as
+    | undefined
+    | ((
+        ...args: Parameters<typeof import("./ModProposals.ts").readModProposal>
+      ) => Promise<unknown>),
 }));
 vi.mock("./ModProposals.ts", async (importOriginal) => {
   const real = await importOriginal<typeof import("./ModProposals.ts")>();
   return {
     ...real,
     readModProposal: (...args: Parameters<typeof real.readModProposal>) =>
-      proposalOnDisk.read ? proposalOnDisk.read(args[0]) : real.readModProposal(...args),
+      proposalOnDisk.read ? proposalOnDisk.read(...args) : real.readModProposal(...args),
   };
 });
 const catalogFactory = vi.hoisted(() => vi.fn(() => desktop));
@@ -1664,6 +1668,7 @@ it("checks source drafts without setup, approval, or preview and never returns f
   await expect(app.handle({ ...request, workspace: app.root })).resolves.toEqual({
     draftDigest: "",
     hasProposal: true,
+    proposalIncomplete: true,
     proposalStamp: expect.any(String),
   });
   await NodeFSP.rename(NodePath.join(folder, "mod.json"), NodePath.join(folder, "listing.json"));
@@ -1671,6 +1676,13 @@ it("checks source drafts without setup, approval, or preview and never returns f
   expect(listing).toMatchObject({ hasProposal: true, proposalStamp: expect.any(String) });
   await NodeFSP.writeFile(NodePath.join(folder, "tile-2.png"), "another tile");
   expect(await app.handle({ ...request, workspace: app.root })).not.toEqual(listing);
+  expect(await app.handle({ ...request, workspace: app.root })).toMatchObject({
+    proposalIncomplete: true,
+  });
+  await NodeFSP.writeFile(NodePath.join(folder, "tile-1.png"), "first tile");
+  expect(await app.handle({ ...request, workspace: app.root })).not.toHaveProperty(
+    "proposalIncomplete",
+  );
   desktop.diff
     .mockResolvedValueOnce("earlier edit")
     .mockResolvedValueOnce("earlier edit")
@@ -4076,6 +4088,22 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
       owner,
     );
   try {
+    const complete = proposalOnDisk.read;
+    const partial = {
+      listing: { title: "Synthetic mod", screenshots: ["one"] },
+      missingScreenshots: [2],
+    };
+    proposalOnDisk.read = async (...args) => {
+      if (args[5] !== "preview") throw new Error("Missing screenshot");
+      return { ...partial, mod: createSourceModStore().list()[0]! };
+    };
+    await expect(open()).resolves.toEqual({
+      proposalStamp: expect.any(String),
+      incompleteMod: partial,
+    });
+    await expect(submit("a".repeat(64))).rejects.toThrow("Missing screenshot");
+    expect(calls).toEqual([]);
+    proposalOnDisk.read = complete;
     const first = (await open()) as { proposalDigest: string };
     const listingEdit = { title: "New name", icon: "✨", summary: "Synthetic edit" };
     await expect(
@@ -4166,6 +4194,31 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     });
     expect(calls.slice(after)).toEqual(["GET online"]);
     expect(calls.filter((call) => call === "POST online")).toHaveLength(1);
+    const original = await open();
+    proposalOnDisk.read = async (...args) => {
+      if (args[3]) await write(args[3].summary);
+      return complete(...args);
+    };
+    const saved = await launcher.handle(
+      {
+        action: "modProposal",
+        id: "t3",
+        workspace,
+        listingEdit,
+        reviewedDigest: first.proposalDigest,
+      },
+      owner,
+    );
+    expect(saved).toMatchObject({
+      proposalStamp: expect.any(String),
+      modDraft: { listing: { summary: listingEdit.summary } },
+    });
+    expect(saved).not.toMatchObject({
+      proposalStamp: (original as { proposalStamp: string }).proposalStamp,
+    });
+    await expect(open()).resolves.toMatchObject({
+      proposalStamp: (saved as { proposalStamp: string }).proposalStamp,
+    });
   } finally {
     proposalOnDisk.read = undefined;
     await launcher.dispose();

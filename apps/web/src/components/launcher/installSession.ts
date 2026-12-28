@@ -1015,6 +1015,7 @@ async function dispatch(
     item.cancel();
     return false;
   }
+  if (!surviving) await firstCheck(session, signal);
   // One picked after an account change can still follow a mod that is about to be sent again. While
   // the person has to choose an account, it asks along with the others instead.
   if (item.nativeMod && !surviving && !session.mustAsk && authorized(session))
@@ -1024,9 +1025,11 @@ async function dispatch(
   if (!surviving) {
     for (const member of item.members ?? [item]) if (expireInstall(member.saved)) member.cancel();
     if (item.members) {
-      // One cancelled while it waited for AI is not asked for again.
+      // One cancelled while it waited for AI, or before its first request, is not asked for. Any
+      // other follow-up keeps what was asked for.
       item.members = item.members.filter(
-        (member) => !member.saved?.ended && !(resumed && member.signal.aborted),
+        (member) =>
+          !member.saved?.ended && (!member.signal.aborted || (!resumed && !!member.messageId)),
       );
       item.name = item.members.map((member) => member.name).join(", ");
     }
@@ -1407,6 +1410,29 @@ async function pause(
   item.proceed = undefined;
   for (const member of item.members ?? []) member.proceed = undefined;
   notify(session);
+}
+
+/**
+ * Right after a start the server repeats the sign-in it last saw. Nothing may be sent on that until
+ * its first check answers. A check that takes too long does not hold up the install.
+ */
+async function firstCheck(session: Session, signal: AbortSignal) {
+  const environmentId = session.ref?.environmentId;
+  const instanceId = session.model?.instanceId;
+  if (!environmentId || !instanceId) return;
+  const checked = () =>
+    !appAtomRegistry
+      .get(environmentServerConfigsAtom)
+      .get(environmentId)
+      ?.providers.some((entry) => entry.instanceId === instanceId && entry.awaitingFirstCheck);
+  if (checked()) return;
+  await waitForAtomValue({
+    registry: appAtomRegistry,
+    atom: environmentServerConfigsAtom,
+    predicate: checked,
+    signal,
+    timeoutMs: 10_000,
+  });
 }
 
 async function recheckConnection(session: Session, signal: AbortSignal) {

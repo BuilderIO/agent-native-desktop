@@ -569,7 +569,11 @@ export function WorkspaceAppAutomation({
                       let opened = false;
                       const cancel = () => {
                         controller.abort();
-                        settle({ status: "failed" });
+                        settle({
+                          status: "failed",
+                          // oxlint-disable-next-line t3code/no-untranslated-copy -- Private tool result for the agent.
+                          detail: "The import dialog was closed or replaced.",
+                        });
                       };
                       cancelImport = cancel;
                       setGithubImport({

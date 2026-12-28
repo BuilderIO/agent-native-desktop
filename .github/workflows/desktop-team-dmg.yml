@@ -254,6 +254,7 @@ jobs:
       - &release-checkout-source
         name: Checkout
         shell: bash
+        timeout-minutes: 10
         env:
           TOKEN: ${{ github.token }}
           GIT_TERMINAL_PROMPT: "0"
@@ -263,8 +264,9 @@ jobs:
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           # GNU base64 wraps at 76 columns and a newline breaks the header; macOS never wraps.
           header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
+          # A stalled connection once held a release for 37 minutes. Give up after a minute without data.
           fetch_commit() {
-            AUTH_HEADER="$header" git --config-env=http.extraheader=AUTH_HEADER fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+            AUTH_HEADER="$header" git --config-env=http.extraheader=AUTH_HEADER -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --depth=2 origin "$GITHUB_SHA"
           }
           attempt=1
           while true; do
@@ -273,7 +275,7 @@ jobs:
             fi
             printf '%s\n' "$failure" >&2
             # Retry interrupted transfers up to three attempts. A bad ref or denied access must fail immediately.
-            if (( attempt >= 3 )) || ! grep -Eq 'RPC failed; curl (18|28|52|55|56|92) |Failed to connect to .* port [0-9]+ after [0-9]+ ms|Could not resolve host' <<< "$failure"; then
+            if (( attempt >= 3 )) || ! grep -Eq 'RPC failed; curl (18|28|52|55|56|92) |Failed to connect to .* port [0-9]+ after [0-9]+ ms|Could not resolve host|Operation too slow' <<< "$failure"; then
               exit 1
             fi
             if (( attempt == 1 )); then sleep 5; else sleep 15; fi
