@@ -4486,6 +4486,41 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
       }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  it.effect("ends a 3/3 connection failure and accepts the next prompt", () =>
+    Effect.gen(function* () {
+      let first = true;
+      const { thread } = yield* openCodexHarness({
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              if (!first)
+                return yield* controller.completeTurn({ threadId, turnId, status: "completed" });
+              first = false;
+              const error = {
+                message: "Connection error.",
+                codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: null } },
+              };
+              for (const attempt of [1, 2, 3])
+                yield* controller.emitError({
+                  threadId,
+                  turnId,
+                  willRetry: true,
+                  ...error,
+                  message: `Reconnecting... ${attempt}/3`,
+                  additionalDetails: error.message,
+                });
+              yield* controller.emitError({ threadId, turnId, willRetry: false, ...error });
+              yield* controller.completeTurn({ threadId, turnId, status: "failed", error });
+            }),
+        },
+      });
+      const { terminal } = yield* thread.turn("Update T3 Code");
+      assert.equal(terminal.status, "failed");
+      if (terminal.status === "failed") assert.equal(terminal.retry?.attempt, 3);
+      assert.equal((yield* thread.turn("Try again")).terminal.status, "completed");
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   it.effect("resolves retryable app-server errors on resumed provider activity", () =>
     Effect.gen(function* () {
       const { harness, thread } = yield* openCodexHarness({
