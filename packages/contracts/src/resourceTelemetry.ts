@@ -72,6 +72,11 @@ export const HostPressure = Schema.Struct({
       }),
     ),
   ),
+  /**
+   * CPU cores used by installs, builds and apps that Desktop runs, coarsely rounded. Absent while the
+   * CPU is calm or when nothing was measured.
+   */
+  appCpuCores: Schema.optionalKey(Schema.Number),
   /** Older servers omit it. */
   severeSince: Schema.optionalKey(HostPressureSevereSince),
 });

@@ -103,6 +103,7 @@ export function firstSetupNote(
 ) {
   const installing = item.operation === undefined || item.operation === "install";
   const running = item.phase === "preparing" || item.phase === "building" || !!item.submitting;
+  if (stage === "waiting" && running && !item.stopping) return gt`Waiting for another install`;
   if (
     item.stopping ||
     item.adaptationChat ||
@@ -161,6 +162,8 @@ function stepLabel(
       return gt`Downloading`;
     case "installing":
       return gt`Setting up tools`;
+    case "waiting":
+      return gt`Waiting for another install`;
     case "building":
       return gt`Building app`;
     case "opening":

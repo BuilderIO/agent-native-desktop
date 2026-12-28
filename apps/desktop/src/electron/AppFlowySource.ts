@@ -10,6 +10,7 @@ import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 import * as Yauzl from "yauzl";
 import { APPFLOWY_EDITION_BUNDLE_ID, type AppFlowyEdition } from "./AppFlowyApp.ts";
+import { buildSlots } from "./buildSlots.ts";
 import { sourcePathAllowed } from "./SourcePathPolicy.ts";
 import { createNativeEditions, type EditionState } from "./NativeRollback.ts";
 
@@ -458,7 +459,10 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     if (touched.length) await git(repoDir, ["checkout", "HEAD", "--", ...touched]);
   }
 
-  async function build(signal?: AbortSignal): Promise<string> {
+  async function build(
+    signal?: AbortSignal,
+    report: (stage: GetStage) => void = () => {},
+  ): Promise<string> {
     let tools = await probeTools(signal);
     if (
       !signal &&
@@ -484,12 +488,19 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     }
     signal?.throwIfAborted();
     try {
-      await exec.run(tools.cargo!, [...APPFLOWY_SOURCE.buildArgs], {
-        cwd: frontendDir,
-        env: tools.env,
-        timeout: BUILD_TIMEOUT_MS,
+      await buildSlots.run(
+        () => {
+          report("building");
+          return exec.run(tools.cargo!, [...APPFLOWY_SOURCE.buildArgs], {
+            cwd: frontendDir,
+            env: tools.env,
+            timeout: BUILD_TIMEOUT_MS,
+            signal,
+          });
+        },
         signal,
-      });
+        () => report("waiting"),
+      );
     } finally {
       await restoreBuildChurn();
     }
@@ -730,7 +741,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
         }
       }
       report("building");
-      const built = await build(signal);
+      const built = await build(signal, report);
       const id = NodeCrypto.randomUUID();
       const dir = NodePath.join(editionsDir, id);
       const target = NodePath.join(dir, "AppFlowy.app");

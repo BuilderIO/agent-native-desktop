@@ -21662,6 +21662,11 @@
     ["usage"],
     " 内存。macOS 可能会将其计入 Agent-Native 的内存总量。"
   ],
+  "d403348d10303b67": [
+    "安装或运行应用和模组占用了约 ",
+    ["cores"],
+    " 个 CPU 核心，因此智能体和构建运行缓慢。"
+  ],
   "e28a7704624db93b": [["target"], " is not online in Agent-Native."],
   "d28e2886615166c0": "Start Agent-Native there, then reconnect to link without a pairing code.",
   "8249fadcbf6442ae": [
@@ -23395,6 +23400,7 @@
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["请先退出 ", ["name"], "，然后再卸载。"],
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
+  "973b53486c9ba186": "正在等待另一个安装完成",
   "9b3047496bbd0e99": "Setting up build tools. Happens once.",
   "8c1f23a259caafd5": ["Last build took ", ["duration"], "."],
   "be15433226af9dfc": "Slowest the first time. Then seconds.",

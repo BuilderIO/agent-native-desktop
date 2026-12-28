@@ -16,6 +16,7 @@ import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import { nativeMailCraftSpec } from "./MailCraftApp.ts";
 import type { GetStage } from "./BackgroundGet.ts";
+import { buildSlots } from "./buildSlots.ts";
 import {
   type EditorSourceEditionsOptions,
   BUILD_DISK_FLOOR,
@@ -6288,6 +6289,45 @@ it.each(["clean", "dirty"])(
     expect((await mgr.batchPatch(fixture.id))?.installed).toBe(false);
   },
 );
+
+it("waits for a build slot, says so, and cancels at once", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "slot-cancel-"));
+  const stop = new AbortController();
+  const fixture = await savedFigcraft(tmp.path, {
+    freeBytes: async () => 64 * 1024 ** 3,
+    diskPollMs: 60_000,
+  });
+  const compiled = NodePath.join(tmp.path, "compiled");
+  await NodeFSP.writeFile(
+    NodePath.join(tmp.path, "bin/trunk"),
+    [
+      "#!/bin/sh",
+      'if [ "$1" = "--version" ]; then echo "trunk 0.22.2"; exit; fi',
+      '/usr/bin/touch "' + compiled + '"',
+      "exit 1",
+    ].join("\n"),
+  );
+  const waiting = Promise.withResolvers<void>();
+  const mgr = fixture.harness.makeManager(null, undefined, (_app, stage) => {
+    if (stage === "waiting") waiting.resolve();
+  });
+  const entry = (await mgr.batchPatch(fixture.id))!;
+  const release = await buildSlots.acquire();
+  try {
+    const installing = mgr.applyReviewed(fixture.id, {
+      operation: "install",
+      patches: [{ id: "example", name: "Footer", patch: entry.text }],
+      signal: stop.signal,
+    });
+    await Promise.race([waiting.promise, installing]);
+    stop.abort(new Error("User cancelled"));
+    await expect(installing).rejects.toThrow("User cancelled");
+    expect(await NodeFSP.stat(compiled).catch(() => undefined)).toBeUndefined();
+  } finally {
+    release();
+  }
+  expect(await fixture.editions()).toEqual(fixture.before);
+});
 
 it("stops an automatic update build before the disk fills and keeps serving the saved version", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "disk-update-"));

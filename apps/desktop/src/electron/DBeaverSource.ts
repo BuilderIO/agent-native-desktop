@@ -7,6 +7,7 @@ import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
 import * as NodeUtil from "node:util";
 import type { DBeaverEdition } from "./DBeaverApp.ts";
+import { buildSlots } from "./buildSlots.ts";
 import { sourcePathAllowed } from "./SourcePathPolicy.ts";
 import { createNativeEditions } from "./NativeRollback.ts";
 
@@ -365,11 +366,13 @@ export function createDBeaverSource(options: DBeaverSourceOptions) {
       ),
     };
     await NodeFSP.mkdir(m2Dir, { recursive: true, mode: 0o700 });
-    await exec.run(mavenBin, [...DBEAVER_SOURCE.buildArgs, `-Dmaven.repo.local=${m2Dir}`], {
-      cwd: repoDir,
-      env,
-      timeout: BUILD_TIMEOUT_MS,
-    });
+    await buildSlots.run(() =>
+      exec.run(mavenBin, [...DBEAVER_SOURCE.buildArgs, `-Dmaven.repo.local=${m2Dir}`], {
+        cwd: repoDir,
+        env,
+        timeout: BUILD_TIMEOUT_MS,
+      }),
+    );
     const built = NodePath.join(repoDir, DBEAVER_SOURCE.product);
     if (!(await isFile(NodePath.join(built, "Contents", "MacOS", "dbeaver")))) {
       throw new Error("The DBeaver build finished without an app.");
