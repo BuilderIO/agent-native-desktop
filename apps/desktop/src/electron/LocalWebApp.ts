@@ -186,6 +186,7 @@ async function buildStaticWebSite(
     signal: limited(),
     maxBuffer: 16 * 1024 * 1024,
   });
+  await build.prepare?.(sourceDir);
   for (const filter of [...(build.prereqFilters ?? []), build.buildFilter]) {
     await buildSlots.run(
       () => {
@@ -232,6 +233,7 @@ async function install(
   cancel: AbortSignal,
   beforePublish?: () => void,
   report: (stage: GetStage) => void = () => {},
+  opening = false,
 ) {
   const limited = () => AbortSignal.any([cancel, AbortSignal.timeout(installTimeout(manifest))]);
   let signal = limited();
@@ -248,9 +250,23 @@ async function install(
   };
   try {
     await verifyEntry(tool);
-    return { tool, folder };
+    return { tool, folder, version: manifest.version };
   } catch {
-    // Missing or damaged: fetch the pinned release again.
+    // Open is independent of Get/Update. Never block an existing compatible
+    // export on a network download, or report it as the new version.
+    const previous = manifest.staticSite?.previousVersion;
+    if (opening && previous) {
+      const old = inside(runtime, intelMac ? previous + "-x64" : previous);
+      const entry = inside(old, release.entry);
+      try {
+        if ((await NodeFSP.realpath(entry)) === entry) {
+          await verifyEntry(entry);
+          return { tool: entry, folder: old, version: previous };
+        }
+      } catch {
+        // No usable prior export. A fresh install is required.
+      }
+    }
   }
   signal.throwIfAborted();
   const stage = await NodeFSP.mkdtemp(NodePath.join(runtime, ".setup-"));
@@ -285,7 +301,7 @@ async function install(
     await NodeFSP.rm(stage, { recursive: true, force: true });
     throw error;
   }
-  return { tool, folder };
+  return { tool, folder, version: manifest.version };
 }
 
 // The profile replaces the user's home for this app. Nothing is read from or written to
@@ -502,7 +518,11 @@ export function createLocalWebApp(
     ...(manifest.assistant ? { actions: manifest.assistant.actions } : {}),
     start: async (signal, forward) => {
       const root = await directory(base);
-      const { tool, folder: runtime } = await install(manifest, root, signal);
+      const {
+        tool,
+        folder: runtime,
+        version,
+      } = await install(manifest, root, signal, undefined, undefined, true);
       const profile = await directory(NodePath.join(root, "profile"));
       const env = localWebEnv(profile);
       await Promise.all(
@@ -622,7 +642,7 @@ export function createLocalWebApp(
             ...(reviews ? { reviewReply: reviews.reply } : {}),
             origin: gateway.origin,
             url: gateway.url.slice(0, -1) + (manifest.run.startPath?.(context) ?? "/"),
-            version: manifest.version,
+            version,
             exited: serverProcess.exited,
             health: async () =>
               !serverProcess.hasExited() &&

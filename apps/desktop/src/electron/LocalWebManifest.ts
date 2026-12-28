@@ -52,9 +52,12 @@ export interface LocalWebStaticSite {
   // Folder inside the unpacked runtime served over the private socket.
   readonly root: string;
   // Optional pnpm workspace export when upstream ships source instead of a prebuilt bundle.
+  // Compatible static export of the same pinned source, usable until Update finishes.
+  readonly previousVersion?: string;
   readonly build?: {
     readonly sourceRoot: string;
     readonly prereqFilters?: readonly string[];
+    readonly prepare?: (source: string) => Promise<void>;
     readonly buildFilter: string;
     readonly outputDir: string;
     readonly env?: Readonly<Record<string, string>>;
