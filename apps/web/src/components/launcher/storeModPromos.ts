@@ -682,14 +682,14 @@ const picks = [
   },
   {
     id: "dbgate-confirm-writes",
-    listingId: "dbgate:dbgate-confirm-writes",
+    listingId: "dbgate:confirm-writes",
     appId: "dbgate",
-    name: msg("Confirm risky queries"),
+    name: msg("Confirm before writes"),
     search: "confirm delete update without where",
   },
   {
     id: "dbgate-explain-plan",
-    listingId: "dbgate:dbgate-explain-plan",
+    listingId: "dbgate:explain-plan",
     appId: "dbgate",
     name: msg("Explain plan"),
     search: "explain query plan",

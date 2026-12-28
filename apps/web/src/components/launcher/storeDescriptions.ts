@@ -741,7 +741,7 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
     "Right-click an array to jump to objects with missing keys or inconsistent value types. Press Escape to clear.",
   ),
   "dbgate-confirm-writes": msg(
-    "Ask before a DELETE or UPDATE with no WHERE, DROP or TRUNCATE runs from the query editor.",
+    "Ask before DROP, TRUNCATE, or an UPDATE or DELETE without WHERE runs from a query.",
   ),
   "dbgate-explain-plan": msg(
     "Read the plan for a single SELECT on PostgreSQL, MySQL, MariaDB or SQLite without running it.",

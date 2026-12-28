@@ -642,9 +642,7 @@ const summaries = new Map([
   ],
   [
     "dbgate-confirm-writes",
-    msg(
-      "Ask before a DELETE or UPDATE with no WHERE, DROP or TRUNCATE runs from the query editor.",
-    ),
+    msg("Ask before DROP, TRUNCATE, or an UPDATE or DELETE without WHERE runs from a query."),
   ],
   [
     "dbgate-explain-plan",

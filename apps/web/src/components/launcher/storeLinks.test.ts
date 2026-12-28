@@ -370,8 +370,8 @@ it.each([
   ["graphviz", "trace-branch"],
   ["graphviz", "shortest-route"],
   ["jsoncrack", "create-patch"],
-  ["dbgate", "dbgate-confirm-writes"],
-  ["dbgate", "dbgate-explain-plan"],
+  ["dbgate", "confirm-writes"],
+  ["dbgate", "explain-plan"],
   ["jsoncrack", "find-outliers"],
 ] as const)("opens the %s %s local web mod listing", (appId, id) => {
   const modId = `${appId}:${id}`;
