@@ -112,7 +112,7 @@ export function NativeExternalDetailMods({
                     ? nativeInstallRefusalMessage(refusal)
                     : /Quit .*Compositor/i.test(detail)
                       ? gt`Quit Compositor before updating.`
-                      : /offline|network|fetch failed|download returned HTTP|timed out|ENOTFOUND|ERR_INTERNET_DISCONNECTED/i.test(
+                      : /offline|network|fetch failed|reach the download address|download returned HTTP|timed out|ENOTFOUND|ERR_INTERNET_DISCONNECTED/i.test(
                             detail,
                           )
                         ? gt`Could not download Compositor. Check your connection and try again.`

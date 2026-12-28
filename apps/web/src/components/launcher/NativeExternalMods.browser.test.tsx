@@ -859,7 +859,8 @@ it("explains a failed update and refreshes Compositor after a late failure", asy
   let attempts = 0;
   source.mockReset().mockImplementation(async (req: { action: string }) => {
     if (req.action === "nativeExternalInstall") {
-      if (++attempts === 1) throw new Error("fetch failed");
+      if (++attempts === 1)
+        throw new Error("Can't reach the download address. Check your connection and try again.");
       if (attempts === 2)
         throw new Error("Compositor needs 40 MB of free disk space. Free up space and try again.");
       version = "2.2.1";
