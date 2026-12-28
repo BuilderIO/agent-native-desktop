@@ -49,6 +49,7 @@ function scope(app: Listing) {
   if (app.id === "hyperframes") return "studio";
   if (app.id === "opendaw") return "opendaw";
   if (app.id === "actual-budget") return "actual-budget";
+  if (app.id === "affine") return "affine";
   if (app.id === "pireel") return "pireel";
   if (app.url && !localPackage(app)) {
     if (canOpenSourceEdition(app) && (app.id === "excalidraw" || app.id === "squoosh"))
@@ -157,6 +158,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Edit one local project. Rendering and export aren’t available here.`;
       case "opendaw":
         return gt`Your projects stay on this device. First-time setup may take a few minutes.`;
+      case "affine":
+        return gt`Docs stay on this device. AI, sync and sharing need AFFiNE’s servers and are unavailable.`;
       case "actual-budget":
         return gt`Budgets stay in this tab’s local storage. Bank connections and server sync are unavailable.`;
       case "pireel":

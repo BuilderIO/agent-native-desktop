@@ -4,7 +4,7 @@ import type { EditorActiveDist } from "./EditorSourceEditions.ts";
 import { isolatedView } from "./LocalTab.ts";
 
 export function createIsolatedEditorTab(options: {
-  readonly id: "actual-budget" | "opendaw" | "pireel";
+  readonly id: "actual-budget" | "affine" | "opendaw" | "pireel";
   readonly name: string;
   readonly root: string;
   readonly origin: string;

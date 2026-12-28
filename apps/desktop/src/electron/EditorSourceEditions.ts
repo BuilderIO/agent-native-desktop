@@ -1472,7 +1472,9 @@ export function createEditorSourceEditions(
                 ? "app/layout.tsx"
                 : spec.id === "openslide"
                   ? "open-slide.config.ts"
-                  : "index.html",
+                  : spec.id === "affine"
+                    ? "src/index.tsx"
+                    : "index.html",
       );
       const index = NodePath.join(scratch ?? NodePath.join(workspace, ".git"), indexName);
       const inspectEnv = scratch
@@ -2152,6 +2154,29 @@ export function createEditorSourceEditions(
             await NodeFSP.rm(outDir, { recursive: true, force: true });
             await NodeFSP.rename(sourceOut, outDir);
             await NodeFSP.rm(ngOut, { recursive: true, force: true });
+          } else if (spec.kind === "yarn-workspace" && spec.id === "affine") {
+            const yarn = ".yarn/releases/yarn-4.18.0.cjs";
+            const env = {
+              BUILD_TYPE: "stable",
+              PUBLIC_PATH: "/",
+              HUSKY: "0",
+              ELECTRON_SKIP_BINARY_DOWNLOAD: "1",
+              PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1",
+              SENTRYCLI_SKIP_DOWNLOAD: "1",
+            };
+            await run(
+              spec,
+              workspace,
+              "node",
+              [yarn, "workspaces", "focus", "@affine/monorepo", "@affine/web", "@affine-tools/cli"],
+              { env, timeout: 900_000 },
+            );
+            await run(spec, workspace, "node", [yarn, "affine", "bundle", "-p", "@affine/web"], {
+              env,
+              timeout: 600_000,
+              ...(latest && { source: { workspace, delta: latest } }),
+            });
+            await finalizeWorkspaceDist(spec, NodePath.join(webDir, "dist"), outDir);
           } else if (spec.kind === "yarn-workspace") {
             const yarn = ".yarn/releases/yarn-4.17.1.cjs";
             const env = { YARN_ENABLE_IMMUTABLE_INSTALLS: "1" };
@@ -4784,6 +4809,7 @@ export function createEditorSourceEditions(
         id !== "openslide" &&
         id !== "opendaw" &&
         id !== "actual-budget" &&
+        id !== "affine" &&
         id !== "pireel"
       ) {
         if (!fallback) {

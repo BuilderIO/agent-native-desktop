@@ -132,6 +132,7 @@ const collections = [
     apps: [
       "calendar-2",
       "actual-budget",
+      "affine",
       "super-productivity",
       "forms-2",
       "meeting-notes-2",
