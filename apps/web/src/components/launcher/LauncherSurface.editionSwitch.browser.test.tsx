@@ -137,6 +137,7 @@ import {
   hideWorkspaceApp,
 } from "@agent-native/shell";
 import { LauncherSurface } from "./LauncherSurface";
+import { personalAction } from "./personalLibrary";
 import { ListingAccountBack, useLauncherPresentation } from "./ListingAccount";
 
 const samplePatch = [
@@ -2023,3 +2024,43 @@ it("protects unsaved work when a trial ends in another window", async () => {
     closeEditor(app.id);
   }
 });
+it.each([true, false])(
+  "returns from signed-out sync to the same unsaved drawing (split %s)",
+  async (split) => {
+    vi.clearAllMocks();
+    mocks.source.mockImplementation(async (request) =>
+      request.action === "personalApps" ? { personal: { status: "signed-out" } } : {},
+    );
+    const app = editors.find((entry) => entry.id === "excalidraw")!;
+    const prior = currentWorkspaceAppMode();
+    await acquire(app, "open");
+    setEditor(app.id, split);
+    try {
+      applyWorkspaceAppMode("panel");
+      await using screen = await render(
+        <GTProvider translations={{ en: {} }} locale="en">
+          <div className="h-screen w-screen">
+            <LauncherSurface>
+              <AccountSelection />
+            </LauncherSurface>
+          </div>
+        </GTProvider>,
+      );
+      const draft = screen.getByRole("textbox", { name: "excalidraw unsaved board" });
+      await draft.fill("Keep these lines");
+      const original = draft.element();
+      await personalAction(app, "install");
+      await expect.element(screen.getByText("dispatch", { exact: true })).toBeVisible();
+      expect(original).not.toBeVisible();
+      await screen.getByRole("button", { name: "Back to app" }).click();
+      await expect.element(draft).toBeVisible();
+      expect(draft.element()).toBe(original);
+      await expect.element(draft).toHaveValue("Keep these lines");
+      expect(currentWorkspaceAppMode()).toBe("panel");
+    } finally {
+      hideWorkspaceApp();
+      applyWorkspaceAppMode(prior);
+      closeEditor(app.id);
+    }
+  },
+);
