@@ -135,15 +135,16 @@ struct Diagram {
                 guard !cell.edge, !cell.bounds.isEmpty, let origin = page.origin(cell.id) else { return nil }
                 return (cell, CGRect(origin: origin, size: cell.bounds.size))
             }.sorted { $0.0.id < $1.0.id }
+            // Visio import represents a floating endpoint as an empty, zero-size vertex.
+            func isStub(_ cell: Cell) -> Bool { !cell.edge && cell.label.isEmpty && cell.bounds.size == .zero }
             for line in page.cells.values.filter(\.edge).sorted(by: { $0.id < $1.id }) {
                 guard let offset = page.origin(line.parent) else { continue }
                 for (side, terminal, point, other) in [("Start", line.source, line.start, line.target),
                                                        ("End", line.target, line.end, line.source)] {
                     let tip: CGPoint
                     if let terminal {
-                        // Visio import represents a floating endpoint as an empty, zero-size vertex.
-                        guard let stub = page.cells[terminal], !stub.edge, stub.label.isEmpty,
-                              stub.bounds.size == .zero, let origin = page.origin(terminal) else { continue }
+                        guard let stub = page.cells[terminal], isStub(stub),
+                              let origin = page.origin(terminal) else { continue }
                         tip = origin
                     } else if let point {
                         tip = CGPoint(x: point.x + offset.x, y: point.y + offset.y)
@@ -157,13 +158,22 @@ struct Diagram {
                         let distance = box.contains(tip) ? -max(dx, dy) : hypot(max(0, dx), max(0, dy))
                         if distance <= 12 && distance < (best?.1 ?? .infinity) { best = (shape, distance) }
                     }
+                    let attached = other.flatMap { page.cells[$0] }.flatMap { isStub($0) ? nil : $0.name }
+                    let position = "(\(Int(tip.x)), \(Int(tip.y)))"
                     if let (shape, gap) = best {
-                        let from = other.flatMap { page.cells[$0]?.name } ?? line.name
+                        let from = attached ?? line.name
                         results.append(Finding(page: page.name, title: "\(side) near \(shape.name)",
                             before: side == "End" ? from : shape.name, after: side == "End" ? shape.name : from,
-                            detail: "Line #\(line.id)   ·   \(Int(gap.rounded())) units from boundary   ·   (\(Int(tip.x)), \(Int(tip.y)))",
+                            detail: "Line #\(line.id)   ·   \(Int(gap.rounded())) units from boundary   ·   \(position)",
                             beforeCaption: side == "End" ? "From" : "Near",
                             afterCaption: side == "End" ? "Near" : "To"))
+                    } else {
+                        let connected = attached ?? "Not connected"
+                        results.append(Finding(page: page.name, title: "\(side) not connected",
+                            before: side == "End" ? connected : "Not connected",
+                            after: side == "End" ? "Not connected" : connected,
+                            detail: "Line \(line.label.isEmpty ? "#\(line.id)" : line.label)   ·   \(position)",
+                            beforeCaption: "From", afterCaption: "To"))
                     }
                 }
             }
@@ -262,7 +272,7 @@ struct DiagramResults: View {
         VStack(alignment: .leading, spacing: 16) {
             Label(files, systemImage: "doc").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             if rows.isEmpty {
-                Text(mode == .loose ? "No loose ends within 12 units of a shape boundary." :
+                Text(mode == .loose ? "No unconnected ends found." :
                      "No page, label or connection changes found. Layout and styles aren’t compared.")
                     .frame(maxWidth: .infinity, minHeight: 100)
             } else {
@@ -281,6 +291,7 @@ struct DiagramResults: View {
                     value(item.after, caption: item.afterCaption)
                 }
                 Text(item.detail).foregroundStyle(.secondary).lineLimit(2)
+                if mode == .loose { Text("Some free lines are intentional.").foregroundStyle(.secondary) }
             }
             Divider()
             HStack {

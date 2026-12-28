@@ -37,4 +37,51 @@ precondition(diff[1].before == "Backorder" && diff[1].after == "Wait for stock")
 for invalid in ["<other/>", "<!DOCTYPE mxfile><mxfile/>", "<mxfile><diagram>junk</diagram></mxfile>"] {
     precondition((try? Diagram(Data(invalid.utf8))) == nil)
 }
+
+func ends(_ cells: String) throws -> [Diagram.Finding] {
+    try Diagram(Data("<mxGraphModel><root><mxCell id=\"0\"/><mxCell id=\"1\" parent=\"0\"/>\(cells)</root></mxGraphModel>".utf8))
+        .looseEnds()
+}
+func box(_ id: String, _ name: String, _ x: Int, _ y: Int, parent: String = "1", width: Int = 100, height: Int = 40) -> String {
+    "<mxCell id=\"\(id)\" value=\"\(name)\" vertex=\"1\" parent=\"\(parent)\"><mxGeometry x=\"\(x)\" y=\"\(y)\" width=\"\(width)\" height=\"\(height)\" as=\"geometry\"/></mxCell>"
+}
+func line(_ attributes: String, _ points: [(String, Double, Double)] = [], parent: String = "1") -> String {
+    let geometry = points.map { "<mxPoint x=\"\($0.1)\" y=\"\($0.2)\" as=\"\($0.0)\"/>" }.joined()
+    return "<mxCell id=\"e\" edge=\"1\" parent=\"\(parent)\" \(attributes)><mxGeometry relative=\"1\" as=\"geometry\">\(geometry)</mxGeometry></mxCell>"
+}
+let a = box("a", "A", 0, 0), b = box("b", "B", 300, 0)
+
+// An end far from every shape is still reported.
+var found = try ends(a + b + line("source=\"a\"", [("targetPoint", 700, 500)]))
+precondition(found.map(\.title) == ["End not connected"])
+precondition(found[0].before == "A" && found[0].after == "Not connected")
+precondition(found[0].detail.contains("(700, 500)"))
+found = try ends(a + line("target=\"a\"", [("sourcePoint", 700, 500)]))
+precondition(found.map(\.title) == ["Start not connected"])
+precondition(found[0].before == "Not connected" && found[0].after == "A")
+// Both ends free.
+found = try ends(line("", [("sourcePoint", 500, 500), ("targetPoint", 700, 500)]))
+precondition(found.map(\.title) == ["Start not connected", "End not connected"])
+precondition(found.allSatisfy { $0.before == "Not connected" && $0.after == "Not connected" })
+// Attached at both ends.
+found = try ends(a + b + line("source=\"a\" target=\"b\""))
+precondition(found.isEmpty)
+// Imported zero-size stubs, far from everything.
+let s = box("s", "", 500, 500, width: 0, height: 0), t = box("t", "", 700, 500, width: 0, height: 0)
+found = try ends(s + t + line("source=\"s\" target=\"t\""))
+precondition(found.map(\.title) == ["Start not connected", "End not connected"])
+precondition(found.allSatisfy { $0.before == "Not connected" && $0.after == "Not connected" })
+// Shapes inside a group keep their near-shape hint.
+let group = box("g", "", 200, 200, width: 300, height: 100) + box("c", "C", 100, 0, parent: "g")
+found = try ends(a + group + line("source=\"a\"", [("targetPoint", 290, 220)]))
+precondition(found.map(\.title) == ["End near C"] && found[0].detail.contains("10 units"))
+// The 12-unit hint boundary.
+found = try ends(a + b + line("source=\"a\"", [("targetPoint", 288, 20)]))
+precondition(found.map(\.title) == ["End near B"])
+found = try ends(a + b + line("source=\"a\"", [("targetPoint", 287.5, 20)]))
+precondition(found.map(\.title) == ["End not connected"])
+// Reading never changes the diagram.
+let before = original.pages.map { $0.cells.values.map { "\($0)" }.sorted() }
+_ = try original.looseEnds()
+precondition(original.pages.map { $0.cells.values.map { "\($0)" }.sorted() } == before)
 print("Diagram review passed")
