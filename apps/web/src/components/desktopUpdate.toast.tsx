@@ -2,7 +2,7 @@ import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts";
 import { type M, getMessages, msg, T } from "gt-react";
 import { ArrowRightIcon } from "lucide-react";
-import { createRef } from "react";
+import { createRef, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { requestConfirmDialog } from "../confirmDialog";
@@ -22,6 +22,7 @@ import {
   AlertDialogPopup,
   AlertDialogTitle,
 } from "./ui/alert-dialog";
+import { RefreshIcon } from "./ui/refresh-icon";
 import { Button } from "./ui/button";
 import { m, type MessageResolver } from "../i18n/messages";
 import { stackedThreadToast, toastManager } from "./ui/toast";
@@ -139,6 +140,19 @@ export function desktopUpdateTooltip(state: DesktopUpdateState, resolve: Message
     : getDesktopUpdateButtonTooltip(state, resolve);
 }
 
+export function RestartActionLabel({ label, pending }: { label: ReactNode; pending: boolean }) {
+  return (
+    <span className="inline-grid place-items-center">
+      <span className={pending ? "invisible col-start-1 row-start-1" : undefined}>{label}</span>
+      {pending && (
+        <span className="col-start-1 row-start-1">
+          <RefreshIcon refreshing size="sm" />
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function showDesktopUpdateDownloadedToast(
   shell: DesktopUpdateShell,
   state: DesktopUpdateState,
@@ -147,13 +161,32 @@ export function showDesktopUpdateDownloadedToast(
 ): void {
   if (!readyWhenIdle(state)) return;
   const releaseUrl = getDesktopUpdateReleaseUrl(state.downloadedVersion);
-  toastManager.add({
+  const label = m(msg("Restart now"));
+  const preparing = m(msg("Preparing to restart..."));
+  const onClick = async () => {
+    toastManager.update(id, {
+      timeout: 0,
+      actionProps: {
+        disabled: true,
+        "aria-busy": true,
+        "aria-label": preparing,
+        title: preparing,
+        children: <RestartActionLabel label={label} pending />,
+      },
+    });
+    try {
+      await restart();
+    } finally {
+      toastManager.close(id);
+    }
+  };
+  const id = toastManager.add({
     type: "success",
     title: m(msg("Ready to install when idle")),
     description: releaseUrl ? (
       <ReleaseNotesLink releaseUrl={releaseUrl} shell={shell} />
     ) : undefined,
-    actionProps: { children: m(msg("Restart now")), onClick: () => void restart() },
+    actionProps: { children: <RestartActionLabel label={label} pending={false} />, onClick },
   });
 }
 

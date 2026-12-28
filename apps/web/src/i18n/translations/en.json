@@ -26981,6 +26981,7 @@
   "35c494ce59241844": "Fit a JPEG under a size limit, such as 50 KB, without guessing at the quality slider.",
   "cd77838e7bccb0ef": "Quit MailCraft first so it can save your work.",
   "5fec83414b289652": "The cancelled mod may still be running. Save your work, then reopen the app.",
+  "a17c0436f0d83746": "Preparing to restart...",
   "25352933ee9dfcd2": "Kdenlive opens in its own window with its own settings. macOS Open and Save windows still share their last folder and size with any other Kdenlive. Save first. The mods work on a copy of your last saved project. Choose File > Open to see the copy. If Kdenlive asks about unsaved changes, choose Cancel to keep them on screen.",
   "42846fd7bbdcb49b": "Edit video on a multitrack timeline on an Apple silicon Mac.",
   "c8740767a77c804d": "Cut the pauses",
