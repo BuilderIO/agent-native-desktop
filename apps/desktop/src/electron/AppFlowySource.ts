@@ -199,6 +199,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
   const editionsDir = NodePath.join(base, "editions");
   const statePath = NodePath.join(base, "editions.json");
   let busy: Promise<unknown> | null = null;
+  let queued = new AbortController();
 
   async function serialize<T>(work: () => Promise<T>): Promise<T> {
     const task = (busy ?? Promise.resolve()).catch(() => {}).then(work);
@@ -462,6 +463,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
   async function build(
     signal?: AbortSignal,
     report: (stage: GetStage) => void = () => {},
+    waiting = signal ?? new AbortController().signal,
   ): Promise<string> {
     let tools = await probeTools(signal);
     if (
@@ -470,7 +472,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
       !tools.missing.includes("xcode") &&
       tools.missing.length
     ) {
-      await options.prepareTools(exec, new AbortController().signal, tools.env.DEVELOPER_DIR);
+      await options.prepareTools(exec, waiting, tools.env.DEVELOPER_DIR);
       tools = await probeTools();
     }
     if (tools.missing.length) {
@@ -498,7 +500,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
             signal,
           });
         },
-        signal,
+        waiting,
         () => report("waiting"),
       );
     } finally {
@@ -769,12 +771,13 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
 
   /** Builds the reviewed mod plus your edits as a separate edition; the installed app is not touched. */
   async function preview(reviewedPatch: string): Promise<{ readonly editionId: string }> {
+    const { signal } = queued;
     return serialize(async () => {
       if (!(await checkoutReady())) throw new Error("Set up AppFlowy source editing first.");
       const current = await diff();
       if (current !== reviewedPatch)
         throw new Error("The changes moved after review. Review them again.");
-      const built = await build();
+      const built = await build(undefined, undefined, signal);
       const editionId = NodeCrypto.randomUUID();
       const editions = await readEditions();
       const target = NodePath.join(editionsDir, editionId, "AppFlowy.app");
@@ -830,8 +833,18 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     return editionAt((await readEditions()).preview);
   }
 
+  /** Drops builds that have not started. A running build finishes. */
+  function stopQueuedBuilds() {
+    queued.abort();
+    queued = new AbortController();
+  }
+
   return {
-    remove: () => serialize(() => NodeFSP.rm(base, { recursive: true, force: true })),
+    stopQueuedBuilds,
+    remove() {
+      stopQueuedBuilds();
+      return serialize(() => NodeFSP.rm(base, { recursive: true, force: true }));
+    },
     install,
     plan,
     prepare,

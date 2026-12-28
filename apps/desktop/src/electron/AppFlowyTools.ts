@@ -2,6 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type { AppFlowySourceExec } from "./AppFlowySource.ts";
+import { buildSlots } from "./buildSlots.ts";
 import { downloadVerified } from "./EditorBuildTools.ts";
 
 // Arm64 release checksums from Flutter's releases_macos.json, rustup's archive
@@ -159,7 +160,10 @@ export function appFlowyTools(root: string, download = downloadVerified) {
       ["duck", "duckscript_cli", "0.11.1"],
     ] as const) {
       await ensure(command, "cargo/bin/" + command, async () => {
-        await run(path("cargo/bin/cargo"), "install", "--locked", crate, "--version", version);
+        await buildSlots.run(
+          () => run(path("cargo/bin/cargo"), "install", "--locked", crate, "--version", version),
+          signal,
+        );
       });
     }
     await unpack("protoc", "protoc/bin/protoc");

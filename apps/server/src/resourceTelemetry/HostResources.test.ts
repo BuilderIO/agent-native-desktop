@@ -1024,6 +1024,7 @@ describe("HostResources pressure on macOS", () => {
                 processes: [
                   row(10, 1, "Agent-Native", 40),
                   row(11, 10, "Agent-Native Helper", 90),
+                  row(15, 10, "Agent-Native", 300),
                   row(12, 10, "trunk", 0),
                   row(13, 12, "rustc", 400),
                   row(14, 12, "rustc", 200),
@@ -1046,4 +1047,21 @@ describe("HostResources pressure on macOS", () => {
       }),
     );
   });
+
+  it.effect("still warns about an overloaded CPU when the monitor stops answering", () =>
+    Effect.gen(function* () {
+      const hostResources = yield* HostResources.HostResources;
+      const samples = yield* Stream.take(hostResources.pressure, 2).pipe(
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+      yield* TestClock.adjust("8 seconds");
+      const [, second] = yield* Fiber.join(samples);
+      expect(second).toMatchObject({ cpu: "severe", heaviestAgents: [] });
+    }).pipe(
+      Effect.provide(
+        layerDarwin({ sampleNow: Effect.never }, makeHostProbes({ busy: 1, load: 26 })),
+      ),
+    ),
+  );
 });

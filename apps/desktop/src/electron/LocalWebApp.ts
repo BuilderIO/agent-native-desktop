@@ -11,6 +11,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { bindAppGateway } from "./AppGateway.ts";
 import { createLiveMods, trackedAssets } from "./localWeb/liveMods.ts";
 import { startCodeReviews } from "./localWeb/codeServerReviews.ts";
+import type { GetStage } from "./BackgroundGet.ts";
 import { buildSlots } from "./buildSlots.ts";
 import { createAppTab } from "./AppTab.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
@@ -162,6 +163,7 @@ async function buildStaticWebSite(
   staticSite: LocalWebStaticSite,
   cancel: AbortSignal,
   limited: () => AbortSignal,
+  report: (stage: GetStage) => void,
 ) {
   const build = staticSite.build;
   if (!build) return;
@@ -186,14 +188,17 @@ async function buildStaticWebSite(
   });
   for (const filter of [...(build.prereqFilters ?? []), build.buildFilter]) {
     await buildSlots.run(
-      () =>
-        exec(program, ["--filter", filter, "build"], {
+      () => {
+        report("building");
+        return exec(program, ["--filter", filter, "build"], {
           cwd: sourceDir,
           env: runEnv,
           signal: limited(),
           maxBuffer: 16 * 1024 * 1024,
-        }),
+        });
+      },
       cancel,
+      () => report("waiting"),
     );
   }
   const builtOut = inside(sourceDir, build.outputDir);
@@ -213,10 +218,11 @@ export async function installLocalWebRuntime(
   base: string,
   signal: AbortSignal,
   beforePublish?: () => void,
+  report?: (stage: GetStage) => void,
 ) {
   const root = await directory(base);
   signal.throwIfAborted();
-  await install(manifest, root, signal, beforePublish);
+  await install(manifest, root, signal, beforePublish, report);
   return manifest.version;
 }
 
@@ -225,6 +231,7 @@ async function install(
   root: string,
   cancel: AbortSignal,
   beforePublish?: () => void,
+  report: (stage: GetStage) => void = () => {},
 ) {
   const limited = () => AbortSignal.any([cancel, AbortSignal.timeout(installTimeout(manifest))]);
   let signal = limited();
@@ -256,7 +263,7 @@ async function install(
     );
     await NodeFSP.rm(NodePath.join(stage, "archive"), { force: true });
     if (manifest.staticSite?.build) {
-      await buildStaticWebSite(root, stage, manifest.staticSite, cancel, limited);
+      await buildStaticWebSite(root, stage, manifest.staticSite, cancel, limited, report);
       // Waiting for another build must not use up the time left for the remaining steps.
       signal = limited();
     }

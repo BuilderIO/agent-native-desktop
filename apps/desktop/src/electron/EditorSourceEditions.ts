@@ -792,7 +792,8 @@ export function createEditorSourceEditions(
         : undefined
       : args[0] === "install" ||
           args[0] === "ci" ||
-          (args[1] === "workspaces" && args[2] === "focus")
+          (args[1] === "workspaces" && args[2] === "focus") ||
+          (program === "node" && (args[1] === "install" || args[1] === "--ensure"))
         ? "installing"
         : "building";
   }

@@ -98,16 +98,19 @@ export function macCpuUsage(
   for (const { pid } of snapshot.externalProcesses ?? []) {
     const shell = byPid.get(pid);
     if (shell === undefined) continue;
-    // Electron's own helpers carry the app's name. The server's tree holds the agents.
-    const tree = (children.get(pid) ?? []).filter(
-      (child) =>
-        child.pid !== serverPid &&
-        child.electronRole === undefined &&
-        !child.name.startsWith(`${shell.name} Helper`),
-    );
+    // Electron's helpers and forked workers carry the app's name. The server's tree holds the agents.
+    const forApps = (parent: number) =>
+      (children.get(parent) ?? []).filter(
+        (child) =>
+          child.pid !== serverPid &&
+          child.electronRole === undefined &&
+          child.name !== shell.name &&
+          !child.name.startsWith(`${shell.name} Helper`),
+      );
+    const tree = forApps(pid);
     for (const process of tree) {
       appCores += finiteNonNegative(process.cpuPercent) / 100;
-      tree.push(...(children.get(process.pid) ?? []));
+      tree.push(...forApps(process.pid));
     }
   }
   return {

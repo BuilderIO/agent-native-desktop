@@ -3,6 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodePath from "node:path";
 import { isLocalWebId, isStaticEditor, type LocalWebId } from "@t3tools/shared/localWebApps";
 import { createAppTab } from "../AppTab.ts";
+import type { GetStage } from "../BackgroundGet.ts";
 import { createImmichApp } from "../ImmichApp.ts";
 import { immichCompose, installImmich } from "../ImmichRuntime.ts";
 import {
@@ -113,8 +114,12 @@ export function createLocalWebApps(
         (manifest) =>
           [
             manifest.id,
-            (base: string, signal: AbortSignal, beforePublish: () => void) =>
-              installLocalWebRuntime(manifest, base, signal, beforePublish),
+            (
+              base: string,
+              signal: AbortSignal,
+              beforePublish: () => void,
+              report?: (stage: GetStage) => void,
+            ) => installLocalWebRuntime(manifest, base, signal, beforePublish, report),
           ] as const,
       ),
       ...staticEditors.map(

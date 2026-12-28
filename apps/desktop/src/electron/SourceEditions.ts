@@ -129,7 +129,12 @@ async function checkDirectory(path: string) {
     throw new Error(`Expected a managed directory at ${path}.`);
 }
 
-export function createSourceEditions(root: string, pin: string = t3Guest.revision) {
+export function createSourceEditions(
+  root: string,
+  pin: string = t3Guest.revision,
+  onWaiting: (waiting: boolean) => void = () => {},
+) {
+  const queued = new AbortController();
   if (!commit.test(pin)) throw new Error("Expected a pinned T3 commit.");
   const home = NodePath.join(root, "home");
   const temp = NodePath.join(root, "tmp");
@@ -578,7 +583,18 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         sourceDigest: NodeCrypto.hash("sha256", text),
       };
       try {
-        await buildSlots.run(() => run(web, vp, ["build", "--outDir", dist(candidate)]), signal);
+        try {
+          await buildSlots.run(
+            () => {
+              onWaiting(false);
+              return run(web, vp, ["build", "--outDir", dist(candidate)]);
+            },
+            signal ? AbortSignal.any([signal, queued.signal]) : queued.signal,
+            () => onWaiting(true),
+          );
+        } finally {
+          onWaiting(false);
+        }
         await NodeFSP.rm(repair, { force: true });
         if (!(await exists(NodePath.join(dist(candidate), "index.html")))?.isFile())
           throw new Error("T3 build did not produce index.html.");
@@ -1164,6 +1180,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     return installed && dist(installed);
   }
   return {
+    /** Drops builds that have not started. A running build finishes. */
+    stopQueuedBuilds: () => queued.abort(),
     adapt: mutation(async (request: AdaptationRequest): ReturnType<typeof adaptSource> => {
       const state = await recover(await read());
       if (!state || state.preview || state.pendingTree)

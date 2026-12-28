@@ -1173,6 +1173,8 @@ const make = Effect.fn("makeHostResources")(function* () {
       platform === "darwin" && next.cpu !== "none"
         ? yield* nativeTelemetry.sampleNow.pipe(
             Effect.map(({ snapshot }) => macCpuUsage(process.pid, roots ?? new Map(), snapshot)),
+            // Bounds the command write too: a stalled sidecar must not hold up the warning.
+            Effect.timeout("2 seconds"),
             Effect.orElseSucceed(() => null),
           )
         : null;
