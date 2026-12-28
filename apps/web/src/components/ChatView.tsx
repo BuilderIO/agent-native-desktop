@@ -120,6 +120,7 @@ import { useComputerUseBanners } from "./chat/useComputerUseBanners";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import {
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   AuthOrchestrationOperateScope,
   AuthProvidersManageScope,
   AuthSourceControlWriteScope,
@@ -3917,12 +3918,34 @@ export default function ChatView(props: ChatViewProps) {
     isCurrentThread: () => currentRouteThreadKeyRef.current === routeThreadKey,
     onConnected: applyConnectedAi,
   });
+  const refused =
+    resumableRunId !== null &&
+    serverRuntime?.lastErrorCode === ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE;
+  const reconnectPlan =
+    activeProviderStatus?.driver === "codex"
+      ? "chatgpt"
+      : activeProviderStatus?.driver === "claudeAgent"
+        ? "claude"
+        : null;
+  const reconnect =
+    refused &&
+    canManageProviders &&
+    reconnectPlan &&
+    activeProviderStatus?.setup?.canAuthenticate &&
+    serverProjection?.runs.some(
+      (run) =>
+        run.id === resumableRunId && run.providerInstanceId === activeProviderStatus.instanceId,
+    )
+      ? ({ plan: reconnectPlan, instanceId: activeProviderStatus.instanceId } as const)
+      : undefined;
   const transportRetry =
     resumableRunId !== null &&
     serverRuntime?.lastErrorClass === "transport_error" &&
     serverRuntime.status === "failed";
   const resumeAvailable =
-    canResume && (!transportRetry || !providerRequiresSetup) && missingWorkspace === null;
+    canResume &&
+    (refused ? !!reconnect : !transportRetry || !providerRequiresSetup) &&
+    missingWorkspace === null;
   const { onResume, isResuming } = useComposerResume({
     environmentId,
     routeThreadKey,
@@ -3930,7 +3953,8 @@ export default function ChatView(props: ChatViewProps) {
     activeThread,
     resumableRunId,
     transportRetry,
-    canResume: resumeAvailable,
+    reconnect,
+    canResume: resumeAvailable && canOperateThread,
     isSendBusy,
     isRevertingCheckpoint,
     threadDetailLoading,
@@ -4782,13 +4806,14 @@ export default function ChatView(props: ChatViewProps) {
             <ModChatStatus environmentId={activeThread.environmentId} threadId={activeThread.id} />
             <ChatBannerLane
               environmentId={activeThread.environmentId}
-              providerStatus={visibleProviderStatus}
+              providerStatus={reconnect ? null : visibleProviderStatus}
               providerStatusDismissalKey={providerStatusDismissalKey}
               onOpenProviderSetup={openProviderSetupStable}
               threadId={activeThread.id}
               threadError={
                 // The setup card already says why the last message failed, and what to do.
-                (workspaceError || (visibleProviderStatus !== null && providerNeedsSetup)) &&
+                (workspaceError ||
+                  (!reconnect && visibleProviderStatus !== null && providerNeedsSetup)) &&
                 threadErrorIsServerRuntimeError
                   ? null
                   : timelineThreadError
@@ -4801,10 +4826,8 @@ export default function ChatView(props: ChatViewProps) {
               }
               onRetry={
                 threadErrorIsServerRuntimeError &&
-                serverRuntime?.lastErrorClass === "transport_error" &&
-                resumableRunId !== null &&
-                canResume &&
-                !providerRequiresSetup &&
+                (transportRetry || reconnect) &&
+                resumeAvailable &&
                 canOperateThread &&
                 !isSendBusy &&
                 !isResuming &&
@@ -5189,7 +5212,7 @@ export default function ChatView(props: ChatViewProps) {
                                   queuedRunEdit.isSaving ||
                                   isResuming
                                 }
-                                canResume={resumeAvailable}
+                                canResume={resumeAvailable && !refused}
                                 isRevertingCheckpoint={isRevertingCheckpoint}
                                 sendDisabledReason={
                                   !canOperateThread
