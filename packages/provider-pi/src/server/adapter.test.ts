@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   CheckpointId,
   ChatAttachmentId,
   EnvironmentId,
@@ -3162,6 +3163,28 @@ describe("PiAdapter", () => {
         strength: "strong",
       });
     }),
+  );
+
+  piEach(
+    [
+      ["401 Unauthorized", ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE],
+      ['401: {"error":"expired"}', ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE],
+      ["403 Forbidden", null],
+      ["4010 is not a status", null],
+    ] as const,
+    "recognizes a refused sign-in only by a leading 401 (%s)",
+    ([errorMessage, code]) =>
+      Effect.gen(function* () {
+        const { fake, thread } = yield* openPi();
+        const turn = yield* thread.startTurn("Hello pi");
+        yield* fake.takeRequest("prompt");
+        yield* fake.emit({
+          type: "message_end",
+          message: { role: "assistant", stopReason: "error", errorMessage },
+        });
+        yield* fake.emit(pi.settled());
+        assert.strictEqual((yield* turn.awaitTerminal()).failure?.code, code);
+      }),
   );
 
   piEach(

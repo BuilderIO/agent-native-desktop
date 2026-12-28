@@ -5,6 +5,7 @@ import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   storeInstallSelection,
   type EnvironmentId,
   type MessageId,
@@ -1246,7 +1247,7 @@ async function dispatch(
       : undefined;
     const error = items?.findLast((entry) => entry.type === "error")?.failure;
     // A saved sign-in can look connected until its first request is refused.
-    const refused = failure && error?.code === "api_error_401";
+    const refused = failure && error?.code === ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE;
     if (refused && !outdated() && !item.claimed && !item.repair && !signal.aborted)
       await recheckConnection(session, signal);
     // The person can also choose another account during that check.
@@ -1293,7 +1294,7 @@ async function dispatch(
       )
         return item.claimed && !signal.aborted;
       item.failureCategory =
-        error?.code === "api_error_401"
+        error?.code === ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE
           ? "auth"
           : error && error.class !== "unknown"
             ? error.class
