@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
+import { MINIMUM_MACOS } from "../../minimumMacOS.ts";
 
 export const LOCAL_VOICE_RUNTIME_REVISION = "5700f127e38dd53c4735ea23ef743b4b538eacd4";
 export const LOCAL_VOICE_NOTICES = [
@@ -75,6 +76,7 @@ export async function buildLocalVoiceHelper(options: {
       build,
       `-DTRANSCRIBE_SOURCE_DIR=${source}`,
       "-DCMAKE_BUILD_TYPE=Release",
+      `-DCMAKE_OSX_DEPLOYMENT_TARGET=${MINIMUM_MACOS}`,
     ]);
     await run("cmake", ["--build", build, "--target", "local-voice-helper", "-j", "2"]);
     const helper = NodePath.join(build, "local-voice-helper");

@@ -448,7 +448,7 @@ final class ReviewChanges: NSObject, NSTableViewDataSource, NSTableViewDelegate,
   func show() {
     if window == nil { buildWindow() }
     guard let window else { return }
-    NSApp.activate()
+    if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
     window.makeKeyAndOrderFront(nil)
     guard window.attachedSheet == nil else { return }
     if git == nil {
@@ -594,7 +594,7 @@ final class ReviewChanges: NSObject, NSTableViewDataSource, NSTableViewDelegate,
     else { return }
     let status = ReviewEditor.open(url, inProcess: editor.processIdentifier)
     if status == noErr {
-      editor.activate()
+      if #available(macOS 14.0, *) { editor.activate() } else { editor.activate(options: .activateIgnoringOtherApps) }
     } else {
       setMessage(ReviewEditor.failure(status, editor: editor.localizedName ?? "the editor"))
     }
