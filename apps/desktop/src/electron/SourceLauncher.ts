@@ -3367,6 +3367,11 @@ export function createSourceLauncher(
               ),
             }));
           }
+          if (id === "compositor" && consented === true) {
+            if (!owner || owner.isDestroyed() || owner.getType() !== "window")
+              throw new Error("Confirm the update in the Compositor window.");
+            return { nativeExternal: await nativeExternalApps.updateCompositor() };
+          }
           return { nativeExternal: await nativeExternalApps.install(id) };
         } finally {
           requesters.delete(id);

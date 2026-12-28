@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render, type Screen } from "../../../test/render";
 import { HandyTranscriptTools } from "./HandyTranscriptTools";
-import { isAppInstalled } from "./library";
+import { isAppInstalled, useLibrary } from "./library";
 import { modIcon } from "./ModArtwork";
 import { nativeExternalCatalog, nativeExternalListing } from "./nativeExternalClient";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
@@ -812,4 +812,91 @@ it("keeps Handy work on invalid replacement but clears it on a confirmed profile
   expect(text.query()).toBeNull();
   expect(screen.getByText("Sign off").query()).toBeNull();
   expect(button("Try again").query()).toBeNull();
+});
+
+it("only updates Compositor after warning about incompatible projects", async () => {
+  let version = "1.9.5";
+  source.mockReset().mockImplementation(async (req: { action: string }) => {
+    if (req.action === "nativeExternalInstall") version = "2.2.1";
+    return {
+      nativeExternal: {
+        ...makeStatus("zed", { installed: true }),
+        id: "compositor",
+        version,
+        pinnedVersion: "2.2.1",
+        mods: [],
+        editableWorkspace: "",
+      },
+    };
+  });
+  confirm.mockReset().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="compositor" appName="Compositor" />
+    </GTProvider>,
+  );
+  const button = screen.getByRole("button", { name: "Update to 2.2.1" });
+  await button.click();
+  expect(confirm).toHaveBeenCalledWith(
+    expect.stringContaining("1.9.5 cannot open projects saved in 2.2.1"),
+    expect.anything(),
+  );
+  expect(version).toBe("1.9.5");
+  await button.click();
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Compositor updated to 2.2.1.");
+  expect(source).toHaveBeenCalledWith({
+    action: "nativeExternalInstall",
+    id: "compositor",
+    consented: true,
+  });
+  await expect.element(button).not.toBeInTheDocument();
+});
+
+it("explains a failed update and refreshes Compositor after a late failure", async () => {
+  let version = "1.9.5";
+  let attempts = 0;
+  source.mockReset().mockImplementation(async (req: { action: string }) => {
+    if (req.action === "nativeExternalInstall") {
+      if (++attempts === 1) throw new Error("fetch failed");
+      if (attempts === 2)
+        throw new Error("Compositor needs 40 MB of free disk space. Free up space and try again.");
+      version = "2.2.1";
+      throw new Error("profile failed");
+    }
+    return {
+      nativeExternal: {
+        ...makeStatus("zed", { installed: true }),
+        id: "compositor",
+        version,
+        pinnedVersion: "2.2.1",
+        mods: [],
+        editableWorkspace: "",
+      },
+    };
+  });
+  function Version() {
+    return <div>Installed {useLibrary().library.installed.compositor?.version}</div>;
+  }
+  confirm.mockReset().mockResolvedValue(true);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <Version />
+      <NativeExternalDetailMods appId="compositor" appName="Compositor" />
+    </GTProvider>,
+  );
+  const button = screen.getByRole("button", { name: "Update to 2.2.1" });
+  await button.click();
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Could not download Compositor. Check your connection and try again.");
+  await expect.element(screen.getByText("Installed 1.9.5")).toBeInTheDocument();
+  await button.click();
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Compositor needs 40 MB of free disk space. Free up space and try again.");
+  await button.click();
+  await expect.element(button).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Installed 2.2.1")).toBeInTheDocument();
 });
