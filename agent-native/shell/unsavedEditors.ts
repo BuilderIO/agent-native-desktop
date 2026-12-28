@@ -59,6 +59,8 @@ const SILENT = new Set([
 const BEFOREUNLOAD_SIDE_EFFECT_APPS = new Set([
   // beforeunload posts `{ type: "tab-closing" }` to its SharedWorker (browser-preload/start.ts:96-98).
   "actual-budget",
+  // beforeunload disposes its storage client (packages/frontend/apps/web/src/app.tsx:40-42).
+  "affine",
   // beforeunload permanently sets `navigatingAway = true` (syncthingController.js:172-174).
   "syncthing",
   // beforeunload runs `mediaCacheService.destroyOnUnload`, clearing its cache and interval (mediaCacheService.ts:30, 195).
