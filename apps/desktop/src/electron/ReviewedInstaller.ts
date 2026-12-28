@@ -26,6 +26,7 @@ const isDraftChanged = Schema.is(ReviewedDraftChanged);
 
 type Operation = ReviewedChange["operation"];
 export type ReviewedItem = ReviewedChange["patches"][number] & {
+  packageId?: string;
   appId: string;
   installed: boolean;
   canUndo: boolean;

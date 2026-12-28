@@ -1554,9 +1554,11 @@ export function createSourceLauncher(
         );
         for (const { patch, entry, isLive, removeToUpdate, undoCard } of rows) {
           const id = spec.id + ":" + patch.sha256;
+          const packageId = "id" in patch ? patch.id : patch.mod?.id;
           result.push({
             appId: spec.id,
             id,
+            ...(packageId && { packageId }),
             name: patch.name,
             description: patch.description,
             patch: entry.text,

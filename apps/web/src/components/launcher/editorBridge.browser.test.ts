@@ -1,3 +1,4 @@
+import { figcraftActions } from "./figcraftActions";
 import { createElement } from "react";
 import { act, fakeTimers, render } from "../../../test/render";
 import {
@@ -320,6 +321,16 @@ it("sends independent FigCraft menu choices and refuses a stale photo command af
       app.name,
       location.protocol + "//figcraft.artcraft.invalid/",
     )!;
+  const checkActions = () =>
+    vi.waitFor(() =>
+      expect(received).toContainEqual({
+        type: "figcraftActions",
+        actions: expect.arrayContaining([
+          ["photo-copy", "Edit copy in PhotoCraft", expect.any(String)],
+          ["color-variants", "Preview color variant", expect.any(String)],
+        ]),
+      }),
+    );
   let detach = attach();
   const check = (photoCopy: boolean, colorVariants: boolean) =>
     vi.waitFor(() =>
@@ -332,11 +343,15 @@ it("sends independent FigCraft menu choices and refuses a stale photo command af
     await check(false, true);
     toggleMod(app.id, "photo-copy", true);
     await check(true, true);
+    port.postMessage({ type: "requestFigcraftActions" });
+    await checkActions();
     detach();
     port.close();
     received.length = 0;
     detach = attach();
     await check(true, true);
+    port.postMessage({ type: "requestFigcraftActions" });
+    await checkActions();
     toggleMod(app.id, "photo-copy", false);
     await check(false, true);
     ensure.mockClear();
@@ -2773,5 +2788,58 @@ it("publishes Excalidraw's selected elements as a chip and clears it on deselect
     frame.remove();
     port?.close();
     setEditor(null);
+  }
+});
+
+it("indexes installed FigCraft source mods by Store title across package updates", async () => {
+  const { desktopSourcePackages } = await import("@agent-native/shell/sourcePackages");
+  const packages = desktopSourcePackages.filter(({ manifest }) => manifest.app === "figcraft");
+  const items = packages.map(({ manifest, patchId }) => ({
+    appId: "figcraft",
+    id: "figcraft:" + patchId,
+    name: manifest.title,
+    description: manifest.description,
+    installed: true,
+    canUndo: true,
+    phase: "installed" as const,
+  }));
+  const actions = figcraftActions(items, []);
+  expect(packages.length).toBeGreaterThan(1);
+  for (const { manifest } of packages) {
+    expect(actions).toContainEqual([manifest.id, manifest.title, manifest.description]);
+  }
+  expect(
+    figcraftActions(
+      items.map((item) => ({ ...item, installed: false })),
+      [],
+    ),
+  ).toEqual(figcraftActions([], []));
+});
+
+it("uses the downloaded package identity only after the FigCraft tab reloads", async () => {
+  const { noteModChanges, settleTabMods, subscribeEditorModLoad } = await import("./library");
+  const app = editors.find((entry) => entry.id === "figcraft")!;
+  await acquire(app, "get");
+  setEditor(app.id);
+  const item = {
+    appId: app.id,
+    id: "figcraft:downloaded-version",
+    packageId: "figcraft-simulate-colorblindness",
+    name: "Simulate colorblindness",
+    description: "View menu",
+    installed: true,
+    canUndo: true,
+    phase: "installed" as const,
+  };
+  const snapshots: string[][][] = [];
+  const stop = subscribeEditorModLoad(app.id, () => snapshots.push(figcraftActions([item], [])));
+  try {
+    noteModChanges([item]);
+    expect(snapshots.at(-1)).toEqual(figcraftActions([], []));
+    settleTabMods(app.id, new Set([item.id]));
+    expect(snapshots.at(-1)).toContainEqual([item.packageId, item.name, item.description]);
+  } finally {
+    stop();
+    closeEditor(app.id);
   }
 });
