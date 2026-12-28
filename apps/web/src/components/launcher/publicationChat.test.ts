@@ -71,6 +71,7 @@ vi.mock("~/rpc/atomRegistry", () => ({
 }));
 vi.mock("@t3tools/client-runtime/state/runtime", () => ({ runAtomCommand: fixture.start }));
 vi.mock("~/providerInstances", () => ({
+  isProviderConnected: () => true,
   isProviderInstanceHealthy: () => true,
   providerInstanceEntriesFor: () => [
     {

@@ -18,7 +18,6 @@ import {
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
-import { toastManager } from "~/components/ui/toast";
 import {
   readThreadLayout,
   rememberAppLaunch,
@@ -70,6 +69,7 @@ import {
   writeSavedInstall,
   type HeldInstall,
 } from "./savedInstalls";
+import { reportUnusableAccount, visitProviderSettings } from "./providerSettingsReturn";
 import { preferredAppChoice } from "./sourceAgent";
 
 type Options = {
@@ -553,44 +553,23 @@ async function prompt(
           : undefined,
     onMoreProviders(router) {
       if (signal.aborted || readConnectAi() !== request) return;
-      const origin = router.state.location.href;
-      const accounts = () =>
-        appAtomRegistry
-          .get(environmentServerConfigsAtom)
-          .get(environmentId)
-          ?.providers.filter(
-            (p) => p.enabled && p.installed && p.auth.status === "authenticated",
-          ) ?? [];
-      const before = accounts();
       const original = account();
-      // Only a connection made during this visit can resume the pending Get.
-      // Closing settings without connecting must not arm a later sign-in.
-      leaveSettings = router.subscribe("onResolved", ({ toLocation }) => {
-        if (toLocation.pathname.startsWith("/settings/") || toLocation.pathname === "/settings")
-          return;
-        if (
-          signal.aborted ||
-          readPrimaryEnvironmentId() !== environmentId ||
-          toLocation.href !== origin
-        ) {
-          answer.resolve(undefined);
-          return;
-        }
-        const selected = account();
-        const added = accounts().filter(
-          (p) => !before.some((old) => old.instanceId === p.instanceId),
-        );
-        const provider =
-          selected && !sameAccount(original, selected)
+      leaveSettings = visitProviderSettings({
+        router,
+        environmentId,
+        signal,
+        changed() {
+          const selected = account();
+          return selected && !sameAccount(original, selected)
             ? selected.selection.instanceId
-            : added.length === 1
-              ? added[0]?.instanceId
-              : undefined;
-        if (provider) session.returnedTo = router.state.location;
-        answer.resolve(provider);
+            : undefined;
+        },
+        answer(provider) {
+          if (provider) session.returnedTo = router.state.location;
+          answer.resolve(provider);
+        },
       });
       closeConnectAi();
-      void router.navigate({ to: "/settings/providers" }).catch(() => answer.resolve(undefined));
     },
     onConnected: (_, model, id) =>
       answer.resolve(model?.instanceId ?? id ?? selection()?.instanceId),
@@ -619,30 +598,7 @@ async function prompt(
   });
   if (signal.aborted || environmentId !== readPrimaryEnvironmentId()) return;
   if (!selection(provider)) {
-    const { router } = session;
-    const connected = appAtomRegistry
-      .get(environmentServerConfigsAtom)
-      .get(environmentId)
-      ?.providers.some(
-        (entry) =>
-          entry.instanceId === provider && entry.enabled && entry.auth.status === "authenticated",
-      );
-    toastManager.add({
-      type: "error",
-      title: connected
-        ? m(msg("No models are available for this provider."))
-        : m(msg("Provider setup failed. Try again.")),
-      ...(router && {
-        actionProps: {
-          children: m(msg("Provider settings")),
-          onClick: () =>
-            void router.navigate({
-              to: "/settings/providers",
-              search: { environmentId, instanceId: provider },
-            }),
-        },
-      }),
-    });
+    reportUnusableAccount(environmentId, provider, session.router);
     return;
   }
   setExploringWithoutAI(false);

@@ -3,8 +3,10 @@ import {
   ProviderInstanceId,
   ThreadId,
   type ScopedThreadRef,
+  type ServerProvider,
 } from "@t3tools/contracts";
 import { expect, it, vi } from "vite-plus/test";
+import { isProviderConnected } from "~/providerInstances";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { acquireFromChat, claimInstallMod, isInstallThread, startAppInstall } from "./installChat";
 import { pendingModInstall, sessionForThread, subscribeInstalls } from "./installSession";
@@ -18,6 +20,9 @@ const api = vi.hoisted(() => ({
   createThread: vi.fn(),
   sendTurn: vi.fn(),
   acquireById: vi.fn(),
+  /** Replaces the default signed-in account. */
+  providers: undefined as undefined | ServerProvider[],
+  settings: {} as Record<string, unknown>,
 }));
 vi.mock("~/components/ui/toast", () => ({ toastManager: { add: api.notice } }));
 vi.mock("~/appChatStore", () => ({ rememberAppLaunch: vi.fn() }));
@@ -29,8 +34,13 @@ vi.mock("./library", () => ({
   nativeTransferActive: api.activeTransfer,
 }));
 vi.mock("./sourceAgent", () => ({
-  preferredAppChoice: () =>
-    api.connected
+  preferredAppChoice: (_: unknown, { instanceId }: { instanceId?: string } = {}) =>
+    // With explicit accounts, only a connected one that setup answered with is usable.
+    (
+      api.providers
+        ? api.providers.some((p) => p.instanceId === instanceId && isProviderConnected(p))
+        : api.connected
+    )
       ? { selection: { instanceId: "codex", model: "test" }, auth: { profileId: api.profileId } }
       : undefined,
 }));
@@ -48,8 +58,8 @@ vi.mock("~/rpc/atomRegistry", () => ({
         [
           "local",
           {
-            settings: { providerInstances: {}, projectSettingsOverrides: {} },
-            providers: [
+            settings: { providerInstances: api.settings, projectSettingsOverrides: {} },
+            providers: api.providers ?? [
               {
                 instanceId: "codex",
                 driver: "codex",
@@ -551,3 +561,112 @@ it("keeps a claimed transfer alive across a turn timeout without dispatching twi
     app.finish("installed");
   }
 });
+
+const keyless = { status: "ready", auth: { status: "unknown", notRequired: true } } as const;
+const checking = { status: "warning", auth: { status: "unknown" } } as const;
+const failed = { status: "error", auth: { status: "unknown" } } as const;
+it.each([
+  { name: "continues with a ready account that needs no sign-in", after: keyless, resumed: true },
+  {
+    name: "continues once the check of a new account finishes",
+    after: checking,
+    checked: keyless,
+    resumed: true,
+  },
+  {
+    name: "continues once the check of a corrected account finishes",
+    before: failed,
+    after: checking,
+    configured: true,
+    checked: keyless,
+    resumed: true,
+  },
+  {
+    name: "says why when the check of a new account fails",
+    after: checking,
+    checked: failed,
+    notice: "Provider setup failed. Try again.",
+  },
+  {
+    name: "continues when the corrected account still shows its old status",
+    before: failed,
+    after: failed,
+    configured: true,
+    checked: keyless,
+    resumed: true,
+  },
+  {
+    name: "continues with a corrected account that was already connected",
+    before: keyless,
+    after: keyless,
+    configured: true,
+    resumed: true,
+  },
+  { name: "stops for an account nobody touched", before: checking, after: checking },
+  {
+    name: "stops for a CLI that only might be signed in",
+    after: { status: "ready", auth: { status: "unknown" } } as const,
+  },
+  {
+    name: "stops for a signed-out account",
+    after: { status: "error", auth: { status: "unauthenticated" } } as const,
+  },
+])(
+  "$name after a visit to provider settings",
+  async ({ before, after, configured, checked, resumed, notice }) => {
+    using _accounts = {
+      [Symbol.dispose]() {
+        api.providers = undefined;
+        api.settings = {};
+      },
+    };
+    const accounts = (state: Pick<ServerProvider, "status" | "auth"> | undefined) => {
+      api.providers = state
+        ? [
+            {
+              instanceId: "codex",
+              driver: "codex",
+              enabled: true,
+              installed: true,
+              models: [{ slug: "own-model", name: "Own model", isCustom: true, capabilities: {} }],
+              slashCommands: [],
+              skills: [],
+              ...state,
+            } as never,
+          ]
+        : [];
+    };
+    accounts(before);
+    api.notice.mockClear();
+    const install = startAppInstall("endpoint", here);
+    const running = install.run(vi.fn());
+    let back = (_: unknown) => {};
+    const location = { href: "/store", pathname: "/store" };
+    readConnectAi()!.onMoreProviders!({
+      state: { location },
+      subscribe: (_: string, listener: typeof back) => {
+        back = listener;
+        return () => {};
+      },
+      navigate: async () => {},
+    } as never);
+    accounts(after);
+    if (configured) api.settings = { codex: { driver: "codex", config: { homePath: "/new" } } };
+    api.wait.mockImplementationOnce(async () => {
+      if (checked) accounts(checked);
+      return true;
+    });
+    api.createThread.mockClear();
+    api.createThread.mockRejectedValueOnce(new Error("stop after dispatch"));
+    back({ toLocation: location });
+    await running.catch(() => {});
+    expect(api.createThread).toHaveBeenCalledTimes(resumed ? 1 : 0);
+    if (notice)
+      expect(api.notice).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ title: notice }),
+      );
+    else if (!resumed) expect(api.notice).not.toHaveBeenCalled();
+    api.wait.mockReset().mockResolvedValue(true);
+    api.createThread.mockReset();
+  },
+);
