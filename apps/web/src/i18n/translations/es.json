@@ -14,7 +14,7 @@
   "00b3bcbd7f9c1a05": "Cierra Handy y mueve native-apps/handy/profile a un lugar seguro para conservar tus archivos anteriores. Luego vuelve a intentarlo.",
   "58d9e3bdf204399f": "Una versión más reciente de Handy usó esta biblioteca. Actualiza Agent-Native o instala la última versión de Handy del desarrollador.",
   "f7a515d86a8ec719": "Handy ha cambiado. Conserva tu versión y actualiza Agent-Native.",
-  "6bfcff43a468feb1": "Se eliminarán Handy y sus mods. El historial, los ajustes, los modelos y los chats se conservarán en este Mac.",
+  "a13c23c90e6acb46": "Se eliminarán Handy y sus mods. El historial, los ajustes, los modelos y los chats se conservarán en este Mac. Para quitar Handy de los ítems de inicio, desactiva primero «Iniciar al arranque» en «Avanzado» de Handy.",
   "a777605d848991b0": "Descarga un modelo de voz una sola vez para dictar sin conexión o transcribir archivos de audio en tu Mac con Handy. Pega un resultado del historial o elige un archivo JSON de Handy para editar una copia.",
   "94e157fe32cd2e05": "Transcribe y resume la grabación de una reunión en tu Mac. Exporta el resumen, la transcripción y tus notas en un solo archivo Markdown para usar las dos herramientas de revisión.",
   "df1eec220dd9c9ec": "Transcribe una grabación con Apple Speech",

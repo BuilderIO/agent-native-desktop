@@ -14,7 +14,7 @@
   "00b3bcbd7f9c1a05": "Avsluta Handy och flytta native-apps/handy/profile till en säker plats för att behålla dina tidigare filer. Försök sedan igen.",
   "58d9e3bdf204399f": "En nyare version av Handy använde biblioteket. Uppdatera Agent-Native eller installera den senaste versionen av Handy från utgivaren.",
   "f7a515d86a8ec719": "Handy har ändrats. Behåll din version och uppdatera Agent-Native.",
-  "6bfcff43a468feb1": "Handy och dess moddar tas bort. Historik, inställningar, modeller och chattar finns kvar på datorn.",
+  "a13c23c90e6acb46": "Handy och dess moddar tas bort. Historik, inställningar, modeller och chattar finns kvar på datorn. Om du vill ta bort Handy från inloggningsobjekten stänger du först av ”Starta vid uppstart” under ”Avancerat” i Handy.",
   "a777605d848991b0": "Ladda ner en talmodell en gång för att diktera offline eller transkribera ljudfiler på din Mac med Handy. Klistra in ett resultat från historiken eller välj en JSON-fil från Handy för att redigera en kopia.",
   "94e157fe32cd2e05": "Transkribera och sammanfatta en mötesinspelning på din Mac. Exportera sammanfattningen, transkriptionen och dina anteckningar i en enda Markdown-fil för att använda båda granskningsverktygen.",
   "df1eec220dd9c9ec": "Transkribera en inspelning med Apple Speech",

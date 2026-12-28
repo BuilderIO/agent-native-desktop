@@ -14,7 +14,7 @@
   "00b3bcbd7f9c1a05": "Beende Handy und verschiebe native-apps/handy/profile an einen sicheren Ort, um deine früheren Dateien zu behalten. Versuche es dann erneut.",
   "58d9e3bdf204399f": "Eine neuere Handy-Version hat diese Mediathek verwendet. Aktualisiere Agent-Native oder installiere die aktuelle Version von Handy vom Anbieter.",
   "f7a515d86a8ec719": "Handy hat sich geändert. Behalte deine Version und aktualisiere Agent-Native.",
-  "6bfcff43a468feb1": "Handy und seine Mods werden entfernt. Verlauf, Einstellungen, Modelle und Chats bleiben auf diesem Mac.",
+  "a13c23c90e6acb46": "Handy und seine Mods werden entfernt. Verlauf, Einstellungen, Modelle und Chats bleiben auf diesem Mac. Um Handy aus den Anmeldeobjekten zu entfernen, deaktiviere zuerst in Handy unter „Erweitert“ die Option „Beim Start ausführen“.",
   "a777605d848991b0": "Lade einmalig ein Sprachmodell herunter, um mit Handy offline auf deinem Mac zu diktieren oder Audiodateien zu transkribieren. Füge ein Ergebnis aus dem Verlauf ein oder wähle eine JSON-Datei von Handy aus, um eine Kopie zu bearbeiten.",
   "94e157fe32cd2e05": "Erstelle auf deinem Mac ein Transkript und eine Zusammenfassung einer Besprechungsaufnahme. Exportiere die Zusammenfassung, das Transkript und deine Notizen gemeinsam als Markdown, um beide Prüfwerkzeuge zu nutzen.",
   "df1eec220dd9c9ec": "Eine Aufnahme mit Apple Speech transkribieren",
