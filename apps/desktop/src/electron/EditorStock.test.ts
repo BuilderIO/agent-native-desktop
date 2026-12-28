@@ -12,7 +12,7 @@ import {
   type EditorSourceSpec,
 } from "@agent-native/shell/editorSources";
 import { expect, it, vi } from "vite-plus/test";
-import { createStockDownloads, stockManifestName } from "./EditorStock.ts";
+import { checkBundledPlugins, createStockDownloads, stockManifestName } from "./EditorStock.ts";
 
 type Entry = { readonly data: string; readonly mode?: number };
 
@@ -81,6 +81,35 @@ function server(...archives: Buffer[]) {
 
 const profile = () => NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-stock-"));
 const v1 = { "index.html": "<p>v1</p>", "assets/app.js": "one()" };
+
+it("rejects stock that omitted a discovered plugin or its generated interface before hashing", async () => {
+  await using root = await profile();
+  const source = NodePath.join(root.path, "src");
+  const catalog = NodePath.join(source, "app/plugins");
+  const dir = NodePath.join(root.path, "stock");
+  await NodeFSP.mkdir(catalog, { recursive: true });
+  for (const [file, plugin] of [
+    ["bundled-plugins.const.ts", "one"],
+    ["plugin.service.ts", "two"],
+  ] as const) {
+    const path = "assets/bundled-plugins/" + plugin;
+    await NodeFSP.writeFile(NodePath.join(catalog, file), `['${path}']`);
+    await NodeFSP.mkdir(NodePath.join(source, path), { recursive: true });
+    await NodeFSP.writeFile(NodePath.join(source, path, "index.html"), "ui");
+    await NodeFSP.mkdir(NodePath.join(dir, path), { recursive: true });
+    for (const name of ["manifest.json", "plugin.js", "index.html"]) {
+      await NodeFSP.writeFile(NodePath.join(dir, path, name), "data");
+    }
+  }
+  const installed = { dir, verifyAsset: () => true };
+  expect(checkBundledPlugins(root.path, installed)).toHaveLength(2);
+  for (const file of ["two/plugin.js", "one/index.html"]) {
+    const path = NodePath.join(dir, "assets/bundled-plugins", file);
+    await NodeFSP.rm(path);
+    expect(() => checkBundledPlugins(root.path, installed)).toThrow(file);
+    await NodeFSP.writeFile(path, "data");
+  }
+});
 
 it("activates a verified download once and serves only files that match stock.json", async () => {
   await using root = await profile();

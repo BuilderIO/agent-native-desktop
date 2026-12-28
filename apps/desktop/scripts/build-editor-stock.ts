@@ -3,6 +3,7 @@
 // the app's own downloader. Run only on a disposable worker without signing or publishing
 // permissions. Usage: node apps/desktop/scripts/build-editor-stock.ts <id> <out-dir>
 import * as NodeChildProcess from "node:child_process";
+import { rewritePluginRunner } from "../src/electron/SuperProductivityAssets.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -14,6 +15,7 @@ import {
 } from "../src/electron/EditorSourceEditions.ts";
 import {
   checkBundledStock,
+  checkBundledPlugins,
   createStockDownloads,
   writeStockManifest,
 } from "../src/electron/EditorStock.ts";
@@ -63,30 +65,13 @@ try {
 
   if (spec.kind === "node-angular") {
     const workspace = await editions.prepare(id);
-    const catalog = NodeFS.readFileSync(
-      NodePath.join(workspace, "src/app/plugins/bundled-plugins.const.ts"),
-      "utf8",
-    );
-    const paths = Array.from(
-      catalog.matchAll(/['"](assets\/bundled-plugins\/[\w-]+)['"]/g),
-      (m) => m[1]!,
-    );
-    if (!paths.length) throw new Error("No bundled plugins found in the app catalog.");
-    for (const path of paths) {
-      const folder = NodePath.join(workspace, "src", path);
-      const files = NodeFS.readdirSync(folder, { recursive: true, withFileTypes: true });
-      const required = new Set(["manifest.json", "plugin.js"]);
-      for (const file of files) {
-        if (file.isFile())
-          required.add(NodePath.relative(folder, NodePath.join(file.parentPath, file.name)));
-      }
-      for (const file of required) {
-        const name = path + "/" + file;
-        const bytes = NodeFS.readFileSync(NodePath.join(installed.dir, name));
-        if (!installed.verifyAsset(name, bytes)) throw new Error(`Missing plugin file: ${name}`);
-      }
-    }
-    console.log("Verified bundled plugins:", paths);
+    console.log("Verified bundled plugins:", checkBundledPlugins(workspace, installed));
+    const runner = Object.keys(manifest.files).some((name) => {
+      if (name.includes("/") || !name.endsWith(".js")) return false;
+      const script = NodeFS.readFileSync(NodePath.join(installed.dir, name), "utf8");
+      return rewritePluginRunner(script) !== script;
+    });
+    if (!runner) throw new Error("The built-in plugin runner no longer matches the app.");
   }
 
   const record = { id, version: spec.version, revision: spec.revision, files: count, ...pin };

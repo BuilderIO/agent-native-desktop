@@ -4785,6 +4785,7 @@ export function createEditorSourceEditions(
       fallback = false,
     ): Promise<Pick<EditorActiveDist, "verifyAsset">> {
       if (
+        id !== "super-productivity" &&
         id !== "posthog" &&
         id !== "opendesign" &&
         id !== "openpencil" &&

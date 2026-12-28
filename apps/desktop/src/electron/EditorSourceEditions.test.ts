@@ -5689,7 +5689,11 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
   const afterRetirement = makeManager({ ...spec, additionalReviewedPatches: [] });
   expect(await afterRetirement.batchPatch("super-productivity", sha2)).toBeUndefined();
   expect((await afterRetirement.status("super-productivity")).saved).toBe(true);
-  expect(await afterRetirement.activeDist("super-productivity")).toEqual(saved);
+  expect(saved).toBeDefined();
+  expect(await afterRetirement.activeDist("super-productivity")).toEqual({
+    ...saved,
+    verifyAsset: expect.any(Function),
+  });
 });
 
 async function figAdaptationFixture(root: string) {
