@@ -65,14 +65,16 @@ function Listing({ id, workspace, close, preparing }: Props) {
   const [receipt, setReceipt] = useState<ReviewReceipt>();
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editingAt, setEditingAt] = useState<number>();
+  const editing = editingAt !== undefined;
   const [operation, setOperation] = useState<
     "submit" | "export" | "withdraw" | "edit" | "refresh"
   >();
   const busy = !!operation;
   const { proposalMessage, proposalRevision } = useLibrary();
-  // Null while the edit form owns the draft. Starting it drops pending reads; Save or Cancel reads again.
-  const revision = editing ? null : workspace ? proposalRevision : 0;
+  // Save returns the updated listing. Only catch up if a new revision arrived during the edit.
+  const revision = workspace ? proposalRevision : 0;
+  const refresh = editingAt ?? revision;
   // Only the newest read may apply.
   const reads = useRef(0);
   const selectedChange =
@@ -136,15 +138,12 @@ function Listing({ id, workspace, close, preparing }: Props) {
         } else setError(message);
       },
     );
-  });
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the local listing and status when this workspace opens.
-  useEffect(() => {
-    if (revision === null) return;
-    load();
     return () => {
       reads.current++;
     };
-  }, [load, revision]);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the listing on open and when the workspace has a new revision.
+  useEffect(load, [load, refresh]);
   const local = draft?.kind === "app" && !draft.app.repo;
   const createRepo = local && receipt?.status === "approved" && !receipt.repo;
   const isMod = draft?.kind === "mod";
@@ -179,7 +178,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
         setReceipt(result.receipt);
         setError(result.receiptError ?? "");
         setUnconfirmed(!!result.receiptError);
-        setEditing(false);
+        setEditingAt(undefined);
       } else setError(gt`Could not save the listing.`);
     } catch (e) {
       setError(formatLauncherError(e, gt`Could not save the listing.`));
@@ -378,8 +377,10 @@ function Listing({ id, workspace, close, preparing }: Props) {
                       type="button"
                       disabled={busy}
                       onClick={() => {
-                        setEditing(false);
+                        setEditingAt(undefined);
                         setError("");
+                        // A read may have been interrupted, even without a new revision.
+                        if (editingAt === revision) load();
                       }}
                     >
                       {gt`Cancel`}
@@ -411,7 +412,10 @@ function Listing({ id, workspace, close, preparing }: Props) {
                           variant="outline"
                           size="sm"
                           disabled={busy}
-                          onClick={() => setEditing(true)}
+                          onClick={() => {
+                            reads.current++;
+                            setEditingAt(revision);
+                          }}
                         >
                           {gt`Edit details`}
                         </Button>
