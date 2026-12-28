@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Editor source builds probe local toolchains and unpack pinned archives without system-wide installs.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import {
   isPnpmEditorSource,
   type EditorSourceSpec,
@@ -224,8 +225,7 @@ export async function downloadVerified(
   signal = AbortSignal.timeout(300_000),
   onProgress?: () => void,
 ) {
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Public, SHA-pinned build tool archives independent of Electron sessions.
-  const response = await fetch(url, { credentials: "omit", signal });
+  const response = await fetchStoreDownload(url, { credentials: "omit", signal });
   if (!response.ok || !response.body)
     throw new Error(`Could not download build tool (${response.status}).`);
   let bytes = 0;
