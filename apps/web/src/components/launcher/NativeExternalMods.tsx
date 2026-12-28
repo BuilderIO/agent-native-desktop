@@ -1,3 +1,4 @@
+import { requestConfirmDialog } from "~/confirmDialog";
 import { createPortal } from "react-dom";
 import { useGT } from "gt-react";
 import { MessageSquareIcon } from "lucide-react";
@@ -15,6 +16,7 @@ import { MeetingControls } from "./MeetingControls";
 import { NativeMods } from "./NativeMods";
 import {
   nativeExternalPrepareEdit,
+  updateCompositor,
   type NativeExternalAppId,
   type NativeExternalAppStatus,
 } from "./nativeExternalClient";
@@ -33,7 +35,7 @@ export function NativeExternalDetailMods({
   const gt = useGT();
   const { status, setStatus: setState, error: readError } = useHostMods(appId);
   const state = status && "installed" in status ? status : null;
-  const [busyEdit, setBusyEdit] = useState<"edit" | "rollback" | null>(null);
+  const [busyEdit, setBusyEdit] = useState<"edit" | "rollback" | "update" | null>(null);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
   const mods = useNativeExternalCards(appId, state);
@@ -60,6 +62,38 @@ export function NativeExternalDetailMods({
       {appId === "meetily" && state?.installed && state.verified && state.source === "managed" && (
         <MeetingControls />
       )}
+      {appId === "compositor" &&
+        state?.installed &&
+        state.verified &&
+        state.source === "managed" &&
+        state.version === "1.9.5" &&
+        state.pinnedVersion === "2.2.1" && (
+          <Button
+            size="sm"
+            disabled={!!busyEdit}
+            onClick={async () => {
+              setBusyEdit("update");
+              setError("");
+              setNotice("");
+              try {
+                if (
+                  await requestConfirmDialog(
+                    gt`Quit Compositor and keep a copy of your project before updating. Compositor 1.9.5 cannot open projects saved in 2.2.1.`,
+                    { confirmLabel: gt`Update to 2.2.1` },
+                  )
+                ) {
+                  setState(await updateCompositor());
+                  setNotice(gt`Compositor updated to 2.2.1.`);
+                }
+              } catch {
+                setError(gt`Could not update Compositor. Quit the app and try again.`);
+              }
+              setBusyEdit(null);
+            }}
+          >
+            {busyEdit === "update" ? gt`Updating…` : gt`Update to 2.2.1`}
+          </Button>
+        )}
       <NativeMods
         appId={appId}
         mods={mods}

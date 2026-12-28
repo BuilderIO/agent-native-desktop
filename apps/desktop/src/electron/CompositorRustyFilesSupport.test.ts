@@ -41,8 +41,17 @@ function fixture(
   root: string,
   id: (typeof cases)[number]["id"] | "bruno" | "drawio",
   minDarwinMajor = 0,
+  release?: { version: string; downloading?: () => Promise<void> },
 ) {
-  const manifest = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+  const pinned = NATIVE_EXTERNAL_APP_MANIFESTS[id];
+  const manifest = release
+    ? {
+        ...pinned,
+        version: release.version,
+        minCompatibleVersion: release.version,
+        normalizeVersion: (v: string) => (v === release.version ? v : null),
+      }
+    : pinned;
   const body = `synthetic ${id} image`;
   const launches: { file: string; args: readonly string[]; env: NodeJS.ProcessEnv }[] = [];
   const makeHelper = () => ({
@@ -61,8 +70,12 @@ function fixture(
       helpers.set(key, tool);
       return tool;
     },
-    fetchImpl: async () => new Response(body),
+    fetchImpl: async () => {
+      await release?.downloading?.();
+      return new Response(body);
+    },
     execFile: async (file, args) => {
+      if (file === "/usr/bin/osascript") return { stdout: live ? "1" : "0", stderr: "" };
       if (file === "/bin/ps" && live) {
         return { stdout: "S " + launches.at(-1)?.args.join(" "), stderr: "" };
       }
@@ -109,6 +122,55 @@ function fixture(
     },
   };
 }
+
+it("keeps Compositor 1.9.5 on Open and Get until a confirmed update, retaining projects and mods", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "comp-"));
+  const id = "compositor";
+  const old = fixture(tmp.path, id, 0, { version: "1.9.5" });
+  const installed = await old.apps.install(id);
+  const project = NodePath.join(installed.profileDir, "home", "sample.comp");
+  await NodeFSP.writeFile(project, "project");
+  await old.apps.setMod(id, "navigator", true);
+  const download = vi.fn(async () => {});
+  const next = fixture(tmp.path, id, 0, { version: "2.2.1", downloading: download });
+  expect(await next.apps.status(id)).toMatchObject({
+    installed: true,
+    version: "1.9.5",
+    pinnedVersion: "2.2.1",
+  });
+  await next.apps.launch(id);
+  expect(next.launches).toHaveLength(1);
+  expect((await next.apps.install(id)).version).toBe("1.9.5");
+  expect(download).not.toHaveBeenCalled();
+  const running = fixture(tmp.path, id, 0, { version: "2.2.1" });
+  running.run();
+  await expect(running.apps.updateCompositor()).rejects.toThrow(/Quit/);
+  download.mockRejectedValueOnce(new Error("offline"));
+  await expect(next.apps.updateCompositor()).rejects.toThrow();
+  expect((await next.apps.status(id)).version).toBe("1.9.5");
+  expect(await next.apps.updateCompositor()).toMatchObject({
+    version: "2.2.1",
+    enabledMods: ["navigator"],
+  });
+  expect(await NodeFSP.readFile(project, "utf8")).toBe("project");
+  await expect(next.apps.updateCompositor()).rejects.toThrow(/changed/);
+  await expect(old.apps.install(id)).rejects.toThrow(/changed/);
+  expect((await next.apps.status(id)).version).toBe("2.2.1");
+});
+
+it("leaves a newer Compositor that arrived in Finder during an update alone", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "comp-"));
+  const old = fixture(tmp.path, "compositor", 0, { version: "1.9.5" });
+  const installed = await old.apps.install("compositor");
+  const plist = NodePath.join(installed.appPath!, "Contents", "Info.plist");
+  const newer = (await NodeFSP.readFile(plist, "utf8")).replace("1.9.5", "2.3.0");
+  const next = fixture(tmp.path, "compositor", 0, {
+    version: "2.2.1",
+    downloading: () => NodeFSP.writeFile(plist, newer),
+  });
+  await expect(next.apps.updateCompositor()).rejects.toThrow(/changed/);
+  expect(await NodeFSP.readFile(plist, "utf8")).toBe(newer);
+});
 
 describe.each(cases)("$id", (entry) => {
   const { id, preset, key, value, override } = entry;

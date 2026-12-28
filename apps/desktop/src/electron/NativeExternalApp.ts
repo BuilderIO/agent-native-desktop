@@ -2863,6 +2863,12 @@ function createSingleNativeExternalApp(
     return entry;
   }
 
+  // 2.2.1 saves projects that 1.9.5 cannot read. Keep Open and Get on the
+  // existing signed copy until the owner explicitly chooses this upgrade.
+  function canUpdateCompositor(version: string | null | undefined) {
+    return manifest.id === "compositor" && manifest.version === "2.2.1" && version === "1.9.5";
+  }
+
   async function detectInstall(onUnverified?: () => void, includeOlder = false) {
     if (manifest.id === "openwhispr" || manifest.id === "handy") {
       const contents = NodePath.join(managedAppPath, "Contents");
@@ -2877,12 +2883,15 @@ function createSingleNativeExternalApp(
     for (const candidate of candidates) {
       const meta = await readAppMetadata(candidate.path, manifest.executableName);
       if (!meta || meta.bundleId !== manifest.bundleId) continue;
-      const normalizedVersion = manifest.normalizeVersion
-        ? manifest.normalizeVersion(meta.version)
-        : meta.version;
+      const prior = candidate.source === "managed" && canUpdateCompositor(meta.version);
+      const normalizedVersion =
+        !prior && manifest.normalizeVersion
+          ? manifest.normalizeVersion(meta.version)
+          : meta.version;
       if (
         !normalizedVersion ||
-        (!(includeOlder && manifest.id === "handy") &&
+        (!prior &&
+          !(includeOlder && manifest.id === "handy") &&
           !isVersionAtLeast(normalizedVersion, manifest.minCompatibleVersion))
       )
         continue;
@@ -3382,12 +3391,19 @@ function run([id]) {
     }
   }
 
-  async function install(
+  async function install({
     withModels = false,
-    signal?: AbortSignal,
-    beforePublish?: () => void,
+    signal,
+    beforePublish,
     repairOnly = false,
-  ): Promise<NativeExternalAppStatus> {
+    update,
+  }: {
+    withModels?: boolean;
+    signal?: AbortSignal | undefined;
+    beforePublish?: (() => void) | undefined;
+    repairOnly?: boolean;
+    update?: "compositor";
+  } = {}): Promise<NativeExternalAppStatus> {
     async function provisionModels(plan: Awaited<ReturnType<typeof prepareMeetilyModels>>) {
       if (!plan.requiredBytes) return;
       runner.onStage?.(manifest.id, "downloading");
@@ -3411,10 +3427,21 @@ function run([id]) {
       signal?.throwIfAborted();
       const state = await readState();
       const installed = await detectInstall(undefined, true);
+      const changed = "Compositor changed. Reopen the Store to check the installed version.";
+      if (update && (installed?.source !== "managed" || !canUpdateCompositor(installed.version)))
+        throw new Error(changed);
+      if (update) await requireClosed("updating");
+      if (
+        manifest.id === "compositor" &&
+        !installed &&
+        (await inspectDirectoryRoot(managedAppPath, manifest.name)) !== "missing"
+      )
+        throw new Error(changed);
       const upgrade =
-        manifest.id === "handy" &&
-        installed &&
-        !isVersionAtLeast(installed.version, manifest.version);
+        update ||
+        (manifest.id === "handy" &&
+          installed &&
+          !isVersionAtLeast(installed.version, manifest.version));
       const existing = upgrade ? null : installed;
       if (manifest.id === "openwhispr")
         await checkOpenWhisprInstall(existing, await readRunningLaunch());
@@ -3536,6 +3563,21 @@ function run([id]) {
         }
         if (manifest.id === "openwhispr")
           await claimOpenWhisprLibrary(openWhisprPlace, manifest.version);
+        if (manifest.id === "compositor") {
+          const staged = await readAppMetadata(stagedApp, manifest.executableName);
+          if (staged?.version !== manifest.version || staged.bundleId !== manifest.bundleId)
+            throw new Error("Unexpected Compositor release.");
+          // Recheck after the download, including changes made in Finder.
+          const present = (await inspectDirectoryRoot(managedAppPath, manifest.name)) === "dir";
+          if (present !== !!update || present !== hadPrev) throw new Error(changed);
+          if (update) {
+            signatureCache.delete(managedAppPath);
+            const current = await detectInstall();
+            if (current?.source !== "managed" || !canUpdateCompositor(current.version))
+              throw new Error(changed);
+            await requireClosed("updating");
+          }
+        }
         if (hadPrev) await NodeFSP.rename(managedAppPath, backup);
         try {
           await NodeFSP.rename(stagedApp, managedAppPath);
@@ -4554,13 +4596,14 @@ export function createNativeExternalApps(
 
   return {
     status: (id: NativeExternalAppId) => resolve(id).status(),
+    updateCompositor: () => resolve("compositor").install({ update: "compositor" }),
     install: (
       id: NativeExternalAppId,
       withModels = false,
       signal?: AbortSignal,
       beforePublish?: () => void,
       repairOnly = false,
-    ) => resolve(id).install(withModels, signal, beforePublish, repairOnly),
+    ) => resolve(id).install({ withModels, signal, beforePublish, repairOnly }),
     launch: (id: NativeExternalAppId, options?: NativeExternalLaunchOptions) =>
       resolve(id).launch(options),
     setMod: (id: NativeExternalAppId, modId: string, enabled: boolean) =>
