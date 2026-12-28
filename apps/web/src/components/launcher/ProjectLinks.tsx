@@ -83,6 +83,7 @@ const websites = new Map([
   ["mermaid", "https://mermaid.js.org/"],
   ["stackedit", "https://stackedit.io/"],
   ["jsoncrack", "https://jsoncrack.com/"],
+  ["dbgate", "https://dbgate.org/"],
 ]);
 const craftPages = new Set([
   "figcraft",

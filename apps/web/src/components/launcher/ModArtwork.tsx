@@ -641,6 +641,18 @@ const summaries = new Map([
     ),
   ],
   [
+    "dbgate-confirm-writes",
+    msg(
+      "Ask before a DELETE or UPDATE with no WHERE, DROP or TRUNCATE runs from the query editor.",
+    ),
+  ],
+  [
+    "dbgate-explain-plan",
+    msg(
+      "Read the plan for a single SELECT on PostgreSQL, MySQL, MariaDB or SQLite without running it.",
+    ),
+  ],
+  [
     "jsoncrack-create-patch",
     msg("Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON."),
   ],

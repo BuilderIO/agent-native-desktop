@@ -15,6 +15,7 @@ import { createLocalWebEdit } from "../LocalWebEdit.ts";
 import type { LocalWebManifest } from "../LocalWebManifest.ts";
 import { codeServer } from "./codeServer.ts";
 import { comfyui } from "./comfyui.ts";
+import { dbgate } from "./dbgate.ts";
 import { graphviz } from "./graphviz.ts";
 import { jsoncrack } from "./jsoncrack.ts";
 import { memos } from "./memos.ts";
@@ -36,6 +37,7 @@ const localWebManifests: readonly LocalWebManifest[] = [
   svgedit,
   graphviz,
   jsoncrack,
+  dbgate,
 ];
 
 /** The pinned release a Get of this app installs. */
