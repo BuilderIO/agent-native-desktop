@@ -470,7 +470,8 @@ it("mounts an import only after persistence and recovers the stored chat after a
   expect(library.liveTab("local:daymark")).toBeUndefined();
   write.resolve();
   await opening;
-  expect(source).toHaveBeenLastCalledWith({ action: "localDraftState", id: "daymark" });
+  expect(source).toHaveBeenCalledWith({ action: "localDraftState", id: "daymark" });
+  expect(source).toHaveBeenLastCalledWith({ action: "localCheckImport", id: "daymark" });
   expect(library.liveTab("local:daymark")).toMatchObject({
     app: { buildThread: "local:stored" },
     buildThread: "local:stored",
