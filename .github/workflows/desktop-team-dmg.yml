@@ -275,20 +275,29 @@ jobs:
           git remote add origin "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}.git"
           # GNU base64 wraps at 76 columns and a newline breaks the header; macOS never wraps.
           header="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 | tr -d '\n')"
-          # A stalled connection once held a release for 37 minutes. Give up after a minute without data.
+          # A Linux fetch outlasted Git's low-speed check. Leave room for three attempts
+          # and checkout within ten minutes. Only rely on GNU timeout on Ubuntu.
           fetch_commit() {
-            AUTH_HEADER="$header" git --config-env=http.extraheader=AUTH_HEADER -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --depth=2 origin "$GITHUB_SHA"
+            local cmd=(git --config-env=http.extraheader=AUTH_HEADER -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch --no-tags --depth=2 origin "$GITHUB_SHA")
+            if [[ "$RUNNER_OS" == Linux ]]; then
+              cmd=(timeout --kill-after=10s 150s "${cmd[@]}")
+            fi
+            AUTH_HEADER="$header" "${cmd[@]}"
           }
           attempt=1
           while true; do
             if failure=$(fetch_commit 2>&1); then
               break
+            else
+              status=$?
             fi
             printf '%s\n' "$failure" >&2
-            # Retry interrupted transfers up to three attempts. A bad ref or denied access must fail immediately.
-            if (( attempt >= 3 )) || ! grep -Eq 'RPC failed; curl (18|28|52|55|56|92) |Failed to connect to .* port [0-9]+ after [0-9]+ ms|Could not resolve host|Operation too slow' <<< "$failure"; then
+            if [[ "$RUNNER_OS" == Linux && "$status" == 124 ]]; then
+              echo "Fetch attempt $attempt timed out after 150 seconds" >&2
+            elif ! grep -Eq 'RPC failed; curl (18|28|52|55|56|92) |Failed to connect to .* port [0-9]+ after [0-9]+ ms|Could not resolve host|Operation too slow' <<< "$failure"; then
               exit 1
             fi
+            if (( attempt >= 3 )); then exit 1; fi
             if (( attempt == 1 )); then sleep 5; else sleep 15; fi
             attempt=$((attempt + 1))
           done
