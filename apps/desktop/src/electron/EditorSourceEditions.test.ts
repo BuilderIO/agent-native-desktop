@@ -18,6 +18,7 @@ import { nativeMailCraftSpec } from "./MailCraftApp.ts";
 import type { GetStage } from "./BackgroundGet.ts";
 import { buildSlots } from "./buildSlots.ts";
 import {
+  keepingFiles,
   type EditorSourceEditionsOptions,
   BUILD_DISK_FLOOR,
   BuildDiskSpaceError,
@@ -342,6 +343,39 @@ it("never writes the folders a sparse source leaves out, including for View orig
   await mgr.ensureOriginal("figcraft");
   expect(leftOutWritten.length).toBe(before + 1);
   expect(leftOutWritten).not.toContain(true);
+});
+
+it("puts a person's own bytes back after a build rewrites them, even when it fails", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-keep-"));
+  const root = NodePath.join(tmp.path, "checkout");
+  await NodeFSP.mkdir(root);
+  const mine = NodePath.join(root, "tsconfig.json");
+  const absent = NodePath.join(root, "workspace.gen.ts");
+  await NodeFSP.writeFile(mine, "my edit\n");
+  const rewrite = async () => {
+    await NodeFSP.writeFile(mine, "rewritten by the build\n");
+    await NodeFSP.writeFile(absent, "generated\n");
+  };
+  const files = ["tsconfig.json", "workspace.gen.ts"];
+  await expect(
+    keepingFiles(root, files, async () => {
+      await rewrite();
+      throw new Error("build failed");
+    }),
+  ).rejects.toThrow("build failed");
+  expect(await NodeFSP.readFile(mine, "utf8")).toBe("my edit\n");
+  await expect(NodeFSP.stat(absent)).rejects.toThrow("ENOENT");
+
+  // A killed app leaves the rewrite and the kept copy behind.
+  await rewrite();
+  await NodeFSP.writeFile(
+    `${root}.kept.json`,
+    JSON.stringify([Buffer.from("my edit\n").toString("base64"), null]),
+  );
+  await keepingFiles(root, files, rewrite);
+  expect(await NodeFSP.readFile(mine, "utf8")).toBe("my edit\n");
+  await expect(NodeFSP.stat(absent)).rejects.toThrow("ENOENT");
+  await expect(NodeFSP.stat(`${root}.kept.json`)).rejects.toThrow("ENOENT");
 });
 
 it("validates allowed editor paths and rejects build scripts or Cargo manifests", () => {
