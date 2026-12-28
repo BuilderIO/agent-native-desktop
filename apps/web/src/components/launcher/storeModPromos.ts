@@ -507,6 +507,13 @@ const picks = [
     search: "split headings",
   },
   {
+    id: "brave-ask-my-tabs",
+    listingId: "brave:ask-my-tabs",
+    appId: "brave",
+    name: msg("Compare selected tabs"),
+    search: "compare selected tabs",
+  },
+  {
     id: "comfyui-compare-workflows",
     listingId: "comfyui:compare-workflows",
     appId: "comfyui",
