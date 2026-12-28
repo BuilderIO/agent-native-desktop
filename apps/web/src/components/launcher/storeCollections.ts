@@ -108,6 +108,7 @@ const collections = [
     title: msg("Data and diagrams"),
     apps: [
       "dbeaver",
+      "dbgate",
       "posthog",
       "analytics-2",
       "drawdb",

@@ -26120,5 +26120,16 @@
   "9caf8088ce29a350": "모드가 복사본을 편집하므로 열린 타임라인은 그대로 유지",
   "318f6ac76346f8d0": "파일 > 열기에서 새 프로젝트를 열어 변경 사항 확인",
   "fb9d47fb9ac59e04": "검증된 Apple Silicon 공식 버전(GPL-3.0)을 실행합니다. 실행 파일은 수정하지 않았으며 음성 모델은 없습니다. KDE의 보증을 받지 않았습니다.",
-  "710b1c608d7fbc3d": "무료 오픈 소스 동영상 편집기입니다."
+  "710b1c608d7fbc3d": "무료 오픈 소스 동영상 편집기입니다.",
+  "ca9f5fc7bcc6b165": "쓰기 전에 확인",
+  "9ab267fbfcf2fcf2": "쿼리에서 DROP, TRUNCATE 또는 WHERE 없는 UPDATE나 DELETE가 실행되기 전에 확인합니다.",
+  "e94341e688463ff9": "실행 계획 보기",
+  "aaa76c7c47cb3f0b": "쿼리가 테이블 전체를 스캔하는지 인덱스를 사용하는지 실행 전에 확인합니다.",
+  "66bdba2262023c10": "PostgreSQL, MySQL, MariaDB, SQLite에서 SELECT 문 하나의 실행 계획을 실행하지 않고 확인합니다.",
+  "7fe5f958a7d8678e": "이 Mac의 비공개 작업 공간에서 데이터베이스를 탐색하고 SQL을 실행합니다.",
+  "d18aceae9af7b766": "DbGate는 PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, MongoDB용 오픈 소스 데이터베이스 클라이언트로, DBeaver와 TablePlus의 대안입니다. 테이블 데이터를 탐색하고 편집하며, 자동 완성으로 SQL을 작성하고 결과를 내보낼 수 있습니다. 연결 정보는 Mac의 비공개 폴더에 저장됩니다.",
+  "4f707a2d05178e03": "PostgreSQL, MySQL, MariaDB, SQLite, SQL Server, MongoDB 연결",
+  "3038f5c608c3dcce": "테이블 탐색, 필터링 및 행 편집",
+  "64954e0a05f3f8a7": "자동 완성과 쿼리 기록을 지원하는 SQL 편집기",
+  "335aad3e5fb8a75a": "CSV 및 JSON으로 데이터 내보내기"
 }

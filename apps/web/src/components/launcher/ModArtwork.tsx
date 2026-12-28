@@ -642,6 +642,16 @@ const summaries = new Map([
     ),
   ],
   [
+    "dbgate-confirm-writes",
+    msg("Ask before DROP, TRUNCATE, or an UPDATE or DELETE without WHERE runs from a query."),
+  ],
+  [
+    "dbgate-explain-plan",
+    msg(
+      "Read the plan for a single SELECT on PostgreSQL, MySQL, MariaDB or SQLite without running it.",
+    ),
+  ],
+  [
     "jsoncrack-create-patch",
     msg("Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON."),
   ],
@@ -655,6 +665,8 @@ const summaries = new Map([
 
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
+  ["dbgate:dbgate-confirm-writes", "dbgate-confirm-writes"],
+  ["dbgate:dbgate-explain-plan", "dbgate-explain-plan"],
   ...staticEditorListings.map((m) => [m.appId + ":" + m.id, m.promoId] as const),
   ...immichModListings.map((mod) => ["immich:" + mod.id, mod.promoId] as const),
   ["univer", "univer-ask-selection"],

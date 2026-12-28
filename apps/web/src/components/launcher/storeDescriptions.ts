@@ -610,6 +610,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   syncthing: msg(
     "Syncthing is an open-source, peer-to-peer file sync tool and a private alternative to Dropbox and iCloud Drive that keeps folders updated directly between your devices. Transfers are encrypted, and nothing is shared or announced on the network until you add folders yourself.",
   ),
+  dbgate: msg(
+    "DbGate is an open-source database client for PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and MongoDB, an alternative to DBeaver and TablePlus. Browse and edit table data, write SQL with autocomplete and export results, with connections saved in a private folder on your Mac.",
+  ),
   memos: msg(
     "Memos is an open-source quick-capture notebook, a lightweight alternative to Apple Notes and Obsidian for short thoughts, snippets and daily logs. Tag entries with hashtags, attach files and search everything instantly in a private local database with no server to host.",
   ),
@@ -742,6 +745,12 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   ),
   "jsoncrack-find-outliers": msg(
     "Right-click an array to jump to objects with missing keys or inconsistent value types. Press Escape to clear.",
+  ),
+  "dbgate-confirm-writes": msg(
+    "Ask before DROP, TRUNCATE, or an UPDATE or DELETE without WHERE runs from a query.",
+  ),
+  "dbgate-explain-plan": msg(
+    "Read the plan for a single SELECT on PostgreSQL, MySQL, MariaDB or SQLite without running it.",
   ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
@@ -1307,6 +1316,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Collapsible nodes for overview and deep-dive exploration"),
     msg("Smooth pan and zoom for large outlines"),
     msg("Configurable initial depth and shareable interactive pages"),
+  ],
+  dbgate: [
+    msg("PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and MongoDB connections"),
+    msg("Table browsing, filtering and row editing"),
+    msg("SQL editor with autocomplete and query history"),
+    msg("Data export to CSV and JSON"),
   ],
   jsoncrack: [
     msg("Interactive node graphs for JSON, YAML, CSV and XML"),
