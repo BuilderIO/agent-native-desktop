@@ -166,9 +166,12 @@ type Request = {
     | "cliOpen"
     | "cliRemoveMod"
     | "localWorkspace"
+    | "localDraftState"
+    | "localOpenPreview"
     | "localPreview"
     | "localOpen"
     | "localSave"
+    | "localStartBuild"
     | "localRename"
     | "localDiscard"
     | "localRollback"
@@ -386,6 +389,8 @@ type Request = {
   expiresAt?: number;
   cancel?: boolean;
   hold?: boolean;
+  draftOnly?: boolean;
+  buildThread?: string;
   displayName?: string;
   macApp?: { name: string; url: string; icon?: string };
   reviewedCss?: string;
@@ -575,6 +580,8 @@ type Reply = Partial<SourceStatus> & {
   name?: string;
   opened?: boolean;
   closed?: boolean;
+  buildThread?: string;
+  reviewedUrl?: string;
   apps?: Array<{
     isPrivate?: boolean;
     cliMods?: readonly { id: string; name: string }[];
@@ -583,6 +590,8 @@ type Reply = Partial<SourceStatus> & {
     updatedAt: number;
     canRollback: boolean;
     draft?: boolean;
+    hasPreview?: boolean;
+    buildThread?: string;
   }>;
   url?: string;
   crossOriginIsolated?: boolean;
@@ -740,7 +749,7 @@ export function supportsProductionBuild(id: string) {
 }
 
 export async function productionBuild(id: string, command: BuildCommand) {
-  const { paused, building, rebuildable } = await source({
+  const { paused, building, rebuildable, updatePending } = await source({
     action: "productionBuild",
     id,
     command,
@@ -754,7 +763,7 @@ export async function productionBuild(id: string, command: BuildCommand) {
   // The host refuses a rebuild with nothing saved and says so here instead of failing.
   if (command === "rebuild" && !rebuildable) throw new Error("Nothing is saved to rebuild.");
   if (command === "rebuild") window.dispatchEvent(new Event("launcher-source-updated"));
-  return { paused, building, rebuildable };
+  return { paused, building, rebuildable, ...(updatePending && { updatePending }) };
 }
 
 export type MeetingPreview = { token: string; title: string; count: number };

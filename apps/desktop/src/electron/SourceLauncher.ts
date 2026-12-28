@@ -499,6 +499,8 @@ export const sourceRequest = Schema.Struct({
     "cliRemoveMod",
     "appOpened",
     "localWorkspace",
+    "localDraftState",
+    "localOpenPreview",
     "localPreview",
     "localOpen",
     "localSave",
@@ -506,6 +508,7 @@ export const sourceRequest = Schema.Struct({
     "localRollback",
     "localRemove",
     "localExport",
+    "localStartBuild",
     "localRename",
     "localViewOpen",
     "localViewBounds",
@@ -732,6 +735,8 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.optional(Schema.String.check(Schema.isMaxLength(800_000))),
     }),
   ),
+  draftOnly: Schema.optional(Schema.Boolean),
+  buildThread: Schema.optional(Schema.String.check(Schema.isMaxLength(512))),
   displayName: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
   reviewedCss: Schema.optional(text),
   selectedChange: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
@@ -994,13 +999,15 @@ export function createSourceLauncher(
             id !== "handy" &&
             id !== "meetily" &&
             id !== "openwhispr" &&
-            id !== "anarlog",
+            id !== "anarlog" &&
+            id !== "kdenlive",
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
             await nativeExternalApps.launch(id);
             const pid = await nativeExternalApps.runningPid(id);
-            if (pid)
+            // Placing a window asks to control System Events; Kdenlive's stays where it opens.
+            if (pid && id !== "kdenlive")
               tileNativeApp(owner as Electron.WebContents | undefined, pid, nativeExternalTile);
           },
         },
@@ -2195,10 +2202,13 @@ export function createSourceLauncher(
     }
   }
   // A stock app, or one rolled back to stock, has nothing saved to republish.
-  async function rebuildable(id: string) {
-    return id === "t3"
-      ? !!(await editions.status()).saved
-      : !!(await editorEditions.status(id)).rebuildable;
+  async function buildOptions(id: string) {
+    if (id === "t3") return { rebuildable: !!(await editions.status()).saved };
+    const status = await editorEditions.status(id);
+    return {
+      rebuildable: !!status.rebuildable && !status.preview && !status.updatePending,
+      ...(status.updatePending && { updatePending: true }),
+    };
   }
   async function productionBuild(
     id: string,
@@ -2207,7 +2217,7 @@ export function createSourceLauncher(
   ) {
     if (command === "pause" || command === "resume") {
       await builds.setPaused(id, command === "pause");
-    } else if (command === "rebuild" && (await rebuildable(id))) {
+    } else if (command === "rebuild" && (await buildOptions(id)).rebuildable) {
       await builds.rebuild(id, () =>
         withLocalModWork(async () => {
           if (installer.active(id)) throw new Error("Finish installing mods before rebuilding.");
@@ -2220,7 +2230,7 @@ export function createSourceLauncher(
     const status = await builds.status(id);
     return {
       ...status,
-      rebuildable: await rebuildable(id),
+      ...(await buildOptions(id)),
       building:
         status.building ||
         installer.active(id) ||
@@ -2530,6 +2540,8 @@ export function createSourceLauncher(
       trialId,
       chatSave,
       reviewedUrl,
+      draftOnly,
+      buildThread,
       displayName,
       frequency,
       id,
@@ -3403,7 +3415,7 @@ export function createSourceLauncher(
         // Records the fingerprint of what just launched, so later edits read as changes to reload.
         await nativeAppReload.status(id).catch(() => undefined);
         const pid = await nativeExternalApps.runningPid(id);
-        if (pid) tileNativeApp(owner, pid, nativeExternalTile);
+        if (pid && id !== "kdenlive") tileNativeApp(owner, pid, nativeExternalTile);
         return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {
@@ -3630,6 +3642,10 @@ export function createSourceLauncher(
       if (id === "t3") await editions.diff(expectedWorkspace);
       else await editorEditions.diff(id, expectedWorkspace);
       const editorBase = id === "t3" ? undefined : await editorEditions.base(id);
+      // An app can change its bundled patches without changing its version number.
+      // Keep edits, exports and submissions subject to the original verification.
+      if (action === "modProposal" && !listingEdit && editorBase?.matchesSpec === false)
+        return { updatePending: true };
       const pin = id === "t3" ? base : editorBase?.specRevision;
       if (!pin) throw new Error("Open a supported version.");
       if (
@@ -4033,6 +4049,12 @@ export function createSourceLauncher(
     if (action.startsWith("local")) {
       if (!id) throw new Error("Choose a local app.");
       switch (action) {
+        case "localDraftState":
+          return apps.draftState(id);
+        case "localStartBuild":
+          if (!buildThread) throw new Error("Missing app conversation.");
+          await apps.startBuild(id, buildThread);
+          break;
         case "localRename":
           await apps.rename(id, displayName ?? "");
           break;
@@ -4053,9 +4075,11 @@ export function createSourceLauncher(
             ...(caps?.downloads ? { downloads: true } : {}),
           };
         }
+        case "localOpenPreview":
         case "localPreview": {
           await github.assertAllowed(id, true);
-          const url = await apps.preview(id);
+          const url =
+            action === "localOpenPreview" ? await apps.openPreview(id) : await apps.preview(id);
           const caps = await apps.capabilities(id, "preview");
           return {
             url,
@@ -4164,9 +4188,9 @@ export function createSourceLauncher(
           await github.rollback(id);
           break;
         case "localRemove":
+          await apps.remove(id, draftOnly, buildThread, reviewedUrl);
           closeLocalAppView(id + ":preview");
           closeLocalAppView(id);
-          await apps.remove(id);
           break;
         default:
           throw new Error("Unknown app action.");

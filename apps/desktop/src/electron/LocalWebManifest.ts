@@ -51,10 +51,13 @@ export interface LocalWebAssistantAction {
 export interface LocalWebStaticSite {
   // Folder inside the unpacked runtime served over the private socket.
   readonly root: string;
+  // The prior export keeps its own network permissions until the next launch.
+  readonly previous?: { readonly version: string; readonly allowedReadOrigins?: readonly string[] };
   // Optional pnpm workspace export when upstream ships source instead of a prebuilt bundle.
   readonly build?: {
     readonly sourceRoot: string;
     readonly prereqFilters?: readonly string[];
+    readonly prepare?: (source: string) => Promise<void>;
     readonly buildFilter: string;
     readonly outputDir: string;
     readonly env?: Readonly<Record<string, string>>;

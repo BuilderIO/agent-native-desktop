@@ -98,8 +98,8 @@ opencut.png
 Copyright 2025-2026 OpenCut
 https://github.com/OpenCut-app/opencut-classic/blob/cf5e79e919144200294fb9fed22a222592a0aeea/apps/web/public/icons/android-icon-192x192.png
 
-Workspace icons come from agent-native/shell/artwork. The T3 guest uses the
-original guestIcon artwork from agent-native/shell/t3Guest.ts. Plannotator
+Workspace icons come from agent-native/shell/artwork. The T3 Code Store listing uses
+the shared assets/prod/t3-black-web-apple-touch-180.png artwork. Plannotator
 uses the desktop launcher PNG. OpenCode uses the unmodified light square logo
 from https://opencode.ai/brand. All other hosted app icons are derived from
 the corresponding desktop artwork.

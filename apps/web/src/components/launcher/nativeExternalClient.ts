@@ -24,6 +24,7 @@ export type NativeExternalAppId =
   | "openwhispr"
   | "anarlog"
   | "audacity"
+  | "kdenlive"
   | "mixxx";
 
 export interface NativeExternalModStatus {
@@ -177,6 +178,28 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
         id: "arpeggio-patterns",
         name: msg("Arpeggio patterns"),
         summary: msg("Try five arpeggio patterns on selected chords."),
+      },
+    ],
+  },
+  {
+    id: "kdenlive",
+    name: "Kdenlive",
+    version: "26.12",
+    source: "https://invent.kde.org/multimedia/kdenlive",
+    website: "https://kdenlive.org/",
+    summary: msg("Edit video on a multitrack timeline on an Apple silicon Mac."),
+    category: msg("Video"),
+    storeEnabled: true,
+    mods: [
+      {
+        id: "cut-pauses",
+        name: msg("Cut the pauses"),
+        summary: msg("Make a tighter copy of your timeline with the silent gaps removed."),
+      },
+      {
+        id: "vertical-copy",
+        name: msg("Make a vertical copy"),
+        summary: msg("Turn a wide project into a 9:16 copy you can still adjust clip by clip."),
       },
     ],
   },

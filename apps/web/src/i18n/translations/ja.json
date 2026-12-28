@@ -23224,6 +23224,11 @@
   "780db219fe9a1902": "Search mods",
   "9c238cea9c7e441f": ["Restored previous ", ["name"], " profile files."],
   "031725b662a715e1": "Built-in options",
+  "0c00c8462677abeb": [
+    "録音が無音ですか？システム設定 > プライバシーとセキュリティ > マイクで ",
+    ["name"],
+    " をオンにしてください。"
+  ],
   "7bb0f18808f55db1": [["name"], " を自由にカスタマイズ"],
   "dd281cc9c32ebcec": "変更したい内容を伝えて、エージェントと一緒に実現しましょう。",
   "4c83d71d24ea15dd": "Go to app",
@@ -23598,6 +23603,7 @@
     ["name"],
     " from My Apps? Its source files will stay on this computer."
   ],
+  "c2998382ff71411f": "会話履歴はスレッドに残ります。ファイルは現在のフォルダーに残ります。",
   "2ee61011382012b3": [
     "Discard unsaved edits to ",
     ["name"],
@@ -24332,6 +24338,11 @@
   "7c763d7e3444730a": "含まれる変更",
   "6ba32dd934e8a836": "共有前にファイルに個人情報が含まれていないか確認してください。",
   "ae9dc69be8e166bd": "Use this chat to refine the name, icon or screenshots.",
+  "6dbf95f8fea73d42": [
+    "公開する前に ",
+    ["name"],
+    " を更新してください。先に変更内容を確認して保存できます。"
+  ],
   "9cd60b7f56606c37": "エージェントに掲載情報を準備するよう頼んでください。",
   "bcd9ee33e2be39be": "Loading listing…",
   "683cad58dee615da": "公開する前にスクリーンショットを2枚追加してください。",
@@ -25492,7 +25503,7 @@
   "f939b23a151c1851": "Capture an idea now. Find it later by tag.",
   "bd72ad1bac2bfdf0": "Build an image workflow one node at a time.",
   "421eccba6596a6ad": "Edit spreadsheets built on an open-source engine.",
-  "9fda62aa357287e3": "Run VS Code in a browser tab.",
+  "966f24222a382758": "カスタマイズできるオープンソースの VS Code。",
   "c15aae3d4937f252": "Build React slide decks with your coding agent.",
   "839f0c88ad74309b": "An open-source AI assistant that runs on your own computer.",
   "501f6dd7e0978ddd": "Make design prototypes with your own coding agent.",
@@ -26220,5 +26231,18 @@
   "9ac896a5565fa8d9": "Vite、Next.js、Astro、Storybook の localhost アドレスをワンクリックで入力できます。ポートはスキャンされません。",
   "35c494ce59241844": "50 KB などのサイズ制限に合わせて JPEG を調整し、品質スライダーを当てっこにしません。",
   "cd77838e7bccb0ef": "作業内容を保存するため、先に MailCraft を終了してください。",
-  "5fec83414b289652": "キャンセルしたModがまだ動作している可能性があります。作業を保存してから、アプリを開き直してください。"
+  "5fec83414b289652": "キャンセルしたModがまだ動作している可能性があります。作業を保存してから、アプリを開き直してください。",
+  "25352933ee9dfcd2": "Kdenliveは専用のウインドウと専用の設定で開きます。macOSの「開く」と「保存」のウインドウは、最後に使ったフォルダとサイズをほかのKdenliveと引き続き共有します。最初に保存してください。Mod は最後に保存したプロジェクトのコピーを編集します。「ファイル > 開く」でコピーを確認できます。未保存の変更について聞かれたら「キャンセル」を選ぶと画面に残ります。",
+  "42846fd7bbdcb49b": "Apple シリコン搭載の Mac で複数のトラックを使って動画を編集できます。",
+  "c8740767a77c804d": "無音部分をカット",
+  "2c69e81b64d4ded7": "タイムラインから無音部分を取り除いた短いコピーを作成します。",
+  "edd1962b4988866f": "縦向きのコピーを作成",
+  "b1f037932c9dcaec": "横長のプロジェクトからクリップごとに調整できる 9:16 のコピーを作ります。",
+  "a07132fa3b2c1661": "Kdenlive は無料のオープンソースのマルチトラック動画編集ソフトです。先に保存すると、オプションの Mod で最終保存時のコピーから無音部分をカットしたり縦向きの動画を作成したりできます。",
+  "51b0e8bf15ef30b4": "複数のトラックで動画と音声を編集",
+  "7ca5deff89c737eb": "オプションの Mod で無音部分の削除や縦向きコピーの作成が可能",
+  "9caf8088ce29a350": "Mod はコピーを編集するので開いているタイムラインはそのまま",
+  "318f6ac76346f8d0": "「ファイル > 開く」で新しいプロジェクトを開いて変更を確認",
+  "fb9d47fb9ac59e04": "検証済みの Apple シリコン用公式版（GPL-3.0）を使用します。実行ファイルは未変更で、音声モデルは含みません。KDE の推奨を受けたものではありません。",
+  "710b1c608d7fbc3d": "無料のオープンソース動画編集ソフト。"
 }

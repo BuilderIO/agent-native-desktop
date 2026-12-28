@@ -365,5 +365,17 @@
   "37ae56b8d455fd5f": "Bei der Einrichtung können Pakete installiert und die App auf deinem Computer gestartet werden.",
   "8c07620cb9b63c81": "Ohne aktuelle Sicherheitsprüfung fortfahren?",
   "3c254ecc5803d302": "Wir haben eine gespeicherte Liste gesperrter Apps geprüft. Neue Sperren fehlen möglicherweise. Fahre nur fort, wenn du dieser Quelle vertraust.",
-  "bc766e3da52d186f": "Wir konnten nicht prüfen, ob diese App gesperrt wurde. Fahre nur fort, wenn du dieser Quelle vertraust."
+  "bc766e3da52d186f": "Wir konnten nicht prüfen, ob diese App gesperrt wurde. Fahre nur fort, wenn du dieser Quelle vertraust.",
+  "e060a036056d35cb": "Microsoft hat die Anmeldung abgelehnt. Exportiere deine Aufgaben stattdessen aus To Do oder versuche es später erneut.",
+  "c1264cf6d5dd02c4": "Die Anmeldung wurde abgebrochen.",
+  "9111f688822fb8ef": "Deine Microsoft To Do-Listen konnten nicht gelesen werden. Versuche es später erneut.",
+  "0c5b621c8a7db2a8": "Eine Microsoft-Anmeldung läuft bereits.",
+  "2235ab7735d996e7": "Die Zeit für den Import aus Microsoft To Do ist abgelaufen. Versuche es erneut.",
+  "e15c79c2f5ed0f22": "Wähle „Mit Microsoft anmelden“, um fortzufahren.",
+  "07354fa4fd996e21": "Die Anmeldung bei Microsoft ist fehlgeschlagen.",
+  "f96fd64df2ab2651": "Die Anmeldung bei Microsoft ist in dieser Version nicht verfügbar.",
+  "e6dbcb1f0ba532af": "Dieser Anmeldelink ist ungültig.",
+  "767e3b24cdb94f9d": "Die Anmeldung wurde nicht abgeschlossen. Du kannst diesen Tab schließen.",
+  "648572415646fa97": "Du bist angemeldet. Du kannst diesen Tab schließen und zur App zurückkehren.",
+  "444b911c0f1addfb": "Die Anmeldung hat zu lange gedauert. Versuche es erneut."
 }

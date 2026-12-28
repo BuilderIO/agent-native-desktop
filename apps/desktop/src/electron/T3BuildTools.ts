@@ -164,10 +164,17 @@ async function install(
   name: Tool,
   destination: string,
   spec: (typeof defaultReleases)[Tool],
+  cancel?: AbortSignal,
 ) {
   const stage = await NodeFSP.mkdtemp(NodePath.join(root, "tool-"));
   try {
-    await unpackPinnedTool(stage, spec, spec.entries, AbortSignal.timeout(180_000));
+    const timeout = AbortSignal.timeout(180_000);
+    await unpackPinnedTool(
+      stage,
+      spec,
+      spec.entries,
+      cancel ? AbortSignal.any([timeout, cancel]) : timeout,
+    );
     await NodeFSP.mkdir(destination, { mode: 0o700, recursive: true });
     if (!(await NodeFSP.lstat(destination)).isDirectory())
       throw new Error("Invalid T3 tools folder.");
@@ -248,7 +255,11 @@ export function createT3BuildTools(
     return undefined;
   }
 
-  async function ensure(dependencies: boolean, confirm: (plan: T3SetupPlan) => Promise<boolean>) {
+  async function ensure(
+    dependencies: boolean,
+    confirm: (plan: T3SetupPlan) => Promise<boolean>,
+    cancel?: AbortSignal,
+  ) {
     resolved.clear();
     const found = await Promise.all(names.map(find));
     const missing = names.filter((_, i) => !found[i]);
@@ -262,7 +273,7 @@ export function createT3BuildTools(
     )
       throw new Error("T3 setup was cancelled.");
     const results = await Promise.allSettled(
-      missing.map((name) => install(root, name, directory(name), releases[name])),
+      missing.map((name) => install(root, name, directory(name), releases[name], cancel)),
     );
     for (const result of results) if (result.status === "rejected") throw result.reason;
   }
