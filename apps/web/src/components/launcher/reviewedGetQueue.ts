@@ -10,9 +10,10 @@ import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { isProviderConnected } from "~/providerInstances";
+import { visitProviderSettings } from "./providerSettingsReturn";
 import { modLoadOutcome } from "./modLoad";
 import { startModInstall } from "./modInstall";
-import { requestConnectAi } from "~/lib/connectAi";
+import { closeConnectAi, requestConnectAi } from "~/lib/connectAi";
 import {
   acquireForMod,
   activeEditor,
@@ -39,6 +40,7 @@ import {
   applyReviewedGet,
   diagnoseReviewedGet,
   connected,
+  modAccount,
   waitForModAccount,
   installTarget,
 } from "./reviewedGet";
@@ -609,9 +611,46 @@ function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string |
   entry.connectAI = () => {
     if (entries.get(id) !== entry || signal.aborted) return;
     const current = ++generation;
+    const use = (provider: ProviderInstanceId | undefined) => {
+      if (!provider || entries.get(id) !== entry || signal.aborted) return;
+      const resume = () => {
+        if (current !== generation || entries.get(id) !== entry || signal.aborted) return;
+        const next = { ...host, config: host.currentConfig() };
+        if (connected(next, null, provider))
+          void enqueueGet({
+            ...input,
+            host: next,
+            provider,
+            diagnosisAttempt,
+          });
+      };
+      if (connected({ ...host, config: host.currentConfig() }, null, provider)) resume();
+      else
+        void waitForModAccount(host, provider, signal).then((ready) => {
+          if (ready) resume();
+        });
+    };
     requestConnectAi({
       ...(host.localId && { environmentId: host.localId }),
       context: m(msg`Connect AI to finish installing ${{ name: item.name }}`),
+      onMoreProviders(router) {
+        const { localId } = host;
+        closeConnectAi();
+        if (!localId) return void router.navigate({ to: "/settings/providers" });
+        const preferred = () => modAccount({ ...host, config: host.currentConfig() });
+        const original = preferred();
+        const leave = visitProviderSettings({
+          router,
+          environmentId: localId,
+          signal,
+          changed() {
+            const now = preferred();
+            return now === original ? undefined : now;
+          },
+          answer: (provider) => use(provider),
+        });
+        signal.addEventListener("abort", leave, { once: true });
+      },
       onConnected: (plan, selection, instanceIdWithoutModel?: ProviderInstanceId) => {
         const config = host.currentConfig();
         if (!config) return;
@@ -619,27 +658,11 @@ function connectForGet(input: GetInput, entry: Entry, diagnosisAttempt: string |
         const candidates = config.providers.filter(
           (p) => p.driver === driver && p.enabled && isProviderConnected(p),
         );
-        const provider =
+        use(
           selection?.instanceId ??
-          instanceIdWithoutModel ??
-          (candidates.length === 1 ? candidates[0]?.instanceId : undefined);
-        if (!provider || entries.get(id) !== entry || signal.aborted) return;
-        const resume = () => {
-          if (current !== generation || entries.get(id) !== entry || signal.aborted) return;
-          const next = { ...host, config: host.currentConfig() };
-          if (connected(next, null, provider))
-            void enqueueGet({
-              ...input,
-              host: next,
-              provider,
-              diagnosisAttempt,
-            });
-        };
-        if (connected({ ...host, config }, null, provider)) resume();
-        else
-          void waitForModAccount(host, provider, signal).then((ready) => {
-            if (ready) resume();
-          });
+            instanceIdWithoutModel ??
+            (candidates.length === 1 ? candidates[0]?.instanceId : undefined),
+        );
       },
     });
   };

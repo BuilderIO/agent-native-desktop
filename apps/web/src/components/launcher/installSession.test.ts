@@ -513,9 +513,31 @@ it("keeps a claimed transfer alive across a turn timeout without dispatching twi
 });
 
 it.each([
-  { name: "continues with a ready account that needs no sign-in", auth: "unknown", resumed: true },
-  { name: "waits for a signed-out account", auth: "unauthenticated", resumed: false },
-])("$name after a visit to provider settings", async ({ auth, resumed }) => {
+  {
+    name: "continues with a ready account that needs no sign-in",
+    status: "ready",
+    auth: { status: "unknown", notRequired: true },
+    resumed: true,
+  },
+  {
+    name: "continues with an account that is still being checked",
+    status: "warning",
+    auth: { status: "unknown" },
+    resumed: true,
+  },
+  {
+    name: "stops for a CLI that only might be signed in",
+    status: "ready",
+    auth: { status: "unknown" },
+    resumed: false,
+  },
+  {
+    name: "stops for a signed-out account",
+    status: "error",
+    auth: { status: "unauthenticated" },
+    resumed: false,
+  },
+])("$name after a visit to provider settings", async ({ status, auth, resumed }) => {
   using _providers = { [Symbol.dispose]: () => (api.providers = undefined) };
   api.providers = [];
   const install = startAppInstall("endpoint", here);
@@ -536,8 +558,8 @@ it.each([
       driver: "codex",
       enabled: true,
       installed: true,
-      status: resumed ? "ready" : "error",
-      auth: { status: auth },
+      status,
+      auth,
       models: [{ slug: "own-model", name: "Own model", isCustom: true, capabilities: {} }],
       slashCommands: [],
       skills: [],

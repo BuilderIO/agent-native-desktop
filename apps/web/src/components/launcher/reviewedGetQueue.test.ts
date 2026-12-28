@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   openModChat: vi.fn(async () => {}),
   applyReviewedGet: vi.fn(async () => {}),
   waitForModAccount: vi.fn(async () => true),
+  visitProviderSettings: vi.fn((_: { answer: (id: string) => void }) => () => {}),
   diagnoseReviewedGet: vi.fn(async () => {}),
   captureChat: vi.fn((ref: unknown) => (ref ? { ref } : null)),
   connected: vi.fn(() => true),
@@ -54,6 +55,10 @@ vi.mock("./reviewedGet", () => ({
   captureChat: mocks.captureChat,
   connected: mocks.connected,
   waitForModAccount: mocks.waitForModAccount,
+  modAccount: () => undefined,
+}));
+vi.mock("./providerSettingsReturn", () => ({
+  visitProviderSettings: mocks.visitProviderSettings,
 }));
 
 const router = {} as AnyRouter;
@@ -1243,4 +1248,35 @@ it("submits a fresh Get after an unknown failure was offered to repair", async (
   await enqueueGet({ ...options(failed), install });
   expect(install).toHaveBeenCalledOnce();
   expect(rows[0]?.attempt?.id).toBe("new");
+});
+
+it("continues a waiting change with the account added in provider settings", async () => {
+  const { enqueueGet } = await import("./reviewedGetQueue");
+  const { readConnectAi } = await import("~/lib/connectAi");
+  const item: ReviewedMod = {
+    id: "figcraft:endpoint",
+    appId: "figcraft",
+    name: "Endpoint",
+    canAdapt: true,
+    description: "",
+    installed: false,
+    canUndo: false,
+    phase: "idle",
+  };
+  mocks.connected.mockReturnValue(false);
+  await enqueueGet({
+    item,
+    router,
+    host: { localId: "local", currentConfig: () => undefined } as never,
+    catalog: [item],
+    install: vi.fn(),
+    refresh: vi.fn(),
+    latest: () => item,
+  });
+  readConnectAi()!.onMoreProviders!(router);
+  expect(readConnectAi()).toBeNull();
+  mocks.applyReviewedGet.mockClear();
+  mocks.connected.mockReturnValue(true);
+  mocks.visitProviderSettings.mock.lastCall![0].answer("added");
+  await vi.waitFor(() => expect(mocks.applyReviewedGet).toHaveBeenCalledOnce());
 });

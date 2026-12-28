@@ -87,6 +87,8 @@ export const ServerProviderAuth = Schema.Struct({
   firstPartyRoute: Schema.optionalKey(Schema.Boolean),
   /** Origin of the custom endpoint the instance sends its requests to. */
   endpoint: Schema.optional(TrimmedNonEmptyString),
+  /** The provider confirmed that it runs without a sign-in. Never inferred from "unknown". */
+  notRequired: Schema.optionalKey(Schema.Boolean),
 });
 export type ServerProviderAuth = typeof ServerProviderAuth.Type;
 

@@ -411,10 +411,10 @@ it.each([
   expect(resolve(first)).toEqual({ instanceId: first.instanceId, model });
   expect(() => resolve({ ...first, models: [] })).toThrow(model);
   expect(() => resolve({ ...first, enabled: false })).toThrow(model);
-  expect(resolve({ ...first, auth: { status: "unknown" } })).not.toBeNull();
-  expect(() => resolve({ ...first, status: "warning", auth: { status: "unknown" } })).toThrow(
-    model,
-  );
+  const open = { ...first, auth: { status: "unknown" as const, notRequired: true } };
+  expect(resolve(open)).toEqual({ instanceId: first.instanceId, model });
+  expect(() => resolve({ ...open, status: "warning" })).toThrow(model);
+  expect(() => resolve({ ...first, auth: { status: "unknown" } })).toThrow(model);
   expect(() => resolve({ ...first, auth: { status: "unauthenticated" } })).toThrow(model);
   expect(sourceModModel(deriveProviderInstanceEntries([first]), null)).toBeNull();
 });

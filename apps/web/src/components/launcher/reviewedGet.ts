@@ -78,6 +78,8 @@ export async function installTarget(host: Host, ref: ScopedThreadRef, signal: Ab
   return target;
 }
 
+export const modAccount = (host: Host) => storeChoice(host)?.selection.instanceId;
+
 export function connected(
   host: Host,
   target: SourceChatTarget | null,

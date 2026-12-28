@@ -69,11 +69,11 @@ export function isProviderInstanceHealthy(entry: ProviderInstanceEntry): boolean
 }
 
 /**
- * Signed in, or ready without a sign-in: a custom endpoint and some CLIs report "unknown" for good.
- * A provider that needs a sign-in reports "unauthenticated".
+ * Signed in, or ready without a sign-in. "unknown" alone is not enough: some CLIs report it, with
+ * their models, while signed out.
  */
 export function isProviderConnected({ status, auth }: Pick<ServerProvider, "status" | "auth">) {
-  return auth.status === "authenticated" || (auth.status === "unknown" && status === "ready");
+  return auth.status === "authenticated" || (auth.notRequired === true && status === "ready");
 }
 
 /** Also true after a check that only failed or ran late: an earlier check's models stay offered. */
