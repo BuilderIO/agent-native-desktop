@@ -41,7 +41,12 @@ export function useLocalTab(
         theme: appearance,
         ...(rect && prefersSeparateWindow(id) ? { separate: true } : {}),
       }).then(
-        () => true,
+        (reply) => {
+          if (!reply?.blocked) return true;
+          picture("");
+          window.dispatchEvent(new Event("launcher-mods-changed"));
+          return false;
+        },
         () => {
           // A restart answers "App is closed." Report only a real stop, and place the view again
           // once the restart ends.

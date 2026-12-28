@@ -34,6 +34,7 @@ import { toastManager } from "../ui/toast";
 import {
   requestModIdea,
   selectLauncherPage,
+  showModsDrawer,
   usesLocalWeb,
   t3App,
   editors,
@@ -141,11 +142,12 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
   const preparing = "preparing" in props ? props.preparing : null;
   const gt = useGT();
   const m = useMessages();
-  const { library, setupDraft, composeMod, panel, sideChat } = useLibrary();
+  const { library, setupDraft, composeMod, panel, sideChat, customMods, active } = useLibrary();
   const app = tab?.photo
     ? editors.find((editor) => editor.id === "photocraft")!
     : (preparing ?? tab?.app ?? t3App);
-  const [selected, select] = useState<string | null>(null);
+  const [selection, select] = useState<string | null>(null);
+  const selected = customMods && active === app.id ? "tools" : selection;
   const theme = useAppearanceMod();
   const mods = t3 ? [theme] : [];
   const external = isExternalNativeApp(app);
@@ -232,6 +234,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
       t3.back();
       if (!requested) return;
     }
+    if (customMods && active === app.id) showModsDrawer();
     select(null);
     batchTrigger.current?.focus({ preventScroll: true });
     batchTrigger.current = null;
