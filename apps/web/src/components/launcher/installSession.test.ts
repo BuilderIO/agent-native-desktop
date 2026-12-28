@@ -659,7 +659,7 @@ it.each([
       slashCommands: [],
       skills: [],
     };
-    api.providers = [remembered as never];
+    api.connected = true;
     const thread = scope("first-check-" + name);
     api.createThread.mockResolvedValueOnce(thread);
     api.sendTurn.mockReset();
@@ -667,6 +667,8 @@ it.each([
     api.wait.mockClear();
     api.wait.mockImplementationOnce(() => answer.promise);
     const install = startAppInstall("first-check", here);
+    expect(await install.thread).toEqual(thread);
+    api.providers = [remembered as never];
     const running = install.run(vi.fn());
     await vi.waitFor(() => expect(api.wait).toHaveBeenCalledOnce());
     expect(api.sendTurn).not.toHaveBeenCalled();
@@ -682,3 +684,45 @@ it.each([
     await running.catch(() => {});
   },
 );
+
+it("leaves out a mod cancelled during the first sign-in check", async () => {
+  using _accounts = {
+    [Symbol.dispose]() {
+      api.providers = undefined;
+      api.wait.mockReset().mockResolvedValue(true);
+      api.sendTurn.mockReset();
+    },
+  };
+  api.connected = true;
+  api.createThread.mockResolvedValueOnce(scope("first-check-batch"));
+  api.sendTurn.mockReset();
+  const kept = startAppInstall("first-check-batch", here, { modId: "kept", batchable: true });
+  const dropped = startAppInstall("first-check-batch", here, { modId: "dropped", batchable: true });
+  await kept.thread;
+  api.providers = [
+    {
+      instanceId: "codex",
+      status: "ready",
+      auth: { status: "authenticated" },
+      awaitingFirstCheck: true,
+    } as never,
+  ];
+  // The mocked wait skips the queue, so only the sign-in check waits here.
+  const answer = Promise.withResolvers<boolean>();
+  const entered = Promise.withResolvers<void>();
+  api.wait.mockImplementation((async (input: { timeoutMs: number }) => {
+    if (input.timeoutMs !== 10_000) return true;
+    entered.resolve();
+    return answer.promise;
+  }) as never);
+  const running = [kept.run(), dropped.run()];
+  await entered.promise;
+  dropped.cancel();
+  answer.resolve(false);
+  await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalled());
+  const context = JSON.stringify(api.sendTurn.mock.calls[0]![2]);
+  expect(context).toContain("kept");
+  expect(context).not.toContain("dropped");
+  kept.cancel();
+  await Promise.all(running.map((run) => run.catch(() => {})));
+});
