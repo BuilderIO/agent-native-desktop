@@ -229,7 +229,7 @@ async function save(
 async function refreshPersonalLibrary() {
   const result = await list();
   if (result.status !== "library") {
-    if (result.status === "offline" && state.library) {
+    if ((result.status === "offline" || result.status === "failed") && state.library) {
       for (const item of state.library.items)
         if (following(item, state.library.owner)) issue(item.app, reason(result));
     }
