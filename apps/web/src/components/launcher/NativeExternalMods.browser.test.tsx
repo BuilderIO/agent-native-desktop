@@ -733,10 +733,45 @@ it("edits explicitly supplied Handy dictation on a copy without sending it to th
     expect(request).toEqual({ action: "nativeExternalStatus", id: "handy" });
 });
 
-it("preserves Handy dictation on a failed check and invalidates a stale retry", async () => {
-  source.mockReset().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({
-    nativeExternal: handy,
+it("shows the saved Handy snippets and adds to them", async () => {
+  const saved = [{ phrase: "my sample address", value: "42 Example Street" }];
+  source.mockReset().mockImplementation(async (request: { snippets?: typeof saved }) => ({
+    liveSnippets: { state: "off", snippets: request.snippets ?? saved },
+  }));
+  await using screen = await render(<HandyTranscriptTools status={handy} />);
+  await expect.element(screen.getByText("my sample address")).toBeVisible();
+  await screen.getByLabelText("Spoken phrase").fill("Sign off");
+  await screen.getByLabelText("Replacement text").fill("Thanks!");
+  await screen.getByRole("button", { name: "Save phrase", exact: true }).click();
+  expect(source).toHaveBeenLastCalledWith({
+    action: "nativeExternalHandySnippets",
+    id: "handy",
+    snippets: [...saved, { phrase: "Sign off", value: "Thanks!" }],
   });
+});
+
+it("drops a Handy snippet that could not be saved and keeps the typing", async () => {
+  source.mockReset().mockImplementation(async (request: { snippets?: unknown }) => {
+    if (request.snippets) throw new Error("disk full");
+    return { liveSnippets: { state: "off", snippets: [] } };
+  });
+  await using screen = await render(<HandyTranscriptTools status={handy} />);
+  await expect.element(screen.getByText(/Say only a saved phrase/)).toBeVisible();
+  await screen.getByLabelText("Spoken phrase").fill("Sign off");
+  await screen.getByLabelText("Replacement text").fill("Thanks!");
+  await screen.getByRole("button", { name: "Save phrase", exact: true }).click();
+  await expect.element(screen.getByText(/wasn’t saved/)).toBeVisible();
+  await expect.element(screen.getByLabelText("Spoken phrase")).toHaveValue("Sign off");
+  expect(screen.getByRole("button", { name: "Remove phrase" }).query()).toBeNull();
+});
+
+it("preserves Handy dictation on a failed check and invalidates a stale retry", async () => {
+  source
+    .mockReset()
+    // Opening the panel reads the saved snippets first.
+    .mockResolvedValueOnce({ liveSnippets: { state: "off", snippets: [] } })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ nativeExternal: handy });
   await using screen = await render(<HandyTranscriptTools status={handy} />);
   const draft = screen.getByLabelText("Handy dictation");
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
