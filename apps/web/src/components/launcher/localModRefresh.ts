@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-// A cancelled trial is already off disk. Reload its open tab only on explicit Reopen.
+// A cancelled trial is already off disk. Wait for Reopen or a new change.
 export const cancelledTrial = "cancelled-trial";
 
 // Only the mounted local drawing can acknowledge the newly saved edition.
