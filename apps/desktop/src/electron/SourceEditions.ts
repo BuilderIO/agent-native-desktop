@@ -472,6 +472,17 @@ export function createSourceEditions(
           `Only ${folders} can be customized. Restore changes outside these folders before building.`,
         );
     }
+    // pnpm refuses to add packages to a tree that was linked from another store,
+    // and each install here uses a disposable one, so start the tree again.
+    async function clearPackages(folder = workspace, depth = 2): Promise<void> {
+      for (const entry of await NodeFSP.readdir(folder, { withFileTypes: true })) {
+        const path = NodePath.join(folder, entry.name);
+        if (entry.name === "node_modules")
+          await NodeFSP.rm(path, { recursive: true, force: true });
+        else if (depth && entry.isDirectory() && entry.name !== ".git")
+          await clearPackages(path, depth - 1);
+      }
+    }
     // Server packages are fetched only for the first change that needs them.
     async function install(withServer = false) {
       await checkWorkspace();
@@ -485,6 +496,8 @@ export function createSourceEditions(
         (await buildReady()) && (!withServer || (await buildReady(server)));
       if (pending || !(await ready())) {
         if (!pending) await NodeFSP.writeFile(incomplete, revision, { flag: "wx" });
+        if (await exists(NodePath.join(workspace, "node_modules/.modules.yaml")))
+          await clearPackages();
         const install = await NodeFSP.mkdtemp(NodePath.join(root, "install-"));
         try {
           await run(workspace, "pnpm", [
