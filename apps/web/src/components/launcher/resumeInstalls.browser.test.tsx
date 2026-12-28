@@ -1139,13 +1139,13 @@ function queue(agent: ReturnType<typeof setup>, id: string, ...first: Turn[]) {
 const carriedMods = (mod: string) =>
   carried("squoosh", [mod]) as { records: { payload: { installMods?: string[] } }[] };
 
-/** Two mods picked together. The first is refused for a sign-in that still looks connected. */
-async function refusedPair(agent: ReturnType<typeof setup>) {
+/** Two mods picked together, for a sign-in that is refused while it still looks connected. */
+async function refusedPair(agent: ReturnType<typeof setup>, recheckFindsIt = true) {
   const thread = { environmentId: local, threadId: ThreadId.make("saved-" + (made + 1)) };
   const server = queue(agent, thread.threadId);
   refresh.mockImplementation(() =>
     Effect.sync(() => {
-      signedIn = false;
+      if (recheckFindsIt) signedIn = false;
       return { providers: [] } as never;
     }),
   );
@@ -1211,6 +1211,24 @@ it.each(["first", "second"])(
     expect(savedInstalls()).toEqual([]);
   },
 );
+
+it("asks for AI when a refused account still counts as connected after a check", async () => {
+  using agent = setup();
+  await using pair = await refusedPair(agent, false);
+  const { server, item } = pair;
+  server.refuse();
+  await vi.waitFor(() => expect(item("first").proceed && item("second").proceed).toBeTruthy(), {
+    timeout: 5_000,
+  });
+  expect(sendTurn).toHaveBeenCalledTimes(2);
+  await pair.connect("second");
+  await vi.waitFor(() =>
+    expect(server.live()).toEqual([
+      ["first", "running"],
+      ["second", "queued"],
+    ]),
+  );
+});
 
 it("does not send a mod again that the person took out of the queue first", async () => {
   using agent = setup();

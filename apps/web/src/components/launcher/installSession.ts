@@ -1214,16 +1214,16 @@ async function dispatch(
       : undefined;
     const error = items?.findLast((entry) => entry.type === "error")?.failure;
     // A saved sign-in can look connected until its first request is refused.
+    const refused = failure && error?.code === "api_error_401";
+    if (refused && !item.claimed && !item.repair && !signal.aborted)
+      await recheckConnection(session, signal);
+    // A refused account can still count as connected. Only a plain Get can go on without it.
     if (
-      failure &&
-      error?.code === "api_error_401" &&
+      (!authorized(session) || (refused && !item.catalog)) &&
       !item.claimed &&
       !item.repair &&
       !signal.aborted
     ) {
-      await recheckConnection(session, signal);
-    }
-    if (!authorized(session) && !item.claimed && !item.repair && !signal.aborted) {
       return await reconnect(session, item, signal);
     }
     if (failure && !item.claimed && !item.repair && !signal.aborted) {
