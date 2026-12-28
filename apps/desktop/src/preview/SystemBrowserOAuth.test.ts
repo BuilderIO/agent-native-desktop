@@ -195,7 +195,7 @@ describe("system browser OAuth", () => {
     const first = Promise.withResolvers<boolean>();
     openExternal.mockReturnValueOnce(first.promise);
     divertGoogleConsent(consentUrl(state), 7, failed);
-    divertGoogleConsent(consentUrl(state), 7, failed);
+    divert(consentUrl(state), 7, failed, true);
     first.resolve(false);
     await first.promise;
     expect(failed).not.toHaveBeenCalled();
@@ -238,13 +238,29 @@ describe("system browser OAuth", () => {
     recordGoogleStart(7, start);
     const first = signedState({ hs: "t3code", f: "first" });
     const second = signedState({ hs: "t3code", f: "second" });
+    expect(divert(consentUrl(first), 7, undefined, true)).toBe(true);
     expect(divert(consentUrl(first), 7)).toBe(true);
-    expect(divert(consentUrl(second), 7)).toBe(true);
+    expect(divert(consentUrl(second), 7, undefined, true)).toBe(true);
     expect(openExternal).toHaveBeenCalledTimes(2);
     completeSystemBrowserOAuth("t3code://app/oauth-callback?state=" + first);
     expect(view.loadURL).not.toHaveBeenCalled();
     completeSystemBrowserOAuth("t3code://app/oauth-callback?state=" + second);
     expect(view.loadURL).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives a fresh consent its full return time and clears leftover starts on completion", () => {
+    let now = 0;
+    const { view } = setup(() => now);
+    const start = APP + "/_agent-native/google/auth-url";
+    recordGoogleStart(7, start);
+    now += 590_000;
+    recordGoogleStart(7, start);
+    const state = signedState({ hs: "t3code" });
+    expect(divert(consentUrl(state), 7)).toBe(true);
+    now += 15_000;
+    completeSystemBrowserOAuth("t3code://app/oauth-callback?state=" + state);
+    expect(view.loadURL).toHaveBeenCalledOnce();
+    expect(divert(consentUrl(signedState({ hs: "t3code", f: "unused" })), 7)).toBe(false);
   });
 
   it("lets a replacement popup retry its own parent's abandoned state", () => {

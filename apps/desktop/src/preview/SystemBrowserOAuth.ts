@@ -150,13 +150,6 @@ export function divertGoogleConsent(
   if (!view || !app) return false;
   const now = config.now?.() ?? performance.now();
   const parentId = authPopupParentId(view.session, view.id);
-  const owner = googleStarts.has(view)
-    ? view
-    : parentId !== undefined
-      ? webContents.fromId(parentId)
-      : undefined;
-  const starts = owner && googleStarts.get(owner);
-  let start = starts?.find((entry) => entry.app === app && entry.expiresAt > now);
   const root = new URL(app).origin;
   const callback = redirectUri.href;
   const suffix = "/_agent-native/google/callback";
@@ -175,16 +168,22 @@ export function divertGoogleConsent(
     )
       return false;
   }
-  if (
-    !start &&
+  const retry =
     existing &&
     existing.expiresAt > now &&
     existing.sourceApp === app &&
     existing.authorizeUrl === parsed.href
-  ) {
-    if (!paneNavigation && !replacingPopup) return true;
-    start = { app, expiresAt: existing.expiresAt };
-  }
+      ? existing
+      : undefined;
+  if (retry && !paneNavigation && !replacingPopup) return true;
+  const owner = googleStarts.has(view)
+    ? view
+    : parentId !== undefined
+      ? webContents.fromId(parentId)
+      : undefined;
+  const starts = owner && googleStarts.get(owner);
+  const recordedStart = starts?.find((entry) => entry.app === app && entry.expiresAt > now);
+  const start = recordedStart ?? (retry && { app, expiresAt: retry.expiresAt });
   if (
     !start ||
     start.app !== app ||
@@ -212,7 +211,7 @@ export function divertGoogleConsent(
     authorizeUrl: parsed.href,
     redirectUri: callback,
     sourceApp: app,
-    expiresAt: start.expiresAt,
+    expiresAt: retry?.expiresAt ?? now + PENDING_TTL_MS,
   };
   pending.set(state, attempt);
   notifyPopupExternalConsent(view.session, webContentsId, true, parsed.href);
@@ -266,6 +265,7 @@ export function completeSystemBrowserOAuth(link: string): boolean {
   if (!entry || entry.expiresAt <= (config.now?.() ?? performance.now())) return true;
   const view = webContents.fromId(entry.webContentsId);
   if (!view || sourceApp(view) !== entry.sourceApp) return true;
+  googleStarts.delete(view);
   const callback = new URL(entry.redirectUri);
   callback.search = parsed.search;
   void view.loadURL(callback.href).catch(() => undefined);
