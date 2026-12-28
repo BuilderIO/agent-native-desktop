@@ -245,6 +245,7 @@ export function LocalAppEditor({
   const [canSave, setCanSave] = useState(false);
   const [blockedUpdate, setBlockedUpdate] = useState(false);
   const [blocked, setBlocked] = useState(!!app.blocked);
+  const restricted = blocked || blockedUpdate;
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -319,7 +320,7 @@ export function LocalAppEditor({
     return true;
   });
   function acceptPreview(next: LocalAppEdition) {
-    if (blocked || blockedUpdate) return;
+    if (restricted) return;
     setError("");
     setVerified(null);
     setPreview(next.url);
@@ -359,13 +360,17 @@ export function LocalAppEditor({
             if (stale()) return stopped;
             const { workspace } = await source({ action: "localWorkspace", id });
             if (stale() || !workspace) return stopped;
-            const { verification, downloads } = await source({
+            const reply = await source({
               action: "localVerify",
               workspace,
               id,
               background: true,
+            }).catch((err) => {
+              if (stale() || stopIfBlocked(err)) return;
+              throw err;
             });
-            if (stale()) return stopped;
+            if (!reply || stale()) return stopped;
+            const { verification, downloads } = reply;
             if (
               verification?.appId !== id ||
               verification.status !== "ready" ||
@@ -465,7 +470,7 @@ export function LocalAppEditor({
   const lastListing = useRef<{ id: string; stamp: string } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Check listing metadata when a local source turn settles, without reading app content.
   useEffect(() => {
-    if (blocked || !visible || !app.saved || !chatVisible || writing || appPublication) return;
+    if (restricted || !visible || !app.saved || !chatVisible || writing || appPublication) return;
     let live = true;
     void source({ action: "communityStamp", id }).then(
       ({ proposalStamp }) => {
@@ -480,7 +485,7 @@ export function LocalAppEditor({
     return () => {
       live = false;
     };
-  }, [blocked, id, visible, app.id, app.saved, chatVisible, writing, appPublication]);
+  }, [restricted, id, visible, app.id, app.saved, chatVisible, writing, appPublication]);
 
   async function run(work: () => Promise<void>, failure: string) {
     if (busy) return;
@@ -517,7 +522,8 @@ export function LocalAppEditor({
   }
 
   const publish = useStableCallback((clicked: boolean) => {
-    if (!visible || !actionsHost || !canPublishApp(app) || busy || writing || preview) return;
+    if (restricted || !visible || !actionsHost || !canPublishApp(app) || busy || writing || preview)
+      return;
     if (clicked) trackPublishIntent("app", "app_chat");
     void run(() => prepareAppListing(app.id, actionsHost), gt`Could not load the listing.`);
   });
@@ -595,6 +601,8 @@ export function LocalAppEditor({
     }
     const { saved, edition } = refreshed;
     updateLocalApp(saved, edition.url, edition);
+    setBlocked(false);
+    setBlockedUpdate(false);
     syncTitle(saved.name);
     setVerified(null);
     setPreview("");
@@ -624,8 +632,7 @@ export function LocalAppEditor({
   // Like built-in apps, a saved app keeps what an auto-mode turn wrote: build it, save it
   // and reload only when the version changed. Stricter modes keep Preview and Save manual.
   const autoSave =
-    !blocked &&
-    !blockedUpdate &&
+    !restricted &&
     !buildDraft &&
     app.saved &&
     !!project &&
@@ -807,7 +814,7 @@ export function LocalAppEditor({
     );
   }
 
-  const candidate = blocked || blockedUpdate ? "" : staged?.url || preview;
+  const candidate = restricted ? "" : staged?.url || preview;
   const activeUrl = candidate || url;
   const activeCoi = staged
     ? staged.crossOriginIsolated
@@ -816,7 +823,7 @@ export function LocalAppEditor({
       : crossOriginIsolated;
   const activeDownloads = staged ? staged.downloads : preview ? previewDownloads : downloads;
   const showDraft = !app.saved && !!activeUrl;
-  const viewingListing = chatVisible && typeof appPublication === "object";
+  const viewingListing = !restricted && chatVisible && typeof appPublication === "object";
   const emptyReason = gt`Preview the app before capturing its screen.`;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register live local app frame or truthful empty state for active-app capture.
   useLayoutEffect(() => {
@@ -884,7 +891,7 @@ export function LocalAppEditor({
             {gt`Open repair chat`}
           </MenuItem>
         )}
-        {!blocked && !blockedUpdate && (!activeUrl || preview || chatVisible) && (
+        {!restricted && (!activeUrl || preview || chatVisible) && (
           <MenuItem disabled={writing} onClick={() => void inspect()}>
             <EyeIcon />
             {activeUrl ? gt`Refresh preview` : gt`Preview`}
@@ -1064,7 +1071,7 @@ export function LocalAppEditor({
           !viewingListing &&
           actionsHost &&
           createPortal(
-            app.saved && !preview ? (
+            app.saved && !preview && !restricted ? (
               <AppPublishing
                 onPublish={canPublishApp(app) ? () => publish(true) : undefined}
                 key={revision}
@@ -1100,7 +1107,7 @@ export function LocalAppEditor({
             ),
             actionsHost,
           )}
-        {(blockedUpdate || blocked) && (
+        {restricted && (
           <div role="alert" className="flex flex-wrap items-center gap-2 border-b p-2 text-sm">
             <span className="min-w-0 flex-1 wrap-anywhere">
               {blocked
@@ -1118,7 +1125,7 @@ export function LocalAppEditor({
             </Button>
           </div>
         )}
-        {verified && !blocked && !blockedUpdate && !checking && !writing && (
+        {verified && !restricted && !checking && !writing && (
           <div className="@container flex flex-wrap items-center gap-2 border-b p-2 text-sm">
             <span className="hidden wrap-anywhere @xs:block">
               {gt`Changes to ${{ name: app.name }} are ready.`}
