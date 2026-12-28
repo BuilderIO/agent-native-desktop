@@ -310,9 +310,9 @@ const threadOriginApp = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((invocation) => invocation.thread?.originApp),
 );
 
-/** FigCraft, Excalidraw and the like are not workspace apps, so these are the tools that reach them. */
+/** FigCraft, draw.io and the like are not workspace apps, so these are the tools that reach them. */
 const localAppTools =
-  "Use app_get_state for its status, agent_native_app_get to open it, and agent_native_read_elements, agent_native_create_content or agent_native_update_elements for content in the app beside this chat.";
+  "Use app_get_state for its status and agent_native_app_get to open it. Only an editor that opens inside Agent-Native, such as FigCraft or SolidCraft, has content tools in the side chat (start with agent_native_read_elements). An app in its own window, such as draw.io, shares no contents with chat.";
 
 const localAppNamed = (named: string) => {
   const key = named.trim().toLowerCase();
