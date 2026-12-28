@@ -1,10 +1,9 @@
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/extends-native-error, effecttsgo/global-timers -- Binds a one-shot loopback callback, hashes the PKCE verifier and times the wait for the browser.
+// oxlint-disable effecttsgo/extends-native-error -- Distinguish temporary service failures from sign-in errors.
 // Independent public OAuth client for the PostHog Cloud regions. The main process owns the whole
 // flow: it registers this install as its own public client, signs in through the system browser
 // with PKCE and a loopback callback, and keeps every token. The page that renders PostHog never
 // receives one. See docs/internals/posthog-sign-in.md.
-import * as NodeCrypto from "node:crypto";
-import * as NodeHttp from "node:http";
+import { createPkce, listenForCode, desktopClientName } from "./OAuthLoopback.ts";
 
 export type PosthogRegion = "us" | "eu";
 
@@ -89,7 +88,6 @@ function posthogGrantsRead(granted: ReadonlySet<string>, object: string): boolea
   return granted.has(`${object}:read`) || granted.has(`${object}:write`);
 }
 
-const posthogClientName = "Agent-Native Desktop";
 // RFC 8252 section 7.3: the server accepts any port for a registered 127.0.0.1 redirect.
 const REGISTERED_REDIRECT = "http://127.0.0.1/oauth/callback";
 const CALLBACK_PATH = "/oauth/callback";
@@ -162,16 +160,6 @@ interface Stored {
 export function parsePosthogRegion(value: unknown): PosthogRegion {
   if (value === "us" || value === "eu") return value;
   throw new Error("Choose the US or EU PostHog Cloud region.");
-}
-
-function base64url(bytes: Uint8Array): string {
-  return Buffer.from(bytes).toString("base64url");
-}
-
-function sameString(a: string, b: string): boolean {
-  const left = Buffer.from(a);
-  const right = Buffer.from(b);
-  return left.length === right.length && NodeCrypto.timingSafeEqual(left, right);
 }
 
 // Upstream error text is never shown. Only a short machine code is, and only when it looks like one.
@@ -334,7 +322,7 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
-        client_name: posthogClientName,
+        client_name: desktopClientName,
         redirect_uris: [REGISTERED_REDIRECT],
         grant_types: ["authorization_code", "refresh_token"],
         response_types: ["code"],
@@ -464,72 +452,6 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
     return { region: session.region, host: regions[session.region], token: tokens.access };
   }
 
-  function listen(state: string, signal: AbortSignal) {
-    return new Promise<{ port: number; code: Promise<string> }>((resolve, reject) => {
-      let settle!: { ok: (code: string) => void; fail: (error: Error) => void };
-      const code = new Promise<string>((ok, fail) => {
-        settle = { ok, fail };
-      });
-      code.catch(() => undefined);
-      const server = NodeHttp.createServer((req, res) => {
-        const port = (server.address() as { port: number }).port;
-        const reply = (status: number, text: string) => {
-          res.writeHead(status, {
-            "Content-Type": "text/html; charset=utf-8",
-            "Cache-Control": "no-store",
-            "Referrer-Policy": "no-referrer",
-            "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'",
-            "X-Content-Type-Options": "nosniff",
-          });
-          res.end(
-            `<!doctype html><meta charset="utf-8"><title>${posthogClientName}</title><body style="font:15px system-ui;margin:3rem auto;max-width:28rem"><p>${text}</p>`,
-          );
-        };
-        // A page in a browser can aim at 127.0.0.1 with a rebinding host name. Only our own socket name passes.
-        if (req.headers.host !== `127.0.0.1:${port}`) return reply(403, "Not allowed.");
-        const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
-        if (url.pathname !== CALLBACK_PATH) return reply(404, "Not found.");
-        if (req.method !== "GET") return reply(405, "Not allowed.");
-        const got = url.searchParams.get("state");
-        // A stranger without the state cannot end the wait, so it stays open for the real redirect.
-        if (!got || !sameString(got, state)) return reply(400, "This sign-in link is not valid.");
-        const error = url.searchParams.get("error");
-        const authorizationCode = url.searchParams.get("code");
-        if (error || !authorizationCode) {
-          reply(200, "Sign-in was not completed. You can close this tab.");
-          settle.fail(
-            new Error(`PostHog sign-in did not finish (${errorCode(error) ?? "no_code"}).`),
-          );
-        } else {
-          reply(200, `Signed in. You can close this tab and return to ${posthogClientName}.`);
-          settle.ok(authorizationCode);
-        }
-        close();
-      });
-      function close() {
-        clearTimeout(timer);
-        server.close();
-        server.closeAllConnections();
-      }
-      const timer = setTimeout(() => {
-        settle.fail(new Error("Sign-in took too long. Try again."));
-        close();
-      }, callbackTimeoutMs);
-      signal.addEventListener(
-        "abort",
-        () => {
-          settle.fail(new Error("Sign-in was cancelled."));
-          close();
-        },
-        { once: true },
-      );
-      server.once("error", reject);
-      server.listen(0, "127.0.0.1", () => {
-        resolve({ port: (server.address() as { port: number }).port, code });
-      });
-    });
-  }
-
   async function finish(
     region: PosthogRegion,
     meta: Metadata,
@@ -615,10 +537,14 @@ export function createPosthogAuth(deps: PosthogAuthDeps): PosthogAuth {
       try {
         const meta = await discover(region);
         const clientId = await clientFor(region, meta);
-        const state = base64url(NodeCrypto.randomBytes(32));
-        const verifier = base64url(NodeCrypto.randomBytes(32));
-        const challenge = base64url(NodeCrypto.createHash("sha256").update(verifier).digest());
-        const { port, code } = await listen(state, flow.signal);
+        const { state, verifier, challenge } = createPkce();
+        const { port, code } = await listenForCode(
+          state,
+          flow.signal,
+          CALLBACK_PATH,
+          callbackTimeoutMs,
+          (error) => `PostHog sign-in did not finish (${errorCode(error) ?? "no_code"}).`,
+        );
         const redirectUri = `http://127.0.0.1:${port}${CALLBACK_PATH}`;
         const url = new URL(meta.authorization);
         url.search = new URLSearchParams({

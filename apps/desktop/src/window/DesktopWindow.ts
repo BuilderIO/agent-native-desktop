@@ -96,7 +96,11 @@ import { makeAltMenuTap } from "./AltMenuTap.ts";
 import { makeQuitShortcutHandler } from "./QuitHold.ts";
 import { copyContextMenuImage } from "./ContextMenuImage.ts";
 import { openDesignRequestGate } from "../electron/OpenDesignRuntime.ts";
-import { posthogRequestGate, presentonRequestGate } from "../electron/PosthogRequestGate.ts";
+import {
+  posthogRequestGate,
+  presentonRequestGate,
+  productivityRequestGate,
+} from "../electron/PosthogRequestGate.ts";
 import { installMainWindowRemoteRequestHeaderPolicy } from "./RemoteRequestHeaders.ts";
 import { resolveSpellCheckerLanguages } from "./SpellCheckerLanguages.ts";
 import { holdBackgroundThrottlingOff } from "./backgroundThrottling.ts";
@@ -1838,6 +1842,7 @@ export const make = Effect.gen(function* () {
         posthogGate: posthogRequestGate,
         openDesignGate: openDesignRequestGate,
         presentonGate: presentonRequestGate,
+        productivityGate: productivityRequestGate,
       },
     );
     loadApplication();

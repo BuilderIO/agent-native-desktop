@@ -7,6 +7,7 @@ import {
 } from "../electron/OpenDesignRuntime.ts";
 import {
   PRESENTON_GUEST_HOST,
+  PRODUCTIVITY_GUEST_HOST,
   POSTHOG_GUEST_HOST,
   type PosthogRequestGate,
 } from "../electron/PosthogRequestGate.ts";
@@ -22,6 +23,7 @@ export interface MainWindowRequestHeaderPolicy {
   readonly isDevelopment: boolean;
   /** Stamps requests the PostHog app's own frame makes to its host. Without it that host refuses all. */
   readonly openDesignGate?: OpenDesignRequestGate | undefined;
+  readonly productivityGate?: PosthogRequestGate | undefined;
   readonly presentonGate?: PosthogRequestGate | undefined;
   readonly posthogGate?: PosthogRequestGate | undefined;
 }
@@ -147,6 +149,7 @@ function guestGates(policy: MainWindowRequestHeaderPolicy) {
   return {
     [POSTHOG_GUEST_HOST]: policy.posthogGate,
     [OPENDESIGN_GUEST_HOST]: policy.openDesignGate,
+    [PRODUCTIVITY_GUEST_HOST]: policy.productivityGate,
     [PRESENTON_GUEST_HOST]: policy.presentonGate,
   };
 }

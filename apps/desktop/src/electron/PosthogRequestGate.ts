@@ -28,6 +28,11 @@ function originOf(url: URL | null): string | null {
   return url && url.host ? `${url.protocol}//${url.host}` : null;
 }
 
+export const PRODUCTIVITY_GUEST_HOST = "super-productivity.artcraft.invalid";
+export const productivityRequestGate = createEditorRequestGate(
+  PRODUCTIVITY_GUEST_HOST,
+  "x-agent-native-productivity-frame",
+);
 export const PRESENTON_GUEST_HOST = "presenton.artcraft.invalid";
 export const PRESENTON_FRAME_HEADER = "x-agent-native-presenton-frame";
 
