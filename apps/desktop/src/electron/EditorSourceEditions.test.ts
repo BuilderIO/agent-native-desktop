@@ -4093,6 +4093,14 @@ it.each(["Update", "Get"])(
     const js = NodePath.join((await reopened.activeDist(id))!.dir, "figcraft-web.js");
     expect(await NodeFSP.readFile(js, "utf8")).toContain('"Mine"');
     expect((await reopened.status(id)).canRollback).toBe(true);
+    if (entry === "Update") return;
+    await reopened.applyReviewed(id, {
+      operation: "undo",
+      patches: [{ id: id + ":" + other, name: "Added", patch: added }],
+      signal,
+    });
+    expect((await reopened.batchPatch(id, other))?.installed).toBe(false);
+    expect((await reopened.batchPatch(id, layout))?.replacement).toBeUndefined();
   },
 );
 
