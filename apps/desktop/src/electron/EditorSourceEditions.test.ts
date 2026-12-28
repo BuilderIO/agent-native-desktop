@@ -3777,6 +3777,9 @@ it.each(["Default", "Old footer"])(
     expect(bundle).toContain("Custom V1");
     expect(bundle).not.toContain("Custom V0");
     expect((await reopened.batchPatch(id, fixture.extra))?.installed).toBe(true);
+    // An update that fits the new base keeps its own Undo.
+    if (earlierFooter === "Default")
+      expect((await reopened.batchPatch(id))?.undo).toEqual([offered.replacement!.id]);
     await reopened.rollback(id);
     expect(await reopened.batchPatch(id)).toMatchObject({
       installed: true,

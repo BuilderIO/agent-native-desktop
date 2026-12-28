@@ -4046,7 +4046,11 @@ export function createEditorSourceEditions(
                 );
                 const swappable = (entry: (typeof configured)[number]) => {
                   const item = asked(entry.mod);
-                  return !!entry.currentPatch && (!item || wanted(item) === entry.currentPatch);
+                  if (!entry.currentPatch || !item) return !!entry.currentPatch;
+                  // A requested update that still fits the new base is applied on its own below,
+                  // which records its Undo.
+                  if (install?.operation === "update" && item !== retiring) return false;
+                  return wanted(item) === entry.currentPatch;
                 };
                 const savedReceipts = await readAdapted(paths.dir(state.saved!));
                 const workingReceipts = [...savedReceipts];
