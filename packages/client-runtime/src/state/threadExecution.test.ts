@@ -101,6 +101,28 @@ describe("thread execution presentation", () => {
       lastErrorClass: "usage_limit",
       lastErrorSource: "limit-error@2026-07-28T10:00:00.000Z",
     });
+    const disconnected = {
+      ...projection,
+      turnItems: [
+        {
+          ...item,
+          failure: {
+            class: "transport_error" as const,
+            message: "Connection error.",
+            code: null,
+            retryable: false,
+          },
+          retry: { attempt: 3, maxAttempts: 3, retryDelayMs: null },
+        },
+      ],
+    };
+    expect(deriveResumableRunId(disconnected, deriveThreadRuntime(disconnected))).toBe(failed.id);
+    const restarting = {
+      ...disconnected,
+      runs: [{ ...failed, restartContinuationOfRunId: RunId.make("original") }],
+    };
+    expect(deriveResumableRunId(restarting, deriveThreadRuntime(restarting))).toBeNull();
+    expect(canResumeThread(restarting, null, true)).toBe(true);
     // A retried run fails again through the same item, so only its failure time tells it apart.
     const later = DateTime.makeUnsafe("2026-07-28T10:05:00.000Z");
     const source = (input: Partial<Parameters<typeof deriveThreadRuntime>[0]>) =>
@@ -350,7 +372,7 @@ describe("thread execution presentation", () => {
   ])("decides whether Resume can start with $name", ({ requests, runId, held, expected }) => {
     expect(
       canResumeThread(
-        { runtimeRequests: requests },
+        { ...v2Projection, runtimeRequests: requests },
         runId === null ? null : RunId.make(runId),
         held,
       ),
