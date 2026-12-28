@@ -15,9 +15,15 @@ const RESTORED = ["filmcraft", "effectcraft", "lightcraft"];
 export function dirtyChannel(editorId: string, unifiedTabs: boolean) {
   if (editorId === "photocraft" || editorId.startsWith("photo-copy-")) return "photocraft:dirty";
   if (
-    ["wordcraft", "gridcraft", "deckcraft", "notecraft", "mailcraft", "solidcraft"].includes(
-      editorId,
-    ) ||
+    [
+      "wordcraft",
+      "gridcraft",
+      "deckcraft",
+      "notecraft",
+      "mailcraft",
+      "solidcraft",
+      "pdfcraft",
+    ].includes(editorId) ||
     RESTORED.includes(editorId) ||
     (editorId === "figcraft" && !unifiedTabs)
   )

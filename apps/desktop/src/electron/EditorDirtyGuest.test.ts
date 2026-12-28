@@ -205,7 +205,7 @@ it.each([
   expect(await mount(app, engine).ask(1)).toEqual([]);
 });
 
-it.each(["mailcraft", "solidcraft"])("asks %s whether its page may be left", async (app) => {
+it.each(["mailcraft", "solidcraft", "pdfcraft"])("asks %s whether its page may be left", async (app) => {
   const { ask, win } = mount(app, {});
   let unsaved = true;
   win.addEventListener("beforeunload", (event) => unsaved && event.preventDefault());
@@ -450,7 +450,7 @@ it("answers only its own host on its own channel", async () => {
 });
 
 it("adds nothing to editors that cannot report their state", () => {
-  expect(scriptFor("pdfcraft")).toBe("");
+  expect(scriptFor("cadcraft")).toBe("");
 });
 
 const editing = { home: false, presenting: false, viewOnly: null, presentTabs: [] };
