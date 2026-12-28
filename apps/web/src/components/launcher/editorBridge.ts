@@ -48,6 +48,7 @@ import {
   openDrawingChat,
   openPhotoCopy,
   subscribeEditorMod,
+  editorPaneHidden,
   subscribeEditorDeparture,
 } from "./library";
 
@@ -832,6 +833,7 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
   async function mention(raw: unknown, connected: (handle: string) => void) {
     if (
       activeEditor() !== id ||
+      (app === "figcraft" && editorPaneHidden()) ||
       environment !== readPrimaryEnvironmentId() ||
       !raw ||
       typeof raw !== "object"

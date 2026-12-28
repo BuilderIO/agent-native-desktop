@@ -320,6 +320,9 @@ it.effect("keys terminal failure items by provider turn across retries and fallb
     assert.equal(providerFailureTitle(expired.failure, resumeTitle), "Read access ended");
     assert.equal(providerFailureTitle(firstAttempt.failure, resumeTitle), resumeTitle);
     assert.equal(firstAttempt.title, "Provider error");
+    const unrelated = makeProviderFailure({ code: "canvas_pin_expired", message: "Other failure" });
+    assert.equal(providerFailureTitle(unrelated), "Provider error");
+    assert.equal(providerFailureTitle(unrelated, resumeTitle), resumeTitle);
     assert.notEqual(firstAttempt.id, retriedAttempt.id);
     assert.equal(firstAttempt.id, ingestorFallback.id);
     assert.equal(firstAttempt.ordinal, 101);

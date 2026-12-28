@@ -868,25 +868,25 @@ export function visibleChatEditor() {
 export function visibleSourceWorkspace() {
   return visibleChatEditor() && session.sourceChat ? session.styleWorkspace : null;
 }
+export const editorPaneHidden = () =>
+  session.appPaneHidden ||
+  session.pickerOpen ||
+  session.panel === "mods" ||
+  Boolean(session.proposalMessage && session.proposalWorkspace);
 export function subscribeEditorDeparture(id: string, leave: () => void) {
   let chat = activeEditorChat();
   let active = activeEditor();
-  const paneHidden = () =>
-    session.appPaneHidden ||
-    session.pickerOpen ||
-    session.panel === "mods" ||
-    Boolean(session.proposalMessage && session.proposalWorkspace);
-  let hidden = paneHidden();
+  let hidden = editorPaneHidden();
   return subscribe(() => {
     if (
       (active === id && activeEditor() !== id) ||
       (chat === id && activeEditorChat() !== id) ||
-      (!hidden && paneHidden())
+      (!hidden && editorPaneHidden())
     )
       leave();
     active = activeEditor();
     chat = activeEditorChat();
-    hidden = paneHidden();
+    hidden = editorPaneHidden();
   });
 }
 export function activeEditorChat() {
