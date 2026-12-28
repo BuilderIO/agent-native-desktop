@@ -842,7 +842,7 @@ export function ModArtwork({
 // badge on the mod's own tile. Render publisher text only through React.
 export function SharedModArtwork({ id, glyph }: { id: string; glyph?: string | undefined }) {
   const tile = <ModArtwork id={id} small />;
-  if (!glyph || /^🖌️?$/.test(glyph.trim())) return tile;
+  if (typeof glyph !== "string" || !glyph.trim() || /^🖌️?$/.test(glyph.trim())) return tile;
   return (
     <span className="relative shrink-0" aria-hidden="true">
       {tile}

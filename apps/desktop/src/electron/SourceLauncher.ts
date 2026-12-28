@@ -98,6 +98,7 @@ import {
 import { createLiveSourceMods, sourceModRows } from "./LiveSourceMods.ts";
 import {
   communityAppListingPrompt,
+  communityCaps,
   createCommunityApps,
   slugify,
   type CommunityTransport,
@@ -734,7 +735,7 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.String.check(Schema.isMaxLength(16)),
     }),
   ),
-  receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(communityCaps.listingId))),
   profileEditId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
@@ -3296,10 +3297,13 @@ export function createSourceLauncher(
         throw new Error("Review the current submission before withdrawing.");
       return { receipt: await modReview.withdraw(reviewedDigest, receiptId) };
     }
-    if (action === "modDirectory")
+    if (action === "modDirectory") {
+      const { managed, linkedMods } = await modReview.directory();
       return {
-        publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),
+        publicMods: managed.map((row) => ({ ...row, digest: proposalHash(row) })),
+        linkedMods,
       };
+    }
     if (action === "modRefresh") return { modsChanged: await liveMods.refresh() };
     if (action === "modCheck") {
       if (!id || reviewedPatch === undefined)
@@ -3357,13 +3361,17 @@ export function createSourceLauncher(
     if (action === "modReport") {
       if (!repo || !revision || !reason?.trim())
         throw new Error("Say what is wrong with this mod.");
-      await safety.report(repo, revision, reason.trim());
+      await safety.report(repo, revision, reason.trim(), receiptId);
       return {};
     }
     if (action === "modUrlPreview") {
       if (!modUrl) throw new Error("Paste a GitHub link to a mod.");
       return await previewOrFullSource(
-        () => previewGitHubMod(modUrl),
+        async () => {
+          const preview = await previewGitHubMod(modUrl);
+          await safety.checkRevoked(preview.mod.patch, originOf(preview.mod, preview.source));
+          return preview;
+        },
         () => fullSource.fromLink(modUrl),
       );
     }

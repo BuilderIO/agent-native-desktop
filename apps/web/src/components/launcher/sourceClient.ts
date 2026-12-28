@@ -437,6 +437,7 @@ export type CommunityListing = Omit<AppListing, "tiles"> & {
   repo: string;
   revision: string;
   stars: number;
+  featured?: boolean;
 };
 export type ProposedMod = {
   mod: SourceMod;
@@ -523,6 +524,12 @@ type Reply = Partial<SourceStatus> & {
   /** A submitted draft whose review status could not be read. */
   receiptError?: string;
   publicMods?: PublishedMod[];
+  linkedMods?: (Pick<PublishedMod, "id" | "repo" | "revision" | "digest"> & {
+    linked: true;
+    path: string;
+    mod: { app: string };
+    listing: Pick<PublishedMod["listing"], "title" | "summary" | "screenshots">;
+  })[];
   modsChanged?: boolean;
   modUrl?: GitHubModPreview;
   fullSource?: FullSourceReview;

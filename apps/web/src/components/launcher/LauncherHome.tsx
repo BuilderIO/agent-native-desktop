@@ -178,7 +178,7 @@ type Props = {
   readonly onOpenMods: () => void;
 };
 type App = ArtcraftApp | ShellAppEntry;
-type StoreTab = "discover" | "apps" | "mods" | "installed";
+type StoreTab = "discover" | "apps" | "mods" | "community" | "installed";
 type StoreSort = "category" | "popular" | "name";
 type RelatedOrigin = { id: string; top: number; target: string };
 type ModPromo = { appId: string; listingId: string };
@@ -1102,16 +1102,24 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     seed,
   );
   const recommended = page === "home" && !query ? recommendations : [];
+  const appsDirectory = useStoreDirectory(
+    "communityList",
+    hasSource && inStore && tab !== "installed",
+  );
+  const community = inStore && tab === "community";
   const storeTabs: readonly (readonly [StoreTab, string])[] = [
     ["discover", gt`Discover`],
     ["apps", gt`Apps`],
     ["mods", gt`Mods`],
+    ...(community || appsDirectory.data?.listings?.length
+      ? [["community", gt`Community`] as const]
+      : []),
     ["installed", gt`Installed`],
   ];
-  const discoverSearch = inStore && tab === "discover" && !!query;
+  const discoverSearch = inStore && (tab === "discover" || community) && !!query;
   const filteredSearch = inStore && (tab === "apps" || tab === "mods") && !!query;
   const searchApps =
-    !query || (inStore && tab === "installed")
+    !query || community || (inStore && tab === "installed")
       ? []
       : rankStore(
           inStore ? [...localApps, ...workspaceListings, ...available, ...savedSites] : mainApps,
@@ -1159,10 +1167,8 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     filteredSearch &&
     (lookingForApps ? !modCount : !searchApps.length)
   );
-  const directory = useStoreDirectory(
-    lookingForApps ? "communityList" : "modDirectory",
-    checkOther,
-  );
+  const modDirectory = useStoreDirectory("modDirectory", checkOther && !lookingForApps);
+  const directory = lookingForApps ? appsDirectory : modDirectory;
   const communityCount = !checkOther
     ? 0
     : lookingForApps
@@ -1171,11 +1177,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           text: `${app.repo} ${app.description}`,
         })).length
       : rankStore(
-          (directory.data?.publicMods ?? []).filter((item) => item.repo && item.revision),
+          [...(directory.data?.publicMods ?? []), ...(directory.data?.linkedMods ?? [])].filter(
+            (item) => item.repo && item.revision,
+          ),
           query,
           (item) => ({
             name: item.listing.title,
-            text: `${item.mod.app} ${item.listing.summary}`,
+            text: `${item.mod.app} ${item.listing.summary} ${item.repo}`,
           }),
         ).length;
   const matchCount = (lookingForApps ? searchApps.length : modCount) + communityCount;
@@ -1404,7 +1412,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           list(searchApps)
         ))}
       {hasSource && inStore ? (
-        <CommunityApps query={query} sort={appSort} empty={fallback} actions={communityActions} />
+        <CommunityApps
+          directory={appsDirectory}
+          query={query}
+          sort={appSort}
+          empty={fallback}
+          actions={communityActions}
+        />
       ) : (
         fallback
       )}
@@ -1627,7 +1641,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {hasSource && page === "home" ? createButton(gt`Create new app`) : null}
                 {hasSource && inStore && tab === "mods" && !query ? (
                   <GitHubModImport disabled={creating || !!busy} />
-                ) : hasSource && (!inStore || (tab !== "installed" && !query)) ? (
+                ) : hasSource && (!inStore || (!community && tab !== "installed" && !query)) ? (
                   <GitHubImport showInstaller={setDetail} disabled={creating || !!busy} />
                 ) : null}
                 {tab !== "installed" || !inStore ? (
@@ -1637,7 +1651,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       value={search}
                       onChange={(e) => changeSearch(e.currentTarget.value)}
                       placeholder={
-                        inStore && tab === "discover"
+                        inStore && (tab === "discover" || community)
                           ? gt`Search apps and mods`
                           : inStore && tab === "mods"
                             ? gt`Search mods`
@@ -1864,9 +1878,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           {/* Keep the listing and sticky download notices in the same scroll boundary. */}
           <div hidden={showingDetail && !inlinePromo} className="flex flex-1 flex-col gap-6">
             {hasSource &&
-              (discoverSearch || (inStore && (tab === "mods" || tab === "installed"))) && (
-                <RevokedMods />
-              )}
+              (community ||
+                discoverSearch ||
+                (inStore && (tab === "mods" || tab === "installed"))) && <RevokedMods />}
             {inStore && tab === "installed" ? (
               <ModCollection>
                 <InstalledApps
@@ -1895,11 +1909,11 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
               >
                 {(active) => hasSource && <CommunityMods query={query} active={active} />}
               </StoreMods>
-            ) : discoverSearch ? (
+            ) : community || discoverSearch ? (
               <ModCollection>
                 <div className="flex flex-col gap-6">
                   {appResults}
-                  <BuiltInMods store discover={reviewed} query={query} />
+                  {!community && <BuiltInMods store discover={reviewed} query={query} />}
                   {hasSource && <CommunityMods query={query} />}
                 </div>
               </ModCollection>
@@ -2097,7 +2111,18 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   ) : null}
                 </StoreListings>
                 {hasSource ? (
-                  <CommunityApps query={query} sort={appSort} actions={communityActions} />
+                  <CommunityApps
+                    directory={appsDirectory}
+                    featuredOnly
+                    query={query}
+                    sort={appSort}
+                    actions={
+                      <Button variant="ghost-muted" size="sm" onClick={() => setTab("community")}>
+                        {gt`See all`}
+                        <ChevronRightIcon />
+                      </Button>
+                    }
+                  />
                 ) : null}
               </>
             ) : (
@@ -2156,7 +2181,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                     ) : null}
                     {sort === "category" && categories.map(categorySection)}
                     {hasSource ? (
-                      <CommunityApps query={query} sort={appSort} actions={communityActions} />
+                      <CommunityApps
+                        directory={appsDirectory}
+                        query={query}
+                        sort={appSort}
+                        actions={communityActions}
+                      />
                     ) : null}
                     {otherWorkspace.length ? (
                       <section>
