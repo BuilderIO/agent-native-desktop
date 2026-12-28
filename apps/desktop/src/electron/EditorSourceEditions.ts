@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
 import {
   BlockedModError,
-  patchSha,
+  ModCheckUnavailable,
   type AdaptedDraft,
   type CommunityModOrigin,
 } from "./CommunitySafety.ts";
@@ -68,6 +68,8 @@ import { savedAppsChanged } from "./savedAppsChange.ts";
 import {
   checkpointTitleForPatch,
   createCheckpoints,
+  recoverUninstall,
+  removedDigest,
   restoreSource,
   validatePersonalPatch,
   type PersonalEdition,
@@ -96,6 +98,7 @@ import {
   type FailureEvidence,
 } from "./ReviewedFailure.ts";
 const isBlockedMod = Schema.is(BlockedModError);
+const isModCheckUnavailable = Schema.is(ModCheckUnavailable);
 const isReviewedDraftChanged = Schema.is(ReviewedDraftChanged);
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
@@ -256,6 +259,7 @@ export interface EditorPackageStatusInfo {
 }
 
 export interface EditorSourceEditionsOptions {
+  readonly beforeMailRepair?: () => Promise<void>;
   readonly community?: import("./CommunitySafety.ts").CommunityVersions;
   readonly browserMail?: boolean;
   readonly keepUnfinishedOnRemove?: boolean;
@@ -1091,64 +1095,31 @@ export function createEditorSourceEditions(
       return state;
     }
 
-    // Older releases could remove a linked patch while copying its origin to
-    // the next edition. Only repair an exact round trip, including earlier
-    // layers and the normalized change that was actually kept.
-    async function removedTop(
-      state: State,
-      saved: Edition,
-      previous: Edition,
-      top: CommunityModOrigin,
-    ) {
-      const repo = checkout(state.active);
-      const [removed, added, before] = await createCheckpoints(repo.git).list(3);
-      if (
-        !removed ||
-        !added ||
-        !before ||
-        !removed.title.startsWith("Removed ") ||
-        removed.tree !== before.tree ||
-        removed.baseTree !== before.baseTree ||
-        removed.baseTree !== added.baseTree ||
-        removed.tree === added.tree
-      )
-        return false;
-      return (
-        patchSha(await repo.patch(removed.baseTree, removed.tree)) === saved.sourceDigest &&
-        patchSha(await repo.patch(added.baseTree, added.tree)) === previous.sourceDigest &&
-        patchSha(await repo.patch(before.tree, added.tree)) === (top.finalSha ?? top.sha)
-      );
-    }
-
     async function read(): Promise<State | undefined> {
       const state = await readStored();
       const community = options.community;
       const saved = state?.saved;
       const previous = state?.previous;
-      const top = saved?.origins?.at(-1);
-      if (
-        !community ||
-        !state ||
-        state.pendingTree ||
-        !saved?.origins ||
-        !previous ||
-        !top ||
-        top.edition !== previous.id ||
-        !state.reviewedUndo?.includes(id + ":" + top.sha)
-      )
+      const undo = state?.reviewedUndo;
+      if (!community || !state || state.pendingTree || !saved || !previous || !undo?.length)
         return state;
-      const repaired = { ...state, saved: { ...saved, origins: saved.origins.slice(0, -1) } };
       let repair = repairing.get(id);
       if (!repair) {
-        repair = removedTop(state, saved, previous, top)
-          .catch(() => false)
-          .then(async (exact) => {
-            if (exact)
-              await writeState(state, repaired, (commit) =>
-                community.publish(communityId, repaired.saved, commit),
-              );
-          })
-          .finally(() => repairing.delete(id));
+        repair = (async () => {
+          if (id === "mailcraft") await options.beforeMailRepair?.();
+          const fixed = await recoverUninstall(
+            checkout(state.active),
+            community,
+            communityId,
+            saved,
+            previous,
+            undo,
+          ).catch(() => undefined);
+          if (fixed)
+            await writeState(state, { ...state, ...fixed }, (commit) =>
+              community.publish(communityId, fixed.saved, commit),
+            );
+        })().finally(() => repairing.delete(id));
         repairing.set(id, repair);
       }
       await repair;
@@ -1276,6 +1247,9 @@ export function createEditorSourceEditions(
             next.saved && isStock(next, next.saved) ? [] : restoring,
             opts.keepDraft,
             removingPatches,
+            old?.saved && next.saved && old.active.id === next.active.id
+              ? () => removedDigest(checkout(old.active), old.saved!, next.saved!)
+              : undefined,
           )
         : undefined;
       // Only later, independent changes can be shared from a private restore.
@@ -5291,7 +5265,7 @@ export function createEditorSourceEditions(
           try {
             await options.community?.checkFallback(communityId, edition, state.saved);
           } catch (error) {
-            if (!isBlockedMod(error)) throw error;
+            if (!isBlockedMod(error) && !isModCheckUnavailable(error)) throw error;
             // Skip a withdrawn backup. With no original, let Get fetch one.
             const original = await originalDist(state);
             return original && { ...original, original: true };
@@ -5489,8 +5463,8 @@ export function createEditorSourceEditions(
       ensureOriginal,
       activeDist: (passive = false) =>
         nativeMail && !passive ? serial(id, () => activeDist()) : activeDist(passive),
-      async modVersion(previous = false) {
-        const state = await read();
+      async modVersion(previous = false, storedOnly = false) {
+        const state = storedOnly ? await readStored() : await read();
         const version = previous ? state?.previous : state?.saved;
         return state && version && !isStock(state, version) ? version.id : undefined;
       },
@@ -5756,7 +5730,8 @@ export function createEditorSourceEditions(
       originalInFlight.set(id, { controller, promise });
       return promise;
     },
-    modVersion: (id: string, previous = false) => appManager(id).modVersion(previous),
+    modVersion: (id: string, previous = false, storedOnly = false) =>
+      appManager(id).modVersion(previous, storedOnly),
     savedModVersion: (id: string) => appManager(id).savedModVersion(),
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),

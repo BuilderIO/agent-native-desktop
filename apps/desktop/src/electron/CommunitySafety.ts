@@ -374,6 +374,7 @@ export function createCommunitySafety(
       restored?: Origins,
       keepDraft: boolean | AdaptedDraft = false,
       removed?: readonly string[],
+      removalProof?: () => Promise<string>,
     ) {
       const current = await origins(app, old?.saved);
       // Retain the two exact source trees available at upgrade, even if the
@@ -404,6 +405,11 @@ export function createCommunitySafety(
       const included = adapted ? { ...adapted.origin, finalSha: adapted.finalSha } : consumed;
       const saved = next.saved;
       if (!saved) return consumed;
+      const proof =
+        removed?.length === 1 &&
+        current.some((row) => row.finalSha && row.sha !== row.finalSha && removed.includes(row.sha))
+          ? await removalProof?.()
+          : undefined;
       const undo = saved.id === old?.previous?.id;
       const rows =
         restored ??
@@ -420,8 +426,9 @@ export function createCommunitySafety(
                   )
                     return true;
                   // A linked patch may have been kept together with other edits.
-                  // Only the exact pre-install source proves all of them are gone.
-                  if (!row.finalSha || row.finalSha === row.sha) return false;
+                  // Require an exact inverse diff or the full pre-install source.
+                  if (!row.finalSha || row.finalSha === row.sha || row.finalSha === proof)
+                    return false;
                   return !(
                     old?.saved &&
                     row.edition === old.saved.id &&

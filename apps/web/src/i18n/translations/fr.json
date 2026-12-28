@@ -24232,7 +24232,7 @@
   "9ef0b3ed8925255f": "Could not switch versions.",
   "303e79027ba7c2d7": "Back to my version",
   "1121efeb505dc03b": "View original",
-  "af02d60bc70b23ed": "Cette ancienne version contient un mod dont la source n’a pas pu être vérifiée. Votre version actuelle reste inchangée.",
+  "206d8ed0a7a2b280": "Impossible de vérifier cette ancienne version. Votre version actuelle reste inchangée.",
   "067996f670ebdf9b": "Impossible de vérifier les mods bloqués. Vérifiez votre connexion et réessayez. Votre version actuelle reste inchangée.",
   "73e16e30620eccac": "Cette version contient un mod bloqué. Votre version actuelle reste inchangée.",
   "382225086615aff5": [["title"], " no longer fits the current version of ", ["appName"], "."],

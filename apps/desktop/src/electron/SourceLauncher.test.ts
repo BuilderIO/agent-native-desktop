@@ -708,11 +708,15 @@ it("keeps browser MailCraft protected when the Mac edition rolls back", async ()
   const id = "mailcraft";
   let mac: string | undefined = "native";
   let web: string | undefined = "browser";
+  const reads: boolean[] = [];
   editorHooks.wrap = (editions) => {
     const browser = !editorHooks.options?.resolveSpec;
     return {
       ...editions,
-      modVersion: async () => (browser ? web : mac),
+      modVersion: async (_id: string, _previous?: boolean, storedOnly?: boolean) => {
+        reads.push(storedOnly === true);
+        return browser ? web : mac;
+      },
       activeDist: async () => ({
         id: browser ? "browser" : "native",
         dir: "fixture",
@@ -735,6 +739,7 @@ it("keeps browser MailCraft protected when the Mac edition rolls back", async ()
     }),
   );
   await app.handle({ action: "editorRollback", id });
+  expect(reads.slice(0, 4)).toEqual([true, true, true, true]);
   await expect(app.editorEdition(id)).rejects.toThrow("blocked");
   await expect(app.handle({ action: "modRevoked", id })).resolves.toMatchObject({
     revoked: [{ app: id, sha, latest: true }],

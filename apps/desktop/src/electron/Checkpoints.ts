@@ -1,6 +1,6 @@
 import * as Schema from "effect/Schema";
 import type { ModHistoryEntry } from "./ModProposals.ts";
-import { patchSha, type CommunityModOrigin } from "./CommunitySafety.ts";
+import { patchSha, type CommunityModOrigin, type CommunityVersions } from "./CommunitySafety.ts";
 
 type Origins = readonly CommunityModOrigin[];
 
@@ -16,6 +16,60 @@ const oid = /^[a-f0-9]{40}$/;
 const limit = 50;
 
 export type Git = (args: string[], input?: string) => Promise<string>;
+
+type SavedVersion = {
+  id: string;
+  sourceDigest?: string | undefined;
+  origins?: Origins | undefined;
+};
+
+// A pre-tracking uninstall may have left a stale installed row. Verify both
+// saved versions and the entire removed change, without touching the checkout.
+export async function recoverUninstall<E extends SavedVersion>(
+  repo: { git: Git; patch(from: string, to: string): Promise<string> },
+  community: CommunityVersions,
+  app: string,
+  saved: E,
+  previous: E,
+  undo: readonly string[],
+) {
+  const rows = saved.origins ?? (await community.origins(app, undefined));
+  const candidates = rows.filter(
+    (row) => row.edition === previous.id || undo.includes(app + ":" + row.sha),
+  );
+  if (!candidates.length || !saved.sourceDigest || !previous.sourceDigest) return;
+  const [removed, added] = await createCheckpoints(repo.git).list(2);
+  if (
+    !removed?.title.startsWith("Removed ") ||
+    !added ||
+    removed.baseTree !== added.baseTree ||
+    removed.tree === added.tree ||
+    patchSha(await repo.patch(removed.baseTree, removed.tree)) !== saved.sourceDigest ||
+    patchSha(await repo.patch(added.baseTree, added.tree)) !== previous.sourceDigest
+  )
+    return;
+  const digest = patchSha(await repo.patch(removed.tree, added.tree));
+  const matches = rows.filter((row) => (row.finalSha ?? row.sha) === digest);
+  const match = matches[0];
+  if (matches.length !== 1 || !match || !candidates.includes(match)) return;
+  return {
+    saved: { ...saved, origins: rows.filter((row) => row !== match) },
+    previous: { ...previous, origins: previous.origins ?? rows },
+  };
+}
+
+export async function removedDigest<E>(
+  repo: {
+    savedTree(edition: E): Promise<string>;
+    patch(from: string, to: string): Promise<string>;
+  },
+  before: E,
+  after: E,
+) {
+  const from = await repo.savedTree(after);
+  const to = await repo.savedTree(before);
+  return patchSha(await repo.patch(from, to));
+}
 
 export interface Checkpoint {
   readonly origins?: Origins | undefined;
@@ -50,7 +104,7 @@ export class CheckpointUnverifiedError extends Schema.TaggedError<CheckpointUnve
   {},
 ) {
   override get message() {
-    return "This mod’s source could not be verified.";
+    return "This version’s source could not be verified.";
   }
 }
 const conflict = (cause?: unknown) =>
@@ -365,29 +419,18 @@ export async function restoreSource<
       if (entry.origins) return entry.origins;
     }
     const newer = checkpoints[index - 1];
-    const accountOnly =
-      entry.personal &&
-      !checkpoints
-        .slice(index + 1)
-        .some(
-          (item) =>
-            !item.personal &&
-            !item.origins?.length &&
-            item.baseTree === entry.baseTree &&
-            item.tree === entry.tree,
-        );
     // Older linked installs used an edit title, even when their eventual
     // removal went through the Store and cleared the installed record.
     const removedLink =
       newer?.title.startsWith("Removed ") &&
       entry.title.startsWith("Edited ") &&
       newer.baseTree === entry.baseTree &&
-      checkpoints[index + 1]?.tree === newer.tree;
+      (checkpoints[index + 1]?.tree ?? entry.baseTree) === newer.tree;
     // An upgrade, an unsaved change or the bounded edit log can leave a gap
     // in purely local history. A gap alone is not evidence of a community mod.
     const hasCommunityHistory =
       hadCommunityMods ||
-      accountOnly ||
+      entry.personal ||
       removedLink ||
       checkpoints.some((item) => item.origins?.length);
     // The per-edit log is bounded. A retained exact stack can also prove
@@ -404,6 +447,40 @@ export async function restoreSource<
       await options.checkRestore?.(patch, undefined, false);
       throw new CheckpointUnverifiedError();
     };
+    // Old account downloads have no component list. A matching local tree
+    // lets us check each earlier change, not just the combined download.
+    async function accountOrigins(account: Checkpoint): Promise<Origins> {
+      if (account.origins) return account.origins;
+      const start = checkpoints.findIndex(
+        (item, i) =>
+          i > checkpoints.indexOf(account) &&
+          !item.personal &&
+          item.tree === account.tree &&
+          item.baseTree === account.baseTree &&
+          item.baseRevision === account.baseRevision,
+      );
+      if (start < 0) return refuse();
+      const changes: CommunityModOrigin[] = [];
+      for (let i = start; i < checkpoints.length; i++) {
+        const item = checkpoints[i]!;
+        if (item.baseTree !== account.baseTree || item.baseRevision !== account.baseRevision)
+          return refuse();
+        if (item.tree === account.baseTree) break;
+        if (item.origins) return [...item.origins, ...changes];
+        if (item.personal || item.restoredFrom) return refuse();
+        const prior = checkpoints[i + 1];
+        if (!prior && checkpoints.length >= limit) return refuse();
+        const parent = prior?.tree ?? account.baseTree;
+        if (parent === item.tree) continue;
+        const sha = patchSha(await repo.patch(parent, item.tree));
+        const matches = known.filter((row) => (row.finalSha ?? row.sha) === sha);
+        if (matches.length > 1) return refuse();
+        changes.unshift(matches[0] ?? { sha, title: item.title });
+        if (parent === account.baseTree) break;
+      }
+      return changes;
+    }
+    if (entry.personal && entry.title === "Restored: My account") return accountOrigins(entry);
     // "reviewed" was shared by bundled installs, imports and account restores.
     // Only trust a Store operation for the exact transition recorded by Desktop.
     const localTransitions = checkpoints.filter(
@@ -437,14 +514,7 @@ export async function restoreSource<
             item.baseTree === entry.baseTree,
         );
         if (account) {
-          if (accountOnly) return refuse();
-          // Account restores replace the entire tree. Keep the original checksum
-          // even when local edits have since been layered over that version.
-          found.unshift({
-            sha: patchSha(await repo.patch(entry.baseTree, tree)),
-            title: account.title,
-          });
-          return found;
+          return [...(await accountOrigins(account)), ...found];
         }
         const bundled = localTransitions.some((item) => {
           const prior = checkpoints[checkpoints.indexOf(item) + 1];

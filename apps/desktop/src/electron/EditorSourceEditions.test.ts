@@ -4821,7 +4821,8 @@ it.each(["exact", "different"])(
       status: 200,
       json: { revoked },
     }));
-    const editor = makeMgr(safety);
+    const editor = makeMgr();
+    const installed = [];
     const lower: string[] = [];
     for (const name of ["Footer", "Help"]) {
       await NodeFSP.appendFile(
@@ -4830,9 +4831,15 @@ it.each(["exact", "different"])(
       );
       const patch = await editor.diff(id);
       lower.push(patchSha(patch));
-      await safety.begin(id, { title: name, sha: patchSha(patch) });
+
       await editor.preview(id, patch);
       await editor.save(id);
+      installed.push({
+        app: id,
+        title: name,
+        sha: patchSha(patch),
+        edition: await editor.modVersion(id),
+      });
     }
     const raw = change.patches[0]!.patch;
     await editor.stageImported(id, raw, rev, undefined, false, {
@@ -4846,18 +4853,25 @@ it.each(["exact", "different"])(
         "<!-- extra -->\n",
       );
     const patch = await editor.diff(id);
-    await safety.checked(id, (await safety.pending(id))!, patch);
+
     await editor.preview(id, patch);
     await editor.save(id);
     const ledger = NodePath.join(tmp.path, "community-mods.json");
-    const before = await NodeFSP.readFile(ledger);
+    installed.push({
+      app: id,
+      title: "Code window",
+      revision,
+      sha: patchSha(raw),
+      finalSha: patchSha(patch),
+      edition: await editor.modVersion(id),
+    });
     await editor.applyReviewed(id, { ...change, operation: "remove" });
-    // Older releases removed the code but copied both origin lists unchanged.
+    // 0.2.2470 stored only a separate installed list, even after removal.
     const file = NodePath.join(profileDir, id, "editions.json");
     const state = JSON.parse(await NodeFSP.readFile(file, "utf8"));
-    state.saved.origins = state.previous.origins;
-    await NodeFSP.writeFile(file, JSON.stringify(state));
-    await NodeFSP.writeFile(ledger, before);
+    expect(state.saved.origins).toBeUndefined();
+    expect(state.previous.origins).toBeUndefined();
+    await NodeFSP.writeFile(ledger, JSON.stringify({ pending: {}, installed }));
     revoked = [revision];
     const restarted = createCommunitySafety(tmp.path, async () => ({
       status: 200,
@@ -4937,6 +4951,14 @@ it("removes the linked Excalidraw origin with its code and guards the damaged-bu
       dir: original,
     });
   await expect(makeMgr(safety).activeDist(id)).resolves.toBeUndefined();
+  await NodeFSP.rm(NodePath.join(tmp.path, "community-mods.json"));
+  const offline = createCommunitySafety(tmp.path, async () => {
+    throw new Error("offline");
+  });
+  await expect(makeMgr(offline, original).activeDist(id, true)).resolves.toMatchObject({
+    original: true,
+    dir: original,
+  });
 });
 it("keeps a staged community mod separate across a Store install and removal", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-staged-"));

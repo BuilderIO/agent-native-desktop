@@ -24177,7 +24177,7 @@
   "9ef0b3ed8925255f": "Could not switch versions.",
   "303e79027ba7c2d7": "Back to my version",
   "1121efeb505dc03b": "View original",
-  "af02d60bc70b23ed": "Diese ältere Version enthält eine Mod, deren Quelle nicht bestätigt werden konnte. Deine aktuelle Version bleibt unverändert.",
+  "206d8ed0a7a2b280": "Diese ältere Version konnte nicht überprüft werden. Deine aktuelle Version bleibt unverändert.",
   "067996f670ebdf9b": "Gesperrte Mods konnten nicht geprüft werden. Prüfe deine Verbindung und versuche es erneut. Deine aktuelle Version bleibt unverändert.",
   "73e16e30620eccac": "Diese Version enthält einen gesperrten Mod. Deine aktuelle Version bleibt unverändert.",
   "382225086615aff5": [["title"], " no longer fits the current version of ", ["appName"], "."],

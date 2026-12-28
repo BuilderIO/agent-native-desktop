@@ -1453,6 +1453,67 @@ it("drops only the removed linked patch and rejects undo after withdrawal", asyn
   await safety.assertAllowed("t3");
   await expect(app.rollback()).rejects.toThrow("blocked");
 });
+
+it("repairs an old T3 uninstall with only the separate installed list", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "old-t3-"));
+  const { engine, pin } = await setup(root.path);
+  const installed = [];
+  for (const raw of [addition("apps/web/src/Lower.ts"), addition()]) {
+    const patch = await engine.apply(raw, true);
+    await engine.preview(patch);
+    await engine.save();
+    installed.push({
+      app: "t3",
+      sha: patchSha(raw),
+      finalSha: patchSha(patch),
+      title: "Theme",
+      edition: await engine.phoneVersion(),
+    });
+  }
+  await engine.applyReviewed({
+    operation: "remove",
+    patches: [{ id: "theme", name: "Theme", patch: addition() }],
+    signal: new AbortController().signal,
+  });
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, "community-mods.json"),
+    JSON.stringify({ installed, pending: {} }),
+  );
+  const safety = createCommunitySafety(root.path, async () => ({
+    status: 200,
+    json: { revoked: [patchSha(addition())] },
+  }));
+  const cold = createSourceEditions(root.path, pin, undefined, safety);
+  expect((await cold.personalEdition()).origins?.map((row) => row.sha)).toEqual([
+    installed[0]!.sha,
+  ]);
+  await safety.assertAllowed("t3");
+  await expect(cold.rollback()).rejects.toThrow("blocked");
+});
+it("drops a normalized bottom layer only when its entire change was removed", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "bottom-"));
+  const { pin } = await setup(root.path);
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(root.path, async () => ({ status: 200, json: { revoked } }));
+  const app = createSourceEditions(root.path, pin, undefined, safety);
+  const patches = [addition(), addition("apps/web/src/Middle.ts"), addition("apps/web/src/Top.ts")];
+  for (const raw of patches) {
+    const patch = await app.apply(raw, true);
+    await safety.begin("t3", { sha: patchSha(raw), finalSha: patchSha(patch), title: "Theme" });
+    await app.preview(patch);
+    await app.save();
+  }
+  await app.applyReviewed({
+    operation: "remove",
+    patches: [{ id: "theme", name: "Theme", patch: addition() }],
+    signal: new AbortController().signal,
+  });
+  revoked = [patchSha(addition())];
+  await safety.assertAllowed("t3");
+  expect((await app.personalEdition()).origins?.map((row) => row.sha)).toEqual(
+    patches.slice(1).map(patchSha),
+  );
+});
 it("preserves the origin of a partially removed linked patch", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "partial-"));
   const { pin, css } = await setup(root.path);
@@ -1575,6 +1636,31 @@ it("restores the older local edit after a different Personal Apps version", asyn
   expect(await NodeFSP.readFile(css, "utf8")).toContain("teal");
 });
 
+it("checks each layer of a legacy account restore matching an older untracked local tree", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "same-account-"),
+  );
+  const { engine, pin } = await setup(root.path);
+  let first = "";
+  for (const file of ["Footer", "Help"]) {
+    const patch = await engine.apply(addition("apps/web/src/" + file + ".ts"), true);
+    first ||= patchSha(patch);
+    await engine.preview(patch);
+    await engine.save();
+  }
+  const account = await engine.personalEdition();
+  await engine.restoreCheckpoint("original");
+  await engine.restorePersonal(account, "");
+  const [target] = (await engine.checkpoints()).checkpoints;
+  await engine.restoreCheckpoint("original");
+  const safety = createCommunitySafety(root.path, async () => ({
+    status: 200,
+    json: { revoked: [first] },
+  }));
+  const updated = createSourceEditions(root.path, pin, undefined, safety);
+  await expect(updated.restoreCheckpoint(target!.id)).rejects.toThrow(/verified|blocked/);
+  expect((await updated.personalEdition()).patch).toBe("");
+});
 it.each(["legacy account", "pruned linked"])(
   "refuses a %s stack with missing per-mod history",
   async (kind) => {

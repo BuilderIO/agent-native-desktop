@@ -23978,7 +23978,7 @@
   "9ef0b3ed8925255f": "Could not switch versions.",
   "303e79027ba7c2d7": "Back to my version",
   "1121efeb505dc03b": "View original",
-  "af02d60bc70b23ed": "Den här äldre versionen innehåller en mod vars källa inte kunde verifieras. Din nuvarande version är oförändrad.",
+  "206d8ed0a7a2b280": "Det gick inte att verifiera den här äldre versionen. Din nuvarande version är oförändrad.",
   "067996f670ebdf9b": "Det gick inte att kontrollera blockerade moddar. Kontrollera anslutningen och försök igen. Din nuvarande version är oförändrad.",
   "73e16e30620eccac": "Den här versionen innehåller en blockerad modd. Din nuvarande version är oförändrad.",
   "382225086615aff5": [["title"], " no longer fits the current version of ", ["appName"], "."],

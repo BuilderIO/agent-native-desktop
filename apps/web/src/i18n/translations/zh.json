@@ -22576,7 +22576,7 @@
   "9ef0b3ed8925255f": "Could not switch versions.",
   "303e79027ba7c2d7": "Back to my version",
   "1121efeb505dc03b": "View original",
-  "af02d60bc70b23ed": "此旧版本包含来源无法验证的模组。当前版本未更改。",
+  "206d8ed0a7a2b280": "无法验证此旧版本。当前版本保持不变。",
   "067996f670ebdf9b": "无法检查被屏蔽的模组。请检查网络连接后重试。当前版本未更改。",
   "73e16e30620eccac": "此版本包含已被屏蔽的模组。当前版本保持不变。",
   "382225086615aff5": [["title"], " no longer fits the current version of ", ["appName"], "."],
