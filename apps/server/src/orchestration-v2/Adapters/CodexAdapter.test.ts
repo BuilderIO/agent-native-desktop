@@ -1,3 +1,5 @@
+import { isTerminalLoadFailure } from "../ProviderTurnStartService.ts";
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as AgentNativeApps from "../../agentNativeApps/AgentNativeApps.ts";
 import * as ServerSettings from "../../serverSettings.ts";
 import * as Path from "effect/Path";
@@ -1257,7 +1259,17 @@ describe("CodexAdapter session lifecycle & initialize", () => {
             modelSelection: CODEX_TEST_MODEL_SELECTION,
           }),
         );
-        yield* Effect.flip(thread.startTurn("Read again"));
+        const expired = yield* Effect.flip(thread.startTurn("Read again"));
+        assert.equal(
+          makeProviderFailure({ cause: expired }).message,
+          "Post a new comment to read the design again.",
+        );
+        const resumeError = yield* Effect.flip(thread.resume());
+        assert.isTrue(isTerminalLoadFailure(resumeError));
+        assert.equal(
+          makeProviderFailure({ cause: resumeError }).message,
+          "Post a new comment to read the design again.",
+        );
         assert.isFalse(controller.requests().some((r) => r.method === "thread/fork"));
         assert.lengthOf(
           controller.requests().filter((r) => r.method === "turn/start"),
