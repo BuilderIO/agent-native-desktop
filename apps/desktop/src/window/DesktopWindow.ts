@@ -1107,6 +1107,7 @@ export const make = Effect.gen(function* () {
                     nodeIntegration: false,
                   },
                 });
+                let stopStartupTimer: (() => void) | undefined;
                 popup = child;
                 child.webContents.setWindowOpenHandler(() => {
                   reportAppNavigationError();
@@ -1126,6 +1127,7 @@ export const make = Effect.gen(function* () {
                         close();
                         return;
                       }
+                      stopStartupTimer?.();
                       replaceExternalPopup = close;
                       child.hide();
                     },
@@ -1186,6 +1188,7 @@ export const make = Effect.gen(function* () {
                     if (startupTimer) runFork(Fiber.interrupt(startupTimer));
                     startupTimer = undefined;
                   };
+                  stopStartupTimer = cancelStartupTimer;
                   child.once("closed", cancelStartupTimer);
 
                   const callbackPath = startUrl.pathname.replace(/\/start$/, "/callback");
