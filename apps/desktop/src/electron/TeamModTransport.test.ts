@@ -50,6 +50,24 @@ describe("team mods Labs transport", () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  it("keeps the original deadline for a first list that takes twelve seconds", async () => {
+    vi.useFakeTimers();
+    try {
+      const slow = fakeView({ status: 200, text: '{"items":[]}' });
+      const load = Promise.withResolvers<undefined>();
+      slow.load.mockReturnValueOnce(load.promise);
+      const create = vi.fn(() => slow.view);
+      const transport = createLabsTeamTransport(async () => ({}) as never, create);
+      const pending = transport({ method: "GET", path: "/list?app=t3" });
+      await vi.advanceTimersByTimeAsync(12_000);
+      load.resolve(undefined);
+      expect((await pending).status).toBe(200);
+      expect(create).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("recovers a cold list once, but never replays a write", async () => {
     const cold = fakeView(undefined);
     cold.load.mockRejectedValueOnce(new Error("net::ERR_NETWORK_CHANGED"));

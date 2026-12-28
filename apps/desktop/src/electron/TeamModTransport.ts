@@ -120,12 +120,11 @@ export function createLabsTeamTransport(
     // A cold Dispatch view can fail before the first list reaches Labs. Only replay discovery.
     const listing =
       request.method === "GET" && (request.path === "/list" || request.path.startsWith("/list?"));
-    const timeoutMs = listing ? TIMEOUT_MS / 2 : TIMEOUT_MS;
     if (listing) {
-      const first = await attempt(request, true, listing, timeoutMs);
+      const first = await attempt(request, true, listing, TIMEOUT_MS);
       if (first && ![502, 503, 504].includes(first.status)) return first;
     }
-    const result = await attempt(request, false, listing, timeoutMs);
+    const result = await attempt(request, false, listing, listing ? TIMEOUT_MS / 2 : TIMEOUT_MS);
     if (!result) throw new Error("Labs is unavailable.");
     return result;
   };
