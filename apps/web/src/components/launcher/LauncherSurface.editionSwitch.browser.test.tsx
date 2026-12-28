@@ -110,6 +110,7 @@ import second from "./gallery/figcraft-2.webp";
 import replacement from "./gallery/figcraft-3.webp";
 import {
   acquire,
+  browserMailbox,
   closeEditor,
   editors,
   editionTabs,
@@ -1515,6 +1516,51 @@ it("does not prompt again or hide Retry when two switches start close together",
     await expect.element(button("Switch to local edition")).not.toBeInTheDocument();
   } finally {
     closeEditor("excalidraw");
+  }
+});
+
+it("keeps Restore original reachable when opening a blocked browser mailbox", async () => {
+  vi.clearAllMocks();
+  const app = editors.find((entry) => entry.id === "mailcraft")!;
+  let blocked = true;
+  const sha = "d".repeat(64);
+  mocks.confirm.mockResolvedValue(true);
+  mocks.source.mockImplementation(async (request) => {
+    if (
+      request.action === "editorRollback" &&
+      request.checkpointId === "original" &&
+      request.reviewedDigest === sha
+    )
+      blocked = false;
+    if (request.action === "modRevoked")
+      return {
+        revoked: blocked
+          ? [{ app: app.id, browser: true, title: "Layout", sha, latest: false }]
+          : [],
+      };
+    return { nativeReady: true, prepared: true, activeVersion: "0.19.0" };
+  });
+  await acquire(app, "open");
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  try {
+    await expect.element(screen.getByText(/Layout was blocked/)).toBeVisible();
+    await browserMailbox();
+    expect(liveTab(app.id)?.url).toBeFalsy();
+    await screen.getByRole("button", { name: "Restore original" }).click();
+    await expect.element(screen.getByText(/Layout was blocked/)).not.toBeInTheDocument();
+    await browserMailbox();
+    await expect.element(page.getByLabelText("mailcraft unsaved board")).toBeVisible();
+    expect(editionTabs(app.id)).toHaveLength(0);
+  } finally {
+    closeEditor(app.id);
   }
 });
 
