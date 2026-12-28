@@ -423,6 +423,7 @@ it("keeps the same viewport and focus when a local workspace arrives while pagin
   await expect.element(screen.getByText("Loading mods…")).not.toBeInTheDocument();
   expect(screen.getByRole("main").element().scrollTop).toBe(top);
   await expect.element(next).toHaveFocus();
+  let lastLeft = -1;
   await vi.waitFor(() => {
     const el = grid();
     const gap = parseFloat(getComputedStyle(el).columnGap);
@@ -431,6 +432,9 @@ it("keeps the same viewport and focus when a local workspace arrives while pagin
       Math.max(1, Math.round((el.clientWidth + gap) / stride)) * stride,
       el.scrollWidth - el.clientWidth,
     );
+    const settled = el.scrollLeft === lastLeft;
+    lastLeft = el.scrollLeft;
+    expect(settled).toBe(true);
     expect(Math.abs(el.scrollLeft - target)).toBeLessThanOrEqual(2);
   });
   const left = grid().scrollLeft;
