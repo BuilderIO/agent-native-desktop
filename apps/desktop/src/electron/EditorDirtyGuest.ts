@@ -1,4 +1,5 @@
 import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { injectedDirtyEditors } from "@agent-native/shell/unsavedEditors";
 import { catalogFrame } from "./EditorThemeGuest.ts";
 
 type Editor = {
@@ -6,6 +7,7 @@ type Editor = {
   request(method: string, args: object): Promise<unknown>;
   uiInspect?(): Promise<{
     documents?: unknown;
+    session?: { documents?: unknown };
     home?: unknown;
     presenting?: unknown;
     viewOnly?: unknown;
@@ -47,10 +49,35 @@ function installDirty(origin: string, id: string) {
       },
       true,
     );
+  // These two builds start empty and expose no document API. Once input could have changed
+  // the canvas, only the editor can establish that it was saved, so leave it unknown.
+  const canvasOnly = id === "designcraft" || id === "materialcraft";
+  if (canvasOnly) {
+    for (const type of ["pointerdown", "beforeinput", "input", "cut", "wheel", "change"])
+      window.addEventListener(
+        type,
+        () => {
+          changed = performance.now();
+        },
+        true,
+      );
+  }
+  const canvasState = async () => {
+    await new Promise(requestAnimationFrame);
+    const canvas = document.getElementById(id + "_canvas");
+    if (!canvas || canvas.style.visibility === "hidden" || document.getElementById(id + "_loading"))
+      return undefined;
+    if (await leaving()) return true;
+    if (canvasOnly && (changed !== -Infinity || location.search)) return undefined;
+    return false;
+  };
   const pages: Record<string, () => Promise<unknown>> = {
     mailcraft: leaving,
     solidcraft: leaving,
     pdfcraft: leaving,
+    texturecraft: canvasState,
+    designcraft: canvasState,
+    materialcraft: canvasState,
   };
   // All windows of FilmCraft, and all of EffectCraft, share one pair of recovery files. Remember the
   // files this page wrote, so that another window's project or a refused write never counts as saved.
@@ -125,6 +152,9 @@ function installDirty(origin: string, id: string) {
     });
     return own ? { details: stored[0]!, project: stored[1]! } : undefined;
   };
+  // WordCraft rejects view.switchWindows on its start screen. The inspector lists every
+  // document there too, including unsaved work behind the active document.
+  const documents = async (api: Editor) => any((await api.uiInspect?.())?.documents);
   const readers: Record<string, (api: Editor) => Promise<unknown>> = {
     // The same reading as FigCraft's unified tab strip: its own tabs, only while a file is open
     // for editing with exactly one active tab.
@@ -140,10 +170,13 @@ function installDirty(origin: string, id: string) {
       const active = Array.isArray(tabs) && tabs.filter((tab) => tab?.active === true).length === 1;
       return editing && active ? any(tabs) : undefined;
     },
-    deckcraft: async (api) => any((await api.uiInspect?.())?.documents),
+    wordcraft: documents,
+    deckcraft: documents,
+    vectorcraft: documents,
+    cadcraft: async (api) => any((await api.uiInspect?.())?.session?.documents),
+    soundcraft: async (api) =>
+      ((await api.request("session.inspect", {})) as { dirty?: unknown }).dirty,
     gridcraft: async (api) => any(await api.request("window.list", {})),
-    wordcraft: async (api) =>
-      any(((await api.execute("view.switchWindows", {})) as { documents?: unknown }).documents),
     filmcraft: async (api) => {
       const project = (await api.execute("project.inspect", {})) as {
         dirty?: unknown;
@@ -184,8 +217,8 @@ function installDirty(origin: string, id: string) {
       (dirty) => {
         // A save the person cancelled looks finished to the editor. EditorSaveGuest holds its file.
         const held = document.querySelector("[data-agent-native-not-saved]") !== null;
-        if (typeof dirty === "boolean")
-          window.parent.postMessage({ channel, syncId, dirty: dirty || held }, origin);
+        if (held || typeof dirty === "boolean")
+          window.parent.postMessage({ channel, syncId, dirty: held || dirty }, origin);
       },
       () => {},
     );
@@ -204,19 +237,7 @@ export function editorDirtyScript(
       (id === "mailcraft" || id === "solidcraft") && url.host === id + ".artcraft.invalid",
   )?.web;
   const editor = catalogFrame(url, release ?? app, origin);
-  const reports = [
-    "wordcraft",
-    "deckcraft",
-    "gridcraft",
-    "figcraft",
-    "mailcraft",
-    "solidcraft",
-    "pdfcraft",
-    "filmcraft",
-    "effectcraft",
-    "lightcraft",
-  ];
-  if (!editor || !reports.includes(editor.id)) return "";
+  if (!editor || !injectedDirtyEditors.has(editor.id)) return "";
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
   return `<script>(${installDirty.toString()})(${target},${JSON.stringify(editor.id)});</script>`;
 }

@@ -32,16 +32,14 @@ export function reloadEditorFrame(frame: HTMLIFrameElement) {
 
 export type EditorProtection = { readonly title: string; readonly known: boolean };
 
-const SILENT = new Set([
+export const injectedDirtyEditors = new Set([
   "figcraft",
-  "photocraft",
   "vectorcraft",
   "designcraft",
   "wordcraft",
   "pdfcraft",
   "gridcraft",
   "deckcraft",
-  "notecraft",
   "soundcraft",
   "cadcraft",
   "texturecraft",
@@ -51,6 +49,12 @@ const SILENT = new Set([
   "filmcraft",
   "effectcraft",
   "lightcraft",
+]);
+
+const SILENT = new Set([
+  ...injectedDirtyEditors,
+  "photocraft",
+  "notecraft",
   "openpencil",
   "openslide",
   "univer",

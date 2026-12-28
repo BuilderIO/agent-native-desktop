@@ -42,6 +42,12 @@ it("asks PhotoCraft, its copies and the editors that can answer on their own cha
   ]);
   const answering = [
     "wordcraft",
+    "cadcraft",
+    "designcraft",
+    "soundcraft",
+    "texturecraft",
+    "materialcraft",
+    "vectorcraft",
     "gridcraft",
     "deckcraft",
     "notecraft",
@@ -54,7 +60,7 @@ it("asks PhotoCraft, its copies and the editors that can answer on their own cha
     "figcraft",
   ];
   expect(answering.map(channel)).toEqual(answering.map(() => "agent-native:dirty"));
-  expect(["cadcraft", "excalidraw"].map(channel)).toEqual([undefined, undefined]);
+  expect(["openpencil", "excalidraw"].map(channel)).toEqual([undefined, undefined]);
   // FigCraft's unified tab strip already reports its documents.
   expect(dirtyChannel("figcraft", true)).toBeUndefined();
 });

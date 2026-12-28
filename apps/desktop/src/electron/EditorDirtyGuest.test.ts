@@ -165,19 +165,10 @@ it.each([
   ["gridcraft", { request: async () => [{ dirty: false }] }, false],
   [
     "wordcraft",
-    {
-      execute: async (command: string, args: object) =>
-        command === "view.switchWindows" &&
-        Object.keys(args).length === 0 && {
-          documents: [
-            { id: "a", dirty: false },
-            { id: "b", dirty: true },
-          ],
-        },
-    },
+    { uiInspect: async () => ({ documents: [{ dirty: false }, { dirty: true }] }) },
     true,
   ],
-  ["wordcraft", { execute: async () => ({ documents: [{ dirty: false }] }) }, false],
+  ["wordcraft", { uiInspect: async () => ({ documents: [{ dirty: false }] }) }, false],
 ])("reports %s's own dirty state to the host", async (app, engine, dirty) => {
   const { ask } = mount(app, engine);
   expect(await ask(7)).toEqual([{ channel, syncId: 7, dirty }]);
@@ -453,7 +444,7 @@ it("answers only its own host on its own channel", async () => {
 });
 
 it("adds nothing to editors that cannot report their state", () => {
-  expect(scriptFor("cadcraft")).toBe("");
+  expect(scriptFor("notecraft")).toBe("");
 });
 
 const editing = { home: false, presenting: false, viewOnly: null, presentTabs: [] };
