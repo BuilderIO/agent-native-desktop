@@ -1,3 +1,6 @@
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
+
 export type GitHubFetcher = (
   input: string,
   init: RequestInit,
@@ -68,6 +71,17 @@ function parseJsonObject(raw: string): Record<string, unknown> | undefined {
   }
 }
 
+export function rejectGitHubRedirect(status: number) {
+  if (status >= 300 && status < 400)
+    throw new Error(
+      m(
+        msg(
+          "This repository may have moved or changed owners. Check the owner and use the current GitHub URL.",
+        ),
+      ),
+    );
+}
+
 async function githubGet(
   fetcher: GitHubFetcher,
   owner: string,
@@ -79,17 +93,19 @@ async function githubGet(
   if (signal?.aborted) throw createAbortError(signal.reason);
   assertRepo(owner, repo);
   const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/${path}`;
+  let response;
   try {
-    // Unauthenticated + redirect:"error" proves the named owner/repo is public and was not transferred.
-    return await fetcher(url, {
+    response = await fetcher(url, {
       headers: { Accept: accept, "X-GitHub-Api-Version": "2022-11-28" },
-      redirect: "error",
+      redirect: "manual",
       signal: requestSignal(signal),
     });
   } catch {
     if (signal?.aborted) throw createAbortError(signal.reason);
     throw new Error("Could not reach GitHub. Check your connection and try again.");
   }
+  rejectGitHubRedirect(response.status);
+  return response;
 }
 
 type AncestryOutcome =

@@ -2,7 +2,7 @@
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import {
   communityAppListingPrompt,
   communityCaps,
@@ -527,6 +527,68 @@ it("allows best-effort direct checks during Dispatch outages while keeping liste
     skipped: true,
     usedCache: false,
   });
+});
+
+it("bounds concurrent opens to two seconds, honors saved withdrawals and applies a late withdrawal", async () => {
+  await using root = await temp();
+  const { apps } = await setup(root.path);
+  const cacheDir = join(root.path, "app-data");
+  const clean = "b".repeat(40);
+  const props = { failClosed: false, mode: "open" } as const;
+  await createCommunityApps(apps, noGitHub, {
+    cacheDir,
+    transport: async () => ({ status: 200, json: { revoked: [revision] } }),
+  }).revocations();
+  const slow = Promise.withResolvers<{ status: number; json: { revoked: string[] } }>();
+  const transport = vi.fn(() => slow.promise);
+  const service = createCommunityApps(apps, noGitHub, { cacheDir, transport });
+  vi.useFakeTimers();
+  try {
+    const opened = service.checkRevoked(clean, props);
+    const denied = expect(service.checkRevoked(revision, props)).rejects.toMatchObject({
+      code: "revoked",
+    });
+    await vi.advanceTimersByTimeAsync(2000);
+    await expect(opened).resolves.toEqual({ skipped: true, usedCache: true });
+    await denied;
+    await expect(service.checkRevoked(clean, props)).resolves.toMatchObject({ skipped: true });
+    expect(transport).toHaveBeenCalledTimes(1);
+    slow.resolve({ status: 200, json: { revoked: [revision, clean] } });
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(service.checkRevoked(clean, props)).rejects.toMatchObject({ code: "revoked" });
+    await expect(service.checkRevoked(clean, { mode: "document" })).rejects.toMatchObject({
+      code: "revoked",
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
+    await vi.waitFor(async () =>
+      expect(
+        await NodeFSP.readFile(join(cacheDir, "community-app-revocations.json"), "utf8"),
+      ).toContain(clean),
+    );
+    await vi.advanceTimersByTimeAsync(181000);
+    await expect(service.checkRevoked(clean, props)).rejects.toMatchObject({ code: "revoked" });
+    expect(transport).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("never lets a delayed open overwrite a fresh confirmation check", async () => {
+  await using root = await temp();
+  const { apps } = await setup(root.path);
+  const slow = Promise.withResolvers<{ status: number; json: { revoked: string[] } }>();
+  const transport = vi
+    .fn(async () => ({ status: 200, json: { revoked: [revision] } }))
+    .mockReturnValueOnce(slow.promise);
+  const service = createCommunityApps(apps, noGitHub, { transport });
+  const open = service.checkRevoked(revision, { mode: "open", failClosed: false });
+  await expect(service.checkRevoked(revision)).rejects.toMatchObject({ code: "revoked" });
+  slow.resolve({ status: 200, json: { revoked: [] } });
+  await expect(open).rejects.toMatchObject({ code: "revoked" });
+  await expect(service.checkRevoked(revision, { mode: "document" })).rejects.toMatchObject({
+    code: "revoked",
+  });
+  expect(transport).toHaveBeenCalledTimes(2);
 });
 
 it("persists the last valid public app withdrawal list atomically across restart while keeping strict checks fail-closed", async () => {
