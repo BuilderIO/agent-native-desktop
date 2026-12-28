@@ -29,6 +29,7 @@ function enableInputs(tab: ReturnType<typeof isolatedView>, signal: AbortSignal)
   let page = new AbortController();
   const granted = new Set<string>();
   const pending = new Map<string, Promise<boolean>>();
+  let dialogs = Promise.resolve();
   function reset() {
     page.abort();
     granted.clear();
@@ -44,18 +45,39 @@ function enableInputs(tab: ReturnType<typeof isolatedView>, signal: AbortSignal)
   const current = (sender: Electron.WebContents | null, url: string | undefined) =>
     sender === contents &&
     !signal.aborted &&
+    !contents.isDestroyed() &&
     tab.isVisible() &&
-    contents.mainFrame.origin === openDawOrigin &&
+    contents.mainFrame?.origin === openDawOrigin &&
     openDawNavigation(contents.getURL()) &&
     url !== undefined &&
     openDawNavigation(url);
 
-  async function ask(device: "media" | "midi", document: AbortSignal) {
-    const owner = Electron.BrowserWindow.fromWebContents(contents);
+  const onMac = HostProcess.Platform.defaultValue() === "darwin";
+  function hasAccess(device: "media" | "midi") {
+    if (!granted.has(device)) return false;
+    if (
+      device === "media" &&
+      onMac &&
+      Electron.systemPreferences.getMediaAccessStatus("microphone") !== "granted"
+    ) {
+      granted.delete(device);
+      return false;
+    }
+    return true;
+  }
+
+  async function ask(
+    device: "media" | "midi",
+    document: AbortSignal,
+    answer: (allowed: boolean) => void,
+  ) {
+    const visible = () =>
+      !document.aborted && !contents.isDestroyed() && current(contents, contents.getURL());
+    if (!visible()) return answer(false);
+    const owner = Electron.BrowserWindow.getAllWindows().find((window) => tab.isVisible(window));
+    if (!owner) return answer(false);
     const prompt = (options: Electron.MessageBoxOptions) =>
-      owner
-        ? Electron.dialog.showMessageBox(owner, options)
-        : Electron.dialog.showMessageBox(options);
+      Electron.dialog.showMessageBox(owner, options);
     const { response } = await prompt({
       message:
         device === "media"
@@ -69,13 +91,14 @@ function enableInputs(tab: ReturnType<typeof isolatedView>, signal: AbortSignal)
       cancelId: 1,
       signal: document,
     });
-    if (response !== 0 || document.aborted || !tab.isVisible()) return false;
+    if (response !== 0 || !visible()) return answer(false);
     if (
       device === "media" &&
-      HostProcess.Platform.defaultValue() === "darwin" &&
+      onMac &&
       !(await Electron.systemPreferences.askForMediaAccess("microphone"))
     ) {
-      if (!document.aborted && tab.isVisible()) {
+      answer(false);
+      if (visible()) {
         await prompt({
           message: m(msg("macOS blocked Agent-Native from using your microphone")),
           detail: m(
@@ -86,32 +109,45 @@ function enableInputs(tab: ReturnType<typeof isolatedView>, signal: AbortSignal)
           signal: document,
         });
       }
-      return false;
+      return;
     }
-    if (device === "midi") return startOpenDawMidi(contents, document);
-    return !document.aborted && tab.isVisible();
+    if (device === "midi") {
+      const attempt = new AbortController();
+      const lifetime = AbortSignal.any([document, attempt.signal]);
+      const ready = await startOpenDawMidi(contents, lifetime, visible, () => {
+        granted.delete("midi");
+        attempt.abort();
+      });
+      if (!ready || lifetime.aborted || !visible()) {
+        attempt.abort();
+        return answer(false);
+      }
+    } else if (!visible()) return answer(false);
+    granted.add(device);
+    answer(true);
   }
 
-  async function consent(device: "media" | "midi") {
-    if (granted.has(device)) return true;
+  function consent(device: "media" | "midi") {
+    if (hasAccess(device)) return Promise.resolve(true);
+    const existing = pending.get(device);
+    if (existing) return existing;
     const document = page.signal;
-    let decision = pending.get(device);
-    if (!decision) {
-      decision = ask(device, document).catch(() => false);
-      pending.set(device, decision);
-    }
-    const allowed = await decision;
-    if (document.aborted) return false;
-    pending.delete(device);
-    if (!allowed || !current(contents, contents.getURL())) return false;
-    granted.add(device);
-    return true;
+    const decision = new Promise<boolean>((resolve) => {
+      const answer = (allowed: boolean) => {
+        if (!document.aborted) pending.delete(device);
+        resolve(allowed && !document.aborted);
+      };
+      dialogs = dialogs.then(() => ask(device, document, answer)).catch(() => answer(false));
+    });
+    pending.set(device, decision);
+    return decision;
   }
 
   contents.ipc.handle(
     "opendaw-midi-input",
     (event) =>
-      HostProcess.Platform.defaultValue() === "darwin" &&
+      onMac &&
+      event.senderFrame != null &&
       event.senderFrame === contents.mainFrame &&
       current(event.sender, event.senderFrame.url) &&
       consent("midi"),
@@ -125,7 +161,7 @@ function enableInputs(tab: ReturnType<typeof isolatedView>, signal: AbortSignal)
       openDawNavigation(origin) &&
       (details.embeddingOrigin === undefined || openDawNavigation(details.embeddingOrigin)) &&
       (details.securityOrigin === undefined || openDawNavigation(details.securityOrigin)) &&
-      granted.has("media"),
+      hasAccess("media"),
   );
   session.setPermissionRequestHandler((sender, permission, answer, details) => {
     if (

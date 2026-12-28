@@ -96,6 +96,9 @@ func audioSnapshot() throws -> [String: Any] {
 }
 
 // Deliver only MIDI 1 channel voice messages. No output port or system messages.
+// Bound work on the CoreMIDI callback thread. On overrun, disconnect so the
+// guest releases held keys and the sustain pedal instead of losing note-offs.
+private let keyboardSlots = DispatchSemaphore(value: 1024)
 @available(macOS 12, *)
 func receiveKeyboard(_ events: UnsafePointer<MIDIEventList>) {
   MIDIEventListForEachEvent(events, { _, _, message in
@@ -113,7 +116,9 @@ func receiveKeyboard(_ events: UnsafePointer<MIDIEventList>) {
     case 0xE: bytes = [status, UInt8(voice.pitchBend & 127), UInt8(voice.pitchBend >> 7)]
     default: return
     }
+    guard keyboardSlots.wait(timeout: .now()) == .success else { _exit(1) }
     DispatchQueue.main.async {
+      defer { keyboardSlots.signal() }
       print(bytes.map(String.init).joined(separator: " "))
       fflush(stdout)
     }
