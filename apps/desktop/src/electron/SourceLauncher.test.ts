@@ -32,6 +32,7 @@ import sidebarV6 from "../../../../agent-native/upstream/packages/mods/desktop/r
 import { createSourceModStore, validate, type SourceMod } from "./SourceModStore.ts";
 import { ReviewedConflict } from "./ReviewedTransaction.ts";
 import { createLauncherPackages } from "./LauncherPackages.ts";
+import * as EditorStock from "./EditorStock.ts";
 import { checkBundledStock, writeStockManifest } from "./EditorStock.ts";
 import { createSourceLauncher, resolveBundledEditorDir, sourceRequest } from "./SourceLauncher.ts";
 import { createDirectoryTeamService, type TeamModService } from "./TeamModClient.ts";
@@ -1352,6 +1353,39 @@ it("reports the host's active fallback runtime version on open and updates", asy
   expect(await app.handle({ action: "updates" })).toMatchObject({
     version: "0.1.16-nightly.20261212.6106",
   });
+});
+
+it("retries a failed Super Productivity plugin download in the same open edition", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "retry-"));
+  const id = "super-productivity";
+  const spec = editorSourceById(id)!;
+  const stock = { dir: root.path, verifyAsset: () => true };
+  const downloads = EditorStock.createStockDownloads(root.path);
+  using _factory = vi.spyOn(EditorStock, "createStockDownloads").mockReturnValue(downloads);
+  const ensure = vi
+    .spyOn(downloads, "ensure")
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValueOnce(stock);
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    activeDist: async () => ({
+      dir: root.path,
+      id: "saved",
+      preview: false,
+      version: spec.version,
+    }),
+  });
+  const app = createSourceLauncher(root.path);
+  try {
+    const edition = await app.editorEdition(id);
+    if (!edition || !("bundledPlugins" in edition) || !edition.bundledPlugins)
+      throw new Error("Missing plugins");
+    await expect(edition.bundledPlugins()).rejects.toThrow("offline");
+    await expect(edition.bundledPlugins()).resolves.toBe(stock);
+    expect(ensure).toHaveBeenCalledTimes(2);
+  } finally {
+    await app.dispose();
+  }
 });
 
 async function damagedEdition(root: string, id: string) {
