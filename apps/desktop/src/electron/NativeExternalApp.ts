@@ -363,59 +363,76 @@ function run([pid, executable, bundle, identifier]) {
           ObjC.unwrap(app.bundleIdentifier) !== identifier)))
       throw new Error("The running app changed.");
   }
-  const count = (options = $.kCGWindowListOptionOnScreenOnly) =>
-    ObjC.deepUnwrap(ObjC.castRefToObject(
-      $.CGWindowListCopyWindowInfo(options, $.kCGNullWindowID),
-    )).filter((w) => w.kCGWindowOwnerPID === Number(pid) && w.kCGWindowLayer === 0 &&
-      (!bundle || (w.kCGWindowAlpha > 0 && w.kCGWindowBounds.Width > 1 &&
-        w.kCGWindowBounds.Height > 1))).length;
+  const screens = $.NSScreen.screens;
+  const height = screens.objectAtIndex(0).frame.size.height;
+  const displays = Array.from({ length: screens.count }, (_, i) => {
+    const { origin, size } = screens.objectAtIndex(i).frame;
+    return { x: origin.x, y: height - origin.y - size.height, width: size.width, height: size.height };
+  });
+  function count(all = false) {
+    const options = all ? $.kCGWindowListOptionAll : $.kCGWindowListOptionOnScreenOnly;
+    const rows = ObjC.deepUnwrap(ObjC.castRefToObject(
+      $.CGWindowListCopyWindowInfo(options, $.kCGNullWindowID)));
+    return rows.filter((w) => {
+      if (w.kCGWindowOwnerPID !== Number(pid) || w.kCGWindowLayer !== 0 || !(w.kCGWindowAlpha > 0))
+        return false;
+      const { X, Y, Width, Height } = w.kCGWindowBounds;
+      if (!(Width > 1 && Height > 1)) return false;
+      return all || (w.kCGWindowIsOnscreen && displays.some((d) =>
+        Math.min(X + Width, d.x + d.width) - Math.max(X, d.x) > 1 &&
+        Math.min(Y + Height, d.y + d.height) - Math.max(Y, d.y) > 1));
+    }).length;
+  }
   function restoreExistingWindow() {
     ObjC.import("ApplicationServices");
-    if (!$.AXIsProcessTrusted()) return false;
+    if (!$.AXIsProcessTrusted()) return;
     const owner = $.AXUIElementCreateApplication(Number(pid));
+    $.AXUIElementSetMessagingTimeout(owner, 0.4);
     const result = Ref();
-    if ($.AXUIElementCopyAttributeValue(owner, $("AXWindows"), result) !== 0) return false;
+    if ($.AXUIElementCopyAttributeValue(owner, $("AXWindows"), result) !== 0) return;
     const list = ObjC.castRefToObject(result[0]);
-    for (let i = 0; i < list.count; i++) {
+    const deadline = Date.now() + 800;
+    for (let i = 0; i < list.count && Date.now() < deadline; i++) {
       const window = list.objectAtIndex(i);
+      $.AXUIElementSetMessagingTimeout(window, 0.4);
       const minimized = Ref();
       if ($.AXUIElementCopyAttributeValue(window, $("AXMinimized"), minimized) !== 0) continue;
       verify();
       if (ObjC.unwrap(ObjC.castRefToObject(minimized[0])))
         $.AXUIElementSetAttributeValue(window, $("AXMinimized"), $.kCFBooleanFalse);
-      if ($.AXUIElementPerformAction(window, $("AXRaise")) === 0) return true;
+      if ($.AXUIElementPerformAction(window, $("AXRaise")) === 0) return;
     }
-    return false;
   }
+  const tick = () => $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
   function waitForWindow(tries) {
     let windows = count();
     while (!windows && tries-- > 0) {
-      delay(0.1);
+      tick();
       windows = count();
     }
     return windows;
   }
-  verify();
-  const activate = () => app.activateWithOptions(
-    $.NSApplicationActivateIgnoringOtherApps | $.NSApplicationActivateAllWindows);
-  let attempts = 50;
-  while (bundle && !app.isFinishedLaunching && !count() && attempts-- > 0) delay(0.1);
-  if (bundle && !app.isFinishedLaunching && !count()) return "starting";
-  verify();
-  const activated = activate();
-  if (!activated && !bundle) throw new Error("Could not activate the custom app window.");
-  let windows = waitForWindow(10);
-  if (!activated && windows && !activate()) throw new Error("Could not activate the custom app window.");
-  if (!windows && count($.kCGWindowListOptionAll)) {
-    // A minimized window or a slow Space transition must not spawn a second browser.
+  function activate() {
     verify();
-    const raised = restoreExistingWindow();
+    return app.activateWithOptions(
+      $.NSApplicationActivateIgnoringOtherApps | $.NSApplicationActivateAllWindows);
+  }
+  verify();
+  let attempts = 20;
+  while (bundle && !app.isFinishedLaunching && !count() && attempts-- > 0) tick();
+  if (bundle && !app.isFinishedLaunching && !count()) return "starting";
+  const activated = activate();
+  let windows = waitForWindow(8);
+  if (windows && !activated && !activate()) throw new Error("Could not activate the custom app window.");
+  // A minimized window or one on another Space can block a duplicate launch.
+  if (!windows && count(true)) {
+    verify();
+    if (app.isHidden) app.unhide();
+    restoreExistingWindow();
     activate();
-    windows = waitForWindow(20);
-    if (!windows && (raised || !bundle)) {
-      verify();
-      return String(count($.kCGWindowListOptionAll));
-    }
+    windows = waitForWindow(10);
+    if (windows && !activate()) throw new Error("Could not activate the restored window.");
+    if (!windows) return "offscreen";
   }
   if (bundle && !windows) {
     // kCoreEventClass / kAEReopenApplication, never a URL or bundle-id target.
@@ -425,16 +442,17 @@ function run([pid, executable, bundle, identifier]) {
     const event = descriptor.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(
       0x61657674, 0x72617070, target, -1, 0);
     if (!count()) {
+      if (count(true)) return "offscreen";
       verify();
-      // kAEDoNotPromptForUserConsent is distinct from kAENeverInteract.
-      const error = Ref();
-      event.sendEventWithOptionsTimeoutError(0x20011, 1, error);
-      if (error[0]) {
-        if (error[0].code === -1743 || error[0].code === -1744) return "denied";
-        throw new Error("Could not send reopen.");
-      }
+      ObjC.import("CoreServices");
+      // JXA gives the two opaque AppleEvent pointers incompatible types by default.
+      ObjC.bindFunction("AESendMessage", ["int", ["void *", "void *", "int", "long"]]);
+      const flags = $.kAEDoNotPromptForUserConsent | $.kAENoReply | $.kAENeverInteract;
+      const status = $.AESendMessage(event.aeDesc, null, flags, 60);
+      if (status === -1743 || status === -1744) return "denied";
+      if (status !== 0) throw new Error("Could not send reopen.");
     }
-    windows = waitForWindow(30);
+    windows = waitForWindow(15);
     verify();
     if (windows && !activate()) throw new Error("Could not activate the reopened window.");
   }
@@ -2950,9 +2968,9 @@ function createSingleNativeExternalApp(
     return recorded;
   }
 
-  async function hexStart(pid: number) {
+  async function hexStart(pid: number, mode: "start" | "status") {
     const tool = await (runner.storeToolPath ?? storeToolPath)();
-    const { stdout } = await runner.execFile(tool, ["--hex-start", String(pid), managedAppPath]);
+    const { stdout } = await runner.execFile(tool, [`--hex-${mode}`, String(pid), managedAppPath]);
     const stamp = stdout.trim();
     if (!/^\d{9,12}\.\d{6}$/.test(stamp)) throw new Error("Could not verify the Hex process.");
     return stamp;
@@ -3114,7 +3132,8 @@ function run([id]) {
           parsed.appPath !== managedAppPath ||
           (manifest.id === "hex"
             ? command !== executable + " app" ||
-              (parsed.started !== undefined && parsed.started !== (await hexStart(parsed.pid)))
+              (parsed.started !== undefined &&
+                parsed.started !== (await hexStart(parsed.pid, "status")))
             : command !== executable && !command.startsWith(executable + " "))
         ) {
           return null;
@@ -4049,7 +4068,7 @@ function run([id]) {
         appPath: detected.appPath,
         ...(started ? { started } : {}),
         ...(manifest.id === "meetily" ? { started: await meetingStart(pid, managedAppPath) } : {}),
-        ...(manifest.id === "hex" ? { started: await hexStart(pid) } : {}),
+        ...(manifest.id === "hex" ? { started: await hexStart(pid, "start") } : {}),
         ...(anarlog ? { started: anarlog.started } : {}),
       }),
     );
@@ -4200,14 +4219,20 @@ function run([id]) {
             // The command contains the private executable and bundle paths.
             throw showError();
           }
+          if (stdout.trim() === "offscreen")
+            throw new Error(
+              `Restore the minimized ${manifest.name} window or switch to its Space, then click Show ${manifest.name}.`,
+            );
           if (manifest.id === "hex" && !/^[1-9]\d*$/.test(stdout.trim())) throw showError();
           if (tray) {
             const status = await statusImpl();
             await verifyTrayProcess();
             if (stdout.trim() === "denied")
-              throw new Error(`macOS refused to reopen ${manifest.name}. ${recovery}`);
+              throw new Error(
+                `macOS refused to reopen ${manifest.name}. Check System Settings → Privacy & Security → Automation. ${recovery}`,
+              );
             if (stdout.trim() === "starting")
-              throw new Error(`${manifest.name} is still starting. Try Open again in a moment.`);
+              throw new Error(`${manifest.name} is still starting. Try Show again in a moment.`);
             if (!status.verified || !status.running || !/^[1-9]\d*$/.test(stdout.trim()))
               throw showError();
             return status;

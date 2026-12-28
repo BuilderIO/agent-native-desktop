@@ -398,6 +398,7 @@ describe("createNativeExternalApps", () => {
     const runner = makeRunner("hex");
     const spawn = vi.fn(runner.spawn);
     const activations: string[][] = [];
+    const probes: string[] = [];
     let birth = "1798000000.123456";
     let owner = process.pid;
     const run = vi.fn(async (args: string[]) =>
@@ -413,7 +414,10 @@ describe("createNativeExternalApps", () => {
         spawn,
         storeToolPath: async () => "tool",
         execFile: async (file, args) => {
-          if (file === "tool" && args[0] === "--hex-start") return { stdout: birth, stderr: "" };
+          if (file === "tool" && (args[0] === "--hex-start" || args[0] === "--hex-status")) {
+            probes.push(args[0]);
+            return { stdout: birth, stderr: "" };
+          }
           if (file === "/bin/ps") return { stdout: "S " + executable + " app", stderr: "" };
           if (file !== "/usr/bin/osascript") return runner.execFile(file, args);
           if (args.length === 5 && args.at(-1) === "anomaly.hex")
@@ -445,6 +449,9 @@ describe("createNativeExternalApps", () => {
     );
     expect(activations).toEqual([[String(process.pid), executable]]);
     expect(run).toHaveBeenCalledWith(["window", "show"]);
+    probes.length = 0;
+    expect((await apps.status("hex")).running).toBe(true);
+    expect(probes).toEqual(["--hex-status"]);
     owner++;
     run.mockClear();
     await expect(apps.launch("hex")).rejects.toThrow(/quit it and try again/i);
@@ -637,17 +644,19 @@ describe("createNativeExternalApps", () => {
       let started = record.started;
       let visible = true;
       let minimized = false;
+      let trusted = true;
       let replaced = false;
       let onDelay = () => {};
       let onSend = () => {};
       const target = { descriptorType: 0x6b706964 };
       const address = vi.fn(() => target);
       let refusal = 0;
-      const send = vi.fn((_options: number, _timeout: number, error: { code: number }[]) => {
-        if (refusal) error.push({ code: refusal });
-        else onSend();
+      const send = vi.fn(() => {
+        if (!refusal) onSend();
+        return refusal;
       });
-      const event = vi.fn(() => ({ sendEventWithOptionsTimeoutError: send }));
+      const descriptor = {};
+      const event = vi.fn(() => ({ aeDesc: descriptor }));
       const url = (path: string) => ({
         path,
         URLByResolvingSymlinksInPath: { path: NodeFS.realpathSync(path) },
@@ -664,7 +673,8 @@ describe("createNativeExternalApps", () => {
         kCGWindowOwnerPID: process.pid,
         kCGWindowLayer: 0,
         kCGWindowAlpha: 1,
-        kCGWindowBounds: { Width: 960, Height: 640 },
+        kCGWindowIsOnscreen: true,
+        kCGWindowBounds: { X: 0, Y: 0, Width: 960, Height: 640 },
       };
       const identity = (value: unknown) => value;
       const runner = makeRunner(id);
@@ -693,9 +703,10 @@ describe("createNativeExternalApps", () => {
         const stdout: string = NodeVM.runInNewContext(args[3] + "\nrun(argv)", {
           argv: args.slice(4),
           Ref: () => [],
-          delay: () => onDelay(),
+
           ObjC: {
             import: identity,
+            bindFunction: identity,
             unwrap: identity,
             castRefToObject: identity,
             deepUnwrap: identity,
@@ -703,7 +714,22 @@ describe("createNativeExternalApps", () => {
           $: Object.assign(identity, {
             kCGWindowListOptionOnScreenOnly: 1,
             kCGWindowListOptionAll: 0,
-            AXIsProcessTrusted: () => true,
+            NSScreen: {
+              screens: {
+                count: 1,
+                objectAtIndex: () => ({
+                  frame: { origin: { x: 0, y: 0 }, size: { width: 1512, height: 982 } },
+                }),
+              },
+            },
+            NSDate: { dateWithTimeIntervalSinceNow: identity },
+            NSRunLoop: { currentRunLoop: { runUntilDate: () => onDelay() } },
+            AESendMessage: send,
+            kAEDoNotPromptForUserConsent: 0x20000,
+            kAENoReply: 1,
+            kAENeverInteract: 0x10,
+            AXIsProcessTrusted: () => trusted,
+            AXUIElementSetMessagingTimeout: identity,
             AXUIElementCreateApplication: identity,
             AXUIElementCopyAttributeValue: (_: unknown, key: string, result: unknown[]) => {
               result.push(
@@ -734,7 +760,9 @@ describe("createNativeExternalApps", () => {
               { ...window, kCGWindowOwnerPID: process.pid + 1 },
               { ...window, kCGWindowLayer: 3 },
               { ...window, kCGWindowAlpha: 0 },
-              ...(visible || (options === 0 && minimized) ? [window] : []),
+              { ...window, kCGWindowBounds: { ...window.kCGWindowBounds, Width: 1 } },
+              ...(visible ? [window] : []),
+              ...(options === 0 && minimized ? [{ ...window, kCGWindowIsOnscreen: false }] : []),
             ],
           }),
         });
@@ -756,7 +784,13 @@ describe("createNativeExternalApps", () => {
 
         visible = false;
         minimized = true;
+        trusted = false;
+        await expect(apps.launch(id)).rejects.toThrow(/minimized/);
+        expect(send).not.toHaveBeenCalled();
+        trusted = true;
+        guest.activateWithOptions.mockClear();
         expect((await apps.launch(id)).running).toBe(true);
+        expect(guest.activateWithOptions).toHaveBeenCalledTimes(3);
         expect(minimized).toBe(false);
         expect(send).not.toHaveBeenCalled();
 
@@ -778,7 +812,7 @@ describe("createNativeExternalApps", () => {
         expect((await apps.launch(id)).running).toBe(true);
         expect(address).toHaveBeenCalledExactlyOnceWith(process.pid);
         expect(event).toHaveBeenCalledExactlyOnceWith(0x61657674, 0x72617070, target, -1, 0);
-        expect(send).toHaveBeenCalledExactlyOnceWith(0x20011, 1, []);
+        expect(send).toHaveBeenCalledExactlyOnceWith(descriptor, null, 0x20011, 60);
         expect(guest.activateWithOptions.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
           send.mock.invocationCallOrder[0]!,
         );
@@ -814,16 +848,27 @@ describe("createNativeExternalApps", () => {
         guest.isFinishedLaunching = false;
         await expect(apps.launch(id)).rejects.toThrow(/still starting/);
         expect(send).toHaveBeenCalledTimes(2);
-        guest.isFinishedLaunching = true;
-        refusal = -1744;
-        await expect(apps.launch(id)).rejects.toThrow(/macOS refused.*quit it and try again/);
+        onDelay = () => {
+          guest.isFinishedLaunching = true;
+          visible = true;
+        };
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(send).toHaveBeenCalledTimes(2);
+        visible = false;
+        onDelay = () => {};
+        for (const status of [-1743, -1744]) {
+          refusal = status;
+          await expect(apps.launch(id)).rejects.toThrow(
+            /macOS refused.*Automation.*quit it and try again/,
+          );
+        }
         refusal = 0;
         onSend = () => {
           visible = true;
           started = "123456790.234567";
         };
         await expect(apps.launch(id)).rejects.toThrow(/closed or changed/i);
-        expect(send).toHaveBeenCalledTimes(4);
+        expect(send).toHaveBeenCalledTimes(5);
         expect(spawn).not.toHaveBeenCalled();
         expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
         expect(JSON.parse(await NodeFSP.readFile(marker, "utf8"))).toEqual(record);
@@ -4161,6 +4206,9 @@ describe("createNativeExternalApps", () => {
       await apps.launch(id);
       expect(spawned).toHaveLength(1);
 
+      windows = "offscreen";
+      await expect(apps.launch(id)).rejects.toThrow(/switch to its Space/);
+      expect(spawned).toHaveLength(1);
       windows = "0";
       await apps.launch(id);
       // Ghostty would start a second copy instead of handing over.
