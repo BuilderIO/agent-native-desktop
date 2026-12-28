@@ -1,3 +1,5 @@
+import { msg } from "gt-i18n";
+import { m } from "../i18n/messages.ts";
 import { createPkce, listenForCode } from "./OAuthLoopback.ts";
 
 // Super Productivity 20.3.2, ms-todo-import/src/ui/oauth-config.ts (public native client).
@@ -5,10 +7,11 @@ const clientId = "e5c744c8-8f76-48fd-a834-84c37f8b379e";
 const authority = "https://login.microsoftonline.com/common/oauth2/v2.0";
 const scope = "Tasks.Read";
 const lists = "https://graph.microsoft.com/v1.0/me/todo/lists";
-const refused =
-  "Microsoft didn't accept the sign-in. Export your tasks from To Do instead, or try again later.";
-const cancelled = "Microsoft sign-in was cancelled.";
-const readFailed = "Could not read your Microsoft To Do lists. Try again later.";
+const refused = msg(
+  "Microsoft didn't accept the sign-in. Export your tasks from To Do instead, or try again later.",
+);
+const cancelled = msg("Sign-in was cancelled.");
+const readFailed = msg("Could not read your Microsoft To Do lists. Try again later.");
 const headers = {
   "Cache-Control": "no-store",
   "Content-Security-Policy": "default-src 'none'",
@@ -34,7 +37,8 @@ async function readLists(request: typeof fetch, token: string, signal: AbortSign
       // Paging may change the query, never the endpoint that receives the bearer.
       if (
         url.origin !== endpoint.origin ||
-        url.pathname !== endpoint.pathname ||
+        url.pathname.split("/").length !== endpoint.pathname.split("/").length ||
+        decodeURIComponent(url.pathname) !== decodeURIComponent(endpoint.pathname) ||
         url.username ||
         url.password ||
         url.hash
@@ -90,7 +94,11 @@ export function createMicrosoftTodoImport(options: Options) {
     }
   }
   async function start(id: string, owner: AbortSignal) {
-    cancel();
+    if (active)
+      return Response.json(
+        { error: m(msg("A Microsoft sign-in is already in progress.")) },
+        { status: 409, headers },
+      );
     const flow = { id, controller: new AbortController() };
     active = flow;
     const deadline = AbortSignal.timeout(timeout);
@@ -98,7 +106,7 @@ export function createMicrosoftTodoImport(options: Options) {
     let message = refused;
     try {
       const { state, verifier, challenge } = createPkce();
-      const { port, code } = await listenForCode(state, signal, "/", timeout, () => refused);
+      const { port, code } = await listenForCode(state, signal, "/", undefined, () => m(refused));
       signal.throwIfAborted();
       const redirect_uri = "http://127.0.0.1:" + port;
       const params = new URLSearchParams({
@@ -148,7 +156,11 @@ export function createMicrosoftTodoImport(options: Options) {
       return Response.json(data, { headers });
     } catch {
       return Response.json(
-        { error: deadline.aborted ? refused : signal.aborted ? cancelled : message },
+        {
+          error: deadline.aborted
+            ? m(msg("The Microsoft To Do import timed out. Try again."))
+            : m(signal.aborted ? cancelled : message),
+        },
         { status: 400, headers },
       );
     } finally {

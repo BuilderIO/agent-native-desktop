@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-fetch -- Real local callback, simulated Microsoft endpoints.
+import * as NodeNet from "node:net";
 import * as NodeCrypto from "node:crypto";
 import { expect, it, vi } from "vite-plus/test";
 import { createMicrosoftTodoImport } from "./MicrosoftTodoImport.ts";
@@ -27,8 +28,10 @@ it("accepts only the editor frame, validates the callback and keeps the Graph gr
       requests.push({ url: String(url), init });
       if (requests.length === 1) return Response.json({ access_token: "fixture-bearer" });
       if (requests.length === 2)
-        return Response.json({ value: [{ id: "one" }], "@odata.nextLink": graph + "?$skip=1" });
+        return Response.json({ value: [{ id: "one=" }], "@odata.nextLink": graph + "?$skip=1" });
       if (requests.length === 3) return Response.json({ value: [] });
+      if (requests.length === 4)
+        return Response.json({ value: [], "@odata.nextLink": graph + "/one=/tasks?$skip=1" });
       return Response.json({ value: [{ id: "task" }] });
     },
   });
@@ -54,11 +57,25 @@ it("accepts only the editor frame, validates the callback and keeps the Graph gr
     const wrong = new URL(redirect);
     wrong.searchParams.set("state", "wrong");
     expect((await fetch(wrong)).status).toBe(400);
-    expect((await fetch(redirect)).status).toBe(200);
+    // Two requests can arrive in one read before the listener finishes closing.
+    const page = await new Promise<string>((resolve, reject) => {
+      const socket = NodeNet.connect(Number(redirect.port), "127.0.0.1", () => {
+        const get = `GET ${redirect.pathname}${redirect.search} HTTP/1.1\r\nHost: ${redirect.host}\r\n\r\n`;
+        socket.write(get.repeat(2));
+      });
+      let text = "";
+      socket.setEncoding("utf8");
+      socket.on("data", (chunk: string) => {
+        text += chunk;
+      });
+      socket.on("end", () => resolve(text));
+      socket.on("error", reject);
+    });
+    expect(page.match(/Signed in\./g)).toHaveLength(1);
     const response = await result;
     expect(await response.json()).toEqual({
-      lists: [{ id: "one" }],
-      tasksByListId: { one: [{ id: "task" }] },
+      lists: [{ id: "one=" }],
+      tasksByListId: { "one=": [{ id: "task" }] },
     });
     await expect(fetch(redirect)).rejects.toThrow();
     const body = requests[0]!.init.body as URLSearchParams;
@@ -69,7 +86,8 @@ it("accepts only the editor frame, validates the callback and keeps the Graph gr
     expect(requests.slice(1).map((r) => r.url.split("?")[0])).toEqual([
       graph,
       graph,
-      graph + "/one/tasks",
+      graph + "/one%3D/tasks",
+      graph + "/one=/tasks",
     ]);
     for (const { init } of requests.slice(1)) {
       expect(init.method ?? "GET").toBe("GET");
@@ -97,7 +115,7 @@ it("stops paging before any unrelated Graph path or off-site URL", async () => {
   }
 });
 
-it("cancels replaced and abandoned attempts and reports refusal or timeout without an exchange", async () => {
+it("blocks overlapping attempts and reports refusal or timeout without an exchange", async () => {
   const request = vi.fn();
   const first = Promise.withResolvers<URL>();
   const second = Promise.withResolvers<URL>();
@@ -113,6 +131,8 @@ it("cancels replaced and abandoned attempts and reports refusal or timeout witho
   const a = host.start("a", owner.signal);
   const stale = callback(await first.promise);
   firstDone = true;
+  expect((await host.start("duplicate", owner.signal)).status).toBe(409);
+  host.cancel("a");
   const b = host.start("b", owner.signal);
   const current = callback(await second.promise);
   expect(await (await a).text()).toContain("cancelled");
@@ -130,8 +150,24 @@ it("cancels replaced and abandoned attempts and reports refusal or timeout witho
     fetch: request,
     openExternal: async () => true,
   });
-  expect(await (await stalled.start("d", owner.signal)).text()).toContain(
-    "Microsoft didn't accept",
-  );
+  expect(await (await stalled.start("d", owner.signal)).text()).toContain("timed out");
   expect(request).not.toHaveBeenCalled();
+});
+
+it("reports a timeout while reading tasks without returning partial lists", async () => {
+  const host = createMicrosoftTodoImport({
+    timeoutMs: 250,
+    openExternal: async (url) => (await fetch(callback(new URL(url)))).ok,
+    fetch: async (url, init) => {
+      if (String(url).endsWith("/token")) return Response.json({ access_token: "sample" });
+      if (String(url) === graph) return Response.json({ value: [{ id: "one" }] });
+      return new Promise<Response>((_, reject) =>
+        init!.signal!.addEventListener("abort", () => reject(new Error("timeout"))),
+      );
+    },
+  });
+  const response = await host.start("read", new AbortController().signal);
+  expect(await response.json()).toEqual({
+    error: "The Microsoft To Do import timed out. Try again.",
+  });
 });

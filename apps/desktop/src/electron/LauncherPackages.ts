@@ -1,7 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The desktop cache streams verified archive entries directly into Electron responses.
+import { microsoftTodoHtml, todoImportScript } from "./MicrosoftTodoPage.ts";
 import {
-  microsoftTodoHtml,
-  todoImportScript,
   productivityConnections,
   rewritePluginRunner,
   pluginModule,
@@ -1479,7 +1478,7 @@ export function createLauncherPackages(
           });
         }
         const script =
-          (id === "super-productivity" ? todoImportScript : "") +
+          (id === "super-productivity" ? todoImportScript() : "") +
           (id === "notecraft" ? noteFilesScript(origin) : "") +
           (app ? editorCopyScript(id) : "") +
           (app ? editorFocusScript(url, app, origin) : "") +
