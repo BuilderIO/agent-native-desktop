@@ -101,6 +101,60 @@ test("the team DMG queues whole runs: one runs, only the newest waits, none is c
   assert.match(file, /published_build > current_build/);
 });
 
+test("team sync retries incomplete PR reads but never repeats a merge or dispatch", () => {
+  const script = jobs("workflows/sync-main-into-team-dmg.yml").sync.split("        run: |\n")[1];
+  const sha = "a".repeat(40);
+  const run = (scenario) => {
+    const { status, stdout } = spawnSync(
+      "bash",
+      [
+        "-c",
+        `
+        exec 3>&1
+        attempt=1
+        sleep() { attempt=$((attempt + 1)); }
+        incomplete() { echo "unexpected end of JSON input" >&2; return 1; }
+        gh() {
+          case "$2" in
+            */compare/*) echo 1 ;;
+            */pulls[?]*) echo 42 ;;
+            */pulls/42)
+              echo read >&3
+              case "$SCENARIO" in
+                recover) if [ "$attempt" = 1 ]; then incomplete; return 1; fi ;;
+                exhausted) incomplete; return 1 ;;
+                denied) echo "HTTP 403" >&2; return 1 ;;
+              esac
+              echo "true $SHA" ;;
+            */pulls/42/merge)
+              echo merge >&3
+              if [ "$SCENARIO" = write ]; then incomplete; return 1; fi
+              echo "$SHA" ;;
+            run) echo dispatch >&3 ;;
+            *) exit 1 ;;
+          esac
+        }
+        ${script}`,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_REPOSITORY: "example/repo",
+          SHA: sha,
+          SCENARIO: scenario,
+        },
+      },
+    );
+    return [status === 0, stdout.match(/^(read|merge|dispatch)$/gm)];
+  };
+
+  assert.deepEqual(run("recover"), [true, ["read", "read", "merge", "dispatch"]]);
+  assert.deepEqual(run("exhausted"), [false, Array(30).fill("read")]);
+  assert.deepEqual(run("denied"), [false, ["read"]]);
+  assert.deepEqual(run("write"), [false, ["read", "merge"]]);
+});
+
 test("desktop checkout retries transient failures three times, always for the pinned commit", () => {
   const checkout = steps(jobs("workflows/desktop-team-dmg.yml").arm64)
     .find((step) => step.includes("name: Checkout"))

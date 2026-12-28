@@ -43,7 +43,7 @@ type Figcraft = {
 };
 
 // This function runs entirely inside the sandboxed editor. Keep it free of module references.
-function installTabs(origin: string) {
+function installTabs(origin: string, original: boolean) {
   if (window === window.parent) return;
   const channel = "figcraft:tabs";
   let enabled = false;
@@ -142,8 +142,10 @@ function installTabs(origin: string) {
     const key = JSON.stringify(documents);
     if (declined || syncId !== undefined || last !== key) {
       last = key;
+      // A modified tab list can still display titles and veto leaving, but cannot certify clean.
+      const confirmed = syncId !== undefined && (original || documents?.some((doc) => doc.dirty));
       window.parent.postMessage(
-        { channel, documents, declined, ...(syncId === undefined ? {} : { syncId }) },
+        { channel, documents, declined, ...(confirmed ? { syncId } : {}) },
         origin,
       );
     }
@@ -338,6 +340,7 @@ export function figcraftTabsScript(
   url: URL,
   app: { version: string; sha256: string },
   origin: string,
+  edition?: { readonly original?: boolean; readonly id: string },
 ) {
   if (
     url.host !== "figcraft.artcraft.invalid" ||
@@ -348,5 +351,5 @@ export function figcraftTabsScript(
       (!editorDownloads.figcraft || app.sha256 !== editorDownloads.figcraft.sha256))
   )
     return;
-  return `<script>(${installTabs.toString()})(${JSON.stringify(origin)});</script>`;
+  return `<script>(${installTabs.toString()})(${JSON.stringify(origin)},${!edition || edition.original === true});</script>`;
 }

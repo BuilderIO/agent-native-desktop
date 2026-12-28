@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { ToastProvider } from "../ui/toast";
 import { render, stubGlobal } from "../../../test/render";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
@@ -99,6 +100,42 @@ function setup(
   mocks.hasUpdates = hasUpdates;
   mocks.rows = rows;
 }
+
+it("shows preparation in the same button until the install is refused", async () => {
+  const state = {
+    ...nightlyUpdate([]),
+    status: "downloaded",
+    downloadedVersion: "0.0.50-nightly.2",
+  } as const;
+  setup(state);
+  const pending = Promise.withResolvers<void>();
+  const installUpdate = vi.fn(async () => {
+    await pending.promise;
+    return { accepted: false, completed: false, state };
+  });
+  using _bridge = stubGlobal("desktopBridge", { installUpdate, onUpdateState: () => () => {} });
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SidebarUpdatePill />
+    </AppAtomRegistryProvider>,
+  );
+  const button = screen.getByRole("button");
+  const original = button.element();
+  const width = original.getBoundingClientRect().width;
+  try {
+    await userEvent.click(button);
+    await expect.element(button).toHaveAccessibleName("Preparing to restart...");
+    await expect.element(button).toHaveAttribute("aria-busy", "true");
+    expect(button.element()).toBe(original);
+    expect(original.getBoundingClientRect().width).toBe(width);
+    expect(original.querySelector("svg.lucide-refresh-cw")).not.toBeNull();
+    original.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(installUpdate).toHaveBeenCalledTimes(1);
+  } finally {
+    pending.resolve();
+  }
+  await expect.element(button).not.toHaveAttribute("aria-busy");
+});
 
 it("offers a retry when a manual check ran but returned an error", async () => {
   const failed = {

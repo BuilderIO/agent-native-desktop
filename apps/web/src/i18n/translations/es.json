@@ -27291,6 +27291,7 @@
   "b8fea3e9c8be50a4": "Desplegar capas",
   "c6408a11022980b7": "Separa en 3D sobre el lienzo las capas del marco actual.",
   "8ea6a6199fa475b8": "Inclina el marco actual en 3D sobre el lienzo y separa sus capas con sombras suaves para inspeccionar y seleccionar capas ocultas sin modificar el documento. Shift+U hace lo mismo que Shift+3 en teclados de Mac donde Shift+3 ya cumple otra función (húngaro, búlgaro – Estándar, canadiense – PC, tailandés – Pattachote, polaco – QWERTZ y Dvorak – Mano izquierda).",
+  "a17c0436f0d83746": "Preparando el reinicio…",
   "25352933ee9dfcd2": "Kdenlive se abre en su propia ventana y con sus propios ajustes. Las ventanas Abrir y Guardar de macOS siguen compartiendo la última carpeta y el tamaño con cualquier otro Kdenlive. Guarda primero. Los mods trabajan sobre una copia del último proyecto guardado. Elige Archivo > Abrir para ver la copia. Si Kdenlive pregunta por cambios sin guardar, elige Cancelar para mantenerlos en pantalla.",
   "42846fd7bbdcb49b": "Edita vídeo en varias pistas en un Mac con chip de Apple.",
   "c8740767a77c804d": "Cortar las pausas",
