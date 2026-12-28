@@ -18,7 +18,6 @@ import { editorSourceById } from "@agent-native/shell/editorSources";
 import { canLaunch, editors, showModListing } from "./library";
 import { StoreListingPane } from "./StoreListingPane";
 import { ReportListing } from "./ReportListing";
-import { RevokedMods } from "./RevokedMods";
 import { source, type PublishedMod } from "./sourceClient";
 
 export function ReviewMod({ id, workspace }: { id: string; workspace: string }) {
@@ -72,16 +71,9 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
       ? () => start(target)
       : undefined,
   );
-  if (!matches.length && !failure)
-    return (
-      <>
-        <RevokedMods />
-        {query && !data ? <ModRowsSkeleton /> : null}
-      </>
-    );
+  if (!matches.length && !failure) return query && !data ? <ModRowsSkeleton /> : null;
   return (
     <section className="space-y-3">
-      <RevokedMods />
       <h2 className="text-lg font-semibold">{gt`Community mods`}</h2>
       {failure}
       <div className="grid gap-4 @3xl:grid-cols-2">

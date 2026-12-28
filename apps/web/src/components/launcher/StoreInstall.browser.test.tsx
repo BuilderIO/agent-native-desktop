@@ -591,6 +591,28 @@ it("opens the Store on Discover with its four tabs and no duplicate My Apps butt
     .not.toBeInTheDocument();
 });
 
+it("keeps removal of a blocked mod above the Store listings even without a community catalog", async () => {
+  source.mockImplementation(async ({ action }) =>
+    action === "modRevoked"
+      ? { revoked: [{ title: "Bold lines", app: "excalidraw", sha: "a".repeat(64), latest: true }] }
+      : { apps: [] },
+  );
+  try {
+    await using screen = await renderStore("store");
+    await screen.getByRole("tab", { name: "Mods" }).click();
+    const remove = screen.getByRole("button", { name: "Remove mod", exact: true });
+    await expect.element(remove).toBeVisible();
+    const catalog = screen.container.querySelector('[class~="group/store-mods"]')!;
+    expect(
+      remove.element().compareDocumentPosition(catalog) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await screen.getByRole("tab", { name: "Installed" }).click();
+    await expect.element(remove).toBeVisible();
+  } finally {
+    source.mockResolvedValue({ apps: [] });
+  }
+});
+
 it("sends each Discover View all link to its full list", async () => {
   await using screen = await renderStore("store");
   await screen.getByRole("button", { name: "View all mods" }).click();

@@ -55,6 +55,7 @@ import {
 } from "./ModCard";
 import { ModAction } from "./ModListing";
 import { useModReopenNotice } from "./ModReopenNotice";
+import { RevokedMods } from "./RevokedMods";
 import { ModRowsSkeleton } from "./StoreSkeleton";
 
 function useAppearanceMod() {
@@ -383,6 +384,7 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
           </Button>
         )}
       </div>
+      {available && !preparing && <RevokedMods key={app.id} appId={app.id} />}
       {browsing && searchable && (
         <InputGroup>
           <InputGroupAddon>
