@@ -904,8 +904,11 @@ async function dispatch(
     item.cancel();
     return false;
   }
-  // Also after a reconnect: a remembered account can fail the check too. The person then chooses.
-  if (!surviving && (await firstCheck(session, signal)) && !authorized(session)) resumed = false;
+  if (!surviving) {
+    await firstCheck(session, signal);
+    // Even an account chosen a moment ago can be signed out by now. The person then chooses again.
+    if (!authorized(session)) resumed = false;
+  }
   // The wait can outlast the choice. Only a turn that already carries it goes on. A new one, also
   // after a reply, a new model or a new sign-in, asks for what is still in time.
   if (!surviving) {
@@ -1273,18 +1276,17 @@ async function pause(
 /**
  * Right after a start the server repeats the sign-in it last saw. Nothing may be sent on that until
  * its first check answers. A check that takes too long does not hold up the install.
- * Resolves to whether it had to wait.
  */
 async function firstCheck(session: Session, signal: AbortSignal) {
   const environmentId = session.ref?.environmentId;
   const instanceId = session.model?.instanceId;
-  if (!environmentId || !instanceId) return false;
+  if (!environmentId || !instanceId) return;
   const checked = () =>
     !appAtomRegistry
       .get(environmentServerConfigsAtom)
       .get(environmentId)
       ?.providers.some((entry) => entry.instanceId === instanceId && entry.awaitingFirstCheck);
-  if (checked()) return false;
+  if (checked()) return;
   await waitForAtomValue({
     registry: appAtomRegistry,
     atom: environmentServerConfigsAtom,
@@ -1292,7 +1294,6 @@ async function firstCheck(session: Session, signal: AbortSignal) {
     signal,
     timeoutMs: 10_000,
   });
-  return true;
 }
 
 async function recheckConnection(session: Session, signal: AbortSignal) {

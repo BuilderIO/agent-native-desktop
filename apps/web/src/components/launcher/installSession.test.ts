@@ -667,6 +667,7 @@ it.each([
     api.wait.mockClear();
     api.wait.mockImplementationOnce(() => answer.promise);
     const install = startAppInstall("first-check", here);
+    using _install = { [Symbol.dispose]: () => install.cancel() };
     expect(await install.thread).toEqual(thread);
     api.providers = [remembered as never];
     const running = install.run(vi.fn());
@@ -698,6 +699,12 @@ it("leaves out a mod cancelled during the first sign-in check", async () => {
   api.sendTurn.mockReset();
   const kept = startAppInstall("first-check-batch", here, { modId: "kept", batchable: true });
   const dropped = startAppInstall("first-check-batch", here, { modId: "dropped", batchable: true });
+  using _installs = {
+    [Symbol.dispose]() {
+      kept.cancel();
+      dropped.cancel();
+    },
+  };
   await kept.thread;
   api.providers = [
     {
@@ -725,4 +732,42 @@ it("leaves out a mod cancelled during the first sign-in check", async () => {
   expect(context).not.toContain("dropped");
   kept.cancel();
   await Promise.all(running.map((run) => run.catch(() => {})));
+});
+
+it("asks again when a chosen account signs out while its mod waits for the chat", async () => {
+  using cleanup = new DisposableStack();
+  cleanup.defer(() => {
+    closeConnectAi();
+    api.wait.mockReset().mockResolvedValue(true);
+    api.sendTurn.mockReset();
+  });
+  api.connected = true;
+  const thread = scope("signed-out-in-queue");
+  api.createThread.mockResolvedValueOnce(thread);
+  api.sendTurn.mockReset();
+  const install = startAppInstall("signed-out-in-queue", here, { modId: "grid" });
+  cleanup.defer(() => install.cancel());
+  await install.thread;
+  api.connected = false;
+  const running = install.run();
+  const item = sessionForThread(thread)!.items[0]!;
+  await vi.waitFor(() => expect(item.proceed).toBeDefined());
+  item.proceed!();
+  await vi.waitFor(() => expect(readConnectAi()).toBeTruthy());
+  let queued = false;
+  api.wait.mockImplementation((async (input: { timeoutMs: number }) => {
+    // Only the wait for earlier work in the chat lasts this long before a turn is sent.
+    if (input.timeoutMs === 30 * 60_000) {
+      queued = true;
+      api.connected = false;
+    }
+    return true;
+  }) as never);
+  api.connected = true;
+  completeConnectAi("chatgpt", { instanceId: ProviderInstanceId.make("codex"), model: "test" });
+  await vi.waitFor(() => expect(queued && item.proceed).toBeTruthy());
+  expect(item.state).toBe("connecting");
+  expect(api.sendTurn).not.toHaveBeenCalled();
+  install.cancel();
+  expect(await running).toBe(false);
 });
