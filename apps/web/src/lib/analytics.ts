@@ -6,6 +6,7 @@ import { Schema } from "effect";
 import {
   type ClientTelemetryEventName,
   PublishIntentEntry,
+  StoreAppViewSource,
   DownloadReason,
   InstallAttempts,
   InstallRecovery,
@@ -156,6 +157,7 @@ const isInstallRecovery = Schema.is(InstallRecovery);
 const isDownloadReason = Schema.is(DownloadReason);
 const isInstallAttempts = Schema.is(InstallAttempts);
 const isPublishIntentEntry = Schema.is(PublishIntentEntry);
+const isStoreAppViewSource = Schema.is(StoreAppViewSource);
 const onboardingSources = new Set(["welcome", "settings", "connect_ai"]);
 const onboardingPlans = new Set(["chatgpt", "claude", "builder", "more_providers"]);
 const isModFailure = Schema.is(ReviewedFailure.fields.kind);
@@ -240,6 +242,8 @@ function sanitizeProperties(
         event.startsWith("desktop.publish_") &&
         !isPublishIntentEntry(trimmed)
       )
+        continue;
+      if (key === "source" && event.startsWith("desktop.store.") && !isStoreAppViewSource(trimmed))
         continue;
       if (key === "appId") {
         if (trimmed.startsWith("community:")) {

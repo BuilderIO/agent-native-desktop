@@ -1,4 +1,8 @@
-import { EnvironmentId, type TelemetryTrackInput } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  type ClientTelemetryProperties,
+  type TelemetryTrackInput,
+} from "@t3tools/contracts";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { StartupSlowError } from "../environments/primary/auth";
@@ -306,6 +310,22 @@ describe("desktop client analytics", () => {
     trackDesktopError("unhandled_rejection", { _tag: "PrivateCustomerNote" }, undefined, ENV_ID);
     expect(sent.map((input) => input.properties?.errorName)).toEqual(["Error", "unknown_error"]);
     expect(JSON.stringify(sent)).not.toContain("Private");
+  });
+
+  it("keeps typed searches and unknown sources out of Store browsing events", () => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    trackDesktopEvent(
+      "desktop.store.app_viewed",
+      { appId: "excalidraw", source: "featured" },
+      ENV_ID,
+    );
+    const typed = { storeTab: "apps", foundApps: false, source: "tax return", query: "tax return" };
+    trackDesktopEvent("desktop.store.searched", typed as ClientTelemetryProperties, ENV_ID);
+    expect(sent.map((input) => input.properties)).toEqual([
+      { appId: "excalidraw", source: "featured" },
+      { storeTab: "apps", foundApps: false },
+    ]);
   });
 
   it("keeps workspace slugs, encoded profiles and local app identifiers out of events", () => {

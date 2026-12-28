@@ -126,6 +126,14 @@ visiting hosted web without an authenticated connection does not count as produc
 - **Active users.** `distinct_id` is the stable per-install id, and PostHog person profiles stay
   off, so daily, weekly and monthly active installs and retention count distinct installs from
   `app_entered`, `pageview` or `server.boot.heartbeat`. Users stay anonymous until an account exists.
+- **Store browsing.** `desktop.store.viewed` counts a visible Apps & Mods tab (`storeTab`).
+  `desktop.store.app_viewed` counts an app page a person opened, with a closed `source`: the
+  `featured` rail, a category `highlight`, a `list` row, `search`, `related`, `my_apps`, `chat` (New
+  chat or an app chip) or `link`. Only a published Store app sends `appId`; Back sends nothing. Get
+  can be clicked without opening the page, so page views do not contain every install.
+  `desktop.store.searched` counts a search once typing stops for 1.5 seconds and never carries the
+  words. `foundApps` says whether a Store app matched, on Discover and Apps only; it ignores
+  community apps and mods. A workspace refresh can repeat a view, so compare distinct installs.
 - **Store Get.** `stage=agent_timeout` means the client stopped waiting for a terminal agent turn.
   Count the install separately. A receipt still verified at the deadline gives `desktop.app.installed`,
   a reported installer failure keeps `desktop.app.install_failed` and its category, and missing evidence
@@ -242,6 +250,7 @@ visiting hosted web without an authenticated connection does not count as produc
     false alarms in 3,039 ordinary messages on new free accounts. Paid accounts are not
     independently confirmed: it raised 3 in 391 on a reused test set, and at most 2 in 2,260 on
     rows that also set the cutoff.
+
 - <a id="follow-up-signal-labels"></a>**Follow-up signal labels.**
   [`PrecisionFollowUp`](../../apps/server/src/telemetry/PrecisionFollowUp.ts) adds three, to every
   event including `abstain`, so there is a rate per app.
