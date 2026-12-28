@@ -1532,13 +1532,14 @@ describe("BrowserSession", () => {
         const browserSessions = yield* BrowserSession.BrowserSession;
         const scope = JSON.stringify(["local", encodeAppProfileId("beta", "calendar-2")]);
         const partition = yield* browserSessions.getPartition(scope, true, "agent-native-app");
-        yield* browserSessions.getSession(scope, true, "agent-native-app");
-        const session = sessions.get(partition)!;
+        const session = yield* browserSessions.getSession(scope, true, "agent-native-app");
         const dispose = installGatewayOriginHeader(session, {
           origins: ["https://labs.agent-native.com"],
           boundPort: () => 41234,
         });
-        const [, listener] = session.webRequest.onBeforeSendHeaders.mock.calls.at(-1)!;
+        const [, listener] = sessions
+          .get(partition)!
+          .webRequest.onBeforeSendHeaders.mock.calls.at(-1)!;
         const send = (
           url: string,
           resourceType: string,
