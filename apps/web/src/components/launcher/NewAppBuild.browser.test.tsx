@@ -1,3 +1,4 @@
+import { ProjectId } from "@t3tools/contracts";
 import { renderLocalApp } from "./localAppLauncher.testkit";
 import { createNewApp } from "./library";
 import type { AppRouter } from "~/router";
@@ -44,6 +45,7 @@ const mock = vi.hoisted(() => ({
   remove: vi.fn(),
   buildThread: "",
   hasPreview: false,
+  github: null as "blocked" | "stopped" | null,
   preview: vi.fn(async () => ({ url: "data:text/html,<h1>Reading list</h1>" })),
 }));
 vi.mock("./sourceClient", async (original) => ({
@@ -53,6 +55,11 @@ vi.mock("./sourceClient", async (original) => ({
   source: async ({ action }: { action: string }) => {
     if (action === "create") return { workspace: "/projects/new-app", id: "reading" };
     if (action === "localWorkspace") return { workspace: "/projects/new-app" };
+    if (action === "localCheckImport") {
+      if (mock.github === "blocked")
+        throw new Error("This app revision was blocked and can’t be installed.");
+      return {};
+    }
     if (action === "localPreview") return mock.preview();
     if (action === "localSave") {
       mock.saves++;
@@ -71,6 +78,8 @@ vi.mock("./sourceClient", async (original) => ({
             draft: true,
             buildThread: mock.buildThread,
             hasPreview: mock.hasPreview,
+            githubImport: !!mock.github,
+            installChat: !!mock.github,
           },
         ],
       };
@@ -109,7 +118,9 @@ function setup() {
   mock.saves = 0;
   mock.buildThread = "";
   mock.hasPreview = false;
+  mock.github = null;
   mock.preview.mockReset();
+  mock.remove.mockClear();
   return {
     [Symbol.dispose]() {
       useComposerDraftStore.getState().clearDraftThread(draft);
@@ -319,6 +330,51 @@ it.each(["empty", "plan", "preview", "blocked"])(
     }
     expect(launcher.button("Resume").query()).toBeNull();
     expect(page.getByText("Build failed", { exact: true }).query()).toBeNull();
+  },
+);
+
+it.each(["stopped", "blocked"] as const)(
+  "reopens a %s GitHub import before its first preview after restart",
+  async (state) => {
+    using _fixture = setup();
+    const history = threadWithHistory("install-" + state, 1);
+    const ref = { environmentId: ENVIRONMENT_ID, threadId: history.id };
+    mock.github = state;
+    mock.buildThread = scopedThreadKey(ref);
+    await using launcher = await renderLocalApp(history);
+    using _binding = {
+      [Symbol.dispose]: provideEditableAppProject(async () => ({
+        project: {
+          ...readProject(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID))!,
+          id: ProjectId.make("import-workspace"),
+        },
+      })),
+    };
+    const run = { ...history.runs[0]!, status: "interrupted" as const };
+    await act(() => {
+      launchFakeThread({ ...history, runs: [run] });
+    });
+    expect(await waitForThreadShell(ref)).toBe(true);
+    await launcher.button("Daymark").click();
+    if (state === "blocked") {
+      await expect.element(page.getByText(/This version was blocked/)).toBeVisible();
+      await expect.element(launcher.button("Remove app")).toBeEnabled();
+      expect(launcher.button("Resume").query()).toBeNull();
+      await launcher.button("Remove app").click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Delete" }).click();
+      await vi.waitFor(() => expect(mock.remove).toHaveBeenCalledOnce());
+    } else {
+      await expect.element(launcher.button("Resume")).toBeEnabled();
+      await expect.element(launcher.button("Delete")).toBeEnabled();
+      expect(launcher.router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${history.id}`);
+      await launcher.button("Resume").click();
+      await vi.waitFor(() =>
+        expect(dispatchedCommands()).toContainEqual(
+          expect.objectContaining({ threadId: history.id, manualContinuationOfRunId: run.id }),
+        ),
+      );
+    }
+    expect(mock.preview).not.toHaveBeenCalled();
   },
 );
 

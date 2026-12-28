@@ -65,6 +65,7 @@ export function LauncherLanding() {
   }
   const editor = !appPaneHidden && !sideChat && tabs.find((tab) => tab.app.id === active);
   if (editor) {
+    if (isLocalApp(editor.app) && editor.app.blocked && !editor.app.saved) return null;
     return (
       <AppRecent
         key={editor.app.id}
@@ -162,6 +163,7 @@ function AppRecent({
       const recover = unfinished && bound ? (buildThread ?? null) : undefined;
       ref = await appThread(project, tab, name, entry, bound?.project.id, {
         buildThread: recover,
+        installChat: unfinished?.installChat,
         savedThread,
       });
       if (!current()) return;

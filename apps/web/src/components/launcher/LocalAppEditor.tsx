@@ -268,7 +268,10 @@ export function LocalAppEditor({
         }
       : null,
   );
-  const writing = !project?.isScratch && threadRuntimeIsActive(thread?.runtime);
+  const writing =
+    (!project?.isScratch ||
+      (!!app.installChat && !!threadRef && app.buildThread === scopedThreadKey(threadRef))) &&
+    threadRuntimeIsActive(thread?.runtime);
   const id = app.localId;
   const recovery = useSourceRecovery(app.id, "local-edit");
   const [checking, setChecking] = useState(false);
