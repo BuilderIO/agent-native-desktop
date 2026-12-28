@@ -112,8 +112,8 @@ it.each(["View progress", "View chat"])(
 
 it("keeps local drafts in their own galleries and omits unrelated setup views", () => {
   const saved = "figcraft:" + sourcePackages["figcraft-explode-layers"].patchId;
-  expect(modImages(saved)).toEqual([]);
-  expect(modImages("figcraft-explode-layers")).toEqual([]);
+  expect(modImages(saved)).toHaveLength(2);
+  expect(modImages(saved)).toEqual(modImages("figcraft-explode-layers"));
   const installed = "pdfcraft:" + sourcePackages["pdfcraft-find-duplicates"].patchId;
   expect(modIcon(installed)).toBeTruthy();
   expect(modIcon(installed)).toBe(modIcon("pdfcraft-find-duplicates"));

@@ -44,7 +44,6 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
 });
 
 it("gives each FigCraft, PDFCraft, Squoosh and openDAW mod its own card", () => {
-  expect(editorPatchIdea("figcraft", sourcePackages["figcraft-explode-layers"].patchId)).toBeNull();
   for (const [appId, expected] of [
     [
       "figcraft",
