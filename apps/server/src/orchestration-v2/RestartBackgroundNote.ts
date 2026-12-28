@@ -1,5 +1,4 @@
 import {
-  isDeliveredProviderTurn,
   latestProviderTurnForAttempt,
   type NodeId,
   type OrchestrationV2ConversationMessage,
@@ -16,7 +15,7 @@ import {
 import { subagentHoldsCompletion } from "@t3tools/provider-core/server/subagentProjection";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as DateTime from "effect/DateTime";
-import { latestRootProviderFailure, runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
+import { runRanAfter } from "@t3tools/shared/orchestrationV2ThreadError";
 
 type Work = OrchestrationV2RestartCancelledBackgroundWork;
 type Attempt = Pick<OrchestrationV2RunAttempt, "id" | "runId">;
@@ -485,53 +484,10 @@ export function delegatedTaskResultRun(
   return executing ?? awaited.find((run) => run.status === "queued") ?? awaited[0] ?? taskRuns[0];
 }
 
-/** The provider never accepted this continuation's prompt, so starting it again repeats nothing. */
-export function continuationFailedBeforePrompt(
-  run: Pick<OrchestrationV2Run, "status" | "activeAttemptId" | "restartContinuationOfRunId">,
-  providerTurns: ReadonlyArray<Pick<ProviderTurnState, "runAttemptId" | "promptDropped">>,
-): boolean {
-  return (
-    run.status === "failed" &&
-    run.restartContinuationOfRunId !== undefined &&
-    !providerTurns.some(
-      (turn) => turn.runAttemptId === run.activeAttemptId && isDeliveredProviderTurn(turn),
-    )
-  );
-}
-
-const CONTINUATION_START_RETRY_DELAYS_MS = [60_000, 180_000];
-
-/** Backoff before restarting a continuation that failed to start, or undefined to let it fail. */
-export function continuationStartRetryDelayMs(
-  run: OrchestrationV2Run,
-  projection: {
-    readonly runs: ReadonlyArray<OrchestrationV2Run>;
-    readonly providerTurns: ReadonlyArray<
-      Pick<ProviderTurnState, "runAttemptId" | "promptDropped">
-    >;
-    readonly turnItems: Parameters<typeof latestRootProviderFailure>[1];
-  },
-): number | undefined {
-  if (!continuationFailedBeforePrompt(run, projection.providerTurns)) return;
-  // These fail the same way however often they start.
-  const failureClass = latestRootProviderFailure(run, projection.turnItems)?.class;
-  if (
-    failureClass === "usage_limit" ||
-    failureClass === "permission_error" ||
-    failureClass === "validation_error"
-  )
-    return;
-  let failedStarts = 0;
-  for (
-    let current: OrchestrationV2Run | undefined = run;
-    current !== undefined && continuationFailedBeforePrompt(current, projection.providerTurns);
-    current = projection.runs.find(
-      (candidate) => candidate.id === current?.restartContinuationOfRunId,
-    )
-  )
-    failedStarts += 1;
-  return CONTINUATION_START_RETRY_DELAYS_MS[failedStarts - 1];
-}
+export {
+  continuationFailedBeforePrompt,
+  continuationStartRetryDelayMs,
+} from "@t3tools/shared/orchestrationV2ManualContinuation";
 
 export function latestRestartContinuation(
   runs: ReadonlyArray<OrchestrationV2Run>,

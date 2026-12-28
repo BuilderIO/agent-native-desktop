@@ -1,4 +1,5 @@
 {
+  "c1f97e561e0b1e41": "Serwer nie mógł ponowić tej tury. Wyślij nową wiadomość, aby kontynuować.",
   "bfd098a66013d361": "Zaznacz tekst do edycji. Zmiany pozostaną w tym panelu do czasu jego zamknięcia. Oryginał pozostanie bez zmian.",
   "1beb79320d0a5204": "Skopiuj transkrypcję z historii Handy lub tekst podyktowany w innej aplikacji. Wklej go tutaj, aby edytować kopię.",
   "90502c821a1ae25c": "Dyktowanie w Handy",
@@ -27008,6 +27009,9 @@
   "ae9dc69be8e166bd": "Use this chat to refine the name, icon or screenshots.",
   "9cd60b7f56606c37": "Poproś agenta o przygotowanie wpisu.",
   "bcd9ee33e2be39be": "Loading listing…",
+  "683cad58dee615da": "Przed publikacją dodaj oba zrzuty ekranu.",
+  "0b7cee7dd82f9d48": ["Przed publikacją dodaj zrzut ekranu nr ", ["number"], "."],
+  "2db7449e397e6c65": "Wróć do aplikacji",
   "0db31a4462efc443": "Submitted for review",
   "9558cd54266f932f": "Published",
   "9937459464bfb128": "Podstawowe sprawdzenia ukończone",

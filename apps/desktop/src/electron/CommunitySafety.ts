@@ -124,18 +124,23 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     return found;
   }
 
+  async function assertInstalledAllowed(
+    installed: readonly Pick<CommunityModOrigin, "sha" | "revision" | "finalSha">[],
+  ) {
+    if (!installed.length) return;
+    const list = await installedRevocations();
+    if (installed.some((origin) => isRevoked(list, origin)))
+      throw new Error("A mod was blocked. Remove it in Apps & Mods before opening this app.");
+  }
   return {
     check,
+    assertInstalledAllowed,
     /** Only the withdrawn-mod list. The full-source route leaves content blocking to an-mod. */
     checkRevoked,
     async assertAllowed(app: string) {
       await queue;
       const installed = (await read()).installed.filter((item) => item.app === app);
-      if (!installed.length) return;
-      const list = await installedRevocations();
-      if (installed.some((origin) => isRevoked(list, origin))) {
-        throw new Error("A mod was blocked. Remove it in Apps & Mods before opening this app.");
-      }
+      await assertInstalledAllowed(installed);
     },
     async pending(app: string) {
       await queue;

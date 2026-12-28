@@ -334,7 +334,6 @@ export function LauncherSurface({
     appPaneHidden,
     proposalMessage,
     proposalWorkspace,
-    proposalRevision,
     setupPage,
     sourceChat,
     opening,
@@ -781,13 +780,7 @@ export function LauncherSurface({
         ) : null}
         <div className="relative flex min-h-0 flex-1">
           {opening ? <AppLaunching id={opening.app.id} name={opening.app.name} /> : null}
-          {listing && active && (
-            <ReviewMod
-              key={`${proposalMessage}:${proposalRevision}`}
-              id={active}
-              workspace={listing}
-            />
-          )}
+          {listing && active && <ReviewMod id={active} workspace={listing} />}
           <div
             className={cn("relative min-h-0 min-w-0 flex-1 overflow-hidden", listing && "hidden")}
           >

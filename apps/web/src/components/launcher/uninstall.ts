@@ -4,6 +4,7 @@ import { forgetThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import {
   hasMacTools,
+  installedModFlags,
   isLocalApp,
   liveTab,
   opensWebsite,
@@ -22,6 +23,7 @@ import { uninstallQuitMessage } from "./launcherError";
 import { toastManager } from "../ui/toast";
 import { confirmDesktopAction } from "../desktopUpdate.toast";
 import { freezeFrames } from "./editionFreeze";
+import { enabledEditorModNames } from "./EditorRecommendations";
 import { hasLocalWebMods } from "./LocalWebMods";
 import { isExternalNativeApp, nativeExternalStatus } from "./nativeExternalClient";
 import { hasSource, source } from "./sourceClient";
@@ -271,7 +273,9 @@ async function confirmUninstall(
   if (currentChat && !currentChat()) return "declined";
   const unsaved = details?.unsaved || (isLocalApp(app) && !app.saved) ? "known" : dirty;
   if (unsaved === "known") return keepUnsaved(unsaved, app.name);
-  const names = details?.names?.every((name) => name?.trim()) ? details.names : undefined;
+  const names = details?.names?.every((name) => name?.trim())
+    ? [...enabledEditorModNames(app.id, installedModFlags(app.id)), ...details.names]
+    : undefined;
   const confirmed = await confirmDesktopAction({
     title: m(msg`Uninstall ${{ name: app.name }}?`),
     description:
