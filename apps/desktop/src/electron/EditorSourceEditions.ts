@@ -1028,7 +1028,19 @@ export function createEditorSourceEditions(
     return { appDir, stateFile, targetDir, dir, dist, changes, delta };
   }
 
-  const repairing = new Map<string, Promise<void>>();
+  // The first queued mutation and all readers share this startup step. Status
+  // never waits behind a long build, and a failed repair leaves the old record in force.
+  const startup = new Map<string, Promise<void>>();
+  function initialRepair(id: string) {
+    let ready = startup.get(id);
+    if (!ready) {
+      ready = Promise.resolve()
+        .then(() => options.community && appManager(id).repairUninstall())
+        .catch(() => undefined);
+      startup.set(id, ready);
+    }
+    return ready;
+  }
   function appManager(id: string) {
     const spec = requireSpec(id);
     const paths = appPaths(id);
@@ -1095,34 +1107,30 @@ export function createEditorSourceEditions(
       return state;
     }
 
-    async function read(): Promise<State | undefined> {
+    async function repairUninstall() {
       const state = await readStored();
       const community = options.community;
       const saved = state?.saved;
       const previous = state?.previous;
       const undo = state?.reviewedUndo;
-      if (!community || !state || state.pendingTree || !saved || !previous || !undo?.length)
-        return state;
-      let repair = repairing.get(id);
-      if (!repair) {
-        repair = (async () => {
-          if (id === "mailcraft") await options.beforeMailRepair?.();
-          const fixed = await recoverUninstall(
-            checkout(state.active),
-            community,
-            communityId,
-            saved,
-            previous,
-            undo,
-          ).catch(() => undefined);
-          if (fixed)
-            await writeState(state, { ...state, ...fixed }, (commit) =>
-              community.publish(communityId, fixed.saved, commit),
-            );
-        })().finally(() => repairing.delete(id));
-        repairing.set(id, repair);
-      }
-      await repair;
+      if (!community || !state || state.pendingTree || !saved || !previous || !undo?.length) return;
+      if (id === "mailcraft") await options.beforeMailRepair?.();
+      const fixed = await recoverUninstall(
+        checkout(state.active),
+        community,
+        communityId,
+        saved,
+        previous,
+        undo,
+      );
+      if (fixed)
+        await writeState(state, { ...state, ...fixed }, (commit) =>
+          community.publish(communityId, fixed.saved, commit),
+        );
+    }
+
+    async function read(): Promise<State | undefined> {
+      await initialRepair(id);
       return readStored();
     }
 
@@ -5317,6 +5325,7 @@ export function createEditorSourceEditions(
         return { workspace, node: await node };
       },
       proposalHost,
+      repairUninstall,
       sweepLeftovers,
       adapt: async (request: AdaptationRequest): ReturnType<typeof adaptSource> => {
         const existing = await read();
@@ -5509,7 +5518,7 @@ export function createEditorSourceEditions(
     }
     const signal = opts?.signal;
     if (signal?.aborted) return Promise.reject(signal.reason);
-    const prev = queues.get(id) ?? Promise.resolve();
+    const prev = queues.get(id) ?? initialRepair(id);
     const sweep = !swept.has(id);
     swept.add(id);
     const next = prev

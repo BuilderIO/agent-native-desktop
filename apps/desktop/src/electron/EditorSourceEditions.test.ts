@@ -4877,6 +4877,19 @@ it.each(["exact", "different"])(
       status: 200,
       json: { revoked },
     }));
+    if (source === "exact") {
+      const publish = vi.fn(async () => {
+        throw new Error("could not write repair");
+      });
+      const failing = makeMgr({ ...restarted, publish });
+      const [status, version] = await Promise.all([failing.status(id), failing.modVersion(id)]);
+      expect(status.prepared).toBe(true);
+      expect(version).toBe(state.saved.id);
+      await expect(failing.activeDist(id)).resolves.toMatchObject({ id: state.saved.id });
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(await NodeFSP.readFile(file, "utf8"))).toEqual(state);
+      await expect(restarted.assertAllowed(id)).rejects.toThrow("blocked");
+    }
     const cold = makeMgr(restarted);
     const [active, passive, blocked] = await Promise.all([
       cold.activeDist(id),

@@ -1483,6 +1483,14 @@ it("repairs an old T3 uninstall with only the separate installed list", async ()
     status: 200,
     json: { revoked: [patchSha(addition())] },
   }));
+  const failing = createSourceEditions(root.path, pin, undefined, {
+    ...safety,
+    publish: async () => {
+      throw new Error("repair failed");
+    },
+  });
+  await expect(failing.phoneVersion()).resolves.toBeDefined();
+  await expect(safety.assertAllowed("t3")).rejects.toThrow("blocked");
   const cold = createSourceEditions(root.path, pin, undefined, safety);
   expect((await cold.personalEdition()).origins?.map((row) => row.sha)).toEqual([
     installed[0]!.sha,
@@ -1782,6 +1790,15 @@ it.each(["Undo", "Undo with stale installed record", "fallback"])(
       const clean = await updated.current();
       expect(clean).not.toBe(dir);
       await NodeFSP.writeFile(NodePath.join(clean!, "index.html"), "damaged");
+      const offline = createSourceEditions(
+        root.path,
+        pin,
+        undefined,
+        createCommunitySafety(root.path, async () => {
+          throw new Error("offline");
+        }),
+      );
+      await expect(offline.current()).resolves.toBeUndefined();
       await expect(updated.current()).rejects.toThrow("blocked");
     }
     expect(await updated.phoneVersion()).toBe(before);

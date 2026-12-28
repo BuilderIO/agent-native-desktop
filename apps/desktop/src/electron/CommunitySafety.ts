@@ -113,7 +113,8 @@ export function createCommunitySafety(
         // A same-tree restore replaces only metadata and retains its edition id.
         if (
           saved?.id === change.edition &&
-          JSON.stringify(saved?.origins ?? []) === JSON.stringify(change.origins)
+          // A legacy edition without origins is not proof that a repair committed.
+          JSON.stringify(saved ? saved.origins : []) === JSON.stringify(change.origins)
         )
           select(ledger, change.app, change.origins, change.consumed);
       }

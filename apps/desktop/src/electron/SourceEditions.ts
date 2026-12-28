@@ -24,7 +24,11 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
-import type { CommunityModOrigin, CommunityVersions } from "./CommunitySafety.ts";
+import {
+  ModCheckUnavailable,
+  type CommunityModOrigin,
+  type CommunityVersions,
+} from "./CommunitySafety.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -105,6 +109,7 @@ class MissingVitePlusRuntime extends Schema.TaggedError<MissingVitePlusRuntime>(
   "MissingVitePlusRuntime",
   { message: Schema.String },
 ) {}
+const isModCheckUnavailable = Schema.is(ModCheckUnavailable);
 const isMissingVitePlusRuntime = Schema.is(MissingVitePlusRuntime);
 
 function missingVitePlusRuntime(output: string) {
@@ -277,28 +282,28 @@ export function createSourceEditions(
     }
     return state;
   }
-  let repairing: Promise<void> | undefined;
-  async function read(): Promise<State> {
+  // First in the mutation queue, also when a status read starts it.
+  let startup: Promise<void> | undefined;
+  function initialRepair() {
+    return (startup ??= repairUninstall().catch(() => undefined));
+  }
+  async function repairUninstall() {
+    if (!community) return;
     const state = await readStored();
     const { saved, previous, reviewedUndo } = state;
-    if (!community || state.pendingTree || !saved || !previous || !reviewedUndo?.length)
-      return state;
-    repairing ??= recoverUninstall(
+    if (state.pendingTree || !saved || !previous || !reviewedUndo?.length) return;
+    const fixed = await recoverUninstall(
       checkout(state.active),
       community,
       "t3",
       saved,
       previous,
       reviewedUndo,
-    )
-      .catch(() => undefined)
-      .then(async (fixed) => {
-        if (fixed) await writeState(state, { ...state, ...fixed }, true);
-      })
-      .finally(() => {
-        repairing = undefined;
-      });
-    await repairing;
+    );
+    if (fixed) await writeState(state, { ...state, ...fixed }, true);
+  }
+  async function read(): Promise<State> {
+    await initialRepair();
     return readStored();
   }
   async function writeState(
@@ -1217,10 +1222,10 @@ export function createSourceEditions(
       };
     },
   }));
-  let tail = Promise.resolve();
+  let tail: Promise<void> | undefined;
   function serial<A extends unknown[], T>(fn: (...args: A) => Promise<T>) {
     return (...args: A) => {
-      const result = tail.then(() => fn(...args));
+      const result = (tail ?? initialRepair()).then(() => fn(...args));
       tail = result.then(
         () => undefined,
         () => undefined,
@@ -1405,7 +1410,14 @@ export function createSourceEditions(
             () => false,
           ))
         ) {
-          if (edition === previous && saved) await community?.checkFallback("t3", edition, saved);
+          if (edition === previous && saved) {
+            try {
+              await community?.checkFallback("t3", edition, saved);
+            } catch (error) {
+              if (isModCheckUnavailable(error)) return undefined;
+              throw error;
+            }
+          }
           return dist(edition);
         }
       }
