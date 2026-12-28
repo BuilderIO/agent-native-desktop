@@ -85,8 +85,8 @@ type Runtime = {
 import {
   formatLauncherError,
   mailCraftQuitMessage,
-  openWhisprRefusal,
-  openWhisprRefusalMessage,
+  nativeInstallRefusal,
+  nativeInstallRefusalMessage,
   nativeRemovalBlocked,
   uninstallQuitMessage,
 } from "./launcherError";
@@ -2640,7 +2640,7 @@ export async function acquire(
 ) {
   if (typeof input !== "string" && "install" in input) {
     const { install } = input;
-    let failureReason: "spaceFailed" | "downloadFailed" | ReturnType<typeof openWhisprRefusal>;
+    let failureReason: "spaceFailed" | "downloadFailed" | ReturnType<typeof nativeInstallRefusal>;
     const done = await runStoreInstall(
       app.id,
       install,
@@ -2658,7 +2658,7 @@ export async function acquire(
         if (result.status === "failed") {
           if (result.detail === installHints.space) failureReason = "spaceFailed";
           else if (result.detail === installHints.download) failureReason = "downloadFailed";
-          else failureReason = openWhisprRefusal(app.id, result.detail);
+          else failureReason = nativeInstallRefusal(app.id, result.detail);
         }
         return result;
       },
@@ -3265,10 +3265,10 @@ export async function acquire(
         issue = installSummary;
         repairable = false;
       }
-      const refusal = openWhisprRefusal(app.id, detail);
+      const refusal = nativeInstallRefusal(app.id, detail);
       if (refusal) {
         issue = detail;
-        installSummary = openWhisprRefusalMessage(refusal);
+        installSummary = nativeInstallRefusalMessage(refusal);
         repairable = false;
       }
       if (nativeMailCraft(app.id) && detail === mailCraftQuitMessage()) {
@@ -3286,7 +3286,9 @@ export async function acquire(
       });
     }
     if (!stillHere()) return "superseded" as const;
-    const reason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
+    const rawReason = formatLauncherError(error, m(msg("Could not open this app. Try again.")));
+    const blocked = nativeInstallRefusal(app.id, rawReason);
+    const reason = blocked ? nativeInstallRefusalMessage(blocked) : rawReason;
     patch({
       error:
         app.id === t3App.id &&

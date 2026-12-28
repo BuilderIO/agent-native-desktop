@@ -10,6 +10,64 @@ export function mailCraftBlocked(id: string, error: unknown) {
   return id === "mailcraft" && formatLauncherError(error, "") === mailCraftQuitMessage();
 }
 
+function handyRefusal(id: string, detail: string | undefined) {
+  if (id !== "handy") return;
+  if (
+    detail ===
+    "Quit Handy and move native-apps/handy/profile to a safe place to keep your earlier files. Then try again."
+  )
+    return "handyEarlier" as const;
+  if (
+    detail ===
+    "A newer Handy used this library. Update Agent-Native or install the latest Handy from its publisher."
+  )
+    return "handyNewer" as const;
+  if (detail === "Handy has changed. Keep your current version and update Agent-Native.")
+    return "handyChanged" as const;
+  if (
+    detail ===
+    "Agent-Native found a separate Handy library. Use the copy that created it to keep your history and settings."
+  )
+    return "handyLibrary" as const;
+  if (detail === "Quit Handy first, then try again in Agent-Native.")
+    return "handyRunning" as const;
+  if (
+    detail ===
+    "Handy is already installed outside Agent-Native. Use that copy to keep your login settings unchanged."
+  )
+    return "handyPersonal" as const;
+}
+
+function handyMessage(reason: NonNullable<ReturnType<typeof handyRefusal>>) {
+  if (reason === "handyEarlier")
+    return m(
+      msg(
+        "Quit Handy and move native-apps/handy/profile to a safe place to keep your earlier files. Then try again.",
+      ),
+    );
+  if (reason === "handyNewer")
+    return m(
+      msg(
+        "A newer Handy used this library. Update Agent-Native or install the latest Handy from its publisher.",
+      ),
+    );
+  if (reason === "handyChanged")
+    return m(msg("Handy has changed. Keep your current version and update Agent-Native."));
+  if (reason === "handyLibrary")
+    return m(
+      msg(
+        "Agent-Native found a separate Handy library. Use the copy that created it to keep your history and settings.",
+      ),
+    );
+  return reason === "handyRunning"
+    ? m(msg("Quit Handy first, then try again in Agent-Native."))
+    : m(
+        msg(
+          "Handy is already installed outside Agent-Native. Use that copy to keep your login settings unchanged.",
+        ),
+      );
+}
+
 export function nativeRemovalBlocked(app: { id: string; name: string }, error: unknown) {
   if (mailCraftBlocked(app.id, error)) return true;
   const detail = formatLauncherError(error, "");
@@ -37,7 +95,8 @@ export function uninstallQuitMessage(app: { id: string; name: string }) {
 }
 
 // Only these exact host refusals are safe to show in place of a generic install failure.
-export function openWhisprRefusal(id: string, detail: string | undefined) {
+export function nativeInstallRefusal(id: string, detail: string | undefined) {
+  if (id === "handy") return handyRefusal(id, detail);
   if (id !== "openwhispr") return;
   if (
     detail ===
@@ -48,9 +107,18 @@ export function openWhisprRefusal(id: string, detail: string | undefined) {
     return "openWhisprNewer" as const;
 }
 
-export function openWhisprRefusalMessage(
-  reason: NonNullable<ReturnType<typeof openWhisprRefusal>>,
+export function nativeInstallRefusalMessage(
+  reason: NonNullable<ReturnType<typeof nativeInstallRefusal>>,
 ) {
+  if (
+    reason === "handyRunning" ||
+    reason === "handyPersonal" ||
+    reason === "handyEarlier" ||
+    reason === "handyNewer" ||
+    reason === "handyChanged" ||
+    reason === "handyLibrary"
+  )
+    return handyMessage(reason);
   return reason === "openWhisprRunning"
     ? m(
         msg(
