@@ -1,5 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Electron owns the bundled CoreMIDI helper.
-// oxlint-disable effecttsgo/global-timers -- Bound the native startup handshake.
+// oxlint-disable effecttsgo/global-timers -- Bound native startup and renderer acknowledgements.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 import type * as Electron from "electron";
@@ -24,14 +24,24 @@ export function startOpenDawMidi(
     let ready = false;
     let closed = false;
     let buffer = "";
-    let waiting = false;
-    const timeout = setTimeout(stop, 5000);
+    const ipc = contents.ipc;
+    let waiting: "connected" | "consumed" | undefined;
+    let deadline: number | undefined;
+    let timeout = setTimeout(stop, 5000);
+    function waitFor(reply: "connected" | "consumed") {
+      waiting = reply;
+      clearTimeout(timeout);
+      // One deadline for a backlog, even if individual acknowledgements keep arriving.
+      deadline ??= performance.now() + 1500;
+      timeout = setTimeout(stop, Math.max(0, deadline - performance.now()));
+    }
     function stop() {
       if (closed) return;
       closed = true;
       clearTimeout(timeout);
       signal.removeEventListener("abort", stop);
-      contents.ipc.off("opendaw-midi-consumed", resume);
+      ipc.off("opendaw-midi-connected", connected);
+      ipc.off("opendaw-midi-consumed", consumed);
       if (child.exitCode === null) child.kill();
       if (ready && !signal.aborted) {
         disconnected();
@@ -39,14 +49,30 @@ export function startOpenDawMidi(
       }
       resolve(false);
     }
-    function resume(event: Electron.IpcMainEvent) {
-      if (!waiting || !event.senderFrame || event.senderFrame !== contents.mainFrame) return;
-      waiting = false;
+    function connected(event: Electron.IpcMainEvent) {
+      resume(event, "connected");
+    }
+    function consumed(event: Electron.IpcMainEvent) {
+      resume(event, "consumed");
+    }
+    function resume(event: Electron.IpcMainEvent, reply: "connected" | "consumed") {
+      if (
+        closed ||
+        waiting !== reply ||
+        contents.isDestroyed() ||
+        !event.senderFrame ||
+        event.senderFrame !== contents.mainFrame
+      )
+        return;
+      if (deadline !== undefined && performance.now() >= deadline) return stop();
+      clearTimeout(timeout);
+      waiting = undefined;
       drain();
     }
     // Keep one batch in flight. The pipe backs up instead of accumulating renderer IPC.
     function drain() {
-      if (closed) return;
+      if (closed || waiting) return;
+      if (contents.isDestroyed()) return stop();
       const batch: number[][] = [];
       while (batch.length < 128) {
         const end = buffer.indexOf("\n");
@@ -60,9 +86,10 @@ export function startOpenDawMidi(
         if (!ready) {
           if (line !== "ready" || !current()) return stop();
           ready = true;
-          clearTimeout(timeout);
+          // Keep even same-chunk notes paused until the guest has opened the input.
+          waitFor("connected");
           resolve(true);
-          continue;
+          return;
         }
         if (!/^\d{3} \d{1,3}( \d{1,3})?$/.test(line)) return stop();
         const data = line.split(" ").map(Number);
@@ -75,14 +102,17 @@ export function startOpenDawMidi(
           return stop();
         batch.push(data);
       }
-      if (batch.length === 0) child.stdout.resume();
-      else {
-        waiting = true;
+      if (batch.length === 0) {
+        if (!child.stdout.readableLength) deadline = undefined;
+        child.stdout.resume();
+      } else {
+        waitFor("consumed");
         contents.send("opendaw-midi-message", batch);
       }
     }
     signal.addEventListener("abort", stop, { once: true });
-    contents.ipc.on("opendaw-midi-consumed", resume);
+    ipc.on("opendaw-midi-connected", connected);
+    ipc.on("opendaw-midi-consumed", consumed);
     child.once("error", stop);
     child.once("exit", stop);
     child.stdout.once("error", stop);

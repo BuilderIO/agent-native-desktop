@@ -13,7 +13,7 @@ if (process.isMainFrame) {
 
 if (process.isMainFrame && globalThis.location?.origin === "https://opendaw.invalid") {
   const receive = contextBridge.executeInMainWorld({
-    func: (request: () => Promise<boolean>) => {
+    func: (request: () => Promise<boolean>, confirm: () => void) => {
       const input = Object.assign(new EventTarget(), {
         id: "core-midi",
         type: "input",
@@ -32,17 +32,20 @@ if (process.isMainFrame && globalThis.location?.origin === "https://opendaw.inva
       function dispatch(bytes: number[]) {
         input.dispatchEvent(new MIDIMessageEvent("midimessage", { data: new Uint8Array(bytes) }));
       }
+      let generation = 0;
       function connected(active: boolean) {
-        if (active === (input.state === "connected")) return;
+        const changed = active !== (input.state === "connected");
         if (active) {
           access.inputs.set(input.id, input);
         } else {
+          generation++;
           for (const channel of sustain) dispatch([0xb0 | channel, 64, 0]);
           for (const note of notes) dispatch([0x80 | (note >> 7), note & 127, 0]);
           sustain.clear();
           notes.clear();
           access.inputs.clear();
         }
+        if (!changed) return;
         input.state = active ? "connected" : "disconnected";
         input.connection = active ? "open" : "closed";
         for (const target of [input, access]) {
@@ -51,15 +54,23 @@ if (process.isMainFrame && globalThis.location?.origin === "https://opendaw.inva
       }
       Object.defineProperty(navigator, "requestMIDIAccess", {
         value: async (options?: { sysex?: boolean }) => {
-          if (options?.sysex || !(await request())) {
+          const attempt = generation;
+          if (options?.sysex || !(await request()) || attempt !== generation) {
             throw new DOMException("MIDI input was not allowed", "NotAllowedError");
           }
-          connected(true);
+          if (input.state !== "connected") {
+            connected(true);
+            // Let the caller subscribe before the first MIDI message arrives.
+            window.setTimeout(() => {
+              if (attempt === generation) confirm();
+            }, 0);
+          }
           return access;
         },
       });
       return (batch: number[][] | null) => {
         if (!batch) return connected(false);
+        if (input.state !== "connected") return;
         for (const bytes of batch) {
           const status = bytes[0]! & 0xf0;
           const channel = bytes[0]! & 15;
@@ -74,7 +85,10 @@ if (process.isMainFrame && globalThis.location?.origin === "https://opendaw.inva
         }
       };
     },
-    args: [() => ipcRenderer.invoke("opendaw-midi-input").catch(() => false)],
+    args: [
+      () => ipcRenderer.invoke("opendaw-midi-input").catch(() => false),
+      () => ipcRenderer.send("opendaw-midi-connected"),
+    ],
   });
   ipcRenderer.on("opendaw-midi-disconnected", () => receive(null));
   ipcRenderer.on("opendaw-midi-message", (_, batch: number[][]) => {
