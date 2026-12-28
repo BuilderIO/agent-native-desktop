@@ -105,7 +105,7 @@ import { serverEnvironment } from "~/state/server";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
 import { useRouter } from "@tanstack/react-router";
-import { useContext, useEffect, useEffectEvent, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import { previewEnvironment } from "~/state/preview";
 
 const decodeInput = Schema.decodeUnknownSync(
@@ -197,13 +197,14 @@ export function WorkspaceAppAutomation({
   }, [githubImport, visibleThreadId]);
   const isVisible = useEffectEvent((threadId: string) => visibleThreadId === threadId);
   const [chats] = useState(createShownChats);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- releases desktop requests waiting for the person to return to their chat
-  useEffect(() => {
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Record departure at commit before pending Connect AI callbacks can deliver into the old chat.
+  useLayoutEffect(() => {
     chats.show(
       environmentId && visibleThreadId
         ? scopeThreadRef(environmentId, ThreadId.make(visibleThreadId))
         : null,
     );
+    return () => chats.show(null);
   }, [chats, environmentId, visibleThreadId]);
   const registry = useContext(RegistryContext);
   const router = useRouter();
@@ -248,7 +249,7 @@ export function WorkspaceAppAutomation({
             const tagged = isCanvasDiscussion(request.threadId);
             const allowed =
               permitsBackgroundTool(installThread, input) &&
-              (!tagged || (!!request.canvasRunId && CANVAS_OPERATIONS.has(input.operation)));
+              (!tagged || (!!request.canvasRunId && input.operation === "readElements"));
             const currentPost = () => {
               const shell = readThreadShell(installThread);
               if (
@@ -277,6 +278,7 @@ export function WorkspaceAppAutomation({
               (scene === undefined || scene === editorScene());
             if (
               allowed &&
+              !tagged &&
               ((input.operation === "acquireApp" && !isInstallThread(installThread)) ||
                 // Setup starts only with its chat and editor on screen; leaving within the first
                 // seconds must defer it to the return, not fail it.

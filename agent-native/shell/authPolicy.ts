@@ -70,8 +70,22 @@ export function appAuthOrigin(session: object): string | undefined {
 export function isAuthAppSession(session: object): boolean {
   return appAuthOrigin(session) !== undefined;
 }
-export function isInitialPopupUrl(url: string, origin = CRM_ORIGIN): boolean {
-  return isAuthOrigin(origin) && url === `${origin}/_agent-native/oauth/popup`;
+export function isInitialPopupUrl(url: string, origin = CRM_ORIGIN, parentUrl?: string): boolean {
+  if (!isAuthOrigin(origin)) return false;
+  if (url === `${origin}/_agent-native/oauth/popup`) return true;
+  if (!parentUrl) return false;
+  const basePath = appBasePath(parentUrl, origin);
+  if (basePath === undefined) return false;
+  const target = URL.parse(url);
+  if (!target || target.origin !== origin || target.username || target.password || target.hash)
+    return false;
+  if (!target.pathname.startsWith(basePath + "/")) return false;
+  const path = target.pathname.slice(basePath.length);
+  const provider = /^\/_agent-native\/connections\/oauth\/([a-z0-9_-]+)\/start$/.exec(path)?.[1];
+  // Google-backed providers use the system-browser handoff and root callback.
+  return (
+    !!provider && provider !== "gmail" && provider !== "bigquery" && !provider.startsWith("google_")
+  );
 }
 const POPUP_WAITING_PATH = "/_agent-native/oauth/popup";
 const BUILDER_CONNECT_PATH = "/_agent-native/builder/connect";
