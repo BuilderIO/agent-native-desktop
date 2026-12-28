@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Git index transactions, Node child processes and atomic edition publication in Electron.
 import * as Schema from "effect/Schema";
+import { buildSlots } from "./buildSlots.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 import {
   adaptedChange,
@@ -128,7 +129,12 @@ async function checkDirectory(path: string) {
     throw new Error(`Expected a managed directory at ${path}.`);
 }
 
-export function createSourceEditions(root: string, pin: string = t3Guest.revision) {
+export function createSourceEditions(
+  root: string,
+  pin: string = t3Guest.revision,
+  onWaiting: (waiting: boolean) => void = () => {},
+) {
+  const queued = new AbortController();
   if (!commit.test(pin)) throw new Error("Expected a pinned T3 commit.");
   const home = NodePath.join(root, "home");
   const temp = NodePath.join(root, "tmp");
@@ -563,7 +569,12 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       await replace(revision, result);
       return result;
     }
-    async function build(before: string, latest: string | undefined, mods: readonly AdaptedMod[]) {
+    async function build(
+      before: string,
+      latest: string | undefined,
+      mods: readonly AdaptedMod[],
+      signal?: AbortSignal,
+    ) {
       const text = await patch(revision, before);
       const stage = await NodeFSP.mkdtemp(NodePath.join(root, "edition-"));
       const candidate = {
@@ -572,7 +583,18 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
         sourceDigest: NodeCrypto.hash("sha256", text),
       };
       try {
-        await run(web, vp, ["build", "--outDir", dist(candidate)]);
+        try {
+          await buildSlots.run(
+            () => {
+              onWaiting(false);
+              return run(web, vp, ["build", "--outDir", dist(candidate)]);
+            },
+            signal ? AbortSignal.any([signal, queued.signal]) : queued.signal,
+            () => onWaiting(true),
+          );
+        } finally {
+          onWaiting(false);
+        }
         await NodeFSP.rm(repair, { force: true });
         if (!(await exists(NodePath.join(dist(candidate), "index.html")))?.isFile())
           throw new Error("T3 build did not produce index.html.");
@@ -1145,7 +1167,7 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
       verify,
       publish,
       build: async (tree, delta) => ({
-        ...(await repo.build(tree, delta, resolved.mods)),
+        ...(await repo.build(tree, delta, resolved.mods, change.signal)),
         order: [...new Set(order)],
       }),
       retire: (edition) => NodeFSP.rm(dir(edition), { recursive: true, force: true }),
@@ -1158,6 +1180,8 @@ export function createSourceEditions(root: string, pin: string = t3Guest.revisio
     return installed && dist(installed);
   }
   return {
+    /** Drops builds that have not started. A running build finishes. */
+    stopQueuedBuilds: () => queued.abort(),
     adapt: mutation(async (request: AdaptationRequest): ReturnType<typeof adaptSource> => {
       const state = await recover(await read());
       if (!state || state.preview || state.pendingTree)

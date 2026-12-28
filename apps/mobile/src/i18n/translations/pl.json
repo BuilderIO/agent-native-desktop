@@ -15467,6 +15467,11 @@
     ["usage"],
     ". macOS może wliczać tę pamięć do zużycia Agent-Native."
   ],
+  "d403348d10303b67": [
+    "Instalowanie lub działanie aplikacji i modów zajmuje rdzenie procesora (około ",
+    ["cores"],
+    "), więc agenci i kompilacje działają wolno."
+  ],
   "e28a7704624db93b": [["target"], " is not online in Agent-Native."],
   "d28e2886615166c0": "Start Agent-Native there, then reconnect to link without a pairing code.",
   "8249fadcbf6442ae": [
