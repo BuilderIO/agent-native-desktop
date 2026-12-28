@@ -225,11 +225,7 @@ export function NativeReloadBar({
         <RotateCwIcon aria-hidden className={busy ? "motion-safe:animate-spin" : undefined} />
         {busy ? gt`Reloading…` : gt`Reload ${{ name }}`}
         {pending && !busy ? (
-          <span
-            aria-hidden
-
-            className="size-1.5 rounded-full bg-primary"
-          />
+          <span aria-hidden className="size-1.5 rounded-full bg-primary" />
         ) : null}
       </Button>
       {pending ? (
