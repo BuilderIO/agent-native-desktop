@@ -857,7 +857,7 @@ export function createSourceLauncher(
     ...(transport ? { transport } : {}),
     cacheDir: root,
   });
-  const cli = createCliApps();
+  const cli = createCliApps(undefined, safety);
   const usage = createAppUsage(root);
   const check = () => void github.checkUpdates(usage.recent).catch(() => {});
   // oxlint-disable-next-line effecttsgo/global-timers -- The polling timer belongs to the launcher and stops on disposal.
