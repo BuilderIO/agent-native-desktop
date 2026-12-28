@@ -40,6 +40,8 @@
   "c0d7dd6fa0aaa327": "Verifique as legendas e salve em WebVTT. Os tempos do SRT podem ser imprecisos. A ferramenta os preserva.",
   "8718fddf0088886c": "O OpenWhispr requer um Mac com Apple Silicon e macOS 12 ou posterior. A opção “Obter” baixa o app (376 MB). A configuração requer acesso ao microfone, mesmo para importar arquivos. Para transcrever localmente, baixe um modelo de voz no OpenWhispr (cerca de 556 MB para o Ribbon 1).",
   "29324e500033b81e": "Este perfil precisa de uma versão mais recente do OpenWhispr. As duas ferramentas estão desativadas.",
+  "6001dd92cb7c0e4d": "Este mod foi bloqueado e não pode ser instalado.",
+  "2e900176b4eb0504": "Um mod foi bloqueado. Remova-o em Apps e mods antes de abrir este aplicativo.",
   "95ba34741e361ff6": "O botão de atualização do OpenWhispr não pode instalar atualizações aqui. Atualize o Agent-Native.",
   "58eadeec20c78134": "As duas cópias do OpenWhispr compartilham itens das Chaves. Apagar os dados locais em uma delas pode impedir o uso das chaves de API e das credenciais salvas nas duas.",
   "fac2c43fbd3dcdc6": "Primeiro, encerre o OpenWhispr e desinstale-o pelo Agent-Native. Deixe a opção “Launch at login” desativada no OpenWhispr.",

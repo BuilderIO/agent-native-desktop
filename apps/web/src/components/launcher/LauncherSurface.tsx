@@ -11,6 +11,7 @@ import { readPrimaryEnvironmentId } from "~/state/environments";
 import { ReviewMod } from "./CommunityMods";
 import { currentAppCaptureTarget, registerAppCaptureTarget } from "@agent-native/shell";
 import { ModNotifications } from "./ModActivity";
+import { BlockedAppInPane, RevokedMods } from "./RevokedMods";
 import {
   useLayoutEffect,
   useSyncExternalStore,
@@ -51,6 +52,7 @@ import {
   isNativeApp,
   setPickerOpen,
   isChatShown,
+  editionTabs,
   liveTab,
   tabGeneration,
   setTabEdition,
@@ -618,6 +620,20 @@ export function LauncherSurface({
   // A saved app that is still starting already owns the saved split, so the chat never fills the window.
   const show =
     (!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening;
+  const editionId = tab?.app.id.startsWith("photo-copy-") ? "photocraft" : tab?.app.id;
+  const warningApp =
+    show &&
+    tab &&
+    !opening &&
+    !workspaceApp &&
+    !listing &&
+    !drawer &&
+    !pickerOpen &&
+    editionId &&
+    (editionId === "t3" || isSourceEditableEditor(editionId)) &&
+    editionTabs(editionId).includes(tab)
+      ? editionId
+      : undefined;
   const session = useSyncExternalStore(subscribeInstalls, () =>
     thread ? sessionForThread(thread)?.snapshot : undefined,
   );
@@ -748,7 +764,7 @@ export function LauncherSurface({
                     : null
               }
             >
-              {children}
+              <BlockedAppInPane value={warningApp}>{children}</BlockedAppInPane>
             </LauncherSetupContext>
           </LauncherSideChatContext>
         </div>
@@ -779,6 +795,17 @@ export function LauncherSurface({
             }
           />
         ) : null}
+        {warningApp && tab && (
+          <div data-app-warning="">
+            <RevokedMods
+              key={tab.app.id}
+              appId={warningApp}
+              {...(warningApp === tab.app.id && {
+                onRestored: () => void reloadEdition(warningApp),
+              })}
+            />
+          </div>
+        )}
         <div className="relative flex min-h-0 flex-1">
           {opening ? <AppLaunching id={opening.app.id} name={opening.app.name} /> : null}
           {listing && active && (

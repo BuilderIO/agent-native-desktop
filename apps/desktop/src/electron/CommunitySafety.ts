@@ -75,7 +75,16 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     value.every((item) => typeof item === "string" && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(item))
       ? value
       : undefined;
-  async function revoked() {
+  let reading: Promise<Set<string>> | undefined;
+  let recent: { tokens: Set<string>; expires: number } | undefined;
+  function revoked() {
+    reading ??= fetchRevocations().finally(() => {
+      reading = undefined;
+    });
+    return reading;
+  }
+  async function fetchRevocations() {
+    recent = undefined;
     const value = await request("GET", reviewPath + "/revocations").catch((error: unknown) => {
       throw new Error(failed, { cause: error });
     });
@@ -85,7 +94,9 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
     if (!tokens) throw Object.assign(new Error(failed), { invalidRevocations: true });
     // Best effort: the fresh list still gates this operation when the cache write fails.
     await update((ledger) => void (ledger.lastRevoked = tokens)).catch(() => {});
-    return new Set(tokens);
+    const result = new Set(tokens);
+    recent = { tokens: result, expires: performance.now() + 60_000 };
+    return result;
   }
   async function installedRevocations() {
     try {
@@ -154,6 +165,11 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
           { ...origin, app, ...(edition ? { edition } : {}) },
         ];
       }),
+    removed: (app: string) =>
+      update((ledger) => {
+        delete ledger.pending[app];
+        ledger.installed = ledger.installed.filter((row) => row.app !== app);
+      }),
     rolledBack: (app: string, edition: string) =>
       update((ledger) => {
         ledger.installed = ledger.installed.filter(
@@ -165,12 +181,15 @@ export function createCommunitySafety(root: string, transport?: CommunityTranspo
       await queue;
       const installed = (await read()).installed.filter((row) => !appId || row.app === appId);
       if (!installed.length) return [];
-      const list = await installedRevocations();
+      // Only display queries reuse a recent answer. Launch and install still check again.
+      const list =
+        recent && performance.now() < recent.expires ? recent.tokens : await installedRevocations();
       const versions = new Map<string, string | undefined>();
       for (const row of installed)
-        if (isRevoked(list, row)) versions.set(row.app, await current(row.app));
+        if (isRevoked(list, row) && !versions.has(row.app))
+          versions.set(row.app, await current(row.app));
       return installed.flatMap((row, index) =>
-        isRevoked(list, row)
+        isRevoked(list, row) && versions.get(row.app)
           ? [
               {
                 app: row.app,

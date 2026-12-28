@@ -1062,6 +1062,30 @@ export function createSourceLauncher(
   });
   const packageEditions = (id: string) =>
     id === "mailcraft" && browserMail ? browserMail : editorEditions;
+  // Only launch paths use this gate. Status, rollback and the verified original stay available.
+  const stockSessions = new Map<string, symbol>();
+  const currentEdition = (app: string) =>
+    app === "t3" ? editions.phoneVersion() : editorEditions.modVersion(app);
+  async function checkSavedMods(app: string) {
+    if (await currentEdition(app)) await safety.assertAllowed(app);
+  }
+  async function afterRollback(app: string, before: string | undefined) {
+    const after = await currentEdition(app);
+    if (!after) await safety.removed(app);
+    else if (before && before !== after) await safety.rolledBack(app, before);
+  }
+  async function launchEdition(id: string, editions = editorEditions) {
+    const active = await editions.activeDist(id);
+    if (active && !active.original) await safety.assertAllowed(id);
+    return active;
+  }
+  // A separate request for the original's assets says nothing about the running tab.
+  async function launchTabEdition(id: string) {
+    const session = tabs.get(id)?.sessionToken?.();
+    const active = await launchEdition(id);
+    if (session && (!active || active.original)) stockSessions.set(id, session);
+    return active;
+  }
   const openDesign = createOpenDesignRuntime(NodePath.join(root, "opendesign"));
   function runtimeHandler(id: string, dist: string) {
     if (id !== "opendesign" && id !== "presenton") return undefined;
@@ -1076,11 +1100,11 @@ export function createSourceLauncher(
   }
   const studio = createHyperFrames(NodePath.join(root, "hyperframes"), {
     onFallback: () => reportFallback("HyperFrames"),
-    activeFrontendDist: () => editorEditions.activeDist("hyperframes"),
+    activeFrontendDist: () => launchTabEdition("hyperframes"),
   });
   const opencode = createOpenCode(NodePath.join(root, "opencode"), {
     onFallback: () => reportFallback("OpenCode"),
-    activeFrontendDist: () => editorEditions.activeDist("opencode"),
+    activeFrontendDist: () => launchTabEdition("opencode"),
   });
   const codeServerProjects = createCodeServerProjectStore<Electron.WebContents>(
     NodePath.join(root, "code-server"),
@@ -1125,18 +1149,18 @@ export function createSourceLauncher(
     tabs.set(
       "actual-budget",
       createActualBudget(NodePath.join(root, "actual-budget"), () =>
-        editorEditions.activeDist("actual-budget"),
+        launchTabEdition("actual-budget"),
       ),
     );
     tabs.set(
       "pireel",
-      createPireel(NodePath.join(root, "pireel"), () => editorEditions.activeDist("pireel")),
+      createPireel(NodePath.join(root, "pireel"), () => launchTabEdition("pireel")),
     );
     tabs.set(
       "opendaw",
       createOpenDaw({
         root: NodePath.join(root, "opendaw"),
-        activeDist: () => editorEditions.activeDist("opendaw"),
+        activeDist: () => launchTabEdition("opendaw"),
       }),
     );
   }
@@ -1202,6 +1226,7 @@ export function createSourceLauncher(
       return result;
     },
     async ({ id, version }) => {
+      if (id === "t3" || phoneEditors.includes(id)) await checkSavedMods(id);
       if (id === "t3" && t3Supported) {
         const { files, clientDir } = await editions.phoneAssets(version);
         return { files, guest: await host.phoneSession(clientDir) };
@@ -1239,6 +1264,7 @@ export function createSourceLauncher(
       if (disposed) return;
       if (!standaloneRoot) throw new Error("Install Agent Native in Applications first.");
       const clientDir = await editions.current();
+      if (clientDir) await safety.assertAllowed("t3");
       if ((await editions.status({ clientDir })).reopenRequired)
         throw new Error("The saved T3 edition is unavailable.");
       const result = await buildT3Standalone({
@@ -2005,6 +2031,7 @@ export function createSourceLauncher(
       if (!automatic || (current?.updatePending && !current.preview && !current.skipAutomatic)) {
         if (automatic) reportReplay("running");
         try {
+          await checkSavedMods("t3");
           const outcome = await editions.upgrade(automatic);
           if (outcome === "skipped") return false;
         } catch (error) {
@@ -2501,7 +2528,7 @@ export function createSourceLauncher(
     /** The final diff is what runs. It passes the fixed checks again right before that. */
     async function recheckCommunity(app: string, patch: () => Promise<string> | string) {
       const origin = await safety.pending(app);
-      await safety.assertAllowed(app);
+      await checkSavedMods(app);
       if (origin) {
         const finalPatch = await patch();
         await safety.check(finalPatch, origin);
@@ -2970,7 +2997,7 @@ export function createSourceLauncher(
       if (!mailcraft || !owner) throw new Error(m(msg("MailCraft for Mac requires a Mac window.")));
       if (action === "mailcraftPreviousMailbox" && !mailboxId)
         return { mailcraftCopies: await mailcraft.listMailboxes() };
-      const active = await editorEditions.activeDist("mailcraft");
+      const active = await launchEdition("mailcraft");
       if (!active) throw new Error(m(msg("Install MailCraft first.")));
       if (active.preview)
         throw new Error(m(msg("Keep or discard your MailCraft changes before opening the app.")));
@@ -3322,8 +3349,6 @@ export function createSourceLauncher(
       }
       return { fitSource: { patch: mod.patch, files } };
     }
-    const currentEdition = (app: string) =>
-      app === "t3" ? editions.phoneVersion() : editorEditions.phoneVersion(app);
     if (action === "modRevoked")
       return { revoked: await safety.revokedInstalls(currentEdition, id) };
     if (
@@ -3334,7 +3359,7 @@ export function createSourceLauncher(
       action === "editorUpgrade" ||
       action === "editorInstall"
     )
-      await safety.assertAllowed(id ?? "t3");
+      await checkSavedMods(id ?? "t3");
     if ((action === "editorRollback" || action === "rollback") && reviewedDigest) {
       const app = action === "rollback" ? "t3" : id;
       const blocked = await safety.revokedInstalls(currentEdition, app);
@@ -3350,7 +3375,11 @@ export function createSourceLauncher(
     if (action === "modUrlPreview") {
       if (!modUrl) throw new Error("Paste a GitHub link to a mod.");
       return await previewOrFullSource(
-        () => previewGitHubMod(modUrl),
+        async () => {
+          const preview = await previewGitHubMod(modUrl);
+          await safety.checkRevoked(preview.mod.patch, originOf(preview.mod, preview.source));
+          return preview;
+        },
         () => fullSource.fromLink(modUrl),
       );
     }
@@ -4263,7 +4292,7 @@ export function createSourceLauncher(
           const result = restoredPackage
             ? await editorEditions.status(id)
             : await editorEditions.rollback(id);
-          if (before && before !== (await currentEdition(id))) await safety.rolledBack(id, before);
+          await afterRollback(id, before);
           return withEditionUrl(result);
         }
         case "editorEnsureOriginal":
@@ -4519,6 +4548,20 @@ export function createSourceLauncher(
           )) !== false;
         return { closed };
       } else if (action === "open" && owner) {
+        // An already running tab returns its current session without resolving its edition.
+        const token = tab.sessionToken?.();
+        if (token && stockSessions.get(id) !== token && editorEditions.supported(id)) {
+          try {
+            await safety.assertAllowed(id);
+          } catch (error) {
+            // Don't leave a withdrawn guest visible or close a replacement tab. Respect unsaved work.
+            if (await tab.close({ confirm: true, expectedSession: token })) {
+              const next = await editorEditions.activeDist(id);
+              if (!next || next.original) return tab.open(owner);
+            }
+            throw error;
+          }
+        }
         return tab.open(owner);
       } else if (action === "bounds" && owner) {
         if (still) return { still: await pictureOf(tab.capture(owner)) };
@@ -4940,10 +4983,16 @@ export function createSourceLauncher(
           previewing = false;
           break;
         case "rollback": {
+          if (reviewedDigest && (host.workActive() || previewing || installer.active("t3")))
+            return { reopenBlocked: true };
           const before = await currentEdition("t3");
           await editions.rollback();
-          if (before && before !== (await currentEdition("t3")))
-            await safety.rolledBack("t3", before);
+          await afterRollback("t3", before);
+          if (reviewedDigest) {
+            if (!(await safety.revokedInstalls(currentEdition, "t3")).length)
+              await publishT3Client(await editions.current());
+            return {};
+          }
           await refreshStandalone(true);
           installing = undefined;
           await production();
@@ -5171,6 +5220,7 @@ export function createSourceLauncher(
         if (id === "mailcraft" && browserMail) await editorEditions.remove(id);
         if (spec) await stockDownloads.remove(spec);
         await packageEditions(id).remove(id);
+        await safety.removed(id);
         await styles.remove(id);
       });
     },
@@ -5201,6 +5251,7 @@ export function createSourceLauncher(
         (await builds.paused(context.id))
       )
         throw new Error("Resume automatic builds or update the saved edition in Mods first.");
+      if (current.saved) await checkSavedMods(context.id);
       await editorEditions.upgrade(context.id, context.automatic);
     },
     async beforeEditorRollback(context: {
@@ -5243,10 +5294,9 @@ export function createSourceLauncher(
     },
     async editorEdition(id: string, packageVersion?: string) {
       if (isolatedEditions.has(id)) return undefined;
-      await safety.assertAllowed(id);
       const editions = packageEditions(id);
       if (editions.supported(id)) {
-        const active = await editions.activeDist(id);
+        const active = await launchEdition(id, editions);
         if (active) {
           if (packageVersion && active.version && active.version !== packageVersion) {
             reportFallback(editorSourceById(id)?.name ?? id);
