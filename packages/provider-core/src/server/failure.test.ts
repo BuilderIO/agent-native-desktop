@@ -8,6 +8,7 @@ import {
   ProviderSetupError,
   ProviderThreadId,
   ProviderTurnId,
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   RunId,
   ThreadId,
 } from "@t3tools/contracts";
@@ -148,9 +149,20 @@ it("tells the user to sign in only when an ACP agent answers auth_required", () 
     }),
   });
 
+  const refused = makeProviderFailure({ cause: Cause.fail(sessionOpenFailure(-32000)) });
   assert.equal(
-    makeProviderFailure({ cause: Cause.fail(sessionOpenFailure(-32000)) }).message,
+    refused.message,
     "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
+  );
+  assert.equal(refused.code, ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE);
+  // Kiro answers -32000 for a model it does not offer and passes that text on.
+  assert.equal(
+    makeProviderFailure({
+      cause: { _tag: "AcpRequestError", code: -32000 },
+      message: "The model is not available.",
+      code: "-32000",
+    }).code,
+    "-32000",
   );
   assert.isUndefined(knownProviderFailureMessage(sessionOpenFailure(-32603)));
 });

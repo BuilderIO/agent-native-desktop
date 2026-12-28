@@ -12,6 +12,7 @@ import {
   type ProviderTextDeltaUpdate,
 } from "./ProviderTextDeltaCoalescer.ts";
 import {
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   CheckpointId,
   CodexSettings,
   EnvironmentId,
@@ -4642,6 +4643,75 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
+  const refusedDetails = "unexpected status 401 Unauthorized: Sign in again.";
+  it.effect.each([
+    {
+      name: "other repeats the retry",
+      error: { message: refusedDetails, codexErrorInfo: "other" },
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "exhausted without a status",
+      error: {
+        message: "exceeded retry limit",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: null } },
+      },
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "unrelated other",
+      error: { message: "Something else broke.", codexErrorInfo: "other" },
+      expectedCode: "other",
+    },
+    {
+      name: "exhausted on its own 403",
+      error: {
+        message: "exceeded retry limit",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 403 } },
+      },
+      expectedCode: "responseTooManyFailedAttempts",
+    },
+    {
+      name: "lost connection",
+      error: {
+        message: "Connection failed.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: null } },
+      },
+      expectedCode: "httpConnectionFailed",
+    },
+  ])("keeps a retry's 401 only within its own turn ($name)", ({ name, error, expectedCode }) =>
+    Effect.gen(function* () {
+      let turns = 0;
+      const { thread } = yield* openCodexHarness({
+        scenario: `retry-401-${name.replaceAll(" ", "-")}`,
+        client: {
+          onTurnStart: ({ threadId, turnId, controller }) =>
+            Effect.gen(function* () {
+              if (turns++ === 0) {
+                yield* controller.emitError({
+                  threadId,
+                  turnId,
+                  willRetry: true,
+                  message: "Reconnecting... 1/5",
+                  additionalDetails: refusedDetails,
+                  codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 401 } },
+                });
+              }
+              yield* controller.emitError({ threadId, turnId, willRetry: false, ...error });
+              yield* controller.completeTurn({ threadId, turnId, status: "failed", error });
+            }),
+        },
+      });
+      assert.equal((yield* thread.turn("Continue.")).terminal.failure?.code, expectedCode);
+      assert.equal(
+        (yield* thread.turn("Again.")).terminal.failure?.code,
+        typeof error.codexErrorInfo === "string"
+          ? error.codexErrorInfo
+          : Object.keys(error.codexErrorInfo)[0],
+      );
+    }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
+  );
+
   const exhaustedAllowance = {
     limitId: "codex",
     primary: { usedPercent: 100, resetsAt: 2_000_100_000, windowDurationMins: 300 },
@@ -4827,6 +4897,88 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
       expectedClass: "provider_error" as const,
       expectedCode: "invalid_encrypted_content",
       expectedMessage: "encrypted conversation history",
+    },
+    {
+      name: "unauthorized",
+      error: { message: "Request refused.", codexErrorInfo: "unauthorized" },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "connection-401",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "stream-connection-401",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { responseStreamConnectionFailed: { httpStatusCode: 401 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "disconnected-401",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { responseStreamDisconnected: { httpStatusCode: 401 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "exhausted-401",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 401 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "exhausted-401-to-null",
+      notification: {
+        message: "Request refused.",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: 401 } },
+      },
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { responseTooManyFailedAttempts: { httpStatusCode: null } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    },
+    {
+      name: "connection-403",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 403 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: "httpConnectionFailed",
+    },
+    {
+      name: "connection-429",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 429 } },
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: "httpConnectionFailed",
+    },
+    {
+      name: "connection-no-status",
+      error: {
+        message: "Request refused.",
+        codexErrorInfo: { httpConnectionFailed: { httpStatusCode: null } },
+      },
+      expectedClass: "transport_error" as const,
+      expectedCode: "httpConnectionFailed",
     },
   ])("classifies terminal Codex failure ($name)", (testCase) =>
     Effect.gen(function* () {

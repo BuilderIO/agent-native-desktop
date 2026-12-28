@@ -125,6 +125,8 @@ export function acpRegistryPromptFailure(agentId: string, cause: unknown) {
       ? {
           message: cause.errorMessage,
           code: String(cause.code),
+          // ACP reserves -32000 for auth_required.
+          signInRefused: cause.code === -32000,
           class:
             agentId === "mistral-vibe" && cause.code === MISTRAL_VIBE_RATE_LIMITED
               ? ("usage_limit" as const)

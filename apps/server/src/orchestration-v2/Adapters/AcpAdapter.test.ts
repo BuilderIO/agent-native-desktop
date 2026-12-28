@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 
 import { assert, describe, it } from "@effect/vitest";
 import {
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   CheckpointId,
   EnvironmentId,
   McpServerName,
@@ -832,7 +833,7 @@ describe("AcpAdapter", () => {
         assert.deepEqual(t1.terminal.failure, {
           class: "provider_error",
           message: "Missing Authentication header",
-          code: "-32000",
+          code: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
           retryable: null,
         });
         const items = acp.items();

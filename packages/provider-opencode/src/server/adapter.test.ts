@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import type { ToolPart } from "@opencode-ai/sdk/v2";
 import {
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   CheckpointId,
   EnvironmentId,
   MessageId,
@@ -886,6 +887,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
       "UnknownError",
       { message: "Model not found: opencode/beam-1.0-free. Did you mean: big-pickle?" },
       "The model opencode/beam-1.0-free isn't available. Choose another model and try again.",
+      "model_unavailable",
     ],
     [
       "APIError",
@@ -896,6 +898,7 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
           '{"type":"error","error":{"type":"ModelError","message":"Model beam-free is not supported"}}',
       },
       "This model isn't available. Choose another model and try again.",
+      "model_unavailable",
     ],
     [
       "APIError",
@@ -905,15 +908,23 @@ it.layer(testLayer)("OpenCodeAdapter", (it) => {
         responseBody: '{"type":"error","error":{"type":"AuthError","message":"Invalid API key."}}',
       },
       undefined,
+      ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
     ],
-  ] as const)("names a refused model before any answer (%s, %s)", ([name, data, expected]) =>
+    [
+      "ProviderAuthError",
+      { providerID: "openai", message: "Sign in again." },
+      undefined,
+      ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    ],
+    ["APIError", { message: "Forbidden", statusCode: 403 }, undefined, "APIError"],
+  ] as const)("names a refused model before any answer (%s, %s)", ([name, data, expected, code]) =>
     Effect.gen(function* () {
       const { thread, push } = yield* openHarness({ suffix: "refused-model" });
       const turn = yield* thread.startTurn("hello");
       yield* push(ev.error(name, data));
       const { status, failure } = yield* turn.awaitTerminal();
       assert.equal(status, "failed");
-      assert.equal(failure?.code, expected === undefined ? name : "model_unavailable");
+      assert.equal(failure?.code, code);
       assert.equal(failure?.message, expected ?? data.message);
     }),
   );

@@ -935,6 +935,9 @@ export const ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE = "workspace_pr
 /** The provider does not have, or no longer offers, the model the turn asked for. */
 export const ORCHESTRATION_V2_MODEL_UNAVAILABLE_FAILURE_CODE = "model_unavailable";
 
+/** The AI service refused the account's sign-in (HTTP 401), whichever provider reported it. */
+export const ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE = "api_error_401";
+
 /** What a run returned as data: a value the server accepted against the run's `outputSchema`. */
 export const OrchestrationV2RunOutput = Schema.Struct({
   value: Schema.Json,

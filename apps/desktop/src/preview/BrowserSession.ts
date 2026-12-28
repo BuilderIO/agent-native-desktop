@@ -22,6 +22,7 @@ import { restoreGoogleIdentity, saveGoogleIdentity } from "./GoogleIdentity.ts";
 import {
   divertGoogleConsent,
   isOAuthStartRequest,
+  recordGoogleStart,
   OAUTH_HANDOFF_HEADER,
   systemBrowserOAuthScheme,
 } from "./SystemBrowserOAuth.ts";
@@ -1469,8 +1470,15 @@ ${{ url: truncateForPrompt(url) }}`),
           // Electron adds client hints to subresources only; sites that compare them across a session reject navigations without them.
           browserSession.webRequest.onBeforeSendHeaders(
             { urls: ["http://*/*", "https://*/*"] },
-            ({ url, method, resourceType, requestHeaders }, callback) => {
+            ({ url, method, resourceType, requestHeaders, webContentsId, frame }, callback) => {
               let next = gatewayHeaders({ url, requestHeaders });
+              const handoffHeaders = Object.keys(next).filter(
+                (name) => name.toLowerCase() === OAUTH_HANDOFF_HEADER.toLowerCase(),
+              );
+              if (handoffHeaders.length > 0) {
+                next = { ...next };
+                for (const name of handoffHeaders) delete next[name];
+              }
               if (
                 (resourceType === "mainFrame" || resourceType === "subFrame") &&
                 !Object.keys(requestHeaders).some((name) => name.toLowerCase() === "sec-ch-ua") &&
@@ -1480,8 +1488,17 @@ ${{ url: truncateForPrompt(url) }}`),
               }
               if (appOrigin !== undefined && isOAuthStartRequest(url, appOrigin)) {
                 const handoffScheme = systemBrowserOAuthScheme();
+                const accepted =
+                  handoffScheme &&
+                  webContentsId !== undefined &&
+                  (resourceType === "mainFrame" ||
+                    (resourceType === "xhr" &&
+                      frame &&
+                      frame === electronWebContents.fromId(webContentsId)?.mainFrame &&
+                      URL.parse(frame.url)?.origin === appOrigin)) &&
+                  recordGoogleStart(webContentsId, url);
                 callback({
-                  requestHeaders: handoffScheme
+                  requestHeaders: accepted
                     ? { ...next, [OAUTH_HANDOFF_HEADER]: handoffScheme }
                     : next,
                 });

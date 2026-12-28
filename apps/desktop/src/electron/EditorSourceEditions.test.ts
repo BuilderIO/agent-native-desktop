@@ -5839,6 +5839,7 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
   await NodeFSP.writeFile(NodePath.join(npmBinDir, "npm-cli.js"), "// fake npm\n");
 
   const rev = await makeFixtureRepo(upstreamDir, {
+    "packages/build-packages.js": "execAsync(`cd ${pluginPath} && ${plugin.buildCommand}`)",
     "package.json": `{"name":"super-productivity"}\n`,
     "src/index.html": `<!doctype html><body><base href="./" /><app-root></app-root></body>\n`,
     "src/app/today.ts": `export const FOCUS = false;\nexport const ALL_TASKS = false;\nexport const FRESH = false;\n`,
@@ -5917,7 +5918,9 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
 
   const mgr = makeManager();
   await mgr.ensureTools("super-productivity", async () => true);
-  await mgr.prepare("super-productivity");
+  const workspace = await mgr.prepare("super-productivity");
+  const leftover = NodePath.join(workspace, "packages", `.build-${NodeCrypto.randomUUID()}.cjs`);
+  await NodeFSP.writeFile(leftover, "execAsync(plugin.buildCommand, { cwd: pluginPath })");
 
   // Stock edition is immediately served on prepare with saved=false.
   const stockDist = await mgr.activeDist("super-productivity");
@@ -5936,6 +5939,7 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
     signal: ac.signal,
   });
   const restarted = makeManager();
+  await expect(NodeFSP.stat(leftover)).rejects.toMatchObject({ code: "ENOENT" });
   const moddedDist = await restarted.activeDist("super-productivity");
   expect(moddedDist).toBeDefined();
   expect(moddedDist?.id).not.toBe(stockDist!.id);
@@ -5961,7 +5965,11 @@ it("serves the stock Angular edition after mod removal and keeps saved editions 
   const afterRetirement = makeManager({ ...spec, additionalReviewedPatches: [] });
   expect(await afterRetirement.batchPatch("super-productivity", sha2)).toBeUndefined();
   expect((await afterRetirement.status("super-productivity")).saved).toBe(true);
-  expect(await afterRetirement.activeDist("super-productivity")).toEqual(saved);
+  expect(saved).toBeDefined();
+  expect(await afterRetirement.activeDist("super-productivity")).toEqual({
+    ...saved,
+    verifyAsset: expect.any(Function),
+  });
 });
 
 async function figAdaptationFixture(root: string) {

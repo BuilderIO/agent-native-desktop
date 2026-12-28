@@ -953,8 +953,9 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
         status: "completed" | "cancelled" | "interrupted" | "failed",
         detail?: string,
         disposition: "reusable" | "broken" = "reusable",
-        quota?: { readonly resetsAtMs: number },
+        error?: (typeof MuseTurnCompleted.Type)["error"],
       ) {
+        const quota = error?.quota;
         if (active !== turn || seenTerminals.has(turn.nativeId)) return;
         seenTerminals.add(turn.nativeId);
         const completedAt = yield* DateTime.now;
@@ -1001,6 +1002,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
                   ? "usage_limit"
                   : "provider_error",
             message: detail ?? "Muse turn failed.",
+            signInRefused: error?.kind === "authRequired",
             ...(usageLimited
               ? {
                   resetAt: museUsageLimitResetAt(
@@ -1512,7 +1514,7 @@ export const makeMuseAdapter = Effect.fn("makeMuseAdapter")(function* (
               status,
               result.error?.message ?? result.reason,
               "reusable",
-              result.error?.quota,
+              result.error,
             );
             break;
           }

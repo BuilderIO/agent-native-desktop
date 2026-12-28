@@ -43,7 +43,7 @@ it("keeps the FilmCraft save prompt's download code exclusive to the bundled pat
   }
 });
 
-it.each(["deckcraft", "figcraft", "gridcraft", "lightcraft"])(
+it.each(["deckcraft", "figcraft", "gridcraft", "lightcraft", "photocraft"])(
   "%s keeps bundled patch exceptions out of mods",
   (id) => {
     const spec = editorSourceSpecs.find((entry) => entry.id === id)!;

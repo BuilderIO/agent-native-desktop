@@ -3305,6 +3305,9 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                                     cause: result.error,
                                     // makeProviderFailure never reads a cause's own text.
                                     message: result.error?.message,
+                                    signInRefused: CursorAgentSdk.isCursorSignInRefusedError(
+                                      result.error,
+                                    ),
                                     class: CursorAgentSdk.isCursorUsageLimitError(result.error)
                                       ? "usage_limit"
                                       : "provider_error",
@@ -3333,6 +3336,7 @@ export const makeCursorAdapter = Effect.fn("makeCursorAdapter")(function* (
                               message: CursorAgentSdk.isCursorAgentSdkRunnerError(cause)
                                 ? CursorAgentSdk.cursorSdkFailureMessage(cause)
                                 : undefined,
+                              signInRefused: CursorAgentSdk.isCursorSignInRefusedError(cause),
                               class: CursorAgentSdk.isCursorUsageLimitError(cause)
                                 ? "usage_limit"
                                 : "transport_error",

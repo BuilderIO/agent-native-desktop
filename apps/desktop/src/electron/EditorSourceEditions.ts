@@ -237,6 +237,7 @@ type VerifyAsset = (name: string, data: Uint8Array) => boolean;
 export interface EditorActiveDist {
   readonly original?: boolean;
   readonly verifyAsset?: VerifyAsset;
+  readonly unmodified?: boolean;
   readonly dir: string;
   readonly id: string;
   readonly preview: boolean;
@@ -1449,14 +1450,32 @@ export function createEditorSourceEditions(
       await NodeFSP.writeFile(readyMarker, `${spec.revision}\n`);
     }
 
+    async function angularPackageScript(packages: string) {
+      const source = await NodeFSP.readFile(NodePath.join(packages, "build-packages.js"), "utf8");
+      const safe = source.replace(
+        "execAsync(`cd ${pluginPath} && ${plugin.buildCommand}`)",
+        "execAsync(plugin.buildCommand, { cwd: pluginPath })",
+      );
+      if (safe === source) throw new Error("Check the Super Productivity package build command.");
+      return safe;
+    }
+
+    async function angularReady(workspace: string) {
+      const marker = NodePath.join(workspace, ".agent-native-angular-prereqs-ready");
+      return (
+        (await NodeFSP.readFile(marker, "utf8").catch(() => "")) === `plugins:${spec.revision}\n`
+      );
+    }
+
     async function ensureAngularDepsAndPrereqs(workspace: string) {
       if (spec.kind !== "node-angular") return;
       const readyMarker = NodePath.join(workspace, ".agent-native-angular-prereqs-ready");
-      if ((await exists(readyMarker))?.isFile()) return;
+      if (await angularReady(workspace)) return;
       const npmCache = NodePath.join(root, "npm-cache");
       await NodeFSP.mkdir(npmCache, { recursive: true, mode: 0o700 });
       const npmEnv: NodeJS.ProcessEnv = {
         npm_config_cache: npmCache,
+        npm_config_ignore_scripts: "true",
         NG_CLI_ANALYTICS: "false",
         DO_NOT_TRACK: "1",
       };
@@ -1473,30 +1492,27 @@ export function createEditorSourceEditions(
           timeout: 60_000,
         });
       }
-      const tsupBin = NodePath.join(workspace, "node_modules/tsup/dist/cli-default.js");
-      const tscBin = NodePath.join(workspace, "node_modules/typescript/bin/tsc");
-      for (const pkg of [
-        "packages/sync-core",
-        "packages/sync-providers",
-        "packages/shared-schema",
-      ]) {
-        const pkgDir = NodePath.join(workspace, pkg);
-        if ((await exists(pkgDir))?.isDirectory() && (await exists(tsupBin))?.isFile()) {
-          await run(spec, pkgDir, "node", [tsupBin], { env: npmEnv, timeout: 120_000 });
-        }
-      }
-      const pluginApiDir = NodePath.join(workspace, "packages/plugin-api");
-      if ((await exists(pluginApiDir))?.isDirectory() && (await exists(tscBin))?.isFile()) {
-        await run(spec, pluginApiDir, "node", [tscBin], { env: npmEnv, timeout: 120_000 });
-      }
-      const loadEnvScript = NodePath.join(workspace, "tools/load-env.js");
-      if ((await exists(loadEnvScript))?.isFile()) {
-        await run(spec, workspace, "node", [loadEnvScript, "--ensure"], {
-          env: npmEnv,
-          timeout: 60_000,
-        });
-      }
-      await NodeFSP.writeFile(readyMarker, `${spec.revision}\n`);
+      // The managed Node distribution includes npm-cli.js but no bin/npm link.
+      // Upstream runs npm ci in plugin-dev, then npm run build in each workspace.
+      const npm = await tools.command(spec, "npm");
+      await using bin = await NodeFSP.mkdtempDisposable(NodePath.join(temp, "angular-bin-"));
+      await NodeFSP.symlink(npm.prefixArgs![0]!, NodePath.join(bin.path, "npm"));
+      npmEnv.PATH = [bin.path, npm.env.PATH].join(NodePath.delimiter);
+
+      // Upstream interpolates an unquoted absolute path into a shell command.
+      // Keep the runner outside the checkout even if the process is killed.
+      // Its only relative dependency and __dirname lookup are in plugin-dev.
+      const packages = NodePath.join(workspace, "packages");
+      const script = NodePath.join(bin.path, "runner", "build-packages.cjs");
+      await NodeFSP.mkdir(NodePath.dirname(script));
+      await NodeFSP.symlink(
+        NodePath.join(packages, "plugin-dev"),
+        NodePath.join(NodePath.dirname(script), "plugin-dev"),
+        "dir",
+      );
+      await NodeFSP.writeFile(script, await angularPackageScript(packages), { flag: "wx" });
+      await run(spec, workspace, "node", [script], { env: npmEnv, timeout: 900_000 });
+      await NodeFSP.writeFile(readyMarker, `plugins:${spec.revision}\n`);
     }
 
     async function ensurePnpmDepsAndPrereqs(workspace: string) {
@@ -1663,6 +1679,23 @@ export function createEditorSourceEditions(
           .split("\n")
           .filter(Boolean);
         for (const file of [...changed, ...untracked]) {
+          // Recover a killed older build only when the untracked runner still
+          // matches exactly. Leave unrelated files and edits alone.
+          if (
+            spec.kind === "node-angular" &&
+            /^packages\/\.build-[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}\.cjs$/.test(file) &&
+            untracked.includes(file)
+          ) {
+            const path = NodePath.join(workspace, file);
+            if (
+              (await NodeFSP.lstat(path)).isFile() &&
+              (await NodeFSP.readFile(path, "utf8")) ===
+                (await angularPackageScript(NodePath.dirname(path)))
+            ) {
+              await NodeFSP.rm(path, { force: true });
+              continue;
+            }
+          }
           if (!sourcePathAllowed(spec, file, "base")) {
             const allowedLabel =
               spec.kind === "rust-trunk"
@@ -2582,9 +2615,7 @@ export function createEditorSourceEditions(
         const activeWorkspace = state
           ? checkout(state.active).workspace
           : NodePath.join(paths.appDir, "workspace");
-        return !(
-          await exists(NodePath.join(activeWorkspace, ".agent-native-angular-prereqs-ready"))
-        )?.isFile();
+        return !(await angularReady(activeWorkspace));
       }
       if (spec.kind === "bun-vite" || isPnpmEditorSource(spec)) {
         const state = await read();
@@ -5014,8 +5045,9 @@ export function createEditorSourceEditions(
     async function forServing(
       edition: Edition,
       fallback = false,
-    ): Promise<Pick<EditorActiveDist, "verifyAsset">> {
+    ): Promise<Pick<EditorActiveDist, "verifyAsset" | "unmodified">> {
       if (
+        id !== "super-productivity" &&
         id !== "posthog" &&
         id !== "opendesign" &&
         id !== "openpencil" &&
@@ -5038,8 +5070,11 @@ export function createEditorSourceEditions(
         };
       }
       const key = edition.id + ":" + edition.digest;
+      // Asset verification also accepts local edits. Only the original studio can use devices.
+      const source =
+        id === "opendaw" ? { unmodified: edition.sourceDigest === unmodifiedSource } : {};
       const cached = verifiedAssets.get(id);
-      if (cached?.key === key) return { verifyAsset: await cached.ready };
+      if (cached?.key === key) return { ...source, verifyAsset: await cached.ready };
       {
         const files = new Map<string, string>();
         const ready: Promise<VerifyAsset> = verify(edition, files).then((): VerifyAsset => {
@@ -5054,7 +5089,7 @@ export function createEditorSourceEditions(
         void ready.catch(() => {
           if (verifiedAssets.get(id)?.ready === ready) verifiedAssets.delete(id);
         });
-        return { verifyAsset: await ready };
+        return { ...source, verifyAsset: await ready };
       }
     }
 

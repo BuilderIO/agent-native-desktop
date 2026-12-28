@@ -53,10 +53,6 @@ enum HandySession {
         if apps.count > 1 { return "running" }
         if let guest = apps.first {
             guard let key = identity(guest, at: url), action != "--handy-open" else { return "running" }
-            if action == "--handy-show" {
-                guard args.count == 4, args[3] == key, guest.activate(options: []),
-                      identity(guest, at: url) == key else { return "running" }
-            }
             if action != "--handy-check" { return key }
         }
         if action == "--handy-check" || action == "--handy-open" {

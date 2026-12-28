@@ -620,6 +620,10 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
       },
     ],
     canvasId: "photocraft_canvas",
+    baseOnlyPaths: [
+      "apps/photocraft-web/Cargo.toml",
+      "crates/engine/tests/global_state/memory_gate.rs",
+    ],
     editableRoots: ["apps/photocraft-web/", "crates/"],
   },
   {
@@ -1245,6 +1249,11 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     source: "https://github.com/super-productivity/super-productivity",
     version: "20.3.2",
     revision: "6b023e11b87c2e5087950ac203eea941e4d79ade",
+    stock: {
+      url: "https://github.com/BuilderIO/agent-native-desktop/releases/download/stock-super-productivity-20.3.2-7719d27b2cad/super-productivity-20.3.2.zip",
+      size: 9151996,
+      sha256: "7719d27b2cad345fff4bd6e6b87dbc8c922a9ea2a30df7436ae85c89f47b5546",
+    },
     reviewedPatchSha256: sourcePackages["super-productivity-focus3"].patchId,
     previousReviewedPatchSha256: sourcePackages["super-productivity-focus3"].previousPatchIds,
     additionalReviewedPatches: [

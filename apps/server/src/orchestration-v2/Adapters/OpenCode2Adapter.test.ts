@@ -1,6 +1,7 @@
 import * as NodeURL from "node:url";
 import { assert, it } from "@effect/vitest";
 import {
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   ChatAttachmentId,
   ChatFileAttachment,
   ChatImageAttachment,
@@ -1125,7 +1126,13 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       { type: "provider.rate-limit", message: "Rate limit exceeded.", status: 429 },
       undefined,
     ],
-  ] as const)("classifies quota/rate-limit failure as %s", ([failureClass, error, resetAt]) =>
+    ["provider_error", { type: "provider.auth", message: "Forbidden.", status: 403 }, undefined],
+    [
+      "provider_error",
+      { type: "provider.auth", message: "Invalid API key.", status: 401 },
+      undefined,
+    ],
+  ] as const)("classifies provider failure as %s", ([failureClass, error, resetAt]) =>
     Effect.gen(function* () {
       const { harness, thread } = yield* openResumed([
         ...promptSeq(),
@@ -1137,7 +1144,7 @@ it.layer(testLayer)("OpenCode2 adapter", (it) => {
       assert.deepInclude(terminal.failure, {
         class: failureClass,
         message: error.message,
-        code: error.type,
+        code: error.status === 401 ? ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE : error.type,
       });
       assert.equal(terminal.failure?.resetAt, resetAt);
       assert.equal(errorItems(harness)[0]?.failure?.class, failureClass);

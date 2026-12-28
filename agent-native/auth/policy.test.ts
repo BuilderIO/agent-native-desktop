@@ -331,7 +331,7 @@ it("grants hosted sign-in only while a workspace is connected", () => {
   }
 });
 
-it("keeps foreign and Google OAuth starts outside the mounted app popup", () => {
+it("keeps foreign and standalone Google sign-in URLs outside the mounted app popup", () => {
   const origin = "https://labs.agent-native.com";
   const parent = origin + "/calendar-2/";
   const path = "/calendar-2/_agent-native/connections/oauth/zoom/start";
@@ -341,9 +341,6 @@ it("keeps foreign and Google OAuth starts outside the mounted app popup", () => 
     "http://labs.agent-native.com" + path,
     origin + path.replace("calendar-2", "mail-2"),
     parent + "_agent-native/google/auth-url",
-    ...["gmail", "google_calendar", "bigquery"].map(
-      (provider) => origin + path.replace("zoom", provider),
-    ),
   ])
     expect(isInitialPopupUrl(url, origin, parent)).toBe(false);
 });

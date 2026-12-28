@@ -171,6 +171,7 @@ import {
   type RunId,
   type ResolvedMcpServer,
   type ThreadId,
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   resolveIdleCompaction,
   isDelegatedAppThread,
   isStoreInstallCall,
@@ -5711,7 +5712,7 @@ function providerFailureFromResult(
         ? `api_error_${apiErrorStatus}`
         : authenticationFailed
           ? // The CLI drops an expired sign-in before any request, so it has no status.
-            "api_error_401"
+            ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE
           : (message.terminal_reason ?? "sdk_result_error"),
     class: failureClass,
     retryable: apiErrorStatus === 429 || apiErrorStatus === 529 ? true : null,

@@ -72,6 +72,7 @@ import {
   type ServerProviderCompatibilityAdvisory,
   type ServerProviderModel,
   isDelegatedAppThread,
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   ThreadId,
   type TurnItemId,
 } from "@t3tools/contracts";
@@ -1514,6 +1515,11 @@ function codexErrorHttpStatus(errorInfo: CodexErrorInfo | null | undefined): num
     typeof detail.httpStatusCode === "number"
     ? detail.httpStatusCode
     : null;
+}
+
+/** Codex says "unauthorized" when it can't renew a sign-in and passes a refused request's status on. */
+function codexSignInRefused(errorInfo: CodexErrorInfo | null | undefined): boolean {
+  return errorInfo === "unauthorized" || codexErrorHttpStatus(errorInfo) === 401;
 }
 
 function codexUsageLimitError(
@@ -6530,6 +6536,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   makeProviderFailure({
                     message: payload.error.additionalDetails?.trim() || payload.error.message,
                     code: notificationCode,
+                    signInRefused: codexSignInRefused(payload.error.codexErrorInfo),
                     class: codexTerminalFailureClass(
                       payload.error.codexErrorInfo,
                       notificationCode,
@@ -6567,6 +6574,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     ? payload.error.message
                     : additionalDetails,
                 code,
+                signInRefused: codexSignInRefused(payload.error.codexErrorInfo),
                 class: codexUsageLimitError(code, payload.error.codexErrorInfo)
                   ? "usage_limit"
                   : code?.startsWith("http") === true || code?.startsWith("responseStream") === true
@@ -7824,6 +7832,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       makeProviderFailure({
                         message: input.failureMessage,
                         code: failureCode,
+                        signInRefused: codexSignInRefused(input.failureErrorInfo),
                         class: failureClass,
                       }),
                       input.failureMessage,
@@ -7849,6 +7858,26 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     input.failureMessage === notification.nativeMessage))
               ) {
                 failure = { ...failure, class: "transport_error" };
+              }
+              // A final error without a cause of its own keeps the 401 this turn's retries reported.
+              // Exhaustion is always about those retries; `other` only when it repeats their text.
+              if (
+                !completionHasClass &&
+                codexErrorHttpStatus(input.failureErrorInfo) === null &&
+                codexSignInRefused(retry?.errorInfo) &&
+                (notification === undefined ||
+                  notification.nativeCode === null ||
+                  codexTerminalErrorNeedsEvidence(
+                    notification.errorInfo,
+                    notification.nativeCode,
+                  )) &&
+                (failureCode === "responseTooManyFailedAttempts" ||
+                  input.failureMessage === undefined ||
+                  input.failureMessage === retry?.nativeDetails ||
+                  input.failureMessage === retry?.failure.message) &&
+                classifyCodexManagedError(failure.code) === undefined
+              ) {
+                failure = { ...failure, code: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE };
               }
               const failureItemId = codexFailureItemId(input.context);
               const matchesNotification =

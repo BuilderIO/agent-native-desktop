@@ -233,6 +233,20 @@ describe("CursorAgentSdkWorkerProtocol", () => {
     );
     assert.isTrue(CursorAgentSdk.isCursorUsageLimitError(restoredResult.error));
     assert.equal(restoredResult.error?.message, "Quota exceeded");
+    assert.isFalse(CursorAgentSdk.isCursorSignInRefusedError(restoredResult.error));
+
+    const authError = (status?: number) =>
+      deserializeWorkerError(
+        serializeWorkerError(
+          Object.assign(new Error("Not logged in"), {
+            name: "AuthenticationError",
+            ...(status === undefined ? {} : { status }),
+          }),
+        ),
+      );
+    assert.isTrue(CursorAgentSdk.isCursorSignInRefusedError(authError()));
+    assert.isTrue(CursorAgentSdk.isCursorSignInRefusedError(authError(401)));
+    assert.isFalse(CursorAgentSdk.isCursorSignInRefusedError(authError(403)));
 
     const abortInner = Object.assign(new Error("aborted"), { name: "AbortError" });
     const wrappedAbort = new Error("outer", { cause: abortInner });

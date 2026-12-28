@@ -1,6 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
 import { MspError } from "@muse-code/sdk";
 import {
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   EnvironmentId,
   MessageId,
   MUSE_DEFAULT_MODEL,
@@ -359,6 +360,23 @@ describe("MuseAdapter", () => {
       const terminal = yield* turn.awaitTerminal();
       assert.strictEqual(terminal.failure?.class, "usage_limit");
       assert.strictEqual(terminal.failure?.resetAt, "2026-10-08T13:19:17.000Z");
+    }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
+  );
+
+  it.effect("reports a refused Muse sign-in with the shared code", () =>
+    Effect.gen(function* () {
+      const fake = yield* makeMuse();
+      const { thread } = yield* openMuse(fake);
+      const { turn, nativeId } = yield* startTurn(thread, fake);
+      yield* fake.emit("turn/completed", {
+        turnId: nativeId,
+        terminal: "failed",
+        error: { kind: "authRequired", message: "Sign in to continue.", retryable: false },
+      });
+      assert.strictEqual(
+        (yield* turn.awaitTerminal()).failure?.code,
+        ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+      );
     }).pipe(Effect.scoped, Effect.provide(MUSE_TEST_LAYER)),
   );
 
