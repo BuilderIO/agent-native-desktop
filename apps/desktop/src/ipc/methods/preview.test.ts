@@ -12,6 +12,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import * as PreviewManager from "../../preview/Manager.ts";
+import { classifyAgentNativeSession } from "../../electron/LabsSession.ts";
 import * as PreviewIpc from "./preview.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
 import * as DesktopClientSettings from "../../settings/DesktopClientSettings.ts";
@@ -173,12 +174,12 @@ describe("preview IPC methods", () => {
       name: "Sky",
       image: "https://lh3.googleusercontent.com/a/qa",
     };
-    expect(PreviewIpc.classifyAgentNativeSession(200, JSON.stringify(user))).toEqual({
+    expect(classifyAgentNativeSession(200, JSON.stringify(user))).toEqual({
       status: "signed-in",
       ...user,
     });
     expect(
-      PreviewIpc.classifyAgentNativeSession(
+      classifyAgentNativeSession(
         200,
         JSON.stringify({ ...user, image: "https://invalid.test/user" }),
       ),
@@ -238,7 +239,7 @@ describe("preview IPC methods", () => {
   );
 
   it("tells a signed-out Agent-Native session apart from one it could not read", () => {
-    const classify = PreviewIpc.classifyAgentNativeSession;
+    const classify = classifyAgentNativeSession;
     expect(classify(200, '{"email":"qa@example.com"}')).toEqual({
       status: "signed-in",
       email: "qa@example.com",

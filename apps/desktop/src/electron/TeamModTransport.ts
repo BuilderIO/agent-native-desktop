@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/global-timers -- Per-request deadline on an Electron view callback, outside any Effect fiber.
+import { observeLabsSession } from "./LabsSession.ts";
 import type { Session } from "electron";
 import { LABS_ORIGIN } from "@agent-native/shell/appProfile";
 import type { TeamHttpResponse, TeamTransport } from "./TeamModClient.ts";
@@ -51,18 +52,28 @@ export function createLabsTeamTransport(
   },
   personal = false,
 ): TeamTransport {
-  return async (request): Promise<TeamHttpResponse> => {
-    if (!request.path.startsWith("/") || request.path.includes("..")) throw new Error("Bad path");
+  async function attempt(
+    request: Parameters<TeamTransport>[0],
+    retryable: boolean,
+    listing: boolean,
+    timeoutMs: number,
+  ): Promise<TeamHttpResponse | undefined> {
     const session = await getSession();
     const { webContents } = createView(session);
     try {
       webContents.setWindowOpenHandler(() => ({ action: "deny" }));
       webContents.on("will-redirect", (event) => event.preventDefault());
       webContents.on("will-navigate", (event) => event.preventDefault());
+      const readSession = observeLabsSession(webContents, FIRST_PARTY_PAGE);
       const run = (async () => {
-        await webContents.loadURL(FIRST_PARTY_PAGE);
+        try {
+          await webContents.loadURL(FIRST_PARTY_PAGE, { extraHeaders: "Cache-Control: no-cache" });
+        } catch (error) {
+          if (retryable) return undefined;
+          throw error;
+        }
         if (webContents.getURL() !== FIRST_PARTY_PAGE) throw new Error("Labs is unavailable.");
-        const reply: unknown = await webContents.executeJavaScriptInIsolatedWorld(WORLD_ID, [
+        const response = webContents.executeJavaScriptInIsolatedWorld(WORLD_ID, [
           {
             code: teamFetchScript(
               {
@@ -75,13 +86,25 @@ export function createLabsTeamTransport(
             ),
           },
         ]);
+        const reply: unknown = await response.catch((error: unknown) => {
+          if (retryable) return undefined;
+          throw error;
+        });
+        if (reply === undefined && retryable) return undefined;
         const { status, text } = (reply ?? {}) as { status?: unknown; text?: unknown };
         if (typeof status !== "number") throw new Error("Labs is unavailable.");
+        // Only a confirmed expired session should clear the cached library.
+        if (listing && status === 401 && (await readSession()).status !== "signed-out") {
+          return { status: 503, json: undefined };
+        }
         return { status, json: parse(typeof text === "string" ? text : "") };
       })();
       let timer: ReturnType<typeof setTimeout> | undefined;
-      const timeout = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new Error("Labs took too long to answer.")), TIMEOUT_MS);
+      const timeout = new Promise<undefined>((resolve, reject) => {
+        timer = setTimeout(() => {
+          if (retryable) resolve(undefined);
+          else reject(new Error("Labs took too long to answer."));
+        }, timeoutMs);
       });
       try {
         return await Promise.race([run, timeout]);
@@ -91,5 +114,18 @@ export function createLabsTeamTransport(
     } finally {
       if (!webContents.isDestroyed()) webContents.close();
     }
+  }
+  return async (request) => {
+    if (!request.path.startsWith("/") || request.path.includes("..")) throw new Error("Bad path");
+    // A cold Dispatch view can fail before the first list reaches Labs. Only replay discovery.
+    const listing =
+      request.method === "GET" && (request.path === "/list" || request.path.startsWith("/list?"));
+    if (listing) {
+      const first = await attempt(request, true, listing, TIMEOUT_MS);
+      if (first && ![502, 503, 504].includes(first.status)) return first;
+    }
+    const result = await attempt(request, false, listing, listing ? TIMEOUT_MS / 2 : TIMEOUT_MS);
+    if (!result) throw new Error("Labs is unavailable.");
+    return result;
   };
 }
