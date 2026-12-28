@@ -737,7 +737,11 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
           if (forPhone && !phoneCompatible(saved.capabilities)) continue;
           apps.push({
             id,
-            ...(forPhone ? { version: saved.id } : {}),
+            ...(forPhone
+              ? { version: saved.id }
+              : item.state.buildThread
+                ? { buildThread: item.state.buildThread }
+                : {}),
             name: item.state.displayName ?? saved.name,
             updatedAt,
             canRollback: !!previous,
@@ -892,6 +896,7 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
                 update: undefined,
               }
             : state.github,
+          ...(state.buildThread ? { buildThread: state.buildThread } : {}),
           saved: preview,
           previous: unchanged ? state.previous : saved,
           rollbackRevision: unchanged ? state.rollbackRevision : saved && update?.revision,
@@ -956,7 +961,13 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
           publish(
             dir,
             state,
-            { saved: previous, displayName: state.displayName, github, updatedAt: now() },
+            {
+              ...(state.buildThread ? { buildThread: state.buildThread } : {}),
+              saved: previous,
+              displayName: state.displayName,
+              github,
+              updatedAt: now(),
+            },
             { restore: previous, source },
           );
         if (!state.rollbackRevision) return apply();

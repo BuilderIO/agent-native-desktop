@@ -45,17 +45,22 @@ export function appThread(
   title: string,
   entry: ShellAppEntry | null,
   matchProjectId?: ProjectId,
-  buildThread?: string | null,
+  chat: LocalAppChat = {},
 ) {
   const key = JSON.stringify([project.environmentId, tab]);
   const existing = opening.get(key);
   if (existing) return existing;
-  const pending = findOrCreate(project, tab, title, entry, matchProjectId, buildThread).finally(
-    () => opening.delete(key),
+  const pending = findOrCreate(project, tab, title, entry, matchProjectId, chat).finally(() =>
+    opening.delete(key),
   );
   opening.set(key, pending);
   return pending;
 }
+
+type LocalAppChat = {
+  buildThread?: string | null | undefined;
+  savedThread?: string | null | undefined;
+};
 
 async function findOrCreate(
   project: EnvironmentProject,
@@ -63,7 +68,7 @@ async function findOrCreate(
   title: string,
   entry: ShellAppEntry | null,
   matchProjectId: ProjectId | undefined,
-  buildThread: string | null | undefined,
+  { buildThread, savedThread }: LocalAppChat,
 ) {
   const { environmentId } = project;
   const store = useComposerDraftStore.getState();
@@ -103,6 +108,7 @@ async function findOrCreate(
     ...(matchProjectId !== undefined && { projectId: matchProjectId }),
     editor: !entry,
     buildThread,
+    savedThread,
     resumeWindow: { now: Date.now() },
     threads,
     drafts: store.draftThreadsByThreadKey,

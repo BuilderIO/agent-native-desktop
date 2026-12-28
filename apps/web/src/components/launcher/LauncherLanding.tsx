@@ -71,6 +71,9 @@ export function LauncherLanding() {
         tab={`editor:${editor.app.id}`}
         name={editor.app.name}
         buildThread={editor.buildThread}
+        savedThread={
+          isLocalApp(editor.app) && editor.app.saved ? (editor.app.buildThread ?? null) : undefined
+        }
         unfinished={
           isLocalApp(editor.app) && !editor.app.saved && !editor.app.hasPreview && !editor.url
             ? editor.app
@@ -119,10 +122,12 @@ function AppRecent({
   entry,
   openingJobs,
   buildThread,
+  savedThread,
   unfinished,
 }: {
   unfinished?: LocalApp | undefined;
   buildThread?: string | undefined;
+  savedThread?: string | null | undefined;
   tab: LauncherTabKey;
   name: string;
   entry: ShellAppEntry | null;
@@ -153,7 +158,10 @@ function AppRecent({
       if (!current()) return;
       if (!project) return null;
       const recover = unfinished && bound ? (buildThread ?? null) : undefined;
-      ref = await appThread(project, tab, name, entry, bound?.project.id, recover);
+      ref = await appThread(project, tab, name, entry, bound?.project.id, {
+        buildThread: recover,
+        savedThread,
+      });
       if (!current()) return;
       if (unfinished && bound && scopedThreadKey(ref) !== buildThread)
         await attachBuildThread(unfinished, scopedThreadKey(ref));

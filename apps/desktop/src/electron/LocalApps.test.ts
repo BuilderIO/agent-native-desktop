@@ -226,6 +226,20 @@ it("rejects a previous preview even when another window has previewed the latest
   expect(await (await apps.serve(new Request(await apps.open(id)))).text()).toBe("second");
 });
 
+it("keeps the original chat through Keep, restart and rollback without sharing it with phones", async () => {
+  await using root = await temp();
+  const { apps, id, index } = await setup(root.path);
+  await apps.startBuild(id, "local:original");
+  await apps.save(id, await apps.preview(id));
+  const cold = launcher(root.path);
+  expect(await cold.list()).toMatchObject([{ id, buildThread: "local:original" }]);
+  expect((await cold.list(true))[0]).not.toHaveProperty("buildThread");
+  await NodeFSP.writeFile(index, "second");
+  await cold.save(id, await cold.preview(id));
+  await cold.rollback(id);
+  expect(await launcher(root.path).list()).toMatchObject([{ id, buildThread: "local:original" }]);
+});
+
 it("keeps the first build chat discoverable across restarts even before the first file", async () => {
   await using root = await temp();
   const apps = launcher(root.path);

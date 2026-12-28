@@ -62,6 +62,28 @@ describe("desktop app shortcut destination", () => {
     expect(target?.key).toBe(key(recent));
   });
 
+  it("reopens the kept app's chat after restart without a recent launch record", () => {
+    const projectId = ProjectId.make("daymark");
+    const build = {
+      ...recent,
+      projectId,
+      originApp: null,
+      latestRun: { requestedAt: at(1), startedAt: at(2), completedAt: at(3) },
+    };
+    const empty = { ...thread("empty", 80), projectId, originApp: null };
+    const input = {
+      source: "launcher" as const,
+      appKey: "local:daymark",
+      editor: true,
+      projectId,
+      resumeWindow: { now: APP_THREAD_RESUME_WINDOW_MS + 100000 },
+      threads: [empty, build],
+    };
+    expect(pick({ ...input, savedThread: key(build) })?.key).toBe(key(build));
+    expect(pick({ ...input, savedThread: null })?.key).toBe(key(build));
+    expect(pick(input)).toBeNull();
+  });
+
   it("returns to a stopped first build after restart instead of a newer empty chat", () => {
     const projectId = ProjectId.make("daymark");
     const build = { ...recent, projectId, originApp: null };

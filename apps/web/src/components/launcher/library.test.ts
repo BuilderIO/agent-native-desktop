@@ -421,7 +421,7 @@ it("restores a saved local app by ID and keeps a neighboring draft mounted", asy
   setup();
   const apps = [
     { id: "draft", name: "Notes", draft: true },
-    { id: "saved", name: "Notes", draft: false },
+    { id: "saved", name: "Notes", draft: false, buildThread: "local:original" },
   ];
   const source = vi.fn(async ({ action, id }: { action: string; id?: string }) =>
     action === "localList" ? { apps } : { url: "about:blank#" + id },
@@ -434,6 +434,9 @@ it("restores a saved local app by ID and keeps a neighboring draft mounted", asy
 
   await library.restoreEditorTab("local:saved", true);
   expect(library.visibleChatEditor()).toBe("local:saved");
+  const tab = library.liveTab("local:saved");
+  expect(tab?.app).toMatchObject({ saved: true, buildThread: "local:original" });
+  expect(tab?.buildThread).toBeUndefined();
   expect(source).toHaveBeenLastCalledWith({ action: "localOpen", id: "saved" });
   source.mockClear();
   await library.restoreEditorTab("local:draft", true);

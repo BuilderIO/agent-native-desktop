@@ -617,7 +617,7 @@ export async function readLocalApps() {
     .map((app) => {
       const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
       if (app.draft && app.hasPreview) entry.hasPreview = true;
-      if (app.draft && app.buildThread) entry.buildThread = app.buildThread;
+      if (app.buildThread) entry.buildThread = app.buildThread;
       if (app.isPrivate) entry.isPrivate = true;
       return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
     });
@@ -1558,7 +1558,7 @@ async function loadLocalTab(app: LocalApp): Promise<Tab> {
       ? await localAppEdition("localOpenPreview", app.localId)
       : { url: "", crossOriginIsolated: false, downloads: false };
   return {
-    buildThread: app.hasPreview ? undefined : app.buildThread,
+    buildThread: app.saved || app.hasPreview ? undefined : app.buildThread,
     app: "blocked" in edition ? { ...app, blocked: true } : app,
     url: edition.url,
     version: "",

@@ -57,6 +57,7 @@ export function resolveAppShortcutThread(
     appKey: string;
     projectId?: ProjectId;
     buildThread?: string | null | undefined;
+    savedThread?: string | null | undefined;
     editor?: boolean;
     /** When set, a chat with no meaningful activity in the last 12 hours is not resumed. */
     resumeWindow?: { now: number };
@@ -85,27 +86,29 @@ export function resolveAppShortcutThread(
     const saved = launcherThreads.get(key);
     return saved ? saved.tabs.includes(`workspace:${appKey}`) : input.lastApp(key) === appKey;
   };
-  if (input.buildThread !== undefined && input.projectId) {
+  const appThread = input.buildThread ?? input.savedThread;
+  if ((input.buildThread !== undefined || input.savedThread !== undefined) && input.projectId) {
     for (const thread of input.threads) {
       if (
         thread.environmentId !== environmentId ||
         thread.projectId !== input.projectId ||
-        thread.deletedAt
+        thread.deletedAt ||
+        (input.savedThread !== undefined &&
+          (thread.archivedAt || thread.settledOverride === "settled"))
       )
         continue;
       const threadRef = { environmentId, threadId: thread.id };
       const key = scopedThreadKey(threadRef);
       if (
-        input.buildThread !== null
-          ? key !== input.buildThread
-          : !thread.latestRun || thread.lineage?.parentThreadId
+        appThread != null ? key !== appThread : !thread.latestRun || thread.lineage?.parentThreadId
       )
         continue;
       const visited = threadMeaningfulActivityAt(thread);
       if (!best || visited > best.visited)
         best = { key, target: { kind: "server", threadRef }, pinned: false, visited };
     }
-    return best;
+    // A kept app whose original chat was removed can reuse a later launcher chat.
+    if (best || input.buildThread !== undefined) return best;
   }
   for (const thread of input.threads) {
     if (
