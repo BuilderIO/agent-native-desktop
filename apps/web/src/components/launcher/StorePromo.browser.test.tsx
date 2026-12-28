@@ -478,7 +478,9 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   expect(featured.element().querySelector("[data-mod]")).toBeNull();
   const popular = screen.getByRole("region", { name: "Popular mods" });
   await expect.element(popular).toBeVisible();
-  const tile = popular.element().querySelector('[data-mod="zen-agent-split-view"]')!;
+  expect(popular.element().querySelector('[data-mod^="zen-"]')).toBeNull();
+  expect(popular.element().querySelector('[data-mod="brave-ask-my-tabs"]')).toBeNull();
+  const tile = popular.element().querySelector("[data-mod]")!;
   // The app's icon sits on the corner of the mod's own icon, beside the name.
   const [photo, art, icon] = tile.querySelectorAll("img");
   await Promise.all([photo!.decode(), art!.decode(), icon!.decode()]);
@@ -490,9 +492,12 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   expect(badge.left).toBeLessThan(bounds.right);
   expect(badge.bottom).toBeGreaterThan(bounds.bottom);
   expect(badge.top).toBeLessThan(bounds.bottom);
-  await expect
-    .element(popular.getByRole("button", { name: "View Agent Split View" }))
-    .not.toBeInTheDocument();
+  const title = tile.querySelector("h3")?.textContent?.trim();
+  if (title) {
+    await expect
+      .element(popular.getByRole("button", { name: `View ${title}` }))
+      .not.toBeInTheDocument();
+  }
   await popular.getByRole("button", { name: "View all mods" }).click();
   await expect
     .element(screen.getByRole("tab", { name: "Mods" }))

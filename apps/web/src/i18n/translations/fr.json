@@ -26728,6 +26728,7 @@
   "7bca72d51ca70b9b": "Select an error and press ⇧⌘I in Ghostty to open the floating fix overlay.",
   "4662ff3d865f711c": ["Active in your isolated ", ["name"], " profile."],
   "14c5bdc451f9241e": "Requires Agent-Native on an Apple silicon Mac.",
+  "6157fc3dd2b9d4de": "Ne fonctionne pas. Ce mod n’est pas encore disponible dans Zen.",
   "baf3d966739393d2": "Could not undo the last change. Try again.",
   "90d14727ef052e7f": "Agent-Native could not read the folder's path.",
   "f9a5eb08cc47d7f5": ["Update Agent-Native on ", ["environment"]],

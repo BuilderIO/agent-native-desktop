@@ -35,6 +35,7 @@ import { manageApp } from "./manageApp";
 import { modFailureMessage, modJobStore } from "./modJobs";
 import {
   isExternalNativeApp,
+  isUnavailableZenMod,
   nativeExternalPrepareEdit,
   nativeExternalStatus,
   type NativeExternalAppId,
@@ -325,16 +326,22 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
     }),
     ...runtimeModRows(appId),
     ...(nativeStatus?.mods ?? []).map((mod) => {
-      const description = modDescription(mod.summary);
+      const unavailable =
+        mod.unavailable ??
+        (appId === "zen" && isUnavailableZenMod(appId, mod.id)
+          ? // oxlint-disable-next-line t3code/no-untranslated-copy -- Agent-facing live app state stays English.
+            "Not working. This mod isn't available in Zen yet."
+          : undefined);
+      const description = modDescription(unavailable ?? mod.summary);
       return {
         id: mod.id,
         title: mod.name,
         ...(description ? { description } : {}),
         // The Store installs a native mod by toggling its profile setting. A matching
         // fingerprint alone cannot establish that this process loaded that mod.
-        installed: mod.enabled,
+        installed: mod.enabled && !unavailable,
         configured: mod.enabled,
-        enabled: running === false ? false : null,
+        enabled: unavailable ? false : running === false ? false : null,
       };
     }),
     ...(localWeb ?? []).map((mod) => {
