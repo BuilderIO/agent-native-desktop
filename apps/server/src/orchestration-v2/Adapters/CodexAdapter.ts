@@ -487,6 +487,13 @@ function toProtocolError(
   });
 }
 
+const expiredCanvasPin = () =>
+  new ProviderAdapter.ProviderAdapterProtocolError({
+    driver: CODEX_PROVIDER,
+    reason: "canvas_pin_expired",
+    detail: "This pin needs a new isolated turn",
+  });
+
 const CODEX_THREAD_IN_USE_MESSAGE =
   "This conversation is open in another Codex client, such as the Codex app, the Codex CLI, or an IDE extension. Codex lets one client write to a conversation at a time. Quit that client, then send your message again.";
 
@@ -9095,8 +9102,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           mcpServerNames: CodexMcpServerNames,
           params: Record<string, unknown> & ReturnType<typeof codexThreadRuntimeParams>,
         ) {
-          if (isolated(threadId))
-            return yield* toProtocolError("This pin needs a new isolated turn.");
+          if (isolated(threadId)) return yield* expiredCanvasPin();
           const resume = client.raw.request("thread/resume", { threadId, ...params });
           return yield* resume.pipe(
             Effect.catchTags({
@@ -9205,7 +9211,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             if (isCanvasDiscussion(turnInput.threadId) || isolated(threadId)) {
               const pin = isolatedThreads.get(threadId);
               if (!pin || pin.started || pin.thread !== turnInput.threadId)
-                return yield* toProtocolError("This pin needs a new isolated turn.");
+                return yield* expiredCanvasPin();
               pin.started = true;
               const pendingTurn = { turnInput, hasPrompt: codexInput.length > 0, startSent: false };
               yield* Ref.update(pendingRootTurns, (current) =>
