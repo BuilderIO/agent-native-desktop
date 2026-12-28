@@ -627,3 +627,58 @@ it.each([
     api.createThread.mockReset();
   },
 );
+
+it.each([
+  { name: "asks for AI", auth: { status: "unauthenticated" }, status: "error", sent: false },
+  {
+    name: "sends for an account that needs no sign-in",
+    auth: { status: "unknown", notRequired: true },
+    status: "ready",
+    sent: true,
+  },
+  { name: "sends when the check takes too long", sent: true },
+])(
+  "waits for the first sign-in check after a start, then $name",
+  async ({ name, auth, status, sent }) => {
+    using _accounts = {
+      [Symbol.dispose]() {
+        api.providers = undefined;
+        api.wait.mockReset().mockResolvedValue(true);
+        api.sendTurn.mockReset();
+      },
+    };
+    const remembered = {
+      instanceId: "codex",
+      driver: "codex",
+      enabled: true,
+      installed: true,
+      status: "ready",
+      auth: { status: "authenticated" },
+      awaitingFirstCheck: true,
+      models: [],
+      slashCommands: [],
+      skills: [],
+    };
+    api.providers = [remembered as never];
+    const thread = scope("first-check-" + name);
+    api.createThread.mockResolvedValueOnce(thread);
+    api.sendTurn.mockReset();
+    const answer = Promise.withResolvers<boolean>();
+    api.wait.mockClear();
+    api.wait.mockImplementationOnce(() => answer.promise);
+    const install = startAppInstall("first-check", here);
+    const running = install.run(vi.fn());
+    await vi.waitFor(() => expect(api.wait).toHaveBeenCalledOnce());
+    expect(api.sendTurn).not.toHaveBeenCalled();
+    if (auth)
+      api.providers = [{ ...remembered, awaitingFirstCheck: undefined, auth, status } as never];
+    answer.resolve(!!auth);
+    if (sent) await vi.waitFor(() => expect(api.sendTurn).toHaveBeenCalled());
+    else {
+      await vi.waitFor(() => expect(sessionForThread(thread)?.items[0]?.state).toBe("connecting"));
+      expect(api.sendTurn).not.toHaveBeenCalled();
+    }
+    install.cancel();
+    await running.catch(() => {});
+  },
+);

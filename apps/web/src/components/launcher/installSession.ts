@@ -904,6 +904,7 @@ async function dispatch(
     item.cancel();
     return false;
   }
+  if (!surviving && !resumed) await firstCheck(session, signal);
   // The wait can outlast the choice. Only a turn that already carries it goes on. A new one, also
   // after a reply, a new model or a new sign-in, asks for what is still in time.
   if (!surviving) {
@@ -1264,6 +1265,29 @@ async function pause(
   signal.removeEventListener("abort", item.proceed);
   item.proceed = undefined;
   for (const member of item.members ?? []) member.proceed = undefined;
+}
+
+/**
+ * Right after a start the server repeats the sign-in it last saw. Nothing may be sent on that until
+ * its first check answers. A check that takes too long does not hold up the install.
+ */
+async function firstCheck(session: Session, signal: AbortSignal) {
+  const environmentId = session.ref?.environmentId;
+  const instanceId = session.model?.instanceId;
+  if (!environmentId || !instanceId) return;
+  const checked = () =>
+    !appAtomRegistry
+      .get(environmentServerConfigsAtom)
+      .get(environmentId)
+      ?.providers.some((entry) => entry.instanceId === instanceId && entry.awaitingFirstCheck);
+  if (checked()) return;
+  await waitForAtomValue({
+    registry: appAtomRegistry,
+    atom: environmentServerConfigsAtom,
+    predicate: checked,
+    signal,
+    timeoutMs: 10_000,
+  });
 }
 
 async function recheckConnection(session: Session, signal: AbortSignal) {
