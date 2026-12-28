@@ -25414,6 +25414,11 @@
   "7c763d7e3444730a": "Enthaltene Änderungen",
   "6ba32dd934e8a836": "Prüfe die Dateien vor dem Teilen auf private Angaben.",
   "ae9dc69be8e166bd": "Use this chat to refine the name, icon or screenshots.",
+  "6dbf95f8fea73d42": [
+    "Aktualisiere ",
+    ["name"],
+    " vor dem Veröffentlichen. Du kannst deine Änderungen zuerst prüfen und behalten."
+  ],
   "9cd60b7f56606c37": "Bitte deinen Agenten, einen Eintrag vorzubereiten.",
   "bcd9ee33e2be39be": "Loading listing…",
   "683cad58dee615da": "Füge vor der Veröffentlichung beide Screenshots hinzu.",
