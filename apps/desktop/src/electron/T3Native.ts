@@ -4,14 +4,12 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "node:crypto";
-import * as NodeChildProcess from "node:child_process";
-import * as NodeUtil from "node:util";
+import { runBundleCommand as run } from "./T3BundleCommand.ts";
 
 import { titlebarControlsCss } from "./T3StandaloneMain.ts";
 import { macCliBins } from "./T3MacAgents.ts";
 import { standaloneUpdateScript } from "./T3SidebarUpdate.ts";
 
-const run = NodeUtil.promisify(NodeChildProcess.execFile);
 const sha = (data: Buffer) => NodeCrypto.createHash("sha256").update(data).digest("hex");
 export const nativeBuild = "3";
 const release = {
