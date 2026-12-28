@@ -99,7 +99,11 @@ import {
 import { isPreviewAnnotationPayload } from "./PickedElementPayload.ts";
 import { captureFavicon, safeHttpOrigin, selectFaviconCandidates } from "./FaviconCapture.ts";
 import { DEFAULT_RECORDING_INPUT_OPTIONS, type RecordingInputOptions } from "./RecordingInput.ts";
-import { isRegisteredAppSession } from "@agent-native/shell/authPolicy";
+import {
+  appAuthOrigin,
+  isInitialPopupUrl,
+  isRegisteredAppSession,
+} from "@agent-native/shell/authPolicy";
 import { holdBackgroundThrottlingOff } from "../window/backgroundThrottling.ts";
 
 export type PreviewNavStatus =
@@ -515,16 +519,19 @@ const POPUP_WINDOW_OPTIONS = {
  * OAuth needs a surviving popup opener. `blob:`, app links (behind the session's `openExternal`
  * prompt) and form POSTs stay in place.
  */
-export const previewWindowOpenAction = (details: {
-  readonly url: string;
-  readonly disposition: Electron.HandlerDetails["disposition"];
-  readonly postBody?: Electron.PostBody;
-}): "popup" | "new-tab" | "navigate" | "deny" => {
+export const previewWindowOpenAction = (
+  details: {
+    readonly url: string;
+    readonly disposition: Electron.HandlerDetails["disposition"];
+    readonly postBody?: Electron.PostBody;
+  },
+  appPopup = false,
+): "popup" | "new-tab" | "navigate" | "deny" => {
   const protocol = URL.parse(details.url)?.protocol;
   // MSAL redirects on a denied blank popup; navigating the tab would destroy that fallback.
   if (protocol === undefined || IN_PLACE_DENIED_PROTOCOLS.has(protocol)) return "deny";
   if (!POPUP_PROTOCOLS.has(protocol)) return "navigate";
-  if (details.disposition === "new-window") return "popup";
+  if (appPopup || details.disposition === "new-window") return "popup";
   return !details.postBody &&
     (details.disposition === "foreground-tab" || details.disposition === "background-tab")
     ? "new-tab"
@@ -1801,7 +1808,11 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
         wc.ipc.on(PAGE_UNHANDLED_SHORTCUT_CHANNEL, pageUnhandledShortcut);
         detachPasskeys = passkeys.attachGuest(wc);
         wc.setWindowOpenHandler((details) => {
-          const action = previewWindowOpenAction(details);
+          const origin = appAuthOrigin(wc.session);
+          const action = previewWindowOpenAction(
+            details,
+            origin !== undefined && isInitialPopupUrl(details.url, origin, wc.getURL()),
+          );
           if (action === "popup") {
             return { action: "allow", overrideBrowserWindowOptions: POPUP_WINDOW_OPTIONS };
           }
