@@ -8,6 +8,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 import * as NodeStreamPromises from "node:stream/promises";
+import { removeBundleTree } from "./NativeBundle.ts";
 import { runBundleCommand as execFile, withBundleDeadline } from "./T3BundleCommand.ts";
 import { stageNativeT3, nativeBuild } from "./T3Native.ts";
 import { guestPreload, t3StandaloneMain } from "./T3StandaloneMain.ts";
@@ -462,7 +463,7 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
         throw error;
       }
     } finally {
-      if (!keepPrevious) await NodeFSP.rm(stage, { recursive: true, force: true });
+      if (!keepPrevious) await removeBundleTree(stage);
     }
     if (!profileRoot && spec.register !== false)
       await execFile(lsregister, ["-f", cfg.appPath], { timeout: 15_000 }).catch(() => {});
@@ -564,7 +565,7 @@ export async function buildT3Standalone(spec: T3StandaloneSpec) {
       await NodeFSP.rename(bundle, cfg.appPath);
     }
   } finally {
-    await NodeFSP.rm(stage, { recursive: true, force: true });
+    await removeBundleTree(stage);
   }
   if (spec.register !== false)
     await execFile(lsregister, ["-f", cfg.appPath], { timeout: 15_000 }).catch(() => {});
@@ -612,7 +613,7 @@ export async function removeT3Standalone(appPath: string, bundleId: string = sta
     throw new Error("The standalone app path must be absolute and end in .app.");
   if (!(await assertReplaceable(appPath, bundleId))) return;
   await execFile(lsregister, ["-u", appPath]).catch(() => {});
-  await NodeFSP.rm(appPath, { recursive: true, force: true });
+  await removeBundleTree(appPath);
 }
 
 export async function writeT3StandaloneConfig(root: string, config: T3StandaloneConfig) {
