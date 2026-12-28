@@ -8,7 +8,7 @@ Choose **Get**. Building needs Git and Node.js 22 and downloads about 400 MB.
 
 ## Your docs
 
-Docs stay on this device, in this tab's storage. AI, sync, sharing and sign-in need AFFiNE's servers and are unavailable here. System notifications are unavailable, so reminders show inside the app.
+Docs stay on this device, in this tab's storage. They can be lost if that storage is cleared or removed when disk space runs low, so keep a copy of anything important. AI, sync, sharing and sign-in need AFFiNE's servers and are unavailable here. System notifications are unavailable, so reminders show inside the app.
 
 ## Mods
 
