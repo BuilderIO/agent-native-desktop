@@ -231,6 +231,7 @@ for (const file of [
     NodePath.join(output, file),
   );
 for (const file of [
+  "agent-native-store-tools",
   "agent-native-cutout",
   "agent-native-input-helper",
   "agent-native-capture-helper",

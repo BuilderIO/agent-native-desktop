@@ -23070,6 +23070,11 @@
   "780db219fe9a1902": "Search mods",
   "9c238cea9c7e441f": ["Restored previous ", ["name"], " profile files."],
   "031725b662a715e1": "Built-in options",
+  "0c00c8462677abeb": [
+    "녹음에 소리가 없나요? 시스템 설정 > 개인정보 보호 및 보안 > 마이크에서 ",
+    ["name"],
+    "을(를) 켜세요."
+  ],
   "7bb0f18808f55db1": [["name"], " 앱을 원하는 대로 맞춤 설정"],
   "dd281cc9c32ebcec": "바꾸고 싶은 내용을 설명하고 에이전트와 함께 구현하세요.",
   "4c83d71d24ea15dd": "Go to app",
