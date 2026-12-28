@@ -98,6 +98,11 @@ export function uninstallQuitMessage(app: { id: string; name: string }) {
 
 // Only these exact host refusals are safe to show in place of a generic install failure.
 export function nativeInstallRefusal(id: string, detail: string | undefined) {
+  if (
+    id === "compositor" &&
+    detail === "Update Agent-Native. Your projects need a newer version of Compositor."
+  )
+    return "compositorNewer" as const;
   if (id === "handy") return handyRefusal(id, detail);
   if (id !== "openwhispr") return;
   if (detail === "Could not check for other copies of OpenWhispr.")
@@ -129,6 +134,8 @@ export function nativeInstallRefusal(id: string, detail: string | undefined) {
 export function nativeInstallRefusalMessage(
   reason: NonNullable<ReturnType<typeof nativeInstallRefusal>>,
 ) {
+  if (reason === "compositorNewer")
+    return m(msg("Update Agent-Native. Your projects need a newer version of Compositor."));
   if (
     reason === "handyRunning" ||
     reason === "handyPersonal" ||

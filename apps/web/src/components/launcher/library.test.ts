@@ -1,3 +1,4 @@
+import { COMPOSITOR_NATIVE_MANIFEST } from "../../../../../agent-native/upstream/packages/mods/desktop/CompositorSupport.ts";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 // The library is reimported with a fresh storage fixture for each test. Keep
@@ -13,6 +14,11 @@ vi.mock("~/lib/utils", () => {
 });
 
 const key = "agent-native:launcher-library:v1";
+
+it("lists the Compositor version installed by the pinned manifest", async () => {
+  const { nativeExternalListing } = await import("./nativeExternalClient");
+  expect(nativeExternalListing("compositor")?.version).toBe(COMPOSITOR_NATIVE_MANIFEST.version);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -1980,7 +1986,7 @@ it.each([
   ["lapce", "0.4.6"],
   ["codeedit", "0.3.6"],
   ["drawio", "32.8.8"],
-  ["compositor", "1.9.5"],
+  ["compositor", COMPOSITOR_NATIVE_MANIFEST.version],
   ["bruno", "4.4.0"],
   ["rustyfiles", "1.3.0"],
   ["musescore", "4.7.8"],
