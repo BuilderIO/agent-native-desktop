@@ -1600,6 +1600,8 @@ describe("BrowserSession", () => {
         });
         const parent = {
           id: 71,
+          mainFrame: { url: origin + "/analytics-2/data" },
+          loadURL: vi.fn(async (_url: string) => {}),
           session,
           isDestroyed: () => false,
           getURL: () => origin + "/analytics-2/data",
@@ -1648,6 +1650,25 @@ describe("BrowserSession", () => {
         assert.deepStrictEqual(popup.loadURL.mock.calls, [[callback + "?state=" + state]]);
         assert.equal(parent.focus.mock.calls.length, 1);
         assert.equal(popup.focus.mock.calls.length, 0);
+        for (const target of [parent.id, popup.id]) {
+          hooks.onBeforeSendHeaders.mock.calls.at(-1)![1](
+            {
+              ...request,
+              webContentsId: parent.id,
+              resourceType: "xhr",
+              frame: parent.mainFrame,
+              url: origin + "/analytics-2/_agent-native/google/auth-url",
+            },
+            vi.fn(),
+          );
+          hooks.onBeforeRequest.mock.calls.at(-1)![0](
+            { ...request, webContentsId: target, url: consent.href },
+            vi.fn(),
+          );
+          completeSystemBrowserOAuth("t3code://app/oauth-callback?state=" + state);
+        }
+        assert.equal(openExternal.mock.calls.length, 3);
+        assert.equal(popup.loadURL.mock.calls.length, 2);
         unregisterAuthPopup(session, popup.id);
         dispose();
       }).pipe(Effect.scoped, Effect.provide(layer)),

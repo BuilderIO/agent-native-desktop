@@ -1446,6 +1446,28 @@ describe("DesktopWindow", () => {
         completed.popup.listeners.emit("did-finish-load");
         assert.equal(completed.popup.destroy.mock.calls.length, 1);
 
+        for (const [id, path, status] of [
+          [61, "/_agent-native/google/callback", 403],
+          [62, "/calendar-2/_agent-native/google/callback", 200],
+        ] as const) {
+          const declined = yield* openSignIn(id, bigquery);
+          const callback = labs + path;
+          notifyPopupExternalConsent(
+            declined.child.session,
+            declined.child.id,
+            true,
+            authorize + "?redirect_uri=" + encodeURIComponent(callback),
+          );
+          declined.popup.listeners.emit("will-redirect", {}, callback, false, true);
+          declined.popup.listeners.emit(
+            "did-navigate",
+            {},
+            status === 403 ? callback : labs + "/calendar-2?oauth_error=declined",
+            status,
+          );
+          assert.equal(declined.popup.destroy.mock.calls.length, 1);
+          assert.include(JSON.stringify(fakeWindow.executeJavaScript.mock.calls), "provider-error");
+        }
         const start = `${labs}/calendar-2/_agent-native/connections/oauth/zoom/start`;
         const stalled = yield* openSignIn(55, start);
         const active = yield* openSignIn(56, start);

@@ -184,7 +184,15 @@ describe("system browser OAuth", () => {
     expect(divertGoogleConsent(foreign.href, 8)).toBe(false);
     foreign.searchParams.set("redirect_uri", APP + "/unrelated/callback");
     expect(divertGoogleConsent(foreign.href, 8)).toBe(false);
-    expect(divertGoogleConsent(consent, 8)).toBe(true);
+    foreign.searchParams.set("redirect_uri", APP + "/mail-2/_agent-native/google/callback");
+    expect(divertGoogleConsent(foreign.href, 8)).toBe(false);
+    for (const key of ["state", "redirect_uri"]) {
+      const duplicate = new URL(consent);
+      duplicate.searchParams.append(key, duplicate.searchParams.get(key)!);
+      expect(divertGoogleConsent(duplicate.href, 8)).toBe(false);
+    }
+    recordGoogleStart(7, APP + "/analytics-2/_agent-native/google/auth-url");
+    expect(divert(consent, 8)).toBe(true);
     expect(openExternal).toHaveBeenCalledWith(consent);
     popup.url = consent;
     completeSystemBrowserOAuth(`t3code://app/oauth-callback?state=${encodeURIComponent(state)}`);
@@ -242,7 +250,7 @@ describe("system browser OAuth", () => {
         `t3code://app/oauth-callback?code=x&state=${signedState({ hs: "t3code", f: "other" })}`,
       ),
     ).toBe(true);
-    now += 31 * 60_000;
+    now += 10 * 60_000;
     expect(
       completeSystemBrowserOAuth(
         `t3code://app/oauth-callback?code=x&state=${encodeURIComponent(state)}`,
