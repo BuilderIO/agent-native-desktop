@@ -872,7 +872,12 @@ export const editorPaneHidden = () =>
   session.appPaneHidden ||
   session.pickerOpen ||
   session.panel === "mods" ||
-  Boolean(session.proposalMessage && session.proposalWorkspace);
+  Boolean(
+    session.panel === "chat" &&
+    session.active &&
+    session.proposalMessage &&
+    session.proposalWorkspace,
+  );
 export function subscribeEditorDeparture(id: string, leave: () => void) {
   let chat = activeEditorChat();
   let active = activeEditor();
@@ -974,8 +979,6 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
     next.appPaneHidden ??= false;
     // A saved app keeps its placeholder until its own tab takes over.
     if (session.opening && next.active !== session.opening.app.id) next.opening = null;
-    next.proposalMessage = undefined;
-    next.proposalWorkspace = undefined;
   }
   if (next.library) {
     try {
@@ -988,7 +991,12 @@ function patch(next: Partial<Session>, options?: { requireSave: true }) {
       next.error = m(msg("Could not save your app preferences on this device."));
     }
   }
-  session = { ...session, ...next };
+  const updated = { ...session, ...next };
+  if ("active" in next || (isChatShown(session) && !isChatShown(updated))) {
+    updated.proposalMessage = undefined;
+    updated.proposalWorkspace = undefined;
+  }
+  session = updated;
   for (const fn of subscribers) fn();
 }
 export function showModListing(workspace: string, messageId?: string, preparedApp?: string) {

@@ -46,6 +46,7 @@ import {
   closeEditor,
   editors,
   removeEditor,
+  revealEditorChat,
   setAppPaneHidden,
   setPickerOpen,
   showModListing,
@@ -408,6 +409,7 @@ it.each([
   ["figcraft", "open picker"],
   ["figcraft", "open mods"],
   ["figcraft", "open listing"],
+  ["figcraft", "close listing chat"],
   ["figcraft", "hide chat"],
   ["figcraft", "return to page"],
 ] as const)("gates local agents in %s on explicit installation (%s)", async (id, action) => {
@@ -515,6 +517,12 @@ it.each([
       expect(canvasPost("assistant-discussion-mention:chat:post")).toBeUndefined();
       return;
     }
+    if (action === "close listing chat") {
+      setEditor(id, true);
+      showModListing("workspace", "proposal", id);
+      toggleEditorChat();
+      expect(activeEditorChat()).toBeNull();
+    }
     port.postMessage({ type: "mention", mention, id: 2 });
     await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: true }));
     expect(deliver).toHaveBeenCalledExactlyOnceWith(
@@ -528,7 +536,8 @@ it.each([
     const { response, bindCanvas } = (
       deliver.mock.calls[0] as unknown as [string, string, MentionDelivery]
     )[2];
-    setEditor(id, true);
+    if (action === "close listing chat") revealEditorChat();
+    else setEditor(id, true);
     bindCanvas?.("chat");
     const messageId = "assistant-discussion-mention:chat:post";
     expect(canvasPost(messageId)?.app).toBe(app);
