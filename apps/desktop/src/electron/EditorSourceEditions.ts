@@ -725,6 +725,8 @@ export function createEditorSourceEditions(
   // Aborts the tools of the build running for an app when disk space runs low or it is cancelled.
   const buildSignals = new Map<string, AbortSignal>();
   const buildGuards = new Set<AbortController>();
+  // Checkouts whose AFFiNE install is running now.
+  const installing = new Set<string>();
   let buildsStopped = false;
   const freeSpace = (dir: string) =>
     options.freeBytes
@@ -1524,6 +1526,37 @@ export function createEditorSourceEditions(
         );
       }
 
+      // Without the left-out folders, AFFiNE's install rewrites these, so they are restored
+      // afterwards. The note outlives a killed app, which tells the next run the rewrite is ours.
+      const rewritten = [
+        "tsconfig.json",
+        "tools/revert-update/tsconfig.json",
+        "tools/utils/src/workspace.gen.ts",
+      ];
+      const installNote = NodePath.join(workspace, ".git", "agent-native-installing");
+
+      async function restoreRewritten() {
+        await run(spec, workspace, "git", ["checkout", "--quiet", "HEAD", "--", ...rewritten]);
+        await NodeFSP.rm(installNote, { force: true });
+      }
+
+      async function recoverInstall() {
+        if (spec.id !== "affine" || installing.has(workspace) || !(await exists(installNote)))
+          return;
+        // Someone may have edited one since the app was killed, so keep what is there first.
+        const replaced = await NodeFSP.mkdtemp(
+          NodePath.join(workspace, ".git", "agent-native-replaced-"),
+        );
+        for (const file of rewritten) {
+          await NodeFSP.cp(NodePath.join(workspace, file), NodePath.join(replaced, file)).catch(
+            (error: NodeJS.ErrnoException) => {
+              if (error.code !== "ENOENT") throw error;
+            },
+          );
+        }
+        await restoreRewritten();
+      }
+
       async function checkWorkspace() {
         for (const path of [workspace, NodePath.join(workspace, ".git"), webDir, entryFile]) {
           if (!(await exists(path))) {
@@ -1535,6 +1568,7 @@ export function createEditorSourceEditions(
             `The managed ${spec.name} checkout no longer matches the pinned revision.`,
           );
         }
+        await recoverInstall();
         // Git diff refreshes file timestamps in the index. Keep that refresh private
         // when a reviewed Excalidraw install must preserve even partially staged files.
         const inspect = spec.isolate ? indexed : git;
@@ -2178,13 +2212,8 @@ export function createEditorSourceEditions(
               PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1",
               SENTRYCLI_SKIP_DOWNLOAD: "1",
             };
-            // Without the left-out folders, AFFiNE's install rewrites these, so they are restored
-            // afterwards. Refuse to start if one already differs, so nobody's edit is discarded.
-            const rewritten = [
-              "tsconfig.json",
-              "tools/revert-update/tsconfig.json",
-              "tools/utils/src/workspace.gen.ts",
-            ];
+            // Refuse to start if a rewritten file already differs, so nobody's edit is discarded.
+            await recoverInstall();
             const edited = (
               await run(spec, workspace, "git", ["diff", "--name-only", "HEAD", "--", ...rewritten])
             ).trim();
@@ -2193,6 +2222,8 @@ export function createEditorSourceEditions(
                 `Only regular source files in ${spec.editableRoots.join(" and ")} can be edited (${edited.split("\n")[0]} is not allowed).`,
               );
             }
+            await NodeFSP.writeFile(installNote, "");
+            installing.add(workspace);
             try {
               await run(
                 spec,
@@ -2214,13 +2245,7 @@ export function createEditorSourceEditions(
                 ...(latest && { source: { workspace, delta: latest } }),
               });
             } finally {
-              await run(spec, workspace, "git", [
-                "checkout",
-                "--quiet",
-                "HEAD",
-                "--",
-                ...rewritten,
-              ]);
+              await restoreRewritten().finally(() => installing.delete(workspace));
             }
             await finalizeWorkspaceDist(spec, NodePath.join(webDir, "dist"), outDir);
           } else if (spec.kind === "yarn-workspace") {
