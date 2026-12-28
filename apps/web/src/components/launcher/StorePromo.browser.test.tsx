@@ -218,14 +218,15 @@ it("keeps missing listings out of the picks and opens a native mod once", async 
   await using screen = await render(store("mods"));
   const rail = screen.getByRole("region", { name: "Featured" });
   await expect.element(rail).toBeVisible();
+  expect(rail.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
   await expect.element(rail.getByText("Classic UI")).not.toBeInTheDocument();
-  const tile = rail.getByRole("button", { name: /Agent Split View/ });
+  const tile = rail.getByRole("button", { name: /Carry unfinished/ });
   await tile.click();
   await expect.element(screen.getByRole("button", { name: "Back to mods" })).toBeVisible();
   await screen.getByRole("button", { name: "Back to mods" }).click();
   await expect.element(tile).toHaveFocus();
   await expect
-    .element(screen.getByRole("article", { name: "Agent Split View" }))
+    .element(screen.getByRole("article", { name: "Carry unfinished" }))
     .not.toBeInTheDocument();
 });
 
@@ -480,7 +481,8 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   await expect.element(popular).toBeVisible();
   expect(popular.element().querySelector('[data-mod^="zen-"]')).toBeNull();
   expect(popular.element().querySelector('[data-mod="brave-ask-my-tabs"]')).toBeNull();
-  const tile = popular.element().querySelector("[data-mod]")!;
+  expect(popular.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
+  const tile = popular.element().querySelector('[data-mod="memos-carry-unfinished"]')!;
   // The app's icon sits on the corner of the mod's own icon, beside the name.
   const [photo, art, icon] = tile.querySelectorAll("img");
   await Promise.all([photo!.decode(), art!.decode(), icon!.decode()]);
@@ -492,12 +494,9 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   expect(badge.left).toBeLessThan(bounds.right);
   expect(badge.bottom).toBeGreaterThan(bounds.bottom);
   expect(badge.top).toBeLessThan(bounds.bottom);
-  const title = tile.querySelector("h3")?.textContent?.trim();
-  if (title) {
-    await expect
-      .element(popular.getByRole("button", { name: `View ${title}` }))
-      .not.toBeInTheDocument();
-  }
+  await expect
+    .element(popular.getByRole("button", { name: "View Carry unfinished" }))
+    .not.toBeInTheDocument();
   await popular.getByRole("button", { name: "View all mods" }).click();
   await expect
     .element(screen.getByRole("tab", { name: "Mods" }))
@@ -525,7 +524,8 @@ it("keeps installed and queued mods off Discover and Mods highlights", async () 
   for (const name of ["Popular mods", "Featured"]) {
     if (name === "Featured") await screen.getByRole("tab", { name: "Mods", exact: true }).click();
     const rail = screen.getByRole("region", { name, exact: true });
-    await expect.element(rail.getByText("Agent Split View", { exact: true }).first()).toBeVisible();
+    await expect.element(rail.getByText("Carry unfinished", { exact: true }).first()).toBeVisible();
+    expect(rail.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
     await expect
       .poll(() => screen.container.querySelectorAll("article [data-mod^=excalidraw-]").length)
       .toBe(0);

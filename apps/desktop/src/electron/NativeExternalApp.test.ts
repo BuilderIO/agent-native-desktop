@@ -4066,7 +4066,8 @@ describe("createNativeExternalApps", () => {
       ).toBe(false);
 
       // Live profile mutations are rejected while running, while prepareEdit still snapshots layout/ without racing live profile.
-      const firstMod = manifest.mods[0]!.id;
+      const firstMod =
+        (await apps.status(id)).mods.find((mod) => !mod.unavailable)?.id ?? manifest.mods[0]!.id;
       await expect(apps.setMod(id, firstMod, true)).rejects.toThrow(/Quit the running isolated/i);
       await expect(apps.rollbackEdit(id)).rejects.toThrow(/Quit the running isolated/i);
       await expect(apps.remove(id)).rejects.toThrow(/Quit the running isolated/i);

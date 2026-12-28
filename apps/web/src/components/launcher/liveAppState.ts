@@ -329,8 +329,7 @@ async function snapshot(appId: string, threadId?: string): Promise<Snapshot | nu
       const unavailable =
         mod.unavailable ??
         (appId === "zen" && isUnavailableZenMod(appId, mod.id)
-          ? // oxlint-disable-next-line t3code/no-untranslated-copy -- Agent-facing live app state stays English.
-            "Not working. This mod isn't available in Zen yet."
+          ? "Not working. This mod isn't available in Zen yet."
           : undefined);
       const description = modDescription(unavailable ?? mod.summary);
       return {
