@@ -3,8 +3,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import * as NodeTimersPromises from "node:timers/promises";
-import { expect, it } from "vite-plus/test";
+import { expect, it, vi } from "vite-plus/test";
 import { createNativeModHelper } from "./NativeModHelper.ts";
 
 it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
@@ -32,14 +31,17 @@ it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
 it.skipIf(HostProcess.Platform.defaultValue() === "win32")(
   "stops trying once it is stopped",
   async () => {
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "helper-"));
+    const count = NodePath.join(root.path, "count");
+    const script = NodePath.join(root.path, "helper.sh");
+    await NodeFSP.writeFile(script, `#!/bin/sh\necho x >> "${count}"\nexit 1\n`, { mode: 0o755 });
     const helper = createNativeModHelper(
-      async () => ({ file: "/usr/bin/false", args: [] }),
+      async () => ({ file: script, args: [] }),
       "Could not start.",
       5,
     );
-    const started = helper.start(1, "/App.app");
-    const refused = expect(started).rejects.toThrow("Could not start.");
-    await NodeTimersPromises.setTimeout(50);
+    const refused = expect(helper.start(1, "/App.app")).rejects.toThrow("Could not start.");
+    await vi.waitFor(async () => expect(await NodeFSP.readFile(count, "utf8")).toContain("x\nx\n"));
     helper.stop();
     await refused;
   },
