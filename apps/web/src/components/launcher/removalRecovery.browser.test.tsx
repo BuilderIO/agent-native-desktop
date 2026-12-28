@@ -267,12 +267,15 @@ it.each(
   const html = `<!doctype html><body>${reportHidden}<canvas id="${id}_canvas"></canvas><script>
       let dirty = false, stopped = false;
       const drawn = read => new Promise(resolve => requestAnimationFrame(() => resolve(read())));
-      const docs = () => "${id}" === "vectorcraft" && !dirty ? [] : [{ dirty: false, active: true }, { dirty, active: false }];
+      const docs = () => [{ dirty: false, active: true }, { dirty, active: false }];
       window.${id} = {
         uiInspect: () => drawn(() => ({documents: docs(), editor: null, dialog: null, scriptRunning: false, background: [],
+          session: {documents: docs(), running: null}, focus: {keyboardInput: false}, closePrompt: null,
+          opening: [], placing: [], dialogs: [], fileDialog: null,
           home: false, presenting: false, presentTabs: []})),
         request: method => drawn(() => method === "window.list" ? docs() : method === "session.inspect" ? {dirty} : null),
         execute: command => drawn(() => {
+          if (command === "document.find") return {total: 1};
           if (command === "doc.list") return docs();
           if (command === "project.inspect" || command === "project.summary") return {dirty};
           return null;
@@ -289,6 +292,7 @@ it.each(
           dispatchEvent(new Event("pointerdown"));
           dispatchEvent(new Event("pointerup"));
         }
+        if (data === "held") document.body.dataset.agentNativeNotSaved = "";
         if (stopped) event.stopImmediatePropagation();
         else if (data.channel === "photocraft:dirty" || ("${id}" === "notecraft" && data.channel === "agent-native:dirty"))
           drawn(() => parent.postMessage({...data, dirty}, "*"));
@@ -328,6 +332,10 @@ it.each(
     frame.contentWindow!.postMessage("stop", "*");
     expect(await flush()).toEqual([{ title: name, known: false }]);
     frame.contentWindow!.postMessage("edit", "*");
+    if (["texturecraft", "materialcraft", "designcraft"].includes(id)) {
+      expect(await flush()).toEqual([{ title: name, known: false }]);
+      frame.contentWindow!.postMessage("held", "*");
+    }
     expect(await flush()).toEqual([{ title: name, known: true }]);
   } finally {
     await commands.unrouteCrossSiteHtml(served);
