@@ -1062,11 +1062,12 @@ export const make = Effect.gen(function* () {
           contents.setWindowOpenHandler(({ url }) => {
             // A mounted Labs app opens its Builder.io connect popup blank (or on its own waiting page) and then
             // navigates it; the gate keeps that window on the connect flow.
+            const validParent = parentIsValid();
+            const parentUrl = validParent ? contents.getURL() : "";
+            const initial = validParent && isInitialPopupUrl(url, expectedOrigin, parentUrl);
             const gate =
-              parentIsValid() && !isInitialPopupUrl(url, expectedOrigin)
-                ? appPopupGate(url, expectedOrigin, contents.getURL())
-                : undefined;
-            if (parentIsValid() && !isInitialPopupUrl(url, expectedOrigin) && !gate) {
+              validParent && !initial ? appPopupGate(url, expectedOrigin, parentUrl) : undefined;
+            if (validParent && !initial && !gate) {
               // Any other link a page opens in a new window opens in the in-app browser, like a browser tab.
               if (Option.isSome(ElectronShell.parseWebExternalUrl(url))) {
                 openInAppBrowser(url);
@@ -1077,7 +1078,7 @@ export const make = Effect.gen(function* () {
               }
               return { action: "deny" };
             }
-            if (!parentIsValid() || popup) {
+            if (!validParent || popup) {
               reportAppNavigationError();
               return { action: "deny" };
             }
@@ -1155,8 +1156,36 @@ export const make = Effect.gen(function* () {
                     }
                   },
                 );
+                const startUrl = URL.parse(url);
+                const providerStart = "/_agent-native/connections/oauth/";
+                const marker = startUrl?.pathname.indexOf(providerStart) ?? -1;
+                if (initial && startUrl && marker >= 0) {
+                  const callbackPath = startUrl.pathname.replace(/\/start$/, "/callback");
+                  const mount = startUrl.pathname.slice(0, marker);
+                  let reachedCallback = false;
+                  const noteCallback = (target: string) => {
+                    const next = URL.parse(target);
+                    if (next?.origin === expectedOrigin && next.pathname === callbackPath)
+                      reachedCallback = true;
+                  };
+                  child.webContents.on("will-navigate", (_event, target) => noteCallback(target));
+                  child.webContents.on("will-redirect", (_event, target, _inPlace, mainFrame) => {
+                    if (mainFrame) noteCallback(target);
+                  });
+                  child.webContents.on("did-navigate", (_event, target) => {
+                    const next = URL.parse(target);
+                    if (!valid() || !reachedCallback || next?.origin !== expectedOrigin) return;
+                    if (next.pathname !== mount && !next.pathname.startsWith(mount + "/")) return;
+                    if (next.pathname.includes("/_agent-native/")) return;
+                    close();
+                  });
+                }
                 const timer = runFork(
-                  Effect.sleep(120_000).pipe(
+                  Effect.sleep(
+                    initial && startUrl?.pathname !== "/_agent-native/oauth/popup"
+                      ? 600_000
+                      : 120_000,
+                  ).pipe(
                     Effect.andThen(
                       Effect.sync(() => {
                         reportAppNavigationError("timeout");

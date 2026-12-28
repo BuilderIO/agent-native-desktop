@@ -1,3 +1,4 @@
+import { isCanvasDiscussion, isCanvasRead } from "@t3tools/shared/alwaysOnPolicy";
 import { AgentScope } from "@t3tools/shared/AgentScope";
 import * as KeyedLock from "@t3tools/shared/KeyedLock";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
@@ -852,6 +853,8 @@ export const layerWithOptions = (
         mcpPrepareLock.withLock(
           threadId,
           Effect.gen(function* () {
+            // A cancelled pin must never own a credential between ensureThread and startTurn.
+            if (isCanvasDiscussion(threadId)) return { issued: false, mcpCredentialId: undefined };
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.
             const {
               mcpProject,
@@ -2272,6 +2275,23 @@ export const layerWithOptions = (
           return updated;
         });
 
+      const recordCredential = (
+        runtime: ProviderAdapter.ProviderAdapterSessionRuntime,
+        threadId: ThreadId,
+        mcpCredentialId: string,
+      ) =>
+        Ref.modify(sessions, (current) => {
+          const key = sessionKey(runtime.providerSessionId);
+          const entry = current.get(key);
+          if (entry?.runtime !== runtime || !entry.attachedThreadIds.has(threadId)) {
+            return [false, current] as const;
+          }
+          const mcpCredentialIdByThread = new Map(entry.mcpCredentialIdByThread);
+          mcpCredentialIdByThread.set(threadId, mcpCredentialId);
+          const updated = new Map(current);
+          updated.set(key, { ...entry, mcpCredentialIdByThread });
+          return [true, updated] as const;
+        });
       const ensureThreadAttached = (input: {
         readonly providerSessionId: ProviderSessionId;
         readonly threadId: ThreadId;
@@ -2299,18 +2319,7 @@ export const layerWithOptions = (
               preparedForCleanup = prepared;
               if (prepared.mcpCredentialId !== undefined) {
                 const mcpCredentialId = prepared.mcpCredentialId;
-                const recorded = yield* Ref.modify(sessions, (current) => {
-                  const key = sessionKey(input.providerSessionId);
-                  const entry = current.get(key);
-                  if (entry === undefined || !entry.attachedThreadIds.has(input.threadId)) {
-                    return [false, current] as const;
-                  }
-                  const mcpCredentialIdByThread = new Map(entry.mcpCredentialIdByThread);
-                  mcpCredentialIdByThread.set(input.threadId, mcpCredentialId);
-                  const updated = new Map(current);
-                  updated.set(key, { ...entry, mcpCredentialIdByThread });
-                  return [true, updated] as const;
-                });
+                const recorded = yield* recordCredential(attached, input.threadId, mcpCredentialId);
                 // Detached while preparing: its detach found no credential to end, so this does.
                 if (!recorded && Option.isSome(mcpGateway)) {
                   yield* mcpGateway.value.revokeCredential(mcpCredentialId);
@@ -2874,6 +2883,45 @@ export const layerWithOptions = (
           });
         const subscribeEvents = (accept?: SessionSubscriber["accept"]) =>
           makeEventSubscription(eventSubscribers, accept);
+        const startWithCanvasCredential = (input: ProviderAdapter.ProviderAdapterTurnInput) => {
+          const { threadId } = input;
+          if (!isCanvasRead(threadId)) return runtime.startTurn(input);
+          return Effect.acquireUseRelease(
+            mcpPrepareLock.withLock(
+              threadId,
+              Effect.gen(function* () {
+                const { browser } = yield* agentAccessSettings(threadId);
+                const { config } = yield* mcpSessionRegistry.issue({
+                  threadId,
+                  providerInstanceId: runtime.instanceId,
+                  browserToolsAvailable: browser,
+                });
+                const revokeCanvas = clearMcpSession(threadId, config.providerSessionId);
+                const recorded = yield* recordCredential(
+                  runtime,
+                  threadId,
+                  config.providerSessionId,
+                );
+                if (!recorded) {
+                  yield* revokeCanvas;
+                  return yield* new ProviderAdapter.ProviderAdapterTurnStartError({
+                    driver: runtime.driver,
+                    threadId,
+                    providerThreadId: input.providerThread.id,
+                    runId: input.runId,
+                    cause: "The pin was detached before the turn started.",
+                  });
+                }
+                const previous = yield* mcpSessions.read(threadId);
+                if (previous?.revokeCanvas) yield* previous.revokeCanvas;
+                yield* mcpSessions.set({ ...config, revokeCanvas });
+                return revokeCanvas;
+              }),
+            ),
+            () => runtime.startTurn(input),
+            (revoke, exit) => (Exit.isFailure(exit) ? revoke : Effect.void),
+          );
+        };
         const turnMetrics = (operation: string, model?: string) =>
           withMetrics({
             counter: providerTurnsTotal,
@@ -3074,7 +3122,9 @@ export const layerWithOptions = (
             busyTurn(input, () =>
               prepareTextCache(input.message.attachments).pipe(
                 Effect.andThen(agentFeedbackMode),
-                Effect.flatMap((agentFeedback) => runtime.startTurn({ ...input, agentFeedback })),
+                Effect.flatMap((agentFeedback) =>
+                  startWithCanvasCredential({ ...input, agentFeedback }),
+                ),
                 turnMetrics("send", input.modelSelection.model),
               ),
             ),
@@ -3679,11 +3729,15 @@ export const layerWithOptions = (
         input: {
           readonly providerSessionId: ProviderSessionId;
           readonly instanceId: ProviderInstanceId;
+          readonly threadId?: ThreadId;
           readonly expectedDriver?: ProviderDriverKind | undefined;
         },
         driver: ProviderDriverKind,
       ) =>
-        input.expectedDriver !== undefined && input.expectedDriver !== driver
+        (input.expectedDriver !== undefined && input.expectedDriver !== driver) ||
+        (input.threadId &&
+          isCanvasDiscussion(input.threadId) &&
+          (!isCanvasRead(input.threadId) || driver !== "codex"))
           ? new ProviderSessionOpenError({
               instanceId: input.instanceId,
               providerSessionId: input.providerSessionId,
@@ -3742,6 +3796,7 @@ export const layerWithOptions = (
                 existing = (yield* Ref.get(sessions)).get(key);
               }
               const target = {
+                threadId: input.threadId,
                 providerSessionId: input.providerSessionId,
                 instanceId: input.modelSelection.instanceId,
                 expectedDriver: input.expectedDriver,
