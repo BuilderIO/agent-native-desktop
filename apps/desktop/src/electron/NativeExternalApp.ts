@@ -4542,6 +4542,16 @@ function run([id]) {
           const recovery = `Open ${manifest.name} from the menu bar, or quit it and try again.`;
           const showError = () =>
             new Error(`Could not show the running ${manifest.name} window. ${recovery}`);
+          // Shotcut draws its window in a child of the process Desktop started.
+          let windowPid = running.pid;
+          if (manifest.id === "shotcut") {
+            const table = await runner.execFile("/bin/ps", ["-axww", "-o", "pid=,ppid=,command="]);
+            for (const line of table.stdout.split("\n")) {
+              const [, pid, parent, command] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
+              if (Number(parent) === running.pid && command?.startsWith(`${detected.execPath} `))
+                windowPid = Number(pid);
+            }
+          }
           let stdout: string;
           try {
             if (manifest.id === "hex") {
@@ -4555,7 +4565,7 @@ function run([id]) {
               "JavaScript",
               "-e",
               activateProfileWindow,
-              String(running.pid),
+              String(windowPid),
               detected.execPath,
               ...(tray ? [detected.appPath, manifest.bundleId] : []),
             ]));
