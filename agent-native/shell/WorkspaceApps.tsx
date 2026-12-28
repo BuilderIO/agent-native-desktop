@@ -3876,7 +3876,9 @@ export function WorkspaceAppSurface({
     };
     const connecting = (event: Event) => {
       const detail = (event as CustomEvent<{ guestId: number; active: boolean }>).detail;
-      if (detail?.guestId === webviewId()) setConnectingKey(detail.active ? key : null);
+      if (detail?.guestId !== webviewId()) return;
+      if (detail.active) setWarning(null);
+      setConnectingKey(detail.active ? key : null);
     };
     const blocked = (event: Event) => {
       const detail = (event as CustomEvent<{ guestId?: number; kind?: string; host?: string }>)
@@ -4243,15 +4245,18 @@ export function WorkspaceAppSurface({
             <ShellIcon icon={IconArrowLeft} />
           </button>
         ) : null}
-        {connectingKey === key ? (
-          <div
-            role="status"
-            className="pointer-events-none absolute inset-x-3 top-3 z-20 rounded-md border border-border bg-background p-3 text-sm shadow-sm"
-          >
-            Connecting…
-          </div>
-        ) : null}
-        {warning?.key === key ? (
+        <div
+          role="status"
+          aria-atomic="true"
+          className={
+            connectingKey === key
+              ? "pointer-events-none absolute inset-x-3 top-3 z-20 rounded-md border border-border bg-background p-3 text-sm shadow-sm"
+              : "sr-only"
+          }
+        >
+          {connectingKey === key ? "Connecting…" : ""}
+        </div>
+        {warning?.key === key && connectingKey !== key ? (
           <div
             role="alert"
             className="absolute inset-x-3 top-3 z-20 flex items-start justify-between gap-3 rounded-md border border-border bg-background p-3 text-sm shadow-sm"
