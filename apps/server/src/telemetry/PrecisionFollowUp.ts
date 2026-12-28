@@ -120,6 +120,7 @@ export const OWN_APP_TOOLS: ReadonlySet<string> = new Set([
   "agent_native_screenshot",
   "agent_native_selected_chart",
   "agent_native_set_canvas_background",
+  "agent_native_solid_model",
   "agent_native_tabs",
   "agent_native_tool_search",
   "agent_native_update_elements",
