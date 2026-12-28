@@ -47,13 +47,15 @@ export async function personalApps(
   }
   const failure = (code: number): PersonalReply => ({
     status:
-      code === 401 || code === 403
+      code === 401
         ? "signed-out"
         : code === 409 || code === 404
           ? "changed"
           : code === 422 || code === 413
             ? "private"
-            : "offline",
+            : code === 0
+              ? "offline"
+              : "failed",
   });
   if (operation === "list") {
     const result = await send("/list");
