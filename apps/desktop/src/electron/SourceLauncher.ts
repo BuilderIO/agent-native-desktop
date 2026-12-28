@@ -216,6 +216,14 @@ async function proposalStamp(folder: string, names: readonly string[], identifie
   };
 }
 
+function modListingStamp(workspace: string) {
+  return proposalStamp(
+    NodePath.join(workspace, modProposalFolder),
+    ["listing.json", "mod.json", "tile-1.png", "tile-2.png"],
+    2,
+  );
+}
+
 async function chooseFolder(
   title: string,
   buttonLabel: string,
@@ -3452,6 +3460,7 @@ export function createSourceLauncher(
         };
       const digest = proposalHash(proposal);
       if (action === "modProposal") {
+        const saved = listingEdit ? await modListingStamp(expectedWorkspace) : undefined;
         const status = await reviewStatus(
           transport,
           () => modReview.status(proposal),
@@ -3469,6 +3478,7 @@ export function createSourceLauncher(
         );
         return {
           modDraft: proposal,
+          ...(saved && { proposalStamp: saved.stamp }),
           proposalDigest: digest,
           modBundle: { id: bundle.id, path: bundle.path, files: bundle.files },
           // The draft is local. A review status that cannot be read must not hide it.
@@ -3975,12 +3985,7 @@ export function createSourceLauncher(
                   : await editorEditions.diff(id, expectedWorkspace),
               interruptedSave: false,
             };
-      const folder = NodePath.join(expectedWorkspace, modProposalFolder);
-      const { stamp, complete } = await proposalStamp(
-        folder,
-        ["listing.json", "mod.json", "tile-1.png", "tile-2.png"],
-        2,
-      );
+      const { stamp, complete } = await modListingStamp(expectedWorkspace);
       return {
         ...(interruptedSave && { interruptedSave }),
         draftDigest: patch ? NodeCrypto.hash("sha256", patch) : "",

@@ -109,6 +109,7 @@ import {
   noteGuestVerified,
   noteModChanges,
   restoreEditorTab,
+  showModListing,
   toggleDrawer,
   setEditor,
   setTabEdition,
@@ -807,18 +808,24 @@ it.each([true, false])(
     let title = "";
     let image = first;
     let incomplete = true;
+    let checks = 0;
     mocks.source.mockImplementation(async (request) => {
       if (request.action === "captureView" && request.id === app.id)
         return {
           capture: { ok: true, dataUrl: "data:image/png;base64,AAAA", width: 64, height: 64 },
         };
-      if (request.action === "sourceDraft")
+      if (request.action === "sourceDraft") {
+        checks++;
         return {
           draftDigest: "",
           hasProposal: !!title,
           proposalStamp: title && title + image + incomplete,
           proposalIncomplete: incomplete,
         };
+      }
+      if (request.action === "modProposal" && !title) throw new Error("Listing removed");
+      if (request.action === "modProposal" && request.listingEdit)
+        title = (request.listingEdit as { title: string }).title;
       if (request.action === "modProposal" && incomplete)
         return {
           incompleteMod: {
@@ -834,6 +841,7 @@ it.each([true, false])(
         };
       if (request.action === "modProposal")
         return {
+          proposalStamp: title + image + incomplete,
           proposalDigest: (title === "Focus mode" ? "a" : image === first ? "b" : "c").repeat(64),
           destination: { account: "a".repeat(64), repo: "example/mods" },
           modDraft: {
@@ -930,7 +938,29 @@ it.each([true, false])(
       await requestListing("two");
       incomplete = false;
       title = "Focus panel";
+      // app_open_publish_mod can show the listing before the agent finishes speaking.
+      showModListing(workspace, "two", prepared ? app.id : undefined, {
+        stamp: title + image + incomplete,
+      });
+      await partial.getByRole("button", { name: "Edit details" }).click();
+      const name = partial.getByRole("textbox", { name: "Name" });
+      const description = partial.getByRole("textbox", { name: "Description" });
+      await name.fill("My unsaved title");
+      await description.fill("My unsaved description");
+      const before = checks;
       await screen.rerender(view("two"));
+      await vi.waitFor(() => expect(checks).toBeGreaterThan(before));
+      await expect.element(name).toHaveValue("My unsaved title");
+      await expect.element(description).toHaveValue("My unsaved description");
+      await requestListing("newer");
+      title = "Focus panel updated";
+      await screen.rerender(view("newer"));
+      await expect.element(name).toHaveValue("My unsaved title");
+      await partial.getByRole("button", { name: "Cancel" }).click();
+      await expect.element(partial.getByText(title, { exact: true })).toBeVisible();
+      await requestListing("revert");
+      title = "Focus panel";
+      await screen.rerender(view("revert"));
       await expect.element(publish).toBeVisible();
       await expect.element(exportZip).toBeVisible();
       const listing = screen.getByRole("article", { name: "Focus panel" });
@@ -952,12 +982,33 @@ it.each([true, false])(
       );
       await screen.getByRole("button", { name: "Close listing" }).click();
       await expect.element(screen.getByRole("region", { name: "Listing" })).not.toBeInTheDocument();
+      await screen.rerender(<div />);
+      await screen.rerender(view("image-only"));
+      await expect.element(reopen).toBeVisible();
+      expect(partial.query()).toBeNull();
       await reopen.click();
       await expect.element(screen.getByText("Focus panel", { exact: true })).toBeVisible();
       expect(reopen.query()).toBeNull();
       expect(mocks.source).not.toHaveBeenCalledWith(
         expect.objectContaining({ action: "modSubmit" }),
       );
+      await partial.getByRole("button", { name: "Edit details" }).click();
+      await name.fill("My saved title");
+      await partial.getByRole("button", { name: "Save details" }).click();
+      await expect.element(partial.getByText("My saved title", { exact: true })).toBeVisible();
+      await partial.getByRole("button", { name: "Close listing" }).click();
+      await screen.rerender(<div />);
+      await screen.rerender(view("image-only"));
+      await expect.element(reopen).toBeVisible();
+      await requestListing("next");
+      title = "Newer version";
+      await screen.rerender(view("next"));
+      await expect.element(partial.getByText(title, { exact: true })).toBeVisible();
+      await requestListing("removed");
+      title = "";
+      await screen.rerender(view("removed"));
+      await expect.element(partial).toMatchTextContent("Listing removed");
+      expect(publish.query()).toBeNull();
       await screen.getByRole("button", { name: "Close listing" }).click();
       if (prepared) {
         await rememberSourceDraft(workspace, "ordinary", app.id);

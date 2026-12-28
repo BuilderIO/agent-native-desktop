@@ -35,7 +35,7 @@ import { toastManager } from "../ui/toast";
 import { BoundedFileView, ModPatchReview, ModPatchSummary, isLargePatch } from "./ModPatchReview";
 import { Input } from "../ui/input";
 import { submitPublication } from "./publication";
-import { editors, useLibrary } from "./library";
+import { editors, rememberShownListing, useLibrary } from "./library";
 import { sourceBaseline } from "./sourceTurn";
 import { formatLauncherError } from "./launcherError";
 import { ModCard } from "./ModCard";
@@ -65,12 +65,16 @@ function Listing({ id, workspace, close, preparing }: Props) {
   const [receipt, setReceipt] = useState<ReviewReceipt>();
   const [error, setError] = useState("");
   const [unconfirmed, setUnconfirmed] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editingAt, setEditingAt] = useState<number>();
+  const editing = editingAt !== undefined;
   const [operation, setOperation] = useState<
     "submit" | "export" | "withdraw" | "edit" | "refresh"
   >();
   const busy = !!operation;
-  const { proposalMessage } = useLibrary();
+  const { proposalMessage, proposalRevision } = useLibrary();
+  // Defer agent changes while the edit form owns the text. Save or Cancel catches up once.
+  const revision = workspace ? proposalRevision : 0;
+  const refresh = editingAt ?? revision;
   const selectedChange =
     workspace && proposalMessage
       ? sourceBaseline(proposalMessage, id, workspace)?.selectedChange
@@ -122,6 +126,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
         setUnconfirmed(true);
         setReceipt(undefined);
         setIncomplete(undefined);
+        if (workspace) setDraft(null);
         const message = formatLauncherError(e, gt`Could not load the listing.`);
         if (!workspace && message === "Add listing.json (at most 16 KiB).") {
           setDraft(null);
@@ -134,7 +139,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
     };
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the local listing and status when this workspace opens.
-  useEffect(load, [load]);
+  useEffect(load, [load, refresh]);
   const local = draft?.kind === "app" && !draft.app.repo;
   const createRepo = local && receipt?.status === "approved" && !receipt.repo;
   const isMod = draft?.kind === "mod";
@@ -158,6 +163,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
         },
       });
       if (result.proposalDigest && result.modDraft) {
+        if (result.proposalStamp) rememberShownListing(workspace, result.proposalStamp);
         setDraft({
           kind: "mod",
           entry: result.modDraft,
@@ -168,7 +174,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
         setReceipt(result.receipt);
         setError(result.receiptError ?? "");
         setUnconfirmed(!!result.receiptError);
-        setEditing(false);
+        setEditingAt(undefined);
       } else setError(gt`Could not save the listing.`);
     } catch (e) {
       setError(formatLauncherError(e, gt`Could not save the listing.`));
@@ -367,7 +373,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                       type="button"
                       disabled={busy}
                       onClick={() => {
-                        setEditing(false);
+                        setEditingAt(undefined);
                         setError("");
                       }}
                     >
@@ -400,7 +406,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                           variant="outline"
                           size="sm"
                           disabled={busy}
-                          onClick={() => setEditing(true)}
+                          onClick={() => setEditingAt(revision)}
                         >
                           {gt`Edit details`}
                         </Button>

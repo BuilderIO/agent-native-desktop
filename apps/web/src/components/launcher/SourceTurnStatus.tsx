@@ -157,7 +157,7 @@ function SourceResult({
   const [proposal, showProposal] = useState<"existing" | "changed">();
   const baseline = sourceBaseline(messageId, id, workspace);
   // Read visibility when the check finishes. Closing the pane must not repeat the check.
-  const refreshListing = useEffectEvent((incomplete: boolean) => {
+  const refreshListing = useEffectEvent((stamp: string, incomplete: boolean) => {
     if (!baseline) return;
     // Keep the editor visible for capture, but refresh an open listing even during a retake.
     const ready =
@@ -165,10 +165,14 @@ function SourceResult({
       !failed &&
       (!baseline.prepared || baseline.listingRequested || baseline.proposalIncomplete);
     if (listingVisible || ready)
-      showModListing(workspace, messageId, baseline.prepared ? id : undefined);
+      showModListing(workspace, messageId, baseline.prepared ? id : undefined, {
+        stamp,
+        automatic: true,
+      });
   });
   const [check, setCheck] = useState<{
     digest: string | null;
+    stamp?: string | undefined;
     detail?: string;
     running?: string | null;
   }>();
@@ -180,15 +184,13 @@ function SourceResult({
         // A turn that settles while a build of this checkout runs may join it, if it saves the same edit.
         const running = (await runningSourceBuild(id, workspace)) ?? null;
         if (current) {
-          setCheck({ digest: result.draftDigest ?? null, running });
-          if (result.hasProposal || result.proposalStamp) {
-            const changed =
-              baseline?.digest != null &&
-              result.proposalStamp &&
-              baseline.stamp !== result.proposalStamp;
+          const stamp = result.proposalStamp;
+          setCheck({ digest: result.draftDigest ?? null, running, stamp });
+          if (result.hasProposal || stamp) {
+            const changed = baseline?.digest != null && stamp && baseline.stamp !== stamp;
             showProposal(changed ? "changed" : "existing");
-            if (changed) refreshListing(!!result.proposalIncomplete);
-          }
+            if (changed) refreshListing(stamp, !!result.proposalIncomplete);
+          } else if (baseline?.stamp) refreshListing("", true);
         }
       },
       (error) => {
@@ -291,7 +293,11 @@ function SourceResult({
         <Button
           size="sm"
           variant="outline"
-          onClick={() => showModListing(workspace, messageId, baseline?.prepared ? id : undefined)}
+          onClick={() =>
+            showModListing(workspace, messageId, baseline?.prepared ? id : undefined, {
+              stamp: check?.stamp,
+            })
+          }
         >
           {gt`Review mod listing`}
         </Button>

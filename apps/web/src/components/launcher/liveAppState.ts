@@ -793,7 +793,9 @@ async function publish(current: Snapshot, threadId: string): Promise<AppControlR
       current,
       { workspace },
     );
-  showModListing(workspace, turn?.messageId ?? `publish:${Date.now()}`, appId);
+  showModListing(workspace, turn?.messageId ?? `publish:${Date.now()}`, appId, {
+    stamp: draft.proposalStamp,
+  });
   return (
     listingStatus(checked, workspace, current) ??
     result(
