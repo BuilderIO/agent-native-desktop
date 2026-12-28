@@ -358,50 +358,59 @@ function run([pid, executable, bundle, identifier]) {
   const expected = resolve($.NSURL.fileURLWithPath(executable));
   const directory = bundle && resolve($.NSURL.fileURLWithPath(bundle));
   function verify() {
-    if (!app || resolve(app.executableURL) !== expected ||
-        (bundle && (!app.isEqual(lookup()) || resolve(app.bundleURL) !== directory ||
+    if (app.isNil() || !app.isEqual(lookup()) || resolve(app.executableURL) !== expected ||
+        (bundle && (resolve(app.bundleURL) !== directory ||
           ObjC.unwrap(app.bundleIdentifier) !== identifier)))
       throw new Error("The running app changed.");
   }
   const screens = $.NSScreen.screens;
+  if (!screens.count) return "no-display";
   const height = screens.objectAtIndex(0).frame.size.height;
   const displays = Array.from({ length: screens.count }, (_, i) => {
     const { origin, size } = screens.objectAtIndex(i).frame;
     return { x: origin.x, y: height - origin.y - size.height, width: size.width, height: size.height };
   });
-  function count(all = false) {
-    const options = all ? $.kCGWindowListOptionAll : $.kCGWindowListOptionOnScreenOnly;
+  function count() {
     const rows = ObjC.deepUnwrap(ObjC.castRefToObject(
-      $.CGWindowListCopyWindowInfo(options, $.kCGNullWindowID)));
+      $.CGWindowListCopyWindowInfo($.kCGWindowListOptionOnScreenOnly, $.kCGNullWindowID)));
     return rows.filter((w) => {
       if (w.kCGWindowOwnerPID !== Number(pid) || w.kCGWindowLayer !== 0 || !(w.kCGWindowAlpha > 0))
         return false;
       const { X, Y, Width, Height } = w.kCGWindowBounds;
       if (!(Width > 1 && Height > 1)) return false;
-      return all || (w.kCGWindowIsOnscreen && displays.some((d) =>
+      return w.kCGWindowIsOnscreen && displays.some((d) =>
         Math.min(X + Width, d.x + d.width) - Math.max(X, d.x) > 1 &&
-        Math.min(Y + Height, d.y + d.height) - Math.max(Y, d.y) > 1));
+        Math.min(Y + Height, d.y + d.height) - Math.max(Y, d.y) > 1);
     }).length;
   }
   function restoreExistingWindow() {
     ObjC.import("ApplicationServices");
-    if (!$.AXIsProcessTrusted()) return;
+    if (!$.AXIsProcessTrusted()) return false;
     const owner = $.AXUIElementCreateApplication(Number(pid));
     $.AXUIElementSetMessagingTimeout(owner, 0.4);
     const result = Ref();
-    if ($.AXUIElementCopyAttributeValue(owner, $("AXWindows"), result) !== 0) return;
+    if ($.AXUIElementCopyAttributeValue(owner, $("AXWindows"), result) !== 0) return false;
     const list = ObjC.castRefToObject(result[0]);
+    let found = false;
     const deadline = Date.now() + 800;
     for (let i = 0; i < list.count && Date.now() < deadline; i++) {
       const window = list.objectAtIndex(i);
       $.AXUIElementSetMessagingTimeout(window, 0.4);
       const minimized = Ref();
       if ($.AXUIElementCopyAttributeValue(window, $("AXMinimized"), minimized) !== 0) continue;
+      const isMinimized = ObjC.unwrap(ObjC.castRefToObject(minimized[0]));
+      if (!isMinimized) {
+        const role = Ref();
+        if ($.AXUIElementCopyAttributeValue(window, $("AXSubrole"), role) !== 0 ||
+            ObjC.unwrap(ObjC.castRefToObject(role[0])) !== "AXStandardWindow") continue;
+      }
       verify();
-      if (ObjC.unwrap(ObjC.castRefToObject(minimized[0])))
+      found = true;
+      if (isMinimized)
         $.AXUIElementSetAttributeValue(window, $("AXMinimized"), $.kCFBooleanFalse);
-      if ($.AXUIElementPerformAction(window, $("AXRaise")) === 0) return;
+      if ($.AXUIElementPerformAction(window, $("AXRaise")) === 0) break;
     }
+    return found;
   }
   const tick = () => $.NSRunLoop.currentRunLoop.runUntilDate($.NSDate.dateWithTimeIntervalSinceNow(0.1));
   function waitForWindow(tries) {
@@ -421,18 +430,18 @@ function run([pid, executable, bundle, identifier]) {
   let attempts = 20;
   while (bundle && !app.isFinishedLaunching && !count() && attempts-- > 0) tick();
   if (bundle && !app.isFinishedLaunching && !count()) return "starting";
+  verify();
+  if (app.isHidden) app.unhide;
   const activated = activate();
   let windows = waitForWindow(8);
   if (windows && !activated && !activate()) throw new Error("Could not activate the custom app window.");
-  // A minimized window or one on another Space can block a duplicate launch.
-  if (!windows && count(true)) {
-    verify();
-    if (app.isHidden) app.unhide();
-    restoreExistingWindow();
+  // CoreGraphics includes permanent hidden helper windows. Only AX can confirm a user window.
+  if (!windows && restoreExistingWindow()) {
     activate();
     windows = waitForWindow(10);
-    if (windows && !activate()) throw new Error("Could not activate the restored window.");
+    verify();
     if (!windows) return "offscreen";
+    if (!activate()) throw new Error("Could not activate the restored window.");
   }
   if (bundle && !windows) {
     // kCoreEventClass / kAEReopenApplication, never a URL or bundle-id target.
@@ -442,21 +451,24 @@ function run([pid, executable, bundle, identifier]) {
     const event = descriptor.appleEventWithEventClassEventIDTargetDescriptorReturnIDTransactionID(
       0x61657674, 0x72617070, target, -1, 0);
     if (!count()) {
-      if (count(true)) return "offscreen";
       verify();
-      ObjC.import("CoreServices");
-      // JXA gives the two opaque AppleEvent pointers incompatible types by default.
-      ObjC.bindFunction("AESendMessage", ["int", ["void *", "void *", "int", "long"]]);
-      const flags = $.kAEDoNotPromptForUserConsent | $.kAENoReply | $.kAENeverInteract;
-      const status = $.AESendMessage(event.aeDesc, null, flags, 60);
+      const error = $();
+      const reply = event.sendEventWithOptionsTimeoutError(
+        $.NSAppleEventSendWaitForReply | $.NSAppleEventSendCanInteract, 5, error);
+      // A successful send can carry a refusal in the reply's keyErrorNumber ('errn').
+      let status = error.isNil() ? 0 : Number(error.code);
+      if (!reply.isNil()) {
+        const number = reply.paramDescriptorForKeyword(0x6572726e);
+        if (!number.isNil()) status = Number(number.int32Value);
+      }
       if (status === -1743 || status === -1744) return "denied";
-      if (status !== 0) throw new Error("Could not send reopen.");
+      if (reply.isNil() || status !== 0) throw new Error("Could not send reopen.");
     }
     windows = waitForWindow(15);
     verify();
     if (windows && !activate()) throw new Error("Could not activate the reopened window.");
   }
-  if (bundle) verify();
+  verify();
   return String(windows);
 }`;
 
@@ -4219,10 +4231,14 @@ function run([id]) {
             // The command contains the private executable and bundle paths.
             throw showError();
           }
-          if (stdout.trim() === "offscreen")
+          if (stdout.trim() === "no-display")
+            throw new Error(`Connect a display, then click Show ${manifest.name}.`);
+          if (stdout.trim() === "offscreen") {
+            if (tray) await verifyTrayProcess();
             throw new Error(
               `Restore the minimized ${manifest.name} window or switch to its Space, then click Show ${manifest.name}.`,
             );
+          }
           if (manifest.id === "hex" && !/^[1-9]\d*$/.test(stdout.trim())) throw showError();
           if (tray) {
             const status = await statusImpl();

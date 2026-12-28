@@ -645,23 +645,38 @@ describe("createNativeExternalApps", () => {
       let visible = true;
       let minimized = false;
       let trusted = true;
+      let elsewhere = false;
+      let display = true;
       let replaced = false;
       let onDelay = () => {};
       let onSend = () => {};
       const target = { descriptorType: 0x6b706964 };
       const address = vi.fn(() => target);
       let refusal = 0;
+      const nil = { isNil: () => true };
       const send = vi.fn(() => {
         if (!refusal) onSend();
-        return refusal;
+        return {
+          isNil: () => false,
+          paramDescriptorForKeyword: (keyword: number) =>
+            keyword === 0x6572726e && refusal
+              ? { isNil: () => false, int32Value: String(refusal) }
+              : nil,
+        };
       });
-      const descriptor = {};
-      const event = vi.fn(() => ({ aeDesc: descriptor }));
+      const event = vi.fn(() => ({ sendEventWithOptionsTimeoutError: send }));
       const url = (path: string) => ({
         path,
         URLByResolvingSymlinksInPath: { path: NodeFS.realpathSync(path) },
       });
       const guest = {
+        isNil: () => false,
+        isHidden: false,
+        get unhide() {
+          this.isHidden = false;
+          visible = true;
+          return true;
+        },
         isFinishedLaunching: true,
         executableURL: url(await NodeFSP.realpath(executable)),
         bundleURL: url(await NodeFSP.realpath(managed)),
@@ -706,17 +721,16 @@ describe("createNativeExternalApps", () => {
 
           ObjC: {
             import: identity,
-            bindFunction: identity,
             unwrap: identity,
             castRefToObject: identity,
             deepUnwrap: identity,
           },
-          $: Object.assign(identity, {
+          $: Object.assign((value?: unknown) => value ?? nil, {
             kCGWindowListOptionOnScreenOnly: 1,
             kCGWindowListOptionAll: 0,
             NSScreen: {
               screens: {
-                count: 1,
+                count: display ? 1 : 0,
                 objectAtIndex: () => ({
                   frame: { origin: { x: 0, y: 0 }, size: { width: 1512, height: 982 } },
                 }),
@@ -724,16 +738,18 @@ describe("createNativeExternalApps", () => {
             },
             NSDate: { dateWithTimeIntervalSinceNow: identity },
             NSRunLoop: { currentRunLoop: { runUntilDate: () => onDelay() } },
-            AESendMessage: send,
-            kAEDoNotPromptForUserConsent: 0x20000,
-            kAENoReply: 1,
-            kAENeverInteract: 0x10,
+            NSAppleEventSendWaitForReply: 3,
+            NSAppleEventSendCanInteract: 0x20,
             AXIsProcessTrusted: () => trusted,
             AXUIElementSetMessagingTimeout: identity,
             AXUIElementCreateApplication: identity,
             AXUIElementCopyAttributeValue: (_: unknown, key: string, result: unknown[]) => {
               result.push(
-                key === "AXWindows" ? { count: 1, objectAtIndex: () => window } : minimized,
+                key === "AXWindows"
+                  ? { count: minimized || elsewhere ? 1 : 0, objectAtIndex: () => window }
+                  : key === "AXSubrole"
+                    ? "AXStandardWindow"
+                    : minimized,
               );
               return 0;
             },
@@ -742,7 +758,7 @@ describe("createNativeExternalApps", () => {
               return 0;
             },
             AXUIElementPerformAction: () => {
-              visible = !minimized;
+              visible = !minimized && !elsewhere;
               return 0;
             },
             NSURL: { fileURLWithPath: url },
@@ -750,7 +766,7 @@ describe("createNativeExternalApps", () => {
             NSApplicationActivateIgnoringOtherApps: 2,
             NSRunningApplication: {
               runningApplicationWithProcessIdentifier: (pid: number) =>
-                pid === process.pid && !replaced ? guest : null,
+                pid === process.pid && !replaced ? guest : nil,
             },
             NSAppleEventDescriptor: {
               descriptorWithProcessIdentifier: address,
@@ -762,7 +778,20 @@ describe("createNativeExternalApps", () => {
               { ...window, kCGWindowAlpha: 0 },
               { ...window, kCGWindowBounds: { ...window.kCGWindowBounds, Width: 1 } },
               ...(visible ? [window] : []),
-              ...(options === 0 && minimized ? [{ ...window, kCGWindowIsOnscreen: false }] : []),
+              ...(options === 0
+                ? [
+                    {
+                      ...window,
+                      kCGWindowIsOnscreen: false,
+                      kCGWindowBounds: { X: 0, Y: 0, Width: 1728, Height: 33 },
+                    },
+                    {
+                      ...window,
+                      kCGWindowIsOnscreen: false,
+                      kCGWindowBounds: { X: 0, Y: 0, Width: 64, Height: 64 },
+                    },
+                  ]
+                : []),
             ],
           }),
         });
@@ -783,11 +812,24 @@ describe("createNativeExternalApps", () => {
         expect(send).not.toHaveBeenCalled();
 
         visible = false;
-        minimized = true;
-        trusted = false;
-        await expect(apps.launch(id)).rejects.toThrow(/minimized/);
+        display = false;
+        await expect(apps.launch(id)).rejects.toThrow(/Connect a display/);
+        display = true;
+        guest.isHidden = true;
+        expect((await apps.launch(id)).running).toBe(true);
+        expect(guest.isHidden).toBe(false);
+        visible = false;
+        elsewhere = true;
+        await expect(apps.launch(id)).rejects.toThrow(/switch to its Space/);
+        onDelay = () => {
+          started = "123456790.234567";
+        };
+        await expect(apps.launch(id)).rejects.toThrow(/closed or changed/);
+        started = record.started;
+        onDelay = () => {};
         expect(send).not.toHaveBeenCalled();
-        trusted = true;
+        elsewhere = false;
+        minimized = true;
         guest.activateWithOptions.mockClear();
         expect((await apps.launch(id)).running).toBe(true);
         expect(guest.activateWithOptions).toHaveBeenCalledTimes(3);
@@ -812,7 +854,7 @@ describe("createNativeExternalApps", () => {
         expect((await apps.launch(id)).running).toBe(true);
         expect(address).toHaveBeenCalledExactlyOnceWith(process.pid);
         expect(event).toHaveBeenCalledExactlyOnceWith(0x61657674, 0x72617070, target, -1, 0);
-        expect(send).toHaveBeenCalledExactlyOnceWith(descriptor, null, 0x20011, 60);
+        expect(send).toHaveBeenCalledExactlyOnceWith(0x23, 5, nil);
         expect(guest.activateWithOptions.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
           send.mock.invocationCallOrder[0]!,
         );
@@ -856,6 +898,7 @@ describe("createNativeExternalApps", () => {
         expect(send).toHaveBeenCalledTimes(2);
         visible = false;
         onDelay = () => {};
+        trusted = false;
         for (const status of [-1743, -1744]) {
           refusal = status;
           await expect(apps.launch(id)).rejects.toThrow(
@@ -863,12 +906,14 @@ describe("createNativeExternalApps", () => {
           );
         }
         refusal = 0;
+        send.mockReturnValueOnce({ isNil: () => true, paramDescriptorForKeyword: () => nil });
+        await expect(apps.launch(id)).rejects.toThrow(/Could not show/);
         onSend = () => {
           visible = true;
           started = "123456790.234567";
         };
         await expect(apps.launch(id)).rejects.toThrow(/closed or changed/i);
-        expect(send).toHaveBeenCalledTimes(5);
+        expect(send).toHaveBeenCalledTimes(6);
         expect(spawn).not.toHaveBeenCalled();
         expect(execFile.mock.calls.some(([file]) => file === "/usr/bin/open")).toBe(false);
         expect(JSON.parse(await NodeFSP.readFile(marker, "utf8"))).toEqual(record);
