@@ -620,6 +620,11 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
       },
     ],
     canvasId: "photocraft_canvas",
+    baseOnlyPaths: [
+      "apps/photocraft-web/Cargo.toml",
+      "apps/photocraft-web/src/web.rs",
+      "crates/engine/tests/global_state/memory_gate.rs",
+    ],
     editableRoots: ["apps/photocraft-web/", "crates/"],
   },
   {
