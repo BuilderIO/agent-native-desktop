@@ -84,12 +84,14 @@ const empty: Detail = {
 const read = appAtomRegistry.get.bind(appAtomRegistry);
 let made = 0;
 let signedIn = true;
+let email = "one@example.com";
 let now = Date.UTC(2026, 0, 1);
 
 function setup() {
   vi.clearAllMocks();
   localStorage.clear();
   signedIn = true;
+  email = "one@example.com";
   quitting(false);
   pinned.answer.mockImplementation(async ({ id, ids }) => ({ installRevision: pin(id, ids?.[0]) }));
   cancelRun.mockReturnValue(Effect.succeed({ sequence: 1 } as never));
@@ -163,7 +165,7 @@ function setup() {
                 enabled: true,
                 installed: true,
                 status: signedIn ? "ready" : "error",
-                auth: { status: signedIn ? "authenticated" : "unauthenticated" },
+                auth: signedIn ? { status: "authenticated", email } : { status: "unauthenticated" },
                 models: [{ slug: "test", name: "Test", isCustom: false }],
                 slashCommands: [],
                 skills: [],
@@ -1246,7 +1248,10 @@ it("does not send a mod again that the person took out of the queue first", asyn
   expect(sendTurn).toHaveBeenCalledTimes(3);
 });
 
-it("lets a queued mod install when Send now starts it before it is taken back", async () => {
+it.each([
+  { name: "installs a queued mod that Send now starts before it is taken back", same: true },
+  { name: "sends such a mod again once its turn for the previous account ends", same: false },
+])("$name", async ({ same }) => {
   using agent = setup();
   await using pair = await refusedPair(agent);
   const { server, thread, item } = pair;
@@ -1262,9 +1267,10 @@ it("lets a queued mod install when Send now starts it before it is taken back", 
     }),
   );
   server.refuse();
+  if (!same) email = "two@example.com";
   await pair.connect("first");
   await vi.waitFor(() => expect(server.live()).toEqual([["second", "running"]]));
-  expect(claimInstallMod(thread, "squoosh", "second")).toBe(true);
+  expect(claimInstallMod(thread, "squoosh", "second")).toBe(same);
   answer.resolve();
   await vi.waitFor(() =>
     expect(server.live()).toEqual([
@@ -1272,7 +1278,14 @@ it("lets a queued mod install when Send now starts it before it is taken back", 
       ["first", "queued"],
     ]),
   );
-  expect(item("second").state).toBe("installing");
+  if (same) return expect(item("second").state).toBe("installing");
+  server.finish();
+  await vi.waitFor(() =>
+    expect(server.live()).toEqual([
+      ["first", "running"],
+      ["second", "queued"],
+    ]),
+  );
 });
 
 it("says a refused mod stopped when the queue behind it cannot be cleared", async () => {
@@ -1289,7 +1302,10 @@ it("says a refused mod stopped when the queue behind it cannot be cleared", asyn
   expect(sendTurn).toHaveBeenCalledTimes(2);
 });
 
-it("continues every mod a restart finds held in the queue, in click order", async () => {
+it.each([
+  { name: "continues every mod a restart finds held in the queue, in click order", taken: false },
+  { name: "leaves out a held mod the person cancels as a restart continues it", taken: true },
+])("$name", async ({ taken }) => {
   using agent = setup();
   const mods = localWebModListings
     .filter((mod) => mod.appId === "mermaid")
@@ -1317,14 +1333,18 @@ it("continues every mod a restart finds held in the queue, in click order", asyn
       createdAt: now + index,
     });
   vi.setSystemTime(now + 10);
+  if (taken)
+    cancelRun.mockImplementation((_registry, { input: { runId } }) =>
+      runId === "run-" + mods[1]
+        ? Effect.andThen(server.cancel(runId), server.cancel(runId))
+        : server.cancel(runId),
+    );
   await reopen();
   await vi.waitFor(() =>
-    expect(server.live()).toEqual([
-      [mods[0], "running"],
-      [mods[1], "queued"],
-    ]),
+    expect(server.live()).toEqual([[mods[0], "running"], ...(taken ? [] : [[mods[1], "queued"]])]),
   );
-  expect(sendTurn).toHaveBeenCalledTimes(2);
+  expect(sendTurn).toHaveBeenCalledTimes(taken ? 1 : 2);
+  expect(savedInstalls()).toHaveLength(taken ? 1 : 2);
   sessionForThread(chat("mermaid"))!.items.forEach((item) => item.cancel());
   await settled();
 });

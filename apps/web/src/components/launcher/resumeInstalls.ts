@@ -181,6 +181,9 @@ export async function resumeInstalls(environmentId: EnvironmentId, launcher: () 
   await Promise.all(
     [...new Set(pending.map((row) => row.appId))].map(async (appId) => {
       const rows = pending.filter((row) => row.appId === appId);
+      // Two windows that start together must not split these, or each holds up the other's queue.
+      const collected = await holdSavedInstall(JSON.stringify(["resume", environmentId, appId]));
+      if (!collected) return;
       // The app before its mods, then the mods in click order. All are held first, so the first
       // one can take every turn of theirs out of the queue.
       const held = await Promise.all(
@@ -188,6 +191,7 @@ export async function resumeInstalls(environmentId: EnvironmentId, launcher: () 
           async ({ id }) => ({ id, unlock: await holdSavedInstall(id) }),
         ),
       );
+      collected();
       // Another window may still be installing one, or have picked it up first.
       for (const { id, unlock } of held) if (unlock) await resume(id, unlock, launcher);
     }),

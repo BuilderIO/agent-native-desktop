@@ -888,7 +888,7 @@ async function withdrawTurns(
 ) {
   const atom = environmentThreadDetails.quietThreadAtom(thread);
   const withdrawn = (session.withdrawn ??= new Map());
-  const asked = new Set<string>();
+  const asked = new Map<RunId, Promise<boolean>>();
   const refused = new AbortController();
   const cleared = () => {
     const projection = appAtomRegistry.get(atom)?.projection;
@@ -911,8 +911,8 @@ async function withdrawTurns(
     );
     for (const { id, userMessageId } of queued) {
       if (asked.has(id)) continue;
-      asked.add(id);
       const taken = withdrawn.get(id) ?? withdrawTurn(session, thread, id, userMessageId);
+      asked.set(id, taken);
       withdrawn.set(id, taken);
       void taken.then((ok) => {
         if (ok) return;
@@ -934,6 +934,17 @@ async function withdrawTurns(
     }));
   // The chat can show the end before the server's answer says whose it was.
   if (done) await Promise.all(withdrawn.values());
+  for (const [id, taken] of done ? asked : []) {
+    if (await taken) continue;
+    const run = appAtomRegistry.get(atom)?.projection?.runs.find((entry) => entry.id === id);
+    // The person took it out of the queue first, also when its Get has not resumed yet.
+    if (run?.status !== "cancelled") continue;
+    for (const item of session.items)
+      if ((item.messageId ?? item.saved?.record.messageId) === run.userMessageId) item.cancel();
+    for (const row of savedInstalls())
+      if (!row.ended && row.messageId === run.userMessageId && ownsSavedInstall(row.id))
+        forgetSavedInstall(row.id);
+  }
   return done;
 }
 
@@ -1226,6 +1237,15 @@ async function dispatch(
     ) {
       return await reconnect(session, item, signal);
     }
+    // It ran for the account from before the person chose another, so its tool call was refused.
+    if (
+      item.modId &&
+      item.connection !== session.connection &&
+      !item.claimed &&
+      !item.repair &&
+      !signal.aborted
+    )
+      return await dispatch(session, item, signal, true);
     if (failure && !item.claimed && !item.repair && !signal.aborted) {
       // Retry only an explicitly transient, otherwise empty Get. Never replay
       // a tool, an approval, a provider cooldown or a newer user's request.
