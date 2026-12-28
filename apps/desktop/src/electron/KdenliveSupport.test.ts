@@ -20,6 +20,8 @@ async function fixture(manifest: NativeExternalManifest) {
   let allowed = false;
   let running = false;
   let bareOpens = 0;
+  let personal = false;
+  const shown: string[][] = [];
   const runner: NativeExternalRunner = {
     fetchImpl: async () => new Response(payload),
     execFile: async (file, args) => {
@@ -35,11 +37,15 @@ async function fixture(manifest: NativeExternalManifest) {
       }
       if (file === "/usr/sbin/spctl" && !allowed) throw new Error("Rejected");
       if (file === "/usr/bin/open") bareOpens++;
+      if (file === "/usr/bin/osascript") shown.push(args.slice(-2));
       if (file === "/bin/ps") {
         const last = launches.at(-1);
         // sandbox-exec replaces itself with the app, so ps shows only the app.
         const command = last?.file === "/usr/bin/sandbox-exec" ? last.args.slice(2) : [];
-        const stdout = running ? `S ${command.join(" ")}` : "";
+        const shownCommand = personal
+          ? "/Applications/kdenlive.app/Contents/MacOS/kdenlive"
+          : command.join(" ");
+        const stdout = running ? `S ${shownCommand}` : "";
         return { stdout, stderr: "" };
       }
       return {
@@ -76,6 +82,10 @@ async function fixture(manifest: NativeExternalManifest) {
       running = false;
     },
     bareOpens: () => bareOpens,
+    shown,
+    reuseProcessNumber() {
+      personal = true;
+    },
     setMod: (enabled: boolean) => apps.setMod(id, manifest.mods[0]!.id, enabled),
     [Symbol.asyncDispose]: () => NodeFSP.rm(root, { recursive: true, force: true }),
   };
@@ -96,9 +106,20 @@ describe("Kdenlive", () => {
       HOME: f.profile,
       XDG_CONFIG_HOME: NodePath.join(f.profile, "config"),
     });
+    // Show brings that one window to the front.
+    expect(f.shown).toEqual([
+      [String(process.pid), NodePath.join(installed.appPath!, "Contents/MacOS/kdenlive")],
+    ]);
+    expect(f.bareOpens()).toBe(0);
     await f.setMod(true);
     await f.setMod(false);
     await expect(f.apps.remove("kdenlive")).rejects.toThrow(/Quit/);
+    // A personal copy now holding that process number is not ours.
+    f.reuseProcessNumber();
+    expect(await f.apps.status("kdenlive")).toMatchObject({ running: false });
+    await f.apps.launch("kdenlive");
+    expect(f.shown).toHaveLength(1);
+    expect(f.launches).toHaveLength(2);
     f.quit();
     expect((await f.apps.remove("kdenlive")).installed).toBe(false);
   });
