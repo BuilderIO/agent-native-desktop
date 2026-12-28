@@ -25911,6 +25911,11 @@
   "780db219fe9a1902": "Search mods",
   "9c238cea9c7e441f": ["Restored previous ", ["name"], " profile files."],
   "031725b662a715e1": "Built-in options",
+  "0c00c8462677abeb": [
+    "Nagrania są ciche? Włącz ",
+    ["name"],
+    " w Ustawieniach systemowych > Prywatność i ochrona > Mikrofon."
+  ],
   "7bb0f18808f55db1": ["Dostosuj aplikację ", ["name"], " do swoich potrzeb"],
   "dd281cc9c32ebcec": "Opisz zmianę i wprowadź ją z pomocą agenta.",
   "4c83d71d24ea15dd": "Go to app",
