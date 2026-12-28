@@ -681,6 +681,20 @@ const picks = [
     search: "shortest route",
   },
   {
+    id: "dbgate-confirm-writes",
+    listingId: "dbgate:confirm-writes",
+    appId: "dbgate",
+    name: msg("Confirm before writes"),
+    search: "confirm delete update without where",
+  },
+  {
+    id: "dbgate-explain-plan",
+    listingId: "dbgate:explain-plan",
+    appId: "dbgate",
+    name: msg("Explain plan"),
+    search: "explain query plan",
+  },
+  {
     id: "jsoncrack-create-patch",
     listingId: "jsoncrack:create-patch",
     appId: "jsoncrack",

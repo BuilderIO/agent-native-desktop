@@ -14490,5 +14490,9 @@
   "35191466396e93e0": ["今すぐ +", ["percent"], "%"],
   "eb1790e015a8b351": ["+", ["percent"], "% まもなくリセット"],
   "8e371011c030c973": [["duration"], "後に +", ["percent"], "%"],
-  "9ac896a5565fa8d9": "Vite、Next.js、Astro、Storybook の localhost アドレスをワンクリックで入力できます。ポートはスキャンされません。"
+  "9ac896a5565fa8d9": "Vite、Next.js、Astro、Storybook の localhost アドレスをワンクリックで入力できます。ポートはスキャンされません。",
+  "ca9f5fc7bcc6b165": "書き込み前に確認",
+  "9ab267fbfcf2fcf2": "クエリで DROP、TRUNCATE、または WHERE のない UPDATE や DELETE を実行する前に確認します。",
+  "e94341e688463ff9": "実行計画を表示",
+  "aaa76c7c47cb3f0b": "クエリがテーブル全体を走査するのか、インデックスを使うのかを実行前に確認します。"
 }

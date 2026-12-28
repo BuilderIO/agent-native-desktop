@@ -27368,5 +27368,16 @@
   "9ac896a5565fa8d9": "Remplissez l'adresse localhost pour Vite, Next.js, Astro ou Storybook en un clic. Vos ports ne sont pas analysés.",
   "35c494ce59241844": "Adaptez un JPEG à une limite de taille, par exemple 50 Ko, sans deviner avec le curseur de qualité.",
   "cd77838e7bccb0ef": "Quittez d’abord MailCraft pour enregistrer votre travail.",
-  "5fec83414b289652": "Le mod annulé est peut-être encore actif. Enregistrez votre travail et rouvrez l’application."
+  "5fec83414b289652": "Le mod annulé est peut-être encore actif. Enregistrez votre travail et rouvrez l’application.",
+  "ca9f5fc7bcc6b165": "Confirmer avant d’écrire",
+  "9ab267fbfcf2fcf2": "Demander confirmation avant qu’une requête exécute DROP, TRUNCATE, ou un UPDATE ou DELETE sans WHERE.",
+  "e94341e688463ff9": "Expliquer le plan",
+  "aaa76c7c47cb3f0b": "Voyez avant de l’exécuter si une requête parcourt toute la table ou utilise un index.",
+  "66bdba2262023c10": "Lire le plan d’un seul SELECT sur PostgreSQL, MySQL, MariaDB ou SQLite sans l’exécuter.",
+  "7fe5f958a7d8678e": "Parcourez des bases de données et exécutez du SQL dans un espace de travail privé sur ce Mac.",
+  "d18aceae9af7b766": "DbGate est un client de bases de données open source pour PostgreSQL, MySQL, MariaDB, SQLite, SQL Server et MongoDB, une alternative à DBeaver et TablePlus. Parcourez et modifiez les données des tables, écrivez du SQL avec saisie automatique et exportez les résultats. Les connexions sont enregistrées dans un dossier privé sur votre Mac.",
+  "4f707a2d05178e03": "Connexions PostgreSQL, MySQL, MariaDB, SQLite, SQL Server et MongoDB",
+  "3038f5c608c3dcce": "Parcours et filtrage des tables, modification des lignes",
+  "64954e0a05f3f8a7": "Éditeur SQL avec saisie automatique et historique des requêtes",
+  "335aad3e5fb8a75a": "Export des données en CSV et JSON"
 }
