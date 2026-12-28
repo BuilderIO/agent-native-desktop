@@ -79,6 +79,17 @@ function isHostedAppRequest(url: string, origins: ReadonlySet<string>): boolean 
   }
 }
 
+type GatewayHeaders = (details: HeaderRequestDetails) => Record<string, string>;
+const gatewayHeaders = new WeakMap<object, GatewayHeaders>();
+const previewSessions = new WeakSet<object>();
+
+// Electron keeps only the last onBeforeSendHeaders listener per session.
+export function usePreviewGatewayHeaders(session: object) {
+  previewSessions.add(session);
+  return (details: HeaderRequestDetails) =>
+    gatewayHeaders.get(session)?.(details) ?? details.requestHeaders;
+}
+
 /** Installs the header on the session and returns the disposer that removes it again. */
 export function installGatewayOriginHeader(
   session: GatewayOriginSession,
@@ -87,7 +98,7 @@ export function installGatewayOriginHeader(
   const origins = new Set(options.origins.map((origin) => new URL(origin).origin));
   if (origins.size === 0) return () => {};
   const filter = { urls: [...origins].map((origin) => `${origin}/*`) };
-  session.webRequest.onBeforeSendHeaders(filter, (details, callback) => {
+  const apply: GatewayHeaders = (details) => {
     const requestHeaders = { ...details.requestHeaders };
     // A rendered page can set this header itself; only this process may state which port is the gateway,
     // so an incoming value is dropped before the real one (if any) is written. The page picks the casing,
@@ -108,7 +119,17 @@ export function installGatewayOriginHeader(
       }
       if (value) requestHeaders[DESKTOP_GATEWAY_ORIGIN_HEADER] = value;
     }
-    callback({ requestHeaders });
-  });
-  return () => session.webRequest.onBeforeSendHeaders(null, null);
+    return requestHeaders;
+  };
+  gatewayHeaders.set(session, apply);
+  if (!previewSessions.has(session)) {
+    session.webRequest.onBeforeSendHeaders(filter, (details, callback) =>
+      callback({ requestHeaders: apply(details) }),
+    );
+  }
+  return () => {
+    if (gatewayHeaders.get(session) !== apply) return;
+    gatewayHeaders.delete(session);
+    if (!previewSessions.has(session)) session.webRequest.onBeforeSendHeaders(null, null);
+  };
 }
