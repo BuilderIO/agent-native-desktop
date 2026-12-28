@@ -62,6 +62,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
   const { data, failure } = useStoreDirectory("modDirectory");
   const mods = data?.publicMods?.filter((m) => m.repo && m.revision) ?? [];
   const [preparing, setPreparing] = useState<ReadonlySet<string>>(() => new Set());
+  const [errors, setErrors] = useState<Record<string, string | undefined>>({});
   const [feedback, setFeedback] = useState<{ digest: string; text: string } | null>(null);
   const [reviewLink, setReviewLink] = useState<string>();
   const matches = rankStore(
@@ -81,13 +82,18 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
     if (preparing.has(m.digest)) return;
     setFeedback(null);
     setPreparing((current) => new Set(current).add(m.digest));
-    void installImportedMod(m, router).finally(() =>
-      setPreparing((current) => {
-        const next = new Set(current);
-        next.delete(m.digest);
-        return next;
-      }),
-    );
+    setErrors((current) => ({ ...current, [m.digest]: undefined }));
+    void installImportedMod(m, router)
+      .then((error) => {
+        if (error) setErrors((current) => ({ ...current, [m.digest]: error }));
+      })
+      .finally(() =>
+        setPreparing((current) => {
+          const next = new Set(current);
+          next.delete(m.digest);
+          return next;
+        }),
+      );
   }
   const request = useRequestedStoreGet();
   const target = matches.find((item) => request?.id === "community:" + item.digest);
@@ -116,6 +122,7 @@ export function CommunityMods({ query, active = "all" }: { query: string; active
               creator={m.repo.split("/")[0]}
               installItem={communityInstallItem(m.id)}
               summary={m.listing.summary}
+              error={errors[m.digest]}
               fallbackGallery={
                 <ScreenshotGallery name={m.listing.title} images={m.listing.screenshots} />
               }

@@ -16,6 +16,24 @@ function Surface() {
   return <div ref={slot} data-testid="slot" style={{ width: 400, height: 300 }} />;
 }
 
+it("refreshes the withdrawal notice without closing the tab when returning to a blocked view", async () => {
+  const refresh = vi.fn();
+  const stopped = vi.fn();
+  function Blocked() {
+    const slot = useLocalTab(true, stopped, null, "opencode");
+    return <div ref={slot} style={{ width: 400, height: 300 }} />;
+  }
+  mocks.source.mockImplementation(async () => ({ blocked: true }));
+  window.addEventListener("launcher-mods-changed", refresh);
+  try {
+    await using _screen = await render(<Blocked />);
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalledOnce());
+    expect(stopped).not.toHaveBeenCalled();
+  } finally {
+    window.removeEventListener("launcher-mods-changed", refresh);
+  }
+});
+
 it("keeps a picture of the app in view while a menu covers it, until the app is back", async () => {
   let placed = () => {};
   mocks.source.mockImplementation(async (request) => {

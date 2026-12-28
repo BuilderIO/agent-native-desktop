@@ -1880,7 +1880,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
             {hasSource &&
               (community ||
                 discoverSearch ||
-                (inStore && (tab === "mods" || tab === "installed"))) && <RevokedMods />}
+                (inStore && (tab === "mods" || tab === "installed"))) && <RevokedMods key={tab} />}
             {inStore && tab === "installed" ? (
               <ModCollection>
                 <InstalledApps

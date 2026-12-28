@@ -99,6 +99,43 @@ function updateSession(appId: string, patch: Partial<SessionState>) {
   return next;
 }
 
+// A community trial built from Custom mods can outlive the drawer and its chat.
+// Only retire the very same build. The host also compares the complete diff.
+function watchTrial(appId: string, trialId: string, patch: string, message: string) {
+  let checking = false;
+  const stop = () => {
+    window.clearInterval(timer);
+    window.removeEventListener("focus", check);
+  };
+  const check = () => {
+    if (checking) return;
+    if (readSession(appId).previewPatch !== patch) return stop();
+    checking = true;
+    void source({ action: "modTrialBlocked", id: appId, trialId })
+      .then(async (result) => {
+        if (result.trialEnded) return stop();
+        if (!result.blocked || readSession(appId).previewPatch !== patch) return;
+        const status = await source({
+          action: "editorDiscard",
+          id: appId,
+          reviewedPatch: patch,
+          trialId,
+        });
+        stop();
+        if (readSession(appId).previewPatch !== patch) return;
+        updateSession(appId, { status, previewPatch: "", error: message });
+        window.dispatchEvent(new Event("launcher-mods-changed"));
+        window.dispatchEvent(new CustomEvent("launcher-trial-ended", { detail: appId }));
+      })
+      .catch(() => {})
+      .finally(() => {
+        checking = false;
+      });
+  };
+  const timer = window.setInterval(check, 30000);
+  window.addEventListener("focus", check);
+}
+
 function subscribeSession(appId: string, listener: () => void) {
   let subs = listeners.get(appId);
   if (!subs) {
@@ -336,6 +373,8 @@ function SourceSession({
     if (setupInterrupted(result) || signal?.aborted) return false;
     if (!result.previewing || !result.editionId) throw new Error("Unverified build");
     updateSession(appId, { status: result, previewPatch: patch, reviewPatch: null });
+    if (result.trialId)
+      watchTrial(appId, result.trialId, patch, gt`This mod was blocked and can’t be installed.`);
     editionCallbacks.get(appId)?.();
     return true;
   }

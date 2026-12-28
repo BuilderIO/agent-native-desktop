@@ -3,6 +3,7 @@
 // the app's own downloader. Run only on a disposable worker without signing or publishing
 // permissions. Usage: node apps/desktop/scripts/build-editor-stock.ts <id> <out-dir>
 import * as NodeChildProcess from "node:child_process";
+import { rewritePluginRunner } from "../src/electron/SuperProductivityAssets.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
@@ -14,6 +15,7 @@ import {
 } from "../src/electron/EditorSourceEditions.ts";
 import {
   checkBundledStock,
+  checkBundledPlugins,
   createStockDownloads,
   writeStockManifest,
 } from "../src/electron/EditorStock.ts";
@@ -60,6 +62,17 @@ try {
   if (!installed) throw new Error("The archive did not install.");
   if (checkBundledStock(installed.dir, pinned) !== count)
     throw new Error("The installed copy differs from the build.");
+
+  if (spec.kind === "node-angular") {
+    const workspace = await editions.prepare(id);
+    console.log("Verified bundled plugins:", checkBundledPlugins(workspace, installed));
+    const runner = Object.keys(manifest.files).some((name) => {
+      if (name.includes("/") || !name.endsWith(".js")) return false;
+      const script = NodeFS.readFileSync(NodePath.join(installed.dir, name), "utf8");
+      return rewritePluginRunner(script) !== script;
+    });
+    if (!runner) throw new Error("The built-in plugin runner no longer matches the app.");
+  }
 
   const record = { id, version: spec.version, revision: spec.revision, files: count, ...pin };
   NodeFS.writeFileSync(
