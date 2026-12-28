@@ -1374,8 +1374,9 @@ it.each(["legacy History", "Personal Apps"])(
     await using root = await NodeFSP.mkdtempDisposable(
       NodePath.join(NodeOS.tmpdir(), "restore-block-"),
     );
-    const { engine, pin } = await setup(root.path);
-    const patch = await engine.apply(addition(), true);
+    const { engine, pin, css } = await setup(root.path);
+    await NodeFSP.writeFile(css, "body { color: blue; }\n");
+    const patch = await engine.diff();
     await engine.preview(patch);
     await engine.save();
     const old = (await engine.checkpoints()).checkpoints[0]!;
@@ -1397,6 +1398,77 @@ it.each(["legacy History", "Personal Apps"])(
     ).rejects.toThrow("blocked");
     expect(await upgraded.diff()).toBe("");
     expect((await upgraded.personalEdition()).patch).toBe("");
+  },
+);
+
+it.each(["original", "remove", "pruned", "missing records"])(
+  "checks each layer in pre-tracking History after %s, including after restart",
+  async (action) => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "old-stack-"),
+    );
+    const { engine, pin, css } = await setup(root.path);
+    await NodeFSP.writeFile(css, "body { color: teal; }\n");
+    await engine.preview(await engine.diff());
+    await engine.save();
+    const install = async (name: string) => {
+      const raw = addition("apps/web/src/" + name + ".ts");
+      const patch = await engine.apply(raw, true);
+      await engine.preview(patch);
+      await engine.save();
+      return {
+        app: "t3",
+        edition: await engine.phoneVersion(),
+        title: name,
+        sha: patchSha(raw),
+        finalSha: patchSha(patch),
+      };
+    };
+    const footer = await install("Footer");
+    const help = await install("Help");
+    expect(help.finalSha).not.toBe(patchSha((await engine.personalEdition()).patch));
+    const [both, first, mine] = (await engine.checkpoints()).checkpoints;
+    const file = NodePath.join(root.path, "community-mods.json");
+    let revoked: string[] = [];
+    const restart = () => {
+      const safety = createCommunitySafety(root.path, async () => ({
+        status: 200,
+        json: { revoked },
+      }));
+      return { safety, app: createSourceEditions(root.path, pin, undefined, safety) };
+    };
+    if (action === "missing records") {
+      await engine.restoreCheckpoint("original");
+    } else {
+      await NodeFSP.writeFile(file, JSON.stringify({ installed: [footer, help], pending: {} }));
+      const { app } = restart();
+      if (action === "pruned") {
+        await app.restoreCheckpoint("original");
+        await NodeFSP.rm(NodePath.join(root.path, "history"), { force: true, recursive: true });
+      } else if (action === "original") await app.restoreCheckpoint("original");
+      else {
+        await app.rollback();
+        await app.rollback();
+      }
+    }
+    const { app, safety } = restart();
+    const before = await app.personalEdition();
+    revoked = [help.sha];
+    const refusal = action === "missing records" ? "verified" : "blocked";
+    await expect(app.restoreCheckpoint(both!.id)).rejects.toThrow(refusal);
+    revoked = [footer.sha];
+    await expect(app.restoreCheckpoint(first!.id)).rejects.toThrow(refusal);
+    await expect(app.restoreCheckpoint(both!.id)).rejects.toThrow(refusal);
+    expect(await app.personalEdition()).toEqual(before);
+    await app.restoreCheckpoint(mine!.id);
+    expect(await NodeFSP.readFile(css, "utf8")).toContain("teal");
+    if (action !== "missing records") {
+      revoked = [help.sha];
+      await app.restoreCheckpoint(first!.id);
+      await safety.assertAllowed("t3");
+      revoked = [footer.sha];
+      await expect(safety.assertAllowed("t3")).rejects.toThrow("blocked");
+    }
   },
 );
 
@@ -1504,8 +1576,9 @@ it("checks withdrawn commits before History and Personal Apps restore even after
   await expect(restored.restoreCheckpoint(first.id)).rejects.toThrow("blocked");
   await restored.restoreCheckpoint("original");
   await expect(safety.assertAllowed("t3")).resolves.toBeUndefined();
-  await restored.rollback();
-  await expect(safety.assertAllowed("t3")).rejects.toThrow("blocked");
+  await expect(restored.rollback()).rejects.toThrow("blocked");
+  await expect(safety.assertAllowed("t3")).resolves.toBeUndefined();
+  expect(await restored.diff()).toBe("");
 });
 
 it("records each kept version and restores forward, saving unsaved edits first", async () => {

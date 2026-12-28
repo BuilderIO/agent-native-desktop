@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A downloaded package is materialized in a disposable folder so the offline package reader can check it.
+import { isValidCommunityRepo } from "./CommunityApps.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
@@ -61,8 +62,6 @@ export class UnsupportedModError extends Error {
 
 const invalidUrl =
   "Enter a GitHub link like https://github.com/owner/repo, or a link to a mod folder or mod.json.";
-const owners = /^[a-z\d](?:[a-z\d-]{0,38})$/i;
-const repos = /^[\w.-]{1,100}$/;
 const refs = /^[\w.+@-]+$/;
 const manifests = ["mod.json", "mod.t3mod.json"] as const;
 // A file link may name any exported mod file, such as the `mod-<name>-<id>.t3mod.json` the Store saves.
@@ -140,8 +139,7 @@ export function parseModUrl(input: string): GitHubModLocation {
     } else throw new Error(invalidUrl);
   }
   repo = repo.replace(/\.git$/i, "");
-  if (!owners.test(owner) || !repos.test(repo) || repo === "." || repo === "..")
-    throw new Error(invalidUrl);
+  if (!isValidCommunityRepo(owner + "/" + repo)) throw new Error(invalidUrl);
 
   const leaf = rest.at(-1);
   const named = manifestFile(leaf);

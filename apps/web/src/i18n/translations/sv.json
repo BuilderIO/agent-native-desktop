@@ -23978,6 +23978,8 @@
   "9ef0b3ed8925255f": "Could not switch versions.",
   "303e79027ba7c2d7": "Back to my version",
   "1121efeb505dc03b": "View original",
+  "af02d60bc70b23ed": "Den här äldre versionen innehåller en mod vars källa inte kunde verifieras. Din nuvarande version är oförändrad.",
+  "067996f670ebdf9b": "Det gick inte att kontrollera blockerade moddar. Kontrollera anslutningen och försök igen. Din nuvarande version är oförändrad.",
   "73e16e30620eccac": "Den här versionen innehåller en blockerad modd. Din nuvarande version är oförändrad.",
   "382225086615aff5": [["title"], " no longer fits the current version of ", ["appName"], "."],
   "a609c830f5852cae": "Could not refresh history.",
@@ -24359,6 +24361,7 @@
   "942f5ef436f82158": "Create app",
   "989c144d5b892324": "Could not open the app workspace.",
   "6020eee942ef7e7b": "Discover",
+  "5b6d32cb65c291fb": "Gemenskap",
   "ac8bbb1e890ac655": [
     [
       "count",
@@ -24901,7 +24904,9 @@
   "83170cf2ca77f15e": "Resolving conflict with agent",
   "51eb949d91a8deb5": "Välj ”Original” i History.",
   "252ceb3a1b5bade3": "Ångra senare ändringar tills ”Ta bort modd” visas eller välj ”Original” i History.",
+  "f6c02441bf0687c2": "Återställa den ursprungliga webbläsarversionen av MailCraft? Dina ändringar finns kvar i historiken.",
   "7841229a01fa0133": [["name"], " blockerades efter att du installerade den."],
+  "28058fa9848e6b95": "Återställ originalet",
   "4b80b669a44960fb": "Ta bort modd",
   "dd6b52e0c93cbeb6": "You can still chat with it here.",
   "39ba4e36d59a3ac4": "Shrink to chat",

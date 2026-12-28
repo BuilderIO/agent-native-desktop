@@ -989,6 +989,28 @@ it.each([true, false])(
     expect("blockedBeforeOpen" in result && result.blockedBeforeOpen).toBe(!served);
   },
 );
+it("reports offline and unverified History checks directly", async () => {
+  const { ModCheckUnavailable } = await import("./CommunitySafety.ts");
+  const { CheckpointUnverifiedError } = await import("./Checkpoints.ts");
+  let issue: Error = new ModCheckUnavailable({ message: "Could not check", cause: undefined });
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    ensureTools: async () => {},
+    restoreCheckpoint: async () => {
+      throw issue;
+    },
+  });
+  await using app = await fixture();
+  const restore = () =>
+    app.handle(
+      { action: "editorCheckpointRestore", id: "excalidraw", checkpointId: "a".repeat(40) },
+      windowOwner(),
+    );
+  await expect(restore()).resolves.toEqual({ restoreIssue: "offline" });
+  issue = new CheckpointUnverifiedError();
+  await expect(restore()).resolves.toEqual({ restoreIssue: "unverified" });
+});
+
 it("distinguishes a blocked history version from a failed restore", async () => {
   const { BlockedModError } = await import("./CommunitySafety.ts");
   editorHooks.wrap = (editions) => ({
@@ -1115,6 +1137,28 @@ it("reports active trial withdrawal by commit before Keep without treating a cle
       app.handle({ action: "modTrialBlocked", id }, windowOwner()),
     ).resolves.toMatchObject({ blocked });
   }
+});
+
+it("blocks a running trial on a new document load without blocking the saved edition", async () => {
+  const id = "figcraft",
+    revision = "1".repeat(40);
+  let preview = true;
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    activeDist: async () => ({ id: "fixture", dir: "fixture", preview }),
+  });
+  await using app = await fixture();
+  await NodeFSP.writeFile(
+    NodePath.join(app.root, "community-mods.json"),
+    JSON.stringify({
+      pending: { [id]: { title: "Theme", sha: "b".repeat(64), revision } },
+      installed: [],
+      lastRevoked: [revision],
+    }),
+  );
+  await expect(app.editorEdition(id)).rejects.toThrow("blocked");
+  preview = false;
+  await expect(app.editorEdition(id)).resolves.toMatchObject({ id: "fixture" });
 });
 
 it("checks a withdrawn commit before handing saved files to native tabs", async () => {
@@ -4023,6 +4067,14 @@ it("previews a mod from a GitHub link and stages exactly the reviewed bytes", as
       modUrl: { digest: string; title: string };
     };
     expect(modUrl.title).toBe("Linked");
+    revoked.push("c".repeat(40));
+    await expect(
+      linked.handle(
+        { action: "modUrlPreview", modUrl: "https://github.com/example/linked" },
+        owner,
+      ),
+    ).rejects.toThrow("blocked");
+    revoked.pop();
     const request = {
       action: "editorStageUrl" as const,
       id: "squoosh",

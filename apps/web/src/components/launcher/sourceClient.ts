@@ -363,6 +363,7 @@ type Request = {
   workspace?: string;
   waitMs?: number;
   retryStartup?: boolean;
+  trialId?: string;
   reviewedPatch?: string;
   inactivePreviewId?: string;
   chatSave?: ChatSave;
@@ -438,6 +439,7 @@ export type CommunityListing = Omit<AppListing, "tiles"> & {
   repo: string;
   revision: string;
   stars: number;
+  featured?: boolean;
 };
 export type ProposedMod = {
   mod: SourceMod;
@@ -525,13 +527,19 @@ type Reply = Partial<SourceStatus> & {
   /** A submitted draft whose review status could not be read. */
   receiptError?: string;
   publicMods?: PublishedMod[];
+  linkedMods?: (Pick<PublishedMod, "id" | "repo" | "revision" | "digest"> & {
+    linked: true;
+    path: string;
+    mod: { app: string };
+    listing: Pick<PublishedMod["listing"], "title" | "summary" | "screenshots">;
+  })[];
   modsChanged?: boolean;
   modUrl?: GitHubModPreview;
   fullSource?: FullSourceReview;
   fullSourceRun?: FullSourceOutcome;
   safety?: { warnings: string[]; hosts: string[]; files: string[] };
   fitSource?: { patch: string; files: { path: string; content: string }[] };
-  revoked?: { app: string; sha: string; title: string; latest: boolean }[];
+  revoked?: { app: string; sha: string; title: string; latest: boolean; browser?: boolean }[];
   downloaded?: boolean;
   macApp?: { supported: boolean; installed: boolean };
   github?: {
@@ -635,6 +643,9 @@ type Reply = Partial<SourceStatus> & {
   dirty?: boolean;
   /** The chosen version no longer fits the current app. */
   conflict?: boolean;
+  trialId?: string;
+  trialEnded?: boolean;
+  restoreIssue?: "unverified" | "offline";
   restoreBlocked?: boolean;
   blockedBeforeOpen?: boolean;
   /** The unmodified build and the kept edition are both on this computer. */
@@ -691,8 +702,29 @@ export function subscribeToT3Update(
 export function subscribeToT3Window(listener: (separate: boolean) => void, appId = "t3") {
   return bridge?.onT3WindowChange?.(listener, appId);
 }
+// One port per window. The initiating window already handles its own reopen.
+let trials: BroadcastChannel | undefined;
+export function subscribeTrialEnds(listener: (id: string) => void) {
+  const channel = new BroadcastChannel("launcher-trial-ended");
+  trials = channel;
+  channel.onmessage = ({ data }) => {
+    if (typeof data === "string") listener(data);
+  };
+  return () => {
+    channel.close();
+    if (trials === channel) trials = undefined;
+  };
+}
 export function source(request: Request, onPreparing?: () => void, verifyTarget?: () => boolean) {
   if (!bridge?.source) throw new Error("Source editing requires the desktop launcher.");
+  if (request.action === "editorDiscard" && request.id) {
+    const id = request.id;
+    return bridge.source(request).then((reply) => {
+      // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel only supports same-origin messages.
+      if (reply.trialEnded) trials?.postMessage(id);
+      return reply;
+    });
+  }
   if (verifyTarget) return bridge.source(request, onPreparing, verifyTarget);
   return onPreparing ? bridge.source(request, onPreparing) : bridge.source(request);
 }

@@ -3,10 +3,11 @@ import { useGT } from "gt-react";
 import { createContext, useContext, useEffect, useState } from "react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
+import { formatLauncherError, mailCraftBlocked, mailCraftQuitMessage } from "./launcherError";
 import { noteModChanges } from "./library";
 import { hasSource, source } from "./sourceClient";
 
-type Revoked = { app: string; sha: string; title: string; latest: boolean };
+type Revoked = { app: string; sha: string; title: string; latest: boolean; browser?: boolean };
 export const BlockedAppInPane = createContext<string | undefined>(undefined);
 
 async function blockedMods(appId?: string) {
@@ -57,12 +58,26 @@ export function RevokedMods({
     setBusy(mod.sha);
     setFailed(undefined);
     void restore(mod)
-      .catch(() => {
-        setFailed({ sha: mod.sha, message: restoreHint(mod) });
+      .catch((error: unknown) => {
+        setFailed({
+          sha: mod.sha,
+          message: mailCraftBlocked(mod.app, error)
+            ? mailCraftQuitMessage()
+            : formatLauncherError(error, "").includes("clear staged changes")
+              ? gt`You have unsaved changes. Review them before trying another mod.`
+              : restoreHint(mod),
+        });
       })
       .finally(() => setBusy(""));
   }
   async function restore(mod: Revoked) {
+    if (
+      mod.browser &&
+      !(await requestConfirmDialog(
+        gt`Restore the original browser version of MailCraft? Your changes will stay in History.`,
+      ))
+    )
+      return;
     if (mod.app === "t3") {
       const review = await source({ action: "review" });
       if (review.setupIssue === "cancelled") return;
@@ -84,7 +99,12 @@ export function RevokedMods({
     const reply = await source(
       mod.app === "t3"
         ? { action: "rollback", reviewedDigest: mod.sha }
-        : { action: "editorRollback", id: mod.app, reviewedDigest: mod.sha },
+        : {
+            action: "editorRollback",
+            id: mod.app,
+            reviewedDigest: mod.sha,
+            ...(mod.browser && { checkpointId: "original" }),
+          },
     );
     if (reply.reopenBlocked) {
       setFailed({
@@ -95,7 +115,7 @@ export function RevokedMods({
     }
     setMods((current) => current.filter((item) => item !== mod));
     window.dispatchEvent(new Event("launcher-mods-changed"));
-    if (mod.app === "t3") return;
+    if (mod.app === "t3" || mod.browser) return;
     // One rollback can restore the original, removing several blocked changes together.
     if (
       mods.some((item) => item !== mod && item.app === mod.app) &&
@@ -110,11 +130,13 @@ export function RevokedMods({
     .toSorted((a, b) => Number(b.latest) - Number(a.latest))
     .filter(
       (mod, index, all) =>
-        all.findIndex((item) => item.app === mod.app && item.sha === mod.sha) === index,
+        all.findIndex(
+          (item) => item.app === mod.app && item.sha === mod.sha && item.browser === mod.browser,
+        ) === index,
     )
     .map((mod) => (
       <div
-        key={mod.app + mod.sha}
+        key={mod.app + mod.sha + (mod.browser ? "browser" : "")}
         role="alert"
         className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 p-3 text-sm [[data-store-steps]>&]:mb-3 [[data-app-warning]>&]:m-2 [[data-app-warning]>&]:p-2"
       >
@@ -122,18 +144,19 @@ export function RevokedMods({
           {gt`${{ name: mod.title }} was blocked after you installed it.`}{" "}
           {failed?.sha === mod.sha
             ? failed.message
-            : !mod.latest &&
+            : !mod.browser &&
+              !mod.latest &&
               !mods.some((item) => item.app === mod.app && item.latest) &&
               restoreHint(mod)}
         </p>
-        {mod.latest && (
+        {(mod.browser || mod.latest) && (
           <Button
             className="max-w-full wrap-anywhere"
             size="sm-multiline"
             disabled={!!busy}
             onClick={() => void remove(mod)}
           >
-            {busy === mod.sha ? gt`Removing…` : gt`Remove mod`}
+            {busy === mod.sha ? gt`Removing…` : mod.browser ? gt`Restore original` : gt`Remove mod`}
           </Button>
         )}
       </div>

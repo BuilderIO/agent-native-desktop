@@ -131,7 +131,13 @@ import {
   t3App,
 } from "./library";
 import { reloadApp } from "./appRestarts";
+import {
+  applyWorkspaceAppMode,
+  currentWorkspaceAppMode,
+  hideWorkspaceApp,
+} from "@agent-native/shell";
 import { LauncherSurface } from "./LauncherSurface";
+import { ListingAccountBack, useLauncherPresentation } from "./ListingAccount";
 
 const samplePatch = [
   "diff --git a/packages/excalidraw/components/Actions.tsx b/packages/excalidraw/components/Actions.tsx",
@@ -1664,8 +1670,23 @@ it("lets a blocked PhotoCraft pane reopen after Remove mod even when no renderer
   }
 });
 
+function AccountSelection() {
+  const { workspaceApp: selected, signingIn, editorChatOpen } = useLauncherPresentation();
+  return signingIn && !editorChatOpen && selected ? (
+    <>
+      <div
+        data-sidebar-state="collapsed"
+        style={{ "--workspace-titlebar-content-left": "142px" } as React.CSSProperties}
+      >
+        <ListingAccountBack />
+      </div>
+      <span>{selected.catalogId}</span>
+    </>
+  ) : null;
+}
+
 // A listing whose version is its title, with loads that a test can hold back and release late.
-async function openListing(name: string, approved = false) {
+async function openListing(name: string, approved = false, signedOut = false) {
   vi.clearAllMocks();
   const app = editors.find((entry) => entry.id === "excalidraw")!;
   // The launcher remembers shown versions per workspace for the whole session.
@@ -1693,6 +1714,14 @@ async function openListing(name: string, approved = false) {
       listing.title = edit.title;
     }
     const result = proposal(listing.title);
+    if (signedOut)
+      return {
+        ...result,
+        receipt: undefined,
+        destination: undefined,
+        signInRequired: "store",
+        receiptError: "Sign in to Agent Native to submit your listing.",
+      };
     if (!listing.hold) return result;
     const late = Promise.withResolvers<Record<string, unknown>>();
     listing.held.push(() => late.resolve(result));
@@ -1707,6 +1736,7 @@ async function openListing(name: string, approved = false) {
     <GTProvider translations={{ en: {} }} locale="en">
       <div className="h-screen w-screen bg-background text-foreground">
         <LauncherSurface>
+          {signedOut && <AccountSelection />}
           <SourceTurnStatus
             key={visit}
             workspace={workspace}
@@ -1761,6 +1791,31 @@ it.each([
     expect(pane.getByText("Published", { exact: true }).query()).toBeNull();
   },
 );
+
+it("shows the Dispatch account instead of the split editor and returns to the same listing", async () => {
+  const { screen, pane, shows } = await openListing("account", false, true);
+  await using _screen = screen;
+  const previousMode = currentWorkspaceAppMode();
+  try {
+    applyWorkspaceAppMode("panel");
+    const original = pane.element();
+    await pane.getByRole("button", { name: "Sign in" }).click();
+    await expect.element(screen.getByText("dispatch", { exact: true })).toBeVisible();
+    expect(original).not.toBeVisible();
+    const back = screen.getByRole("button", { name: "Back to app" });
+    const header = back.element().parentElement!;
+    expect(getComputedStyle(header).paddingLeft).toBe("142px");
+    await back.click();
+    expect(currentWorkspaceAppMode()).toBe("panel");
+    await shows("Original");
+    expect(pane.element()).toBe(original);
+    expect(screen.getByText("dispatch", { exact: true }).query()).toBeNull();
+  } finally {
+    hideWorkspaceApp();
+    applyWorkspaceAppMode(previousMode);
+    closeEditor("excalidraw");
+  }
+});
 
 it("hides Withdraw after a failed save until the edit form closes", async () => {
   const { screen, pane, listing, shows } = await openListing("failed-edit", true);
@@ -1907,4 +1962,63 @@ it("points a blocked MailCraft stack straight to Original instead of Undo", asyn
   await expect.element(screen.getByText(/Compact was blocked/)).toBeVisible();
   expect(screen.getByText(/Undo later changes/).all()).toHaveLength(0);
   await expect.element(screen.getByText(/Choose Original in History/)).toBeVisible();
+});
+
+it("offers Restore original for a buried mod in browser MailCraft without changing the Mac version", async () => {
+  vi.clearAllMocks();
+  const sha = "f".repeat(64);
+  let removed = false;
+  mocks.confirm.mockResolvedValue(true);
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "editorRollback") removed = true;
+    return removed
+      ? {}
+      : { revoked: [{ app: "mailcraft", browser: true, title: "Layout", sha, latest: false }] };
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <RevokedMods />
+    </GTProvider>,
+  );
+  await screen.getByRole("button", { name: "Restore original" }).click();
+  await vi.waitFor(() =>
+    expect(mocks.source).toHaveBeenCalledWith({
+      action: "editorRollback",
+      id: "mailcraft",
+      reviewedDigest: sha,
+      checkpointId: "original",
+    }),
+  );
+  await expect.element(screen.getByText(/Layout was blocked/)).not.toBeInTheDocument();
+});
+
+it("protects unsaved work when a trial ends in another window", async () => {
+  vi.clearAllMocks();
+  const app = editors.find((item) => item.id === "figcraft")!;
+  mocks.source.mockImplementation(async () => ({}));
+  mocks.confirm.mockResolvedValueOnce(false);
+  await acquire(app, "open");
+  setEditor(app.id, true);
+  const other = new BroadcastChannel("launcher-trial-ended");
+  try {
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="h-screen">
+          <LauncherSurface>
+            <RevokedMods />
+          </LauncherSurface>
+        </div>
+      </GTProvider>,
+    );
+    await expect.element(screen.getByRole("region", { name: "Editor" })).toBeVisible();
+    const before = mocks.mountCount[app.id];
+    // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel only supports same-origin messages.
+    other.postMessage(app.id);
+    await vi.waitFor(() => expect(mocks.confirm).toHaveBeenCalledOnce());
+    expect(mocks.mountCount[app.id]).toBe(before);
+    await expect.element(screen.getByRole("button", { name: "Reopen", exact: true })).toBeVisible();
+  } finally {
+    other.close();
+    closeEditor(app.id);
+  }
 });

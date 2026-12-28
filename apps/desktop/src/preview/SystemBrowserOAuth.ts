@@ -2,7 +2,8 @@ import { LABS_ORIGIN, isConnectedWorkspaceOrigin } from "@agent-native/shell/app
 import { webContents } from "electron";
 
 export const OAUTH_HANDOFF_HEADER = "X-Agent-Native-OAuth-Handoff";
-const CONNECTION_OAUTH_PATH = "/_agent-native/connections/oauth/";
+const GOOGLE_CONNECTION_START =
+  /\/_agent-native\/connections\/oauth\/(?:google_[a-z0-9_]+|gmail|bigquery)\/start$/;
 const GOOGLE_SIGN_IN_PATH = "/_agent-native/google/auth-url";
 const PENDING_TTL_MS = 30 * 60_000;
 const GOOGLE_AUTHORIZE_PATHS = new Set(["/o/oauth2/auth", "/o/oauth2/v2/auth"]);
@@ -46,8 +47,7 @@ export function isOAuthStartRequest(url: string, appOrigin: string): boolean {
   return (
     parsed !== null &&
     parsed.origin === appOrigin &&
-    (parsed.pathname.endsWith(GOOGLE_SIGN_IN_PATH) ||
-      (parsed.pathname.includes(CONNECTION_OAUTH_PATH) && parsed.pathname.endsWith("/start")))
+    (parsed.pathname.endsWith(GOOGLE_SIGN_IN_PATH) || GOOGLE_CONNECTION_START.test(parsed.pathname))
   );
 }
 

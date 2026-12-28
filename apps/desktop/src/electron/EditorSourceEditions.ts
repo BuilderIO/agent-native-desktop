@@ -1160,6 +1160,7 @@ export function createEditorSourceEditions(
       old: State | undefined,
       next: State,
       opts: {
+        readonly beforeCommit?: (() => Promise<void>) | undefined;
         readonly deferCleanup?: boolean;
         readonly keepDraft?: boolean | AdaptedDraft | undefined;
       } = {},
@@ -1203,7 +1204,10 @@ export function createEditorSourceEditions(
       await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
       try {
         await unchanged(old);
-        const commit = () => NodeFSP.rename(stage, paths.stateFile);
+        const commit = async () => {
+          await opts.beforeCommit?.();
+          await NodeFSP.rename(stage, paths.stateFile);
+        };
         const commitState = () =>
           switching && options.community
             ? options.community.publish(communityId, next.saved, commit, consumed)
@@ -3468,6 +3472,7 @@ export function createEditorSourceEditions(
       if (typeof target === "string") await verify(state.saved);
       await restoreSource(target, state, repo, {
         ...(options.community && {
+          legacyOrigins: (digest) => options.community!.legacyOrigins(communityId, digest),
           draftOrigins: () => options.community!.origins(communityId, state.saved, true),
           async sameSource(rows) {
             if (
@@ -4000,8 +4005,10 @@ export function createEditorSourceEditions(
       return { ...(await status()), dirty };
     }
 
-    async function discard(reviewedPatch?: string) {
+    async function discard(reviewedPatch?: string, trialId?: string) {
       const state = await read();
+      if (trialId && (state?.preview?.id !== trialId || !previewing.has(id) || !reviewedPatch))
+        throw new Error("The draft changed. Review it again before discarding.");
       if (!state) return status();
       const active = checkout(state.active);
       await verify(state.saved);
@@ -4071,15 +4078,22 @@ export function createEditorSourceEditions(
             { cause },
           );
         });
-        await active.replace(before, await active.savedTree(previous), state);
       }
       checkpointTitle = "Undid last change";
-      await publish(state, {
-        active: prior ?? state.active,
-        ...(state.stock && !prior ? { stock: state.stock } : {}),
-        saved: previous,
-        skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
-      });
+      await publish(
+        state,
+        {
+          active: prior ?? state.active,
+          ...(state.stock && !prior ? { stock: state.stock } : {}),
+          saved: previous,
+          skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
+        },
+        {
+          beforeCommit: prior
+            ? undefined
+            : async () => active.replace(before, await active.savedTree(previous), state),
+        },
+      );
       previewing.delete(id);
       showingOriginal.delete(id);
       return status();
@@ -5499,8 +5513,8 @@ export function createEditorSourceEditions(
     save: (id: string) => serial(id, () => appManager(id).save()),
     discardInactivePreview: (id: string, expectedId: string) =>
       serial(id, () => appManager(id).discardInactivePreview(expectedId)),
-    discard: (id: string, reviewedPatch?: string) =>
-      serial(id, () => appManager(id).discard(reviewedPatch)),
+    discard: (id: string, reviewedPatch?: string, trialId?: string) =>
+      serial(id, () => appManager(id).discard(reviewedPatch, trialId)),
     rollback: (id: string, failedUpgrade?: string) =>
       serial(id, () => appManager(id).rollback(failedUpgrade)),
     checkpoints: (id: string) => serial(id, () => appManager(id).checkpoints()),
@@ -5582,6 +5596,7 @@ export function createEditorSourceEditions(
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),
     canLaunchMailCraft: () => appManager("mailcraft").canLaunchMailCraft(),
+    previewActive: (id: string) => previewing.has(id),
     activeDist: (id: string, passive = false) => appManager(id).activeDist(passive),
     runtimeContext: (id: string) => appManager(id).runtimeContext(),
   };

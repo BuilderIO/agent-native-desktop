@@ -1,5 +1,6 @@
 import * as Schema from "effect/Schema";
-import type { CommunityModOrigin } from "./CommunitySafety.ts";
+import type { ModHistoryEntry } from "./ModProposals.ts";
+import { patchSha, type CommunityModOrigin } from "./CommunitySafety.ts";
 
 type Origins = readonly CommunityModOrigin[];
 
@@ -44,6 +45,14 @@ export class CheckpointConflictError extends Schema.TaggedError<CheckpointConfli
   "CheckpointConflictError",
   { message: Schema.String, cause: Schema.optional(Schema.Unknown) },
 ) {}
+export class CheckpointUnverifiedError extends Schema.TaggedError<CheckpointUnverifiedError>()(
+  "CheckpointUnverifiedError",
+  {},
+) {
+  override get message() {
+    return "This mod’s source could not be verified.";
+  }
+}
 const conflict = (cause?: unknown) =>
   new CheckpointConflictError({
     message: "This version no longer fits the current app. Ask the agent to bring it back.",
@@ -302,7 +311,12 @@ export async function restoreSource<
   options: {
     personalEdition(): Promise<PersonalEdition>;
     valid(patch: string): boolean;
-    history: { staging(land: () => Promise<void>): Promise<void>; unstage(): Promise<void> };
+    legacyOrigins?(digest: string): Promise<{ exact: Origins | undefined; known: Origins }>;
+    history: {
+      list(): Promise<ModHistoryEntry[]>;
+      staging(land: () => Promise<void>): Promise<void>;
+      unstage(): Promise<void>;
+    };
     draftOrigins?(): Promise<Origins>;
     sameSource?(rows: Origins | undefined): Promise<void>;
     checkRestore?(
@@ -323,6 +337,42 @@ export async function restoreSource<
 ) {
   const { history } = options;
   const book = createCheckpoints(repo.git);
+  // Older checkpoints contain a complete tree, but the local mod history records
+  // one normalized diff per save. Peel those layers off a private index, newest
+  // first. No checkout files or commits are changed by this lookup.
+  async function recoverOrigins(entry: Checkpoint, patch: string) {
+    const { exact, known } = await options.legacyOrigins!(patchSha(patch));
+    if (exact) return exact;
+    const found: CommunityModOrigin[] = [];
+    const layers = await history.list();
+    await repo.indexed(["read-tree", entry.tree]);
+    for (const layer of layers.reverse()) {
+      if (layer.base !== entry.baseRevision || Date.parse(layer.savedAt) >= (entry.at + 1) * 1000)
+        continue;
+      const matches = known.filter((row) => (row.finalSha ?? row.sha) === layer.sha256);
+      const applied = await repo
+        .indexed(["apply", "--reverse", "--cached", "--whitespace=nowarn", "-"], layer.patch)
+        .then(
+          () => true,
+          () => false,
+        );
+      if (!applied) continue;
+      if (layer.kind === "reviewed" || matches.length) {
+        // An original archive may have different bytes from the applied patch.
+        // Never treat an unmatched import as a local edit.
+        if (!matches.length) {
+          await options.checkRestore?.(patch, undefined, false);
+          throw new CheckpointUnverifiedError();
+        }
+        found.unshift(...matches);
+      }
+      if ((await repo.tree()) === entry.baseTree) break;
+    }
+    const digest = patchSha(patch);
+    for (const row of known)
+      if ((row.finalSha === digest || row.sha === digest) && !found.includes(row)) found.push(row);
+    return found.length ? found : undefined;
+  }
   async function apply(
     draft: string,
     saved: string,
@@ -336,10 +386,13 @@ export async function restoreSource<
     // Missing metadata is a legacy checkpoint, distinct from a known local-only edit.
     const patch = await sourcePatch();
     const download = typeof target !== "string";
+    if (entry && !rows && patch && options.legacyOrigins) rows = await recoverOrigins(entry, patch);
     const check = options.checkRestore;
     // A legacy entry matching the saved tree must still honor its known origins.
     const savedOrigins = tree === saved ? state.saved?.origins : undefined;
-    await check?.(patch, rows ?? (savedOrigins?.length ? savedOrigins : undefined), download);
+    if (!rows && savedOrigins?.length) rows = savedOrigins;
+    await check?.(patch, rows, download);
+    if (download && patch && !rows) rows = [{ sha: patchSha(patch), title }];
     // Preserve unsaved work only after the requested version passes the check.
     if (draft !== saved)
       await book.record({
@@ -354,7 +407,7 @@ export async function restoreSource<
     // A legacy checkpoint or another machine's download has no commit list.
     // Recheck its full patch after compilation, not the delta from the current tree.
     const recheck =
-      check && (rows === undefined || download)
+      check && ((entry && !entry.origins) || download)
         ? () => check(patch, rows, download, true)
         : undefined;
     if (tree === saved) {
@@ -363,7 +416,8 @@ export async function restoreSource<
       return;
     }
     const replace = () => repo.replace(draft, tree, state);
-    if (personal) await history.staging(replace);
+    const imported = personal || !!rows?.length;
+    if (imported) await history.staging(replace);
     else await replace();
     try {
       return await options.build(
@@ -378,12 +432,16 @@ export async function restoreSource<
       // A concurrent edit must survive even when the build failed.
       await repo
         .replace(tree, draft, state)
-        .then(() => (personal && draft === saved ? history.unstage() : undefined))
+        .then(() => (imported && draft === saved ? history.unstage() : undefined))
         .catch(() => undefined);
       throw error;
     }
   }
 
+  const entry =
+    typeof target === "string" && target !== originalCheckpoint
+      ? await book.find(target)
+      : undefined;
   if (typeof target !== "string") {
     if (!(await repo.prepared())) throw new Error("Prepare the app before restoring a version.");
     const current = await options.personalEdition();
@@ -403,7 +461,7 @@ export async function restoreSource<
   }
 
   const baseTree = await repo.savedTree();
-  const entry = target === originalCheckpoint ? undefined : await book.find(target);
+
   const title = entry?.title ?? "Original";
   const draft = await repo.snapshot();
   const saved = await repo.savedTree(state.saved);

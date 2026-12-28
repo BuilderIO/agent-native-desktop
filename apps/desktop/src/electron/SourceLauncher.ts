@@ -30,6 +30,7 @@ import { privateAppDrafts } from "./PrivateAppDraft.ts";
 import { readModProposal, modProposalFolder } from "./ModProposals.ts";
 import {
   BlockedModError,
+  ModCheckUnavailable,
   createCommunitySafety,
   patchSha,
   type CommunityModOrigin,
@@ -103,6 +104,7 @@ import {
 import { createLiveSourceMods, sourceModRows } from "./LiveSourceMods.ts";
 import {
   communityAppListingPrompt,
+  communityCaps,
   createCommunityApps,
   slugify,
   type CommunityTransport,
@@ -195,15 +197,21 @@ import * as Schema from "effect/Schema";
 import { AppSetting, reviewedCommands } from "@t3tools/contracts";
 import { plannotatorTextSizeScript } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 import { msg } from "gt-i18n";
-import { CheckpointConflictError } from "./Checkpoints.ts";
+import { CheckpointConflictError, CheckpointUnverifiedError } from "./Checkpoints.ts";
 
 const isReviewedCommand = Schema.is(Schema.Literals(reviewedCommands));
 const isMeetilyModelsRequired = Schema.is(MeetilyModelsRequired);
 
 // A version that no longer fits is an answer the History list shows, not a failure.
 const isBlockedMod = Schema.is(BlockedModError);
+const isModCheckUnavailable = Schema.is(ModCheckUnavailable);
+const isUnverified = Schema.is(CheckpointUnverifiedError);
 const isCheckpointConflict = Schema.is(CheckpointConflictError);
-function conflictReply(error: unknown): { conflict: true } | { restoreBlocked: true } {
+function conflictReply(
+  error: unknown,
+): { conflict: true } | { restoreBlocked: true } | { restoreIssue: "unverified" | "offline" } {
+  if (isModCheckUnavailable(error)) return { restoreIssue: "offline" };
+  if (isUnverified(error)) return { restoreIssue: "unverified" };
   if (isBlockedMod(error)) return { restoreBlocked: true };
   if (isCheckpointConflict(error)) return { conflict: true };
   throw error;
@@ -693,6 +701,7 @@ export const sourceRequest = Schema.Struct({
   waitMs: Schema.optional(Schema.Finite),
   retryStartup: Schema.optional(Schema.Boolean),
   reviewedPatch: Schema.optional(text),
+  trialId: Schema.optional(Schema.String.check(Schema.isMaxLength(128))),
   inactivePreviewId: Schema.optional(text),
   chatSave: Schema.optional(
     Schema.Struct({
@@ -742,7 +751,7 @@ export const sourceRequest = Schema.Struct({
       icon: Schema.String.check(Schema.isMaxLength(16)),
     }),
   ),
-  receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(100))),
+  receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(communityCaps.listingId))),
   profileEditId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
@@ -1176,7 +1185,11 @@ export function createSourceLauncher(
     const active = await editions.activeDist(id);
     if (active && !active.original) {
       if (id === "mailcraft") await splitMail();
-      await safety.assertAllowed(editions === browserMail ? "mailcraft-browser" : id);
+      await safety.assertAllowed(
+        editions === browserMail ? "mailcraft-browser" : id,
+        false,
+        active.preview,
+      );
     }
     return active;
   }
@@ -1508,7 +1521,7 @@ export function createSourceLauncher(
     onClientFailure?: (error: unknown) => Promise<void>,
   ) {
     if (closeRequested) return;
-    if (path) await safety.assertAllowed("t3");
+    if (path) await safety.assertAllowed("t3", false, preview);
     refreshSidebar = undefined;
     openingCustomClient = !!path;
     view ??= createT3View(
@@ -2510,6 +2523,7 @@ export function createSourceLauncher(
       retryStartup,
       reviewedPatch,
       inactivePreviewId,
+      trialId,
       chatSave,
       reviewedUrl,
       displayName,
@@ -3423,10 +3437,13 @@ export function createSourceLauncher(
         throw new Error("Review the current submission before withdrawing.");
       return { receipt: await modReview.withdraw(reviewedDigest, receiptId) };
     }
-    if (action === "modDirectory")
+    if (action === "modDirectory") {
+      const { managed, linkedMods } = await modReview.directory();
       return {
-        publicMods: (await modReview.list()).map((row) => ({ ...row, digest: proposalHash(row) })),
+        publicMods: managed.map((row) => ({ ...row, digest: proposalHash(row) })),
+        linkedMods,
       };
+    }
     if (action === "modRefresh") return { modsChanged: await liveMods.refresh() };
     if (action === "modCheck") {
       if (!id || reviewedPatch === undefined)
@@ -3465,7 +3482,8 @@ export function createSourceLauncher(
     if (action === "modTrialBlocked") {
       if (!id) throw new Error("Choose an app.");
       const pending = await safety.pending(id);
-      if (!pending) return { blocked: false };
+      if (!pending || (trialId && !editorEditions.previewActive(id)))
+        return { blocked: false, ...(trialId && { trialEnded: true }) };
       try {
         await safety.assertInstalledAllowed([pending]);
         return { blocked: false };
@@ -3477,7 +3495,7 @@ export function createSourceLauncher(
     if (action === "modRevoked")
       return {
         revoked: (await revokedMods(id)).map((item) =>
-          item.app === "mailcraft-browser" ? { ...item, app: "mailcraft" } : item,
+          item.app === "mailcraft-browser" ? { ...item, app: "mailcraft", browser: true } : item,
         ),
       };
     if (
@@ -3492,6 +3510,14 @@ export function createSourceLauncher(
     if ((action === "editorRollback" || action === "rollback") && reviewedDigest) {
       const app = action === "rollback" ? "t3" : id;
       const blocked = await revokedMods(app);
+      if (app === "mailcraft" && browserMail && checkpointId === "original") {
+        if (
+          !blocked.some((item) => item.app === "mailcraft-browser" && item.sha === reviewedDigest)
+        )
+          throw new Error("The saved version changed. Refresh Apps & Mods.");
+        await browserMail.ensureTools(app, (plan) => confirmEditorSetup(plan, owner));
+        return await browserMail.restoreCheckpoint(app, "original");
+      }
       if (
         app === "mailcraft" &&
         browserMail &&
@@ -3510,7 +3536,7 @@ export function createSourceLauncher(
     if (action === "modReport") {
       if (!repo || !revision || !reason?.trim())
         throw new Error("Say what is wrong with this mod.");
-      await safety.report(repo, revision, reason.trim());
+      await safety.report(repo, revision, reason.trim(), receiptId);
       return {};
     }
     if (action === "modUrlPreview") {
@@ -4415,13 +4441,14 @@ export function createSourceLauncher(
         }
         case "editorPreview": {
           if (!reviewedPatch) throw new Error("Review the changes before building.");
-          await recheckCommunity(id, () => reviewedPatch);
+          const community = await recheckCommunity(id, () => reviewedPatch);
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
           const built = await editorEditions.preview(id, reviewedPatch);
           return withEditionUrl({
             ...(await editorEditions.status(id)),
             editionId: built.editionId,
+            ...(community && { trialId: built.editionId }),
           });
         }
         case "editorSave": {
@@ -4431,12 +4458,13 @@ export function createSourceLauncher(
           return withEditionUrl(saved);
         }
         case "editorDiscard": {
+          const activeTrial = editorEditions.previewActive(id) && !!(await safety.pending(id));
           const discarded =
             inactivePreviewId !== undefined
               ? await editorEditions.discardInactivePreview(id, inactivePreviewId)
-              : await editorEditions.discard(id, reviewedPatch);
+              : await editorEditions.discard(id, reviewedPatch, trialId);
           if (!("dirty" in discarded && discarded.dirty)) await safety.discard(id);
-          return withEditionUrl(discarded);
+          return withEditionUrl({ ...discarded, ...(activeTrial && { trialEnded: true }) });
         }
         case "editorRollback": {
           await protectRunningTab(id);
@@ -4474,9 +4502,13 @@ export function createSourceLauncher(
           const setupIssue = await setupEditor();
           if (setupIssue) return setupReply(setupIssue);
           await protectRunningTab(id);
-          return await editorEditions
+          const blank = web && firstDocument.get(id) === "blocked";
+          const reply = await editorEditions
             .restoreCheckpoint(id, checkpointId)
             .then(withEditionUrl, conflictReply);
+          return blank && firstDocument.get(id) === "blocked"
+            ? { ...reply, blockedBeforeOpen: true }
+            : reply;
         }
         case "editorShare":
           // Only the saved edition is ever offered, never the live draft.
@@ -4734,15 +4766,13 @@ export function createSourceLauncher(
         const token = tab.sessionToken?.();
         if (token && stockSessions.get(id) !== token && editorEditions.supported(id)) {
           try {
-            await safety.assertAllowed(id);
+            await safety.assertAllowed(id, false, editorEditions.previewActive(id));
           } catch (error) {
             if (!isBlockedMod(error) || tab.sessionToken?.() !== token) throw error;
-            if (id === "opencode" || id === "actual-budget") {
-              blockedSessions.set(id, token);
-              placements.delete(id);
-              tab.hideSession?.(token);
-              throw error;
-            }
+            blockedSessions.set(id, token);
+            placements.delete(id);
+            tab.hideSession?.(token);
+            if (id === "opencode" || id === "actual-budget") throw error;
             // Don't leave a withdrawn guest visible or close a replacement tab. Respect unsaved work.
             if (await tab.close({ confirm: true, expectedSession: token })) {
               await launchEdition(id);
@@ -4774,7 +4804,7 @@ export function createSourceLauncher(
           placements.set(id, placement);
           if (blockedSessions.get(id) === token) return { blocked: true };
           try {
-            await safety.assertAllowed(id, true);
+            await safety.assertAllowed(id, true, editorEditions.previewActive(id));
           } catch (error) {
             if (placements.get(id) !== placement || tab.sessionToken?.() !== token) return {};
             if (isBlockedMod(error)) {

@@ -7868,6 +7868,9 @@ it("refuses a withdrawn FigCraft stack from History and Personal Apps after unin
   revoked = [revision];
   await expect(editor.restoreCheckpoint(id, first!.id)).rejects.toThrow("blocked");
   await expect(editor.restoreCheckpoint(id, last!.id)).rejects.toThrow("blocked");
+  await expect(editor.rollback(id)).rejects.toThrow("blocked");
+  expect(await editor.diff(id)).toBe("");
+  expect((await editor.personalEdition(id)).patch).toBe("");
   await editor.remove(id);
   await safety.removed(id);
   const cold = harness.makeManager();
@@ -8828,7 +8831,10 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
   });
 });
 
-async function installedMailCraft(root: string) {
+async function installedMailCraft(
+  root: string,
+  community?: ReturnType<typeof createCommunitySafety>,
+) {
   const source = NodePath.join(root, "source");
   const revision = await makeFixtureRepo(source, {
     ...renderPreimages([mailCraftSourcePatch], {}),
@@ -8848,6 +8854,7 @@ async function installedMailCraft(root: string) {
   let compiled = "original";
   let builds = 0;
   const options: EditorSourceEditionsOptions = {
+    ...(community && { community }),
     beforeEditionSwitch: async () => {
       if (running) throw new Error("Quit MailCraft first.");
     },
@@ -8950,6 +8957,32 @@ it("rebuilds missing saved MailCraft output on retry from the unchanged source",
   expect(await NodeFSP.readFile(app.executable, "utf8")).toBe("rebuilt");
   expect((await restarted.activeDist("mailcraft"))?.dir).toBe(saved.dir);
   expect(app.builds()).toBe(2);
+});
+
+it("refuses a withdrawn MailCraft undo before changing the workspace or Dock bundle", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mail-undo-"));
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(tmp.path, async () => ({ status: 200, json: { revoked } }));
+  const app = await installedMailCraft(tmp.path, safety);
+  const { editions, executable } = app;
+  const id = "mailcraft";
+  const file = NodePath.join(await editions.prepare(id), "crates/core/src/lib.rs");
+  const original = await NodeFSP.readFile(file, "utf8");
+  await NodeFSP.writeFile(file, "pub fn imported() {}\n");
+  const patch = await editions.diff(id);
+  const sha = patchSha(patch);
+  await safety.begin(id, { sha, title: "Imported" });
+  app.compile("imported");
+  await editions.preview(id, patch);
+  await editions.save(id);
+  app.compile("original");
+  await editions.restoreCheckpoint(id, "original");
+  revoked = [sha];
+  await expect(editions.rollback(id)).rejects.toThrow("blocked");
+  expect(await NodeFSP.readFile(executable, "utf8")).toBe("original");
+  expect(await NodeFSP.readFile(file, "utf8")).toBe(original);
+  expect(await editions.diff(id)).toBe("");
+  await safety.assertAllowed(id);
 });
 
 it("verifies the native MailCraft edition separately from its retained browser edition", async () => {

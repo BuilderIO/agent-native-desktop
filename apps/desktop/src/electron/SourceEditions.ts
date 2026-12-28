@@ -283,7 +283,12 @@ export function createSourceEditions(
   let checkpointTitle: string | undefined;
   let restoredFrom: string | undefined;
   let restoring: PersonalEdition["origins"];
-  async function publish(old: State, next: State, keepDraft = false) {
+  async function publish(
+    old: State,
+    next: State,
+    keepDraft = false,
+    beforeCommit?: () => Promise<void>,
+  ) {
     if (next.preview && next.preview.id !== old?.preview?.id)
       await community?.checkPreview("t3", old.saved);
     const switching =
@@ -297,7 +302,10 @@ export function createSourceEditions(
     await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
     try {
       await unchanged(old);
-      const commit = () => NodeFSP.rename(stage, stateFile);
+      const commit = async () => {
+        await beforeCommit?.();
+        await NodeFSP.rename(stage, stateFile);
+      };
       if (switching && community) await community.publish("t3", next.saved, commit, consumed);
       else await commit();
     } catch (error) {
@@ -866,14 +874,20 @@ export function createSourceEditions(
       await checkout(prior).assertClean(previous);
     } else {
       await verify(previous);
-      await active.replace(before, await active.savedTree(previous), state);
     }
     checkpointTitle = "Undid last change";
-    await publish(state, {
-      active: prior ?? state.active,
-      saved: previous,
-      skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
-    });
+    await publish(
+      state,
+      {
+        active: prior ?? state.active,
+        saved: previous,
+        skipAutomatic: prior ? state.active.revision : state.skipAutomatic,
+      },
+      false,
+      prior
+        ? undefined
+        : async () => active.replace(before, await active.savedTree(previous), state),
+    );
     return previous ? dist(previous) : undefined;
   }
   async function discard(reviewedPatch?: string) {
@@ -1100,6 +1114,7 @@ export function createSourceEditions(
     if (typeof target === "string") await verify(state.saved);
     const client = await restoreSource(target, state, repo, {
       ...(community && {
+        legacyOrigins: (digest) => community!.legacyOrigins("t3", digest),
         draftOrigins: () => community!.origins("t3", state.saved, true),
         async sameSource(rows) {
           if (

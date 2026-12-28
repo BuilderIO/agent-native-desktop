@@ -27,6 +27,9 @@ interface Ledger {
   /** A community change that is in an app's draft and not yet kept. */
   pending: Record<string, CommunityModOrigin>;
   installed: (CommunityModOrigin & { app: string })[];
+  /** Pre-tracking origins survive uninstall and rollback for older History entries only. */
+  legacy?: Ledger["installed"];
+  legacyStacks?: Record<string, Origins>;
   /** Only one active Personal Apps revision per account and app. */
   personal?: Record<string, { revision: string; origins: readonly CommunityModOrigin[] }>;
   switching?: {
@@ -44,6 +47,10 @@ export type CommunityInspection = ReturnType<typeof inspectModPatch>;
 
 export const patchSha = (patch: string) => NodeCrypto.hash("sha256", patch);
 
+export class ModCheckUnavailable extends Schema.TaggedError<ModCheckUnavailable>()(
+  "ModCheckUnavailable",
+  { message: Schema.String, cause: Schema.Unknown },
+) {}
 export class BlockedModError extends Schema.TaggedError<BlockedModError>()("BlockedModError", {
   message: Schema.String,
 }) {
@@ -57,7 +64,7 @@ export class BlockedModError extends Schema.TaggedError<BlockedModError>()("Bloc
 }
 
 type Origins = readonly CommunityModOrigin[];
-type Version = { id: string; origins?: Origins | undefined };
+type Version = { id: string; sourceDigest?: string | undefined; origins?: Origins | undefined };
 
 function select(ledger: Ledger, app: string, origins: Origins, consumed?: CommunityModOrigin) {
   if (consumed && JSON.stringify(ledger.pending[app]) === JSON.stringify(consumed))
@@ -81,6 +88,8 @@ export function createCommunitySafety(
       const ledger: Ledger = {
         pending: value.pending ?? {},
         installed: value.installed ?? [],
+        legacy: value.legacy ?? [...(value.installed ?? [])],
+        ...(value.legacyStacks && { legacyStacks: value.legacyStacks }),
         ...(value.personal && { personal: value.personal }),
         ...(value.mailSeparated && { mailSeparated: true }),
         ...(value.lastRevoked !== undefined && { lastRevoked: value.lastRevoked }),
@@ -107,7 +116,8 @@ export function createCommunitySafety(
       }
       return ledger;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return { pending: {}, installed: [] };
+      if ((error as NodeJS.ErrnoException).code === "ENOENT")
+        return { pending: {}, installed: [], legacy: [] };
       // An unreadable ledger must not silently drop what has to be rechecked.
       throw new Error("Could not read your community mods. Reopen the app and try again.", {
         cause: error,
@@ -185,6 +195,11 @@ export function createCommunitySafety(
     return result;
   }
   async function installedRevocations(fresh = false, legacyLocal = false) {
+    return getInstalledRevocations(fresh, legacyLocal).catch((cause: unknown) => {
+      throw new ModCheckUnavailable({ message: failed, cause });
+    });
+  }
+  async function getInstalledRevocations(fresh: boolean, legacyLocal: boolean) {
     try {
       if (fresh) return await revoked(true);
       // Share the deadline as well as the fetch. After a timeout the pending fetch
@@ -294,6 +309,19 @@ export function createCommunitySafety(
       keepDraft: boolean | AdaptedDraft = false,
     ) {
       const current = await origins(app, old?.saved);
+      // Retain the two exact source trees available at upgrade, even if the
+      // bounded list of per-edit diffs is subsequently pruned.
+      if (current.length && old?.saved?.sourceDigest && !old.saved.origins) {
+        const digest = old.saved.sourceDigest;
+        const previous = old.previous;
+        await update((ledger) => {
+          const stacks = (ledger.legacyStacks ??= {});
+          stacks[app + ":" + digest] ??= current;
+          const index = current.findLastIndex((row) => row.edition === previous?.id);
+          if (previous?.sourceDigest && index >= 0)
+            stacks[app + ":" + previous.sourceDigest] ??= current.slice(0, index + 1);
+        });
+      }
       if (next.previous && next.previous.id === old?.saved?.id)
         next.previous = { ...next.previous, origins: current };
       // An adaptation can include only part of the draft. Record what was built
@@ -320,7 +348,18 @@ export function createCommunitySafety(
             : current);
       // Recheck after the build, while the old edition and pending draft are intact.
       // Undo may expose another blocked layer, which must remain removable.
-      if (!undo) await checkPublication(rows, !!included && !restored);
+      const added = undo
+        ? rows.filter(
+            (row) =>
+              !current.some(
+                (existing) =>
+                  row.sha === existing.sha &&
+                  row.revision === existing.revision &&
+                  row.finalSha === existing.finalSha,
+              ),
+          )
+        : rows;
+      await checkPublication(added, !!included && !restored);
       next.saved = {
         ...saved,
         origins: rows.map((row, index) =>
@@ -412,6 +451,14 @@ export function createCommunitySafety(
         next.mailSeparated = true;
       });
     },
+    async legacyOrigins(app: string, digest: string) {
+      await queue;
+      const ledger = await read();
+      return {
+        exact: ledger.legacyStacks?.[app + ":" + digest],
+        known: ledger.legacy?.filter((row) => row.app === app) ?? [],
+      };
+    },
     async checkRestore(patch: string, rows: Origins | undefined, personal: boolean, fresh = false) {
       if (!patch || (rows?.length === 0 && !personal)) return;
       const list = await installedRevocations(fresh, !personal && rows === undefined);
@@ -421,13 +468,15 @@ export function createCommunitySafety(
     check,
     /** Only the withdrawn-mod list. The full-source route leaves content blocking to an-mod. */
     checkRevoked,
-    async assertAllowed(app: string, reuseRecent = false) {
+    async assertAllowed(app: string, reuseRecent = false, preview = false) {
       await queue;
       const ledger =
         reuseRecent && placements && performance.now() < placements.expires
           ? placements.ledger
           : await read();
       const installed = ledger.installed.filter((item) => item.app === app);
+      const pending = preview && ledger.pending[app];
+      if (pending) installed.push({ ...pending, app });
       if (reuseRecent && (!installed.length || (recent && performance.now() < recent.expires)))
         placements = { ledger, expires: recent?.expires ?? performance.now() + 60_000 };
       await assertInstalledAllowed(installed, reuseRecent);
@@ -488,14 +537,16 @@ export function createCommunitySafety(
           : [],
       );
     },
-    async report(repo: string, revision: string, reason: string) {
+    async report(repo: string, revision: string, reason: string, id?: string) {
       const failed = "Could not send your report. Check your connection and try again.";
       try {
         const { mods } = ((await request("GET", reviewPath)) ?? {}) as { mods?: unknown };
-        const entry = (Array.isArray(mods) ? mods : []).find(
-          (row: { repo?: unknown; revision?: unknown }) =>
-            row?.repo === repo && row.revision === revision,
-        ) as { id?: unknown } | undefined;
+        const matches = (Array.isArray(mods) ? mods : []).filter(
+          (row: { repo?: unknown; revision?: unknown; id?: unknown }) =>
+            row?.repo === repo && row.revision === revision && (id === undefined || row.id === id),
+        );
+        // Legacy cards without an id cannot disambiguate sibling mods in one commit.
+        const entry = matches.length === 1 ? matches[0] : undefined;
         if (typeof entry?.id !== "string") throw new Error(failed);
         await request("POST", reviewPath + "/report", { id: entry.id, revision, reason });
       } catch (error) {
@@ -514,6 +565,7 @@ export type CommunityVersions = Pick<
   | "origins"
   | "snapshot"
   | "checkRestore"
+  | "legacyOrigins"
   | "publish"
   | "discard"
   | "pending"

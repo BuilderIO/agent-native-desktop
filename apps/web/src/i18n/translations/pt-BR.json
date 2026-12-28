@@ -24133,6 +24133,8 @@
   "9ef0b3ed8925255f": "Could not switch versions.",
   "303e79027ba7c2d7": "Back to my version",
   "1121efeb505dc03b": "View original",
+  "af02d60bc70b23ed": "Esta versão anterior contém um mod cuja origem não pôde ser verificada. Sua versão atual permanece inalterada.",
+  "067996f670ebdf9b": "Não foi possível verificar os mods bloqueados. Confira sua conexão e tente novamente. Sua versão atual permanece inalterada.",
   "73e16e30620eccac": "Esta versão contém um mod bloqueado. Sua versão atual não foi alterada.",
   "382225086615aff5": [["title"], " no longer fits the current version of ", ["appName"], "."],
   "a609c830f5852cae": "Could not refresh history.",
@@ -24512,6 +24514,7 @@
   "942f5ef436f82158": "Create app",
   "989c144d5b892324": "Could not open the app workspace.",
   "6020eee942ef7e7b": "Discover",
+  "5b6d32cb65c291fb": "Comunidade",
   "ac8bbb1e890ac655": [
     [
       "count",
@@ -25054,7 +25057,9 @@
   "83170cf2ca77f15e": "Resolving conflict with agent",
   "51eb949d91a8deb5": "Escolha “Original” em History.",
   "252ceb3a1b5bade3": "Desfaça as mudanças posteriores até aparecer “Remover mod” ou escolha “Original” em History.",
+  "f6c02441bf0687c2": "Restaurar a versão original do MailCraft para navegador? Suas alterações ficarão no histórico.",
   "7841229a01fa0133": [["name"], " foi bloqueado depois que você o instalou."],
+  "28058fa9848e6b95": "Restaurar original",
   "4b80b669a44960fb": "Remover mod",
   "dd6b52e0c93cbeb6": "You can still chat with it here.",
   "39ba4e36d59a3ac4": "Shrink to chat",

@@ -27,7 +27,8 @@ import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import { useGT } from "gt-react";
 import { isLocalWebId } from "@t3tools/shared/localWebApps";
 import { isDeveloperToolApp } from "./developerToolsCatalog";
-import { activeWorkspaceNotes, useWorkspaceApp } from "@agent-native/shell";
+import { useLauncherPresentation } from "./ListingAccount";
+import { activeWorkspaceNotes } from "@agent-native/shell";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { RESIZABLE_WIDTH_PROPERTY, useResizableWidth } from "~/hooks/useResizableWidth";
 import { useStableCallback } from "~/hooks/useStableCallback";
@@ -58,7 +59,6 @@ import {
   tabGeneration,
   setTabEdition,
   toggleDrawer,
-  useLibrary,
 } from "./library";
 import { AppPanePicker } from "./AppPanePicker";
 import { AppLaunching } from "./AppLaunching";
@@ -85,7 +85,13 @@ import {
 import { changeGuestWindow } from "./guestWindow";
 import { SeparateWindowCard } from "./SeparateWindowCard";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import { hasSource, source, subscribeToT3Window, subscribeToTabStop } from "./sourceClient";
+import {
+  hasSource,
+  source,
+  subscribeTrialEnds,
+  subscribeToT3Window,
+  subscribeToTabStop,
+} from "./sourceClient";
 import { LocalAppEditor } from "./LocalAppEditor";
 import { CodeServerActions } from "./CodeServerActions";
 import { localWebMods } from "./localWebClient";
@@ -326,6 +332,7 @@ export function LauncherSurface({
   readonly thread?: ScopedThreadRef | null;
 }) {
   useLocalWebEditableProject();
+  const { launcher, workspaceApp, signingIn, editorChatOpen } = useLauncherPresentation();
   const {
     tabs,
     active,
@@ -340,8 +347,7 @@ export function LauncherSurface({
     setupPage,
     sourceChat,
     opening,
-  } = useLibrary();
-  const workspaceApp = useWorkspaceApp();
+  } = launcher;
   const drawer = panel === "mods";
   const appearance = useRenderedAppearance();
   const home = useLocation({ select: isLauncherIndex });
@@ -536,7 +542,7 @@ export function LauncherSurface({
           hasPendingGets(id))
       )
         return "blocked";
-      if (originChanging) {
+      if (originChanging && restore !== "blank") {
         const toLocal = Boolean(reply.editionUrl);
         const host = new URL(toLocal ? currentTab.url : nextUrl).host;
         const prompt = toLocal
@@ -648,7 +654,8 @@ export function LauncherSurface({
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
   // A saved app that is still starting already owns the saved split, so the chat never fills the window.
   const show =
-    (!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening;
+    !signingIn &&
+    ((!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening);
   const editionId = tab?.app.id.startsWith("photo-copy-") ? "photocraft" : tab?.app.id;
   const warningApp =
     show &&
@@ -736,7 +743,7 @@ export function LauncherSurface({
     showThreadTab(owner, `editor:${app.id}`, true, app.name);
     restoreEditorTab(app.id, true);
   }, [home, owner, app, arriving, opening, pickerOpen, workspaceApp]);
-  const split = opening ? opening.chat !== undefined : sideChat;
+  const split = opening ? opening.chat !== undefined : editorChatOpen;
   const paneId = installing?.id ?? native?.app.id ?? (show && !appPaneHidden ? active : null);
   const connecting = useSyncExternalStore(subscribeConnectAi, () => {
     const request = visibleConnectAi();
@@ -762,6 +769,29 @@ export function LauncherSurface({
     () => subscribeLauncherControl(allowControl, activeWorkspaceNotes),
     [allowControl],
   );
+  const restoreOpenTab = useStableCallback((id: string, blank: boolean) => {
+    const tabs = editionTabs(id);
+    if (!tabs.length) return;
+    if (tabs.some((item) => item.app.id !== id)) {
+      noteModChanges([{ appId: id, id: "source-edition", update: true }]);
+      return;
+    }
+    void restoreEdition(id, blank);
+  });
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Other windows can discard the same running edition.
+  useEffect(() => {
+    if (!hasSource) return;
+    const restore = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, true);
+    const trial = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, false);
+    const stop = subscribeTrialEnds((id) => restoreOpenTab(id, false));
+    window.addEventListener("launcher-restore-blank", restore);
+    window.addEventListener("launcher-trial-ended", trial);
+    return () => {
+      stop();
+      window.removeEventListener("launcher-restore-blank", restore);
+      window.removeEventListener("launcher-trial-ended", trial);
+    };
+  }, [restoreOpenTab]);
   const reloadForAgent = useStableCallback((id: string, current: () => boolean) =>
     trackAppRestart(id, () => queueReload(id, undefined, current)),
   );

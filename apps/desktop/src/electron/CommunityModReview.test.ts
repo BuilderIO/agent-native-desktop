@@ -391,3 +391,95 @@ it("recovers only an identical GitHub tree after an interrupted initial repo cre
     false,
   );
 });
+
+it("keeps GitHub targets out of the editor installer and lists only checked, pinned links", async () => {
+  const linked = {
+    ...proposal,
+    ...github,
+    id: "linked",
+    checks: { basic: "passed", aiScan: "not_run" },
+    mod: { ...proposal.mod, app: "t3", target: { repo: "example/editor", subdir: "." } },
+  };
+  const client = createModReview("unused", async () => ({
+    status: 200,
+    json: {
+      mods: [
+        ...["pending", "withdrawn", "blocked", "rejected"].map((status) => ({ ...linked, status })),
+        { ...linked, withdrawn: true },
+        { ...linked, checks: { basic: "passed", aiScan: "pending" } },
+        { ...linked, id: "x".repeat(129) },
+        ...["", "x".repeat(121), "a\u202eb", "a\nb"].map((title) => ({
+          ...linked,
+          listing: { ...linked.listing, title },
+        })),
+        { ...linked, listing: { ...linked.listing, summary: "x".repeat(601) } },
+        {
+          ...linked,
+          listing: { ...linked.listing, screenshots: Array(3).fill("data:image/png;base64,AQ==") },
+        },
+        {
+          ...linked,
+          listing: {
+            ...linked.listing,
+            screenshots: ["data:image/png;base64," + "A".repeat(750000)],
+          },
+        },
+        ...["foo-/repo", "a--b/repo", "owner/repo.GIT", "owner/a..b"].map((repo) => ({
+          ...linked,
+          repo,
+        })),
+        { ...linked, revoked: true },
+        { ...linked, blocked: true },
+        { ...linked, checks: { basic: "failed" } },
+        { ...linked, checks: { basic: "passed", aiScan: "failed" } },
+        { ...linked, revision: "main" },
+        { ...linked, path: "mods/../unsafe" },
+        { ...linked, mod: { ...linked.mod, target: { repo: "example/editor", subdir: "lib" } } },
+        { ...linked, mod: { ...linked.mod, target: { repo: "../bad", subdir: "." } } },
+        { ...linked, status: "approved" },
+        { ...linked, id: "duplicate" },
+      ],
+    },
+  }));
+  const result = await client.directory();
+  expect(result.linkedMods).toHaveLength(1);
+  expect(result.linkedMods[0]).toMatchObject({
+    id: "linked",
+    ...github,
+    mod: { app: "example/editor" },
+    listing: { title: "Focus" },
+  });
+  expect(result.linkedMods[0]?.mod).not.toHaveProperty("patch");
+  expect(await client.list()).toEqual([]);
+});
+
+it("keeps the first valid mod per pinned folder, even beside malformed entries", async () => {
+  const entry = { ...proposal, ...github, id: "focus" };
+  const linked = {
+    ...entry,
+    id: "linked",
+    checks: { basic: "passed" },
+    mod: { ...entry.mod, target: { repo: "owner/app", subdir: "." } },
+  };
+  const client = createModReview("unused", async () => ({
+    status: 200,
+    json: {
+      mods: [
+        { ...entry, id: "broken", listing: { ...entry.listing, extras: { icon: 123 } } },
+        { ...entry, id: "bad\u202e" },
+        { ...entry, id: "x".repeat(101) },
+        ...["../other", null, "", 123].map((path) => ({ ...entry, id: "bad-path", path })),
+        entry,
+        { ...entry, id: "duplicate", repo: github.repo.toUpperCase() },
+        linked,
+        { ...linked, path: "mods/linked" },
+        { ...entry, id: "same-as-link", path: "mods/linked" },
+        { ...entry, id: "older", revision: "d".repeat(40) },
+        { ...entry, id: "x".repeat(100), path: undefined },
+      ],
+    },
+  }));
+  const { managed, linkedMods } = await client.directory();
+  expect(managed.map((row) => row.id)).toEqual(["focus", "older", "x".repeat(100)]);
+  expect(linkedMods.map((row) => row.path)).toEqual(["mods/linked"]);
+});

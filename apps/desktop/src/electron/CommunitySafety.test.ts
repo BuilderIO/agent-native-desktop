@@ -244,3 +244,19 @@ it("shares one short deadline for a stalled list and keeps known withdrawals blo
     await updated;
   }
 });
+
+it("reports the selected mod when a commit contains several listings", async () => {
+  const repo = "owner/mods";
+  const revision = "a".repeat(40);
+  const transport = vi.fn(async () => ({
+    status: 200,
+    json: { mods: ["one", "two"].map((id) => ({ repo, revision, id })) },
+  }));
+  const client = createCommunitySafety("unused", transport);
+  await expect(client.report(repo, revision, "ambiguous")).rejects.toThrow("Could not send");
+  expect(transport).toHaveBeenCalledOnce();
+  await client.report(repo, revision, "reason", "two");
+  expect(transport).toHaveBeenCalledWith(
+    expect.objectContaining({ method: "POST", body: { id: "two", revision, reason: "reason" } }),
+  );
+});

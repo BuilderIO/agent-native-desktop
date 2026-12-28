@@ -113,10 +113,7 @@ async function start(
 }
 
 /** Returns once the Get runs again, so the next one keeps its place behind it. */
-async function resume(id: string, launcher: () => Launcher) {
-  // Another window may still be installing it, or have picked it up first.
-  const unlock = await holdSavedInstall(id);
-  if (!unlock) return;
+async function resume(id: string, unlock: () => void, launcher: () => Launcher) {
   const record = readSavedInstall(id);
   if (!record || record.ended) return unlock();
   const thread = { environmentId: record.environmentId, threadId: record.threadId };
@@ -184,9 +181,19 @@ export async function resumeInstalls(environmentId: EnvironmentId, launcher: () 
   await Promise.all(
     [...new Set(pending.map((row) => row.appId))].map(async (appId) => {
       const rows = pending.filter((row) => row.appId === appId);
-      // The app before its mods, then the mods in click order.
-      for (const row of [...rows.filter((entry) => !entry.modId), ...rows.filter((e) => e.modId)])
-        await resume(row.id, launcher);
+      // Two windows that start together must not split these, or each holds up the other's queue.
+      const collected = await holdSavedInstall(JSON.stringify(["resume", environmentId, appId]));
+      if (!collected) return;
+      // The app before its mods, then the mods in click order. All are held first, so the first
+      // one can take every turn of theirs out of the queue.
+      const held = await Promise.all(
+        [...rows.filter((entry) => !entry.modId), ...rows.filter((e) => e.modId)].map(
+          async ({ id }) => ({ id, unlock: await holdSavedInstall(id) }),
+        ),
+      );
+      collected();
+      // Another window may still be installing one, or have picked it up first.
+      for (const { id, unlock } of held) if (unlock) await resume(id, unlock, launcher);
     }),
   );
 }

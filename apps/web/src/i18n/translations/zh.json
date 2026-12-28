@@ -22576,6 +22576,8 @@
   "9ef0b3ed8925255f": "Could not switch versions.",
   "303e79027ba7c2d7": "Back to my version",
   "1121efeb505dc03b": "View original",
+  "af02d60bc70b23ed": "此旧版本包含来源无法验证的模组。当前版本未更改。",
+  "067996f670ebdf9b": "无法检查被屏蔽的模组。请检查网络连接后重试。当前版本未更改。",
   "73e16e30620eccac": "此版本包含已被屏蔽的模组。当前版本保持不变。",
   "382225086615aff5": [["title"], " no longer fits the current version of ", ["appName"], "."],
   "a609c830f5852cae": "Could not refresh history.",
@@ -22946,6 +22948,7 @@
   "942f5ef436f82158": "Create app",
   "989c144d5b892324": "Could not open the app workspace.",
   "6020eee942ef7e7b": "Discover",
+  "5b6d32cb65c291fb": "社区",
   "ac8bbb1e890ac655": [
     [
       "count",
@@ -23488,7 +23491,9 @@
   "83170cf2ca77f15e": "Resolving conflict with agent",
   "51eb949d91a8deb5": "在 History 中选择“Original”。",
   "252ceb3a1b5bade3": "撤销后续更改，直到出现“移除模组”，或在 History 中选择“Original”。",
+  "f6c02441bf0687c2": "要恢复 MailCraft 的原始浏览器版本吗？你的更改将保留在历史记录中。",
   "7841229a01fa0133": [["name"], " 在安装后已被拦截。"],
+  "28058fa9848e6b95": "恢复原版",
   "4b80b669a44960fb": "移除模组",
   "dd6b52e0c93cbeb6": "You can still chat with it here.",
   "39ba4e36d59a3ac4": "Shrink to chat",

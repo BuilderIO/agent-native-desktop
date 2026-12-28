@@ -648,3 +648,33 @@ it("lets a person review and rebuild their own changes after a restart", async (
     expect.objectContaining({ action: "editorDiscard" }),
   );
 });
+
+it("retires only the withdrawn community build in Custom mods on focus", async () => {
+  vi.clearAllMocks();
+  const id = "figcraft";
+  const trialId = "edition-bbb333";
+  const status = { prepared: true, previewing: false, preview: false, saved: true };
+  mocks.source.mockImplementation(async (request) => {
+    if (request.action === "editorReview") return { patch: samplePatch };
+    if (request.action === "editorPreview")
+      return { ...status, editionId: trialId, trialId, preview: true, previewing: true };
+    if (request.action === "modTrialBlocked") return { blocked: true };
+    return status;
+  });
+  await using screen = await render(<Surface visible onEditionChange={vi.fn()} />);
+  await advanced("review");
+  await button("Build preview").click();
+  await expect.element(button("Keep")).toBeVisible();
+  window.dispatchEvent(new Event("focus"));
+  await vi.waitFor(() =>
+    expect(mocks.source).toHaveBeenCalledWith({
+      action: "editorDiscard",
+      id,
+      trialId,
+      reviewedPatch: samplePatch,
+    }),
+  );
+  await expect
+    .element(screen.getByText("This mod was blocked and can’t be installed."))
+    .toBeVisible();
+});
