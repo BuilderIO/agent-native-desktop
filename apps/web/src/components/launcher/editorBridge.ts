@@ -1049,7 +1049,15 @@ export function attachEditorBridge(guest: Window, id: string, name: string, url:
     grants: new Map(),
   };
   editors.set(id, bridge);
+  let actionsRequested = false;
   port.onmessage = ({ data }) => {
+    if (app === "figcraft" && data?.type === "requestFigcraftActions" && !actionsRequested) {
+      actionsRequested = true;
+      void import("./figcraftActions").then(({ syncFigcraftActions }) => {
+        if (!lifetime.signal.aborted) stopMods.push(syncFigcraftActions(port));
+      });
+      return;
+    }
     // Only the installed comment tool on the local drawing can request the roster.
     if (
       data?.type === "commentsReady" &&

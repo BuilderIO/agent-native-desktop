@@ -55,6 +55,7 @@ function TranscriptSession({
 }) {
   const gt = useGT();
   const [text, setText] = useState("");
+  const [dictation, setDictation] = useState("");
   const [previous, setPrevious] = useState<string[]>([]);
   const [range, setRange] = useState<[number, number] | null>(null);
   const [change, setChange] = useState<TranscriptChange | null>(null);
@@ -94,10 +95,11 @@ function TranscriptSession({
   function clear() {
     cancel();
     setText("");
+    setDictation("");
     setPrevious([]);
     setRange(null);
   }
-  // Never forward a file, path, snippet or transcript to the host or to a chat.
+  // Keep pasted text, files and snippets local. Only request the managed app’s status.
   async function verified(task: () => void) {
     const request = { format, snippets };
     active.current = request;
@@ -132,6 +134,12 @@ function TranscriptSession({
     }
     task();
   }
+  function startCopy(transcript: string) {
+    return verified(() => {
+      clear();
+      setText(transcript);
+    });
+  }
   async function choose(file: File) {
     cancel();
     const request = { format, snippets };
@@ -146,10 +154,7 @@ function TranscriptSession({
       setMessage(gt`Choose a Handy transcript in JSON format, up to 1 MB.`);
       return;
     }
-    await verified(() => {
-      clear();
-      setText(transcript);
-    });
+    await startCopy(transcript);
   }
   function preview(operation: typeof FORMAT | typeof SNIPPETS) {
     const node = area.current;
@@ -198,6 +203,7 @@ function TranscriptSession({
           hidden
           type="file"
           accept=".json,application/json"
+          disabled={!!dictation}
           aria-label={gt`Handy JSON file`}
           onChange={(event) => {
             const file = event.currentTarget.files?.[0];
@@ -205,13 +211,55 @@ function TranscriptSession({
             if (file) void choose(file);
           }}
         />
-        <Button size="sm" variant="outline" onClick={() => input.current?.click()}>
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={!!dictation}
+          onClick={() => input.current?.click()}
+        >
           {text ? gt`Change transcript` : gt`Choose Handy JSON`}
         </Button>
       </div>
-      <p className="text-muted-foreground">
-        {gt`Select text from a Handy file transcription. Changes stay in this panel until you close it. The original stays intact.`}
-      </p>
+      {text ? (
+        <p className="text-muted-foreground">
+          {gt`Select text to edit. Changes stay in this panel until you close it. The original stays intact.`}
+        </p>
+      ) : (
+        <div className="space-y-2">
+          <p className="text-muted-foreground">
+            {gt`Copy a transcript from Handy’s History or the text you dictated in another app. Paste it here to edit a copy.`}
+          </p>
+          <Textarea
+            aria-label={gt`Handy dictation`}
+            placeholder={gt`Paste your dictation here`}
+            rows={4}
+            spellCheck={false}
+            autoComplete="off"
+            value={dictation}
+            onChange={(event) => {
+              cancel();
+              const next = event.currentTarget.value;
+              if (
+                next.includes("\0") ||
+                next.length > MAX_HANDY_JSON_BYTES ||
+                new TextEncoder().encode(next).byteLength > MAX_HANDY_JSON_BYTES
+              ) {
+                setMessage(gt`Paste plain text up to 1 MB.`);
+                return;
+              }
+              setDictation(next);
+            }}
+          />
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              disabled={!dictation.trim()}
+              onClick={() => void startCopy(dictation)}
+            >{gt`Edit a copy`}</Button>
+            {dictation && <Button size="sm" variant="ghost" onClick={clear}>{gt`Clear`}</Button>}
+          </div>
+        </div>
+      )}
       {text && (
         <>
           <Textarea

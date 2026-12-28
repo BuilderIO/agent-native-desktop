@@ -19,6 +19,27 @@ function exchange(frame: HTMLIFrameElement, origin: string, request: object) {
   });
 }
 
+function probeLocalBoard(
+  frame: HTMLIFrameElement,
+  origin: string,
+  signal: AbortSignal,
+  ready: () => void,
+) {
+  const receive = (event: MessageEvent) => {
+    if (
+      signal.aborted ||
+      event.source !== frame.contentWindow ||
+      event.origin !== origin ||
+      event.data?.channel !== "excalidraw:preview-ready"
+    )
+      return;
+    window.removeEventListener("message", receive);
+    ready();
+  };
+  window.addEventListener("message", receive, { signal });
+  frame.contentWindow?.postMessage({ channel: "excalidraw:preview-probe" }, origin);
+}
+
 export async function copyWebsiteDrawing(
   website: HTMLIFrameElement,
   preview: HTMLIFrameElement,
@@ -33,6 +54,21 @@ export async function copyWebsiteDrawing(
     preview.src === local + "/" &&
     preview.getClientRects().length > 0;
   if (!current()) return;
+  // The local iframe can have layout before its IntersectionObserver sees the switch.
+  if (confirm) {
+    const controller = new AbortController();
+    const ready = await new Promise<boolean>((resolve) => {
+      const finish = (result: boolean) => {
+        clearTimeout(timer);
+        controller.abort();
+        resolve(result);
+      };
+      const timer = setTimeout(() => finish(false), 4000);
+      probeLocalBoard(preview, local, controller.signal, () => finish(true));
+    });
+    if (!current()) return;
+    if (!ready) return false;
+  }
   const check = () => exchange(preview, local, { action: "empty" });
   const initial = await check();
   if (initial !== true) return initial === "occupied" ? "occupied" : false;
@@ -92,19 +128,9 @@ export function reloadSavedDrawing(
     if (!shown() || (signal.aborted && !started)) return;
     loaded?.();
     if (signal.aborted) return;
-    const receive = (event: MessageEvent) => {
-      if (
-        !current() ||
-        event.source !== frame.contentWindow ||
-        event.origin !== origin ||
-        event.data?.channel !== "excalidraw:preview-ready"
-      )
-        return;
-      window.removeEventListener("message", receive);
-      ready();
-    };
-    window.addEventListener("message", receive, { signal });
-    frame.contentWindow?.postMessage({ channel: "excalidraw:preview-probe" }, origin);
+    probeLocalBoard(frame, origin, signal, () => {
+      if (current()) ready();
+    });
   };
   const cancel = () => {
     frame.contentWindow?.postMessage({ channel: "excalidraw:cancel-reload" }, origin);
