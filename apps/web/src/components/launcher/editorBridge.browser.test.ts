@@ -6,7 +6,10 @@ import {
   EditorChartReadResult,
   EnvironmentId,
   ProviderInstanceId,
+  ThreadId,
 } from "@t3tools/contracts";
+import { createShownChats } from "../preview/shownChats";
+import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { assistantDiscussionThreadPrefix } from "@t3tools/shared/alwaysOnPolicy";
 import * as Schema from "effect/Schema";
 import { bindSelectedItem } from "~/lib/selectedItem";
@@ -381,6 +384,9 @@ it.each([
   ["figcraft", "reply"],
   ["photocraft", "reply"],
   ["photo-copy-1", "reply"],
+  ["figcraft", "switch tabs"],
+  ["figcraft", "switch chats"],
+  ["figcraft", "hide pane"],
   ["figcraft", "hide chat"],
   ["figcraft", "return to page"],
 ] as const)("gates local agents in %s on explicit installation (%s)", async (id, action) => {
@@ -392,7 +398,8 @@ it.each([
     environmentId: EnvironmentId.make("local"),
     editorsOnly: true,
     assistants: [],
-    canvasHandles: new Set(["editor-codex"]),
+    canvasApps: new Set([app]),
+    canvasProviders: new Set(["codex"]),
     editorRecipients: [
       { name: "Other", handle: "editor-pi", editorProvider: ProviderInstanceId.make("pi") },
       { name: "Local", handle: "editor-codex", editorProvider: ProviderInstanceId.make("codex") },
@@ -425,7 +432,10 @@ it.each([
     const empty = { type: "assistants", assistants: [] };
     const roster = {
       type: "assistants",
-      assistants: [{ name: "Local", handle: "editor-codex" }],
+      assistants: [
+        ...(app === "figcraft" ? [] : [{ name: "Other", handle: "editor-pi" }]),
+        { name: "Local", handle: "editor-codex" },
+      ],
     };
     await vi.waitFor(() => expect(received).toContainEqual(empty));
     expect(received).not.toContainEqual(roster);
@@ -483,13 +493,42 @@ it.each([
       port.postMessage({ type: "selection", documentId: "8", item: null });
       await vi.waitFor(() => expect(canvasPost(messageId)).toBeUndefined());
     }
-    if (app === "figcraft" && action !== "hide chat") {
+    if (
+      action === "switch chats" ||
+      action === "switch tabs" ||
+      action === "hide pane" ||
+      action === "hide chat"
+    ) {
+      port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "second" }, id: 5 });
+      await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 5, ok: true }));
+      const second = (deliver.mock.calls[1] as unknown as [string, string, MentionDelivery])[2];
+      second.bindCanvas?.("other-chat");
+      const secondId = "assistant-discussion-mention:other-chat:second";
+      expect(canvasPost(secondId)?.app).toBe(app);
+      if (action === "switch chats") {
+        const chats = createShownChats();
+        const show = (thread: string) =>
+          chats.show(scopeThreadRef(EnvironmentId.make("local"), ThreadId.make(thread)));
+        show("chat");
+        show("other-chat");
+        expect(canvasPost(messageId)).toBeUndefined();
+        expect(canvasPost(secondId)?.app).toBe(app);
+        show("chat");
+      } else if (action === "switch tabs") setEditor("photocraft", true);
+      else if (action === "hide pane") setAppPaneHidden(true);
+      else setEditor(id, false);
+      setEditor(id, true);
+      setAppPaneHidden(false);
+      expect(canvasPost(messageId)).toBeUndefined();
+      expect(canvasPost(secondId)).toBeUndefined();
+      return;
+    }
+    if (app === "figcraft") {
       port.postMessage({ type: "canvas", target, documentId: "7", page: "4" });
       await vi.waitFor(() => expect(canvasPost(messageId)).toBeUndefined());
       port.postMessage({ type: "canvas", target, documentId: "7", page: "3" });
     }
     if (action !== "reply") {
-      if (action === "hide chat") setEditor(id, false);
       port.postMessage({ type: "stopMention", deliveryId: "post" });
       await vi.waitFor(() => expect(response.stopRequested?.aborted).toBe(true));
       setEditor(id, true);
@@ -592,6 +631,7 @@ it.each(["dismiss", "connect", "close", "change page", "unsupported"])(
         environmentId,
         assistants: [],
         deliver,
+        canvasProviders: new Set([instance]),
         editorRecipients: [{ handle: "editor-codex", name: "Local", editorProvider: instance }],
       });
       if (action !== "close")
@@ -617,7 +657,7 @@ it.each(["dismiss", "connect", "close", "change page", "unsupported"])(
   },
 );
 
-it("starts a normal chat for a FigCraft pin when canvas replies are off", async () => {
+it("refuses FigCraft providers without isolation", async () => {
   const app = editors.find((entry) => entry.id === "figcraft")!;
   await acquire(app, "get");
   const deliver = vi.fn(async () => true);
@@ -650,22 +690,13 @@ it("starts a normal chat for a FigCraft pin when canvas replies are off", async 
     await vi.waitFor(() =>
       expect(received.at(-1)).toEqual({
         type: "assistants",
-        assistants: [{ name: "Local", handle: "editor-pi" }],
+        assistants: [{ name: "Agent", handle: "connect-agent" }],
       }),
     );
     const mention = { handle: "editor-pi", prompt: "What color?", source: "session:7:3:pin" };
     port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "post" }, id: 1 });
-    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 1, ok: true }));
-    const delivered = (deliver.mock.calls[0] as unknown as [string, string, MentionDelivery])[2];
-    expect(delivered).toMatchObject({ editorProvider: "pi", prompt: "What color?" });
-    expect(delivered).not.toHaveProperty("bindCanvas");
-    port.postMessage({ type: "stopMention", deliveryId: "post" });
-    await vi.waitFor(() => expect(delivered.response.stopRequested?.aborted).toBe(true));
-    received.length = 0;
-    delivered.response.send("Too late");
-    port.postMessage({ type: "mention", mention: { ...mention, deliveryId: "post" }, id: 2 });
-    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 2, ok: false }));
-    expect(received).not.toContainEqual(expect.objectContaining({ type: "reply" }));
+    await vi.waitFor(() => expect(received).toContainEqual({ type: "result", id: 1, ok: false }));
+    expect(deliver).not.toHaveBeenCalled();
   } finally {
     detach();
     stop();
