@@ -44,7 +44,8 @@ const relaunchWithoutInheritedDescriptors = (updater: AppImageUpdater) => {
 
 const QA_UPDATE_FLAG = "--agent-native-proof-update";
 
-const PLATFORM_INSTALL_FALLBACK_MS = 20_000;
+// Leave time for the native retry before Desktop restores the session at seven seconds.
+const PLATFORM_INSTALL_FALLBACK_MS = 3_000;
 
 // In electron-updater 6.8.9 MacUpdater.quitAndInstall() before Squirrel is ready adds a
 // permanent native listener, even on failure. Own that wait so recovery can cancel it.
@@ -75,6 +76,7 @@ export function isMacStagingError(cause: unknown) {
 // looks staged while Squirrel.Mac still replaces the old bundle and an install relaunches the old
 // version. Clear it when the file is handed to Squirrel; Squirrel's own event sets it again.
 // First in line, so no other listener starts an install against the stale flag.
+let squirrelStaging = false;
 const trackSquirrelRestaging = Effect.acquireRelease(
   Effect.sync(() => {
     const mac = autoUpdater as unknown as {
@@ -86,13 +88,23 @@ const trackSquirrelRestaging = Effect.acquireRelease(
     if (!("squirrelDownloadedUpdate" in mac)) return undefined;
     const restage = () => {
       mac.squirrelDownloadedUpdate = false;
+      squirrelStaging = autoUpdater.autoInstallOnAppQuit;
+    };
+    const settled = () => {
+      squirrelStaging = false;
     };
     const failed = (error: Error) => {
+      settled();
       if (!mac.squirrelDownloadedUpdate) stagingErrors.add(error);
     };
+    mac.nativeUpdater?.prependListener("update-downloaded", settled);
+    mac.nativeUpdater?.prependListener("update-not-available", settled);
     mac.nativeUpdater?.prependListener("error", failed);
     mac.prependListener("update-downloaded", restage);
     return () => {
+      settled();
+      mac.nativeUpdater?.removeListener("update-downloaded", settled);
+      mac.nativeUpdater?.removeListener("update-not-available", settled);
       mac.nativeUpdater?.removeListener("error", failed);
       mac.removeListener("update-downloaded", restage);
     };
@@ -103,13 +115,14 @@ const trackSquirrelRestaging = Effect.acquireRelease(
 function schedulePlatformInstallFallback(
   platform: NodeJS.Platform,
   pending: Effect.Effect<void> | undefined,
+  onHandoff: Effect.Effect<void>,
 ): Effect.Effect<void, never, Scope.Scope> {
   if (platform !== "darwin") return Effect.void;
   // A staged handoff keeps its bounded fallback. An unfinished one must never enqueue a
   // second quit or leave the backends stopped indefinitely.
   return Effect.gen(function* () {
     if (pending) {
-      const ready = yield* pending.pipe(Effect.timeoutOption(PLATFORM_INSTALL_FALLBACK_MS));
+      const ready = yield* pending.pipe(Effect.timeoutOption("20 seconds"));
       if (Option.isNone(ready)) {
         const error = new Error("Timed out waiting for native update staging.");
         autoUpdater.emit("error", error, error.message);
@@ -123,6 +136,8 @@ function schedulePlatformInstallFallback(
     if (result.error !== undefined || result.driven === "unavailable") {
       const error = new Error(result.error ?? "Platform installer unavailable");
       autoUpdater.emit("error", error, error.message);
+    } else if (pending) {
+      yield* onHandoff;
     }
   }).pipe(Effect.forkScoped, Effect.asVoid);
 }
@@ -340,6 +355,7 @@ export class ElectronUpdater extends Context.Service<
       readonly isForceRunAfter: boolean;
       readonly canProceed?: Effect.Effect<boolean>;
       readonly onDeferred?: Effect.Effect<void>;
+      readonly onHandoff?: Effect.Effect<void>;
     }) => Effect.Effect<void, ElectronUpdaterQuitAndInstallError, Scope.Scope>;
     readonly on: <Args extends ReadonlyArray<unknown>>(
       eventName: string,
@@ -352,6 +368,7 @@ const prepareInstall = (() => {
   type Preparation = Deferred.Deferred<void, ElectronUpdaterQuitAndInstallError>;
   let current: Preparation | undefined;
   let inFlight: Preparation | undefined;
+  let expire: (() => void) | undefined;
   const failure = (cause: unknown) =>
     new ElectronUpdaterQuitAndInstallError({
       channel: autoUpdater.channel,
@@ -370,6 +387,7 @@ const prepareInstall = (() => {
     };
     const cleanup = () => {
       inFlight = undefined;
+      expire = undefined;
       native.removeListener("update-downloaded", ready);
       native.removeListener("update-not-available", unavailable);
       native.removeListener("error", fail);
@@ -384,6 +402,10 @@ const prepareInstall = (() => {
       invalidate();
       Deferred.doneUnsafe(staged, Effect.fail(failure(cause)));
     };
+    expire = () => {
+      squirrelStaging = false;
+      fail(new Error("Timed out preparing the macOS update."));
+    };
     const unavailable = () => fail(new Error("The downloaded macOS update is unavailable."));
     // MacUpdater closes its loopback feed on quitAndInstall. Reuse success until a new ZIP arrives.
     autoUpdater.once("update-downloaded", invalidate);
@@ -391,23 +413,31 @@ const prepareInstall = (() => {
     native.once("update-not-available", unavailable);
     native.once("error", fail);
     try {
-      native.checkForUpdates();
+      // MacUpdater starts its own check just after announcing the ZIP. Squirrel
+      // rejects a second check while it is verifying that download.
+      if (!squirrelStaging) native.checkForUpdates();
     } catch (cause) {
       fail(cause);
     }
     return staged;
   };
 
-  // Timing out a caller cannot cancel Squirrel. Even a replacement ZIP must wait its turn.
+  // A replacement ZIP waits for the prior check to settle or expire.
   return Effect.fn("ElectronUpdater.prepareInstall")(
     function* () {
       if (!(autoUpdater instanceof MacUpdater)) return;
+      // MacUpdater starts Squirrel itself on download. Do not ask the loopback feed
+      // for the same ZIP again once Squirrel has verified it.
       if (!current && inFlight) yield* Deferred.await(inFlight).pipe(Effect.ignore);
+      if (autoUpdater.autoInstallOnAppQuit && !pendingMacInstall("darwin")) return;
       yield* Deferred.await(current ?? start());
     },
     Effect.timeoutOrElse({
       duration: "45 seconds",
-      orElse: () => Effect.fail(failure(new Error("Timed out preparing the macOS update."))),
+      orElse: () => {
+        expire?.();
+        return Effect.fail(failure(new Error("Timed out preparing the macOS update.")));
+      },
     }),
   );
 })();
@@ -507,6 +537,7 @@ export const make = ElectronUpdater.of({
     isForceRunAfter,
     canProceed,
     onDeferred,
+    onHandoff = Effect.void,
   }) {
     const platform = yield* HostProcess.Platform;
     const channel = autoUpdater.channel;
@@ -547,7 +578,8 @@ export const make = ElectronUpdater.of({
           cause,
         }),
     });
-    if (marked) yield* schedulePlatformInstallFallback(platform, pending);
+    if (marked) yield* schedulePlatformInstallFallback(platform, pending, onHandoff);
+    if (!pending) yield* onHandoff;
   }),
   on: Effect.fn("ElectronUpdater.on")(function (eventName, listener) {
     const eventTarget = autoUpdater as unknown as {
