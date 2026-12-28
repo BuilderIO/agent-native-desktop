@@ -126,25 +126,22 @@ export function useComposerResume(input: ComposerResumeInput) {
     // Commands settle into a result, so this always runs.
     let retryDispatched = false;
     const resume = async () => {
-      if (build?.held) {
-        const selection = build.connect
-          ? composerRef.current?.getSendContext().selectedModelSelection
-          : undefined;
-        return resumeThreadQueue({
-          environmentId,
-          input: {
-            threadId,
-            runId: build.held,
-            ...(selection ? { modelSelection: selection } : {}),
-          },
-        });
-      }
-      if (resumableRunId === null && !build) {
+      if (!build && resumableRunId === null) {
         return resumeThreadQueue({ environmentId, input: { threadId } });
       }
       // Read before the first await: the composer follows the route, so after the user switches
       // threads it holds the other thread's model.
       const modelSelection = composerRef.current?.getSendContext().selectedModelSelection;
+      if (build?.held) {
+        return resumeThreadQueue({
+          environmentId,
+          input: {
+            threadId,
+            runId: build.held,
+            ...(modelSelection ? { modelSelection } : {}),
+          },
+        });
+      }
       const interactionMode = transportRetry
         ? activeThread.interactionMode
         : DEFAULT_INTERACTION_MODE;

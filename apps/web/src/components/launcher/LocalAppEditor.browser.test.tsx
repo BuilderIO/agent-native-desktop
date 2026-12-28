@@ -8,10 +8,17 @@ import { toastManager } from "../ui/toast";
 import { TooltipProvider } from "../ui/tooltip";
 import { LauncherHome } from "./LauncherHome";
 import { LauncherSurface } from "./LauncherSurface";
-import { closeEditor, setEditor, stageVerifiedLocalPreview, startLocalApp } from "./library";
+import {
+  closeEditor,
+  liveTab,
+  setEditor,
+  stageVerifiedLocalPreview,
+  startLocalApp,
+} from "./library";
 import "~/index.css";
 
 const mocks = vi.hoisted(() => ({
+  beforeRemoval: vi.fn<typeof import("./appThread").readBuildBeforeRemoval>(),
   recover: vi.fn<typeof import("./backgroundAction").runBackgroundAction>(),
   open: vi.fn(async () => true),
   source: vi.fn(
@@ -22,7 +29,12 @@ const mocks = vi.hoisted(() => ({
   confirm: vi.fn(async (_message: string) => true),
   route: null as null | { kind: "server"; threadRef: { environmentId: string; threadId: string } },
   scratch: false,
-  turn: { mode: "auto", running: false, runId: "first" },
+  turn: { mode: "auto", running: false, runId: "first" } as {
+    mode: string;
+    running: boolean;
+    runId: string;
+    stopped?: boolean;
+  },
 }));
 vi.mock("~/lib/publishIntent", () => ({ trackPublishIntent: mocks.track }));
 vi.mock("./publicationChat", () => ({
@@ -39,6 +51,10 @@ vi.mock("./backgroundAction", async (original) => ({
   hasBackgroundAction: () => false,
   useBackgroundAction: () => null,
   openBackgroundAction: mocks.open,
+}));
+vi.mock("./appThread", async (original) => ({
+  ...(await original<typeof import("./appThread")>()),
+  readBuildBeforeRemoval: mocks.beforeRemoval,
 }));
 vi.mock("./sourceClient", async (original) => ({
   ...(await original<typeof import("./sourceClient")>()),
@@ -75,7 +91,11 @@ vi.mock("~/state/entities", async (original) => {
               runtimeMode: mocks.turn.mode,
               runtime: { status: mocks.turn.running ? "running" : "idle" },
               latestRun: {
-                status: mocks.turn.running ? "running" : "completed",
+                status: mocks.turn.running
+                  ? "running"
+                  : mocks.turn.stopped
+                    ? "interrupted"
+                    : "completed",
                 runId: mocks.turn.runId,
               },
               hasPendingApprovals: false,
@@ -126,6 +146,7 @@ function setup() {
     }
     if (id !== "reading") throw new Error("Wrong workspace");
     switch (action) {
+      case "localStartBuild":
       case "localRename":
         break;
       case "localWorkspace":
@@ -218,6 +239,7 @@ it.each(["localOpen", "localPreview", "localSave"])(
         action: "localRemove",
         id: "reading",
         ...(action === "localOpen" ? {} : { draftOnly: true }),
+        ...(action === "localSave" ? { reviewedUrl: "about:blank#preview" } : {}),
       }),
     );
   },
@@ -498,6 +520,41 @@ it("reopens a saved app, edits it and removes it only after confirmation", async
   expect(mocks.source).toHaveBeenCalledWith({ action: "localRemove", id: "reading" });
   expect(fixture.state.saved).toBe(0);
   expect(frame()).toBeNull();
+});
+
+it("reveals a verified import after Stop and allows Discard after its chat leaves the active list", async () => {
+  using fixture = setup();
+  fixture.state.ready = true;
+  mocks.route = { kind: "server", threadRef: { environmentId: "local", threadId: "import" } };
+  mocks.turn = { mode: "auto", running: true, runId: "import" };
+  await using screen = await renderLauncher();
+  await act(() => startLocalApp("reading", undefined, "Reading list", "local:import"));
+  await vi.waitFor(() => expect(liveTab("local:reading")?.buildThread).toBe("local:import"));
+  await act(() =>
+    stageVerifiedLocalPreview({
+      id: "reading",
+      url: "about:blank#verified",
+      crossOriginIsolated: false,
+    }),
+  );
+  mocks.turn = { ...mocks.turn, running: false, stopped: true };
+  await act(() => setEditor("local:reading", true));
+  await expect.element(screen.getByRole("button", { name: "Keep", exact: true })).toBeEnabled();
+  expect(liveTab("local:reading")?.buildThread).toBeUndefined();
+  expect(screen.container.querySelector("iframe")?.getAttribute("src")).toBe(
+    "about:blank#verified",
+  );
+  mocks.beforeRemoval.mockResolvedValueOnce(undefined);
+  await screen.getByRole("button", { name: "Discard", exact: true }).click();
+  await vi.waitFor(() =>
+    expect(mocks.source).toHaveBeenCalledWith({
+      action: "localRemove",
+      id: "reading",
+      draftOnly: true,
+      buildThread: "local:import",
+      reviewedUrl: "about:blank#verified",
+    }),
+  );
 });
 
 it("keeps a saved app's edits after an auto-mode turn it watched", async () => {

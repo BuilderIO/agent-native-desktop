@@ -14,7 +14,7 @@ import {
   type OrchestrationV2RuntimeRequest,
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
-import { usageLimitBlockedRun } from "@t3tools/shared/orchestrationV2ThreadError";
+import { latestBuildRun, usageLimitBlockedRun } from "@t3tools/shared/orchestrationV2ThreadError";
 import { describe, expect, it } from "vite-plus/test";
 
 import { v2Projection } from "./orchestrationV2TestFixtures.ts";
@@ -70,6 +70,21 @@ function run(id: string, ordinal: number, status: OrchestrationV2RunStatus) {
 }
 
 describe("thread execution presentation", () => {
+  it("resumes the latest unsent build prompt, skipping removed queue entries", () => {
+    const cancelled = (id: string, ordinal: number) => ({
+      ...run(id, ordinal, "cancelled"),
+      startedAt: null,
+    });
+    const first = cancelled("first", 2);
+    const last = cancelled("last", 3);
+    expect(
+      latestBuildRun({
+        runs: [cancelled("before", 1), first, last, cancelled("after", 4)],
+        turnItems: [first, last].map(({ id }) => ({ type: "user_message" as const, runId: id })),
+      }),
+    ).toBe(last);
+  });
+
   it("derives the current root failure without inheriting errors from children or previous runs", () => {
     const failed = { ...run("limited", 1, "failed"), rootNodeId: NodeId.make("root") };
     const item = {

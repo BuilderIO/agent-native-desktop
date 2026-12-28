@@ -230,7 +230,7 @@ export function LocalAppEditor({
   const chat = useSourceChat();
   const router = useRouter();
   const target = useThreadRouteTarget();
-  const { active, sideChat, appPublication } = useLibrary();
+  const { active, sideChat, appPublication, panel, appPaneHidden, pickerOpen } = useLibrary();
   const attached = active === app.id && sideChat;
   const [draft, setDraft] = useState(
     buildDraft ?? (chatVisible && target?.kind === "draft" ? target.draftId : null),
@@ -318,6 +318,7 @@ export function LocalAppEditor({
   // from this draft's own promoted thread may open the preview.
   const buildRun =
     !blocked &&
+    !preview &&
     !app.saved &&
     buildThread &&
     chatVisible &&
@@ -345,7 +346,7 @@ export function LocalAppEditor({
     setChecking(false);
     setCanSave(false);
     setVerified(null);
-    setPreview("");
+    if (app.saved) setPreview("");
     if (update) setBlockedUpdate(true);
     else setBlocked(true);
     return true;
@@ -495,6 +496,12 @@ export function LocalAppEditor({
       }),
     [id, acceptVerifiedPreview, withdrawVerifiedPreview],
   );
+  const canReveal = active === app.id && panel === "chat" && !appPaneHidden && !pickerOpen;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Import verification can finish before the chat attaches or before its turn ends.
+  useEffect(() => {
+    if (preview && buildThread && canReveal && !app.saved && !restricted)
+      revealBuiltApp(app.id, buildThread);
+  }, [preview, buildThread, canReveal, app.saved, app.id, restricted]);
   function revealPreview() {
     if (!staged || !buildThread || !revealBuiltApp(app.id, buildThread)) return;
     acceptPreview(staged);
@@ -804,12 +811,15 @@ export function LocalAppEditor({
           const ref = parseScopedThreadKey(owner);
           const latest = ref && (await readBuildBeforeRemoval(ref));
           const active =
-            threadRuntimeIsActive(latest?.runtime) ||
-            threadRuntimeIsActive(ref && readThreadShell(ref)?.runtime);
+            latest &&
+            (threadRuntimeIsActive(latest.runtime) ||
+              threadRuntimeIsActive(ref && readThreadShell(ref)?.runtime));
+          // A successful active-family lookup omits archived and deleted chats. RPC failures throw.
           if (
-            !latest ||
+            !ref ||
             active ||
-            (threadRef &&
+            (latest &&
+              threadRef &&
               owner === scopedThreadKey(threadRef) &&
               latest.latestRun?.runId !== thread?.latestRun?.runId) ||
             liveTab(app.id)?.app !== app
@@ -841,9 +851,16 @@ export function LocalAppEditor({
           }
           changed = result.changed;
         } else {
+          const reviewedUrl = staged?.url || verified?.url || preview || url;
           await source({
             action: discardDraft ? "localRemove" : action,
-            ...(discardDraft ? { draftOnly: true, ...(owner ? { buildThread: owner } : {}) } : {}),
+            ...(discardDraft
+              ? {
+                  draftOnly: true,
+                  ...(reviewedUrl ? { reviewedUrl } : {}),
+                  ...(owner ? { buildThread: owner } : {}),
+                }
+              : {}),
             id,
           });
         }

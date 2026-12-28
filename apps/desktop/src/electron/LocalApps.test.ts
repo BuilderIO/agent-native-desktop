@@ -234,6 +234,20 @@ it("refuses Discard when another window attached a build after the dialog opened
   expect(await apps.list()).toMatchObject([{ id, buildThread: "local:building" }]);
 });
 
+it("only discards the preview confirmed in this window", async () => {
+  await using root = await temp();
+  const { apps, id, index } = await setup(root.path);
+  await apps.startBuild(id, "local:build");
+  const first = await apps.preview(id);
+  await NodeFSP.writeFile(index, "another window");
+  const second = await apps.preview(id);
+  await expect(apps.remove(id, true, "local:build", first)).rejects.toThrow("preview changed");
+  await expect(apps.remove(id, true, "local:build")).rejects.toThrow("preview changed");
+  expect(await apps.openPreview(id)).toBe(second);
+  await apps.remove(id, true, "local:build", second);
+  expect(await apps.list()).toEqual([]);
+});
+
 it("refuses a stale draft deletion queued behind Keep in another window", async () => {
   await using root = await temp();
   const { apps, id } = await setup(root.path);

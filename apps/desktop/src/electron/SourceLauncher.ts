@@ -4007,7 +4007,7 @@ export function createSourceLauncher(
           await github.rollback(id);
           break;
         case "localRemove":
-          await apps.remove(id, draftOnly, buildThread);
+          await apps.remove(id, draftOnly, buildThread, reviewedUrl);
           closeLocalAppView(id + ":preview");
           closeLocalAppView(id);
           break;
