@@ -14,8 +14,7 @@ const runtimePrefix = "OpenClaw.app/Contents/Resources/runtime";
 // The OpenClaw Foundation's Apple team, which signs the bundled Bun in both release archives.
 const OPENCLAW_TEAM_ID = "FWJYW4S8P8";
 
-// Written once before first launch so OpenClaw stays strictly local with cron, mDNS and
-// hooks, hosted model catalog refresh and startup update checks disabled, and never touches the user's global ~/.openclaw directory.
+// Seed once. OpenClaw’s Automations Enabled switch owns cron.enabled after first launch.
 export const privateOpenClawConfig = `${JSON.stringify(
   {
     gateway: {
@@ -91,7 +90,6 @@ export const openclaw: LocalWebManifest = {
       OPENCLAW_GATEWAY_TOKEN: secret,
       OPENCLAW_NO_RESPAWN: "1",
       OPENCLAW_SKIP_CHANNELS: "1",
-      OPENCLAW_SKIP_CRON: "1",
       OPENCLAW_DISABLE_CRON_HOST_EXECUTION: "1",
       OPENCLAW_DISABLE_BONJOUR: "1",
       OPENCLAW_NO_AUTO_UPDATE: "1",

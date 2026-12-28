@@ -40,7 +40,7 @@ describe("openclaw manifest", () => {
     }
   });
 
-  it("isolates profile state, disables channels/cron/bonjour, and keeps secrets out of CLI args", () => {
+  it("honors the private schedule setting while blocking host commands, channels and discovery", () => {
     expect(openclaw.run.transport).toBe("loopback");
     const args = openclaw.run.args(context);
     expect(args[0]).toBe("--no-install");
@@ -64,7 +64,6 @@ describe("openclaw manifest", () => {
       OPENCLAW_GATEWAY_TOKEN: context.secret,
       OPENCLAW_NO_RESPAWN: "1",
       OPENCLAW_SKIP_CHANNELS: "1",
-      OPENCLAW_SKIP_CRON: "1",
       OPENCLAW_DISABLE_CRON_HOST_EXECUTION: "1",
       OPENCLAW_DISABLE_BONJOUR: "1",
       OPENCLAW_NO_AUTO_UPDATE: "1",

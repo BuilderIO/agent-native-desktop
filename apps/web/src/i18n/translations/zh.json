@@ -23660,7 +23660,7 @@
   "5bcaa721e6425bf8": "Reuses Chromium DevTools in a fresh isolated session for the localhost URL you enter. Never opens a remote debugging port or touches personal browser profiles.",
   "a3b99bff5cb0d2c8": "Connects only to the running local Storybook URL you enter in an isolated session. Never scans ports or runs project scripts automatically.",
   "f419f6e796d90416": "Opens only the project folder you choose, with a private profile and Open VSX extensions. No Microsoft account or Marketplace.",
-  "2b5b1636c3e63eca": "OpenClaw runs a local gateway and web interface in a private folder on this Mac. Channels, cron jobs and discovery stay off until you turn them on.",
+  "3917e901205e34e0": "OpenClaw 在此 Mac 的专用文件夹中运行。定时任务默认关闭。可在 OpenClaw 的 Settings → Automation → Automations 中开启。",
   "f04cacb40508b7bb": "Runs on Apple silicon Macs with macOS 14 or later, on the CPU. Your workflows and images stay in a private folder on this Mac, and no models are downloaded for you.",
   "aead7529fa3ce884": "Your chats stay in a private folder on this Mac. Open WebUI asks you to create a local account the first time you open it, and connects to nothing until you add a model.",
   "1c5e18087c99b0b8": "Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.",
