@@ -35,15 +35,11 @@ export type EditorProtection = { readonly title: string; readonly known: boolean
 export const injectedDirtyEditors = new Set([
   "figcraft",
   "vectorcraft",
-  "designcraft",
   "wordcraft",
   "pdfcraft",
   "gridcraft",
   "deckcraft",
   "soundcraft",
-  "cadcraft",
-  "texturecraft",
-  "materialcraft",
   "mailcraft",
   "solidcraft",
   "filmcraft",
@@ -53,6 +49,10 @@ export const injectedDirtyEditors = new Set([
 
 const SILENT = new Set([
   ...injectedDirtyEditors,
+  "materialcraft",
+  "designcraft",
+  "cadcraft",
+  "texturecraft",
   "photocraft",
   "notecraft",
   "openpencil",

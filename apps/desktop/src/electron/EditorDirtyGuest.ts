@@ -7,7 +7,10 @@ type Editor = {
   request(method: string, args: object): Promise<unknown>;
   uiInspect?(): Promise<{
     documents?: unknown;
-    session?: { documents?: unknown };
+    editor?: unknown;
+    dialog?: unknown;
+    scriptRunning?: unknown;
+    background?: unknown;
     home?: unknown;
     presenting?: unknown;
     viewOnly?: unknown;
@@ -31,7 +34,8 @@ function installDirty(origin: string, id: string) {
     Array.isArray(list) && list.every((item) => typeof item?.dirty === "boolean")
       ? list.some((item: { dirty: boolean }) => item.dirty)
       : undefined;
-  // MailCraft, SolidCraft and PdfCraft keep this to their own "leave this page?" question.
+  const editingText = () =>
+    document.activeElement?.matches("input, textarea, [contenteditable=true]");
   const leaving = async () =>
     !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
   // FilmCraft, EffectCraft and LightCraft bring their work back after a restart, but only what
@@ -49,35 +53,10 @@ function installDirty(origin: string, id: string) {
       },
       true,
     );
-  // These two builds start empty and expose no document API. Once input could have changed
-  // the canvas, only the editor can establish that it was saved, so leave it unknown.
-  const canvasOnly = id === "designcraft" || id === "materialcraft";
-  if (canvasOnly) {
-    for (const type of ["pointerdown", "beforeinput", "input", "cut", "wheel", "change"])
-      window.addEventListener(
-        type,
-        () => {
-          changed = performance.now();
-        },
-        true,
-      );
-  }
-  const canvasState = async () => {
-    await new Promise(requestAnimationFrame);
-    const canvas = document.getElementById(id + "_canvas");
-    if (!canvas || canvas.style.visibility === "hidden" || document.getElementById(id + "_loading"))
-      return undefined;
-    if (await leaving()) return true;
-    if (canvasOnly && (changed !== -Infinity || location.search)) return undefined;
-    return false;
-  };
   const pages: Record<string, () => Promise<unknown>> = {
     mailcraft: leaving,
     solidcraft: leaving,
     pdfcraft: leaving,
-    texturecraft: canvasState,
-    designcraft: canvasState,
-    materialcraft: canvasState,
   };
   // All windows of FilmCraft, and all of EffectCraft, share one pair of recovery files. Remember the
   // files this page wrote, so that another window's project or a refused write never counts as saved.
@@ -170,13 +149,36 @@ function installDirty(origin: string, id: string) {
       const active = Array.isArray(tabs) && tabs.filter((tab) => tab?.active === true).length === 1;
       return editing && active ? any(tabs) : undefined;
     },
-    wordcraft: documents,
+    wordcraft: async (api) => {
+      const dirty = await documents(api);
+      // WordCraft's leave guard also covers comment and reply drafts outside the document list.
+      if (dirty || (await leaving())) return true;
+      return editingText() ? undefined : dirty;
+    },
     deckcraft: documents,
-    vectorcraft: documents,
-    cadcraft: async (api) => any((await api.uiInspect?.())?.session?.documents),
+    vectorcraft: async (api) => {
+      const ui = await api.uiInspect?.();
+      const dirty = any(ui?.documents);
+      // A tool can still be committing its gesture. The inspector has no tool-editing flag.
+      if (dirty || !ui) return dirty;
+      return ui.scriptRunning === false &&
+        Array.isArray(ui.background) &&
+        !ui.background.length &&
+        Array.isArray(ui.documents) &&
+        !ui.documents.length &&
+        !editingText()
+        ? false
+        : undefined;
+    },
     soundcraft: async (api) =>
       ((await api.request("session.inspect", {})) as { dirty?: unknown }).dirty,
-    gridcraft: async (api) => any(await api.request("window.list", {})),
+    gridcraft: async (api) => {
+      const ui = await api.uiInspect?.();
+      const dirty = any(ui?.documents);
+      // Cell edits and the macro editor's draft have not reached the workbook yet.
+      if (dirty) return true;
+      return ui?.editor === null && ui.dialog === null && !editingText() ? dirty : undefined;
+    },
     filmcraft: async (api) => {
       const project = (await api.execute("project.inspect", {})) as {
         dirty?: unknown;
@@ -217,8 +219,8 @@ function installDirty(origin: string, id: string) {
       (dirty) => {
         // A save the person cancelled looks finished to the editor. EditorSaveGuest holds its file.
         const held = document.querySelector("[data-agent-native-not-saved]") !== null;
-        if (held || typeof dirty === "boolean")
-          window.parent.postMessage({ channel, syncId, dirty: held || dirty }, origin);
+        if (typeof dirty === "boolean")
+          window.parent.postMessage({ channel, syncId, dirty: dirty || held }, origin);
       },
       () => {},
     );
@@ -229,6 +231,7 @@ export function editorDirtyScript(
   url: URL,
   app: { version: string; sha256: string },
   origin: string,
+  edition?: { readonly id: string },
 ): string {
   // MailCraft and SolidCraft use the browser's beforeunload event even on older releases.
   // An open page can outlive an update. Keep version-specific editor APIs pinned.
@@ -238,6 +241,8 @@ export function editorDirtyScript(
   )?.web;
   const editor = catalogFrame(url, release ?? app, origin);
   if (!editor || !injectedDirtyEditors.has(editor.id)) return "";
+  // The archive pin describes the installed base even when a different build supplies the page.
+  if (edition && (editor.id === "vectorcraft" || editor.id === "soundcraft")) return "";
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
   return `<script>(${installDirty.toString()})(${target},${JSON.stringify(editor.id)});</script>`;
 }
