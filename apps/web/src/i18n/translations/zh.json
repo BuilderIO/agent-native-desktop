@@ -23459,6 +23459,7 @@
   "28fb301aa7e1fe31": "Save or discard your unsaved edits in Custom mods first.",
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["请先退出 ", ["name"], "，然后再卸载。"],
+  "04ba6564118b5d5a": "Compositor 需要 40 MB 可用磁盘空间。请释放空间后重试。",
   "a3a630f9d37544ed": "请更新 Agent-Native。你的项目需要更新版本的 Compositor。",
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
   "973b53486c9ba186": "正在等待另一个安装完成",

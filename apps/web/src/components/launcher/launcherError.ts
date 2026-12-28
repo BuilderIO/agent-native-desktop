@@ -103,6 +103,16 @@ export function nativeInstallRefusal(id: string, detail: string | undefined) {
     detail === "Update Agent-Native. Your projects need a newer version of Compositor."
   )
     return "compositorNewer" as const;
+  if (
+    id === "compositor" &&
+    detail === "Compositor changed. Reopen the Store to check the installed version."
+  )
+    return "compositorChanged" as const;
+  if (
+    id === "compositor" &&
+    detail === "Compositor needs 40 MB of free disk space. Free up space and try again."
+  )
+    return "compositorSpace" as const;
   if (id === "handy") return handyRefusal(id, detail);
   if (id !== "openwhispr") return;
   if (detail === "Could not check for other copies of OpenWhispr.")
@@ -134,6 +144,10 @@ export function nativeInstallRefusal(id: string, detail: string | undefined) {
 export function nativeInstallRefusalMessage(
   reason: NonNullable<ReturnType<typeof nativeInstallRefusal>>,
 ) {
+  if (reason === "compositorSpace")
+    return m(msg("Compositor needs 40 MB of free disk space. Free up space and try again."));
+  if (reason === "compositorChanged")
+    return m(msg("Compositor changed. Reopen the Store to check the installed version."));
   if (reason === "compositorNewer")
     return m(msg("Update Agent-Native. Your projects need a newer version of Compositor."));
   if (

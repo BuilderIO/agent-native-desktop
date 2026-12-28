@@ -2883,14 +2883,21 @@ function createSingleNativeExternalApp(
     for (const candidate of candidates) {
       const meta = await readAppMetadata(candidate.path, manifest.executableName);
       if (!meta || meta.bundleId !== manifest.bundleId) continue;
-      const prior = candidate.source === "managed" && canUpdateCompositor(meta.version);
+      // A crash after the swap can leave both receipts at 1.9.5. Recognize the
+      // signed replacement even with the prior pin, so the bundle wins.
+      const knownCompositor =
+        candidate.source === "managed" &&
+        (canUpdateCompositor(meta.version) ||
+          (manifest.id === "compositor" &&
+            manifest.version === "1.9.5" &&
+            meta.version === "2.2.1"));
       const normalizedVersion =
-        !prior && manifest.normalizeVersion
+        !knownCompositor && manifest.normalizeVersion
           ? manifest.normalizeVersion(meta.version)
           : meta.version;
       if (
         !normalizedVersion ||
-        (!prior &&
+        (!knownCompositor &&
           !(includeOlder && manifest.id === "handy") &&
           !isVersionAtLeast(normalizedVersion, manifest.minCompatibleVersion))
       )
@@ -3233,6 +3240,7 @@ function run([id]) {
     });
   }
 
+  const compositorSpace = "Compositor needs 40 MB of free disk space. Free up space and try again.";
   const compositorNewer = "Update Agent-Native. Your projects need a newer version of Compositor.";
 
   // The install receipt disappears on Uninstall. Keep the project format floor
@@ -3260,8 +3268,8 @@ function run([id]) {
       (await inspectDirectoryRoot(managedAppPath, manifest.name)) !== "missing"
     )
       return;
-    const state = await readState();
-    if (state.source !== "managed" || state.version !== "1.9.5") return;
+    // A signed managed app can be updated even if its receipt was lost.
+    // Apply the same identity and version checks to the sole backup.
     const prefix = manifest.bundleName + ".prev-";
     const backups = (await NodeFSP.readdir(base)).filter(
       (name) => name.startsWith(prefix) && /^[a-f0-9-]{36}$/.test(name.slice(prefix.length)),
@@ -3273,7 +3281,7 @@ function run([id]) {
     const meta = await readAppMetadata(backup, manifest.executableName);
     if (
       meta?.bundleId !== manifest.bundleId ||
-      meta.version !== state.version ||
+      meta.version !== "1.9.5" ||
       !(await verifyCodeSignature(backup, manifest, runner)).verified
     )
       throw new Error("Could not verify the previous Compositor installation.");
@@ -3490,8 +3498,10 @@ function run([id]) {
       )
         throw new Error(changed);
       if (manifest.id === "compositor") {
-        if (installed?.version) await protectCompositor(installed.version, true);
-        else await protectCompositor(manifest.version, false);
+        if (installed?.version) {
+          await protectCompositor(installed.version, true);
+          if (!isVersionAtLeast(manifest.version, installed.version)) throw new Error(changed);
+        } else await protectCompositor(manifest.version, false);
       }
       const upgrade =
         update ||
@@ -3534,13 +3544,25 @@ function run([id]) {
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
       if (needsModels) await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
       const models = needsModels ? await prepareMeetilyModels(profileDir, signal) : undefined;
-      if (manifest.id === "meetily" || manifest.id === "openwhispr" || manifest.id === "handy") {
-        const free = await NodeFSP.statfs(base);
+      if (
+        manifest.id === "meetily" ||
+        manifest.id === "openwhispr" ||
+        manifest.id === "handy" ||
+        manifest.id === "compositor"
+      ) {
+        const free = await NodeFS.promises.statfs(base);
         // Allow room for the mounted image, expanded application and all missing models.
-        const required = manifest.maxDownloadBytes * 4 + (models?.requiredBytes ?? 0);
+        const required =
+          manifest.id === "compositor"
+            ? 40_000_000
+            : manifest.maxDownloadBytes * 4 + (models?.requiredBytes ?? 0);
         if (free.bavail * free.bsize < required)
           throw new Error(
-            "Not enough space to install " + manifest.name + ". Free up disk space and try again.",
+            manifest.id === "compositor"
+              ? compositorSpace
+              : "Not enough space to install " +
+                  manifest.name +
+                  ". Free up disk space and try again.",
           );
       }
       signal?.throwIfAborted();
@@ -3665,6 +3687,14 @@ function run([id]) {
         }
         await removeBundleTree(workDir).catch(() => {});
       }
+    }).catch((error: unknown) => {
+      if (
+        manifest.id === "compositor" &&
+        ((error as NodeJS.ErrnoException | null)?.code === "ENOSPC" ||
+          (error instanceof Error && /ENOSPC|no space left on device/i.test(error.message)))
+      )
+        throw new Error(compositorSpace);
+      throw error;
     });
   }
 
@@ -4600,7 +4630,10 @@ function run([id]) {
             serialize(async () => {
               await recoverCompositor();
               const status = await statusImpl();
-              if (status.verified && status.version) await protectCompositor(status.version, true);
+              // Status reports the signed bundle even if disk pressure prevents
+              // repairing its floor. Install, launch and removal still enforce it.
+              if (status.verified && status.version)
+                await protectCompositor(status.version, true).catch(() => {});
               return status;
             })
         : statusImpl,

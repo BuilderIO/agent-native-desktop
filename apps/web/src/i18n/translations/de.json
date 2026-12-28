@@ -25076,6 +25076,7 @@
   "28fb301aa7e1fe31": "Save or discard your unsaved edits in Custom mods first.",
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["Beende ", ["name"], " und deinstalliere die App dann."],
+  "04ba6564118b5d5a": "Compositor benötigt 40 MB freien Speicherplatz. Gib Speicherplatz frei und versuche es erneut.",
   "a3a630f9d37544ed": "Aktualisiere Agent-Native. Deine Projekte benötigen eine neuere Version von Compositor.",
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
   "973b53486c9ba186": "Wartet auf eine andere Installation",

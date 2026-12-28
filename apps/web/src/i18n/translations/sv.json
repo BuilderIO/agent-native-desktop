@@ -24872,6 +24872,7 @@
   "28fb301aa7e1fe31": "Save or discard your unsaved edits in Custom mods first.",
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
   "bd31c671d8bec677": ["Avsluta ", ["name"], " och avinstallera sedan appen."],
+  "04ba6564118b5d5a": "Compositor behöver 40 MB ledigt diskutrymme. Frigör utrymme och försök igen.",
   "a3a630f9d37544ed": "Uppdatera Agent-Native. Dina projekt kräver en nyare version av Compositor.",
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
   "973b53486c9ba186": "Väntar på en annan installation",

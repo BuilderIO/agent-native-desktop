@@ -860,6 +860,8 @@ it("explains a failed update and refreshes Compositor after a late failure", asy
   source.mockReset().mockImplementation(async (req: { action: string }) => {
     if (req.action === "nativeExternalInstall") {
       if (++attempts === 1) throw new Error("fetch failed");
+      if (attempts === 2)
+        throw new Error("Compositor needs 40 MB of free disk space. Free up space and try again.");
       version = "2.2.1";
       throw new Error("profile failed");
     }
@@ -890,6 +892,10 @@ it("explains a failed update and refreshes Compositor after a late failure", asy
     .element(screen.getByRole("status"))
     .toHaveTextContent("Could not download Compositor. Check your connection and try again.");
   await expect.element(screen.getByText("Installed 1.9.5")).toBeInTheDocument();
+  await button.click();
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Compositor needs 40 MB of free disk space. Free up space and try again.");
   await button.click();
   await expect.element(button).not.toBeInTheDocument();
   await expect.element(screen.getByText("Installed 2.2.1")).toBeInTheDocument();

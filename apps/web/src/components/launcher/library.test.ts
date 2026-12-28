@@ -15,6 +15,19 @@ vi.mock("~/lib/utils", () => {
 
 const key = "agent-native:launcher-library:v1";
 
+it("keeps Compositor changes and disk space refusals specific to Get", async () => {
+  const { nativeInstallRefusal } = await import("./launcherError");
+  const changed = "Compositor changed. Reopen the Store to check the installed version.";
+  expect(nativeInstallRefusal("compositor", changed)).toBe("compositorChanged");
+  expect(
+    nativeInstallRefusal(
+      "compositor",
+      "Compositor needs 40 MB of free disk space. Free up space and try again.",
+    ),
+  ).toBe("compositorSpace");
+  expect(nativeInstallRefusal("handy", changed)).toBeUndefined();
+});
+
 it("lists the Compositor version installed by the pinned manifest", async () => {
   const { nativeExternalListing } = await import("./nativeExternalClient");
   expect(nativeExternalListing("compositor")?.version).toBe(COMPOSITOR_NATIVE_MANIFEST.version);

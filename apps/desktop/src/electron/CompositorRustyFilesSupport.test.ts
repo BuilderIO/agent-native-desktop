@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Native launch tests use disposable folders and a synthetic DMG.
 import * as NodeCrypto from "node:crypto";
+import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -177,23 +178,83 @@ it("keeps the Compositor project version through uninstall and refuses an older 
   expect(await NodeFSP.readFile(project, "utf8")).toBe("format 25");
 });
 
-it("restores the previous signed Compositor if an update stopped between renames", async () => {
+it.each(["intact", "missing", "broken"])(
+  "restores signed Compositor between renames with a %s receipt",
+  async (receipt) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "comp-"));
+    const id = "compositor";
+    const old = fixture(tmp.path, id, 0, { version: "1.9.5" });
+    const { appPath } = await old.apps.install(id);
+    const state = NodePath.join(NodePath.dirname(appPath!), "state.json");
+    if (receipt === "missing") await NodeFSP.unlink(state);
+    if (receipt === "broken") await NodeFSP.writeFile(state, "{");
+    const backup = appPath + ".prev-" + NodeCrypto.randomUUID();
+    await NodeFSP.rename(appPath!, backup);
+    const next = fixture(tmp.path, id, 0, { version: "2.2.1" });
+    expect(await next.apps.status(id)).toMatchObject({
+      installed: true,
+      appPath,
+      version: "1.9.5",
+      verified: true,
+    });
+    await expect(NodeFSP.stat(backup)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await next.apps.install(id)).version).toBe("1.9.5");
+    expect((await next.apps.updateCompositor()).version).toBe("2.2.1");
+  },
+);
+
+it("repairs the floor from the signed replacement even when restarting with the earlier Compositor pin", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "comp-"));
   const id = "compositor";
+  const first = fixture(tmp.path, id, 0, { version: "1.9.5" });
+  const { appPath } = await first.apps.install(id);
+  const base = NodePath.dirname(appPath!);
+  const state = NodePath.join(base, "state.json");
+  const outdated = await NodeFSP.readFile(state);
+  const floor = NodePath.join(base, "profile-version");
+  await fixture(tmp.path, id, 0, { version: "2.2.1" }).apps.updateCompositor();
+  // Recreate the disk immediately after publishing the new bundle.
+  await NodeFSP.writeFile(state, outdated);
+  await NodeFSP.writeFile(floor, "1.9.5");
   const old = fixture(tmp.path, id, 0, { version: "1.9.5" });
-  const { appPath } = await old.apps.install(id);
-  const backup = appPath + ".prev-" + NodeCrypto.randomUUID();
-  await NodeFSP.rename(appPath!, backup);
+  expect(await old.apps.status(id)).toMatchObject({ version: "2.2.1", verified: true });
+  expect(await NodeFSP.readFile(floor, "utf8")).toBe("2.2.1");
+  await expect(old.apps.install(id)).rejects.toThrow(/changed/);
+  await old.apps.remove(id);
+  await expect(old.apps.install(id)).rejects.toThrow(/newer version/);
+});
+
+it("reports installed Compositor when the floor is unavailable and retries on the next check", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "comp-"));
+  const id = "compositor";
+  const { appPath } = await fixture(tmp.path, id, 0, { version: "1.9.5" }).apps.install(id);
+  const floor = NodePath.join(NodePath.dirname(appPath!), "profile-version");
   const next = fixture(tmp.path, id, 0, { version: "2.2.1" });
-  expect(await next.apps.status(id)).toMatchObject({
-    installed: true,
-    appPath,
-    version: "1.9.5",
-    verified: true,
-  });
-  await expect(NodeFSP.stat(backup)).rejects.toMatchObject({ code: "ENOENT" });
-  expect((await next.apps.install(id)).version).toBe("1.9.5");
-  expect((await next.apps.updateCompositor()).version).toBe("2.2.1");
+  await next.apps.updateCompositor();
+  await NodeFSP.unlink(floor);
+  await NodeFSP.mkdir(floor);
+  expect(await next.apps.status(id)).toMatchObject({ version: "2.2.1", verified: true });
+  await expect(next.apps.remove(id)).rejects.toThrow();
+  await NodeFSP.rmdir(floor);
+  expect((await next.apps.status(id)).version).toBe("2.2.1");
+  expect(await NodeFSP.readFile(floor, "utf8")).toBe("2.2.1");
+});
+
+it("requires room for Compositor before starting the download", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "comp-"));
+  const id = "compositor";
+  const downloading = vi.fn(async () => {});
+  const next = fixture(tmp.path, id, 0, { version: "2.2.1", downloading });
+  const fs = await NodeFSP.statfs(tmp.path);
+  using space = vi
+    .spyOn(NodeFS.promises, "statfs")
+    .mockResolvedValueOnce({ ...fs, bavail: 0 } as never);
+  await expect(next.apps.install(id)).rejects.toThrow(/40 MB/);
+  expect(space).toHaveBeenCalled();
+  expect(downloading).not.toHaveBeenCalled();
+  downloading.mockRejectedValueOnce(Object.assign(new Error("disk full"), { code: "ENOSPC" }));
+  await expect(next.apps.install(id)).rejects.toThrow(/40 MB/);
+  expect(downloading).toHaveBeenCalledOnce();
 });
 
 it("checks the launch receipt before AppKit registers Compositor", async () => {

@@ -116,9 +116,7 @@ export function NativeExternalDetailMods({
                             detail,
                           )
                         ? gt`Could not download Compositor. Check your connection and try again.`
-                        : /Compositor changed/i.test(detail)
-                          ? gt`Compositor changed. Reopen the Store to check the installed version.`
-                          : gt`Could not verify or install the Compositor update.`,
+                        : gt`Could not verify or install the Compositor update.`,
                 );
                 await nativeExternalStatus("compositor")
                   .then(refreshCompositor)
