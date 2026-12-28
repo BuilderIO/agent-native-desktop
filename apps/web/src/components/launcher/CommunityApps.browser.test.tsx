@@ -41,6 +41,12 @@ vi.hoisted(() => {
   vi.stubGlobal("launcherPackages", { macToolsSupported: false });
 });
 const destination = { account: "d".repeat(64), name: "Designer" };
+const openWorkspaceApp = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock("@agent-native/shell", async (original) => ({
+  ...(await original<typeof import("@agent-native/shell")>()),
+  openWorkspaceApp,
+  currentWorkspaceAppMode: () => "panel",
+}));
 const background = vi.hoisted(() => vi.fn());
 vi.mock("./backgroundAction", async (original) => ({
   ...(await original<typeof import("./backgroundAction")>()),
@@ -891,6 +897,39 @@ it("reports a provider-neutral connection prompt for a chat import without an ac
   expect(onSettled).toHaveBeenCalledWith({ status: "failed", detail: "Connect AI to continue" });
 });
 
+it("opens Agent Native from a signed-out listing and leaves submission to the person", async () => {
+  setup();
+  source.mockResolvedValueOnce({
+    listing,
+    proposalDigest: "b".repeat(64),
+    receiptError: "Sign in to Agent Native to submit your listing.",
+    signInRequired: "store",
+  });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <AppListingPane id="studio" close={vi.fn()} />
+    </GTProvider>,
+  );
+  const submit = screen.getByRole("button", { name: "Submit for review" });
+  const signIn = screen.getByRole("button", { name: "Sign in", exact: true });
+  await expect.element(screen.getByText(listing.description)).toBeVisible();
+  expect(submit.query()).toBeNull();
+  await signIn.click();
+  expect(openWorkspaceApp).toHaveBeenCalledWith(
+    expect.objectContaining({ catalogId: "dispatch" }),
+    "panel",
+    { persist: false },
+  );
+  await expect.element(screen.getByText(listing.description)).toBeVisible();
+  await screen.getByRole("button", { name: "Refresh" }).click();
+  await expect.element(submit).toBeEnabled();
+  expect(signIn.query()).toBeNull();
+  expect(source.mock.calls.map(([request]) => request.action)).toEqual([
+    "communityPreview",
+    "communityPreview",
+  ]);
+});
+
 it("publishes only on explicit confirmation and shows automatic public listing status approved", async () => {
   setup();
   await using screen = await render(
@@ -987,6 +1026,16 @@ it("keeps a submitted draft visible without Submit while its status cannot be re
   source
     .mockReset()
     .mockResolvedValueOnce({ ...draft, receiptError: "Could not reach mod review." })
+    .mockResolvedValueOnce({
+      ...draft,
+      signInRequired: "store",
+      receiptError: "Sign in to Agent Native to submit your listing.",
+    })
+    .mockResolvedValueOnce({
+      ...draft,
+      signInRequired: "github",
+      receiptError: "Sign in to GitHub CLI to publish.",
+    })
     .mockResolvedValueOnce({ ...draft, receipt: { id: "one", status: "pending" } });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
@@ -1010,7 +1059,17 @@ it("keeps a submitted draft visible without Submit while its status cannot be re
   await expect.element(page.getByRole("dialog").getByText("+ Show selected panel")).toBeVisible();
   await userEvent.keyboard("{Escape}");
   await expect.element(files).toHaveFocus();
-  await page.getByRole("button", { name: "Refresh" }).click();
+  const signIn = page.getByRole("button", { name: "Sign in", exact: true });
+  const refresh = page.getByRole("button", { name: "Refresh" });
+  expect(signIn.query()).toBeNull();
+  await refresh.click();
+  await expect.element(signIn).toBeEnabled();
+  await refresh.click();
+  await expect
+    .element(page.getByRole("alert"))
+    .toHaveTextContent("Sign in to GitHub CLI to publish.");
+  expect(signIn.query()).toBeNull();
+  await refresh.click();
   await expect.element(page.getByText("Submitted for review")).toBeVisible();
   expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "modSubmit" }));
 });
@@ -1310,6 +1369,39 @@ it("withdraws the displayed Store receipt only after confirmation and allows rep
   await page.getByRole("button", { name: "Confirm", exact: true }).click();
   await expect.element(screen.getByRole("alert")).toHaveTextContent("Review unavailable.");
   await expect.element(withdraw).toBeEnabled();
+});
+
+it("lets an approved local app retry GitHub sign-in before creating its repository", async () => {
+  const approved = {
+    listing: { ...listing, repo: undefined, revision: undefined },
+    proposalDigest: "c".repeat(64),
+    receipt: { id: "one", status: "approved" },
+  };
+  source
+    .mockReset()
+    .mockResolvedValueOnce({
+      ...approved,
+      signInRequired: "github",
+      receiptError: "Sign in to GitHub CLI to publish.",
+    })
+    .mockResolvedValueOnce({
+      ...approved,
+      destination: { ...destination, repo: "example/studio" },
+    });
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <AppListingPane id="studio" close={vi.fn()} />
+    </GTProvider>,
+  );
+  await expect
+    .element(screen.getByRole("alert"))
+    .toHaveTextContent("Sign in to GitHub CLI to publish.");
+  await screen.getByRole("button", { name: "Refresh" }).click();
+  await expect.element(screen.getByRole("button", { name: "Publish on GitHub" })).toBeEnabled();
+  expect(source.mock.calls.map(([request]) => request.action)).toEqual([
+    "communityPreview",
+    "communityPreview",
+  ]);
 });
 
 it("keeps local drafts private until approval and a separate explicit GitHub action", async () => {

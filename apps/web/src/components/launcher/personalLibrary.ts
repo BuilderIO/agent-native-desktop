@@ -7,6 +7,7 @@ import {
   DESKTOP_ORIGIN_ALLOWLIST,
   desktopWorkspaces,
   openWorkspaceApp,
+  type WorkspaceAppMode,
   resolveWorkspaceApps,
   withDispatchPane,
 } from "@agent-native/shell";
@@ -261,14 +262,14 @@ async function refreshPersonalLibrary() {
   }
 }
 
-export async function openSyncAccount() {
+export async function openSyncAccount(mode: WorkspaceAppMode = "fullPage") {
   const dispatch = resolveWorkspaceApps(
     withDispatchPane(desktopWorkspaces()),
     DESKTOP_ORIGIN_ALLOWLIST,
   ).entries.find(
     (entry) => entry.catalogId === "dispatch" && new URL(entry.url).origin === LABS_ORIGIN,
   );
-  if (dispatch) await openWorkspaceApp(dispatch, "fullPage", { persist: false });
+  if (dispatch) await openWorkspaceApp(dispatch, mode, { persist: false });
 }
 const declined = { status: "declined", message: messages.cancelled } as const;
 type Action = "status" | "install" | "restore" | "uninstall";
