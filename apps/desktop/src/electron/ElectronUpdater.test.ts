@@ -107,6 +107,30 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "darwin")(
           });
           yield* updater.prepareInstall;
           assert.equal(checkForUpdates.mock.calls.length, 2);
+
+          yield* updater.setAutoInstallOnAppQuit(true);
+          checkForUpdates.mockImplementationOnce(() => {
+            throw new Error("The command is disabled and cannot be executed");
+          });
+          autoUpdater.emit("update-downloaded", {
+            version: "1.0.3",
+            downloadedFile: "/cache/new.zip",
+            files: [],
+            path: "new.zip",
+            sha512: "test",
+            releaseDate: "2026-12-15T00:00:00Z",
+          });
+          const preparing = yield* updater.prepareInstall.pipe(
+            Effect.forkChild({ startImmediately: true }),
+          );
+          assert.equal(checkForUpdates.mock.calls.length, 2, "MacUpdater already started staging");
+          assert.equal(nativeUpdater.listenerCount("update-downloaded"), before + 1);
+          nativeUpdater.emit("update-downloaded");
+          yield* Fiber.join(preparing);
+          yield* updater.prepareInstall;
+          yield* install;
+          assert.equal(checkForUpdates.mock.calls.length, 2);
+          assert.equal(quitAndInstall.mock.calls.length, 3);
         }).pipe(Effect.provide(ElectronUpdater.layer)),
     );
   },

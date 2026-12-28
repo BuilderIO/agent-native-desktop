@@ -334,6 +334,7 @@ export const make = DesktopLifecycle.of({
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
+    const { restoreAfterUpdateQuit } = yield* DesktopState.DesktopState;
     const quit: QuitState = {
       phase: "running",
       confirmed: false,
@@ -354,7 +355,16 @@ export const make = DesktopLifecycle.of({
       // and windows could still be open when the process exits (visible on
       // macOS). Destroy them inline.
       Effect.runSyncWith(context)(
-        electronWindow.destroyAll.pipe(
+        Ref.set(
+          restoreAfterUpdateQuit,
+          Effect.suspend(() => {
+            quit.phase = "running";
+            quit.confirmed = false;
+            quit.held = false;
+            return desktopWindow.activate.pipe(Effect.ignore);
+          }),
+        ).pipe(
+          Effect.andThen(electronWindow.destroyAll),
           Effect.andThen(logLifecycleInfo("allowing updater-controlled quit")),
           Effect.catchCause((cause) =>
             logLifecycleError("failed to destroy windows before updater quit", { cause }),

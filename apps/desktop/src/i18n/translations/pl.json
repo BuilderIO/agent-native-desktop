@@ -361,5 +361,9 @@
   "37ae56b8d455fd5f": "Podczas konfiguracji mogą zostać zainstalowane pakiety i uruchomiona aplikacja na tym komputerze.",
   "8c07620cb9b63c81": "Kontynuować bez najnowszej kontroli bezpieczeństwa?",
   "3c254ecc5803d302": "Sprawdziliśmy zapisaną listę zablokowanych aplikacji. Może ona nie zawierać ostatnich blokad. Kontynuuj tylko wtedy, gdy ufasz temu źródłu.",
-  "bc766e3da52d186f": "Nie udało się sprawdzić, czy ta aplikacja została zablokowana. Kontynuuj tylko wtedy, gdy ufasz temu źródłu."
+  "bc766e3da52d186f": "Nie udało się sprawdzić, czy ta aplikacja została zablokowana. Kontynuuj tylko wtedy, gdy ufasz temu źródłu.",
+  "9b94fea37859ad13": "Otwarta aplikacja zablokowała ponowne uruchomienie. Zapisz pracę i spróbuj ponownie.",
+  "c41fac85bb423877": "Aplikacja Desktop pozostała otwarta. Zapisz pracę i spróbuj ponownie uruchomić aplikację.",
+  "d35e15e79ab8b8eb": "Wątek bez nazwy",
+  "fb3e75ac436e176f": "Nie udało się zainstalować aktualizacji aplikacji Desktop. Spróbuj ponownie."
 }

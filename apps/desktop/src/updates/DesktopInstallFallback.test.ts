@@ -175,14 +175,14 @@ it.effect("cancels only the failed Mac handoff's fallback when the user retries"
   const harness = makeMacHarness();
   return Effect.gen(function* () {
     const updates = yield* startInstall(harness);
-    yield* TestClock.adjust("5 seconds");
+    yield* TestClock.adjust("1 second");
     native.emit("error", new Error("installer refused"));
     yield* flushCallbacks;
     assert.equal((yield* updates.getState).errorContext, "install");
     yield* updates.install;
-    yield* TestClock.adjust("16 seconds");
+    yield* TestClock.adjust("2 seconds");
     assert.equal(native.quitAndInstall.mock.calls.length, 2);
-    yield* TestClock.adjust("5 seconds");
+    yield* TestClock.adjust("1 second");
     assert.equal(native.quitAndInstall.mock.calls.length, 3);
   }).pipe(Effect.scoped, Effect.provide(harness.layer));
 });
