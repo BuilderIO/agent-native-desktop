@@ -635,6 +635,21 @@ const ideas = new Map(
         instructions: sourcePackages["opendaw-select-alternates"].manifest.metadata.intent,
       },
     ],
+    affine: [
+      {
+        name: msg("Export everything"),
+        patchSummary: msg("Save every doc as Markdown in one zip, with folders and attachments."),
+        icon: FileSearchIcon,
+        instructions: editorPatchIntents.affine,
+      },
+      {
+        name: msg("Remind me"),
+        patchSummary: msg("Get a reminder about any line or to-do."),
+        icon: FileSearchIcon,
+        instructions: sourcePackages["affine-reminders"].manifest.metadata.intent,
+        patchSha256: sourcePackages["affine-reminders"].patchId,
+      },
+    ],
     "actual-budget": [
       {
         name: msg("Check balances"),

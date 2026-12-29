@@ -769,34 +769,35 @@ function sourceOf(patches: readonly string[]) {
   );
 }
 
-it("removes either of two shipped T3 mods while the other stays", async () => {
-  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-pair-"));
-  const mods = await Promise.all(
-    ["agent-inbox", "simple-sidebar"].map(async (id) => ({
-      id,
-      name: id,
-      patch: await NodeFSP.readFile(
-        new URL(`../../../../agent-native/upstream/mods/t3/${id}/changes.patch`, import.meta.url),
-        "utf8",
-      ),
-    })),
-  );
-  const patches = mods.map((mod) => mod.patch);
-  const { engine } = await setup(root.path, undefined, sourceOf(patches));
-  const { signal } = new AbortController();
-  for (const [i, mod] of mods.entries()) {
-    await engine.applyReviewed({ operation: "install", patches: [mod], signal });
-    expect(await engine.installedPatches(patches)).toEqual(patches.slice(0, i + 1));
-  }
-  for (const [i, mod] of mods.entries()) {
-    const other = mods[1 - i]!;
-    const change = { patches: [mod], installed: [other.patch], signal };
+it.each([0, 1])(
+  "removes either of two shipped T3 mods while the other stays (%i)",
+  async (removed) => {
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-pair-"));
+    const mods = await Promise.all(
+      ["agent-inbox", "simple-sidebar"].map(async (id) => ({
+        id,
+        name: id,
+        patch: await NodeFSP.readFile(
+          new URL(`../../../../agent-native/upstream/mods/t3/${id}/changes.patch`, import.meta.url),
+          "utf8",
+        ),
+      })),
+    );
+    const patches = mods.map((mod) => mod.patch);
+    const { engine } = await setup(root.path, undefined, sourceOf(patches));
+    const { signal } = new AbortController();
+    for (const [i, mod] of mods.entries()) {
+      await engine.applyReviewed({ operation: "install", patches: [mod], signal });
+      expect(await engine.installedPatches(patches)).toEqual(patches.slice(0, i + 1));
+    }
+    const other = mods[1 - removed]!;
+    const change = { patches: [mods[removed]!], installed: [other.patch], signal };
     await engine.applyReviewed({ ...change, operation: "remove" });
     expect(await engine.installedPatches(patches)).toEqual([other.patch]);
     await engine.applyReviewed({ operation: "undo", patches: [], signal });
     expect(await engine.installedPatches(patches)).toEqual(patches);
-  }
-});
+  },
+);
 
 it("recovers an exact interrupted install on restart but never cleans a later user edit", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
