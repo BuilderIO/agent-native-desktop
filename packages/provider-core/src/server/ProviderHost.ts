@@ -63,6 +63,11 @@ export class ProviderHost extends Context.Service<
     readonly resolveImageDimensions?:
       | ((path: string) => Effect.Effect<ImageDimensions | null>)
       | undefined;
+    /** Whether the absolute path is a file attached to this thread, or the text taken from one. */
+    readonly canReadThreadAttachment?: (
+      threadId: ThreadId,
+      attachmentPath: string,
+    ) => Effect.Effect<boolean>;
     readonly resolveExtractedTextPath?: (path: string) => Effect.Effect<string | undefined>;
     /** What an approval for a call to one of our own tools says, with the names Apps & Mods shows. */
     readonly describeStoreCall?: (tool: string, input: unknown) => string;
