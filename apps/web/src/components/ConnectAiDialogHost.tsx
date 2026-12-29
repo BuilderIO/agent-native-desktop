@@ -29,6 +29,7 @@ export function ConnectAiDialogHost() {
         key={request.id + ":" + environmentId}
         embedded
         environmentId={environmentId}
+        reconnect={request.reconnect}
         context={request.context}
         description={request.description}
         popover={!!request.anchor}
@@ -39,7 +40,7 @@ export function ConnectAiDialogHost() {
             closeConnectAi();
             return;
           }
-          if (choice.selection) {
+          if (choice.selection && !request.reconnect) {
             rememberModelChoice(choice.selection);
           }
           completeConnectAi(choice.plan, choice.selection, request, choice.instanceId);
