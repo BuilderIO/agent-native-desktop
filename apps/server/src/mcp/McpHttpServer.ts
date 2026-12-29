@@ -16,6 +16,7 @@ import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as Predicate from "effect/Predicate";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import * as SchemaTransformation from "effect/SchemaTransformation";
 import * as Sink from "effect/Sink";
 import * as Stream from "effect/Stream";
 import type * as Types from "effect/Types";
@@ -762,6 +763,28 @@ const advertisedArgumentsOnly = (tool: Tool.Any) => {
   );
 };
 
+/** Some models send a number as text. These arguments of these tools only ever hold numbers. */
+const TEXT_NUMBER_ARGUMENTS: Record<string, ReadonlyArray<string>> = {
+  agent_native_solid_model: ["size", "diameter", "height", "position"],
+};
+
+const numberFromText = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(numberFromText);
+  return typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value))
+    ? Number(value)
+    : value;
+};
+
+const withTextNumbers = (name: string, input: Readonly<Record<string, unknown>>) => {
+  const keys = TEXT_NUMBER_ARGUMENTS[name] ?? [];
+  return Object.fromEntries(
+    Object.entries(input).map(([key, value]) => [
+      key,
+      keys.includes(key) ? numberFromText(value) : value,
+    ]),
+  );
+};
+
 /** Decode with the advertised JSON codec, which permits null for optional fields that the raw schema rejects. */
 const decodeAsAdvertised = <Tools extends Record<string, Tool.Any>>(
   toolkit: Toolkit.Toolkit<Tools>,
@@ -770,6 +793,13 @@ const decodeAsAdvertised = <Tools extends Record<string, Tool.Any>>(
     ...Object.values(toolkit.tools).map((tool) =>
       tool.setParameters(
         advertisedArgumentsOnly(tool).pipe(
+          Schema.decodeTo(
+            Schema.Record(Schema.String, Schema.Unknown),
+            SchemaTransformation.transformEffect({
+              decode: (input) => Effect.succeed(withTextNumbers(tool.name, input)),
+              encode: (input) => Effect.succeed(input),
+            }),
+          ),
           Schema.decodeTo(Schema.toCodecJson(tool.parametersSchema)),
         ),
       ),
@@ -1369,18 +1399,26 @@ const withToolAnalytics =
           result: McpSchema.CallToolResult | undefined,
           durationMs: number,
           declared: string | undefined,
+          publishDenial: ToolFailures.CallFailure["publishDenial"],
         ) {
           const handoff =
             HANDOFF_TOOLS.has(tool) ||
             isInputTargetHandoff(tool, args) ||
             hasAction(RESULT_TARGET_ACTIONS, tool, args);
           const callOutcome = toolOutcome(result, declared);
-          const task = taskOutcome(tool, args, result, callOutcome);
+          const scope = Option.getOrUndefined(
+            yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
+          );
+          const task = taskOutcome(
+            tool,
+            args,
+            result,
+            callOutcome,
+            scope?.client?.access === "read-only" ? "read_only" : publishDenial,
+          );
           const outcome = { ...callOutcome, ...task };
           // Client credentials (no calling thread) report an unknown caller.
-          const invocation = Option.getOrUndefined(
-            yield* Effect.serviceOption(McpInvocationContext.McpInvocationContext),
-          )?.thread;
+          const invocation = scope?.thread;
           if (
             invocation !== undefined &&
             "errorCode" in outcome &&
@@ -1435,7 +1473,8 @@ const withToolAnalytics =
             yield* analytics.value.record("mcp.tool.invoked", properties);
           }
         },
-        (effect, _tool, _args, _result, _durationMs, _declared) => effect.pipe(Effect.ignoreCause),
+        (effect, _tool, _args, _result, _durationMs, _declared, _publishDenial) =>
+          effect.pipe(Effect.ignoreCause),
       );
     const recordingServer = McpServer.McpServer.of({
       ...server,
@@ -1446,7 +1485,7 @@ const withToolAnalytics =
             /* Request instrumentation already owns the span; keep this helper in that context. */
             Effect.fnUntraced(function* (payload) {
               const startedAt = yield* Clock.currentTimeMillis;
-              const failure: { code?: string } = {};
+              const failure: ToolFailures.CallFailure = {};
               return yield* options.handle(payload).pipe(
                 Effect.provideService(ToolFailures.ToolCallFailure, failure),
                 Effect.onExit((exit) => {
@@ -1459,7 +1498,14 @@ const withToolAnalytics =
                   // Handoff tools look up threads to record; the response must not wait on them.
                   return Clock.currentTimeMillis.pipe(
                     Effect.flatMap((endedAt) =>
-                      record(options.tool.name, payload, result, endedAt - startedAt, declared),
+                      record(
+                        options.tool.name,
+                        payload,
+                        result,
+                        endedAt - startedAt,
+                        declared,
+                        failure.publishDenial,
+                      ),
                     ),
                     Effect.forkDetach,
                     Effect.asVoid,

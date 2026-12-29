@@ -60,7 +60,7 @@ type TabApp =
       remove: () => Promise<void>;
     }
   | {
-      id: "actual-budget" | "opendaw" | "pireel";
+      id: "actual-budget" | "affine" | "opendaw" | "pireel";
       version?: string;
       remove?: () => Promise<void>;
       name: string;
@@ -406,6 +406,7 @@ const ALLOWED_APP_IDS = new Set([
   "jsoncrack",
   "dbgate",
   "actual-budget",
+  "affine",
   "opendaw",
   "pireel",
   "worldmonitor",

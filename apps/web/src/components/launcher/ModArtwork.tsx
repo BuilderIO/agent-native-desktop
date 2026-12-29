@@ -322,6 +322,11 @@ const summaries = new Map([
     "actual-budget-find-repeats",
     msg("Review transactions with the same account, payee, date and amount."),
   ],
+  [
+    "affine-export-markdown",
+    msg("Save every doc as Markdown in one zip, with folders and attachments."),
+  ],
+  ["affine-reminders", msg("Get a reminder about any line or to-do.")],
   ["pireel-import-captions", msg("Bring an SRT file onto the timeline as editable captions.")],
   [
     "pireel-correct-all",
@@ -677,6 +682,7 @@ const nativeKeys = new Map([
   ["opendesign", "opendesign-comments"],
   ["openslide", "openslide-agent-mentions"],
   ["actual-budget", "actual-budget-check-balances"],
+  ["affine", "affine-export-markdown"],
   ["pireel", "pireel-import-captions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-strip-silence"],

@@ -921,6 +921,14 @@ export const layer: Layer.Layer<
         const finalizedAttempt: OrchestrationV2RunAttempt = {
           ...input.attempt,
           status: input.terminal.status,
+          ...(input.terminal.status === "failed"
+            ? {
+                failureReason: ProviderUsageAnalytics.replyFailureReason(
+                  input.terminal.failure,
+                  input.terminal.rateLimited,
+                ),
+              }
+            : {}),
           completedAt,
         };
         const allocateEventId = () => idAllocator.allocate.event({ threadId: input.run.threadId });

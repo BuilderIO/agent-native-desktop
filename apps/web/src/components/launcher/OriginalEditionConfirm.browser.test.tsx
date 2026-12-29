@@ -290,6 +290,20 @@ it("switches PhotoCraft without asking when only other editors are open", async 
   expect(liveTab("excalidraw")).toBeDefined();
 });
 
+it("asks the launcher to reopen an app tab, which the main process cannot reload", async () => {
+  using _state = fresh();
+  const reopened: string[] = [];
+  const listen = (event: Event) => reopened.push((event as CustomEvent<string>).detail);
+  window.addEventListener("launcher-edition-switched", listen);
+  try {
+    await using _ = await render(<Menu current={app("actual-budget")} />);
+    await choose("View original");
+    await expect.poll(() => reopened).toEqual(["actual-budget"]);
+  } finally {
+    window.removeEventListener("launcher-edition-switched", listen);
+  }
+});
+
 it("asks for FigCraft unless it vouches for every document saved", async () => {
   using _state = fresh();
   await acquire({ ...figma, url: "about:blank" }, "open");

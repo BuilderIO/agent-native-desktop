@@ -9,6 +9,7 @@ import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { sourceModKey } from "./SourceModPackage.ts";
 import { simpleSidebar } from "./PackagedT3.ts";
+import { serverEntry } from "./T3Server.ts";
 import { preimages } from "./modPreimages.ts";
 import { createSourceEditions } from "./SourceEditions.ts";
 import { createCommunitySafety, patchSha } from "./CommunitySafety.ts";
@@ -101,6 +102,7 @@ async function setup(
   for (const [path, text] of Object.entries(files)) {
     await NodeFSP.mkdir(NodePath.dirname(NodePath.join(origin, path)), { recursive: true });
     await NodeFSP.writeFile(NodePath.join(origin, path), text);
+    if (path.endsWith("/vp")) await NodeFSP.chmod(NodePath.join(origin, path), 0o755);
   }
   git(origin, "init", "--quiet");
   git(origin, "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "older history");
@@ -132,6 +134,26 @@ async function setup(
   const localGit = (...args: string[]) => git(cwd, ...args);
   return { engine, cwd, css, pin, update, localGit };
 }
+
+it("builds an edition's own server only when a change leaves apps/web", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "t3 editions "),
+  );
+  const tool = '#!/bin/sh\nset -eu\nmkdir "$3"\necho server > "$3/bin.mjs"\n';
+  const { engine } = await setup(root.path, "body {}\n", {
+    "apps/server/src/Flag.ts": "export const stock = true;\n",
+    "apps/server/node_modules/.bin/vp": tool,
+    "apps/server/node_modules/vite-plus/package.json": '{"bin":{"vp":"./bin/vp"}}',
+    "apps/server/node_modules/vite-plus/bin/vp": tool,
+  });
+  await engine.preview(await engine.apply(addition(), true));
+  const webOnly = await engine.save();
+  await expect(NodeFSP.stat(serverEntry(webOnly))).rejects.toMatchObject({ code: "ENOENT" });
+  await engine.preview(await engine.apply(addition("apps/server/src/Mod.ts")));
+  const full = await engine.save();
+  expect(await NodeFSP.readFile(serverEntry(full), "utf8")).toBe("server\n");
+  expect(await engine.current()).toBe(full);
+});
 
 it("retains the reviewed build and replays added and edited files through discard and rollback", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
@@ -257,7 +279,7 @@ it("rejects mixed, out-of-scope and link edits before writing files or executing
     expect(await engine.diff()).toBe("");
   }
   await NodeFSP.symlink(css, NodePath.join(cwd, file));
-  await expect(engine.preview()).rejects.toThrow("regular web source");
+  await expect(engine.preview()).rejects.toThrow("regular source");
   await NodeFSP.unlink(NodePath.join(cwd, file));
   await NodeFSP.writeFile(NodePath.join(cwd, "apps/web/.env.local"), "VITE_MODE=test");
   await expect(engine.preview()).rejects.toThrow("outside");
@@ -747,34 +769,35 @@ function sourceOf(patches: readonly string[]) {
   );
 }
 
-it("removes either of two shipped T3 mods while the other stays", async () => {
-  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-pair-"));
-  const mods = await Promise.all(
-    ["agent-inbox", "simple-sidebar"].map(async (id) => ({
-      id,
-      name: id,
-      patch: await NodeFSP.readFile(
-        new URL(`../../../../agent-native/upstream/mods/t3/${id}/changes.patch`, import.meta.url),
-        "utf8",
-      ),
-    })),
-  );
-  const patches = mods.map((mod) => mod.patch);
-  const { engine } = await setup(root.path, undefined, sourceOf(patches));
-  const { signal } = new AbortController();
-  for (const [i, mod] of mods.entries()) {
-    await engine.applyReviewed({ operation: "install", patches: [mod], signal });
-    expect(await engine.installedPatches(patches)).toEqual(patches.slice(0, i + 1));
-  }
-  for (const [i, mod] of mods.entries()) {
-    const other = mods[1 - i]!;
-    const change = { patches: [mod], installed: [other.patch], signal };
+it.each([0, 1])(
+  "removes either of two shipped T3 mods while the other stays (%i)",
+  async (removed) => {
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-pair-"));
+    const mods = await Promise.all(
+      ["agent-inbox", "simple-sidebar"].map(async (id) => ({
+        id,
+        name: id,
+        patch: await NodeFSP.readFile(
+          new URL(`../../../../agent-native/upstream/mods/t3/${id}/changes.patch`, import.meta.url),
+          "utf8",
+        ),
+      })),
+    );
+    const patches = mods.map((mod) => mod.patch);
+    const { engine } = await setup(root.path, undefined, sourceOf(patches));
+    const { signal } = new AbortController();
+    for (const [i, mod] of mods.entries()) {
+      await engine.applyReviewed({ operation: "install", patches: [mod], signal });
+      expect(await engine.installedPatches(patches)).toEqual(patches.slice(0, i + 1));
+    }
+    const other = mods[1 - removed]!;
+    const change = { patches: [mods[removed]!], installed: [other.patch], signal };
     await engine.applyReviewed({ ...change, operation: "remove" });
     expect(await engine.installedPatches(patches)).toEqual([other.patch]);
     await engine.applyReviewed({ operation: "undo", patches: [], signal });
     expect(await engine.installedPatches(patches)).toEqual(patches);
-  }
-});
+  },
+);
 
 it("recovers an exact interrupted install on restart but never cleans a later user edit", async () => {
   await using root = await NodeFSP.mkdtempDisposable(

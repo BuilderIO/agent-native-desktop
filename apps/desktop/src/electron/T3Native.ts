@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeCrypto from "node:crypto";
 import { runBundleCommand as run } from "./T3BundleCommand.ts";
+import { editionServer } from "./T3Server.ts";
 
 import { titlebarControlsCss } from "./T3StandaloneMain.ts";
 import { macCliBins } from "./T3MacAgents.ts";
@@ -208,6 +209,7 @@ export async function nativeArchive(
       ].join("\n"),
     ),
   );
+  const modded = await editionServer(clientDir);
   if (clientDir) {
     async function pack(dir: string): Promise<Entry> {
       const files: Record<string, Entry> = Object.create(null);
@@ -216,12 +218,15 @@ export async function nativeArchive(
         const stat = await NodeFSP.lstat(file);
         if (stat.isDirectory()) files[name] = await pack(file);
         else if (stat.isFile()) files[name] = append(await NodeFSP.readFile(file));
-        else throw new Error("Expected regular files in kept T3 client.");
+        else throw new Error("Expected regular files in the kept T3 edition.");
       }
       return { files };
     }
     const replacement = await pack(clientDir);
     if (!replacement.files?.["index.html"]?.size) throw new Error("Missing T3 client index.");
+    // The release's other server files and native packages stay. The edition's entry points replace
+    // the stock ones, and its chunks have their own content-hashed names.
+    if (modded) Object.assign(find("apps/server/dist").files!, (await pack(modded)).files);
     Object.assign(find("apps/server/dist").files!, { client: replacement });
   }
   const json = Buffer.from(JSON.stringify(header));

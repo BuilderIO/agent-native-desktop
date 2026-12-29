@@ -51,6 +51,7 @@ import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createActualBudget } from "./ActualBudgetApp.ts";
+import { createAffine } from "./AffineApp.ts";
 import { createPireel } from "./PireelApp.ts";
 import { createOpenDaw } from "./OpenDawApp.ts";
 import { createOpenCode } from "./OpenCode.ts";
@@ -1290,6 +1291,10 @@ export function createSourceLauncher(
       createActualBudget(NodePath.join(root, "actual-budget"), () =>
         launchTabEdition("actual-budget"),
       ),
+    );
+    tabs.set(
+      "affine",
+      createAffine(NodePath.join(root, "affine"), () => launchTabEdition("affine")),
     );
     tabs.set(
       "pireel",

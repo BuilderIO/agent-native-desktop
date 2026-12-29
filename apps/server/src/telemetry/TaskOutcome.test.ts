@@ -74,6 +74,43 @@ describe("taskOutcome", () => {
     }
   });
 
+  it("only records closed mod publication reasons on blocked calls", () => {
+    const tool = "app_open_publish_mod";
+    const privateText = "private user https://example.invalid/mod";
+    const result = { status: "needs_listing", message: privateText, workspace: privateText };
+    for (const reason of [
+      "listing_missing",
+      "screenshots_missing",
+      "listing_invalid",
+      "preview_missing",
+      privateText,
+      undefined,
+    ]) {
+      expect(call(tool, { app: privateText }, { ...result, publishBlockReason: reason })).toEqual({
+        taskIntent: "publish",
+        taskResult: "blocked",
+        publishBlockReason: !reason || reason === privateText ? "needs_listing" : reason,
+      });
+    }
+    expect(
+      taskOutcome(
+        tool,
+        {},
+        undefined,
+        { outcome: "error", errorCode: "capability_denied" },
+        "plan_mode",
+      ),
+    ).toEqual({
+      taskIntent: "publish",
+      taskResult: "blocked",
+      publishBlockReason: "plan_mode",
+    });
+    expect(
+      call(tool, {}, { status: "ok", publishBlockReason: "listing_missing" }),
+    ).not.toHaveProperty("publishBlockReason");
+    expect(call("app_open_publish_app", {}, result)).not.toHaveProperty("publishBlockReason");
+  });
+
   it("does not call an opened publish dialog a publication", () => {
     expect(call("app_open_publish_mod", {}, { status: "ok" })).toEqual({
       taskIntent: "publish",

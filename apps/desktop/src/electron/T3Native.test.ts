@@ -78,6 +78,23 @@ it("retains upstream preload and boot, scopes M2 data and includes the kept clie
   await expect(nativeArchive(fixture(), dir.path, dir.path)).rejects.toThrow("regular files");
 });
 
+it("runs a kept edition's own server in place of the release's", async () => {
+  await using dir = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "native-server-"),
+  );
+  const client = NodePath.join(dir.path, "dist");
+  await NodeFSP.mkdir(client);
+  await NodeFSP.mkdir(NodePath.join(dir.path, "server"));
+  await NodeFSP.writeFile(NodePath.join(client, "index.html"), "custom");
+  await NodeFSP.writeFile(NodePath.join(dir.path, "server", "bin.mjs"), "modded server");
+  const { archive } = await nativeArchive(fixture(), dir.path, client, "/fixture/Agent-Native.app");
+  const header = JSON.parse(archive.subarray(16, 16 + archive.readUInt32LE(12)).toString());
+  const dist = header.files.apps.files.server.files.dist.files;
+  const start = 8 + archive.readUInt32LE(4) + Number(dist["bin.mjs"].offset);
+  expect(archive.subarray(start, start + dist["bin.mjs"].size).toString()).toBe("modded server");
+  expect(dist.client.files["index.html"]).toBeDefined();
+});
+
 it("keeps Finder CLI discovery and full titlebar hit targets on every native rebuild", async () => {
   const app = new NodeEvents.EventEmitter();
   const env = { PATH: "/preferred:/usr/bin:/bin", T3CODE_HOME: "" };

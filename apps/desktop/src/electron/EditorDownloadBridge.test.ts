@@ -13,7 +13,7 @@ import {
   watchUnsavedEditors,
 } from "../window/UnsavedEditors.ts";
 import {
-  attachEditorDownloadBridge,
+  attachEditorDownloadBridge as attach,
   formatEditorDownloadDispatchScript,
   parseEditorBlobOriginKey,
   type EditorDownloadFrameLike,
@@ -23,6 +23,10 @@ import {
   type EditorDownloadWebContentsLike,
   type EditorDownloadWindowLike,
 } from "./EditorDownloadBridge.ts";
+
+// SaveWindow.test.ts covers what frames are sent, so the scripts here are only save results.
+const attachEditorDownloadBridge = (...[session, windowFor, deps]: Parameters<typeof attach>) =>
+  attach(session, windowFor, { holdOpenWindows: async () => () => {}, ...deps });
 
 class FakeSession extends NodeEvents.EventEmitter implements EditorDownloadSessionLike {
   readonly storagePath: string | null;
@@ -465,6 +469,36 @@ describe("attachEditorDownloadBridge", () => {
     }
     expect(owner.listenerCount("focus")).toBe(0);
     expect(owner.listenerCount("closed")).toBe(0);
+  });
+
+  it("keeps waiting when the app comes back with an Open panel still up", async () => {
+    const dir = await makeTempDir();
+    const target = NodePath.join(dir, "kept.ecproj");
+    const session = new FakeSession(dir);
+    const owner = new FakeWindow(false); // An Open panel has the keyboard.
+    const showSaveDialog = vi.fn(async () => ({ canceled: false, filePath: target }));
+    stoppers.push(attachEditorDownloadBridge(session, () => owner, { showSaveDialog }));
+    const exec = vi.fn().mockResolvedValue(undefined);
+    const origin = "t3code://effectcraft.artcraft.invalid/";
+    const item = new FakeDownloadItem(`blob:${origin}save`, "kept.ecproj", "KEPT");
+    session.emit("will-download", {}, item, {
+      isDestroyed: () => false,
+      mainFrame: { framesInSubtree: [{ url: origin, executeJavaScript: exec }] },
+    });
+    item.finish("completed");
+    await vi.waitFor(() => expect(owner.listenerCount("focus")).toBe(1));
+
+    // Switching apps and back: macOS sends the event, but the panel still has the keyboard. A Save
+    // window requested now would never appear, and every later save would wait behind it.
+    owner.emit("focus");
+    await Promise.resolve();
+    expect(owner.listenerCount("focus")).toBe(1);
+    expect(showSaveDialog).not.toHaveBeenCalled();
+
+    owner.focused = true; // The panel closes, with no event.
+    await vi.waitFor(() => expect(exec).toHaveBeenCalledOnce());
+    expect(showSaveDialog).toHaveBeenCalledOnce();
+    expect(await NodeFSP.readFile(target, "utf8")).toBe("KEPT");
   });
 
   it("opens no Save window for a waiting save after its work is discarded", async () => {
