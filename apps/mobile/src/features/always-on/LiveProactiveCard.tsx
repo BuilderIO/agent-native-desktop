@@ -1,6 +1,10 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isWorkflowSuggestion } from "@t3tools/shared/workflowDiscovery";
-import type { AlwaysOnFeedItem, AlwaysOnFeedItemId, AlwaysOnState } from "@t3tools/contracts";
+import type {
+  AlwaysOnFeedItem,
+  AlwaysOnFeedItemId,
+  AlwaysOnState,
+} from "@t3tools/contracts/alwaysOn";
 
 import { useEnvironmentQuery } from "../../state/query";
 import { serverEnvironment } from "../../state/server";

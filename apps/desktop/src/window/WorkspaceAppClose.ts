@@ -120,11 +120,12 @@ export async function closeWorkspaceGuests(owner?: BrowserWindow): Promise<boole
 export function protectWorkspaceWindowClose(
   window: BrowserWindow,
   confirmDiscard?: (window: BrowserWindow) => Promise<boolean>,
+  shouldCheck: () => boolean = () => true,
 ): void {
   let checking = false;
   let released = false;
   window.on("close", (event) => {
-    if (released) return;
+    if (released || !shouldCheck()) return;
     if (!confirmDiscard && !hasWorkspaceGuests(window)) return;
     event.preventDefault();
     if (checking) return;

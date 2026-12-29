@@ -1,4 +1,4 @@
-import type { PendingAppActionApproval } from "@t3tools/contracts";
+import type { PendingAppActionApproval } from "@t3tools/contracts/agentNativeApps";
 
 const approvalWords = (text: string) =>
   text

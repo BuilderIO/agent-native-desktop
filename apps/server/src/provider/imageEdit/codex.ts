@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Detached process group cancellation and O_NOFOLLOW descriptor checks need the native APIs.
-import type { CodexSettings, ImageEditError } from "@t3tools/contracts";
+import type { CodexSettings } from "@t3tools/contracts/settings";
+import type { ImageEditError } from "@t3tools/contracts/environmentHttp";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Effect from "effect/Effect";
 import * as NodeChildProcess from "node:child_process";

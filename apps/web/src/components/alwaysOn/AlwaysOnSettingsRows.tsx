@@ -1,9 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  AlwaysOnCardPattern,
-  AlwaysOnSlackWatchChannel,
-  EnvironmentId,
-} from "@t3tools/contracts";
+import type { AlwaysOnCardPattern, AlwaysOnSlackWatchChannel } from "@t3tools/contracts/alwaysOn";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
 import { type ReactNode, useState } from "react";
 

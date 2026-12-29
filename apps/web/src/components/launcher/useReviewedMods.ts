@@ -4,8 +4,8 @@ import type {
   ReviewedCommand,
   ReviewedSnapshot,
   ReviewedFailure,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reviewedMods";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useRouter } from "@tanstack/react-router";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { removeWithRecovery, type RemovalStatus } from "./removalRecovery";

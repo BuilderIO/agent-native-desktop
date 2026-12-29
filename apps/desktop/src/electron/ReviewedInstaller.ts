@@ -9,7 +9,7 @@ import type {
   ReviewedCommand,
   ReviewedFailure,
   ReviewedSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/reviewedMods";
 import {
   type createReviewedJobStore,
   type ReviewedDiagnosisThread,

@@ -1,4 +1,4 @@
-import type { EditPhoneApp, PhoneAppChat } from "@t3tools/contracts";
+import type { EditPhoneApp, PhoneAppChat } from "@t3tools/contracts/desktopHandoff";
 import { LAUNCHER_PHONE_EDIT_CHANNEL } from "../channels.ts";
 // oxlint-disable effecttsgo/node-builtin-import -- Locates the state directory beside the launcher cache.
 import { jspaintRelease, jspaintSource } from "@agent-native/shell/jspaintSource";

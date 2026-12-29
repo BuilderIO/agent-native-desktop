@@ -1,4 +1,4 @@
-import type { DesktopPreviewAccount } from "@t3tools/contracts";
+import type { DesktopPreviewAccount } from "@t3tools/contracts/ipc";
 import type { WebContents } from "electron";
 
 /** An unreadable or malformed answer is "unavailable", never "signed-out". */

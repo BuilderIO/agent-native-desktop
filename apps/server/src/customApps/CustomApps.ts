@@ -30,7 +30,7 @@ import {
   type CustomAppStatusResult,
   type CustomAppTransferModResult,
   type InstalledMod,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/customApps";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { mergeModPrivacy, scanModText, scanPatchPrivacy } from "@t3tools/shared/modPrivacy";
 import * as Context from "effect/Context";

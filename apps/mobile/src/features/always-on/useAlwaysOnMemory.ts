@@ -4,7 +4,8 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { AlwaysOnMemoryUnavailableReason, EnvironmentId } from "@t3tools/contracts";
+import type { AlwaysOnMemoryUnavailableReason } from "@t3tools/contracts/alwaysOn";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
 import { use, type ComponentProps } from "react";
 

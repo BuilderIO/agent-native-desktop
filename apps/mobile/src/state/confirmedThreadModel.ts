@@ -1,5 +1,6 @@
 import * as Option from "effect/Option";
-import type { EnvironmentId, ModelSelection, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 
 import { appAtomRegistry } from "./atom-registry";
 import { environmentShell } from "./shell";

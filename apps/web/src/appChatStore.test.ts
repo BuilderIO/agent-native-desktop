@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vite-plus/test";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 const shell = vi.hoisted(() => ({
   mode: "panel" as "panel" | "fullPage",

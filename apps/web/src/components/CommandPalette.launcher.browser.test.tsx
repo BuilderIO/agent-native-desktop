@@ -1,4 +1,4 @@
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { GTProvider } from "gt-react";
 import { closeConnectAi, readConnectAi } from "~/lib/connectAi";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
