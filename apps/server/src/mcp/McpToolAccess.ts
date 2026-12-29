@@ -128,7 +128,7 @@ const refuseReadOnlyClient = McpInvocationContext.McpInvocationContext.pipe(
           new OrchestratorMcpFailure({
             code: "capability_denied",
             message:
-              "This tool changes the environment, and this MCP client was approved for read-only access.",
+              "This tool changes the environment, and this MCP client was approved for read-only access. Ask the person to use a chat with write access.",
           }),
         )
       : Effect.void,
