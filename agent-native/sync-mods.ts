@@ -2,7 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
-import { promoSources, syncStorePromos } from "./sync-store-promos.ts";
+import { syncStorePromos } from "./sync-store-promos.ts";
 
 const root = import.meta.dirname;
 const pin = NodePath.join(root, "mods/revision");
@@ -15,7 +15,7 @@ const marker = NodePath.join(target, ".revision");
 const hasSources = (dir: string) =>
   [
     "mods/source-lock.json",
-    "store-promos.json",
+    "packages/mods/desktop/store/app-gallery.json",
     "packages/mods/desktop/transaction.ts",
     "packages/mods/desktop/store/storeSearchIndex.json",
     "packages/mods/desktop/localWeb/types.ts",
@@ -45,7 +45,6 @@ if (
       "set",
       "--no-cone",
       "/mods/",
-      ...promoSources,
       "/packages/mods/desktop/",
       "/packages/mods/src/native-apps.ts",
       "/packages/mods/src/modSafety.ts",
@@ -58,7 +57,7 @@ if (
     );
     git("fetch", "--quiet", "--filter=blob:none", "--no-tags", "--depth=1", "origin", revision);
     git("checkout", "--quiet", "--detach", revision);
-    await syncStorePromos(stage, git);
+    syncStorePromos(stage, git);
     NodeFS.rmSync(NodePath.join(stage, ".git"), { recursive: true });
     if (!hasSources(stage)) throw new Error("Incomplete Agent Native mod snapshot");
     NodeFS.writeFileSync(NodePath.join(stage, ".revision"), revision);

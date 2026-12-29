@@ -1,11 +1,12 @@
-import { appPromo } from "./storeAppPromos";
+import { appPromo, appSlides, type AppSlide } from "./storeAppPromos";
 import { StoreVideo, type StoreClip } from "./StoreVideo";
 import { StoreTitle } from "./StoreTitle";
 import { StoreHighlights } from "./StoreHighlights";
 import { useGT } from "gt-react";
-import { ChevronLeftIcon, ChevronRightIcon, Maximize2Icon } from "lucide-react";
+import { ChevronLeftIcon, ChevronRightIcon, Maximize2Icon, PlayIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { cn } from "~/lib/utils";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { Button } from "../ui/button";
 import { Dialog, DialogPopup, DialogTitle, DialogTrigger } from "../ui/dialog";
 import { descriptionFor } from "./storeDescriptions";
@@ -188,43 +189,13 @@ export function galleryImages(id: string) {
 
 export function StoreGallery({ id, name }: { readonly id: string; readonly name: string }) {
   const images = galleries.get(id);
-  const promo = appPromo(id);
   const gt = useGT();
   const description = descriptionFor(id);
   return (
     <>
-      {images ? (
-        <ScreenshotGallery key={id} name={name} images={images} video={promo} variant="app" />
-      ) : promo ? (
-        <StoreVideo clip={promo} poster={promo.poster} alt={promo.alt} />
-      ) : null}
-      {promo && promo.credits.length > 0 && (
-        <div className="text-xs leading-relaxed text-muted-foreground">
-          {promo.credits.map(({ text, href, license }) => (
-            <span key={text} className="not-last:after:content-['·'] not-last:after:mx-1">
-              {href ? (
-                <a
-                  className="hover:underline"
-                  href={new URL(href, "https://www.agent-native.com").href}
-                  target="_blank"
-                  rel="noreferrer"
-                >
-                  {text}
-                </a>
-              ) : (
-                text
-              )}
-              {license && (
-                <a className="ms-1 underline" href={license.href} target="_blank" rel="noreferrer">
-                  {license.name}
-                </a>
-              )}
-            </span>
-          ))}
-        </div>
-      )}
+      <AppGallery key={id} id={id} name={name} images={images ?? []} />
       {description ? (
-        <section className={images ? "space-y-2 pt-2" : "space-y-2"}>
+        <section className="space-y-2 pt-5">
           <h2 className="text-lg font-semibold tracking-tight">
             <StoreTitle>{gt`About ${{ name }}`}</StoreTitle>
           </h2>
@@ -238,39 +209,22 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
   );
 }
 
-export function ScreenshotGallery({
+function GalleryPopup({
   name,
   images,
-  video,
-  heading,
-  badge,
-  stacked = false,
-  variant = "mod",
+  active,
+  setIndex,
+  label,
 }: {
-  readonly name: string;
-  readonly images: readonly string[];
-  readonly video?: (StoreClip & { poster?: string; alt?: string }) | undefined;
-  readonly badge?: ReactNode;
-  readonly stacked?: boolean | undefined;
-  readonly heading?: string | undefined;
-  readonly variant?: "app" | "mod";
+  name: string;
+  images: readonly string[];
+  active: number;
+  setIndex: (i: number) => void;
+  label: (i: number) => string;
 }) {
   const gt = useGT();
-  const [index, setIndex] = useState(0);
-  const [expanded, setExpanded] = useState(false);
-  if (!images.length) return null;
-  const mod = variant === "mod";
-  const collapsed = stacked && !expanded && images.length > 2;
   const multiple = images.length > 1;
-  const active = index < images.length ? index : 0;
   const move = (delta: number) => setIndex((active + delta + images.length) % images.length);
-  const label = (i: number) => {
-    if (!mod && images[i] === clipsChapters) return name + " · " + gt`Copy chapters`;
-    if (!mod && images[i] === clipsLoop) return name + " · " + gt`Loop selection`;
-    return mod && !multiple
-      ? name
-      : gt`${{ name }} screenshot ${{ number: i + 1 }} of ${{ count: images.length }}`;
-  };
   function keys(event: React.KeyboardEvent) {
     if (!multiple || event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
@@ -303,19 +257,59 @@ export function ScreenshotGallery({
     </div>
   ) : null;
   return (
+    <DialogPopup className="w-fit max-w-[95vw]" onKeyDown={keys}>
+      <div className="space-y-3 p-4">
+        <div className="pr-8">
+          <DialogTitle>
+            <StoreTitle>{name}</StoreTitle>
+          </DialogTitle>
+        </div>
+        <img
+          src={images[active]}
+          alt={label(active)}
+          className="mx-auto max-h-[min(78vh,calc(100dvh-10rem))] max-w-[min(90vw,calc(100vw-3rem))] rounded-md object-contain"
+        />
+        {controls}
+      </div>
+    </DialogPopup>
+  );
+}
+
+export function ScreenshotGallery({
+  name,
+  images,
+  video,
+  heading,
+  badge,
+  stacked = false,
+}: {
+  readonly name: string;
+  readonly images: readonly string[];
+  readonly video?: (StoreClip & { poster?: string; alt?: string }) | undefined;
+  readonly badge?: ReactNode;
+  readonly stacked?: boolean | undefined;
+  readonly heading?: string | undefined;
+}) {
+  const gt = useGT();
+  const [index, setIndex] = useState(0);
+  const [expanded, setExpanded] = useState(false);
+  if (!images.length) return null;
+  const collapsed = stacked && !expanded && images.length > 2;
+  const multiple = images.length > 1;
+  const active = index < images.length ? index : 0;
+  const label = (i: number) =>
+    !multiple
+      ? name
+      : gt`${{ name }} screenshot ${{ number: i + 1 }} of ${{ count: images.length }}`;
+  return (
     <div
       className="@container min-w-0 max-w-full space-y-2"
       role="group"
       aria-label={gt`Screenshots`}
     >
-      {(!mod || heading) && (
+      {heading && (
         <h2 className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-lg font-semibold tracking-tight text-balance">
-          <StoreTitle>{heading ?? gt`Screenshots`}</StoreTitle>
-          {!mod && (
-            <span className="text-sm font-normal whitespace-nowrap text-muted-foreground tabular-nums">
-              {heading && gt`Screenshots`} ({images.length})
-            </span>
-          )}
+          <StoreTitle>{heading}</StoreTitle>
         </h2>
       )}
       <Dialog>
@@ -385,22 +379,209 @@ export function ScreenshotGallery({
             {gt`Show more`}
           </Button>
         )}
-        <DialogPopup className="w-fit max-w-[95vw]" onKeyDown={keys}>
-          <div className="space-y-3 p-4">
-            <div className="pr-8">
-              <DialogTitle>
-                <StoreTitle>{name}</StoreTitle>
-              </DialogTitle>
-            </div>
-            <img
-              src={images[active]}
-              alt={label(active)}
-              className="mx-auto max-h-[min(78vh,calc(100dvh-10rem))] max-w-[min(90vw,calc(100vw-3rem))] rounded-md object-contain"
-            />
-            {controls}
-          </div>
-        </DialogPopup>
+        <GalleryPopup
+          name={name}
+          images={images}
+          active={active}
+          setIndex={setIndex}
+          label={label}
+        />
       </Dialog>
+    </div>
+  );
+}
+
+export function AppGallery({
+  id,
+  name,
+  images,
+}: {
+  id?: string;
+  name: string;
+  images: readonly string[];
+}) {
+  const gt = useGT();
+  const [selected, select] = useState<string>();
+  const [creditsOpen, setCreditsOpen] = useState(false);
+  const [failed, setFailed] = useState<string[]>([]);
+  const promo = id && appPromo(id);
+  const local: AppSlide[] = images.map((src, i) => ({
+    src,
+    alt:
+      src === clipsChapters
+        ? name + " · " + gt`Copy chapters`
+        : src === clipsLoop
+          ? name + " · " + gt`Loop selection`
+          : gt`${{ name }} screenshot ${{ number: i + 1 }} of ${{ count: images.length }}`,
+  }));
+  if (promo)
+    local.unshift({ src: promo.poster, alt: promo.alt, clip: promo, credits: promo.credits });
+  const shared = id && navigator.onLine ? appSlides(id) : undefined;
+  const available = shared?.filter((item) => !failed.includes(item.src));
+  const slides = available?.length ? available : local;
+  const slide = slides.find((item) => item.src === selected) ?? slides[0];
+  if (!slide) return null;
+  const pictures = slides.filter((item) => !item.clip);
+  const multiple = slides.length > 1;
+  function unavailable(src: string) {
+    if (slides !== local)
+      setFailed((previous) => (previous.includes(src) ? previous : [...previous, src]));
+  }
+  return (
+    <div
+      className="@container min-w-0 max-w-full space-y-3"
+      role="group"
+      aria-label={gt`Screenshots`}
+    >
+      <Dialog>
+        <div
+          className={cn(
+            "grid min-w-0 items-start gap-3",
+            multiple && "@min-[640px]:grid-cols-[minmax(0,1fr)_min(20%,11rem)] @min-[640px]:gap-4",
+          )}
+        >
+          <div className="mx-auto grid w-full max-w-[960px] min-w-0 place-items-center rounded-xl">
+            {slide.clip ? (
+              <div className="w-full rounded-[inherit]" style={{ maxWidth: slide.clip.width }}>
+                <StoreVideo
+                  key={slide.clip.src}
+                  clip={slide.clip}
+                  poster={slide.src}
+                  alt={slide.alt}
+                />
+              </div>
+            ) : (
+              <DialogTrigger
+                render={
+                  <button
+                    type="button"
+                    className="group relative w-full cursor-zoom-in rounded-[inherit] focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+                  />
+                }
+                aria-label={gt`Enlarge ${{ name: slide.alt }}`}
+              >
+                <img
+                  src={slide.src}
+                  alt={slide.alt}
+                  width={slide.width}
+                  height={slide.height}
+                  onError={() => unavailable(slide.src)}
+                  className="mx-auto block max-h-[70vh] w-full rounded-[inherit] object-contain"
+                />
+                <span className="absolute right-3 bottom-3 rounded-full bg-black/70 p-2 text-white opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">
+                  <Maximize2Icon className="size-4" />
+                </span>
+              </DialogTrigger>
+            )}
+          </div>
+          {multiple && (
+            <div className="flex flex-wrap gap-2.5 @min-[640px]:flex-col @min-[640px]:flex-nowrap @min-[640px]:gap-2">
+              {slides.map((item, i) => (
+                <button
+                  key={item.src}
+                  type="button"
+                  aria-label={item.alt}
+                  aria-pressed={item === slide}
+                  className="relative w-[calc((100%-1.25rem)/3)] max-w-28 cursor-pointer rounded-md p-1 hover:inset-ring hover:inset-ring-muted-foreground focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ring aria-pressed:inset-ring-2 aria-pressed:inset-ring-foreground @min-[640px]:w-full @min-[640px]:max-w-none"
+                  onClick={() => select(item.src)}
+                  onKeyDown={(event) => {
+                    if (event.altKey || event.metaKey || event.ctrlKey) return;
+                    const delta =
+                      event.key === "ArrowRight" || event.key === "ArrowDown"
+                        ? 1
+                        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+                          ? -1
+                          : 0;
+                    if (!delta) return;
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const next = (i + delta + slides.length) % slides.length;
+                    select(slides[next]!.src);
+                    const target = event.currentTarget.parentElement?.children[next];
+                    if (target instanceof HTMLElement) target.focus();
+                  }}
+                >
+                  <img
+                    src={item.src}
+                    alt=""
+                    onError={() => unavailable(item.src)}
+                    className="aspect-[8/5] w-full rounded-[inherit] object-contain"
+                  />
+                  {item.clip && (
+                    <span className="absolute inset-0 grid place-items-center">
+                      <PlayIcon className="size-7 rounded-full bg-black/70 fill-current p-1.5 text-white" />
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+        {!slide.clip && (
+          <GalleryPopup
+            name={name}
+            images={pictures.map((item) => item.src)}
+            active={pictures.indexOf(slide)}
+            setIndex={(i) => select(pictures[i]!.src)}
+            label={(i) => pictures[i]!.alt}
+          />
+        )}
+      </Dialog>
+      {slide.credits && slide.credits.length > 0 && (
+        <Popover key={slide.src} open={creditsOpen} onOpenChange={setCreditsOpen}>
+          <PopoverTrigger
+            openOnHover
+            onFocus={(event) => {
+              if (event.currentTarget.matches(":focus-visible")) setCreditsOpen(true);
+            }}
+            render={<Button variant="ghost-subtle" size="xs" />}
+          >
+            {gt`Image credits`}
+          </PopoverTrigger>
+          <PopoverPopup
+            width="md"
+            padding="compact"
+            align="start"
+            side="top"
+            initialFocus={false}
+            aria-label={gt`Image credits`}
+          >
+            <ul className="space-y-2 text-xs leading-relaxed wrap-anywhere">
+              {slide.credits.map(({ text, href, license }) => (
+                <li key={text}>
+                  {href ? (
+                    <a
+                      className="underline underline-offset-2"
+                      href={new URL(href, "https://www.agent-native.com").href}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {text}
+                    </a>
+                  ) : (
+                    text
+                  )}
+                  {license && (
+                    <a
+                      className="ms-1 underline"
+                      href={license.href}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      {license.name}
+                    </a>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </PopoverPopup>
+        </Popover>
+      )}
+      {slide.notes?.map((note) => (
+        <p key={note} className="text-xs text-muted-foreground">
+          {note}
+        </p>
+      ))}
     </div>
   );
 }

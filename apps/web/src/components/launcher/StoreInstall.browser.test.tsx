@@ -275,6 +275,7 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     const get = screen.getByRole("button", { name: "Get Excalidraw", exact: true });
     await expect.element(get.first()).toBeVisible();
     expect(get.first().element().textContent?.trim()).toBe("Get");
+    using _offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await screen
       .getByRole("button", { name: /^Excalidraw .*Sketch diagrams and whiteboards/ })
       .click();
@@ -297,6 +298,7 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
     await expect.element(hosted).not.toBeInTheDocument();
     await expect.element(get).toBeVisible();
     await expect.element(screen.getByRole("tab", { name: "Mods" })).toBeVisible();
+    await page.getByRole("button", { name: "Excalidraw screenshot 1 of 2", exact: true }).click();
     await page.getByRole("button", { name: /Enlarge Excalidraw screenshot 1/ }).click();
     const dialog = page.getByRole("dialog");
     await expect.element(dialog).toBeVisible();
@@ -308,6 +310,7 @@ it("gets Excalidraw by building its local edition, then labels it by its live ed
       .toHaveAttribute("alt", "Excalidraw screenshot 2 of 2");
     await userEvent.keyboard("{Escape}");
     await expect.element(dialog).not.toBeInTheDocument();
+    _offline.mockRestore();
     await get.click();
     await vi.waitFor(() => expect(activeEditor()).toBe(app.id));
     expect(source).toHaveBeenCalledWith({

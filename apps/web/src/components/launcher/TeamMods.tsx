@@ -107,9 +107,7 @@ function TeamCard({
       {howToTry ? (
         <p className="text-muted-foreground text-xs">{gt`Try it: ${{ text: howToTry }}`}</p>
       ) : null}
-      {images?.length ? (
-        <ScreenshotGallery name={listing.title} images={images} variant="mod" />
-      ) : null}
+      {images?.length ? <ScreenshotGallery name={listing.title} images={images} /> : null}
       {listing.tags?.length ? (
         <div className="flex flex-wrap gap-1">
           {listing.tags.map((tag) => (

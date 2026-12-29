@@ -166,12 +166,6 @@ export function modScreenshots(id: string): readonly string[] {
 
 export function ModScreenshot({ id, name }: { id: string; name: string }) {
   return (
-    <ScreenshotGallery
-      video={modVideo(id)}
-      key={id}
-      name={name}
-      images={modScreenshots(id)}
-      variant="mod"
-    />
+    <ScreenshotGallery video={modVideo(id)} key={id} name={name} images={modScreenshots(id)} />
   );
 }
