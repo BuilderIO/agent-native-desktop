@@ -229,7 +229,6 @@ import {
   buildLinkedThreadActionItems,
   buildCommandPaletteRows,
   enumerateCommandPaletteItems,
-  newThreadNoProjectIndex,
   findHighlightedCommandPaletteItem,
   type CommandPaletteActionItem,
   type CommandPaletteOpenIntent,
@@ -268,6 +267,7 @@ import {
 } from "./CommandPaletteLookups";
 import {
   buildNewThreadInProjectItems,
+  NEW_THREAD_NO_PROJECT_VALUE,
   buildProjectSearchItems,
 } from "./CommandPaletteProjectItems";
 import {
@@ -356,8 +356,6 @@ function openIntentView(
       return null;
   }
 }
-
-const NEW_THREAD_NO_PROJECT_VALUE = "new-thread-in:no-project";
 
 // A sync IPC read, so it runs once: switching frontends always reloads the window.
 let runningCustomFrontend: boolean | undefined;
@@ -1150,52 +1148,31 @@ function OpenCommandPaletteDialog(props: {
     true,
   );
 
+  const currentProjectEntry =
+    currentProjectId === null ? undefined : projectPickerEntries.find((entry) => entry.isPreferred);
   const openingOrderThreadItems = useOrderWhileOpen(
-    (() => {
-      const isScratch = (project: CommandPaletteProject) =>
-        isScratchProject(project, scratchWorkspaceRootFor(project.environmentId));
-      const currentEntry =
-        currentProjectId === null
-          ? undefined
-          : projectPickerEntries.find((entry) => entry.isPreferred);
-      const projectItems = buildNewThreadInProjectItems({
-        projects: pickerProjects.filter((project) => !isScratch(project)),
-        currentProjectKey: currentEntry
-          ? `${currentEntry.targetProject.environmentId}:${currentEntry.targetProject.id}`
-          : null,
-        projectGroupByTargetKey,
-        locationByEnvironmentId: projectEnvironmentLocationById,
-        pin: projectPin,
-        runProject: async (project) => {
-          await handleNewThread(scopeProjectRef(project.environmentId, project.id));
-        },
-      });
-      if (scratchTargetEnvironmentId === null) return projectItems;
-
-      const noProjectIndex = newThreadNoProjectIndex(
-        projectPickerEntries.map(({ group, targetProject, isPreferred }) => ({
-          isScratch: isScratchProject(
-            targetProject,
-            scratchWorkspaceRootFor(targetProject.environmentId),
-          ),
-          pinned: group.pinned,
-          isPreferred,
-        })),
-      );
-      return [
-        ...projectItems.slice(0, noProjectIndex),
-        {
-          kind: "action" as const,
-          value: NEW_THREAD_NO_PROJECT_VALUE,
-          searchTerms: ["no project", "without project", "none"],
-          title: gt`New chat`,
-          icon: <MessageSquareDashedIcon className={ITEM_ICON_CLASS} />,
-          shortcutCommand: "chat.newWithoutProject" as const,
-          run: () => startScratchThread(scratchTargetEnvironmentId),
-        },
-        ...projectItems.slice(noProjectIndex),
-      ];
-    })(),
+    buildNewThreadInProjectItems({
+      entries: projectPickerEntries,
+      isScratch: (project) =>
+        isScratchProject(project, scratchWorkspaceRootFor(project.environmentId)),
+      currentProjectKey: currentProjectEntry
+        ? `${currentProjectEntry.targetProject.environmentId}:${currentProjectEntry.targetProject.id}`
+        : null,
+      projectGroupByTargetKey,
+      locationByEnvironmentId: projectEnvironmentLocationById,
+      pin: projectPin,
+      runProject: async (project) => {
+        await handleNewThread(scopeProjectRef(project.environmentId, project.id));
+      },
+      noProject:
+        scratchTargetEnvironmentId === null
+          ? null
+          : {
+              title: gt`New chat`,
+              shortcutCommand: "chat.newWithoutProject",
+              run: () => startScratchThread(scratchTargetEnvironmentId),
+            },
+    }),
     rowOrderKey("new-thread-in"),
     true,
   );
