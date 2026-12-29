@@ -1,11 +1,18 @@
 import "../../../test/storeAgent";
 import "~/index.css";
+import { editorSourceSpecs } from "@agent-native/shell/editorSources";
 import { sourcePackages } from "@agent-native/shell/sourcePackages";
+import { readStoreLink } from "@t3tools/shared/storeLink";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { render } from "../../../test/render";
+import { act, render } from "../../../test/render";
 import { TooltipProvider } from "../ui/tooltip";
 import { page } from "vite-plus/test/browser";
+import { storeStarterMods } from "../mods/modState";
+import { editorRecommendations } from "./EditorRecommendations";
+import { sidebarListing } from "./SidebarModCard";
+import { rankListingMods } from "./storeCatalogSearch";
+import { appLink, modLink } from "./storeLinks";
 import { LocalWebDetailMods } from "./LocalWebMods";
 import { EditorModStore } from "./EditorModStore";
 import { startAppInstall } from "./installChat";
@@ -14,6 +21,7 @@ import { LauncherHome } from "./LauncherHome";
 import {
   acquire,
   activeEditor,
+  canGet,
   closeEditor,
   editors,
   liveTab,
@@ -552,9 +560,7 @@ it("opens Test ignores from its Store link with the saved toggle", async () => {
     await using screen = await renderStore();
     await expect.element(page.getByRole("heading", { name: "Test ignores" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Manage Test ignores" })).toBeVisible();
-    await expect
-      .element(screen.getByRole("tab", { name: "Mods" }))
-      .toHaveAttribute("aria-selected", "true");
+    await expect.element(screen.getByRole("heading", { name: "Syncthing" }).first()).toBeVisible();
   } finally {
     requestStoreDetail(null);
     source.mockResolvedValue({ apps: [] });
@@ -605,5 +611,120 @@ it.each([
   } finally {
     requestStoreDetail(null);
     source.mockResolvedValue({ apps: [] });
+  }
+});
+
+const openStoreLink = (path: string) =>
+  act(() => requestStoreDetail(readStoreLink("agentnative-app://store/" + path)));
+
+it("opens every app in the Store from its public link", async () => {
+  await using screen = await renderStore();
+  try {
+    for (const app of editors.filter(canGet)) {
+      await openStoreLink("app/" + appLink(app.id)?.split("/").at(-2));
+      await expect
+        .poll(() => screen.container.querySelector("main h1")?.textContent, { message: app.id })
+        .toBe(app.name);
+    }
+    expect(source).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: expect.stringMatching(/Install$|^editorStock$/) }),
+    );
+  } finally {
+    requestStoreDetail(null);
+  }
+});
+
+const reviewedItems = editorSourceSpecs.flatMap((spec) =>
+  [
+    ...(spec.reviewedPatchSha256 ? [{ name: spec.id, sha256: spec.reviewedPatchSha256 }] : []),
+    ...(spec.additionalReviewedPatches ?? []),
+  ].map(({ name, sha256 }) => ({
+    appId: spec.id,
+    id: spec.id + ":" + sha256,
+    name,
+    description: name,
+    installed: false,
+    canUndo: false,
+    phase: "idle" as const,
+  })),
+);
+const plain = ((message: unknown) => String(message)) as Parameters<typeof rankListingMods>[1];
+const listedMods = [
+  // Univer's two unnamed patches have a card but were never given a public link.
+  ...reviewedItems
+    .map((item) => sidebarListing(item).promoId)
+    .filter((id) => !/^univer:[0-9a-f]{64}$/.test(id)),
+  ...rankListingMods("", plain).map(({ app, modId }) => app.id + ":" + modId),
+  ...editors.flatMap((app) =>
+    editorRecommendations(app.id).map(({ mod }) => app.id + ":" + mod.id),
+  ),
+  ...storeStarterMods.filter((mod) => !mod.requiresCatalog).map((mod) => mod.id),
+];
+const modGroup = (id: string) => id.split(/[:-]/)[0]!;
+
+it.each([...new Set(listedMods.map(modGroup))])(
+  "opens every %s mod from its public link",
+  async (group) => {
+    const mods = listedMods.filter((id) => modGroup(id) === group);
+    if (group === "photocraft") expect(mods).toContain("photocraft-smooth-brush");
+    source.mockReset().mockImplementation(async ({ action }) =>
+      action === "reviewedList"
+        ? { reviewedStatus: { items: reviewedItems, busy: false, canRetry: false } }
+        : {
+            apps: [],
+            base: "base",
+            mods: [],
+            editorPatches: editorSourceSpecs.map(({ id }) => id),
+          },
+    );
+    await using screen = await renderStore();
+    // These two draw their mod cards from the installed app, so here its page is enough.
+    const appPage = { appflowy: "AppFlowy", dbeaver: "DBeaver" }[group];
+    try {
+      for (const id of mods) {
+        const link = modLink(id);
+        await openStoreLink("mod/" + (link && new URL(link).searchParams.get("mod")));
+        await expect
+          .poll(
+            () => [
+              screen.container.querySelector("main h1")?.textContent,
+              ...Array.from(
+                document.querySelectorAll<HTMLElement>("[data-store-mod]"),
+                (card) => card.dataset.storeMod,
+              ),
+            ],
+            { message: id },
+          )
+          .toContain(appPage ?? id);
+      }
+      expect(source).not.toHaveBeenCalledWith(
+        expect.objectContaining({ action: expect.stringMatching(/Install$|^editorStock$/) }),
+      );
+    } finally {
+      requestStoreDetail(null);
+      source.mockReset().mockResolvedValue({ apps: [] });
+    }
+  },
+);
+
+it("says so when a linked app or mod is not in the Store", async () => {
+  await using screen = await renderStore();
+  try {
+    // Anarlog is withheld on purpose; the other link is from a newer website.
+    for (const app of ["anarlog", "not-here-yet"]) {
+      await openStoreLink("app/" + app);
+      await expect.element(screen.getByText("This app isn’t available right now.")).toBeVisible();
+      await expect.element(screen.getByText("Anarlog")).not.toBeInTheDocument();
+    }
+    await openStoreLink("mod/not-here-yet");
+    await expect.element(screen.getByText("This mod isn’t available right now.")).toBeVisible();
+    await screen.getByRole("tab", { name: "Apps" }).click();
+    await expect.element(screen.getByText(/isn’t available right now/)).not.toBeInTheDocument();
+    await openStoreLink("?tab=apps&q=handy");
+    await expect.element(screen.getByRole("searchbox")).toHaveValue("handy");
+    await expect.element(screen.getByRole("button", { name: "Get Handy" })).toBeVisible();
+    await expect.element(screen.getByText(/isn’t available right now/)).not.toBeInTheDocument();
+  } finally {
+    requestStoreDetail(null);
   }
 });
