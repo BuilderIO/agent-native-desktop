@@ -36,6 +36,7 @@ function drawing(url: string, isLoading = false) {
     addElementsFromPasteOrLibrary: insert,
   };
   Object.assign(root, { __reactFiber$test: { return: { stateNode: editor } } });
+  let visibility!: (entries: object[]) => void;
   NodeVM.runInNewContext(excalidrawGuestScript(shell, url)!, {
     window: frame,
     performance,
@@ -53,6 +54,7 @@ function drawing(url: string, isLoading = false) {
     crypto,
     IntersectionObserver: class {
       constructor(report: (entries: object[]) => void) {
+        visibility = report;
         report([{ isIntersecting: true }]);
       }
       observe() {}
@@ -90,6 +92,7 @@ function drawing(url: string, isLoading = false) {
     link,
     storage,
     focus,
+    show: (isIntersecting: boolean) => visibility([{ isIntersecting }]),
     announced: parent.postMessage,
   };
 }
@@ -281,4 +284,31 @@ it("reloads once a field focused for longer than the save window loses focus", (
   vi.advanceTimersByTime(1000);
   expect(local.link.click).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+it("waits for a returning board to become visible before reloading a saved mod", () => {
+  vi.useFakeTimers();
+  const local = drawing(preview);
+  local.show(false);
+  local.probe(shell, "excalidraw:reload-saved");
+  vi.advanceTimersByTime(200);
+  expect(local.link.click).not.toHaveBeenCalled();
+  local.show(true);
+  vi.advanceTimersByTime(500);
+  expect(local.link.click).toHaveBeenCalledOnce();
+});
+
+it("cancels a deferred reload and never reopens a board left hidden", () => {
+  vi.useFakeTimers();
+  for (const cancel of [true, false]) {
+    const local = drawing(preview);
+    local.show(false);
+    local.probe(shell, "excalidraw:reload-saved");
+    if (cancel) local.probe(shell, "excalidraw:cancel-reload");
+    else vi.advanceTimersByTime(7000);
+    local.show(true);
+    vi.advanceTimersByTime(500);
+    expect(local.link.click).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  }
 });

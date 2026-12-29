@@ -169,17 +169,7 @@ it("reloads a clean open Excalidraw onto the saved edition after an in-session U
   const guest = frame.contentWindow!;
   using post = vi.spyOn(guest, "postMessage").mockImplementation((message) => {
     if ((message as { channel?: string }).channel !== "excalidraw:reload-saved") return;
-    // A clean guest accepts the reload, then reports the saved edition painted.
-    queueMicrotask(() => {
-      frame.dispatchEvent(new Event("load"));
-      window.dispatchEvent(
-        new MessageEvent("message", {
-          origin,
-          source: guest,
-          data: { channel: "excalidraw:preview-ready" },
-        }),
-      );
-    });
+    queueMicrotask(() => frame.dispatchEvent(new Event("load")));
   });
   await act(() => screen.container.querySelector("button")!.click());
   await expect.element(screen.getByRole("button", { name: "Up to date" })).toBeVisible();
@@ -187,6 +177,18 @@ it("reloads a clean open Excalidraw onto the saved edition after an in-session U
   await vi.waitFor(() =>
     expect(post).toHaveBeenCalledWith({ channel: "excalidraw:reload-saved" }, origin),
   );
+  // The iframe loads before the board answers the probe in a separate message task.
+  // A chat waiting on this change must not try to capture the old document.
+  expect(host.tab.pendingMods).toEqual(new Set(["excalidraw:clean"]));
+  await act(() => {
+    window.dispatchEvent(
+      new MessageEvent("message", {
+        origin,
+        source: guest,
+        data: { channel: "excalidraw:preview-ready" },
+      }),
+    );
+  });
   await vi.waitFor(() =>
     expect(host.edition).toHaveBeenCalledExactlyOnceWith(
       "excalidraw",

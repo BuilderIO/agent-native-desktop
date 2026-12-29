@@ -96,8 +96,8 @@ export function ExcalidrawEditions({
             frame,
             signal,
             () => {
-              if (!hasPendingGets("excalidraw"))
-                setTabEdition("excalidraw", expected, version, true, reloaded);
+              if (hasPendingGets("excalidraw")) settleTabMods("excalidraw", reloaded);
+              else setTabEdition("excalidraw", expected, version, true, reloaded);
             },
             // The frame now shows the saved edition even if a later Get cancels this wait.
             () => settleTabMods("excalidraw", reloaded),
