@@ -533,7 +533,12 @@ export function createSourceEditions(
     async function snapshot() {
       await checkWorkspace();
       await indexed(["read-tree", revision]);
-      await indexed(["add", "--all", "--force", "--", ...sources]);
+      // Git rejects a pathspec that matches nothing, and not every folder has to exist.
+      const present: string[] = [];
+      for (const path of sources)
+        if ((await indexed(["ls-files", "--cached", "--others", "--", path])).trim())
+          present.push(path);
+      await indexed(["add", "--all", "--force", "--", ...present]);
       return tree();
     }
     async function patch(from: string, to: string) {
