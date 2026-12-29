@@ -1378,7 +1378,12 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("saved follow-up 
     const analytics = yield* AnalyticsService.AnalyticsService;
     return yield* analytics.record(PRECISION_SHADOW_EVENT, fields, { anonymous: true });
   });
-  const pastLongestDelay = TestClock.adjust("2 hours");
+  // Sending needs the install ID, which is read from a real file. Read it before moving the clock,
+  // or a signal due near the end of the two hours is still waiting for it when the server stops.
+  const pastLongestDelay = AnalyticsService.AnalyticsService.pipe(
+    Effect.flatMap((analytics) => analytics.isEnabled),
+    Effect.andThen(TestClock.adjust("2 hours")),
+  );
 
   const setup = Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
