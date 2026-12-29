@@ -36,7 +36,10 @@ it.skipIf(!enabled)(
       for (const phase of ["create", "reopen", "reinstall"]) {
         if (phase === "reinstall") {
           await app.remove();
-          expect((await list()).sort()).toEqual(names.toSorted());
+          // Uninstall drops the downloaded models and keeps the library.
+          expect((await list()).sort()).toEqual(
+            names.filter((name) => !name.endsWith("-models")).toSorted(),
+          );
           await app.install(signal);
         }
         const first = phase === "create";

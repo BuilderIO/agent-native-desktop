@@ -6,9 +6,11 @@ import * as NodePath from "node:path";
 import { createLiveMods, trackedAssets } from "./localWeb/liveMods.ts";
 import { bindAppGateway } from "./AppGateway.ts";
 import {
+  cleanUpImmich,
   IMMICH_VERSION,
   immichDirectory,
   installImmich,
+  removeImmichDownloads,
   startImmichRuntime,
 } from "./ImmichRuntime.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
@@ -72,6 +74,8 @@ export function createImmichApp(base: string, options: { modsRoot?: string | und
     options.modsRoot ??
     NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods/immich");
   const live = createLiveMods();
+  // Best effort: the next Get or Open does the same before it starts anything.
+  void cleanUpImmich(base).catch(() => {});
   const file = NodePath.join(base, "mods.json");
   async function mods() {
     const saved: unknown = await NodeFSP.readFile(file, "utf8").then(
@@ -191,6 +195,10 @@ export function createImmichApp(base: string, options: { modsRoot?: string | und
     start,
     mods,
     setMod,
-    remove: () => NodeFSP.rm(NodePath.join(base, "runtime"), { recursive: true, force: true }),
+    remove: async () => {
+      // Uninstall still works with Docker stopped. The downloads then stay.
+      await removeImmichDownloads(base).catch(() => {});
+      await NodeFSP.rm(NodePath.join(base, "runtime"), { recursive: true, force: true });
+    },
   };
 }

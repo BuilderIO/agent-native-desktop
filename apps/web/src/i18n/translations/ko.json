@@ -13288,6 +13288,8 @@
   "310483454e2e98d1": "Related apps",
   "28fb301aa7e1fe31": "Save or discard your unsaved edits in Custom mods first.",
   "a6968ffe26021fd4": ["Undo ", ["count"], " mods"],
+  "05838d3e84986b19": "Immich를 사용하려면 메모리가 6GB 이상인 컴퓨터가 필요합니다.",
+  "94fd514f1b55380c": "Immich 다운로드를 완료하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요.",
   "99857a9215e7e0e7": ["Uninstall ", ["name"], "?"],
   "9b3047496bbd0e99": "Setting up build tools. Happens once.",
   "8c1f23a259caafd5": ["Last build took ", ["duration"], "."],
