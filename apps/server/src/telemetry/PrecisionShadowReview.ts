@@ -97,6 +97,7 @@ const APP_TOOLS: ReadonlySet<string> = new Set([
   "agent_native_create_content",
   "agent_native_edit_selection",
   "agent_native_update_elements",
+  "agent_native_solid_model",
   "agent_native_set_canvas_background",
 ]);
 

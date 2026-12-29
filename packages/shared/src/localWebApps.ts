@@ -1,6 +1,6 @@
 // Apps the launcher runs from a pinned release inside an isolated tab. Each id has a manifest in
 // apps/desktop/src/electron/localWeb/. Adding an app adds one id here and one manifest there.
-const STATIC_EDITOR_IDS = ["drawdb", "stackedit", "mermaid"] as const;
+const STATIC_EDITOR_IDS = ["drawdb", "stackedit", "mermaid", "chartdb", "mazanoke"] as const;
 export function isStaticEditor(id: string) {
   return STATIC_EDITOR_IDS.some((editor) => editor === id);
 }
