@@ -18,7 +18,7 @@ vi.mock("./reviewedGetQueue", async (load) => ({
 
 it("confirms only the selected mod in a filtered batch and keeps the open drawing loaded", async () => {
   const app = editors.find((editor) => editor.id === "excalidraw")!;
-  const items = (["excalidraw-code", "excalidraw-dark", "excalidraw-slides"] as const).map(
+  const items = (["excalidraw-code", "excalidraw-paste-table", "excalidraw-slides"] as const).map(
     (key) => ({
       id: app.id + ":" + sourcePackages[key].patchId,
       appId: app.id,
@@ -62,13 +62,13 @@ it("confirms only the selected mod in a filtered batch and keeps the open drawin
     const batch = screen.getByRole("list", { name: "Mods in this batch" });
     const undo = screen.getByRole("button", { name: "Undo last change" });
     await expect.element(undo).toHaveTextContent("Undo 3 mods");
-    const manage = batch.getByRole("button", { name: "Manage Fixed Dark Mode" });
+    const manage = batch.getByRole("button", { name: "Manage Paste table" });
     const ask = async () => {
       (manage.element() as HTMLElement).focus();
       await userEvent.keyboard("{Enter}");
       await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
     };
-    const dialog = page.getByRole("alertdialog", { name: "Uninstall Fixed Dark Mode?" });
+    const dialog = page.getByRole("alertdialog", { name: "Uninstall Paste table?" });
     await ask();
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect.element(dialog).not.toBeInTheDocument();

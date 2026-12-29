@@ -782,7 +782,7 @@ it("offers Reopen after updating an open SolidCraft without remounting its docum
 it("shows both installed mods and one preview notice without exposing either update path", async () => {
   const disabledReason = "Keep or discard your preview first.";
   const spec = editorSourceById("excalidraw")!;
-  const dark = spec.additionalReviewedPatches!.find((entry) => entry.name === "Fixed Dark Mode")!;
+  const slides = spec.additionalReviewedPatches!.find((entry) => entry.name === "Present frames")!;
   const code = {
     ...patch("excalidraw"),
     name: spec.name,
@@ -797,9 +797,9 @@ it("shows both installed mods and one preview notice without exposing either upd
   const items = [
     {
       ...code,
-      id: "excalidraw:" + dark.sha256,
-      name: dark.name,
-      description: dark.description,
+      id: "excalidraw:" + slides.sha256,
+      name: slides.name,
+      description: slides.description,
       canUndo: false,
     },
     code,
@@ -819,7 +819,7 @@ it("shows both installed mods and one preview notice without exposing either upd
   await using screen = await render(<Drawer id="excalidraw" />);
   const notice = screen.getByText("Save or discard your unsaved edits in Custom mods first.");
   await expect.element(notice).toHaveLength(1);
-  for (const name of ["Code window", "Fixed Dark Mode"]) {
+  for (const name of ["Code window", "Present frames"]) {
     await expect.element(button("Manage " + name)).toBeDisabled();
   }
   expect(screen.getByText(disabledReason).query()).toBeNull();

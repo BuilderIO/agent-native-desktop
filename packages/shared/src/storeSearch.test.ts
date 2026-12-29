@@ -73,7 +73,7 @@ describe("finding a mod by the problem it solves", () => {
     { modFor: "audacity", name: "Detect plosives", text: "Label pops in a recording" },
     { modFor: "audacity", name: "Tame sibilance", text: "Soften harsh sounds" },
     { modFor: "pireel", name: "Find and replace", text: "Correct a name across captions" },
-    { modFor: "excalidraw", name: "Fixed Dark Mode", text: "Keep ink and photo colors true" },
+    { modFor: "excalidraw", name: "Present frames", text: "Step through frames with arrow keys" },
     { modFor: "univer", name: "Unpivot columns", text: "Month columns into rows" },
     { modFor: "pireel", name: "Import captions", text: "Import subtitles" },
   ];
@@ -81,7 +81,7 @@ describe("finding a mod by the problem it solves", () => {
   it.each([
     ["mic pop finder", "Detect plosives"],
     ["fix my subtitle typos", "Find and replace"],
-    ["make the canvas easier on my eyes at night", "Fixed Dark Mode"],
+    ["turn my whiteboard into a slideshow", "Present frames"],
   ])("returns the existing listing for %s", (query, title) => {
     expect(find(query).map((m) => m.name)).toEqual([title]);
   });

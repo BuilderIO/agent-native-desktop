@@ -95,7 +95,7 @@ it("opens a filtered-out mod from one batch and undoes only the app’s last cha
   const items = (
     [
       ["excalidraw-code", "Code window"],
-      ["excalidraw-dark", "Fixed Dark Mode"],
+      ["excalidraw-paste-table", "Paste table"],
       ["excalidraw-slides", "Present frames"],
     ] as const
   ).map(([key, name]) => ({
@@ -178,10 +178,11 @@ it("finds a mod from a natural request in the existing Store without starting a 
         reviewedStatus: {
           items: [
             {
-              id: "excalidraw:" + sourcePackages["excalidraw-dark"].patchId,
+              id: "excalidraw:" + sourcePackages["excalidraw-paste-table"].patchId,
               appId: "excalidraw",
-              name: "Fixed Dark Mode",
-              description: "Keep ink and photo colors true.",
+              name: "Paste table",
+              description:
+                "Turn copied spreadsheet cells into an editable whiteboard table in one paste.",
               installed: false,
               submitting: false,
               reopenRequired: false,
@@ -197,10 +198,10 @@ it("finds a mod from a natural request in the existing Store without starting a 
   });
   await using screen = await render(
     <GTProvider translations={{ en: {} }} locale="en">
-      <StoreMods query="make the canvas easier on my eyes at night" onManage={vi.fn()} />
+      <StoreMods query="turn copied spreadsheet cells into a table" onManage={vi.fn()} />
     </GTProvider>,
   );
-  await expect.element(screen.getByText("Fixed Dark Mode", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Paste table", { exact: true })).toBeVisible();
   expect(
     source.mock.calls.every(([r]) => r.action === "catalog" || r.action === "reviewedList"),
   ).toBe(true);

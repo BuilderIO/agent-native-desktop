@@ -312,8 +312,9 @@ describe("store search", () => {
 
   it("returns reviewed mods and honors the category filter", () => {
     const [excalidraw] = searchStoreApps("excalidraw", undefined);
-    expect(excalidraw?.mods.join()).toContain("Fixed Dark Mode");
+    expect(excalidraw?.mods.join()).not.toContain("Fixed Dark Mode");
     expect(excalidraw?.mods.join()).toContain("Code window");
+    expect(excalidraw?.mods.join()).toContain("Present frames");
     const [photocraft] = searchStoreApps("photocraft", undefined);
     expect(photocraft?.mods.join()).toContain("Darkroom Layout");
     expect(photocraft?.mods.join()).toContain("History wipe");
