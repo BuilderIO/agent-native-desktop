@@ -300,7 +300,8 @@ describe("request tool activity", () => {
       message: detail + " private@example.org",
     });
     const request = ledger.settle({ ...settled("run-a"), status: "failed", failureReason }, label);
-    expect(request?.failureReason).toBe(expected);
+    const sent = projectEvent("minimal", "provider.request.completed", request)?.properties;
+    expect(sent?.failureReason).toBe(expected);
     expect(JSON.stringify(request)).not.toContain("private@example.org");
   });
 
