@@ -6,7 +6,7 @@ import { useGT } from "gt-react";
 import { useEffect, useRef, useState, useLayoutEffect, useSyncExternalStore } from "react";
 import {
   composerDraftHasUserContent,
-  DraftId,
+  setupDraftId,
   getComposerDraftState,
   useComposerDraftStore,
 } from "~/composerDraftStore";
@@ -73,7 +73,7 @@ function SetupComposer({
   const gt = useGT();
   const { environmentId, serverConfig } = environment;
   const [threadId] = useState(newThreadId);
-  const id = DraftId.make("store-setup:" + environmentId + ":" + appId);
+  const id = setupDraftId(environmentId, appId);
   const composer = useRef<ChatComposerHandle>(null);
   const prompt = useRef("");
   const images = useRef<ChatComposerProps["composerImagesRef"]["current"]>([]);

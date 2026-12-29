@@ -141,7 +141,12 @@ function installFailureText(
   return undefined;
 }
 
-function getCatalogApp(app: ArtcraftApp, router: AnyRouter, showSetup: boolean, repair = false) {
+export function getCatalogApp(
+  app: ArtcraftApp,
+  router: AnyRouter,
+  showSetup: boolean,
+  repair = false,
+) {
   const location = router?.state.location;
   const current = () => router?.state.location === location;
   const install = startCatalogInstall(app.id, current, { router }, repair);

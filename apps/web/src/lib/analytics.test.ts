@@ -328,6 +328,29 @@ describe("desktop client analytics", () => {
     ]);
   });
 
+  it("keeps typed text out of the goals step events", () => {
+    const sent: TelemetryTrackInput[] = [];
+    setDesktopEventTransportForTest((_, input) => sent.push(input));
+    const known = { onboardingGroup: "goals", goal: "diagram", appId: "excalidraw" } as const;
+    trackDesktopEvent("onboarding.first_prompt_sent", { ...known, promptEdited: true }, ENV_ID);
+    const typed = {
+      onboardingGroup: "tax return",
+      goal: "tax return",
+      appId: "tax return",
+      prompt: "tax return",
+      promptEdited: true,
+    };
+    trackDesktopEvent(
+      "onboarding.first_prompt_sent",
+      typed as unknown as ClientTelemetryProperties,
+      ENV_ID,
+    );
+    expect(sent.map((input) => input.properties)).toEqual([
+      { ...known, promptEdited: true },
+      { promptEdited: true },
+    ]);
+  });
+
   it("keeps workspace slugs, encoded profiles and local app identifiers out of events", () => {
     const sent: TelemetryTrackInput[] = [];
     setDesktopEventTransportForTest((_, input) => sent.push(input));

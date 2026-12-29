@@ -18,6 +18,10 @@ export const ClientTelemetryEventName = Schema.Literals([
   "onboarding.app_connect_clicked",
   "onboarding.app_connect_failed",
   "onboarding.completed",
+  "onboarding.goal_selected",
+  "onboarding.app_selected",
+  "onboarding.browse_all_clicked",
+  "onboarding.first_prompt_sent",
   "onboarding.skipped",
   "desktop.app.install_started",
   "desktop.app.installed",
@@ -73,6 +77,30 @@ export const StoreAppViewSource = Schema.Literals([
 ]);
 export type StoreAppViewSource = typeof StoreAppViewSource.Type;
 
+/** Which first-run step an install gets after connecting an AI. Sent only for installs in the test. */
+export const OnboardingGroup = Schema.Literals(["store", "goals"]);
+export type OnboardingGroup = typeof OnboardingGroup.Type;
+
+export const OnboardingGoal = Schema.Literals(["diagram", "photo", "design", "code"]);
+export type OnboardingGoal = typeof OnboardingGoal.Type;
+
+/** The apps the goals step can suggest. */
+export const OnboardingApp = Schema.Literals([
+  "excalidraw",
+  "mermaid",
+  "drawdb",
+  "photocraft",
+  "lightcraft",
+  "squoosh",
+  "figcraft",
+  "opendesign",
+  "openpencil",
+  "code-server",
+  "zed",
+  "ghostty",
+]);
+export type OnboardingApp = typeof OnboardingApp.Type;
+
 export const DownloadReason = Schema.Literals([
   "dns",
   "proxy",
@@ -103,6 +131,9 @@ export const ClientTelemetryProperties = Schema.Struct({
   plan: Schema.optionalKey(bounded(32)),
   alreadyConnected: Schema.optionalKey(Schema.Boolean),
   exploredWithoutAi: Schema.optionalKey(Schema.Boolean),
+  onboardingGroup: Schema.optionalKey(OnboardingGroup),
+  goal: Schema.optionalKey(OnboardingGoal),
+  promptEdited: Schema.optionalKey(Schema.Boolean),
   connectedAppsCount: Schema.optionalKey(NonNegativeNumber),
   appId: Schema.optionalKey(bounded(128)),
   appKind: Schema.optionalKey(bounded(32)),

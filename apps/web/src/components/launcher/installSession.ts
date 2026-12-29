@@ -38,6 +38,7 @@ import {
   subscribeConnectAi,
 } from "~/lib/connectAi";
 import { newMessageId } from "~/lib/utils";
+import { showFirstPrompt } from "~/onboarding/firstPrompt";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { readPrimaryEnvironmentId } from "~/state/environments";
 import { environmentServerConfigsAtom, serverEnvironment } from "~/state/server";
@@ -1694,6 +1695,7 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     }
     item.receipt?.resolve();
     setup?.resolve(outcome);
+    if (outcome === "installed" && owner.ref && !options.modId) showFirstPrompt(appId, owner.ref);
     if (
       owner.ref &&
       (outcome === "installed" || outcome === "reload") &&

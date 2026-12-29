@@ -16,10 +16,13 @@ export function StoreAppPromo({
   app,
   onSelect,
   action,
+  radio = false,
 }: {
   readonly app: ArtcraftApp;
-  readonly onSelect: (trigger: HTMLElement) => void;
+  readonly onSelect?: (trigger: HTMLElement) => void;
   readonly action?: ReactNode;
+  /** One choice in the surrounding RadioGroup, instead of a link to the app's page. */
+  readonly radio?: boolean;
 }) {
   const gt = useGT();
   const resolve = useMessages();
@@ -31,9 +34,8 @@ export function StoreAppPromo({
       icon={<AppTile app={app} />}
       image={featureImage(app.id)}
       pitch={(pitch ? resolve(pitch) : editorTagline(app, resolve)) ?? ""}
-      cta={gt`View app`}
-      ctaVisible={!action}
-      onSelect={onSelect}
+      {...(radio ? { radio } : { cta: gt`View app`, ctaVisible: !action })}
+      {...(onSelect && { onSelect })}
       action={action}
     />
   );

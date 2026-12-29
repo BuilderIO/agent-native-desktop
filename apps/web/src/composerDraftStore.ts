@@ -141,6 +141,9 @@ export type DraftThreadEnvMode = typeof DraftThreadEnvModeSchema.Type;
 
 export const DraftId = Schema.String.pipe(Schema.brand("DraftId"));
 export type DraftId = typeof DraftId.Type;
+/** The message box on an app's setup page, apart from any chat's. */
+export const setupDraftId = (environmentId: EnvironmentId, appId: string) =>
+  DraftId.make("store-setup:" + environmentId + ":" + appId);
 
 const COMPOSER_PERSIST_DEBOUNCE_MS = 300;
 

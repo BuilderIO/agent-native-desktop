@@ -7,6 +7,9 @@ import {
   type ClientTelemetryEventName,
   PublishIntentEntry,
   StoreAppViewSource,
+  OnboardingApp,
+  OnboardingGoal,
+  OnboardingGroup,
   DownloadReason,
   InstallAttempts,
   InstallRecovery,
@@ -160,6 +163,9 @@ const isPublishIntentEntry = Schema.is(PublishIntentEntry);
 const isStoreAppViewSource = Schema.is(StoreAppViewSource);
 const onboardingSources = new Set(["welcome", "settings", "connect_ai"]);
 const onboardingPlans = new Set(["chatgpt", "claude", "builder", "more_providers"]);
+const isOnboardingGroup = Schema.is(OnboardingGroup);
+const isOnboardingApp = Schema.is(OnboardingApp);
+const isOnboardingGoal = Schema.is(OnboardingGoal);
 const isModFailure = Schema.is(ReviewedFailure.fields.kind);
 const isModFailureStage = Schema.is(ReviewedFailureStage);
 const isModFailureCause = Schema.is(ReviewedFailureCause);
@@ -174,6 +180,7 @@ function isReviewedApp(id: string) {
 function isReportableApp(event: ClientTelemetryEventName, id: string, reviewed: boolean) {
   if (id.startsWith("local:") || id.startsWith("anapp-")) return false;
   if (reviewed) return isReviewedApp(id);
+  if (event.startsWith("onboarding.")) return isOnboardingApp(id);
   // A removal names an app the user chose, so only a catalog ID may ride along.
   if (event === "desktop.app.removed") {
     return (
@@ -237,6 +244,8 @@ function sanitizeProperties(
       if (key === "source" && event.startsWith("onboarding.") && !onboardingSources.has(trimmed))
         continue;
       if (key === "plan" && !onboardingPlans.has(trimmed)) continue;
+      if (key === "onboardingGroup" && !isOnboardingGroup(trimmed)) continue;
+      if (key === "goal" && !isOnboardingGoal(trimmed)) continue;
       if (
         key === "source" &&
         event.startsWith("desktop.publish_") &&

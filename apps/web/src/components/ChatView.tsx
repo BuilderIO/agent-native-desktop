@@ -5,6 +5,7 @@ import { isInstallThread } from "./launcher/installSession";
 import { PendingInstalls, isStoreTurn, useHasPendingInstalls } from "./launcher/InstallStatus";
 import { ModChatStatus } from "./launcher/ModActivity";
 import { IS_AGENT_NATIVE } from "../branding";
+import { reportFirstPrompt } from "~/onboarding/firstPrompt";
 import { trackDesktopEvent } from "../lib/analytics";
 import { registerWorkspaceAppChatTarget, type WorkspaceAppChatRequest } from "@agent-native/shell";
 import {
@@ -4082,7 +4083,9 @@ export default function ChatView(props: ChatViewProps) {
       args[0]?.preventDefault();
       if (!(await connectAiBeforeSend())) return false;
     }
+    const text = promptRef.current;
     const sent = await sendWithCurrentProvider(...args);
+    if (sent === true) reportFirstPrompt(routeThreadKey, text);
     if (sent === true && workspaceApp) {
       trackDesktopEvent("desktop.app.chat_sent", { appId: workspaceApp.appId });
     }

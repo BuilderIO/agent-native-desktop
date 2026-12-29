@@ -351,8 +351,9 @@ function installAgent(origin: string, id: string) {
       true,
     );
   document.addEventListener("visibilitychange", refresh);
-  new IntersectionObserver(([entry]) => {
-    visible = !!entry?.isIntersecting;
+  new IntersectionObserver((entries) => {
+    // An app revealed as its install ends reports hidden and shown together. The last one holds.
+    visible = !!entries.at(-1)?.isIntersecting;
     refresh();
   }).observe(document.documentElement);
 }
