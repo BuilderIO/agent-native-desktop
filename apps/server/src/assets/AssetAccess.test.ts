@@ -1276,7 +1276,9 @@ it.layer(layerOrchestrator, { excludeTestServices: true })("AssetAccess", (it) =
       const fileSystem = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
       const root = yield* fileSystem.makeTempDirectoryScoped({ prefix: "t3-asset-deep-" });
-      const directory = path.join(root, ...Array.from({ length: 16 }, () => "d".repeat(200)));
+      // Keep all 16 levels below macOS's 1024-byte path limit, including the temp root.
+      const segment = "d".repeat(HostProcess.Platform.defaultValue() === "darwin" ? 48 : 200);
+      const directory = path.join(root, ...Array.from({ length: 16 }, () => segment));
       yield* fileSystem.makeDirectory(directory, { recursive: true });
       const filePath = path.join(directory, "diagram.png");
       yield* fileSystem.writeFileString(filePath, "png bytes");

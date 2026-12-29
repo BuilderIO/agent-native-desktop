@@ -1849,6 +1849,8 @@ describe("VcsStatusBroadcaster", () => {
         remoteStatusCalls: 0,
         localInvalidationCalls: 0,
         remoteInvalidationCalls: 0,
+        // This fixture feeds directory events. The macOS poller reads HEAD directly.
+        platform: "linux",
         headPath: "/repo/.git/HEAD",
         fileSystem: FileSystem.makeNoop({
           realPath: (target) => Effect.succeed(target),

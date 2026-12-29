@@ -2176,13 +2176,14 @@ it.effect("matches an ASCII query against accented and differently cased branche
     const cwd = yield* makeTmpDir();
     yield* initRepoWithCommit(cwd);
     yield* git(cwd, ["branch", "Feature/Cafe-menu"]);
-    yield* git(cwd, ["branch", "feature/café"]);
+    // One directory spelling: case-insensitive disks merge `feature/` into `Feature/`.
+    yield* git(cwd, ["branch", "Feature/café"]);
     yield* git(cwd, ["branch", "other"]);
     const driver = yield* GitVcsDriver.GitVcsDriver;
     const list = yield* driver.listRefs({ cwd, refresh: true, query: "FEATURE/CAFE" });
     assert.sameMembers(
       list.refs.map((ref) => ref.name),
-      ["Feature/Cafe-menu", "feature/café"],
+      ["Feature/Cafe-menu", "Feature/café"],
     );
   }).pipe(Effect.provide(layerTest), Effect.scoped),
 );
