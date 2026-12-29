@@ -127,6 +127,7 @@ export class ElectronWindow extends Context.Service<
     readonly prepareReveal: (window: Electron.BrowserWindow) => Effect.Effect<boolean>;
     readonly reveal: (window: Electron.BrowserWindow) => Effect.Effect<void>;
     readonly sendAll: (channel: string, ...args: readonly unknown[]) => Effect.Effect<void>;
+    readonly destroyAllImmediately: Effect.Effect<void>;
     /** Closes the main window first, so its page can save what it still holds. */
     readonly destroyAll: Effect.Effect<void>;
     readonly syncAllAppearance: <E, R>(
@@ -205,6 +206,31 @@ export const make = Effect.gen(function* () {
       main.value.once("closed", () => resume(Effect.void));
       main.value.close();
     }).pipe(Effect.timeoutOption(MAIN_WINDOW_CLOSE_TIMEOUT));
+  });
+
+  const destroyAllImmediately = Effect.gen(function* () {
+    let firstFailure: Cause.Cause<never> | undefined;
+    for (const window of yield* listWindows) {
+      const exit = yield* Effect.exit(
+        Effect.try({
+          try: () => window.destroy(),
+          catch: (cause) =>
+            new ElectronWindowOperationError({
+              operation: "destroy-window",
+              platform,
+              windowId: window.id,
+              channel: null,
+              cause,
+            }),
+        }).pipe(Effect.orDie),
+      );
+      if (Exit.isFailure(exit)) {
+        firstFailure ??= exit.cause;
+      }
+    }
+    if (firstFailure !== undefined) {
+      return yield* Effect.failCause(firstFailure);
+    }
   });
 
   const currentMainOrFirst = Effect.gen(function* () {
@@ -399,33 +425,8 @@ export const make = Effect.gen(function* () {
           }).pipe(Effect.orDie);
         }
       }),
-    destroyAll: Effect.gen(function* () {
-      const closed = yield* Effect.exit(closeMain);
-      let firstFailure: Cause.Cause<never> | undefined = Exit.isFailure(closed)
-        ? closed.cause
-        : undefined;
-      for (const window of yield* listWindows) {
-        const exit = yield* Effect.exit(
-          Effect.try({
-            try: () => window.destroy(),
-            catch: (cause) =>
-              new ElectronWindowOperationError({
-                operation: "destroy-window",
-                platform,
-                windowId: window.id,
-                channel: null,
-                cause,
-              }),
-          }).pipe(Effect.orDie),
-        );
-        if (Exit.isFailure(exit)) {
-          firstFailure ??= exit.cause;
-        }
-      }
-      if (firstFailure !== undefined) {
-        return yield* Effect.failCause(firstFailure);
-      }
-    }),
+    destroyAllImmediately,
+    destroyAll: closeMain.pipe(Effect.ensuring(destroyAllImmediately)),
     syncAllAppearance: Effect.fn("desktop.electron.window.syncAllAppearance")(function* <E, R>(
       sync: (
         window: Electron.BrowserWindow,
