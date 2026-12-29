@@ -224,6 +224,18 @@ it("labels the sidebar destination and page Apps & Mods", async () => {
   await expect.element(page.getByRole("heading", { name: "Apps & Mods", level: 1 })).toBeVisible();
 });
 
+async function clearGhosttyDownload(app: ReturnType<typeof mockGhosttyDownload>["app"]) {
+  useComposerDraftStore
+    .getState()
+    .clearDraftThread(DraftId.make("store-setup:" + ENVIRONMENT_ID + ":ghostty"));
+  requestStoreDetail(null);
+  selectLauncherPage("home");
+  closeEditor(app.id);
+  await removeEditor(app);
+  native.source.mockReset();
+  setExploringWithoutAI(false);
+}
+
 it("keeps the mods page full width after Get without AI until a mod is selected", async () => {
   const { app, download, installed } = mockGhosttyDownload();
   setExploringWithoutAI(true);
@@ -296,6 +308,23 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
       action: "nativeExternalPrepareEdit",
       id: app.id,
     });
+    expect(native.source.mock.calls.some(([r]) => r.action === "nativeExternalSetMod")).toBe(false);
+    expect(launcher.sent()).toHaveLength(0);
+  } finally {
+    await clearGhosttyDownload(app);
+  }
+});
+
+it("opens Ghostty after Get without AI and restores its route after returning to Apps", async () => {
+  const { app, download } = mockGhosttyDownload();
+  setExploringWithoutAI(true);
+  try {
+    await using launcher = await docsLauncher([]);
+    requestStoreDetail(app.id);
+    await launcher.router.navigate({ to: "/", hash: "store" });
+    await page.getByRole("button", { name: "Get Ghostty", exact: true }).first().click();
+    download.resolve();
+    await expect.element(page.getByRole("button", { name: "Open Ghostty" }).first()).toBeVisible();
     await page.getByRole("button", { name: "Open Ghostty" }).first().click();
     await vi.waitFor(() =>
       expect(native.source).toHaveBeenCalledWith({
@@ -314,15 +343,7 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
     await launcher.router.navigate({ href: route });
     await expect.element(page.getByRole("button", { name: "Open Ghostty" }).first()).toBeVisible();
   } finally {
-    useComposerDraftStore
-      .getState()
-      .clearDraftThread(DraftId.make("store-setup:" + ENVIRONMENT_ID + ":ghostty"));
-    requestStoreDetail(null);
-    selectLauncherPage("home");
-    closeEditor(app.id);
-    await removeEditor(app);
-    native.source.mockReset();
-    setExploringWithoutAI(false);
+    await clearGhosttyDownload(app);
   }
 });
 
