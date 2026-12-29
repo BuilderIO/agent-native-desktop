@@ -1,4 +1,20 @@
 import AppKit
+import Security
+
+private let anarlogBundleIdentifier = "com.builder.agentnative.anarlog"
+
+// Check the code running at this PID as well as Desktop's on-disk install check.
+private func isManagedAnarlog(_ pid: pid_t) -> Bool {
+    let rule = "anchor apple generic and identifier \"\(anarlogBundleIdentifier)\" and certificate leaf[subject.OU] = \"W3PMF2T3MW\""
+    let attributes = [kSecGuestAttributePid as String: NSNumber(value: pid)] as CFDictionary
+    var guest: SecCode?
+    var requirement: SecRequirement?
+    guard let start = NativeGuestWindow.start(pid),
+          SecCodeCopyGuestWithAttributes(nil, attributes, [], &guest) == errSecSuccess, let guest,
+          SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess, let requirement,
+          SecCodeCheckValidity(guest, [], requirement) == errSecSuccess else { return false }
+    return NativeGuestWindow.start(pid) == start
+}
 
 // Only expose the tool while its own Store-launched app or tool window is frontmost.
 @MainActor
@@ -28,9 +44,9 @@ final class StoreTool: NSObject, NSApplicationDelegate {
             title = mode.title
             symbol = mode.symbol
             openTool = OpenWhisprPanel(mode, host).show
-        case "com.hyprnote.stable":
+        case anarlogBundleIdentifier:
             let profile = URL(fileURLWithPath: args[4], isDirectory: true)
-            guard let mode = MeetingReview(rawValue: args[5]),
+            guard let mode = MeetingReview(rawValue: args[5]), isManagedAnarlog(pid),
                   profile.lastPathComponent == "profile",
                   MeetingReview.isCanonical(profile),
                   profile.deletingLastPathComponent().appendingPathComponent("Anarlog.app").path == host.bundleURL?.path,
@@ -262,9 +278,11 @@ MainActor.assumeIsolated {
         for attempt in 0..<attempts {
             guard NativeGuestWindow.start(pid) == birth else { exit(2) }
             if let host = NSRunningApplication(processIdentifier: pid), !host.isTerminated,
-               host.bundleIdentifier == "com.hyprnote.stable",
-               host.bundleURL?.path == bundle.path, host.executableURL?.path == binary.path,
-               NSRunningApplication.runningApplications(withBundleIdentifier: "com.hyprnote.stable").count == 1 {
+               let id = host.bundleIdentifier {
+                guard id == anarlogBundleIdentifier, isManagedAnarlog(pid),
+                      host.bundleURL?.path == bundle.path, host.executableURL?.path == binary.path,
+                      NSRunningApplication.runningApplications(withBundleIdentifier: id).count == 1
+                else { exit(2) }
                 let ps = Process()
                 let pipe = Pipe()
                 ps.executableURL = URL(fileURLWithPath: "/bin/ps")
