@@ -161,6 +161,37 @@ describe("team mods Labs transport", () => {
 });
 
 describe("community listings", () => {
+  it.each([
+    ["POST", 60_000],
+    ["DELETE", 60_000],
+    ["GET", 20_000],
+  ] as const)("bounds %s without replaying a slow listing request", async (method, deadline) => {
+    vi.useFakeTimers();
+    try {
+      const reply = Promise.withResolvers<unknown>();
+      const slow = fakeView(reply.promise);
+      const transport = createCommunityTransport(
+        async () => ({}) as never,
+        () => slow.view,
+      );
+      const path = "/_agent-native/community-mod-review";
+      const pending = transport({ method, path: method === "POST" ? path : path + "?id=one" });
+      const result =
+        method === "POST"
+          ? expect(pending).resolves.toMatchObject({ status: 200 })
+          : expect(pending).rejects.toThrow("too long");
+      await vi.advanceTimersByTimeAsync(deadline - 1);
+      expect(slow.close).not.toHaveBeenCalled();
+      if (method === "POST") reply.resolve({ status: 200, text: "{}" });
+      await vi.advanceTimersByTimeAsync(1);
+      await result;
+      expect(slow.run).toHaveBeenCalledOnce();
+      expect(slow.close).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reads the embedded account again after sign-in and refuses an account change", async () => {
     const session = { fetch: vi.fn() };
     const account = "a".repeat(64);
