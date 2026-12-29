@@ -898,6 +898,75 @@ it.effect("checkpoints at the frame threshold without spinning after a pinned at
   }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );
 
+it.effect("does not checkpoint on every commit once a pinned WAL passes the backstop", () =>
+  Effect.gen(function* () {
+    const { filename, other } = yield* makeTempDatabase;
+    // 24,000 pages, past the 20,000-frame backstop. The open read keeps the WAL from resetting.
+    other.exec(`
+      PRAGMA wal_autocheckpoint = 0;
+      CREATE TABLE filler(data BLOB);
+      INSERT INTO filler VALUES (zeroblob(${24_000 * 4096}));
+      BEGIN;
+      SELECT * FROM counters;
+    `);
+    const observer = yield* Effect.acquireRelease(
+      Effect.sync(() => new NodeSqlite.DatabaseSync(filename)),
+      (db) => Effect.sync(() => db.close()),
+    );
+    const wal = () => observer.prepare("PRAGMA wal_checkpoint(NOOP)").get()!;
+    yield* fakeCheckpointNotifications;
+    yield* Effect.acquireUseRelease(
+      Effect.sync(() => {
+        checkpointWorkerOverrides.maxAgeMs = 60_000;
+      }),
+      () =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const worker = checkpointWorkers.at(-1)!;
+          const checked = yield* Queue.unbounded<void>();
+          const onMessage = (message: { type: string }) => {
+            if (message.type === "checked") Queue.offerUnsafe(checked, undefined);
+          };
+          worker.on("message", onMessage);
+          try {
+            for (let value = 1; value <= 20; value++) {
+              yield* sql`UPDATE counters SET value = ${value}`;
+            }
+            // Each writer checkpoint would sync the WAL and copy pages for a single commit.
+            assert.isAbove(Number(wal().log), 20_000);
+            assert.equal(wal().checkpointed, 0);
+            // One worker pass copies everything the reader allows.
+            vi.advanceTimersByTime(50);
+            yield* Queue.take(checked);
+            assert.equal(wal().checkpointed, Number(wal().log) - 20);
+          } finally {
+            worker.off("message", onMessage);
+          }
+        }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true }))),
+      () =>
+        Effect.sync(() => {
+          checkpointWorkerOverrides.maxAgeMs = undefined;
+        }),
+    );
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("the writer checkpoints its own WAL again once the checkpoint worker stops", () =>
+  Effect.gen(function* () {
+    const { filename } = yield* makeTempDatabase;
+    yield* Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const autocheckpoint = sql`PRAGMA wal_autocheckpoint`.values;
+      // Still limited while the worker runs, in case it hangs.
+      assert.deepEqual(yield* autocheckpoint, [[100_000]]);
+      const worker = checkpointWorkers.at(-1)!;
+      yield* Effect.promise(() => worker.terminate());
+      yield* Effect.promise(() => workerExits.get(worker)!);
+      assert.deepEqual(yield* autocheckpoint, [[1_000]]);
+    }).pipe(Effect.provide(SqliteClient.layer({ filename, writerWorker: true })));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
 it.effect("keeps writes moving while an outside reader pins the WAL, then trims the WAL", () =>
   Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;
