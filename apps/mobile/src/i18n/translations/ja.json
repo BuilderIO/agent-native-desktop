@@ -8845,5 +8845,9 @@
   "742b7e50bb279c18": "抜けているメモを探す",
   "06e8aeb885c455e3": "メモのうち、要約とほとんど一致しない行を確認します。",
   "d403348d10303b67": ["アプリや Mod のインストールまたは実行が CPU コアを約 ", ["cores"], " 個使用しているため、エージェントとビルドの動作が遅くなっています。"],
-  "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly."
+  "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly.",
+  "ca9f5fc7bcc6b165": "書き込み前に確認",
+  "9ab267fbfcf2fcf2": "クエリで DROP、TRUNCATE、または WHERE のない UPDATE や DELETE を実行する前に確認します。",
+  "e94341e688463ff9": "実行計画を表示",
+  "aaa76c7c47cb3f0b": "クエリがテーブル全体を走査するのか、インデックスを使うのかを実行前に確認します。"
 }

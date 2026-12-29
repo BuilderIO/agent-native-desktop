@@ -16585,5 +16585,16 @@
   "7a59d1ee4fb70af3": "Zettlr öffnet sich in einem eigenen nativen Fenster mit einem isolierten Datenordner auf einem Mac mit Apple Chip. Deine vorhandenen Zettlr-Einstellungen, Designs und Arbeitsbereiche bleiben getrennt.",
   "c0534c3cf7ddf69d": "muCommander öffnet sich in einem eigenen nativen Fenster mit isolierten Einstellungs- und Cache-Ordnern auf einem Mac mit Apple Chip. Vorhandene muCommander-Lesezeichen und Einstellungen bleiben getrennt.",
   "aa38a97880e54577": "Verwendet die geprüfte offizielle Version für Apple Chips (GPL-3.0) mit unveränderter Programmdatei. Keine Empfehlung von Meltytech.",
-  "7c7e3359c614db59": "Einfacher Videoeditor, der fast jede Datei öffnet."
+  "7c7e3359c614db59": "Einfacher Videoeditor, der fast jede Datei öffnet.",
+  "ca9f5fc7bcc6b165": "Vor Änderungen bestätigen",
+  "9ab267fbfcf2fcf2": "Nachfragen, bevor DROP, TRUNCATE oder ein UPDATE oder DELETE ohne WHERE aus einer Abfrage ausgeführt wird.",
+  "e94341e688463ff9": "Abfrageplan erklären",
+  "aaa76c7c47cb3f0b": "Sieh vor dem Ausführen, ob eine Abfrage eine Tabelle vollständig liest oder einen Index nutzt.",
+  "66bdba2262023c10": "Den Plan für ein einzelnes SELECT in PostgreSQL, MySQL, MariaDB oder SQLite lesen, ohne es auszuführen.",
+  "7fe5f958a7d8678e": "Datenbanken durchsuchen und SQL in einem privaten Arbeitsbereich auf diesem Mac ausführen.",
+  "d18aceae9af7b766": "DbGate ist ein quelloffener Datenbankclient für PostgreSQL, MySQL, MariaDB, SQLite, SQL Server und MongoDB, eine Alternative zu DBeaver und TablePlus. Durchsuche und bearbeite Tabellendaten, schreibe SQL mit Autovervollständigung und exportiere Ergebnisse. Verbindungen werden in einem privaten Ordner auf deinem Mac gespeichert.",
+  "4f707a2d05178e03": "Verbindungen zu PostgreSQL, MySQL, MariaDB, SQLite, SQL Server und MongoDB",
+  "3038f5c608c3dcce": "Tabellen durchsuchen, filtern und Zeilen bearbeiten",
+  "64954e0a05f3f8a7": "SQL-Editor mit Autovervollständigung und Abfrageverlauf",
+  "335aad3e5fb8a75a": "Datenexport als CSV und JSON"
 }
