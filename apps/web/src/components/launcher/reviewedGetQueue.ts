@@ -63,6 +63,7 @@ type Entry = {
   latest: () => ReviewedMod | undefined;
   shared?: Promise<void>;
   verified?: boolean;
+  awaitingPaint?: boolean;
   reload?: boolean;
   diagnosis?: { started: boolean };
   session?: ReturnType<typeof startModInstall>;
@@ -188,8 +189,10 @@ export function forgetAppGets(appId: string) {
   notify();
 }
 
-export function hasPendingGets(appId: string) {
-  return [...active].some((entry) => entry.item.appId === appId);
+export function hasPendingGets(appId: string, scope: "all" | "writes" = "all") {
+  return [...active].some(
+    (entry) => entry.item.appId === appId && (scope === "all" || !entry.awaitingPaint),
+  );
 }
 
 function accepted(entry: Readonly<Entry>) {
@@ -713,7 +716,9 @@ export function enqueueGet(input: GetInput) {
   const opening = pendingAppSetup(appId, input.appId === appId ? job.id : undefined);
   const controller = new AbortController();
   const { signal } = controller;
-  const previous = [...active].filter((other) => other.item.appId === appId);
+  const previous = [...active].filter(
+    (other) => other.item.appId === appId && !other.awaitingPaint,
+  );
   const entry: Entry = {
     item,
     jobId: job.id,
@@ -1123,8 +1128,18 @@ export function enqueueGet(input: GetInput) {
     })
     .then(
       async () => {
-        if (session)
-          entry.reload = (await modLoadOutcome(appId, id).catch(() => "reload")) === "reload";
+        if (session) {
+          // The board refreshes only after the last writer leaves. Keep the
+          // receipt pending, but don't make the refresh wait for its own answer.
+          if (appId === "excalidraw") {
+            entry.awaitingPaint = true;
+            notify();
+          }
+          entry.reload =
+            (await modLoadOutcome(appId, id, !hasPendingGets(appId, "writes")).catch(
+              () => "reload",
+            )) === "reload";
+        }
         if (entries.get(id) !== entry) return;
         entries.delete(id);
         // A removal may have settled in another window while the guest was loading.

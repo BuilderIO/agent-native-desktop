@@ -31,7 +31,8 @@ vi.mock("./sourceClient", () => ({ hasSource: true, source }));
 vi.mock("./library", () => ({
   noteModChanges: vi.fn(),
   useLibrary: () => ({ tabs: [] }),
-  editionTabs: () => [],
+  editionTabs: vi.fn(() => []),
+  waitForModLoaded: vi.fn(),
   pendingAppSetup,
   activeEditor: () => null,
   editors: [
@@ -442,6 +443,45 @@ it("keeps sibling cards usable when one mod's change throws, and reserves the li
     await snapshot().refresh();
     expect(snapshot().error).toBeUndefined();
   } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it("lets the last Get release the drawing before waiting for its exact change to load", async () => {
+  const mod = row("excalidraw", "on-board");
+  const library = await import("./library");
+  const { hasPendingGets } = await import("./reviewedGetQueue");
+  const waiting = Promise.withResolvers<boolean>();
+  const paint = vi.mocked(library.waitForModLoaded).mockReturnValueOnce(waiting.promise);
+  const tabs = vi.mocked(library.editionTabs).mockReturnValue([
+    {
+      app: library.editors.find((app) => app.id === mod.appId)!,
+      version: "1",
+      url: "t3code://excalidraw.artcraft.invalid/",
+      pendingMods: new Set([mod.id]),
+    },
+  ]);
+  source.mockReset().mockImplementation(async ({ action }) => ({
+    reviewedStatus: {
+      items: [action === "reviewedList" ? mod : { ...mod, installed: true, phase: "installed" }],
+      busy: false,
+      canRetry: false,
+    },
+  }));
+  vi.stubGlobal("window", new EventTarget());
+  try {
+    const { useReviewedMods: snapshot } = await import("./useReviewedMods");
+    await snapshot().refresh();
+    const done = snapshot().install([mod.id]);
+    await vi.waitFor(() => expect(paint).toHaveBeenCalledWith(mod.id, 8000));
+    expect(hasPendingGets(mod.appId, "writes")).toBe(false);
+    expect(hasPendingGets(mod.appId)).toBe(true);
+    waiting.resolve(true);
+    await done;
+    expect(getQueueSnapshot().has(mod.id)).toBe(false);
+  } finally {
+    waiting.resolve(false);
+    tabs.mockReturnValue([]);
     vi.unstubAllGlobals();
   }
 });

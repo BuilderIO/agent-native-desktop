@@ -165,7 +165,9 @@ export function startModInstall(
       else if (outcome === "reload")
         reply(
           "ok",
-          "The mod was saved but is not active in the open app. Ask the user to save their work and choose Reopen. Do not reinstall it or close the app.",
+          appId === "excalidraw" && options.sourceMod
+            ? "The mod was saved. The drawing has not confirmed the change yet. Let it refresh automatically. Only suggest saving and choosing Reopen if Desktop still offers it after editing. Do not reinstall or close the app."
+            : "The mod was saved but is not active in the open app. Ask the user to save their work and choose Reopen. Do not reinstall it or close the app.",
         );
       else if (outcome === "installed") reply("ok", "The selected mod was installed and verified.");
       else reply("failed", "The installation could not be verified. Do not report success.");

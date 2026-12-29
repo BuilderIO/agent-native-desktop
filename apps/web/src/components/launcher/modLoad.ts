@@ -1,10 +1,22 @@
 import { editionTabs, waitForModLoaded } from "./library";
+import { localModRefreshMs } from "./localModRefresh";
 
-// Saving a change does not replace a live document. Only wait for frames
-// already reloading. A dirty tab keeps its work and its pending reload.
-export async function modLoadOutcome(appId: string, id: string) {
+// A local drawing keeps its change pending until the replacement board answers.
+// Other pending tabs need a manual reload. Never force a dirty editor to close.
+export async function modLoadOutcome(appId: string, id: string, queueDrained = true) {
   const tabs = editionTabs(appId);
-  if (tabs.some((tab) => tab.pendingMods?.has(id))) return "reload";
+  const pending = tabs.find((tab) => tab.pendingMods?.has(id));
+  if (pending) {
+    if (
+      appId === "excalidraw" &&
+      queueDrained &&
+      pending.url?.endsWith("//excalidraw.artcraft.invalid/")
+    ) {
+      if (await waitForModLoaded(id, localModRefreshMs)) return "installed";
+      if (!editionTabs(appId).length) return "installed";
+    }
+    return "reload";
+  }
   if (tabs.some((tab) => tab.loadingMods?.has(id)) && !(await waitForModLoaded(id, 15_000)))
     return "reload";
   return "installed";

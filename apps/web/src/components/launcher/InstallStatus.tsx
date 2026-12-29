@@ -7,6 +7,7 @@ import { CheckCircle2Icon, XIcon } from "lucide-react";
 import { threadSelection } from "~/launcherThreadTabs";
 import { isStoreTurn, storeTurn, type StoreTurnMessage } from "~/lib/appViewContext";
 import { Button } from "../ui/button";
+import { useLocalModRefresh } from "./localModRefresh";
 import { acquireFromChat } from "./installChat";
 import { sessionForThread, subscribeInstalls } from "./installSession";
 import {
@@ -83,6 +84,7 @@ function TurnLines({
 }) {
   const gt = useGT();
   const session = useSnapshot(thread);
+  const refreshing = useLocalModRefresh();
   const { tabs } = useLibrary();
   const app = editors.find((candidate) => candidate.id === appId);
   const visible = () => threadSelection.current === scopedThreadKey(thread);
@@ -119,7 +121,7 @@ function TurnLines({
         </Line>
       );
     }
-    if (item.state === "reload")
+    if (item.state === "reload" && !(item.modId && refreshing?.has(item.modId)))
       return (
         <Line
           key={item.modId ?? item.name}
