@@ -1,11 +1,12 @@
-// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- Electron requires a private staged download path synchronously during will-download, and the focus wait runs outside the Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- Electron requires a private staged download path synchronously during will-download.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import type * as Electron from "electron";
-import { isConfirmingUnsavedEditors, watchPendingSave } from "../window/UnsavedEditors.ts";
+import { watchPendingSave } from "../window/UnsavedEditors.ts";
 import { SELF_MANAGED_SAVE_EDITORS } from "./EditorSaveGuest.ts";
+import { holdOpenWindows, openSaveWindow } from "./SaveWindow.ts";
 import {
   cleanOldStagedFiles,
   publishStagedFile,
@@ -83,6 +84,7 @@ export interface EditorDownloadBridgeDeps {
   ) => Promise<Electron.SaveDialogReturnValue>;
   readonly showErrorBox?: (title: string, content: string) => void;
   readonly publish?: (stage: string, target: string) => Promise<string | undefined>;
+  readonly holdOpenWindows?: typeof holdOpenWindows;
 }
 
 const ARTCRAFT_HOST_SUFFIX = ".artcraft.invalid";
@@ -182,49 +184,6 @@ async function defaultShowErrorBox(title: string, content: string) {
 }
 
 /**
- * Waits until the window is focused, or `"closed"` once it closes or its work is discarded. macOS
- * sends no `focus` event when an attached sheet closes, so the state is polled too. Saves stay
- * queued while the person answers a question about this window's unsaved work. The Dock icon bounces
- * or the taskbar button flashes meanwhile, since the Save window can't show yet.
- */
-function waitForWindowFocus(
-  owner: EditorDownloadWindowLike,
-  discarded: AbortSignal,
-): Promise<"focused" | "closed"> {
-  if (discarded.aborted || owner.isDestroyed?.()) return Promise.resolve("closed");
-  if (typeof owner.isFocused !== "function") return Promise.resolve("focused");
-  const confirming = () => isConfirmingUnsavedEditors(owner as unknown as Electron.BrowserWindow);
-  if (owner.isFocused() && !confirming()) return Promise.resolve("focused");
-  const emitter = owner as {
-    on?: (event: string, listener: () => void) => unknown;
-    removeListener?: (event: string, listener: () => void) => unknown;
-  };
-  if (typeof emitter.on !== "function") return Promise.resolve("focused");
-  return new Promise((resolve) => {
-    const timer = setInterval(() => {
-      if (owner.isDestroyed?.()) done("closed");
-      else if (!confirming() && owner.isFocused?.()) done("focused");
-    }, 200);
-    const done = (outcome: "focused" | "closed") => {
-      clearInterval(timer);
-      if (!owner.isDestroyed?.()) owner.flashFrame?.(false);
-      emitter.removeListener?.("focus", onFocus);
-      emitter.removeListener?.("closed", onClosed);
-      discarded.removeEventListener("abort", onClosed);
-      resolve(outcome);
-    };
-    const onFocus = () => {
-      if (!confirming()) done("focused");
-    };
-    const onClosed = () => done("closed");
-    emitter.on!("focus", onFocus);
-    emitter.on!("closed", onClosed);
-    discarded.addEventListener("abort", onClosed);
-    if (!owner.isFocused?.()) owner.flashFrame?.(true);
-  });
-}
-
-/**
  * Forwards Electron `will-download` results for packaged editor `blob:` downloads (`*.artcraft.invalid`)
  * back to the matching frame, staging bytes privately first so an open file panel cannot drop the Save sheet.
  */
@@ -282,7 +241,10 @@ export function attachEditorDownloadBridge(
     const mime = item.getMimeType?.();
     const format = mime === "image/png" ? "PNG" : mime === "image/svg+xml" ? "SVG" : null;
     if (!format) return false;
+    // Electron shows this Save window itself.
+    const held = (deps?.holdOpenWindows ?? holdOpenWindows)(webContents);
     item.once("done", (_event, state) => {
+      void held.then((release) => release());
       if (webContents.isDestroyed?.() || frame.isDestroyed?.() || frame.url !== source) return;
       const detail = JSON.stringify({ format, state });
       void frame
@@ -443,24 +405,26 @@ export function attachEditorDownloadBridge(
           return;
         }
 
-        if (owner) {
-          const focusState = await waitForWindowFocus(owner, discarded.signal);
-          if (focusState === "closed" || owner.isDestroyed?.()) {
-            // Keep the staged file on disk on quit, window close or discard. A window can still stay
-            // open after a discard, so its editor learns that nothing was saved.
-            if (discarded.signal.aborted && !owner.isDestroyed?.()) {
-              void dispatchDownload({ url, state: "cancelled" });
-            }
-            return;
-          }
-        }
         const options: Electron.SaveDialogOptions = {
           defaultPath: suggestedName,
           ...(extension
             ? { filters: [{ name: extension.toUpperCase(), extensions: [extension] }] }
             : {}),
         };
-        const result = await showSaveDialog(owner, options);
+        const result = await openSaveWindow(
+          owner,
+          webContents,
+          () => showSaveDialog(owner, options),
+          { discarded: discarded.signal, hold: deps?.holdOpenWindows },
+        );
+        if (result === "closed") {
+          // Keep the staged file on disk on quit, window close or discard. A window can still stay
+          // open after a discard, so its editor learns that nothing was saved.
+          if (discarded.signal.aborted && !owner?.isDestroyed?.()) {
+            void dispatchDownload({ url, state: "cancelled" });
+          }
+          return;
+        }
         if (result.canceled || !result.filePath) {
           const delivery = await dispatchDownload({
             url,

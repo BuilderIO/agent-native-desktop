@@ -347,6 +347,62 @@ it("stages each app’s own exports and the enabled patch download without addin
   }
 });
 
+it("waits for an attached Open window before showing the Save window", async () => {
+  const storagePath = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exports-"));
+  const owner = Object.assign(new NodeEvents.EventEmitter(), {
+    focused: false,
+    isFocused: () => owner.focused,
+  });
+  electron.owner.mockReturnValue(owner);
+  const executeJavaScript = vi.fn(async () => {});
+  const frame = {
+    origin,
+    isDestroyed: () => false,
+    send: vi.fn(),
+    get framesInSubtree() {
+      return [{ executeJavaScript }];
+    },
+  };
+  const bytes = Buffer.from("graph TD");
+  const target = NodePath.join(storagePath, "diagram.mmd");
+  const setSavePath = vi.fn();
+  const once = vi.fn();
+  const url = "data:text/plain;charset=utf-8,graph%20TD";
+  try {
+    createLocalTab(origin, undefined, { ...guest, ...mermaid.guest });
+    const session = electron.sessions.get(guest.storage) as FakeSession;
+    const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
+    electron.save.mockResolvedValueOnce({ canceled: false, filePath: target });
+    download(
+      { defaultPrevented: false, preventDefault: vi.fn() },
+      {
+        getURL: () => url,
+        getURLChain: () => [url],
+        getFilename: () => "diagram.mmd",
+        getMimeType: () => "text/plain",
+        setSavePath,
+        once,
+        getReceivedBytes: () => bytes.length,
+        getTotalBytes: () => bytes.length,
+      },
+      { mainFrame: frame, session: { storagePath } },
+      frame,
+    );
+    await NodeFSP.writeFile(setSavePath.mock.calls[0]![0], bytes);
+    const done = once.mock.calls[0]![1]({}, "completed");
+    await vi.waitFor(() => expect(owner.listenerCount("focus")).toBe(1));
+    owner.emit("focus"); // Switching apps and back with the Open window still up.
+    expect(electron.save).not.toHaveBeenCalled();
+
+    owner.focused = true;
+    await done;
+    expect(await NodeFSP.readFile(target)).toEqual(bytes);
+    expect(executeJavaScript).toHaveBeenCalledTimes(2);
+  } finally {
+    await NodeFSP.rm(storagePath, { recursive: true, force: true });
+  }
+});
+
 const picture = "ComfyUI_00001_.png";
 const output = origin + "/api/view?filename=" + picture + "&subfolder=&type=output&rand=0.5";
 

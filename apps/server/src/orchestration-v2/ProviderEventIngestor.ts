@@ -35,6 +35,7 @@ import { modelSelectionsEqual } from "@t3tools/shared/model";
 import { extractShadowItemMetadata } from "../telemetry/PrecisionShadowReview.ts";
 import {
   ProviderTurnAnalytics,
+  replyFailureReason,
   type ProviderTurnAnalyticsContext,
 } from "../telemetry/ProviderUsageAnalytics.ts";
 import { TOOL_COUNT_FIELDS, type ToolCountField } from "../telemetry/eventProjection.ts";
@@ -1216,6 +1217,14 @@ export const layer: Layer.Layer<
                   }
                   toolItems.delete(key);
                   yield* analytics.turnCompleted({
+                    ...(input.event.type === "turn.terminal" && input.event.status === "failed"
+                      ? {
+                          failureReason: replyFailureReason(
+                            input.event.failure,
+                            input.event.rateLimited,
+                          ),
+                        }
+                      : {}),
                     driver: input.event.driver,
                     providerTurn,
                     toolCounts,
