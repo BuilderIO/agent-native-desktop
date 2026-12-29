@@ -147,7 +147,7 @@ it.each([
   async (first, second, direct) => {
     using temp = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "combined-"));
     const folder = (id: string) => NodePath.join(root, "excalidraw", "excalidraw-" + id);
-    const mod = (id: string) => ({
+    const mod = (id: typeof first | typeof second) => ({
       id,
       name: id,
       patch: NodeFS.readFileSync(NodePath.join(folder(id), "changes.patch"), "utf8"),
@@ -199,7 +199,7 @@ it.each([
       tree: string,
       mods: readonly Receipt[],
       operation: "remove" | "update" | "install",
-      item: typeof old,
+      item: typeof old | typeof sibling,
       addition?: Receipt,
     ) =>
       composeEditorChange(
