@@ -246,6 +246,19 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 
+  it.live("rejects a Windows pasted code when the CLI still reports signed out", () =>
+    Effect.gen(function* () {
+      const { controller, waiting, finished } = yield* makeHarness({
+        statusSaysSignedOut: true,
+      }).pipe(Effect.provideService(HostProcess.Platform, "win32"));
+      yield* controller.start(owner, Effect.void, "claudeai", undefined, "server");
+      const prompt = yield* waiting;
+      assert.deepInclude(prompt.interaction, { callbackKind: "code", url: PRINTED_URL });
+      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "good-code#state" });
+      assert.strictEqual((yield* finished).phase, "failed");
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
   it.live("fails when the CLI exits 0 but auth status is signed out", () =>
     Effect.gen(function* () {
       const { controller, waiting, finished } = yield* makeHarness({ statusSaysSignedOut: true });
