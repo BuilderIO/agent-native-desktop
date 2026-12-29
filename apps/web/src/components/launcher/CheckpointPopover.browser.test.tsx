@@ -357,10 +357,7 @@ it("reports a running MailCraft without asking for checkpoint repair", async () 
 
 it.each([
   ["blocked", "This version contains a blocked mod. Your current version is unchanged."],
-  [
-    "unverified",
-    "This older version contains a mod whose source couldn’t be verified. Your current version is unchanged.",
-  ],
+  ["unverified", "This older version couldn’t be verified. Your current version is unchanged."],
   [
     "offline",
     "Couldn’t check for blocked mods. Check your connection and try again. Your current version is unchanged.",

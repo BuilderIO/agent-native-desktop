@@ -16019,7 +16019,7 @@
   "d403348d10303b67": ["Instalar o ejecutar apps y mods usa unos ", ["cores"], " de sus núcleos de CPU, así que los agentes y las compilaciones van lentos."],
   "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly.",
   "f6774baffb1158ec": "No se puede acceder a la dirección de descarga. Comprueba tu conexión e inténtalo de nuevo.",
-  "af02d60bc70b23ed": "Esta versión anterior contiene un mod cuyo origen no se pudo verificar. Tu versión actual sigue intacta.",
+  "206d8ed0a7a2b280": "No se pudo verificar esta versión anterior. Tu versión actual no ha cambiado.",
   "067996f670ebdf9b": "No se pudieron comprobar los mods bloqueados. Revisa tu conexión e inténtalo de nuevo. Tu versión actual sigue intacta.",
   "73e16e30620eccac": "Esta versión contiene un mod bloqueado. Tu versión actual no ha cambiado.",
   "6c2d63cd6f3111a4": "Importa un repositorio de GitHub o crea una app y luego publícala en Apps y mods desde My Apps.",

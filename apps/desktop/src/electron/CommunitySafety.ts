@@ -113,7 +113,8 @@ export function createCommunitySafety(
         // A same-tree restore replaces only metadata and retains its edition id.
         if (
           saved?.id === change.edition &&
-          JSON.stringify(saved?.origins ?? []) === JSON.stringify(change.origins)
+          // A legacy edition without origins is not proof that a repair committed.
+          JSON.stringify(saved ? saved.origins : []) === JSON.stringify(change.origins)
         )
           select(ledger, change.app, change.origins, change.consumed);
       }
@@ -374,6 +375,7 @@ export function createCommunitySafety(
       restored?: Origins,
       keepDraft: boolean | AdaptedDraft = false,
       removed?: readonly string[],
+      removalProof?: () => Promise<string>,
     ) {
       const current = await origins(app, old?.saved);
       // Retain the two exact source trees available at upgrade, even if the
@@ -404,6 +406,11 @@ export function createCommunitySafety(
       const included = adapted ? { ...adapted.origin, finalSha: adapted.finalSha } : consumed;
       const saved = next.saved;
       if (!saved) return consumed;
+      const proof =
+        removed?.length === 1 &&
+        current.some((row) => row.finalSha && row.sha !== row.finalSha && removed.includes(row.sha))
+          ? await removalProof?.()
+          : undefined;
       const undo = saved.id === old?.previous?.id;
       const rows =
         restored ??
@@ -420,8 +427,9 @@ export function createCommunitySafety(
                   )
                     return true;
                   // A linked patch may have been kept together with other edits.
-                  // Only the exact pre-install source proves all of them are gone.
-                  if (!row.finalSha || row.finalSha === row.sha) return false;
+                  // Require an exact inverse diff or the full pre-install source.
+                  if (!row.finalSha || row.finalSha === row.sha || row.finalSha === proof)
+                    return false;
                   return !(
                     old?.saved &&
                     row.edition === old.saved.id &&
@@ -612,7 +620,7 @@ export function createCommunitySafety(
     /** Kept community mods that were blocked after they were installed. */
     async revokedInstalls(current: (app: string) => Promise<string | undefined>, appId?: string) {
       await queue;
-      const installed = (await read()).installed.filter((row) => !appId || row.app === appId);
+      let installed = (await read()).installed.filter((row) => !appId || row.app === appId);
       if (!installed.length) return [];
       // Display and tab placement can share a recent answer. Launch and install check again.
       const list =
@@ -621,6 +629,9 @@ export function createCommunitySafety(
       for (const row of installed)
         if (isRevoked(list, row) && !versions.has(row.app))
           versions.set(row.app, await current(row.app));
+      if (!versions.size) return [];
+      // Loading the current edition can repair an older uninstall record.
+      installed = (await read()).installed.filter((row) => versions.has(row.app));
       return installed.flatMap((row, index) =>
         isRevoked(list, row) && versions.get(row.app)
           ? [
