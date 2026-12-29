@@ -5018,6 +5018,20 @@ it("keeps a private mod draft through an offline Refresh and reconnect", async (
     expect(calls).toEqual([]);
     proposalOnDisk.read = complete;
     const first = (await open()) as { proposalDigest: string };
+    const includedChanges = [
+      { id: "canvas", savedAt: "2026-01-01T12:01:00Z", files: ["Canvas.tsx"] },
+      { id: "palette", savedAt: "2026-01-01T12:02:00Z", files: ["Palette.tsx"] },
+    ];
+    proposalOnDisk.read = async (...args) => ({
+      ...((await complete(...args)) as object),
+      includedChanges,
+    });
+    await expect(open()).resolves.toMatchObject({
+      includedChanges,
+      proposalDigest: first.proposalDigest,
+      modDraft: expect.not.objectContaining({ includedChanges }),
+    });
+    proposalOnDisk.read = complete;
     const listingEdit = { title: "New name", icon: "✨", summary: "Synthetic edit" };
     await expect(
       launcher.handle({
