@@ -24,7 +24,7 @@ import { t3Guest } from "@agent-native/shell/t3Guest";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
-import { serverDir, serverEntry } from "./T3Server.ts";
+import { prepareT3BuildEnv, serverDir, serverEntry } from "./T3Server.ts";
 import {
   ModCheckUnavailable,
   type CommunityModOrigin,
@@ -512,6 +512,7 @@ export function createSourceEditions(
             "--others",
             "--exclude=node_modules",
             "--exclude=.DS_Store",
+            "--exclude=/.env",
             `--exclude=${modGuideFile}`,
             `--exclude=${modProposalFolder}`,
             ...outsideSources,
@@ -708,6 +709,7 @@ export function createSourceEditions(
           await buildSlots.run(
             async () => {
               onWaiting(false);
+              await prepareT3BuildEnv(workspace);
               await run(web, vp, ["build", "--outDir", dist(candidate)]);
               // T3Host and T3Native run this server in place of the release's own.
               if (withServer)

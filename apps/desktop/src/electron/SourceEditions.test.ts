@@ -105,6 +105,8 @@ async function setup(
     if (path.endsWith("/vp")) await NodeFSP.chmod(NodePath.join(origin, path), 0o755);
   }
   git(origin, "init", "--quiet");
+  await NodeFSP.writeFile(NodePath.join(origin, ".env.example"), "PUBLIC_SETTING=test");
+  git(origin, "add", "--force", ".env.example");
   git(origin, "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "older history");
   async function update(css: string, script: string | null = builder) {
     await NodeFSP.writeFile(NodePath.join(web, "src/index.css"), css);
@@ -139,7 +141,7 @@ it("builds an edition's own server only when a change leaves apps/web", async ()
   await using root = await NodeFSP.mkdtempDisposable(
     NodePath.join(NodeOS.tmpdir(), "t3 editions "),
   );
-  const tool = '#!/bin/sh\nset -eu\nmkdir "$3"\necho server > "$3/bin.mjs"\n';
+  const tool = '#!/bin/sh\nset -eu\nmkdir "$3"\ncat ../../.env > "$3/bin.mjs"\n';
   const { engine } = await setup(root.path, "body {}\n", {
     "apps/server/src/Flag.ts": "export const stock = true;\n",
     "apps/server/node_modules/.bin/vp": tool,
@@ -151,7 +153,7 @@ it("builds an edition's own server only when a change leaves apps/web", async ()
   await expect(NodeFSP.stat(serverEntry(webOnly))).rejects.toMatchObject({ code: "ENOENT" });
   await engine.preview(await engine.apply(addition("apps/server/src/Mod.ts")));
   const full = await engine.save();
-  expect(await NodeFSP.readFile(serverEntry(full), "utf8")).toBe("server\n");
+  expect(await NodeFSP.readFile(serverEntry(full), "utf8")).toBe("PUBLIC_SETTING=test");
   expect(await engine.current()).toBe(full);
 });
 
