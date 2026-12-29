@@ -76,15 +76,35 @@ enum HandySession {
         configuration.environment = ["HANDY_DISABLE_UPDATER": "1"]
         workspace.openApplication(at: url, configuration: configuration) { app, error in
             guard error == nil, let app else { exit(2) }
-            DispatchQueue.main.async {
-                guard let key = identity(app, at: url),
-                      NSRunningApplication.runningApplications(withBundleIdentifier: identifier).count == 1
-                else { exit(2) }
-                print(key)
-                exit(0)
+            DispatchQueue.main.async { opened = app }
+        }
+        // The app list and this app's identity can lag behind the launch that returned it.
+        var deadline = Date(timeIntervalSinceNow: 30)
+        var settling = false
+        while Date() < deadline {
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
+            guard let app = opened else { continue }
+            if !settling {
+                settling = true
+                deadline = Date(timeIntervalSinceNow: 5)
+            }
+            let copies = NSRunningApplication.runningApplications(withBundleIdentifier: identifier).count
+            switch check(identity(app, at: url), copies: copies, terminated: app.isTerminated) {
+            case .ready(let key): return key
+            case .failed: return "failed"
+            case .waiting: continue
             }
         }
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 30))
         return "failed"
+    }
+
+    private static var opened: NSRunningApplication?
+
+    enum Launch: Equatable { case ready(String), waiting, failed }
+
+    static func check(_ key: String?, copies: Int, terminated: Bool) -> Launch {
+        if terminated || copies > 1 { return .failed }
+        guard let key, copies == 1 else { return .waiting }
+        return .ready(key)
     }
 }

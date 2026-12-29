@@ -128,7 +128,7 @@ function TurnLines({
             <Button
               size="sm"
               variant="outline"
-              onClick={() => void acquireFromChat(thread, appId, "open", visible)}
+              onClick={() => void acquireFromChat(thread, appId, "open", visible, true)}
             >
               {gt`Use app`}
             </Button>

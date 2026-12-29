@@ -296,7 +296,11 @@ it("keeps the mods page full width after Get without AI until a mod is selected"
     });
     await page.getByRole("button", { name: "Open Ghostty" }).first().click();
     await vi.waitFor(() =>
-      expect(native.source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id: app.id }),
+      expect(native.source).toHaveBeenCalledWith({
+        action: "nativeExternalLaunch",
+        id: app.id,
+        front: true,
+      }),
     );
     expect(native.source.mock.calls.some(([r]) => r.action === "nativeExternalSetMod")).toBe(false);
     expect(launcher.sent()).toHaveLength(0);
@@ -851,7 +855,11 @@ it("opens the managed Ghostty chat once and shares only a requested selection", 
         .getByRole("region", { name: "Apps", exact: true })
         .getByRole("button", { name: "Ghostty", exact: true })
         .click();
-      expect(native.source).toHaveBeenCalledWith({ action: "nativeExternalLaunch", id: "ghostty" });
+      expect(native.source).toHaveBeenCalledWith({
+        action: "nativeExternalLaunch",
+        id: "ghostty",
+        front: true,
+      });
       if (first) {
         await expect
           .element(page.getByRole("button", { name: "Chat", exact: true }).first())
