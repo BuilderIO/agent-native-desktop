@@ -38,6 +38,13 @@ export interface LocalGuest {
   readonly allowedReadOrigins?: readonly string[];
 }
 
+// Copy buttons need the browser clipboard. Reading what the person copied elsewhere stays denied.
+function copyOnly(origin: string) {
+  const allow = (permission: string, requestingOrigin: string) =>
+    permission === "clipboard-sanitized-write" && URL.parse(requestingOrigin)?.origin === origin;
+  return { check: allow, request: allow };
+}
+
 export function createLocalTab(origin: string, preload?: string, guest?: LocalGuest) {
   if (localAppOrigin(origin) !== origin) throw new Error("Expected a loopback origin.");
   const imagePrefixes = {
@@ -59,9 +66,6 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
         : [];
     }),
   );
-  // Copy buttons need the browser clipboard. Reading what the person copied elsewhere stays denied.
-  const canCopy = (permission: string, requestingOrigin: string) =>
-    permission === "clipboard-sanitized-write" && URL.parse(requestingOrigin)?.origin === origin;
   return isolatedView(
     (url) => localAppOrigin(url) === origin,
     (url, method) => {
@@ -84,7 +88,7 @@ export function createLocalTab(origin: string, preload?: string, guest?: LocalGu
     preload,
     guest && {
       session: Electron.session.fromPath(guest.storage),
-      permissions: { check: canCopy, request: canCopy },
+      permissions: copyOnly(origin),
       ...(guest.serverDownload
         ? { server: { origin, rule: guest.serverDownload, headers: guest.headers } }
         : {}),
@@ -198,7 +202,11 @@ export function createDrawDBTab(profile: string) {
     },
     drawDBRequest,
     undefined,
-    { session: Electron.session.fromPath(profile), download: saveDrawDBExport },
+    {
+      session: Electron.session.fromPath(profile),
+      download: saveDrawDBExport,
+      permissions: copyOnly(drawDBOrigin),
+    },
   );
 }
 
