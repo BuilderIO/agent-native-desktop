@@ -12,6 +12,7 @@ import {
   providerAuthKind,
   toolOutcome,
 } from "./ProviderDimensions.ts";
+import { taskOutcome } from "./TaskOutcome.ts";
 
 const provider = (
   instanceId: string,
@@ -152,6 +153,30 @@ it("reports a name outside the bundled catalog only from a vendor list it can tr
       auth: { status: "authenticated", endpoint: "https://cursor.acme.test" },
     }),
   ).toBe("custom:cursor");
+});
+
+it("keeps how a tool call and a sign-in ended at Minimal", () => {
+  const sent = (tool: string, structuredContent: unknown) => {
+    const outcome = { outcome: "ok" };
+    return projectEvent("minimal", "mcp.tool.invoked", {
+      tool,
+      ...outcome,
+      ...taskOutcome(tool, {}, { structuredContent }, outcome),
+    })?.properties;
+  };
+  expect(sent("agent_native_apply_source", { applied: true, loaded: false })).toEqual({
+    tool: "agent_native_apply_source",
+    outcome: "ok",
+    taskIntent: "source_edit",
+    taskResult: "saved_not_loaded",
+  });
+  expect(sent("app_open_publish_mod", { status: "needs_listing" })).toMatchObject({
+    taskResult: "blocked",
+    publishBlockReason: "needs_listing",
+  });
+  expect(
+    projectEvent("minimal", "chatgpt.auth.completed", { callbackMode: "server" })?.properties,
+  ).toEqual({ callbackMode: "server" });
 });
 
 it("reports a sign-in kind that survives the Full projection", () => {
