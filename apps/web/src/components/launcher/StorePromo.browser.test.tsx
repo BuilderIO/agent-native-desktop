@@ -559,7 +559,7 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
 it("keeps installed and queued mods off Discover and Mods highlights", async () => {
   await page.viewport(1280, 800);
   pending(
-    [sourcePackages["excalidraw-code"], sourcePackages["excalidraw-dark"]].map<ReviewedMod>(
+    [sourcePackages["excalidraw-code"], sourcePackages["excalidraw-slides"]].map<ReviewedMod>(
       (pkg, i) => {
         return {
           id: "excalidraw:" + pkg.patchId,

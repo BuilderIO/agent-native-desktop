@@ -372,6 +372,13 @@ export type EditorSourceSpec = (
       readonly sha256: string;
       readonly previousPatchIds?: readonly string[];
     }[];
+    /** Retired mods kept only so existing installs can inspect and remove them cleanly. */
+    readonly retiredReviewedPatches?: readonly {
+      readonly name: string;
+      readonly description: string;
+      readonly sha256: string;
+      readonly previousPatchIds?: readonly string[];
+    }[];
   };
 
 export const skylineEditorSpec: NpmViteEditorSourceSpec = {
@@ -1298,12 +1305,6 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     previousReviewedPatchSha256: sourcePackages["excalidraw-code"].previousPatchIds,
     additionalReviewedPatches: [
       {
-        name: "Fixed Dark Mode",
-        description: sourcePackages["excalidraw-dark"].manifest.description,
-        sha256: sourcePackages["excalidraw-dark"].patchId,
-        previousPatchIds: sourcePackages["excalidraw-dark"].previousPatchIds,
-      },
-      {
         name: sourcePackages["excalidraw-slides"].manifest.title,
         description: sourcePackages["excalidraw-slides"].manifest.description,
         sha256: sourcePackages["excalidraw-slides"].patchId,
@@ -1351,6 +1352,17 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["excalidraw-agent-mentions"].manifest.description,
         sha256: sourcePackages["excalidraw-agent-mentions"].patchId,
         previousPatchIds: sourcePackages["excalidraw-agent-mentions"].previousPatchIds,
+      },
+    ],
+    retiredReviewedPatches: [
+      {
+        name: "Fixed Dark Mode",
+        description: "No longer offered in the Store. You can keep using it or remove it.",
+        sha256: "b41138a4398e7904fe046198081206ef8bf283778857c623873f660c69b6bc05",
+        previousPatchIds: [
+          "058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",
+          "cf3d62a9ebd63572aa89f46911ba4369303957108a446e9b73776e65179ecd86",
+        ],
       },
     ],
     webDir: "excalidraw-app",

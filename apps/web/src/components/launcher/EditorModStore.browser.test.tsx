@@ -550,6 +550,11 @@ it.each([
     current: "b7aff61ae760dd7f48dd74d313e4b6fafa6a615e53dbf4de93a029f6ef1b1a35",
   },
   {
+    name: "Simple Sidebar",
+    previous: "b7aff61ae760dd7f48dd74d313e4b6fafa6a615e53dbf4de93a029f6ef1b1a35",
+    current: "be90bec3a1795df7456d3c71f2774bd137957e8051fe113863488d247c6c8e71",
+  },
+  {
     name: "Inbox",
     previous: "a4122f8d558fa30dbdc1ab822c26e81aaf8f19d029a7fdc7dd5e1943cbdfe5e0",
     current: "37a7b7b552b864251388300755d495f8671b76d1e678b359936ad3fa1272a343",
@@ -782,7 +787,7 @@ it("offers Reopen after updating an open SolidCraft without remounting its docum
 it("shows both installed mods and one preview notice without exposing either update path", async () => {
   const disabledReason = "Keep or discard your preview first.";
   const spec = editorSourceById("excalidraw")!;
-  const dark = spec.additionalReviewedPatches!.find((entry) => entry.name === "Fixed Dark Mode")!;
+  const slides = spec.additionalReviewedPatches!.find((entry) => entry.name === "Present frames")!;
   const code = {
     ...patch("excalidraw"),
     name: spec.name,
@@ -797,9 +802,9 @@ it("shows both installed mods and one preview notice without exposing either upd
   const items = [
     {
       ...code,
-      id: "excalidraw:" + dark.sha256,
-      name: dark.name,
-      description: dark.description,
+      id: "excalidraw:" + slides.sha256,
+      name: slides.name,
+      description: slides.description,
       canUndo: false,
     },
     code,
@@ -819,7 +824,7 @@ it("shows both installed mods and one preview notice without exposing either upd
   await using screen = await render(<Drawer id="excalidraw" />);
   const notice = screen.getByText("Save or discard your unsaved edits in Custom mods first.");
   await expect.element(notice).toHaveLength(1);
-  for (const name of ["Code window", "Fixed Dark Mode"]) {
+  for (const name of ["Code window", "Present frames"]) {
     await expect.element(button("Manage " + name)).toBeDisabled();
   }
   expect(screen.getByText(disabledReason).query()).toBeNull();

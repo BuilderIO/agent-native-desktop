@@ -86,7 +86,6 @@ const summaries = new Map([
     "excalidraw-slides",
     msg("Use the arrow keys to move between frames and Esc to return to your canvas."),
   ],
-  ["excalidraw-dark", msg("Keep ink and photo colors true.")],
   ["excalidraw-code", msg("Draw code with syntax highlighting.")],
   [
     "excalidraw-paste-table",

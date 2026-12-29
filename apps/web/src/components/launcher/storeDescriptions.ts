@@ -201,9 +201,6 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "mailspring-smart-followups": msg(
     "Flag sent threads still awaiting a reply with one-click snooze or follow-up draft.",
   ),
-  "excalidraw-dark": msg(
-    "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
-  ),
   "excalidraw-paste-table": msg(
     "Turn copied spreadsheet cells into an editable whiteboard table in one paste.",
   ),

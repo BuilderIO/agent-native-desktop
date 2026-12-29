@@ -83,7 +83,10 @@ it.each(editorSourceSpecs.filter((entry) => entry.reviewedPatchSha256))(
     // Additional reviewed patches can ship before their package is registered.
     using tmp = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "reviewed-patches-"));
     const editions = createEditorSourceEditions(tmp.path, { basePatchesDir: () => root });
-    const extras = spec.additionalReviewedPatches ?? [];
+    const extras = [
+      ...(spec.additionalReviewedPatches ?? []),
+      ...(spec.retiredReviewedPatches ?? []),
+    ];
     for (const digest of [
       primary,
       ...extras.flatMap((patch) => [patch.sha256, ...(patch.previousPatchIds ?? [])]),
