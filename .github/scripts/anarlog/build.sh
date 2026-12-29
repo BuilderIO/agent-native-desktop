@@ -1,0 +1,30 @@
+#!/bin/bash
+set -euo pipefail
+
+# Community sources from desktop_v2.0.22. Never build the enterprise workspace.
+revision=a755e7843bd832b7ce4077913ec47b82e5eb45bb
+export APP_VERSION=2.0.22
+scripts="$(cd "$(dirname "$0")" && pwd)"
+work="$(mktemp -d "$TMPDIR/anarlog.XXXXXXXX")"
+out="$TMPDIR/stock"
+cd "$work"
+git init -q
+git remote add origin https://github.com/fastrepl/anarlog.git
+git sparse-checkout set .cargo apps/desktop apps/api crates packages skills/anarlog assets
+git fetch --depth=1 --filter=blob:none origin "$revision"
+git checkout --quiet --detach "$revision"
+cmp LICENSE "$scripts/LICENSE"
+cmp LICENSING.md "$scripts/LICENSING.md"
+git apply "$scripts/managed.patch"
+
+export SDKROOT="$(xcrun --sdk macosx --show-sdk-path)"
+export CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0 CARGO_PROFILE_RELEASE_STRIP=debuginfo
+export CARGO_NET_GIT_FETCH_WITH_CLI=true
+(
+  cd apps/desktop
+  rustup toolchain install --profile minimal
+  cargo build --locked --release --bin desktop-gpui
+)
+python3 "$scripts/package.py" "$out"
+cd "$out"
+shasum -a 256 Anarlog.zip | tee SHA256SUMS
