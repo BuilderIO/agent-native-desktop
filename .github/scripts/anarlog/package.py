@@ -45,9 +45,10 @@ for source, name in config["bundle"]["resources"].items():
         original = bundle.PACKAGING / source
         if (contents / "Resources" / name).read_bytes() != original.read_bytes():
             raise SystemExit(f"Changed notice: {name}")
-for framework in (contents / "Frameworks").glob("*.dylib"):
-    bundle.codesign_target(framework, "-")
-bundle.codesign_target(app, "-")
+# QA only. The upstream release signer enables hardened runtime, which rejects
+# ad hoc cloudsync.dylib at load time because neither signature has a Team ID.
+for path in [*(contents / "Frameworks").rglob("*.dylib"), app]:
+    subprocess.run(["codesign", "--force", "--sign", "-", path], check=True)
 subprocess.run(["codesign", "--verify", "--strict", "--deep", app], check=True)
 subprocess.run(["lipo", contents / "MacOS/anarlog", "-verify_arch", "arm64"], check=True)
 subprocess.run(["ditto", "-c", "-k", "--keepParent", app, output / "Anarlog.zip"], check=True)
