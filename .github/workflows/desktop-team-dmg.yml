@@ -1226,10 +1226,27 @@ jobs:
           dmg=Anarlog.dmg
           sign=(codesign --force --timestamp --keychain build.keychain --sign "Developer ID Application")
           team="anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\""
-          for target in "$app/Contents/Frameworks/cloudsync.dylib" "$app"; do
-            apple_retry "Code signing" "${sign[@]}" --options runtime "$target"
+          library="$app/Contents/Frameworks/cloudsync.dylib"
+          apple_retry "Library signing" "${sign[@]}" --options runtime "$library"
+          apple_retry "App signing" "${sign[@]}" --options runtime \
+            --entitlements "$GITHUB_WORKSPACE/.github/scripts/anarlog/Entitlements.plist" "$app"
+          for target in "$library" "$app"; do
             codesign --verify --strict --deep -R="$team" "$target"
           done
+          codesign -d --entitlements - --xml "$app" > signed.plist
+          python3 - "$app/Contents/Info.plist" <<'PY'
+          import plistlib, sys
+          from pathlib import Path
+          data = Path("signed.plist").read_bytes()
+          grants = plistlib.loads(data) if data.strip() else {}
+          audio = "com.apple.security.device.audio-input"
+          if set(grants) != {audio} or grants[audio] is not True:
+              raise SystemExit("Expected only audio input on the signed app")
+          info = plistlib.loads(Path(sys.argv[1]).read_bytes())
+          for key in ("NSMicrophoneUsageDescription", "NSAudioCaptureUsageDescription"):
+              if not isinstance(info.get(key), str) or not info[key].strip():
+                  raise SystemExit(f"Missing {key}")
+          PY
           ditto -c -k --keepParent "$app" signed.zip
           apple_notarize signed.zip
           apple_retry "Staple app" xcrun stapler staple "$app"
