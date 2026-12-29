@@ -96,8 +96,17 @@ describe("HtmlRenderDocument", () => {
     await revenue.dblClick();
     await expect.element(cite).toBeVisible();
     const chord = { modifiers: 10, key: "U", code: "KeyU", windowsVirtualKeyCode: 85 };
-    await cdp().send("Input.dispatchKeyEvent", { ...chord, type: "rawKeyDown" });
-    await expect.element(menu).toHaveFocus();
+    // The page learns the shortcut in a message sent after the toolbar appears, so an instant press
+    // can come too early.
+    const pressChord = () =>
+      vi.waitFor(
+        async () => {
+          await cdp().send("Input.dispatchKeyEvent", { ...chord, type: "rawKeyDown" });
+          await expect.element(menu, { timeout: 500 }).toHaveFocus();
+        },
+        { timeout: 5_000 },
+      );
+    await pressChord();
     await userEvent.keyboard("{Enter}");
     await cdp().send("Input.dispatchKeyEvent", { ...chord, type: "keyUp" });
     expect(onCite).toHaveBeenCalledTimes(1);
@@ -105,8 +114,7 @@ describe("HtmlRenderDocument", () => {
     await revenue.click();
     await revenue.dblClick();
     await expect.element(cite).toBeVisible();
-    await cdp().send("Input.dispatchKeyEvent", { ...chord, type: "rawKeyDown" });
-    await expect.element(menu).toHaveFocus();
+    await pressChord();
     await cdp().send("Input.dispatchKeyEvent", { ...chord, type: "keyUp" });
     await vi.waitFor(() => expect(onCite).toHaveBeenCalledTimes(2));
     await expect.element(cite).not.toBeInTheDocument();
