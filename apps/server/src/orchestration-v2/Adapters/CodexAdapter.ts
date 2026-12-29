@@ -7808,19 +7808,21 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           }).pipe(Effect.orDie, turnTerminalizationPermit.withPermits(1)),
         );
 
-        // Even a first command callback without a reason can authorize unsandboxed execution.
-        // Only permissions/requestApproval describes a reusable permission scope.
-        const approveOnce = Effect.fn("CodexAdapter.approveOnce")(function* (
+        const approveItem = Effect.fn("CodexAdapter.approveItem")(function* (
           context: ActiveCodexTurnContext,
           itemId: string,
           requestKind: "command" | "file-change",
           prompt: string | undefined,
           reason: string | null | undefined,
           approvalId?: string | null,
+          allowSession = false,
         ) {
           const id = approvalId ?? itemId;
           const attempt = context.approvalAttempts.get(id) ?? 0;
           context.approvalAttempts.set(id, attempt + 1);
+          // Codex keys reuse by command, cwd and permissions. Never answer a later callback
+          // locally: even a prompt without a reason can authorize unsandboxed execution.
+          const offerSession = allowSession && attempt === 0;
           const artifacts = yield* buildApprovalRequestArtifacts({
             context,
             nativeItemId: itemId,
@@ -7831,6 +7833,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             options: [
               { decision: "cancel", label: "Cancel" },
               { decision: "decline", label: "Decline" },
+              ...(offerSession
+                ? [
+                    {
+                      decision: "acceptForSession" as const,
+                      label: "Allow this command for this session",
+                    },
+                  ]
+                : []),
               { decision: "accept", label: "Approve" },
             ],
           });
@@ -7870,9 +7880,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               }),
             ),
           );
-          // Older clients can still send a session choice.
-          if (resolved === "acceptForSession" || resolved === "acceptAlways")
-            return "accept" as const;
+          if (resolved === "acceptForSession") return offerSession ? resolved : "accept";
+          if (resolved === "acceptAlways") return "accept" as const;
           return resolved;
         });
 
@@ -7888,25 +7897,35 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
             // T3's Full access policy is granular, under which Codex still asks before commands it
             // deems dangerous. Managed-network asks enforce the user's allowlist, so they still ask.
+            const networkApproval =
+              payload.networkApprovalContext != null ||
+              (payload.proposedNetworkPolicyAmendments ?? []).length > 0;
             if (
               context.input.runtimePolicy.runtimeMode === "full-access" &&
               context.input.runtimePolicy.approvalPolicy === undefined &&
               context.input.runtimePolicy.sandboxPolicy === undefined &&
-              payload.networkApprovalContext == null &&
-              (payload.proposedNetworkPolicyAmendments ?? []).length === 0
+              !networkApproval
             ) {
               return {
                 decision: "accept",
               } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
             }
             return {
-              decision: yield* approveOnce(
+              decision: yield* approveItem(
                 context,
                 payload.itemId,
                 "command",
                 codexCommandApprovalPrompt(payload),
                 payload.reason,
                 payload.approvalId,
+                context.input.runtimePolicy.runtimeMode === "approval-required" &&
+                  !networkApproval &&
+                  payload.approvalId == null &&
+                  payload.kind !== "writeStdin" &&
+                  !payload.reason &&
+                  !!payload.command?.trim() &&
+                  payload.cwd != null &&
+                  payload.cwd === context.input.runtimePolicy.cwd,
               ),
             } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
           }).pipe(Effect.orDie),
@@ -7923,7 +7942,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               );
             }
             return {
-              decision: yield* approveOnce(
+              decision: yield* approveItem(
                 context,
                 payload.itemId,
                 "file-change",
@@ -8190,7 +8209,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 payload,
               );
             }
-            const decision = yield* approveOnce(
+            const decision = yield* approveItem(
               context,
               payload.callId,
               "command",
@@ -8214,7 +8233,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 payload,
               );
             }
-            const decision = yield* approveOnce(
+            const decision = yield* approveItem(
               context,
               payload.callId,
               "file-change",
