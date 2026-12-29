@@ -11,6 +11,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as NodeVM from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
+import * as bundleCommands from "./T3BundleCommand.ts";
 import { runBundleCommand, withBundleDeadline } from "./T3BundleCommand.ts";
 import { t3StandaloneMain } from "./T3StandaloneMain.ts";
 import {
@@ -20,6 +21,7 @@ import {
   isT3Standalone,
   readT3StandaloneConfig,
   removeT3Standalone,
+  signT3Bundle,
   t3StandaloneBundleId,
   writeT3StandaloneConfig,
 } from "./T3Standalone.ts";
@@ -38,6 +40,56 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   await NodeFSP.rm(temp, { recursive: true, force: true });
+});
+
+it("pins the local certificate across rebuilds and falls back only when unconfigured", async () => {
+  const run = vi.spyOn(bundleCommands, "runBundleCommand");
+  const cert = "A".repeat(40);
+  const bundle = "Test.app";
+  const id = "org.example.test";
+  try {
+    vi.stubEnv("AGENT_NATIVE_CODESIGN_IDENTITY", undefined);
+    run.mockResolvedValue({ stdout: "", stderr: "" });
+    run.mockResolvedValueOnce({
+      stdout: `  1) ${cert} "Agent Native Local"\n`,
+      stderr: "",
+    });
+    await signT3Bundle(bundle, id);
+    expect(run).toHaveBeenCalledWith("/usr/bin/codesign", [
+      "--force",
+      "--deep",
+      "--sign",
+      cert,
+      "--identifier",
+      id,
+      "--requirements",
+      `=designated => identifier "${id}" and certificate leaf[subject.CN] = "Agent Native Local" and certificate leaf = H"${cert}"`,
+      bundle,
+    ]);
+    await signT3Bundle(bundle, id);
+    expect(run).toHaveBeenNthCalledWith(5, "/usr/bin/codesign", [
+      "--force",
+      "--deep",
+      "--sign",
+      "-",
+      bundle,
+    ]);
+    run.mockClear();
+    run.mockRejectedValueOnce(new Error("timeout"));
+    await signT3Bundle(bundle, id);
+    expect(run).toHaveBeenCalledWith("/usr/bin/codesign", [
+      "--force",
+      "--deep",
+      "--sign",
+      "-",
+      bundle,
+    ]);
+    vi.stubEnv("AGENT_NATIVE_CODESIGN_IDENTITY", "Missing");
+    await expect(signT3Bundle(bundle, id)).rejects.toThrow("unavailable");
+  } finally {
+    run.mockRestore();
+    vi.unstubAllEnvs();
+  }
 });
 
 it("terminates a stalled packaging helper so the next sync can run", async () => {
