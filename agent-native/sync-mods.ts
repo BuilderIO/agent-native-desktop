@@ -16,6 +16,7 @@ const hasSources = (dir: string) =>
   [
     "mods/source-lock.json",
     "packages/mods/desktop/store/app-gallery.json",
+    "packages/mods/desktop/store/store-mod-order.json",
     "packages/mods/desktop/transaction.ts",
     "packages/mods/desktop/store/storeSearchIndex.json",
     "packages/mods/desktop/localWeb/types.ts",
