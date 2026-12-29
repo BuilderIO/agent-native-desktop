@@ -96,12 +96,12 @@ describe("DesktopPreReadyPlatform", () => {
         yield* DesktopPreReadyPlatform.make;
         assert.equal(
           switches.get("disable-features"),
-          "ExistingFeature,MacCatapLoopbackAudioForScreenShare",
+          "ExistingFeature,MacCatapLoopbackAudioForScreenShare,WebRtcAllowInputVolumeAdjustment",
         );
         yield* DesktopPreReadyPlatform.make;
         assert.equal(
           switches.get("disable-features"),
-          "ExistingFeature,MacCatapLoopbackAudioForScreenShare",
+          "ExistingFeature,MacCatapLoopbackAudioForScreenShare,WebRtcAllowInputVolumeAdjustment",
         );
       }).pipe(
         Effect.provide(

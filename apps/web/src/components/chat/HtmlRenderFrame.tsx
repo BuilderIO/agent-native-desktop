@@ -2,8 +2,10 @@ import type { AssetResource } from "@t3tools/contracts/assets";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
+  clampHtmlRenderFitHeight,
   HTML_RENDER_COLUMN_WIDTH,
   HTML_RENDER_FULLSCREEN_PARAM,
+  HTML_RENDER_MAX_FIT_HEIGHT,
   HTML_RENDER_SELECTION_PARAM,
   htmlRenderFileName,
   htmlRenderFitHeight,
@@ -123,18 +125,19 @@ export function HtmlRenderFrame(props: {
             onCite={props.onCite}
             className="block size-full"
             containScroll={!props.inPanel}
-            {...(props.inPanel
-              ? {}
-              : {
-                  onContentHeight: (height: number) => {
-                    rememberContentHeight(attachmentId, height);
-                    rememberRenderHeight(
-                      renderHeightKey(props.environmentId, attachmentId, width),
-                      height,
-                    );
-                    setContentHeight(height);
-                  },
-                })}
+            awaitingHeight={!props.inPanel && knownHeight === undefined}
+            onContentHeight={(displayHeight, measured) => {
+              if (props.inPanel) return;
+              rememberContentHeight(attachmentId, displayHeight);
+              // A held page asks for more than it gets, so its height would reopen it taller.
+              const held = displayHeight < clampHtmlRenderFitHeight(measured.height);
+              // Older published pages only send a height.
+              rememberRenderHeight(
+                renderHeightKey(props.environmentId, attachmentId, measured.width ?? width),
+                held ? HTML_RENDER_MAX_FIT_HEIGHT : measured.height,
+              );
+              setContentHeight(displayHeight);
+            }}
             onFullscreenChange={onFullscreenChange}
           />
           {!props.inPanel ? (

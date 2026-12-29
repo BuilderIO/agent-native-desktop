@@ -19,6 +19,7 @@ import {
   composerTargetKey,
   flushComposerDrafts,
   hydrateImagesFromPersisted,
+  readStoredComposerDrafts,
   useComposerDraftStore,
 } from "../../composerDraftStore";
 import { type ComposerPromptEditorHandle } from "../ComposerPromptEditorTiptap";
@@ -405,9 +406,9 @@ export function useComposerStash(input: {
             ? {}
             : { uploadedAttachmentId: file.attachmentId, uploadEnvironmentId: environmentId }),
         };
-        if (retainedUploadIds.has(file.attachmentId)) continue;
         if (existingFileIds.has(file.id)) {
-          if (!expired) uploadsToRelease.push(file);
+          if (!expired && !retainedUploadIds.has(file.attachmentId))
+            uploadsToRelease.push({ id: file.id, attachmentId: file.attachmentId });
           continue;
         }
         const reattachMarker = reattachMarkers.find(
@@ -416,7 +417,6 @@ export function useComposerStash(input: {
         );
         if (reattachMarker) {
           restoredMarkerIds.add(reattachMarker.id);
-          existingFileIds.add(file.id);
           if (expired) {
             expiredFileNames.push(file.name);
             unrestoredFileIds.push(file.id);
@@ -425,6 +425,10 @@ export function useComposerStash(input: {
             retainedUploadIds.add(file.attachmentId);
             markerReplacements.push(restored);
           }
+          continue;
+        }
+        if (retainedUploadIds.has(file.attachmentId)) {
+          unrestoredFileIds.push(file.id);
           continue;
         }
         existingFileIds.add(file.id);
@@ -462,9 +466,16 @@ export function useComposerStash(input: {
         if (file.uploadedAttachmentId)
           uploadsToRelease.push({ id: file.id, attachmentId: file.uploadedAttachmentId });
       }
-      const restoredFiles = [...markerReplacements, ...filesToAppend];
-      if (restoredFiles.length > 0) {
-        addComposerDraftFiles(composerDraftTarget, restoredFiles, { appendReference: true });
+      if (markerReplacements.length > 0) {
+        addComposerDraftFiles(composerDraftTarget, markerReplacements, { appendReference: true });
+      }
+      if (filesToAppend.length > 0) {
+        addComposerDraftFiles(composerDraftTarget, filesToAppend, {
+          allowDuplicates: true,
+          appendReference: true,
+        });
+      }
+      if (markerReplacements.length > 0 || filesToAppend.length > 0) {
         const restoredFilePrompt = getComposerDraft(composerDraftTarget)?.prompt;
         if (restoredFilePrompt !== undefined && restoredFilePrompt !== promptRef.current) {
           promptRef.current = restoredFilePrompt;
@@ -541,8 +552,19 @@ export function useComposerStash(input: {
         ),
         data: { hideCopyButton: true },
       });
-    } else {
+    } else if (uploadsToRelease.length > 0) {
+      const { draftsByThreadKey, sendingDraftsByThreadKey } = useComposerDraftStore.getState();
+      const usedUploadIds = new Set([
+        ...[...Object.values(draftsByThreadKey), ...Object.values(sendingDraftsByThreadKey)]
+          .flatMap((draft) => draft.files)
+          .map((file) => file.uploadedAttachmentId),
+        // Other tabs' drafts reach this tab only through storage.
+        ...[...readStoredComposerDrafts(), ...usePromptStashStore.getState().entries]
+          .flatMap((saved) => saved.files ?? [])
+          .map((file) => file.attachmentId),
+      ]);
       for (const file of uploadsToRelease) {
+        if (usedUploadIds.has(file.attachmentId)) continue;
         releasePersistedAttachmentUpload({ ...file, environmentId });
       }
     }

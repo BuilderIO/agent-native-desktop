@@ -7,7 +7,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
 import { describeStoreCall } from "../agentNativeApps/storeSearch.ts";
-import { resolveAttachmentPath } from "../attachmentStore.ts";
+import { canReadThreadAttachment, resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as BackgroundPolicy from "../background/BackgroundPolicy.ts";
 import * as ServerConfig from "../config.ts";
@@ -80,6 +80,7 @@ export const layer = Layer.effect(
       ),
       resolveImageDimensions: readAttachmentImageDimensions,
       describeStoreCall,
+      canReadThreadAttachment: canReadThreadAttachment(fileSystem, config.attachmentsDir),
       // DocumentText owns the path-resolution span.
       resolveExtractedTextPath: Effect.fnUntraced(
         function* (path) {
