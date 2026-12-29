@@ -1691,6 +1691,23 @@ const makeNativeOperations = Effect.fn("PreviewManager.makeOperations")(function
           shiftKey: input.shift,
           altKey: input.alt,
         });
+      if (
+        hostPlatform !== "darwin" &&
+        input.type === "keyDown" &&
+        input.key === "F11" &&
+        !input.control &&
+        !input.meta &&
+        !input.shift &&
+        !input.alt &&
+        currentMainWindow &&
+        host === currentMainWindow.webContents &&
+        holdsKeyboardFocus(wc) &&
+        (input.isAutoRepeat || !forwarded || currentMainWindow.isFullScreen())
+      ) {
+        event.preventDefault();
+        if (!input.isAutoRepeat) currentMainWindow.setFullScreen(!currentMainWindow.isFullScreen());
+        return;
+      }
       if (forwarded && host) {
         // An app tab is also a workspace app guest, whose own listener may already have sent this chord.
         const alreadySent = event.defaultPrevented;

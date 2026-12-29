@@ -116,7 +116,20 @@ it("retries the same editor after a failed first download without installing ext
     await expect
       .element(screen.getByText("Could not install FigCraft. Try again."))
       .not.toBeInTheDocument();
-    await act(() => closeEditor(app.id));
+    expect(ensure).toHaveBeenCalledTimes(2);
+  } finally {
+    pending.reject(new Error("Fixture closed"));
+    closeEditor(app.id);
+    await removeEditor(app);
+  }
+});
+
+it("changes FigCraft appearance and manages its mods without downloading the editor again", async () => {
+  const app = await installFigCraft();
+  ensure.mockClear();
+  try {
+    await page.viewport(960, 520);
+    await using screen = await renderStore("store");
     await screen.getByRole("button", { name: /FigCraft View app/ }).click();
     await screen.getByText("Source and Desktop changes").click();
     const appearance = screen.getByRole("combobox", { name: "Editor appearance" });
@@ -150,9 +163,8 @@ it("retries the same editor after a failed first download without installing ext
     await expect.element(getTabs).toBeEnabled();
 
     await expect.element(screen.getByText("Agent mentions for FigCraft")).toBeVisible();
-    expect(ensure).toHaveBeenCalledTimes(2);
+    expect(ensure).not.toHaveBeenCalled();
   } finally {
-    pending.reject(new Error("Fixture closed"));
     closeEditor(app.id);
     await removeEditor(app);
   }
