@@ -3,6 +3,7 @@ import { packageForPatch, sourcePackages } from "@agent-native/shell/sourcePacka
 import {
   drawingCapabilities,
   editorSourceById,
+  nativeAppSpec,
   type EditorSourceSpec,
 } from "@agent-native/shell/editorSources";
 import * as NodeChildProcess from "node:child_process";
@@ -15,7 +16,6 @@ import * as NodeZlib from "node:zlib";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import { createCommunitySafety, patchSha } from "./CommunitySafety.ts";
-import { nativeMailCraftSpec } from "./MailCraftApp.ts";
 import type { GetStage } from "./BackgroundGet.ts";
 import { buildSlots } from "./buildSlots.ts";
 import {
@@ -9080,7 +9080,10 @@ describe("base upgrades swap unchanged Store mods using real NoteCraft 0.0.34 an
 
 async function installedMailCraft(
   root: string,
-  community?: ReturnType<typeof createCommunitySafety>,
+  {
+    install = true,
+    community,
+  }: { install?: boolean; community?: ReturnType<typeof createCommunitySafety> } = {},
 ) {
   const source = NodePath.join(root, "source");
   const revision = await makeFixtureRepo(source, {
@@ -9093,13 +9096,15 @@ async function installedMailCraft(
   const upstream = editorSourceById("mailcraft");
   if (upstream?.kind !== "rust-trunk") throw new Error("Missing MailCraft source");
   const profile = NodePath.join(root, "profile");
-  expect(validEditorPatch(nativeMailCraftSpec(upstream), mailCraftSourcePatch)).toBe(false);
+  expect(validEditorPatch(nativeAppSpec(upstream), mailCraftSourcePatch)).toBe(false);
   const browser = NodePath.join(profile, "mailcraft", "editions.json");
   await NodeFSP.mkdir(NodePath.dirname(browser), { recursive: true });
   await NodeFSP.writeFile(browser, "retained browser edition");
   let running = false;
   let compiled = "original";
   let builds = 0;
+  let free = 64e9;
+  let interrupt: ((signal: AbortSignal | undefined) => void) | undefined;
   const options: EditorSourceEditionsOptions = {
     ...(community && { community }),
     beforeEditionSwitch: async () => {
@@ -9107,14 +9112,15 @@ async function installedMailCraft(
     },
     resolveSpec: (id) =>
       id === "mailcraft"
-        ? nativeMailCraftSpec({ ...upstream, revision, source, fontsSource, fontsRevision })
+        ? nativeAppSpec({ ...upstream, revision, source, fontsSource, fontsRevision })
         : undefined,
     env: {
       PATH: await makeFakeTools(NodePath.join(root, "bin"), NodePath.join(root, "sysroot")),
     },
-    freeBytes: async () => 64e9,
-    buildCommand: async ({ distDir, workspace }) => {
+    freeBytes: async () => free,
+    buildCommand: async ({ distDir, workspace, signal }) => {
       builds++;
+      interrupt?.(signal);
       // Linux and dev builds already provide sha2. The Mac release must declare it too.
       const manifest = await NodeFSP.readFile(
         NodePath.join(workspace, "apps/mailcraft/Cargo.toml"),
@@ -9131,7 +9137,7 @@ async function installedMailCraft(
   const restart = () => createEditorSourceEditions(profile, options);
   const editions = restart();
   await editions.ensureTools("mailcraft", async () => true);
-  await editions.installBase("mailcraft");
+  if (install) await editions.installBase("mailcraft");
   const dock = NodePath.join(profile, "mailcraft-mac", "MailCraft.app");
   const executable = NodePath.join(dock, "Contents/MacOS/MailCraft");
   return {
@@ -9147,8 +9153,52 @@ async function installedMailCraft(
     compile(value: string) {
       compiled = value;
     },
+    setFreeBytes(value: number) {
+      free = value;
+    },
+    onBuild(value: typeof interrupt) {
+      interrupt = value;
+    },
   };
 }
+
+it("installs MailCraft on retry after low space, a cancel and a failed download", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mailcraft-"));
+  const app = await installedMailCraft(tmp.path, { install: false });
+  const nothingPublished = async () => {
+    await expect(NodeFSP.stat(app.executable)).rejects.toMatchObject({ code: "ENOENT" });
+    expect((await app.editions.status("mailcraft")).saved).toBe(false);
+  };
+
+  app.setFreeBytes(1e9);
+  await expect(app.editions.installBase("mailcraft")).rejects.toThrow("Not enough free space");
+  expect(app.builds()).toBe(0);
+  await nothingPublished();
+  app.setFreeBytes(64e9);
+  // Each attempt asks again, as the launcher does before it downloads or builds anything.
+  const approve = () => app.editions.ensureTools("mailcraft", async () => true);
+  await approve();
+
+  const cancel = new AbortController();
+  app.onBuild((signal) => {
+    cancel.abort();
+    signal?.throwIfAborted();
+  });
+  await expect(app.editions.installBase("mailcraft", cancel.signal)).rejects.toThrow();
+  await nothingPublished();
+
+  await approve();
+  app.onBuild(() => {
+    throw new Error("Could not download a dependency.");
+  });
+  await expect(app.editions.installBase("mailcraft")).rejects.toThrow("Could not download");
+  await nothingPublished();
+
+  app.onBuild(undefined);
+  await approve();
+  await app.editions.installBase("mailcraft");
+  expect(await NodeFSP.readFile(app.executable, "utf8")).toBe("original");
+});
 
 it.each(["old moved", "new placed", "receipt staged"])(
   "restores MailCraft from the committed edition after interruption (%s)",
@@ -9173,7 +9223,7 @@ it.each(["old moved", "new placed", "receipt staged"])(
         "uncommitted",
       );
     const restarted = app.restart();
-    expect(await restarted.canLaunchMailCraft()).toBe(true);
+    expect(await restarted.canLaunchNative("mailcraft")).toBe(true);
     expect(await restarted.activeDist("mailcraft", true)).toBeUndefined();
     app.setRunning(true);
     await expect(restarted.activeDist("mailcraft")).rejects.toThrow("Quit MailCraft");
@@ -9195,7 +9245,7 @@ it("rebuilds missing saved MailCraft output on retry from the unchanged source",
   await NodeFSP.rm(app.executable);
   app.compile("rebuilt");
   const restarted = app.restart();
-  expect(await restarted.canLaunchMailCraft()).toBe(false);
+  expect(await restarted.canLaunchNative("mailcraft")).toBe(false);
   app.setRunning(true);
   await expect(restarted.installBase("mailcraft")).rejects.toThrow("Quit MailCraft");
   expect(app.builds()).toBe(1);
@@ -9210,7 +9260,7 @@ it("refuses a withdrawn MailCraft undo before changing the workspace or Dock bun
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mail-undo-"));
   let revoked: string[] = [];
   const safety = createCommunitySafety(tmp.path, async () => ({ status: 200, json: { revoked } }));
-  const app = await installedMailCraft(tmp.path, safety);
+  const app = await installedMailCraft(tmp.path, { community: safety });
   const { editions, executable } = app;
   const id = "mailcraft";
   const file = NodePath.join(await editions.prepare(id), "crates/core/src/lib.rs");
