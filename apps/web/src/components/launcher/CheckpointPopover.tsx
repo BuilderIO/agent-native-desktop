@@ -168,7 +168,7 @@ export function CheckpointHistoryHost({
       if (receipt === "unverified" || receipt === "offline") {
         setFailure(
           receipt === "unverified"
-            ? gt`This older version contains a mod whose source couldn’t be verified. Your current version is unchanged.`
+            ? gt`This older version couldn’t be verified. Your current version is unchanged.`
             : gt`Couldn’t check for blocked mods. Check your connection and try again. Your current version is unchanged.`,
         );
         setBusy(null);

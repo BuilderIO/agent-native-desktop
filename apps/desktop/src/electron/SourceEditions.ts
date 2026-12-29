@@ -25,7 +25,11 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
 import { serverDir, serverEntry } from "./T3Server.ts";
-import type { CommunityModOrigin, CommunityVersions } from "./CommunitySafety.ts";
+import {
+  ModCheckUnavailable,
+  type CommunityModOrigin,
+  type CommunityVersions,
+} from "./CommunitySafety.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -37,6 +41,8 @@ import { savedAppsChanged } from "./savedAppsChange.ts";
 import {
   checkpointTitleForPatch,
   createCheckpoints,
+  recoverUninstall,
+  removedDigest,
   restoreSource,
   validatePersonalPatch,
   type PersonalEdition,
@@ -119,6 +125,7 @@ class MissingVitePlusRuntime extends Schema.TaggedError<MissingVitePlusRuntime>(
   "MissingVitePlusRuntime",
   { message: Schema.String },
 ) {}
+const isModCheckUnavailable = Schema.is(ModCheckUnavailable);
 const isMissingVitePlusRuntime = Schema.is(MissingVitePlusRuntime);
 
 function missingVitePlusRuntime(output: string) {
@@ -271,7 +278,7 @@ export function createSourceEditions(
       throw new Error("The saved edition has changed.");
   }
 
-  async function read(): Promise<State> {
+  async function readStored(): Promise<State> {
     const legacy = { id: "workspace", revision: legacyRevision };
     if (!(await exists(stateFile))) return { active: legacy };
     const state: State = JSON.parse(await NodeFSP.readFile(stateFile, "utf8"));
@@ -294,8 +301,54 @@ export function createSourceEditions(
     }
     return state;
   }
+  // First in the mutation queue, also when a status read starts it.
+  let startup: Promise<void> | undefined;
+  function initialRepair() {
+    return (startup ??= repairUninstall().catch(() => undefined));
+  }
+  async function repairUninstall() {
+    if (!community) return;
+    const state = await readStored();
+    const { saved, previous, reviewedUndo } = state;
+    if (state.pendingTree || !saved || !previous || !reviewedUndo?.length) return;
+    const fixed = await recoverUninstall(
+      checkout(state.active),
+      community,
+      "t3",
+      saved,
+      previous,
+      reviewedUndo,
+    );
+    if (fixed) await writeState(state, { ...state, ...fixed }, true);
+  }
+  async function read(): Promise<State> {
+    await initialRepair();
+    return readStored();
+  }
+  async function writeState(
+    old: State,
+    next: State,
+    switching: boolean,
+    consumed?: CommunityModOrigin,
+    beforeCommit?: () => Promise<void>,
+  ) {
+    const stage = NodePath.join(root, NodeCrypto.randomUUID());
+    await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
+    try {
+      await unchanged(old);
+      const commit = async () => {
+        await beforeCommit?.();
+        await NodeFSP.rename(stage, stateFile);
+      };
+      if (switching && community) await community.publish("t3", next.saved, commit, consumed);
+      else await commit();
+    } catch (error) {
+      await NodeFSP.rm(stage, { force: true });
+      throw error;
+    }
+  }
   async function unchanged(state: State) {
-    if (JSON.stringify(await read()) !== JSON.stringify(state))
+    if (JSON.stringify(await readStored()) !== JSON.stringify(state))
       throw new Error("The T3 edition changed. Try again.");
   }
   // Names the version the next published save creates. Mutations are serialized.
@@ -314,24 +367,21 @@ export function createSourceEditions(
     const switching =
       old.saved?.id !== next.saved?.id || old.saved?.origins !== next.saved?.origins;
     const consumed = switching
-      ? await community?.snapshot("t3", old, next, restoring, keepDraft, removed)
+      ? await community?.snapshot(
+          "t3",
+          old,
+          next,
+          restoring,
+          keepDraft,
+          removed,
+          old.saved && next.saved && old.active.id === next.active.id
+            ? () => removedDigest(checkout(old.active), old.saved!, next.saved!)
+            : undefined,
+        )
       : undefined;
     if (old.saved?.personal && next.saved && next.saved.id !== old.previous?.id)
       next.saved = { ...next.saved, personal: true };
-    const stage = NodePath.join(root, NodeCrypto.randomUUID());
-    await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx" });
-    try {
-      await unchanged(old);
-      const commit = async () => {
-        await beforeCommit?.();
-        await NodeFSP.rename(stage, stateFile);
-      };
-      if (switching && community) await community.publish("t3", next.saved, commit, consumed);
-      else await commit();
-    } catch (error) {
-      await NodeFSP.rm(stage, { force: true });
-      throw error;
-    }
+    await writeState(old, next, switching, consumed, beforeCommit);
     savedAppsChanged();
     // Before cleanup, so a retired checkout can still hand its history over.
     await track(old, next);
@@ -1229,10 +1279,10 @@ export function createSourceEditions(
       };
     },
   }));
-  let tail = Promise.resolve();
+  let tail: Promise<void> | undefined;
   function serial<A extends unknown[], T>(fn: (...args: A) => Promise<T>) {
     return (...args: A) => {
-      const result = tail.then(() => fn(...args));
+      const result = (tail ?? initialRepair()).then(() => fn(...args));
       tail = result.then(
         () => undefined,
         () => undefined,
@@ -1400,7 +1450,7 @@ export function createSourceEditions(
     ),
     restoreCheckpoint: mutation((id: string) => restoreCheckpoint(id)),
     // Published pointers change atomically and replay retains the working edition. Opening it need not wait on a build.
-    savedModVersion: async () => (await read()).saved,
+    savedModVersion: async () => (await readStored()).saved,
     phoneVersion: async () => (await read()).saved?.id,
     async phoneAssets(version: string) {
       const { saved } = await read();
@@ -1417,7 +1467,14 @@ export function createSourceEditions(
             () => false,
           ))
         ) {
-          if (edition === previous && saved) await community?.checkFallback("t3", edition, saved);
+          if (edition === previous && saved) {
+            try {
+              await community?.checkFallback("t3", edition, saved);
+            } catch (error) {
+              if (isModCheckUnavailable(error)) return undefined;
+              throw error;
+            }
+          }
           return dist(edition);
         }
       }
