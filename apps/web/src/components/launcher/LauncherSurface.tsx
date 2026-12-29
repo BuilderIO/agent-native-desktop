@@ -261,6 +261,7 @@ function AppTab({ app, visible, hosted }: { hosted: boolean; app: ArtcraftApp; v
           ? gt`OpenCode stopped. Reopen it to continue.`
           : isLocalWebId(id) ||
               id === "actual-budget" ||
+              id === "affine" ||
               id === "opendaw" ||
               id === "pireel" ||
               isDeveloperToolApp(id)
