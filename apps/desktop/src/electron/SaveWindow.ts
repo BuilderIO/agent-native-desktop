@@ -63,7 +63,7 @@ function waitForWindowFocus(
 }
 
 // Serialized into every frame. Answers a page's Open request with the browser's own `cancel`.
-export function installOpenHold(change: 1 | -1) {
+function installOpenHold(change: 1 | -1) {
   const page = window as typeof window & { agentNativeOpenHold?: { count: number } };
   let hold = page.agentNativeOpenHold;
   if (!hold) {
