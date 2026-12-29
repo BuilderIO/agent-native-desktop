@@ -1,4 +1,5 @@
-import { BUILDER_PROVIDER_INSTANCE_ID, type ServerProvider } from "@t3tools/contracts";
+import { BUILDER_PROVIDER_INSTANCE_ID } from "@t3tools/contracts/providerInstance";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import type { ModelManifestData } from "./ModelManifest.ts";
 
 /** Gateway IDs stay intact; only known catalog classifications cross the adapter boundary. */

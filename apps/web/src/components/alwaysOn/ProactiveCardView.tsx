@@ -1,4 +1,8 @@
-import type { ProactiveCard, ProactiveCardAction, ProactiveCardKind } from "@t3tools/contracts";
+import type {
+  ProactiveCard,
+  ProactiveCardAction,
+  ProactiveCardKind,
+} from "@t3tools/contracts/alwaysOn";
 import {
   IconAppWindow,
   IconArrowUpRight,

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { AppShortcutRow, AppShortcutState } from "@t3tools/contracts";
+import type { AppShortcutRow, AppShortcutState } from "@t3tools/contracts/appShortcuts";
 
 import {
   DESKTOP_ORIGIN_ALLOWLIST,

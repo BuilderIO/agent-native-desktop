@@ -1,4 +1,4 @@
-import { CUSTOM_APPS_WS_METHODS } from "@t3tools/contracts";
+import { CUSTOM_APPS_WS_METHODS } from "@t3tools/contracts/customApps";
 import {
   createEnvironmentRpcCommand,
   createEnvironmentRpcSubscriptionAtomFamily,

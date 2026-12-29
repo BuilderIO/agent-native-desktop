@@ -111,7 +111,9 @@ export function NativePaneAction({
                 variant={running && !reopen ? "outline" : "default"}
                 disabled={busy || !!opening || restoring}
                 onClick={
-                  open ?? (() => (reopen ? void reload() : void acquireById(app.id, "open")))
+                  open ??
+                  (() =>
+                    reopen ? void reload() : void acquireById(app.id, "open", undefined, true))
                 }
               >
                 {busy

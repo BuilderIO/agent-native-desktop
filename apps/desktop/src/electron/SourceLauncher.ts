@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- managed editions live inside this launcher's isolated desktop profile.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import { ReviewedError } from "./ReviewedFailure.ts";
 import { createMailCraftApp, readBrowserMailbox } from "./MailCraftApp.ts";
 import { personalRequest } from "@t3tools/shared/personalApps";
@@ -50,6 +51,7 @@ import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createActualBudget } from "./ActualBudgetApp.ts";
+import { createAffine } from "./AffineApp.ts";
 import { createPireel } from "./PireelApp.ts";
 import { createOpenDaw } from "./OpenDawApp.ts";
 import { createOpenCode } from "./OpenCode.ts";
@@ -76,12 +78,15 @@ import {
   type TileOptions,
   type TileWindow,
 } from "./NativeWindowTiler.ts";
+import { isMltEditor } from "./MltEditors.ts";
 import {
   createNativeExternalApps,
   MeetilyModelsRequired,
   defaultNativeExternalRunner,
+  isCatalogNativeExternalAppId,
   isNativeExternalAppId,
   NATIVE_EXTERNAL_APP_MANIFESTS,
+  type NativeExternalAppId,
 } from "./NativeExternalApp.ts";
 import { copyMeetilyRecording } from "./MeetilyRecording.ts";
 import { createNativeAppReload, type NativeReloadAdapter } from "./NativeAppReload.ts";
@@ -195,7 +200,8 @@ import {
   setT3ShortcutPreference,
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
-import { AppSetting, reviewedCommands } from "@t3tools/contracts";
+import { AppSetting } from "@t3tools/contracts/agentNativeApps";
+import { reviewedCommands } from "@t3tools/contracts/reviewedMods";
 import { plannotatorTextSizeScript } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 import { msg } from "gt-i18n";
 import { CheckpointConflictError, CheckpointUnverifiedError } from "./Checkpoints.ts";
@@ -501,6 +507,7 @@ export const sourceRequest = Schema.Struct({
     "appOpened",
     "localWorkspace",
     "localDraftState",
+    "localCheckImport",
     "localOpenPreview",
     "localPreview",
     "localOpen",
@@ -726,6 +733,7 @@ export const sourceRequest = Schema.Struct({
   frames: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   consented: Schema.optional(Schema.Boolean),
   repairOnly: Schema.optional(Schema.Boolean),
+  front: Schema.optional(Schema.Boolean),
   switchId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   expiresAt: Schema.optional(Schema.Finite),
   cancel: Schema.optional(Schema.Boolean),
@@ -1010,14 +1018,15 @@ export function createSourceLauncher(
             id !== "meetily" &&
             id !== "openwhispr" &&
             id !== "anarlog" &&
-            id !== "kdenlive",
+            !isMltEditor(id) &&
+            !isCatalogNativeExternalAppId(id),
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
             await nativeExternalApps.launch(id);
             const pid = await nativeExternalApps.runningPid(id);
-            // Placing a window asks to control System Events; Kdenlive's stays where it opens.
-            if (pid && id !== "kdenlive")
+            // Placing a window asks to control System Events; these stay where they open.
+            if (pid && !isMltEditor(id) && !isCatalogNativeExternalAppId(id))
               tileNativeApp(owner as Electron.WebContents | undefined, pid, nativeExternalTile);
           },
         },
@@ -1090,11 +1099,13 @@ export function createSourceLauncher(
         servingEdition: packages?.servingEdition,
         keepUnfinishedOnRemove: true,
         community: safety,
+        beforeMailRepair: splitMail,
         browserMail: true,
       })
     : undefined;
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     community: safety,
+    beforeMailRepair: splitMail,
     resolveSpec(id) {
       const spec = editorSourceById(id);
       return spec && isNative(id) ? nativeAppSpec(spec) : spec;
@@ -1166,13 +1177,13 @@ export function createSourceLauncher(
     }
   }
   async function splitMail() {
-    const browser = await browserMail?.modVersion("mailcraft");
+    const browser = await browserMail?.modVersion("mailcraft", false, true);
     if (browser)
       await safety.separateBrowserMail(
         browser,
-        await editorEditions.modVersion("mailcraft"),
-        await browserMail?.modVersion("mailcraft", true),
-        await editorEditions.modVersion("mailcraft", true),
+        await editorEditions.modVersion("mailcraft", false, true),
+        await browserMail?.modVersion("mailcraft", true, true),
+        await editorEditions.modVersion("mailcraft", true, true),
       );
   }
   async function currentEdition(app: string) {
@@ -1284,6 +1295,10 @@ export function createSourceLauncher(
       createActualBudget(NodePath.join(root, "actual-budget"), () =>
         launchTabEdition("actual-budget"),
       ),
+    );
+    tabs.set(
+      "affine",
+      createAffine(NodePath.join(root, "affine"), () => launchTabEdition("affine")),
     );
     tabs.set(
       "pireel",
@@ -1425,7 +1440,7 @@ export function createSourceLauncher(
     const enabled = !!standaloneRoot && t3Supported && (await isT3Standalone(standaloneAppPath()));
     if (!enabled) return { enabled };
     const clientDir = await editions.current().catch((error: unknown) => {
-      if (isBlockedMod(error)) return null;
+      if (isBlockedMod(error) || isModCheckUnavailable(error)) return null;
       throw error;
     });
     if (clientDir === null) return { enabled, updatePending: false, reopenBlocked: true };
@@ -1474,7 +1489,7 @@ export function createSourceLauncher(
   const team = createModCatalog(
     NodePath.join(root, "team-catalog"),
     gitDir,
-    undefined,
+    fetchStoreDownload,
     hostCapabilities,
   );
   const base = store.list()[0]!.base;
@@ -2460,15 +2475,39 @@ export function createSourceLauncher(
     tileOptions?: TileOptions,
   ) {
     if (!owner || owner.isDestroyed()) return;
-    void import("electron")
-      .then(({ BrowserWindow, screen }) => {
+    return import("electron")
+      .then(async ({ BrowserWindow, screen }) => {
         screenFor = (bounds) => screen.getDisplayMatching(bounds).workArea;
         const shell = BrowserWindow.fromWebContents(owner);
         if (!shell) return;
         const window = shell as unknown as TileWindow;
-        return typeof target === "number"
+        await (typeof target === "number"
           ? nativeTiler.tileProcess(window, target, tileOptions)
-          : nativeTiler.tile(window, target);
+          : nativeTiler.tile(window, target));
+      })
+      .catch(() => {});
+  }
+  /** Runs beside an Open. It raises nothing once the person has left Agent-Native. */
+  function showOpenedApp(
+    owner: Electron.WebContents | undefined,
+    id: NativeExternalAppId,
+    placed: Promise<void> | undefined,
+  ) {
+    if (!owner || owner.isDestroyed()) return;
+    void import("electron")
+      .then(async ({ BrowserWindow }) => {
+        // Placement needs Agent-Native in front, but may sit behind a permission question.
+        if (placed) {
+          const timeout = new Promise((resolve) => {
+            // oxlint-disable-next-line effecttsgo/global-timers -- Bounds one wait; placement keeps running.
+            setTimeout(resolve, 2_000);
+          });
+          await Promise.race([placed, timeout]);
+        }
+        await nativeExternalApps.bringToFront(id, () => {
+          const shell = owner.isDestroyed() ? null : BrowserWindow.fromWebContents(owner);
+          return !!shell?.isFocused();
+        });
       })
       .catch(() => {});
   }
@@ -2549,6 +2588,7 @@ export function createSourceLauncher(
       meetingToken,
       consented,
       repairOnly,
+      front,
       windowWidth,
       mod,
       page,
@@ -3439,7 +3479,11 @@ export function createSourceLauncher(
         // Records the fingerprint of what just launched, so later edits read as changes to reload.
         await nativeAppReload.status(id).catch(() => undefined);
         const pid = await nativeExternalApps.runningPid(id);
-        if (pid && id !== "kdenlive") tileNativeApp(owner, pid, nativeExternalTile);
+        const placed =
+          pid && !isMltEditor(id) && !isCatalogNativeExternalAppId(id)
+            ? tileNativeApp(owner, pid, nativeExternalTile)
+            : undefined;
+        if (front === true) showOpenedApp(owner, id, placed);
         return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {
@@ -3546,7 +3590,10 @@ export function createSourceLauncher(
         )
           throw new Error("The saved version changed. Refresh Apps & Mods.");
         await browserMail.ensureTools(app, (plan) => confirmEditorSetup(plan, owner));
-        return await browserMail.restoreCheckpoint(app, "original");
+        const restored = await browserMail.restoreCheckpoint(app, "original");
+        return firstDocument.get(app) === "blocked"
+          ? { ...restored, blockedBeforeOpen: true }
+          : restored;
       }
       if (
         app === "mailcraft" &&
@@ -3850,10 +3897,11 @@ export function createSourceLauncher(
       }
       try {
         const imported = await github.importRepo(repo, revision, {
+          ...(buildThread && { installThread: buildThread }),
           confirmInstall: async (target) => {
             if (revision && !target.isPrivate)
               await verifyPublicGitHubRevision(
-                fetch,
+                fetchStoreDownload,
                 target.owner,
                 target.name,
                 target.revision,
@@ -4099,6 +4147,9 @@ export function createSourceLauncher(
             ...(caps?.downloads ? { downloads: true } : {}),
           };
         }
+        case "localCheckImport":
+          await github.assertAllowed(id, true);
+          return {};
         case "localOpenPreview":
         case "localPreview": {
           await github.assertAllowed(id, true);
@@ -4387,7 +4438,7 @@ export function createSourceLauncher(
         // A blocked backup cannot run, but the person still needs status and recovery actions.
         if (action === "editorStatus")
           return editionUrl(reply).catch((error: unknown) => {
-            if (isBlockedMod(error)) return reply;
+            if (isBlockedMod(error) || isModCheckUnavailable(error)) return reply;
             throw error;
           });
         return editionUrl(reply);

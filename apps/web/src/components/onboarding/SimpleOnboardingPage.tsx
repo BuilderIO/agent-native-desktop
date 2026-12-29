@@ -1,3 +1,5 @@
+import type { ConnectAiRequest } from "../../lib/connectAi";
+import { readCodexSetupMode } from "@t3tools/client-runtime/provider-instance-settings";
 import { hasDesktopStore, setExploringWithoutAI } from "~/lib/appLauncher";
 import { markStoreStep } from "~/lib/storeMilestones";
 import { trackDesktopEvent } from "../../lib/analytics";
@@ -7,16 +9,15 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import { AuthProvidersManageScope } from "@t3tools/contracts/auth";
 import {
-  AuthProvidersManageScope,
   ProviderDriverKind,
-  type EnvironmentId,
-  type ProviderAuthState,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
-  ProviderSetupError,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ProviderAuthState, ProviderSetupError } from "@t3tools/contracts/providerSetup";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { T, useGT, useMessages } from "gt-react";
@@ -65,13 +66,10 @@ import {
 import { useAtomCommand } from "../../state/use-atom-command";
 import { waitForQuerySettled } from "../../state/waitForQuerySettled";
 import { BuilderIO, ClaudeAI, OpenAI } from "../Icons";
-import {
-  isProviderSettingsUpdateCandidate,
-  isProviderUpdateActive,
-} from "../ProviderUpdateLaunchNotification.logic";
+import { isProviderSettingsUpdateCandidate } from "../ProviderUpdateLaunchNotification.logic";
+import { isProviderUpdateActive } from "@t3tools/client-runtime/provider-update";
 import {
   formatDesktopCallbackError,
-  readCodexSetupMode,
   settleAuthorizationPage,
   settleProviderInstall,
 } from "../settings/CodexSetupSection.logic";
@@ -154,6 +152,7 @@ function usePlanCopy(plan: OnboardingPlanId) {
 }
 
 interface SimpleOnboardingPageProps {
+  readonly reconnect?: ConnectAiRequest["reconnect"];
   /** Render inside a dialog: no page chrome, no full-height shell. */
   readonly embedded?: boolean;
   /** Names the action that will resume after sign-in. */
@@ -171,6 +170,7 @@ export function SimpleOnboardingPage({
   onDone,
   onExit,
   onMoreProviders,
+  reconnect,
   embedded = false,
   context,
   description,
@@ -204,8 +204,8 @@ export function SimpleOnboardingPage({
   // Keep callback listeners and auth subscriptions mounted when the user leaves a plan.
   const [startedCliPlans, setStartedCliPlans] = useState<
     ReadonlyMap<OnboardingPlanId, ProviderInstanceId>
-  >(() => new Map());
-  const [activePlan, setActivePlan] = useState<OnboardingPlanId | null>(null);
+  >(() => new Map(reconnect ? [[reconnect.plan, reconnect.instanceId]] : []));
+  const [activePlan, setActivePlan] = useState<OnboardingPlanId | null>(reconnect?.plan ?? null);
   const [finishStatus, setFinishStatus] = useState<"idle" | "pending" | "failed">("idle");
   const finishing = finishStatus === "pending";
 
@@ -396,8 +396,10 @@ export function SimpleOnboardingPage({
                   plan={plan}
                   summary={summary}
                   instanceConfig={providerInstances[summary.instanceId]}
-                  onBack={() => setActivePlan(null)}
+                  reconnect={reconnect?.plan === plan}
+                  onBack={() => (reconnect ? onExit?.() : setActivePlan(null))}
                   onCancel={() => {
+                    if (reconnect) return onExit?.();
                     setStartedCliPlans((plans) => {
                       const remaining = new Map(plans);
                       remaining.delete(plan);
@@ -635,6 +637,7 @@ function CliPlanConnectStep({
   environmentId,
   plan,
   summary,
+  reconnect,
   instanceConfig,
   onBack,
   onCancel,
@@ -645,6 +648,7 @@ function CliPlanConnectStep({
   readonly environmentId: EnvironmentId;
   readonly plan: "chatgpt" | "claude";
   readonly summary: OnboardingPlanSummary;
+  readonly reconnect: boolean;
   readonly instanceConfig: ProviderInstanceConfig | undefined;
   readonly onBack: () => void;
   readonly onCancel: () => void;
@@ -677,6 +681,7 @@ function CliPlanConnectStep({
   const canManage = useEnvironmentScope(environmentId, AuthProvidersManageScope);
 
   const codexNeedsManagedSwitch =
+    !reconnect &&
     plan === "chatgpt" &&
     readCodexSetupMode(instanceConfig?.config) !== "managed" &&
     summary.status !== "connected";
@@ -700,6 +705,8 @@ function CliPlanConnectStep({
   const [seenAuth, setSeenAuth] = useState<ProviderAuthState | null>(null);
   const auth = currentOnboardingAuth(startedAuth, authQuery.data, seenAuth);
   if (auth !== startedAuth && auth !== seenAuth) setSeenAuth(auth);
+  // The cached account can stay ready throughout a rejected session. Only this flow can renew it.
+  const connected = summary.status === "connected" && (!reconnect || auth?.phase === "succeeded");
   const authUrl = settleAuthorizationPage(auth, auth?.flowId ?? null);
 
   const [step, setStep] = useState<
@@ -985,7 +992,8 @@ function CliPlanConnectStep({
       }
       const state = getOnboardingProviderState(fresh);
       if (state === "update") return setupFailed(updateFailed);
-      if (state === "signIn" && fresh.setup?.canAuthenticate) {
+      if (state === "signIn" || reconnect) {
+        if (!fresh.setup?.canAuthenticate) return setupFailed(checkingFailed);
         await launchSignIn(signal);
         return;
       }
@@ -1004,7 +1012,8 @@ function CliPlanConnectStep({
     if (plan === "claude") {
       const state = getOnboardingProviderState(currentProvider);
       if (state === "update") return;
-      if (state !== "signIn") return prepareClaude(state === "install" ? "install" : "check");
+      if (state !== "signIn" && !(reconnect && state === "ready"))
+        return prepareClaude(state === "install" ? "install" : "check");
     }
     const signal = beginOperation();
     setError(null);
@@ -1059,13 +1068,7 @@ function CliPlanConnectStep({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- begins install/sign-in once the selected plan's provider setup is available
   useEffect(() => {
-    if (
-      summary.status === "connected" ||
-      summary.status === "update" ||
-      step === "error" ||
-      startedRef.current
-    )
-      return;
+    if (connected || summary.status === "update" || step === "error" || startedRef.current) return;
     const ready =
       summary.status !== "checking" &&
       (codexNeedsManagedSwitch ? !managedSwitchRequested.current : canQuerySetup);
@@ -1082,7 +1085,7 @@ function CliPlanConnectStep({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [canQuerySetup, codexNeedsManagedSwitch, provider, step, summary.status]);
+  }, [canQuerySetup, codexNeedsManagedSwitch, connected, provider, step, summary.status]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- refreshes provider status once the auth flow reports success
   useEffect(() => {
@@ -1190,7 +1193,7 @@ function CliPlanConnectStep({
     );
   }
 
-  if (summary.status === "connected" && !claudeBusy && (plan !== "claude" || step !== "error")) {
+  if (connected && !claudeBusy && (plan !== "claude" || step !== "error")) {
     return (
       <StepCardFrame plan={plan} onBack={onBack} showBack={false}>
         <ConnectedConfirmation

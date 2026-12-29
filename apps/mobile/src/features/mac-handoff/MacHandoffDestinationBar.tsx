@@ -1,4 +1,4 @@
-import type { DesktopHandoffReviewSummary } from "@t3tools/contracts";
+import type { DesktopHandoffReviewSummary } from "@t3tools/contracts/desktopHandoff";
 import { T, useGT, Var } from "gt-react-native";
 import { useState } from "react";
 import { View } from "react-native";

@@ -1,4 +1,5 @@
-import type { EnvironmentId, OrchestrationV2Run } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
 import { ALWAYS_ON_DEFAULT_THREAD_ID } from "@t3tools/shared/alwaysOnPolicy";
 import { IconX } from "@tabler/icons-react";
 import { useGT, useMessages } from "gt-react";

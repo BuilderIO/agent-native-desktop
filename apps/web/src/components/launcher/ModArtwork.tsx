@@ -133,6 +133,7 @@ const summaries = new Map([
   ],
   ["figcraft-simulate-colorblindness", msg("Compare four color vision modes.")],
   ["figcraft-check-tap-zones", msg("Audit tap target sizes and hit-area overlaps in Dev Mode.")],
+  ["figcraft-explode-layers", msg("Pull the current frame's layers apart in 3D on the canvas.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
   ["photocraft-layer-names", msg("Rename selected layers while keeping the rest of each name.")],
@@ -321,6 +322,11 @@ const summaries = new Map([
     "actual-budget-find-repeats",
     msg("Review transactions with the same account, payee, date and amount."),
   ],
+  [
+    "affine-export-markdown",
+    msg("Save every doc as Markdown in one zip, with folders and attachments."),
+  ],
+  ["affine-reminders", msg("Get a reminder about any line or to-do.")],
   ["pireel-import-captions", msg("Bring an SRT file onto the timeline as editable captions.")],
   [
     "pireel-correct-all",
@@ -664,6 +670,7 @@ const nativeKeys = new Map([
   ["opendesign", "opendesign-comments"],
   ["openslide", "openslide-agent-mentions"],
   ["actual-budget", "actual-budget-check-balances"],
+  ["affine", "affine-export-markdown"],
   ["pireel", "pireel-import-captions"],
   ["openpencil", "openpencil-agent-mentions"],
   ["opendaw", "opendaw-strip-silence"],

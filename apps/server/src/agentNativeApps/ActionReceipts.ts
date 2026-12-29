@@ -4,8 +4,8 @@ import {
   type ActionReceiptUndoInput,
   type ActionReceiptUndoResult,
   type AppActionReceipt,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import * as Context from "effect/Context";

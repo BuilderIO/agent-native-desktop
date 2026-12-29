@@ -6,24 +6,18 @@ import * as Path from "effect/Path";
 import * as PlatformError from "effect/PlatformError";
 import * as Schema from "effect/Schema";
 
-import { CodexSettings } from "@t3tools/contracts";
+import { CodexSettings } from "@t3tools/contracts/settings";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   CodexShadowHomeEntryConflictError,
   CodexShadowHomePathConflictError,
   materializeCodexShadowHome,
   resolveCodexHomeLayout,
+  withCodexSqliteHome,
 } from "./CodexHomeLayout.ts";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
-const decodeCodexSettingsValue = Schema.decodeSync(CodexSettings);
 
-const decodeCodexSettings = (input: {
-  readonly enabled?: boolean;
-  readonly homePath?: string;
-  readonly shadowHomePath?: string;
-  readonly customModels?: readonly string[];
-  readonly binaryPath?: string;
-}): CodexSettings => decodeCodexSettingsValue(input);
+const decodeCodexSettings = Schema.decodeSync(CodexSettings);
 
 const makeTempDir = Effect.fn("CodexHomeLayout.test.makeTempDir")(function* (prefix: string) {
   const fileSystem = yield* FileSystem.FileSystem;
@@ -181,6 +175,83 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
         }),
     );
 
+    // Windows SQLite names -wal/-shm after the path it opens, not the symlink target, so a
+    // linked database gets a second WAL in the shadow home and two writers corrupt it.
+    it.effect.skipIf(!symlinksSupported)(
+      "does not give the shadow home a second path to a shared SQLite database",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+          const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
+          const shadowHome = path.join(shadowRoot, "shadow");
+
+          yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "gpt-5-codex"\n');
+          yield* writeTextFile(path.join(sharedHome, "state_5.sqlite"), "");
+          yield* writeTextFile(path.join(sharedHome, "goals_1.sqlite"), "");
+          yield* writeTextFile(path.join(sharedHome, "goals_1.sqlite-wal"), "");
+          yield* writeTextFile(path.join(sharedHome, "goals_1.sqlite-shm"), "");
+
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({
+              homePath: sharedHome,
+              shadowHomePath: shadowHome,
+            }),
+          );
+
+          yield* materializeCodexShadowHome(layout);
+
+          const linkedSqliteEntries: Array<string> = [];
+          for (const entryName of yield* fileSystem.readDirectory(shadowHome)) {
+            if (!/\.sqlite(-wal|-shm|-journal)?$/i.test(entryName)) continue;
+            const link = yield* fileSystem
+              .readLink(path.join(shadowHome, entryName))
+              .pipe(Effect.result);
+            if (link._tag === "Success") linkedSqliteEntries.push(entryName);
+          }
+
+          expect(yield* fileSystem.readLink(path.join(shadowHome, "config.toml"))).toBe(
+            path.join(sharedHome, "config.toml"),
+          );
+          expect(linkedSqliteEntries.sort()).toEqual([]);
+        }),
+    );
+
+    it.effect.skipIf(!symlinksSupported)(
+      "drops old SQLite links and points the shadow at the shared databases",
+      () =>
+        Effect.gen(function* () {
+          const fileSystem = yield* FileSystem.FileSystem;
+          const path = yield* Path.Path;
+          const sharedHome = yield* makeTempDir("t3code-codex-shared-");
+          const shadowRoot = yield* makeTempDir("t3code-codex-shadow-root-");
+          const shadowHome = path.join(shadowRoot, "shadow");
+
+          yield* writeTextFile(path.join(sharedHome, "state_5.sqlite"), "");
+          yield* fileSystem.makeDirectory(shadowHome, { recursive: true });
+          yield* fileSystem.symlink(
+            path.join(sharedHome, "state_5.sqlite"),
+            path.join(shadowHome, "state_5.sqlite"),
+          );
+
+          const layout = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome, shadowHomePath: shadowHome }),
+          );
+          yield* materializeCodexShadowHome(layout);
+
+          expect(yield* fileSystem.exists(path.join(shadowHome, "state_5.sqlite"))).toBe(false);
+          expect(withCodexSqliteHome(layout, {}).CODEX_SQLITE_HOME).toBe(sharedHome);
+          expect(
+            withCodexSqliteHome(layout, { CODEX_SQLITE_HOME: "/custom" }).CODEX_SQLITE_HOME,
+          ).toBe("/custom");
+          const direct = yield* resolveCodexHomeLayout(
+            decodeCodexSettings({ homePath: sharedHome }),
+          );
+          expect(withCodexSqliteHome(direct, {}).CODEX_SQLITE_HOME).toBeUndefined();
+        }),
+    );
+
     it.effect.skipIf(!symlinksSupported)(
       "accepts Codex-created shadow-local runtime directories",
       () =>
@@ -326,6 +397,8 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
         const shadowHome = path.join(shadowRoot, "shadow");
         yield* writeTextFile(path.join(sharedHome, "config.toml"), 'model = "gpt-5-codex"\n');
         yield* writeTextFile(path.join(sharedHome, "installation_id"), "shared\n");
+        yield* writeTextFile(path.join(sharedHome, "auth.json"), '{"access_token":"other"}');
+        yield* writeTextFile(path.join(shadowHome, "auth.json"), '{"access_token":"expired"}');
         // Codex created its own copy after an earlier pass could not link the shared one.
         yield* writeTextFile(path.join(shadowHome, "installation_id"), "shadow\n");
 
@@ -338,6 +411,9 @@ it.layer(NodeServices.layer)("CodexHomeLayout", (it) => {
 
         yield* onWindowsWithoutSymlinks(materializeCodexShadowHome(layout));
 
+        expect(yield* fileSystem.readFileString(path.join(shadowHome, "auth.json"))).toBe(
+          '{"access_token":"expired"}',
+        );
         expect(yield* fileSystem.exists(path.join(shadowHome, "config.toml"))).toBe(false);
         expect(yield* fileSystem.readFileString(path.join(shadowHome, "installation_id"))).toBe(
           "shadow\n",

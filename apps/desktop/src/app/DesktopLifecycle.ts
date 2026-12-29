@@ -69,11 +69,9 @@ export class DesktopLifecycle extends Context.Service<
         readonly reportFailure: Effect.Effect<void>;
       },
     ) => Effect.Effect<void, never, DesktopLifecycleRuntimeServices>;
-    readonly register: Effect.Effect<
-      void,
-      never,
-      Scope.Scope | DesktopLifecycleRegistrationServices
-    >;
+    readonly register: (
+      isInstallActive: Effect.Effect<boolean>,
+    ) => Effect.Effect<void, never, Scope.Scope | DesktopLifecycleRegistrationServices>;
   }
 >()("@t3tools/desktop/app/DesktopLifecycle") {}
 
@@ -142,6 +140,7 @@ function handleBeforeQuit(
     effect: Effect.Effect<A, E, DesktopLifecycleRegistrationServices>,
   ) => Promise<A>,
   quit: QuitState,
+  isInstallActive: () => boolean,
 ): void {
   if (quit.phase === "allowed") {
     void runEffect(
@@ -175,9 +174,17 @@ function handleBeforeQuit(
         if (!confirmed) return cancelQuit();
         quit.phase = "running";
         quit.confirmed = true;
-        handleBeforeQuit(event, runEffect, quit);
+        handleBeforeQuit(event, runEffect, quit, isInstallActive);
       })
       .catch(cancelQuit);
+    return;
+  }
+  if (isInstallActive()) {
+    void runEffect(
+      logLifecycleInfo("ignoring before-quit while update install is active").pipe(
+        Effect.withSpan("desktop.lifecycle.beforeQuit"),
+      ),
+    );
     return;
   }
   // Before closing guests: a held note page may be one of them.
@@ -190,7 +197,7 @@ function handleBeforeQuit(
       .then(() => {
         if (quit.phase !== "holding") return;
         quit.phase = "running";
-        handleBeforeQuit(event, runEffect, quit);
+        handleBeforeQuit(event, runEffect, quit, isInstallActive);
       });
     return;
   }
@@ -201,7 +208,7 @@ function handleBeforeQuit(
         if (quit.phase !== "checking") return;
         if (!closed) return cancelQuit();
         quit.phase = "running";
-        handleBeforeQuit(event, runEffect, quit);
+        handleBeforeQuit(event, runEffect, quit, isInstallActive);
       })
       .catch(cancelQuit);
     return;
@@ -212,7 +219,9 @@ function handleBeforeQuit(
       const state = yield* DesktopState.DesktopState;
       const electronWindow = yield* ElectronWindow.ElectronWindow;
       const electronApp = yield* ElectronApp.ElectronApp;
-      yield* Ref.set(state.quitting, true);
+
+      const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
+      if (!wasQuitting) yield* Ref.set(state.quitClosedWindows, true);
       yield* logLifecycleInfo("before-quit received");
       const completed = yield* requestDesktopShutdownAndWait(
         electronWindow.destroyAll.pipe(
@@ -275,8 +284,7 @@ function quitFromSystem(
   );
 }
 
-/** @public */
-export const make = DesktopLifecycle.of({
+const make = DesktopLifecycle.of({
   relaunch: Effect.fn("desktop.lifecycle.relaunch")(function* (reason, channelSwitch) {
     const electronApp = yield* ElectronApp.ElectronApp;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -290,6 +298,7 @@ export const make = DesktopLifecycle.of({
         withdrawQuit();
         return;
       }
+      if (!channelSwitch && state.quit.phase === "running") state.quit.phase = "waiting";
       yield* Ref.set(state.quitting, true);
       const shutdown = requestDesktopShutdownAndWait();
       yield* channelSwitch ? shutdown.pipe(Effect.timeout(SHUTDOWN_STALL_THRESHOLD)) : shutdown;
@@ -322,7 +331,7 @@ export const make = DesktopLifecycle.of({
       Effect.asVoid,
     );
   }),
-  register: Effect.gen(function* () {
+  register: Effect.fn("desktop.lifecycle.register")(function* (isInstallActive) {
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const electronApp = yield* ElectronApp.ElectronApp;
@@ -365,7 +374,13 @@ export const make = DesktopLifecycle.of({
       );
     });
     yield* electronApp.on("before-quit", (event: Electron.Event) => {
-      handleBeforeQuit(event, runEffect, quit);
+      // Linux runs dpkg asynchronously. On macOS and Windows, hold-to-quit has already hidden the windows.
+      handleBeforeQuit(
+        event,
+        runEffect,
+        quit,
+        () => environment.platform === "linux" && Effect.runSyncWith(context)(isInstallActive),
+      );
     });
     yield* electronApp.on("activate", () => {
       void runEffect(
@@ -463,7 +478,7 @@ export const make = DesktopLifecycle.of({
         process.once("exit", () => stopZygotesBeforeExit(process.pid));
       });
     }
-  }).pipe(Effect.withSpan("desktop.lifecycle.register")),
+  }),
 });
 
 export const layer = Layer.succeed(DesktopLifecycle, make);

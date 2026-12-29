@@ -299,7 +299,6 @@ try {
 } finally {
   if (loopbackServer?.listening)
     await new Promise<void>((resolve) => loopbackServer!.close(() => resolve()));
-  await browser?.close().catch(() => {});
   if (child && child.exitCode === null && child.signalCode === null) {
     // Keep cleanup scoped to the numeric Electron PID captured from this launch.
     const childPid = child.pid;
@@ -330,5 +329,7 @@ try {
       }
     }
   }
+  // Closing while the app still runs can wait 30s for a reply that never comes.
+  await browser?.close().catch(() => {});
   NodeFS.rmSync(home, { recursive: true, force: true, maxRetries: 5 });
 }

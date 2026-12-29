@@ -1,11 +1,30 @@
-import type { OrchestrationV2RunStatus } from "@t3tools/contracts";
+import type { OrchestrationV2RunStatus } from "@t3tools/contracts/orchestrationV2";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";
 
-export function formatLiveDuration(elapsedMs: number, resolve: M = mSource): string {
+const tenthFormats = new Map<string | undefined, Intl.NumberFormat>();
+
+/** `locale` is the app's formatting locale; `undefined` follows the host's, like `Intl`. */
+export function formatLiveDuration(
+  elapsedMs: number,
+  resolve: M = mSource,
+  locale: string | undefined,
+): string {
   if (elapsedMs >= 10_000) return formatDuration(elapsedMs, resolve);
   const tenths = Number.isFinite(elapsedMs) ? Math.max(0, Math.floor(elapsedMs / 100)) : 0;
-  return resolve(msg`${{ seconds: (tenths / 10).toFixed(1) }}s`);
+  let format = tenthFormats.get(locale);
+  if (!format) {
+    format = new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+    tenthFormats.set(locale, format);
+  }
+  return resolve(msg`${{ seconds: format.format(tenths / 10) }}s`);
+}
+
+export function formatWholeSecondsDuration(durationMs: number, resolve: M = mSource): string {
+  const totalSeconds =
+    Number.isFinite(durationMs) && durationMs > 0 ? Math.floor(durationMs / 1_000) : 0;
+  if (totalSeconds < 60) return resolve(msg`${{ seconds: totalSeconds }}s`);
+  return formatDuration(totalSeconds * 1_000, resolve);
 }
 
 /** @public */
@@ -35,7 +54,7 @@ export function formatSettledRunWork(
   status: OrchestrationV2RunStatus | undefined,
   resolve: M,
 ): string {
-  const duration = elapsedMs === null ? null : formatDuration(elapsedMs, resolve);
+  const duration = elapsedMs === null ? null : formatWholeSecondsDuration(elapsedMs, resolve);
   if (status === "interrupted") {
     return duration === null
       ? resolve(msg("You stopped this response"))

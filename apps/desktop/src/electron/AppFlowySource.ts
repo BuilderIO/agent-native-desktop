@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- AppFlowy source editing runs pinned Git and private Flutter and Rust toolchains inside the isolated launcher profile.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { GetStage } from "./BackgroundGet.ts";
 import * as NodeChildProcess from "node:child_process";
@@ -558,10 +559,7 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     let published: string | undefined;
     try {
       const archive = NodePath.join(work, "AppFlowy.zip");
-      const fetchRelease =
-        options.fetchRelease ??
-        // oxlint-disable-next-line effecttsgo/global-fetch -- Stream the public release without Electron session cookies.
-        ((url: string, init: RequestInit) => fetch(url, init));
+      const fetchRelease = options.fetchRelease ?? fetchStoreDownload;
       const response = await fetchRelease(release.url, {
         credentials: "omit",
         signal: AbortSignal.any([signal, AbortSignal.timeout(30 * 60_000)]),

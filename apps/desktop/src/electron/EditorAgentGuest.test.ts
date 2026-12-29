@@ -412,3 +412,168 @@ it("undoes a document edit whose read-back failed instead of leaving it applied"
   expect(result.ok).toBe(false);
   expect(doc.blocks.map((block) => block.text)).toEqual(["Trip plan", "Departure 8:15 AM sharp."]);
 });
+
+function solidFrame() {
+  type Solid = { name: string; min: number[]; max: number[]; volume: number };
+  const history: Solid[][] = [];
+  let solids: Solid[] = [];
+  let document = "d1";
+  const calls: { command: string; args: any }[] = [];
+  // Set to make the next cut miss, as SolidCraft does: it succeeds with a warning.
+  const engineState = { miss: false, unreadable: false, during: () => {}, reading: () => {} };
+  const measure = () => ({
+    bodies: solids.map((solid) => ({
+      name: solid.name,
+      bbox: { min: solid.min, max: solid.max },
+      volume_mm3: solid.volume,
+      faces: 6,
+      closed: true,
+    })),
+  });
+  const change = (
+    changed: string[] = [],
+    created: string[] = [],
+    warning: string | null = null,
+  ) => ({
+    warning,
+    changed_bodies: changed,
+    created_bodies: created,
+    removed_bodies: [],
+  });
+  const solidcraft = {
+    execute: async (command: string, args: any) => {
+      calls.push({ command, args });
+      if (command === "inspect.measure") {
+        engineState.reading();
+        // Fails once something was written, as a read-back would.
+        if (engineState.unreadable && history.length) throw new Error("measure failed");
+        return measure();
+      }
+      if (command === "document.inspect") return { undo: history.length, active_sketch: null };
+      if (command === "document.list") return { active_document_id: document };
+      if (command === "edit.undo") return void (solids = history.pop()!);
+      if (command === "file.export_step") return { bytes: 1 };
+      history.push(solids.map((solid) => ({ ...solid })));
+      if (command === "solid.box") {
+        const name = args.body_name ?? "Body1";
+        solids.push({
+          name,
+          min: args.corner,
+          max: [args.length, args.width, args.height].map((size, i) => size + args.corner[i]),
+          volume: args.length * args.width * args.height,
+        });
+        return change([], [name]);
+      }
+      engineState.during();
+      if (engineState.miss) return change([], [], "the cut removes no material");
+      const [target] = args.targets;
+      solids.find((solid) => solid.name === target)!.volume -= 226;
+      return change([target]);
+    },
+  };
+  return {
+    ...mount("solidcraft", solidcraft),
+    calls,
+    engineState,
+    volumes: () => solids.map((solid) => solid.volume),
+    open: (id: string) => void (document = id),
+  };
+}
+
+const cad = (edit: object) => ({ type: "cadEdit", edit });
+const plate = cad({ action: "box", body: "Plate", size: [60, 40, 8] });
+const hole = cad({ action: "cut", body: "Plate", diameter: 6, position: [30, 20, 0] });
+
+it("makes a solid, cuts right through it and reads the dimensions back", async () => {
+  const doc = solidFrame();
+  expect((await doc.request(plate)).ok).toBe(true);
+  expect((await doc.request(hole)).ok).toBe(true);
+  const cut = doc.calls.findLast((call) => call.command === "solid.cylinder")!.args;
+  // Starts below the body and ends above it, so the hole goes all the way through.
+  expect([cut.base, cut.height, cut.operation]).toEqual([[30, 20, -1], 10, "cut"]);
+  const read = await doc.request({ type: "readElements" });
+  expect(read.data.elements).toMatchObject([
+    { id: "Plate", type: "body", min: [0, 0, 0], max: [60, 40, 8], volumeMm3: 18_974 },
+  ]);
+});
+
+it("undoes a cut that misses and says so", async () => {
+  const doc = solidFrame();
+  await doc.request(plate);
+  doc.engineState.miss = true;
+  const result = await doc.request(hole);
+  expect(result.ok).toBe(false);
+  expect(result.data.detail).toContain("The step was undone.");
+  expect(doc.volumes()).toEqual([19_200]);
+});
+
+it("never undoes once the person has typed during the step", async () => {
+  const doc = solidFrame();
+  await doc.request(plate);
+  doc.engineState.miss = true;
+  doc.engineState.during = () => doc.userInput();
+  const result = await doc.request(hole);
+  expect(result.data.detail).toContain("may still be in the design");
+  expect(doc.calls.some((call) => call.command === "edit.undo")).toBe(false);
+});
+
+it("refuses a taken name, an unknown body and a different document", async () => {
+  const doc = solidFrame();
+  await doc.request(plate);
+  expect((await doc.request(plate)).ok).toBe(false);
+  expect((await doc.request(cad({ ...hole.edit, body: "Lid" }))).ok).toBe(false);
+  await doc.request({ type: "readElements" });
+  doc.open("d2");
+  expect((await doc.request(hole)).ok).toBe(false);
+  expect(doc.volumes()).toEqual([19_200]);
+});
+
+it("undoes a box whose read-back fails, so a retry adds it once", async () => {
+  const doc = solidFrame();
+  doc.engineState.unreadable = true;
+  const result = await doc.request(plate);
+  expect(result.ok).toBe(false);
+  expect(result.data.detail).toBe("measure failed The step was undone.");
+  expect(doc.volumes()).toEqual([]);
+  doc.engineState.unreadable = false;
+  expect((await doc.request(plate)).ok).toBe(true);
+  expect(doc.volumes()).toEqual([19_200]);
+});
+
+it("asks for a fresh read when a failed read-back can't safely be undone", async () => {
+  const doc = solidFrame();
+  doc.engineState.unreadable = true;
+  doc.engineState.reading = () => {
+    if (doc.volumes().length) doc.userInput();
+  };
+  const result = await doc.request(plate);
+  expect(result.data.detail).toContain("may still be in the design");
+  expect(doc.volumes()).toEqual([19_200]);
+  doc.engineState.unreadable = false;
+  doc.engineState.reading = () => {};
+  expect((await doc.request(hole)).data.detail).toContain("Read the design again");
+  await doc.request({ type: "readElements" });
+  expect((await doc.request(hole)).ok).toBe(true);
+});
+
+it("writes nothing when the person types or switches design while it prepares", async () => {
+  type Doc = ReturnType<typeof solidFrame>;
+  for (const interrupt of [(doc: Doc) => doc.userInput(), (doc: Doc) => doc.open("d2")]) {
+    const doc = solidFrame();
+    doc.engineState.reading = () => interrupt(doc);
+    const result = await doc.request(plate);
+    expect(result.data.detail).toContain("Nothing was changed");
+    expect(doc.volumes()).toEqual([]);
+  }
+});
+
+it("exports STEP only as a download with a safe name", async () => {
+  const doc = solidFrame();
+  expect((await doc.request(cad({ action: "exportStep" }))).ok).toBe(false);
+  await doc.request(plate);
+  await doc.request(cad({ action: "exportStep", fileName: "../../part.step" }));
+  expect(doc.calls.at(-1)).toEqual({
+    command: "file.export_step",
+    args: { path: "/downloads/..-..-part.step" },
+  });
+});

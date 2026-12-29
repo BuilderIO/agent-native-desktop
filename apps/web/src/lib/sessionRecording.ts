@@ -1,9 +1,9 @@
 import {
   REPLAY_SESSION_ID_PATTERN,
-  type EnvironmentId,
   type TelemetryRecordingConfig,
   type TelemetryReplaySession,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/telemetry";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { PostHog, PostHogConfig } from "posthog-js";
 
 /**

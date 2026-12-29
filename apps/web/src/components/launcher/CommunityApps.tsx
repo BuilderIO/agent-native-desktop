@@ -9,7 +9,7 @@ import { ScreenshotGallery } from "./StoreGallery";
 import type { useStoreDirectory } from "./StoreDirectory";
 import { CommunitySkeleton } from "./StoreSkeleton";
 import { StoreListingPane } from "./StoreListingPane";
-import { DesktopAppActivationPlatform } from "@t3tools/contracts";
+import { DesktopAppActivationPlatform } from "@t3tools/contracts/desktopAppActivation";
 import { runBackgroundAction } from "./backgroundAction";
 import { BackgroundChat } from "./BackgroundChat";
 import { toastManager } from "../ui/toast";

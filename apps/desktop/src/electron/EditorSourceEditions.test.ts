@@ -122,9 +122,9 @@ async function makeFakeTools(binDir: string, sysroot: string) {
     NodeFSP.writeFile(NodePath.join(binDir, name), `#!/bin/sh\n${script}\n`, { mode: 0o755 });
   await writeExe(
     "rustc",
-    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (test)"; fi`,
+    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.101.0 (test)"; fi`,
   );
-  await writeExe("cargo", `echo "cargo 1.100.0 (test)"`);
+  await writeExe("cargo", `echo "cargo 1.101.0 (test)"`);
   await writeExe("trunk", `echo "trunk 0.22.2"`);
   await writeExe("wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
   return [binDir, NodePath.dirname(await gitBinary)].join(NodePath.delimiter);
@@ -160,6 +160,7 @@ async function createTestHarness(
     upstreamDir,
     renderPreimages(patches, {
       "Cargo.toml": "[workspace]\n",
+      "enterprise/LICENSE": "another license\n",
       "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
       "apps/figcraft-web/src/web.rs": `pub const TITLE: &str = "Stock";\n`,
       "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
@@ -220,6 +221,7 @@ async function createTestHarness(
     sha256: string;
     previousPatchIds?: readonly string[];
   }> = [{ name: "Title", description: "Change title", sha256: extra }];
+  let sparseRules: readonly string[] | undefined;
   const resolveSpec = (id: string): EditorSourceSpec | undefined =>
     id === "figcraft"
       ? {
@@ -227,6 +229,7 @@ async function createTestHarness(
           id: "figcraft",
           name: "FigCraft",
           source: currentSource,
+          ...(sparseRules && { sparseRules }),
           version: currentVersion,
           revision: currentRev,
           reviewedPatchSha256: NodeCrypto.hash("sha256", optionalPatch),
@@ -283,6 +286,9 @@ async function createTestHarness(
     },
     revision: () => currentRev,
     extra,
+    leaveOut(rules: readonly string[]) {
+      sparseRules = rules;
+    },
     setRelease(rev: string, version: string, source = upstreamDir) {
       currentSource = source;
       currentRev = rev;
@@ -314,6 +320,46 @@ async function createTestHarness(
     },
   };
 }
+
+it("never writes the folders a sparse source leaves out, including for View original", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-src-"));
+  const harness = await createTestHarness(tmp.path);
+  harness.leaveOut(["/*", "!/enterprise/"]);
+  const leftOutWritten: boolean[] = [];
+  const mgr = harness.makeManager(async (input) => {
+    const found = await NodeFSP.stat(NodePath.join(input.workspace, "enterprise")).catch(
+      () => null,
+    );
+    leftOutWritten.push(found !== null);
+    await harness.buildCommand(input);
+  });
+  await mgr.ensureTools("figcraft", async () => true);
+  const workspace = await mgr.prepare("figcraft");
+  await NodeFSP.writeFile(
+    NodePath.join(workspace, "apps/figcraft-web/src/web.rs"),
+    `pub const TITLE: &str = "Mine";\n`,
+  );
+  await mgr.preview("figcraft", await mgr.diff("figcraft"));
+  await mgr.save("figcraft");
+  const before = leftOutWritten.length;
+  await mgr.ensureOriginal("figcraft");
+  expect(leftOutWritten.length).toBe(before + 1);
+  expect(leftOutWritten).not.toContain(true);
+});
+
+it("refuses a mod edit to any file AFFiNE's install rewrites", () => {
+  const spec = editorSourceById("affine")!;
+  const edit = (file: string) =>
+    `diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-old\n+new\n`;
+  expect(validEditorPatch(spec, edit("packages/frontend/core/src/index.ts"))).toBe(true);
+  for (const file of [
+    "tsconfig.json",
+    "tools/revert-update/tsconfig.json",
+    "tools/utils/src/workspace.gen.ts",
+  ]) {
+    expect(validEditorPatch(spec, edit(file)), file).toBe(false);
+  }
+});
 
 it("validates allowed editor paths and rejects build scripts or Cargo manifests", () => {
   const spec: EditorSourceSpec = {
@@ -4447,9 +4493,10 @@ async function excalidrawFixture(
     entryMarker: "Excalidraw",
   };
 
-  const makeMgr = (community?: ReturnType<typeof createCommunitySafety>) =>
+  const makeMgr = (community?: ReturnType<typeof createCommunitySafety>, original?: string) =>
     createEditorSourceEditions(profileDir, {
       ...(community && { community }),
+      ...(original && { bundledStock: () => ({ dir: original }) }),
       resolveSpec: (id) => (id === "excalidraw" ? spec : undefined),
       basePatchesDir: () => patchesDir,
       env: { PATH: `${binDir}${NodePath.delimiter}/usr/bin:/bin` },
@@ -4806,6 +4853,114 @@ it("restores a Store mod installed during upgrade without a mod ledger", async (
   expect((await updated.batchPatch(id))?.installed).toBe(true);
 });
 
+it.each(["exact", "different"])(
+  "recovers an earlier uninstall only with %s source",
+  async (source) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "old-remove-"),
+    );
+    const { makeMgr, wsDir, change, rev, profileDir } = await excalidrawFixture(tmp.path);
+    const id = "excalidraw";
+    const revision = "b".repeat(40);
+    let revoked: string[] = [];
+    const safety = createCommunitySafety(tmp.path, async () => ({
+      status: 200,
+      json: { revoked },
+    }));
+    const editor = makeMgr();
+    const installed = [];
+    const lower: string[] = [];
+    for (const name of ["Footer", "Help"]) {
+      await NodeFSP.appendFile(
+        NodePath.join(wsDir, "excalidraw-app/index.html"),
+        "<!-- " + name + " -->\n",
+      );
+      const patch = await editor.diff(id);
+      lower.push(patchSha(patch));
+
+      await editor.preview(id, patch);
+      await editor.save(id);
+      installed.push({
+        app: id,
+        title: name,
+        sha: patchSha(patch),
+        edition: await editor.modVersion(id),
+      });
+    }
+    const raw = change.patches[0]!.patch;
+    await editor.stageImported(id, raw, rev, undefined, false, {
+      title: "Code window",
+      revision,
+      sha: patchSha(raw),
+    });
+    if (source === "different")
+      await NodeFSP.appendFile(
+        NodePath.join(wsDir, "excalidraw-app/index.html"),
+        "<!-- extra -->\n",
+      );
+    const patch = await editor.diff(id);
+
+    await editor.preview(id, patch);
+    await editor.save(id);
+    const ledger = NodePath.join(tmp.path, "community-mods.json");
+    installed.push({
+      app: id,
+      title: "Code window",
+      revision,
+      sha: patchSha(raw),
+      finalSha: patchSha(patch),
+      edition: await editor.modVersion(id),
+    });
+    await editor.applyReviewed(id, { ...change, operation: "remove" });
+    // 0.2.2470 stored only a separate installed list, even after removal.
+    const file = NodePath.join(profileDir, id, "editions.json");
+    const state = JSON.parse(await NodeFSP.readFile(file, "utf8"));
+    expect(state.saved.origins).toBeUndefined();
+    expect(state.previous.origins).toBeUndefined();
+    await NodeFSP.writeFile(ledger, JSON.stringify({ pending: {}, installed }));
+    revoked = [revision];
+    const restarted = createCommunitySafety(tmp.path, async () => ({
+      status: 200,
+      json: { revoked },
+    }));
+    if (source === "exact") {
+      const publish = vi.fn(async () => {
+        throw new Error("could not write repair");
+      });
+      const failing = makeMgr({ ...restarted, publish });
+      const [status, version] = await Promise.all([failing.status(id), failing.modVersion(id)]);
+      expect(status.prepared).toBe(true);
+      expect(version).toBe(state.saved.id);
+      await expect(failing.activeDist(id)).resolves.toMatchObject({ id: state.saved.id });
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(await NodeFSP.readFile(file, "utf8"))).toEqual(state);
+      await expect(restarted.assertAllowed(id)).rejects.toThrow("blocked");
+    }
+    const cold = makeMgr(restarted);
+    const [active, passive, blocked] = await Promise.all([
+      cold.activeDist(id),
+      cold.activeDist(id, true),
+      restarted.revokedInstalls((app) => cold.modVersion(app), id),
+    ]);
+    expect(active?.id).toBe(state.saved.id);
+    expect(passive?.id).toBe(state.saved.id);
+    expect(blocked).toHaveLength(source === "different" ? 1 : 0);
+    if (source === "different") {
+      await expect(safety.assertAllowed(id)).rejects.toThrow("blocked");
+      return;
+    }
+    await safety.assertAllowed(id);
+    const restored = await makeMgr(safety).personalEdition(id);
+    expect(restored.origins?.map((row) => row.sha)).toEqual(lower);
+    expect(restored.patch).toContain("Footer");
+    expect(restored.patch).toContain("Help");
+    expect(restored.patch).not.toContain("CodeWindow");
+    await expect(cold.rollback(id)).rejects.toThrow("blocked");
+    revoked = [lower[0]!];
+    await expect(safety.assertAllowed(id)).rejects.toThrow("blocked");
+  },
+);
+
 it("removes the linked Excalidraw origin with its code and guards the damaged-build fallback", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-stack-"));
   const { makeMgr, wsDir, change, rev } = await excalidrawFixture(tmp.path);
@@ -4844,8 +4999,25 @@ it("removes the linked Excalidraw origin with its code and guards the damaged-bu
   await safety.assertAllowed(id);
   await expect(cold.rollback(id)).rejects.toThrow("blocked");
   const clean = await cold.activeDist(id);
-  await NodeFSP.writeFile(NodePath.join(clean!.dir, "index.html"), "damaged");
-  await expect(makeMgr(safety).activeDist(id)).rejects.toThrow("blocked");
+  await NodeFSP.rm(NodePath.join(clean!.dir, "index.html"));
+  const original = NodePath.join(tmp.path, "original");
+  await NodeFSP.mkdir(original);
+  await NodeFSP.writeFile(NodePath.join(original, "index.html"), "Excalidraw Stock");
+  const recovered = makeMgr(safety, original);
+  for (const passive of [true, false])
+    await expect(recovered.activeDist(id, passive)).resolves.toMatchObject({
+      original: true,
+      dir: original,
+    });
+  await expect(makeMgr(safety).activeDist(id)).resolves.toBeUndefined();
+  await NodeFSP.rm(NodePath.join(tmp.path, "community-mods.json"));
+  const offline = createCommunitySafety(tmp.path, async () => {
+    throw new Error("offline");
+  });
+  await expect(makeMgr(offline, original).activeDist(id, true)).resolves.toMatchObject({
+    original: true,
+    dir: original,
+  });
 });
 it("keeps a staged community mod separate across a Store install and removal", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "ex-staged-"));
@@ -7549,7 +7721,7 @@ it("packages the EffectCraft web loader and worker through its pinned Cargo task
     NodePath.join(bin, "cargo"),
     `#!/bin/sh
 set -eu
-if [ "$1" = "--version" ]; then echo "cargo 1.100.0 (test)"; exit 0; fi
+if [ "$1" = "--version" ]; then echo "cargo 1.101.0 (test)"; exit 0; fi
 test "$*" = "run --locked -p xtask -- web"
 dist="$CARGO_TARGET_DIR/web/dist"
 /bin/mkdir -p "$dist"

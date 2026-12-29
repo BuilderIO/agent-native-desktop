@@ -1,20 +1,23 @@
-import { graphemeSegmenter } from "./graphemes.ts";
+import { graphemePrefix } from "@t3tools/shared/graphemes";
 
+import type {
+  NodeId,
+  ProviderThreadId,
+  ProviderTurnId,
+  RunId,
+  ThreadId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
 import {
   GoogleAccountVerificationUrl,
+  ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
   ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
-  type NodeId,
   type OrchestrationV2ProviderFailure,
   type OrchestrationV2ProviderFailureClass,
   type OrchestrationV2ProviderRetry,
   type OrchestrationV2TurnItem,
-  type ProviderDriverKind,
-  type ProviderThreadId,
-  type ProviderTurnId,
-  type RunId,
-  type ThreadId,
-  type TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as DateTime from "effect/DateTime";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
@@ -73,17 +76,36 @@ const PROVIDER_FAILURE_CATEGORIES: Partial<
   },
 };
 
+// Inspect provider diagnostics only. A tool's 401, a permission denial or a bare
+// process exit is not evidence that the provider account needs to sign in again.
+export function signInRejected(message: string | undefined): boolean {
+  if (!message || /\b(?:403|429|MCP)\b/i.test(message)) return false;
+  return (
+    /\b(?:invalid_grant|(?:invalid|expired)_(?:access_|refresh_)?token|(?:access_|refresh_)?token_(?:expired|revoked|invalid|invalidated)|refresh_token_reused|authentication_failed|unauthorized)\b/i.test(
+      message,
+    ) ||
+    /\b(?:not (?:logged|signed) in|please run \/login|(?:log|sign) in again|sign in with ChatGPT to use managed Codex|Claude could not authenticate)\b/i.test(
+      message,
+    ) ||
+    /\b(?:token|credentials|login session) (?:has |have |is |was )?(?:expired|revoked|invalid)\b/i.test(
+      message,
+    ) ||
+    /(?:^|API Error:\s*|status\s*[:=]?\s*|HTTP\s+)401\b/im.test(message)
+  );
+}
+
 // macOS privacy protection (TCC) refuses a CLI the project folder with EPERM.
 const PERMISSION_DENIED_OUTPUT = /\bEPERM\b|Operation not permitted/u;
 
 /**
  * What to do after a provider CLI exits on its own. Only recognises the
- * output; the output itself stays out of the message.
+ * output; the output itself stays out of the message. `reason` is what the CLI
+ * said through its protocol, if anything.
  */
-export function providerProcessExitGuidance(output: unknown): string {
+export function providerProcessExitGuidance(output: unknown, reason?: string): string {
   return typeof output === "string" && PERMISSION_DENIED_OUTPUT.test(output)
     ? "It was denied access to a file or folder (EPERM). On macOS, allow Agent-Native under System Settings > Privacy & Security > Files and Folders, or move the project out of Desktop, Documents, or Downloads, then retry the turn."
-    : "Check the server logs for the provider's output, then retry the turn.";
+    : (reason ?? "Check the server logs for the provider's output, then retry the turn.");
 }
 
 // codex_protocol::protocol::validate_thread_goal_objective
@@ -107,6 +129,16 @@ const PROVIDER_FAILURE_REASONS: Record<ProviderAdapterFailureReason, string> = {
   attachment_unreadable: "an attachment could not be read",
   canvas_pin_expired: "Post a new comment to read the design again.",
 };
+
+/**
+ * Failure codes of a provider process that ended by itself. The Claude SDK names the first two;
+ * `makeProviderFailure` gives the last to an ACP or Codex process exit that has no code.
+ */
+export const PROVIDER_PROCESS_EXIT_CODES: ReadonlySet<string> = new Set([
+  "process_killed_by_signal",
+  "process_exited_nonzero",
+  "process_exited",
+]);
 
 /**
  * Walks a cause chain for curated text without reading arbitrary provider
@@ -144,9 +176,15 @@ function curatedCauseMessages(cause: unknown): {
           return {
             known: new ContextHandoffBackgroundWorkError().message,
             category: categoryMessage(),
+            code: ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
+          };
+        case "ClaudeBackgroundWorkBlocksQueryReplacementError":
+          return {
+            known: stringField(cause, "message"),
+            category: categoryMessage(),
+            code: ORCHESTRATION_V2_BACKGROUND_WORK_RUNNING_CODE,
           };
         case "AcpModelSelectionError":
-        case "ClaudeBackgroundWorkBlocksQueryReplacementError":
         case "ClaudeAppendSystemPromptFileError":
         case "ClaudeAppendSystemPromptMissingValueError":
         case "ClaudeSettingsLaunchArgError":
@@ -155,6 +193,8 @@ function curatedCauseMessages(cause: unknown): {
         case "ClaudeCodeStartupExitError":
         case "ClaudeConversationNotFoundError":
         case "CursorModelUnavailableError":
+        case "CursorSandboxUnavailableError":
+        case "CopilotSdkError":
         case "CodexGoalObjectiveTooLongError":
         case "CodexAppServerUnresponsiveError":
         case "CodexAppServerRetiredError":
@@ -172,6 +212,13 @@ function curatedCauseMessages(cause: unknown): {
             CODEX_GOAL_VALIDATION_MESSAGE.test(rejection)
           ) {
             return { known: `Codex rejected the goal: ${rejection}.`, category: categoryMessage() };
+          }
+          if (signInRejected(rejection)) {
+            return {
+              known: "Codex could not authenticate. Sign in again.",
+              category: categoryMessage(),
+              signInRefused: true,
+            };
           }
           const access =
             rejection === undefined ? null : CODEX_ACCESS_REQUIREMENT_REJECTION.exec(rejection);
@@ -210,23 +257,54 @@ function curatedCauseMessages(cause: unknown): {
         }
         case "AcpProcessExitedError":
         case "CodexAppServerProcessExitedError": {
+          if (
+            tag === "CodexAppServerProcessExitedError" &&
+            signInRejected(stringField(cause, "stderr"))
+          ) {
+            return {
+              known: "Codex could not authenticate. Sign in again.",
+              category: categoryMessage(),
+              signInRefused: true,
+            };
+          }
           const exit = `provider process exited${processExitStatus(cause)}`;
           const stage = category === undefined ? `The ${exit}` : `${category.summary}: the ${exit}`;
           const guidance = providerProcessExitGuidance((cause as Record<string, unknown>).stderr);
           return {
             known: `${stage}. ${guidance}`,
             category: categoryMessage(),
+            code: "process_exited",
           };
         }
         // ACP reserves -32000 for auth_required; the agent's own text is not shown.
-        case "AcpRequestError":
-          if ((cause as Record<string, unknown>).code !== -32000) break;
+        case "AcpRequestError": {
+          const request = cause as Record<string, unknown>;
+          if (
+            request.code === -32603 &&
+            (request.method === "session/new" ||
+              request.method === "session/load" ||
+              request.method === "session/resume" ||
+              request.method === "session/fork")
+          ) {
+            // The server name and diagnostic can contain private configuration.
+            // Recognize the failure without echoing either into the thread.
+            const details = stringField(request.data, "details");
+            if (details && /^MCP .+ initialize failed:/u.test(details)) {
+              return {
+                known:
+                  "The agent could not initialize an MCP server. Check the agent's MCP server settings and reconnect.",
+                category: categoryMessage(),
+              };
+            }
+          }
+          if (request.code !== -32000) break;
           return {
             signInRefused: true,
             known:
               "The provider needs you to sign in. Sign in from its provider settings or with its own CLI or app, then retry the turn.",
             category: categoryMessage(),
           };
+        }
         case "ContextHandoffDeliveryUncertainError":
           return {
             known:
@@ -282,7 +360,10 @@ export function knownProviderFailureMessage(cause: unknown): string | undefined 
   return curatedCauseMessages(cause).known;
 }
 
-function stringField(value: unknown, key: "message" | "code"): string | undefined {
+function stringField(
+  value: unknown,
+  key: "message" | "code" | "details" | "stderr",
+): string | undefined {
   if (typeof value !== "object" || value === null) return undefined;
   try {
     const candidate = (value as Record<string, unknown>)[key];
@@ -342,13 +423,7 @@ function redactProviderFailureText(value: string): string {
 function boundedText(value: string, maxLength: number): string {
   const redacted = redactProviderFailureText(value);
   if (redacted.length <= maxLength) return redacted;
-  const limit = Math.max(0, maxLength - 1);
-  let prefix = "";
-  for (const { segment } of graphemeSegmenter().segment(redacted)) {
-    if (prefix.length + segment.length > limit) break;
-    prefix += segment;
-  }
-  return `${prefix}…`;
+  return `${graphemePrefix(redacted, maxLength - 1)}…`;
 }
 
 const decodeVerificationUrl = Schema.decodeUnknownOption(GoogleAccountVerificationUrl);
@@ -356,6 +431,8 @@ const decodeVerificationUrl = Schema.decodeUnknownOption(GoogleAccountVerificati
 export function makeProviderFailure(input: {
   readonly cause?: unknown;
   readonly message?: string | undefined;
+  /** Names the CLI that wrote `message`, so its words don't read as T3's. */
+  readonly quotedFrom?: string | undefined;
   readonly code?: string | null | undefined;
   /**
    * The AI service refused the account itself: HTTP 401 or the provider's own name for it.
@@ -371,16 +448,20 @@ export function makeProviderFailure(input: {
   const requestTooLarge =
     input.message !== undefined &&
     (REQUEST_TOO_LARGE_STATUS.test(input.message) || REQUEST_TOO_LARGE_REASON.test(input.message));
+  const quoted =
+    input.quotedFrom !== undefined && input.message?.trim()
+      ? `${input.quotedFrom}: ${input.message.trim()}`
+      : input.message;
   const rawMessage = requestTooLarge
     ? REQUEST_TOO_LARGE_MESSAGE
-    : (input.message ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
+    : (quoted ?? curated.known ?? curated.category ?? DEFAULT_PROVIDER_FAILURE_MESSAGE);
   const message = boundedText(rawMessage, MAX_PROVIDER_FAILURE_MESSAGE_LENGTH);
   // A caller that names a code has read the error itself; Kiro uses -32000 for other errors.
   const signInRefused =
     input.signInRefused ?? (input.code == null && curated.signInRefused === true);
   const rawCode = signInRefused
     ? ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE
-    : (input.code ?? stringField(input.cause, "code") ?? null);
+    : (input.code ?? stringField(input.cause, "code") ?? curated.code ?? null);
   const code =
     rawCode === null ? null : boundedText(rawCode, MAX_PROVIDER_FAILURE_CODE_LENGTH) || null;
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));
@@ -450,9 +531,10 @@ export function makeProviderFailureTurnItem(input: {
 }
 
 /**
- * Longest a provider retry may run before the adapter fails the turn. Codex counts
- * the whole retry window; Claude counts silence since the latest attempt, since a
- * hung request can take minutes per attempt and its CLI bounds quick failures.
+ * Longest a provider retry may run before the adapter fails the turn. Codex and
+ * OpenCode 2 count the whole retry window; Claude counts silence since the latest
+ * attempt, since a hung request can take minutes per attempt and its CLI bounds
+ * quick failures.
  */
 export const PROVIDER_RETRY_BUDGET_MS = 10 * 60 * 1000;
 

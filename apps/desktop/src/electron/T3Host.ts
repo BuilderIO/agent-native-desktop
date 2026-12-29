@@ -1,13 +1,15 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The standalone release needs a real executable, adjacent assets and lifecycle signals.
 // oxlint-disable effecttsgo/global-date -- Bounded polling for a leftover server runs outside any Effect fiber.
 // oxlint-disable effecttsgo/global-timers -- Startup waits and leftover polling run at a child process boundary outside any Effect fiber.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as NodeSqlite from "node:sqlite";
-import { isObject } from "effect/Predicate";
+import * as Predicate from "effect/Predicate";
 import { directory as checkDirectory, readJson } from "./SourceModStore.ts";
 import { guestPort } from "./T3GuestPort.ts";
 import { macProviders } from "./T3MacAgents.ts";
 import { trackLocalModWork } from "./LocalModActivity.ts";
 import { t3Guest } from "@agent-native/shell/t3Guest";
+import { editionServer } from "./T3Server.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -116,7 +118,8 @@ async function detachedOwner(root: string) {
     // Only the recorded process may own this profile. Never search other sessions or read their environments.
     const base = escapeRegExp(root);
     const ours = new RegExp(
-      `^1\\s+(?:/bin/sh )?${base}/(?:runtime/[\\w.-]+|tmp/client-[\\w-]+)/t3 serve --no-browser --host 127[.]0[.]0[.]1 --port ${port}$`,
+      // A release server, or a changed one run by this app's Node.
+      `^1\\s+(?:(?:/bin/sh )?${base}/(?:runtime/[\\w.-]+|tmp/client-[\\w-]+)/t3|${escapeRegExp(process.execPath)} ${base}/tmp/client-[\\w-]+/bin[.]mjs) serve --no-browser --host 127[.]0[.]0[.]1 --port ${port}$`,
     );
     const { stdout } = await execFile(
       "/bin/ps",
@@ -317,8 +320,7 @@ async function runtimeFor(
     NodePath.join(base, `.install-${process.pid}-`),
   );
   const archive = NodePath.join(scratch.path, "release.tar.gz");
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Public release download without Electron cookies.
-  const response = await fetch(spec.archive, {
+  const response = await fetchStoreDownload(spec.archive, {
     credentials: "omit",
     signal: AbortSignal.any([signal, AbortSignal.timeout(180_000)]),
   });
@@ -404,16 +406,16 @@ async function isolatedProviderHomes(profile: string) {
       if (error.code !== "ENOENT") throw error;
       return undefined;
     });
-  if (isObject(settings) && isObject(settings.providerInstances)) {
+  if (Predicate.isObject(settings) && Predicate.isObject(settings.providerInstances)) {
     for (const instance of Object.values(settings.providerInstances)) {
-      if (!isObject(instance) || instance.enabled === false) continue;
+      if (!Predicate.isObject(instance) || instance.enabled === false) continue;
       const { config, environment } = instance;
       if (
-        (isObject(config) && (config.homePath || config.shadowHomePath)) ||
+        (Predicate.isObject(config) && (config.homePath || config.shadowHomePath)) ||
         (Array.isArray(environment) &&
           environment.some(
             (entry: unknown) =>
-              isObject(entry) &&
+              Predicate.isObject(entry) &&
               (entry.name === "HOME" ||
                 entry.name === "CODEX_HOME" ||
                 entry.name === "CLAUDE_CONFIG_DIR"),
@@ -459,13 +461,20 @@ async function launch(
     );
   }
   const directory = client ? await NodeFSP.mkdtemp(NodePath.join(temp, "client-")) : runtime;
+  const modded = await editionServer(client);
+  // A changed server runs on this app's own Node, with the release's native packages.
+  const program = modded ? process.execPath : NodePath.join(directory, "t3");
+  const entry = modded ? [NodePath.join(directory, "bin.mjs")] : [];
+  const runAsNode = modded ? { ELECTRON_RUN_AS_NODE: "1" } : {};
   const cleanup = async () => {
     if (client) await NodeFSP.rm(directory, { recursive: true, force: true });
   };
   try {
     if (client) {
       // T3 resolves client/ beside the executable. Preserve the verified distribution unchanged.
-      await NodeFSP.link(NodePath.join(runtime, "t3"), NodePath.join(directory, "t3"));
+      // Copied, not linked: Node resolves packages from a file's real folder.
+      if (modded) await NodeFSP.cp(modded, directory, { recursive: true });
+      else await NodeFSP.link(NodePath.join(runtime, "t3"), NodePath.join(directory, "t3"));
       for (const name of ["node_modules", "resource-monitor", "client"]) {
         await NodeFSP.symlink(
           name === "client" ? client : NodePath.join(runtime, name),
@@ -478,8 +487,8 @@ async function launch(
     const port = await guestPort(root, NodeFSP, NodeNet, NodePath);
     signal.throwIfAborted();
     const child = NodeChildProcess.spawn(
-      NodePath.join(directory, "t3"),
-      ["serve", "--no-browser", "--host", host, "--port", String(port)],
+      program,
+      [...entry, "serve", "--no-browser", "--host", host, "--port", String(port)],
       {
         cwd: workspace,
         stdio: ["ignore", "pipe", "pipe"],
@@ -494,6 +503,7 @@ async function launch(
           T3CODE_LAN: "0",
           T3CODE_TELEMETRY_ENABLED: "0",
           DO_NOT_TRACK: "1",
+          ...runAsNode,
         },
       },
     );
@@ -592,8 +602,9 @@ async function launch(
         url,
         async phoneSession() {
           const { stdout } = await execFile(
-            NodePath.join(directory, "t3"),
+            program,
             [
+              ...entry,
               "auth",
               "session",
               "issue",
@@ -615,7 +626,7 @@ async function launch(
             ],
             {
               cwd: workspace,
-              env: { HOME: profile, T3CODE_HOME: profile, PATH: process.env.PATH },
+              env: { HOME: profile, T3CODE_HOME: profile, PATH: process.env.PATH, ...runAsNode },
               timeout: 15000,
             },
           );

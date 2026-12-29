@@ -1,8 +1,5 @@
-import type {
-  AppControlRequest,
-  AppControlResult,
-  OrchestrationV2ConversationMessage,
-} from "@t3tools/contracts";
+import type { AppControlRequest, AppControlResult } from "@t3tools/contracts/agentNativeApps";
+import type { OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
 import { createStoreSearch } from "@t3tools/shared/storeSearch";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -91,7 +88,16 @@ export function requestMentionedMod(
   if (input.action === "installMod" && input.installRunId && input.installRunId !== message?.runId)
     return unavailable;
   if (!message) return;
-  if (findingMods(message.text)) return unavailable;
+  if (findingMods(message.text)) {
+    if (input.action !== "publish") return unavailable;
+    return {
+      status: "unavailable",
+      publishBlockReason: "find_mods",
+      message:
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- Private tool result for the agent.
+        "This request is for browsing mods. Start a separate request from the saved change in History.",
+    } satisfies AppControlResult;
+  }
   if (input.action !== "installMod") return;
   const selected = modMentions(message);
   const tags = selected.length || !previous ? selected : modMentions(previous);

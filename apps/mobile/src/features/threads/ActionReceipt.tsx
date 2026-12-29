@@ -5,7 +5,7 @@ import {
   undoActionReceipts,
   type ReceiptRow,
 } from "@t3tools/client-runtime/work-log/action-receipt";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT, useMessages } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";

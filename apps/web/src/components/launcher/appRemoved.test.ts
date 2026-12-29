@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vite-plus/test";
-import type { TelemetryTrackInput } from "@t3tools/contracts";
+import type { TelemetryTrackInput } from "@t3tools/contracts/telemetry";
 
 const tracked: Array<[string, Record<string, unknown> | undefined]> = [];
 vi.mock("~/shortcuts/dispatcher", () => ({ dispatchMenuAction: vi.fn() }));
@@ -104,4 +104,15 @@ it("keeps custom and private app IDs out of removal events", async () => {
     undefined,
   ]);
   expect(JSON.stringify(sent)).not.toMatch(/private|secret/);
+});
+
+it("removes an app that is built from source and opens in its own tab", async () => {
+  setup();
+  const library = await import("./library");
+  const app = library.editors.find((a) => a.id === "affine")!;
+  library.rememberNativeInstall(app.id, "1");
+  expect(await library.removeEditor(app)).toBe(true);
+  expect(
+    (globalThis as unknown as { launcherPackages: { remove: unknown } }).launcherPackages.remove,
+  ).toHaveBeenCalledWith("affine");
 });

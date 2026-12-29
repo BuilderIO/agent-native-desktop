@@ -8,7 +8,10 @@ import {
   providerInstanceTabMetrics,
 } from "@t3tools/client-runtime/state/provider-instance-display";
 
-import { BUILDER_PROVIDER_DISPLAY_NAME, ProviderDriverKind } from "@t3tools/contracts";
+import {
+  BUILDER_PROVIDER_DISPLAY_NAME,
+  ProviderDriverKind,
+} from "@t3tools/contracts/providerInstance";
 import {
   AnthropicIcon,
   AntigravityIcon,

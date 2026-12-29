@@ -1,8 +1,8 @@
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { isSourceEditableEditor } from "@agent-native/shell/editorSources";
-import type { EnvironmentId } from "@t3tools/contracts";
-import { useGT } from "gt-react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { useGT, useMessages } from "gt-react";
 import { EyeIcon, HistoryIcon, PlusIcon, Undo2Icon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { customAppRecordId } from "~/components/customApps/customApp.logic";
@@ -20,14 +20,14 @@ import { usePrimaryEnvironmentId } from "~/state/environments";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useEnvironmentQuery } from "~/state/query";
 import { useAtomCommand } from "~/state/use-atom-command";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
 import { Button } from "../ui/button";
 import { MenuItem } from "../ui/menu";
 import { Popover, PopoverPopup } from "../ui/popover";
 import { mailCraftBlocked, mailCraftQuitMessage } from "./launcherError";
 import { toastManager } from "../ui/toast";
 import { switchEdition } from "./editionSwitch";
-import { noteModChanges, setEditor } from "./library";
+import { isAppTab, noteModChanges, setEditor } from "./library";
 import { hasSource, hasT3, source } from "./sourceClient";
 import type { HistorySlot } from "./historySlot";
 import { PublishMod } from "./PublishMod";
@@ -112,6 +112,9 @@ function useOriginalEdition(appId: string, appName: string, enabled: boolean) {
         viewing: reply.viewingOriginal === true,
         busy: false,
       });
+      // The main process reloads editor frames. An app tab keeps the version it opened with.
+      if (isAppTab(id) && (reply.viewingOriginal === true) === enabled)
+        window.dispatchEvent(new CustomEvent("launcher-edition-switched", { detail: id }));
     } catch {
       setView((current) => ({ ...current, busy: false }));
       toastManager.add({ type: "error", title: gt`Could not switch versions.` });
@@ -139,6 +142,7 @@ export function CheckpointHistoryHost({
   readonly children: (slot: HistorySlot) => ReactNode;
 }) {
   const gt = useGT();
+  const m = useMessages();
   const [trigger, anchor] = useState<HTMLButtonElement | null>(null);
   const [open, setOpen] = useState(false);
   const [list, setList] = useState<CheckpointList | null>(null);
@@ -164,7 +168,7 @@ export function CheckpointHistoryHost({
       if (receipt === "unverified" || receipt === "offline") {
         setFailure(
           receipt === "unverified"
-            ? gt`This older version contains a mod whose source couldn’t be verified. Your current version is unchanged.`
+            ? gt`This older version couldn’t be verified. Your current version is unchanged.`
             : gt`Couldn’t check for blocked mods. Check your connection and try again. Your current version is unchanged.`,
         );
         setBusy(null);
@@ -319,7 +323,7 @@ export function CheckpointHistoryHost({
                         ? gt`Unsaved changes`
                         : gt`Current`
                       : entry.at
-                        ? formatRelativeTimeLabel(new Date(entry.at * 1000).toISOString())
+                        ? formatRelativeTimeLabel(new Date(entry.at * 1000).toISOString(), m)
                         : gt`Where you started`}
                   </span>
                 </span>

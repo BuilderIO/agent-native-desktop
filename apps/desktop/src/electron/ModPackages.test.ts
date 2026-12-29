@@ -39,15 +39,12 @@ it("keeps source mods for native apps out of the Store and ships their other mod
   expect(offered.has("ghostty-tag-agent")).toBe(false);
   expect(offered.has("zed-test-screenshot")).toBe(false);
   expect([...offered].some((id) => id.startsWith("vscode-"))).toBe(false);
-  // Only source mods for native apps and the withheld ones leave; presets stay.
-  const withheld = ["figcraft-explode-layers"];
+  // Only source mods for native apps leave; presets stay.
   const removed = Object.values(sourcePackages)
     .map(({ manifest }) => manifest)
     .filter(({ id }) => !offered.has(id));
   for (const manifest of removed) {
-    expect(
-      withheld.includes(manifest.id) || (manifest.kind === "source" && nativeIds.has(manifest.app)),
-    ).toBe(true);
+    expect(manifest.kind === "source" && nativeIds.has(manifest.app)).toBe(true);
   }
   expect(removed.length).toBeGreaterThan(0);
 });
@@ -108,10 +105,10 @@ it("binds every offered source mod to the reviewed package, base and installed i
       expect(editorSourceById(manifest.app)).toBeUndefined();
     } else if (!t3) expect(editorSourceById(manifest.app)?.revision).toBe(manifest.base);
     else {
+      const starters = createSourceModStore().list();
       const payload =
-        manifest.id === "last-project"
-          ? createSourceModStore().list()[0]
-          : reviewedT3Mods.get(patchId)?.payload;
+        reviewedT3Mods.get(patchId)?.payload ??
+        starters.find((starter) => starter.name === manifest.title);
       expect(payload).toMatchObject({
         base: manifest.base,
         patch: pkg.patch,
@@ -178,7 +175,10 @@ it("does not turn a submitted folder into a reviewed mod or bypass allowed file 
     "diff --git a/index.ts b/index.ts\n--- a/index.ts\n+++ b/index.ts\n@@ -1 +1 @@\n-before\n+after\n",
   );
   await expect(store.importFile()).rejects.toThrow();
-  expect(store.list().map((row) => row.name)).toEqual(["New Chat in Last Project"]);
+  expect(store.list().map((row) => row.name)).toEqual([
+    "New Chat in Last Project",
+    "Thread Compaction Mode",
+  ]);
 });
 
 it("allows hash-named earlier patches without changing the package digest and rejects other files", () => {

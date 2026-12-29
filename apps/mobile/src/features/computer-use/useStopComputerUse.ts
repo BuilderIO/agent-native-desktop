@@ -1,4 +1,5 @@
-import { type ComputerUseSession, type EnvironmentId, type ThreadId } from "@t3tools/contracts";
+import { type ComputerUseSession } from "@t3tools/contracts/computerUse";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 

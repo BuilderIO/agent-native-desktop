@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Editor source builds probe local toolchains and unpack pinned archives without system-wide installs.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import {
   isPnpmEditorSource,
   type EditorSourceSpec,
@@ -50,44 +51,44 @@ const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const rustTarget = intelMac ? "x86_64-apple-darwin" : "aarch64-apple-darwin";
 
 const rustCompilerHash = intelMac
-  ? "d788934c1fdca7f59217bc4de90641b80cc20e4764b449aaa2dda96392378c63"
-  : "3fcd7f1709f62dda58bf4db2dcfd630a451e750aadaaa551a21cc4a627a37b4c";
+  ? "d61902508b0d27d80202540b96326879125dbb2c64c87094f095b471d6084f13"
+  : "363255fc6383e76914f449499d3262fffa7cedbd1f3141f43a042656372ed1f4";
 const rustRelease = {
-  title: "Rust 1.100.0 (wasm32)",
-  version: "1.100.0",
+  title: "Rust 1.101.0 (wasm32)",
+  version: "1.101.0",
   hash: rustCompilerHash,
   components: [
     {
-      url: `https://static.rust-lang.org/dist/2026-11-12/rustc-1.100.0-${rustTarget}.tar.xz`,
-      bytes: intelMac ? 62_154_312 : 51_389_176,
+      url: `https://static.rust-lang.org/dist/2026-12-24/rustc-1.101.0-${rustTarget}.tar.xz`,
+      bytes: intelMac ? 61_116_088 : 51_290_368,
       hash: rustCompilerHash,
       entries: [
-        `rustc-1.100.0-${rustTarget}/rustc/bin`,
-        `rustc-1.100.0-${rustTarget}/rustc/lib`,
-        `rustc-1.100.0-${rustTarget}/rustc/libexec`,
+        `rustc-1.101.0-${rustTarget}/rustc/bin`,
+        `rustc-1.101.0-${rustTarget}/rustc/lib`,
+        `rustc-1.101.0-${rustTarget}/rustc/libexec`,
       ],
     },
     {
-      url: `https://static.rust-lang.org/dist/2026-11-12/cargo-1.100.0-${rustTarget}.tar.xz`,
-      bytes: intelMac ? 9_559_880 : 8_911_696,
+      url: `https://static.rust-lang.org/dist/2026-12-24/cargo-1.101.0-${rustTarget}.tar.xz`,
+      bytes: intelMac ? 9_425_172 : 8_791_704,
       hash: intelMac
-        ? "b597b59d15b19469b8ee19d2800217d8946511e4a8d930ff839bf7688b15a7c6"
-        : "7e18265d2d2cda8dec6cac4d0faa3bbafe927b401e5185350abc7d669f9adafb",
-      entries: [`cargo-1.100.0-${rustTarget}/cargo/bin`],
+        ? "af6b1252140c0588bb43a0e443844dc7969996afc3212ffcccee4a2fc3d28fa9"
+        : "b0605e3bfa84d23e6566f91c8b7451b75f45ea20bb43ebb86c646c48ddfc6d37",
+      entries: [`cargo-1.101.0-${rustTarget}/cargo/bin`],
     },
     {
-      url: `https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-${rustTarget}.tar.xz`,
-      bytes: intelMac ? 30_371_808 : 30_458_808,
+      url: `https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-${rustTarget}.tar.xz`,
+      bytes: intelMac ? 30_928_796 : 31_103_460,
       hash: intelMac
-        ? "1cc179e8e58af18b6fcfc095065a75fb6ed9afb9e33dc7fd596551cf755efe9f"
-        : "9345645b6f56eea28bf8cc2c0f628a61d507a688f91c1bec5ae6bfad216a16c7",
-      entries: [`rust-std-1.100.0-${rustTarget}/rust-std-${rustTarget}/lib`],
+        ? "7ba6198488cbb87776cabcb0b711f885a2f3e7fa8ec33b121c48f52c880a01f3"
+        : "7122678529507c84881fe191fa2be6d28014b9cbf73723853d161680bffe2b0d",
+      entries: [`rust-std-1.101.0-${rustTarget}/rust-std-${rustTarget}/lib`],
     },
     {
-      url: "https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-wasm32-unknown-unknown.tar.xz",
-      bytes: 23_018_664,
-      hash: "19b7954d650fc0d22767eceb76b8e03d07ce0d6a9f4234f33c32a17ee8d6d7b9",
-      entries: ["rust-std-1.100.0-wasm32-unknown-unknown/rust-std-wasm32-unknown-unknown/lib"],
+      url: "https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-wasm32-unknown-unknown.tar.xz",
+      bytes: 23_380_576,
+      hash: "1ab16d107993f17138ce172dcb414fa9d382b05e937e6467847008dff3bf801a",
+      entries: ["rust-std-1.101.0-wasm32-unknown-unknown/rust-std-wasm32-unknown-unknown/lib"],
     },
   ],
 } as const;
@@ -224,8 +225,7 @@ export async function downloadVerified(
   signal = AbortSignal.timeout(300_000),
   onProgress?: () => void,
 ) {
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Public, SHA-pinned build tool archives independent of Electron sessions.
-  const response = await fetch(url, { credentials: "omit", signal });
+  const response = await fetchStoreDownload(url, { credentials: "omit", signal });
   if (!response.ok || !response.body)
     throw new Error(`Could not download build tool (${response.status}).`);
   let bytes = 0;

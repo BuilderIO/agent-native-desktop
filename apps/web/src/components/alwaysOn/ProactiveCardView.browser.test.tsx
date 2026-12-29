@@ -1,5 +1,5 @@
 import "../../index.css";
-import type { ProactiveCard } from "@t3tools/contracts";
+import type { ProactiveCard } from "@t3tools/contracts/alwaysOn";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";

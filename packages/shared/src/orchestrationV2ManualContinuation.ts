@@ -1,3 +1,4 @@
+import { isStoreInstallContext } from "@t3tools/contracts/composerContext";
 import { isCanvasRead } from "./alwaysOnPolicy.ts";
 import {
   latestExecutedRun,
@@ -5,14 +6,15 @@ import {
   supportsManualFailureContinuation,
 } from "./orchestrationV2ThreadError.ts";
 import {
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   isDeliveredProviderTurn,
-  isStoreInstallContext,
+  WORKSPACE_MISSING_ERROR_CODE,
   isDelegatedAppThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2ProviderFailureClass,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 export function unsentManualContinuationSource(
   run: Pick<OrchestrationV2Run, "manualContinuationOfRunId"> | undefined,
@@ -68,10 +70,12 @@ export function manualContinuationRunId(
   const run = latestExecutedRun(projection.runs);
   if (!run || (run.status !== "interrupted" && run.status !== "failed")) return null;
   const failure = latestRootProviderFailure(run, projection.turnItems);
+  const refused = failure?.code === ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE;
   if (
     run.status === "failed" &&
+    failure?.code !== WORKSPACE_MISSING_ERROR_CODE &&
     ((visibleFailure !== undefined && visibleFailure !== failure?.class) ||
-      !supportsManualFailureContinuation(failure?.class))
+      (!refused && !supportsManualFailureContinuation(failure?.class)))
   )
     return null;
   const sessionId = projection.providerThreads.find(
@@ -83,7 +87,9 @@ export function manualContinuationRunId(
           (session) => session.providerInstanceId === run.providerInstanceId,
         )
       : projection.providerSessions.find((session) => session.id === sessionId);
-  const transportRetry = failure?.class === "transport_error";
+  const driver = session?.driver ?? run.providerInstanceId;
+  if (refused && driver !== "codex" && driver !== "claudeAgent") return null;
+  const transportRetry = refused || failure?.class === "transport_error";
   if (transportRetry) {
     const { thread, messages } = projection;
     const prompt = messages.find((message) => message.id === run.userMessageId);
@@ -139,7 +145,9 @@ export function continuationStartRetryDelayMs(
 ): number | undefined {
   if (!continuationFailedBeforePrompt(run, projection.providerTurns)) return;
   // These fail the same way however often they start.
-  const failureClass = latestRootProviderFailure(run, projection.turnItems)?.class;
+  const failure = latestRootProviderFailure(run, projection.turnItems);
+  if (failure?.code === ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE) return;
+  const failureClass = failure?.class;
   if (
     failureClass === "usage_limit" ||
     failureClass === "permission_error" ||
