@@ -51,6 +51,8 @@ import {
   canMakeMod,
   editors,
   isAppInstalled,
+  liveTab,
+  subscribeEditorModLoad,
   nativeTransferActive,
   type ContinueInstall,
 } from "./library";
@@ -1686,6 +1688,24 @@ export function startAppInstall(appId: string, current: () => boolean, options: 
     if (done) return;
     done = true;
     item.state = outcome;
+    // A drawing can finish refreshing after the tool returned, e.g. when
+    // the user finishes a text edit. Retire only this turn's reminder.
+    const modId = options.modId;
+    if (outcome === "reload" && options.sourceMod && appId === "excalidraw" && modId) {
+      const outstanding = () => {
+        const tab = liveTab(appId);
+        return tab?.pendingMods?.has(modId) || tab?.loadingMods?.has(modId);
+      };
+      if (!outstanding()) item.state = "installed";
+      else {
+        const stop = subscribeEditorModLoad(appId, () => {
+          if (outstanding()) return;
+          stop();
+          item.state = "installed";
+          notify(owner);
+        });
+      }
+    }
     if (item.saved) {
       if ((!item.lost && !item.saved.ended) || outcome === "installed" || outcome === "reload")
         forgetSavedInstall(item.saved.record.id);
