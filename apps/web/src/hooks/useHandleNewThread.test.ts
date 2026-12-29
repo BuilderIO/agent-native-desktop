@@ -62,6 +62,7 @@ const testState = vi.hoisted(() => {
     applyStickyState: vi.fn(),
     setDraftThreadContext: vi.fn(),
     setLogicalProjectDraftThreadId: vi.fn(),
+    discardReplacedDraft: vi.fn(),
     setModelSelection: vi.fn(),
     setRuntimeMode: vi.fn(),
     setPrompt: vi.fn(),
