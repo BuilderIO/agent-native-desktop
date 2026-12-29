@@ -75,6 +75,8 @@ const PHOTOCRAFT_CREATION_NOTE =
 const READ_UPDATE_EDITORS = new Set(["wordcraft", "deckcraft", "gridcraft"]);
 const READ_UPDATE_NOTE =
   "To read or change existing content here, call agent_native_read_elements, then agent_native_update_elements with its ids. This app takes no new content from the agent; never call agent_native_create_content. ";
+const SOLID_MODEL_NOTE =
+  "To model in this SolidCraft design, call agent_native_read_elements for bodies and their millimetre dimensions, and agent_native_solid_model to add a box or cylinder, cut a round hole through a body, or export STEP. It cannot do anything else; never call agent_native_create_content or agent_native_update_elements here. Read the design again to verify before reporting. ";
 const NO_SELECTION_NOTE =
   "No editable selection is attached. Do not claim canvas changes. Only a selection with editTarget supports edits to existing objects.";
 const SELECTED_ITEM_NOTE =
@@ -152,6 +154,7 @@ function appViewNote(
           ? APP_FEATURE_NOTE
           : "") +
     (editor && READ_UPDATE_EDITORS.has(editor.id) ? READ_UPDATE_NOTE : "") +
+    (editor?.id === "solidcraft" ? SOLID_MODEL_NOTE : "") +
     creation;
   if (!item) return guidance + (creation ? "" : NO_SELECTION_NOTE);
   if (item.metadata.editTool !== "agent_native_edit_selection" || !item.metadata.editTarget) {
