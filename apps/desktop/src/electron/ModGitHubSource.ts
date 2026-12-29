@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- A downloaded package is materialized in a disposable folder so the offline package reader can check it.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import { isValidCommunityRepo } from "./CommunityApps.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
@@ -416,7 +417,7 @@ export function previewModZip(bytes: Buffer) {
  */
 export async function previewGitHubMod(
   input: string,
-  fetcher: Fetcher = fetch,
+  fetcher: Fetcher = fetchStoreDownload,
   options?: { readonly signal?: AbortSignal },
 ): Promise<GitHubModPreview> {
   if (process.argv.includes("--agent-native-desktop-smoke"))

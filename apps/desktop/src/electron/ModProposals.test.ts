@@ -236,9 +236,9 @@ async function editorHarness(basePath: string) {
   await writeExe("git", `exec "${realGit}" "$@"`);
   await writeExe(
     "rustc",
-    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.100.0 (test)"; fi`,
+    `if [ "$1" = "--print" ]; then echo "${sysroot}"; else echo "rustc 1.101.0 (test)"; fi`,
   );
-  await writeExe("cargo", `echo "cargo 1.100.0 (test)"`);
+  await writeExe("cargo", `echo "cargo 1.101.0 (test)"`);
   await writeExe("trunk", `echo "trunk 0.22.2"`);
   await writeExe("wasm-bindgen", `echo "wasm-bindgen 0.2.129"`);
 

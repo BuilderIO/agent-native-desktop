@@ -489,7 +489,8 @@ it("mounts an import only after persistence and recovers the stored chat after a
   expect(library.liveTab("local:daymark")).toBeUndefined();
   write.resolve();
   await opening;
-  expect(source).toHaveBeenLastCalledWith({ action: "localDraftState", id: "daymark" });
+  expect(source).toHaveBeenCalledWith({ action: "localDraftState", id: "daymark" });
+  expect(source).toHaveBeenLastCalledWith({ action: "localCheckImport", id: "daymark" });
   expect(library.liveTab("local:daymark")).toMatchObject({
     app: { buildThread: "local:stored" },
     buildThread: "local:stored",
@@ -2658,6 +2659,14 @@ it.each([
     expected: "downloadFailed",
   },
   {
+    label: "proxy failure across launcher IPC",
+    error: () =>
+      new Error(
+        "Error invoking remote method 'desktop:launcher-source': Error: Can't reach the download address. Check your proxy settings.",
+      ),
+    expected: "unreachable",
+  },
+  {
     label: "DBeaverApp.ts:591 host download message",
     error: () => new Error("DBeaver download returned HTTP 503"),
     expected: "downloadFailed",
@@ -2700,6 +2709,13 @@ it.each([
     } as never,
   });
   expect(outcome).toBe(expected);
+  if (expected === "unreachable") {
+    const { trackDesktopEvent } = await import("~/lib/analytics");
+    expect(trackDesktopEvent).toHaveBeenCalledWith(
+      "desktop.app.install_failed",
+      expect.objectContaining({ errorCategory: "download", downloadReason: "proxy" }),
+    );
+  }
 });
 
 it.each<{

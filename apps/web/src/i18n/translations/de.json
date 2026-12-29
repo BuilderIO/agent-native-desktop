@@ -24164,6 +24164,7 @@
     ["name"],
     ". Gib Speicherplatz frei und versuche es erneut."
   ],
+  "f6774baffb1158ec": "Die Download-Adresse ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
   "278b18b9f46053f5": [
     ["name"],
     " konnte nicht heruntergeladen werden. Prüfe deine Verbindung und versuche es erneut."
@@ -24646,6 +24647,8 @@
   ],
   "366d70a1b083efad": "View mods",
   "5657855a25f6f85c": "View apps",
+  "cba090034d685c4c": "Diese App ist zurzeit nicht verfügbar.",
+  "95b9aa958b590e6a": "Diese Mod ist zurzeit nicht verfügbar.",
   "68b842788b75e74a": "Could not start a new app. Try again.",
   "6859b8d97a05a4ab": "Agent-Native checks the download against the pinned release before opening it.",
   "a457c84f819d4474": "This app isn’t available on this device.",

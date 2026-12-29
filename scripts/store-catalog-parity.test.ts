@@ -165,7 +165,7 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           expect.objectContaining({
             id,
             publicSlug: id,
-            directLink: false,
+            directLink: true,
             screenshots: expect.arrayContaining([expect.stringMatching(/\.webp$/)]),
           }),
         );

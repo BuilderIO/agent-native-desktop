@@ -167,6 +167,7 @@ type Request = {
     | "cliRemoveMod"
     | "localWorkspace"
     | "localDraftState"
+    | "localCheckImport"
     | "localOpenPreview"
     | "localPreview"
     | "localOpen"
@@ -593,6 +594,8 @@ type Reply = Partial<SourceStatus> & {
     canRollback: boolean;
     draft?: boolean;
     hasPreview?: boolean;
+    githubImport?: boolean;
+    installChat?: boolean;
     buildThread?: string;
   }>;
   url?: string;
