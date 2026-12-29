@@ -477,8 +477,7 @@ export function createSourceEditions(
     async function clearPackages(folder = workspace, depth = 2): Promise<void> {
       for (const entry of await NodeFSP.readdir(folder, { withFileTypes: true })) {
         const path = NodePath.join(folder, entry.name);
-        if (entry.name === "node_modules")
-          await NodeFSP.rm(path, { recursive: true, force: true });
+        if (entry.name === "node_modules") await NodeFSP.rm(path, { recursive: true, force: true });
         else if (depth && entry.isDirectory() && entry.name !== ".git")
           await clearPackages(path, depth - 1);
       }
@@ -492,8 +491,7 @@ export function createSourceEditions(
       // pnpm can create its shims before an interrupted install finishes.
       const pending = await exists(incomplete);
       if (pending && !pending.isFile()) throw new Error("Invalid T3 install marker.");
-      const ready = async () =>
-        (await buildReady()) && (!withServer || (await buildReady(server)));
+      const ready = async () => (await buildReady()) && (!withServer || (await buildReady(server)));
       if (pending || !(await ready())) {
         if (!pending) await NodeFSP.writeFile(incomplete, revision, { flag: "wx" });
         if (await exists(NodePath.join(workspace, "node_modules/.modules.yaml")))
@@ -534,10 +532,14 @@ export function createSourceEditions(
       await checkWorkspace();
       await indexed(["read-tree", revision]);
       // Git rejects a pathspec that matches nothing, and not every folder has to exist.
-      const present: string[] = [];
-      for (const path of sources)
-        if ((await indexed(["ls-files", "--cached", "--others", "--", path])).trim())
-          present.push(path);
+      const files = (await indexed(["ls-files", "--cached", "--others", "--", ...sources])).split(
+        "\n",
+      );
+      const present = sources.filter((path) =>
+        files.some((file) =>
+          path.startsWith(":(glob)") ? file.startsWith("packages/") : file.startsWith(path + "/"),
+        ),
+      );
       await indexed(["add", "--all", "--force", "--", ...present]);
       return tree();
     }
