@@ -6,6 +6,7 @@ import {
   supportsManualFailureContinuation,
 } from "./orchestrationV2ThreadError.ts";
 import {
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   isDeliveredProviderTurn,
   WORKSPACE_MISSING_ERROR_CODE,
   isDelegatedAppThread,
@@ -69,11 +70,12 @@ export function manualContinuationRunId(
   const run = latestExecutedRun(projection.runs);
   if (!run || (run.status !== "interrupted" && run.status !== "failed")) return null;
   const failure = latestRootProviderFailure(run, projection.turnItems);
+  const refused = failure?.code === ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE;
   if (
     run.status === "failed" &&
     failure?.code !== WORKSPACE_MISSING_ERROR_CODE &&
     ((visibleFailure !== undefined && visibleFailure !== failure?.class) ||
-      !supportsManualFailureContinuation(failure?.class))
+      (!refused && !supportsManualFailureContinuation(failure?.class)))
   )
     return null;
   const sessionId = projection.providerThreads.find(
@@ -85,7 +87,9 @@ export function manualContinuationRunId(
           (session) => session.providerInstanceId === run.providerInstanceId,
         )
       : projection.providerSessions.find((session) => session.id === sessionId);
-  const transportRetry = failure?.class === "transport_error";
+  const driver = session?.driver ?? run.providerInstanceId;
+  if (refused && driver !== "codex" && driver !== "claudeAgent") return null;
+  const transportRetry = refused || failure?.class === "transport_error";
   if (transportRetry) {
     const { thread, messages } = projection;
     const prompt = messages.find((message) => message.id === run.userMessageId);
@@ -141,7 +145,9 @@ export function continuationStartRetryDelayMs(
 ): number | undefined {
   if (!continuationFailedBeforePrompt(run, projection.providerTurns)) return;
   // These fail the same way however often they start.
-  const failureClass = latestRootProviderFailure(run, projection.turnItems)?.class;
+  const failure = latestRootProviderFailure(run, projection.turnItems);
+  if (failure?.code === ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE) return;
+  const failureClass = failure?.class;
   if (
     failureClass === "usage_limit" ||
     failureClass === "permission_error" ||

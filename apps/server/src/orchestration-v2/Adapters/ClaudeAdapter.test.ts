@@ -7095,6 +7095,16 @@ describe("ClaudeAdapter streaming, thinking, tool outputs, errors, usage & compa
       expectedCode: "api_error",
     },
     {
+      name: "Windows CLI expired sign-in without a status",
+      result: "C:\\Users\\Test\\.claude\\.credentials.json\r\nAPI Error: token_expired",
+      isError: true,
+      apiErrorStatus: undefined,
+      terminalReason: "api_error" as const,
+      expected: undefined,
+      expectedClass: "provider_error" as const,
+      expectedCode: "api_error_401",
+    },
+    {
       name: "success-shaped result with 529 apiErrorStatus",
       isError: false,
       result: "Provider failure details.",
