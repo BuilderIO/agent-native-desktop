@@ -78,15 +78,16 @@ it("uses a real gallery image and complete listing for every desktop promo", asy
   }
 });
 
-it("keeps PhotoCraft on stills and the Squoosh comparison in its gallery", () => {
-  expect(appPromo("photocraft")).toBeUndefined();
-  expect(featureImage("photocraft")).toBe(galleryImages("photocraft")![0]);
+// oracle-change(apps/web/src/components/launcher/StorePromo.browser.test.tsx): the new PhotoCraft recording shows the complete image.
+it("uses the PhotoCraft clip and keeps the Squoosh comparison in its gallery", () => {
+  expect(featureImage("photocraft")).toBe(appPromo("photocraft")!.poster);
   expect(featureImage("squoosh")).not.toBe(galleryImages("squoosh")![0]);
 });
 
 it.each(["figcraft", "excalidraw", "zen", "hyperframes"])(
   "keeps %s artwork available offline without autoplay under reduced motion",
   async (id) => {
+    using _offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     const match = window.matchMedia.bind(window);
     const reduced = vi
       .spyOn(window, "matchMedia")
@@ -128,8 +129,16 @@ it.each(["figcraft", "excalidraw", "zen", "hyperframes"])(
       expect(video.getBoundingClientRect().width).toBeLessThanOrEqual(320);
     }
     expect(new URL(clip.src, location.href).origin).toBe(location.origin);
-    for (const credit of clip.credits) expect(screen.container.textContent).toContain(credit.text);
-    expect(screen.container.querySelectorAll("button img")).toHaveLength(galleryImages(id)!.length);
+    if (clip.credits.length) {
+      await screen.getByRole("button", { name: "Image credits" }).click();
+      const credits = page.getByRole("dialog", { name: "Image credits" });
+      await expect.element(credits).toBeVisible();
+      for (const credit of clip.credits)
+        expect(credits.element().textContent).toContain(credit.text);
+    }
+    expect(screen.container.querySelectorAll("button[aria-pressed] img")).toHaveLength(
+      galleryImages(id)!.length + 1,
+    );
   },
 );
 
@@ -603,8 +612,9 @@ it("shows two fixed picks and complete wrapping categories in Apps", async () =>
 });
 
 it.each(["openpencil", "opendesign", "openslide", "presenton", "zen", "brave"])(
-  "opens %s from Discover with a three-image gallery",
+  "opens %s from Discover with three offline screenshots",
   async (id) => {
+    using _offline = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
     await page.viewport(1280, 800);
     pending();
     await using screen = await render(store("store"));
@@ -615,7 +625,9 @@ it.each(["openpencil", "opendesign", "openslide", "presenton", "zen", "brave"])(
       .click();
     const photos = screen.getByRole("group", { name: "Screenshots" });
     await expect.element(photos).toBeVisible();
-    const imgs = Array.from(photos.element().querySelectorAll<HTMLImageElement>("button img"));
+    const imgs = Array.from(
+      photos.element().querySelectorAll<HTMLImageElement>("button[aria-pressed] img"),
+    ).slice(appPromo(id) ? 1 : 0);
     expect(imgs).toHaveLength(3);
     await Promise.all(imgs.map((img) => img.decode()));
   },
