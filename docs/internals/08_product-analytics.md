@@ -288,6 +288,8 @@ Apply the host policy, environment opt-outs and saved telemetry level before del
   (Continue without AI, too few goal apps to get, an unsaved group, or a QA override).
   - Do not start from the goals-only events (`stage=goals`, `onboarding.goal_selected`,
     `app_selected`, `browse_all_clicked`, `first_prompt_sent`). They describe one group.
+  - The goals are shuffled for each view. `goal` on `onboarding.stage_viewed` with `stage=goals` is
+    the one shown first and preselected, so compare picks by it before ranking the goals.
   - A Get sends its own install turn, which counts in `client.turn.requested`. Only a later turn is
     the person's own message. `onboarding.first_prompt_sent` marks that one for a goals app.
   - `desktop.app.chat_sent` covers workspace apps, so none of the goal apps send it.

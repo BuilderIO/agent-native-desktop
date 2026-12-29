@@ -1,3 +1,4 @@
+import { shuffled } from "@agent-native/shell/storeShuffle";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useNavigate, useRouter } from "@tanstack/react-router";
@@ -28,7 +29,8 @@ export function GoalsPage({ environmentId }: { readonly environmentId: Environme
   const router = useRouter();
   const heading = useId();
   // A finished install must not take its card away while the page is still open.
-  const [goals] = useState(installableGoals);
+  // No goal should win only because it is first and preselected.
+  const [goals] = useState(() => shuffled(installableGoals(), Math.floor(Math.random() * 2 ** 32)));
   const [goalId, setGoalId] = useState(goals[0]?.id);
   const [appId, setAppId] = useState(goals[0]?.apps[0]?.app.id);
   const { getting } = useLibrary();
@@ -39,10 +41,10 @@ export function GoalsPage({ environmentId }: { readonly environmentId: Environme
   useEffect(() => {
     trackDesktopEvent(
       "onboarding.stage_viewed",
-      { source: "welcome", stage: "goals" },
+      { source: "welcome", stage: "goals", ...(goals[0] && { goal: goals[0].id }) },
       environmentId,
     );
-  }, [environmentId]);
+  }, [environmentId, goals]);
 
   const openStore = () => navigate({ to: "/", hash: "store", replace: true });
 

@@ -73,7 +73,7 @@ const goals: readonly {
 
 export type GoalApp = { readonly app: ArtcraftApp; readonly prompt: string };
 
-/** What this device can get, in page order. Empty when too little is left to choose from. */
+/** What this device can get. Empty when too little is left to choose from. */
 export function installableGoals() {
   const available = goals
     .map(({ id, label, apps }) => ({
