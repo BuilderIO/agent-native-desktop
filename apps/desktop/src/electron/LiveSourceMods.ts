@@ -55,6 +55,7 @@ type ShippedMod = {
   readonly description: string;
   // Changes from before packages have no id or version.
   readonly mod: { readonly id: string; readonly version: number } | undefined;
+  readonly retired?: true;
 };
 
 type ModRow<Entry> = {
@@ -84,7 +85,7 @@ export async function sourceModRows<
         .sort((a, b) => a.version - b.version)
         .map((row) => row.sha256);
       const entry = await read(patch.sha256, false, earlier).catch(() => undefined);
-      return { patch, mod, entry, isLive: false, available: true };
+      return { patch, mod, entry, isLive: false, available: !patch.retired };
     }),
     ...live.map(async (patch) => {
       const entry = await read(patch.sha256, patch.offered, []).catch(() => undefined);

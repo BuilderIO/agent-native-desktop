@@ -166,7 +166,7 @@ it("imports a folder through the app validator and keeps adaptation notes in the
   expect(formatModPackageMarkdown(mod)).toContain("Source and adaptation");
   await expect(createEditorModFile({ open }).importFile("figcraft")).rejects.toThrow();
   const editor = await createEditorModFile({
-    open: async () => NodePath.join(root, "excalidraw/excalidraw-dark/mod.json"),
+    open: async () => NodePath.join(root, "excalidraw/excalidraw-code/mod.json"),
   }).importFile("excalidraw");
   expect(editor?.app).toBe("excalidraw");
 });

@@ -33,6 +33,7 @@ import * as ReviewedTransaction from "./ReviewedTransaction.ts";
 import { createReviewedInstaller } from "./ReviewedInstaller.ts";
 import { reviewedFailure } from "./ReviewedFailure.ts";
 import { createSourceLauncher } from "./SourceLauncher.ts";
+import { sourceModRows } from "./LiveSourceMods.ts";
 import { createLauncherPackages, type LauncherPackageHooks } from "./LauncherPackages.ts";
 import { localModWorkActive } from "./LocalModActivity.ts";
 import { preimages } from "./modPreimages.ts";
@@ -9423,5 +9424,325 @@ it.each([false, true])(
     expect((await editor.status(id)).saved).toBe(false);
     await editor.remove(id);
     expect((await editor.status(id)).prepared).toBe(false);
+  },
+);
+
+it.each(["v1", "v2", "v3"] as const)(
+  "keeps installed retired Excalidraw mod (%s) removable alongside sibling mod install/update/remove and saved boards",
+  async (version) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), `excalidraw-retired-${version}-`),
+    );
+    const upstreamDir = NodePath.join(tmp.path, "upstream");
+    const patchesDir = NodePath.join(tmp.path, "patches");
+    const binDir = NodePath.join(tmp.path, "bin");
+    const storeRoot = NodePath.join(tmp.path, "store");
+    const boardPath = NodePath.join(storeRoot, "excalidraw", "saved-board.excalidraw");
+    const savedBoardContent = JSON.stringify({
+      type: "excalidraw",
+      version: 2,
+      elements: [{ id: "rect-1", type: "rectangle", backgroundColor: "#2563eb" }],
+    });
+    await NodeFSP.mkdir(binDir, { recursive: true });
+    await writeFixtureGit(binDir);
+    await NodeFSP.writeFile(NodePath.join(binDir, "node"), `#!/bin/sh\necho "v22.24.0"\n`, {
+      mode: 0o755,
+    });
+    await NodeFSP.writeFile(
+      NodePath.join(binDir, "yarn"),
+      `#!/bin/sh\nif [ "$1" = "--version" ]; then echo "1.22.22"; else echo "v22.24.0"; fi\n`,
+      {
+        mode: 0o755,
+      },
+    );
+
+    const rev = await makeFixtureRepo(upstreamDir, {
+      "package.json": `{"name":"excalidraw"}\n`,
+      "excalidraw-app/index.html": `<!doctype html><title>excalidraw</title>\n`,
+      "excalidraw-app/useHandleAppTheme.ts": `export const themeMode = "stock";\n`,
+      "packages/excalidraw/siblingA.ts": `export const siblingA = "stock";\n`,
+      "packages/excalidraw/siblingB.ts": `export const siblingB = "stock";\n`,
+    });
+
+    const makePatch = (file: string, before: string, after: string) =>
+      [
+        `diff --git a/${file} b/${file}`,
+        `--- a/${file}`,
+        `+++ b/${file}`,
+        `@@ -1 +1 @@`,
+        `-${before}`,
+        `+${after}`,
+        "",
+      ].join("\n");
+
+    const darkPatches = {
+      v1: makePatch(
+        "excalidraw-app/useHandleAppTheme.ts",
+        `export const themeMode = "stock";`,
+        `export const themeMode = "dark-v1";`,
+      ),
+      v2: makePatch(
+        "excalidraw-app/useHandleAppTheme.ts",
+        `export const themeMode = "stock";`,
+        `export const themeMode = "dark-v2";`,
+      ),
+      v3: makePatch(
+        "excalidraw-app/useHandleAppTheme.ts",
+        `export const themeMode = "stock";`,
+        `export const themeMode = "dark-v3";`,
+      ),
+    };
+    const siblingAV1 = makePatch(
+      "packages/excalidraw/siblingA.ts",
+      `export const siblingA = "stock";`,
+      `export const siblingA = "v1";`,
+    );
+    const siblingAV2 = makePatch(
+      "packages/excalidraw/siblingA.ts",
+      `export const siblingA = "stock";`,
+      `export const siblingA = "v2";`,
+    );
+    const siblingB = makePatch(
+      "packages/excalidraw/siblingB.ts",
+      `export const siblingB = "stock";`,
+      `export const siblingB = "installed";`,
+    );
+
+    const sha = (text: string) => NodeCrypto.hash("sha256", text);
+    const darkSha = { v1: sha(darkPatches.v1), v2: sha(darkPatches.v2), v3: sha(darkPatches.v3) };
+    const sibAShaV1 = sha(siblingAV1);
+    const sibAShaV2 = sha(siblingAV2);
+    const sibBSha = sha(siblingB);
+
+    await NodeFSP.mkdir(NodePath.join(patchesDir, "reviewed"), { recursive: true });
+    for (const [name, text] of [
+      [`${rev}.patch`, siblingAV1],
+      [`${sibAShaV1}.patch`, siblingAV1],
+      [`${sibAShaV2}.patch`, siblingAV2],
+      [`${sibBSha}.patch`, siblingB],
+      [`${darkSha.v1}.patch`, darkPatches.v1],
+      [`${darkSha.v2}.patch`, darkPatches.v2],
+      [`${darkSha.v3}.patch`, darkPatches.v3],
+    ] as const) {
+      await NodeFSP.writeFile(NodePath.join(patchesDir, "reviewed", name), text);
+    }
+
+    const baseSpec: EditorSourceSpec = {
+      kind: "node-vite",
+      ...drawingCapabilities,
+      id: "excalidraw",
+      name: "Excalidraw",
+      source: upstreamDir,
+      version: "0.18.1",
+      revision: rev,
+      webDir: "excalidraw-app",
+      nodeMajor: 22,
+      yarnVersion: "1.22.22",
+      entryMarker: "excalidraw",
+      editableRoots: ["excalidraw-app/", "packages/excalidraw/"],
+    };
+
+    const preRetirementSpec: EditorSourceSpec = {
+      ...baseSpec,
+      additionalReviewedPatches: [
+        {
+          name: "Sibling A",
+          description: "First sibling mod",
+          sha256: sibAShaV1,
+        },
+        {
+          name: "Fixed Dark Mode",
+          description: "Dark canvas",
+          sha256: darkSha[version],
+        },
+        {
+          name: "Sibling B",
+          description: "Second sibling mod",
+          sha256: sibBSha,
+        },
+      ],
+    };
+
+    const postRetirementSpec: EditorSourceSpec = {
+      ...baseSpec,
+      additionalReviewedPatches: [
+        {
+          name: "Sibling A",
+          description: "First sibling mod",
+          sha256: sibAShaV2,
+          previousPatchIds: [sibAShaV1],
+        },
+        {
+          name: "Sibling B",
+          description: "Second sibling mod",
+          sha256: sibBSha,
+        },
+      ],
+      retiredReviewedPatches: [
+        {
+          name: "Fixed Dark Mode",
+          description: "No longer offered in the Store. You can keep using it or remove it.",
+          sha256: darkSha.v3,
+          previousPatchIds: [darkSha.v1, darkSha.v2],
+        },
+      ],
+    };
+
+    const makeManager = (spec: EditorSourceSpec) =>
+      createEditorSourceEditions(storeRoot, {
+        resolveSpec: (id) => (id === "excalidraw" ? spec : undefined),
+        basePatchesDir: () => patchesDir,
+        env: { PATH: binDir },
+        buildCommand: async ({ workspace, distDir }) => {
+          await NodeFSP.mkdir(distDir, { recursive: true });
+          const theme = await NodeFSP.readFile(
+            NodePath.join(workspace, "excalidraw-app/useHandleAppTheme.ts"),
+            "utf8",
+          );
+          const a = await NodeFSP.readFile(
+            NodePath.join(workspace, "packages/excalidraw/siblingA.ts"),
+            "utf8",
+          );
+          const b = await NodeFSP.readFile(
+            NodePath.join(workspace, "packages/excalidraw/siblingB.ts"),
+            "utf8",
+          );
+          await NodeFSP.writeFile(
+            NodePath.join(distDir, "index.html"),
+            `<!doctype html><title>excalidraw</title><!-- ${theme.trim()} | ${a.trim()} | ${b.trim()} -->`,
+          );
+        },
+      });
+
+    const readDist = async (mgr: ReturnType<typeof makeManager>) => {
+      const dist = await mgr.activeDist("excalidraw");
+      expect(dist).toBeDefined();
+      return NodeFSP.readFile(NodePath.join(dist!.dir, "index.html"), "utf8");
+    };
+
+    const listRows = async (mgr: ReturnType<typeof makeManager>, spec: EditorSourceSpec) => {
+      const builtIn = [
+        ...(spec.reviewedPatchSha256
+          ? [{ name: "Sibling A", description: "", sha256: spec.reviewedPatchSha256 }]
+          : []),
+        ...(spec.additionalReviewedPatches ?? []),
+        ...(spec.retiredReviewedPatches ?? []).map((p) => ({ ...p, retired: true as const })),
+      ];
+      return sourceModRows(
+        builtIn.map((p) => ({ ...p, mod: undefined })),
+        [],
+        (digest, listed, earlier) => mgr.batchPatch("excalidraw", digest, listed, earlier),
+      );
+    };
+
+    const ac = new AbortController();
+
+    // 1. Pre-retirement install: retired mod (v1/v2/v3) + sibling A v1 + saved board.
+    const before = makeManager(preRetirementSpec);
+    await before.ensureTools("excalidraw", async () => true);
+    await before.prepare("excalidraw");
+    await NodeFSP.writeFile(boardPath, savedBoardContent);
+    await before.applyReviewed("excalidraw", {
+      operation: "install",
+      patches: [
+        { id: `excalidraw:${sibAShaV1}`, name: "Sibling A", patch: siblingAV1 },
+        {
+          id: `excalidraw:${darkSha[version]}`,
+          name: "Fixed Dark Mode",
+          patch: darkPatches[version],
+        },
+      ],
+      signal: ac.signal,
+    });
+    const beforeHtml = await readDist(before);
+    expect(beforeHtml).toContain(`dark-${version}`);
+    expect(beforeHtml).toContain(`siblingA = "v1"`);
+
+    // 2. After retirement: saved board and both mods still load; retired mod stays visible & removable with no Update offer.
+    const after = makeManager(postRetirementSpec);
+    expect(await NodeFSP.readFile(boardPath, "utf8")).toBe(savedBoardContent);
+    const afterHtml = await readDist(after);
+    expect(afterHtml).toContain(`dark-${version}`);
+    expect(afterHtml).toContain(`siblingA = "v1"`);
+
+    const rowsAfterRetire = await listRows(after, postRetirementSpec);
+    const retiredRow = rowsAfterRetire.find((r) => r.patch.name === "Fixed Dark Mode");
+    expect(retiredRow).toBeDefined();
+    expect(retiredRow!.entry.installed).toBe(true);
+    expect(retiredRow!.entry.text).toBe(darkPatches[version]);
+    expect(retiredRow!.entry.replacement).toBeUndefined();
+
+    // 3. Installing, updating, and removing sibling mods all succeed while retired mod stays installed.
+    await after.applyReviewed("excalidraw", {
+      operation: "install",
+      patches: [{ id: `excalidraw:${sibBSha}`, name: "Sibling B", patch: siblingB }],
+      signal: ac.signal,
+    });
+    expect(await readDist(after)).toContain(`siblingB = "installed"`);
+    expect(await readDist(after)).toContain(`dark-${version}`);
+
+    await after.applyReviewed("excalidraw", {
+      operation: "update",
+      patches: [
+        {
+          id: `excalidraw:${sibAShaV2}`,
+          name: "Sibling A",
+          patch: siblingAV1,
+          replacement: { id: `excalidraw:${sibAShaV2}`, patch: siblingAV2 },
+        },
+      ],
+      signal: ac.signal,
+    });
+    const updatedHtml = await readDist(after);
+    expect(updatedHtml).toContain(`siblingA = "v2"`);
+    expect(updatedHtml).toContain(`dark-${version}`);
+    expect(updatedHtml).toContain(`siblingB = "installed"`);
+
+    await after.applyReviewed("excalidraw", {
+      operation: "remove",
+      patches: [{ id: `excalidraw:${sibBSha}`, name: "Sibling B", patch: siblingB }],
+      signal: ac.signal,
+    });
+    const afterSibBRemove = await readDist(after);
+    expect(afterSibBRemove).toContain(`siblingB = "stock"`);
+    expect(afterSibBRemove).toContain(`siblingA = "v2"`);
+    expect(afterSibBRemove).toContain(`dark-${version}`);
+
+    // 4. Removing the retired mod cleanly leaves sibling A v2 and the saved board intact.
+    await after.applyReviewed("excalidraw", {
+      operation: "remove",
+      patches: [
+        {
+          id: `excalidraw:${darkSha.v3}`,
+          name: "Fixed Dark Mode",
+          patch: retiredRow!.entry.text,
+        },
+      ],
+      signal: ac.signal,
+    });
+    const afterDarkRemove = await readDist(after);
+    expect(afterDarkRemove).toContain(`themeMode = "stock"`);
+    expect(afterDarkRemove).toContain(`siblingA = "v2"`);
+    expect(await NodeFSP.readFile(boardPath, "utf8")).toBe(savedBoardContent);
+
+    // 5. Re-installing the retired mod is blocked; once undo clears, it disappears from sourceModRows.
+    await expect(
+      after.applyReviewed("excalidraw", {
+        operation: "install",
+        patches: [
+          { id: `excalidraw:${darkSha.v3}`, name: "Fixed Dark Mode", patch: darkPatches.v3 },
+        ],
+        signal: ac.signal,
+      }),
+    ).rejects.toThrow(/retired/);
+
+    await after.applyReviewed("excalidraw", {
+      operation: "install",
+      patches: [{ id: `excalidraw:${sibBSha}`, name: "Sibling B", patch: siblingB }],
+      signal: ac.signal,
+    });
+    const finalRows = await listRows(after, postRetirementSpec);
+    expect(finalRows.find((r) => r.patch.name === "Fixed Dark Mode")).toBeUndefined();
+    expect(await NodeFSP.readFile(boardPath, "utf8")).toBe(savedBoardContent);
   },
 );

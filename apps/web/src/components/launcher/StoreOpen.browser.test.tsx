@@ -755,7 +755,7 @@ it.each(["select", "finish", "dismiss"])(
       (digest, index) => ({
         id: app.id + ":" + digest,
         appId: app.id,
-        name: index ? "Fixed Dark Mode" : "Code window",
+        name: index ? "Present frames" : "Code window",
         description: "",
         installed: false,
         phase: "idle",
@@ -837,7 +837,7 @@ it.each(["select", "finish", "dismiss"])(
       expect(button("Close mods").query()).toBeNull();
       // Wide normal tab lays out promo cards two up without a third dedicated sidebar.
       const firstCard = screen.container.querySelector('[data-mod-card="excalidraw-code"]');
-      const secondCard = screen.container.querySelector('[data-mod-card="excalidraw-dark"]');
+      const secondCard = screen.container.querySelector('[data-mod-card="excalidraw-slides"]');
       expect(firstCard && secondCard).toBeTruthy();
       expect(
         Math.abs(firstCard!.getBoundingClientRect().top - secondCard!.getBoundingClientRect().top),
@@ -849,8 +849,8 @@ it.each(["select", "finish", "dismiss"])(
       if (choice === "dismiss") await button("Close Excalidraw").click();
       else {
         await button("Get Code window").click();
-        await button("Get Fixed Dark Mode").click();
-        await expect.element(button("Cancel Fixed Dark Mode")).toBeVisible();
+        await button("Get Present frames").click();
+        await expect.element(button("Cancel Present frames")).toBeVisible();
       }
       expect(installed).toEqual([]);
       await act(() => stock.resolve());
@@ -866,7 +866,7 @@ it.each(["select", "finish", "dismiss"])(
         // Reopen Mods on demand in the normal tab while the second mod is still building.
         await button("Mods").click();
         await expect
-          .element(screen.getByRole("progressbar", { name: /Fixed Dark Mode/ }))
+          .element(screen.getByRole("progressbar", { name: /Present frames/ }))
           .toBeVisible();
         await expect.element(screen.getByText("Reopen to finish updating")).not.toBeInTheDocument();
         await expect.element(button("Reopen")).not.toBeInTheDocument();
@@ -895,10 +895,10 @@ it.each(["select", "finish", "dismiss"])(
         await button("Excalidraw mods").click();
         const progress = (name: string) => screen.getByRole("progressbar", { name });
         await expect.element(progress("Queued Code window")).toBeVisible();
-        await expect.element(progress("Installing… Fixed Dark Mode")).toBeVisible();
+        await expect.element(progress("Installing… Present frames")).toBeVisible();
         await expect.element(button("Custom mods")).toBeVisible();
         await expect.element(button("Go to app")).toBeVisible();
-        await button("Fixed Dark Mode").click();
+        await button("Present frames").click();
         await expect.element(button("Back to mods")).toBeVisible();
         await expect.element(button("Go to app")).toBeVisible();
         await button("Back to mods").click();
@@ -1070,7 +1070,7 @@ it("keeps a dirty open editor and its in-tab mods through three quick Gets, resi
   await page.viewport(1350, 800);
   const id = "excalidraw";
   const spec = editorSourceById(id)!;
-  const names = ["Code window", "Fixed Dark Mode", "Present frames"];
+  const names = ["Code window", "Present frames", "Paste table"];
   const ids = [
     spec.reviewedPatchSha256,
     ...spec.additionalReviewedPatches!.map((item) => item.sha256),
@@ -1136,7 +1136,7 @@ it("keeps a dirty open editor and its in-tab mods through three quick Gets, resi
       Math.abs(modsAside().getBoundingClientRect().width - tabPane().getBoundingClientRect().width),
     ).toBeLessThan(2);
     const wideCard0 = screen.container.querySelector('[data-mod-card="excalidraw-code"]')!;
-    const wideCard1 = screen.container.querySelector('[data-mod-card="excalidraw-dark"]')!;
+    const wideCard1 = screen.container.querySelector('[data-mod-card="excalidraw-slides"]')!;
     expect(
       Math.abs(wideCard0.getBoundingClientRect().top - wideCard1.getBoundingClientRect().top),
     ).toBeLessThan(8);

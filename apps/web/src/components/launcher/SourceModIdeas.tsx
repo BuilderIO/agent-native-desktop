@@ -26,7 +26,6 @@ import {
   ListChecksIcon,
   PinIcon,
   PlayIcon,
-  MoonIcon,
   MessageCircleIcon,
   PaletteIcon,
   PanelsTopLeftIcon,
@@ -1012,15 +1011,6 @@ const ideas = new Map(
         ),
         icon: BracesIcon,
         instructions: editorPatchIntents.excalidraw,
-      },
-      {
-        name: msg("Fixed Dark Mode"),
-        patchSha256: sourcePackages["excalidraw-dark"].patchId,
-        patchSummary: msg(
-          "Follow Desktop’s theme with a true black canvas, keep images true to color, and show matching hex values in the color picker.",
-        ),
-        icon: MoonIcon,
-        instructions: sourcePackages["excalidraw-dark"].manifest.metadata.intent,
       },
       {
         name: msg("Present frames"),

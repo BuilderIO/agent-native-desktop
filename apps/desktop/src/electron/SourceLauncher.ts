@@ -1776,7 +1776,14 @@ export function createSourceLauncher(
         const pinned = spec.reviewedPatchSha256
           ? [{ name: spec.name, description: "", sha256: spec.reviewedPatchSha256 }]
           : [];
-        const builtIn = [...pinned, ...(spec.additionalReviewedPatches ?? [])];
+        const builtIn = [
+          ...pinned,
+          ...(spec.additionalReviewedPatches ?? []),
+          ...(spec.retiredReviewedPatches ?? []).map((patch) => ({
+            ...patch,
+            retired: true as const,
+          })),
+        ];
         const live = (await liveMods.list(spec).catch(() => [])).filter(
           (mod) => !builtIn.some((patch) => patch.sha256 === mod.sha256),
         );

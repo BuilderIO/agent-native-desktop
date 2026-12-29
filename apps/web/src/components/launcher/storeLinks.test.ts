@@ -186,7 +186,6 @@ it("round-trips public mod aliases and nested details", () => {
     "excalidraw-slides",
     "excalidraw-paste-table",
     "excalidraw-insert-equation",
-    "excalidraw-dark",
     "last-project",
     "posthog-pin-baseline",
     "opendaw-strip-silence",

@@ -538,14 +538,17 @@ async function loadReviewedPatch(
   digest = spec.reviewedPatchSha256,
 ) {
   if (!digest || !dir || !/^[a-f0-9]{64}$/.test(digest)) return;
+  const extraPatches = [
+    ...(spec.additionalReviewedPatches ?? []),
+    ...(spec.retiredReviewedPatches ?? []),
+  ];
   const previousOwner = spec.previousReviewedPatchSha256?.includes(digest)
     ? spec.reviewedPatchSha256
-    : spec.additionalReviewedPatches?.find((patch) => patch.previousPatchIds?.includes(digest))
-        ?.sha256;
+    : extraPatches.find((patch) => patch.previousPatchIds?.includes(digest))?.sha256;
   if (
     !previousOwner &&
     digest !== spec.reviewedPatchSha256 &&
-    !spec.additionalReviewedPatches?.some((p) => p.sha256 === digest)
+    !extraPatches.some((p) => p.sha256 === digest)
   )
     return;
   const packaged = packageForPatch(spec.id, previousOwner ?? digest);
@@ -573,6 +576,7 @@ type ConfiguredReviewedMod = {
   readonly name: string;
   readonly sha256: string;
   readonly previousPatchIds: readonly string[];
+  readonly retired?: true;
 };
 
 function specReviewedMods(spec: EditorSourceSpec): ConfiguredReviewedMod[] {
@@ -592,6 +596,13 @@ function specReviewedMods(spec: EditorSourceSpec): ConfiguredReviewedMod[] {
       name: patch.name,
       sha256: patch.sha256,
       previousPatchIds: patch.previousPatchIds ?? [],
+    })),
+    ...(spec.retiredReviewedPatches ?? []).map((patch) => ({
+      id: spec.id + ":" + patch.sha256,
+      name: patch.name,
+      sha256: patch.sha256,
+      previousPatchIds: patch.previousPatchIds ?? [],
+      retired: true as const,
     })),
   ];
 }
@@ -3017,6 +3028,7 @@ export function createEditorSourceEditions(
         },
       };
       let older: string | undefined;
+      let retiredMod = false;
       if (text && state?.saved) {
         await verify(state.saved);
         const records = await readAdapted(paths.dir(state.saved));
@@ -3024,6 +3036,7 @@ export function createEditorSourceEditions(
         const saved = await repo.savedTree(state.saved);
         const targetDigest = digest ?? spec.reviewedPatchSha256 ?? NodeCrypto.hash("sha256", text);
         const foundMod = specReviewedMods(spec).find((entry) => entry.sha256 === targetDigest);
+        retiredMod = Boolean(foundMod?.retired);
         const mod: ConfiguredReviewedMod = foundMod
           ? {
               ...foundMod,
@@ -3048,7 +3061,7 @@ export function createEditorSourceEditions(
       return {
         text: older ?? text ?? "",
         installed: found,
-        ...(older && text && !mismatch && !state?.preview
+        ...(!retiredMod && older && text && !mismatch && !state?.preview
           ? { replacement: { id: id + ":" + NodeCrypto.hash("sha256", text), patch: text } }
           : {}),
         prepared: !!state,
@@ -3458,6 +3471,22 @@ export function createEditorSourceEditions(
       );
       const allowOlderRevision =
         !!addition || change.operation === "undo" || change.operation === "remove";
+      const retiredDigests = new Set(
+        (spec.retiredReviewedPatches ?? []).flatMap((patch) => [
+          patch.sha256,
+          ...(patch.previousPatchIds ?? []),
+        ]),
+      );
+      if (
+        (change.operation === "install" || change.operation === "update") &&
+        change.patches.some(
+          (item) =>
+            retiredDigests.has(NodeCrypto.hash("sha256", item.patch)) ||
+            (item.replacement &&
+              retiredDigests.has(NodeCrypto.hash("sha256", item.replacement.patch))),
+        )
+      )
+        throw new Error("This mod has been retired and can no longer be installed.");
       if (
         !state ||
         (!allowOlderRevision && state.active.revision !== spec.revision) ||
@@ -4510,8 +4539,8 @@ export function createEditorSourceEditions(
                       cause: undefined,
                     });
                   }
-                  // Unlisted mods stay in the saved tree and replay with the person's changes.
-                  if (!found) continue;
+                  // Unlisted and retired mods stay in the saved tree and replay with the person's changes.
+                  if (!found || found.mod.retired) continue;
                   matchedMods.add(found.mod.id);
                   if (sameRevision && !swappable(found)) continue;
                   if (!found.currentPatch) {
@@ -4534,7 +4563,7 @@ export function createEditorSourceEditions(
                 for (const entry of configured.toSorted((a, b) =>
                   a.mod.id.localeCompare(b.mod.id),
                 )) {
-                  if (matchedMods.has(entry.mod.id)) continue;
+                  if (matchedMods.has(entry.mod.id) || entry.mod.retired) continue;
                   const resolved = await resolveModVersion(
                     candidate,
                     edited,

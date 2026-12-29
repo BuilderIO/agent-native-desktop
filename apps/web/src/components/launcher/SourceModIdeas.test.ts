@@ -26,7 +26,6 @@ it("gives each Excalidraw mod its own card and never borrows the Code window", (
   expect(new Set(names).size).toBe(names.length);
   expect(names).toEqual([
     "Code window",
-    "Fixed Dark Mode",
     "Present frames",
     "Paste table",
     "Insert equation",
