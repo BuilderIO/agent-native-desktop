@@ -207,6 +207,7 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       Effect.sync(() => {
         sentStates.push(state as DesktopUpdateState);
       }),
+    destroyAllImmediately: Effect.void,
     destroyAll: Effect.sync(() => {
       installSteps.push("destroyAll");
     }),
