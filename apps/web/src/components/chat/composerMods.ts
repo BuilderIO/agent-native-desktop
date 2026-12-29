@@ -88,7 +88,16 @@ export function requestMentionedMod(
   if (input.action === "installMod" && input.installRunId && input.installRunId !== message?.runId)
     return unavailable;
   if (!message) return;
-  if (findingMods(message.text)) return unavailable;
+  if (findingMods(message.text)) {
+    if (input.action !== "publish") return unavailable;
+    return {
+      status: "unavailable",
+      publishBlockReason: "find_mods",
+      message:
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- Private tool result for the agent.
+        "This request is for browsing mods. Start a separate request from the saved change in History.",
+    } satisfies AppControlResult;
+  }
   if (input.action !== "installMod") return;
   const selected = modMentions(message);
   const tags = selected.length || !previous ? selected : modMentions(previous);
