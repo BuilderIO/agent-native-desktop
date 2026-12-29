@@ -404,6 +404,7 @@ const ALLOWED_APP_IDS = new Set([
   "svgedit",
   "graphviz",
   "jsoncrack",
+  "dbgate",
   "actual-budget",
   "affine",
   "opendaw",

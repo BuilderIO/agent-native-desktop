@@ -16296,5 +16296,16 @@
   "7a59d1ee4fb70af3": "O Zettlr abre em sua própria janela nativa com uma pasta de dados isolada em um Mac Apple Silicon. Suas configurações, temas e workspaces existentes do Zettlr permanecem separados.",
   "c0534c3cf7ddf69d": "O muCommander abre em sua própria janela nativa com pastas isoladas de preferências e cache em um Mac Apple Silicon. Quaisquer favoritos e configurações existentes do muCommander permanecem separados.",
   "aa38a97880e54577": "Executa a versão oficial verificada para chips Apple (GPL-3.0) sem modificar o programa. Sem endosso da Meltytech.",
-  "7c7e3359c614db59": "Editor de vídeo simples que abre quase qualquer arquivo."
+  "7c7e3359c614db59": "Editor de vídeo simples que abre quase qualquer arquivo.",
+  "ca9f5fc7bcc6b165": "Confirmar antes de gravar",
+  "9ab267fbfcf2fcf2": "Perguntar antes que uma consulta execute DROP, TRUNCATE ou um UPDATE ou DELETE sem WHERE.",
+  "e94341e688463ff9": "Explicar plano",
+  "aaa76c7c47cb3f0b": "Veja antes de executar se uma consulta percorre a tabela inteira ou usa um índice.",
+  "66bdba2262023c10": "Leia o plano de um único SELECT no PostgreSQL, MySQL, MariaDB ou SQLite sem executá-lo.",
+  "7fe5f958a7d8678e": "Navegue por bancos de dados e execute SQL em um espaço de trabalho privado neste Mac.",
+  "d18aceae9af7b766": "O DbGate é um cliente de banco de dados de código aberto para PostgreSQL, MySQL, MariaDB, SQLite, SQL Server e MongoDB, uma alternativa ao DBeaver e ao TablePlus. Navegue e edite dados de tabelas, escreva SQL com preenchimento automático e exporte resultados, com as conexões salvas em uma pasta privada no seu Mac.",
+  "4f707a2d05178e03": "Conexões com PostgreSQL, MySQL, MariaDB, SQLite, SQL Server e MongoDB",
+  "3038f5c608c3dcce": "Navegação e filtragem de tabelas e edição de linhas",
+  "64954e0a05f3f8a7": "Editor SQL com preenchimento automático e histórico de consultas",
+  "335aad3e5fb8a75a": "Exportação de dados para CSV e JSON"
 }

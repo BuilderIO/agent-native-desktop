@@ -18,6 +18,8 @@ import musescoreFindParallels from "../../../../../agent-native/upstream/mods/mu
 import musescoreCheckPageTurns from "../../../../../agent-native/upstream/mods/musescore/musescore-check-page-turns/mod.json" with { type: "json" };
 import audacityDetectPlosives from "../../../../../agent-native/upstream/mods/audacity/audacity-detect-plosives/mod.json" with { type: "json" };
 import audacityTameSibilance from "../../../../../agent-native/upstream/mods/audacity/audacity-tame-sibilance/mod.json" with { type: "json" };
+import dbgateConfirmWrites from "../../../../../agent-native/upstream/mods/dbgate/dbgate-confirm-writes/mod.json" with { type: "json" };
+import dbgateExplainPlan from "../../../../../agent-native/upstream/mods/dbgate/dbgate-explain-plan/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
@@ -69,6 +71,8 @@ packaged.set(musescoreFindParallels.id, musescoreFindParallels);
 packaged.set(musescoreCheckPageTurns.id, musescoreCheckPageTurns);
 packaged.set(audacityDetectPlosives.id, audacityDetectPlosives);
 packaged.set(audacityTameSibilance.id, audacityTameSibilance);
+packaged.set(dbgateConfirmWrites.id, dbgateConfirmWrites);
+packaged.set(dbgateExplainPlan.id, dbgateExplainPlan);
 
 function asset(manifest: { app: string; id: string }, path: string) {
   return packageMedia[
@@ -647,6 +651,16 @@ const summaries = new Map([
     ),
   ],
   [
+    "dbgate-confirm-writes",
+    msg("Ask before DROP, TRUNCATE, or an UPDATE or DELETE without WHERE runs from a query."),
+  ],
+  [
+    "dbgate-explain-plan",
+    msg(
+      "Read the plan for a single SELECT on PostgreSQL, MySQL, MariaDB or SQLite without running it.",
+    ),
+  ],
+  [
     "jsoncrack-create-patch",
     msg("Open Tools to generate and export an RFC 6902 JSON Patch edit list against pasted JSON."),
   ],
@@ -660,6 +674,10 @@ const summaries = new Map([
 
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
+  ["dbgate:confirm-writes", "dbgate-confirm-writes"],
+  ["dbgate:explain-plan", "dbgate-explain-plan"],
+  ["dbgate:dbgate-confirm-writes", "dbgate-confirm-writes"],
+  ["dbgate:dbgate-explain-plan", "dbgate-explain-plan"],
   ...staticEditorListings.map((m) => [m.appId + ":" + m.id, m.promoId] as const),
   ...immichModListings.map((mod) => ["immich:" + mod.id, mod.promoId] as const),
   ["univer", "univer-ask-selection"],

@@ -320,6 +320,18 @@ const memosApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/usememos/memos",
 };
+const dbgateApp: ArtcraftApp = {
+  id: "dbgate",
+  name: "DbGate",
+  get summary() {
+    return m(msg("Browse databases and run SQL in a private workspace on this Mac."));
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/dbgate/dbgate",
+};
 const codeServerApp: ArtcraftApp = {
   id: "code-server",
   name: "VS Code (OSS)",
@@ -485,6 +497,7 @@ export const editors = [
   openclawApp,
   memosApp,
   codeServerApp,
+  dbgateApp,
   ...developerToolApps,
   syncthingApp,
   immichApp,
