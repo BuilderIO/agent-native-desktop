@@ -115,7 +115,7 @@ function drawingGuest(
       },
     });
   const change = () => listeners.forEach((callback) => callback());
-  const reshow = () => intersect([{ isIntersecting: true }]);
+  const reshow = () => intersect([{ isIntersecting: false }, { isIntersecting: true }]);
   const flush = () => {
     frames.held = false;
     while (frames.queue.length) frames.queue.shift()!();

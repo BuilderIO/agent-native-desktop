@@ -281,6 +281,19 @@ Apply the host policy, environment opt-outs and saved telemetry level before del
   picker also opens in Settings (`settings`) and the Connect AI dialog (`connect_ai`).
   Earlier events without a source are ambiguous. `onboarding.plan_failed` with `stage=finish`
   means the completion callback rejected. It does not diagnose authentication failure.
+- **Goals step test.** Half of first-run installs that just connected an AI see "What do you want to
+  do?" (`goals`) instead of the Store (`store`). Start from `onboarding.completed` with
+  `onboardingGroup`: it is sent once, in both groups, before anything differs. Compare what those
+  installs do next, joined on install id. Installs without `onboardingGroup` were not in the test
+  (Continue without AI, too few goal apps to get, an unsaved group, or a QA override).
+  - Do not start from the goals-only events (`stage=goals`, `onboarding.goal_selected`,
+    `app_selected`, `browse_all_clicked`, `first_prompt_sent`). They describe one group.
+  - The goals are shuffled for each view. `goal` on `onboarding.stage_viewed` with `stage=goals` is
+    the one shown first and preselected, so compare picks by it before ranking the goals.
+  - A Get sends its own install turn, which counts in `client.turn.requested`. Only a later turn is
+    the person's own message. `onboarding.first_prompt_sent` marks that one for a goals app.
+  - `desktop.app.chat_sent` covers workspace apps, so none of the goal apps send it.
+  - `desktop.app.opened` can arrive before `desktop.app.installed` for the same Get.
 - **Keys.** Release and team-DMG builds read `AGENT_NATIVE_POSTHOG_API_KEY` and
   `AGENT_NATIVE_AMPLITUDE_API_KEY` from repository secrets at build time. Without them that sink
   stays off and the others carry on.
