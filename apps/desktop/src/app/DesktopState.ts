@@ -1,9 +1,10 @@
 import * as Context from "effect/Context";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import type { DatabaseMigrationProgress } from "@t3tools/contracts";
+import type { DatabaseMigrationProgress } from "@t3tools/contracts/server";
 
 import type { BackendStartupFailure } from "../backend/DesktopBackendManager.ts";
 
@@ -13,13 +14,48 @@ export type PrimaryBackendStartup =
   | { readonly _tag: "Ready" }
   | ({ readonly _tag: "Failing" } & BackendStartupFailure);
 
+export interface QuitState {
+  phase: "running" | "checking" | "holding" | "waiting" | "allowed";
+  readonly changed: Deferred.Deferred<void>;
+  confirmed: boolean;
+  held: boolean;
+}
+
+export function makeQuitState(): QuitState {
+  let phase: QuitState["phase"] = "running";
+  let changed = Deferred.makeUnsafe<void>();
+  return {
+    get phase() {
+      return phase;
+    },
+    set phase(next) {
+      if (phase === next) return;
+      phase = next;
+      const previous = changed;
+      changed = Deferred.makeUnsafe<void>();
+      Deferred.doneUnsafe(previous, Effect.void);
+    },
+    get changed() {
+      return changed;
+    },
+    confirmed: false,
+    held: false,
+  };
+}
+
 export class DesktopState extends Context.Service<
   DesktopState,
   {
     readonly backendReady: Ref.Ref<boolean>;
+    readonly restoreAfterUpdateQuit: Ref.Ref<Effect.Effect<void>>;
+    readonly quit: QuitState;
     readonly quitting: Ref.Ref<boolean>;
+    // A plain quit destroyed every window and waits on shutdown; no restart or install owns the exit.
+    readonly quitClosedWindows: Ref.Ref<boolean>;
     // Set by DesktopUpdates.configure, which runs before the first backend start.
     readonly canInstallUpdates: Ref.Ref<boolean>;
+    /** True only while keepRunningInTray is on and a tray icon exists. */
+    readonly closeToTray: Ref.Ref<boolean>;
     readonly primaryBackendStartup: SubscriptionRef.SubscriptionRef<PrimaryBackendStartup>;
     readonly databaseMigrationProgress: Ref.Ref<DatabaseMigrationProgress | null>;
   }
@@ -27,8 +63,12 @@ export class DesktopState extends Context.Service<
 
 const make = Effect.all({
   backendReady: Ref.make(false),
+  quit: Effect.sync(makeQuitState),
   quitting: Ref.make(false),
+  quitClosedWindows: Ref.make(false),
+  restoreAfterUpdateQuit: Ref.make(Effect.void),
   canInstallUpdates: Ref.make(false),
+  closeToTray: Ref.make(false),
   primaryBackendStartup: SubscriptionRef.make<PrimaryBackendStartup>({ _tag: "Starting" }),
   databaseMigrationProgress: Ref.make<DatabaseMigrationProgress | null>(null),
 });

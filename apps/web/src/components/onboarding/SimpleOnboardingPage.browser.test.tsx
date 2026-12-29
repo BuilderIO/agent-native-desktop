@@ -9,20 +9,23 @@ import { EditorFrame } from "../launcher/FigcraftTabs";
 
 import {
   BUILDER_PROVIDER_INSTANCE_ID,
-  EnvironmentId,
   ProviderDriverKind,
   ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
   ProviderSetupError,
-  type DesktopPreviewAccount,
   type ProviderAuthState,
   type ProviderInstallState,
-  type ServerProvider,
-  type TelemetryTrackInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerSetup";
+import { type DesktopPreviewAccount } from "@t3tools/contracts/ipc";
+import { type ServerProvider } from "@t3tools/contracts/server";
+import { type TelemetryTrackInput } from "@t3tools/contracts/telemetry";
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as Exit from "effect/Exit";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 
 import { act, fakeTimers, render, stubGlobal } from "../../../test/render";

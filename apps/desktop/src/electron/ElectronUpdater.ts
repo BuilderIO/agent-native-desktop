@@ -11,7 +11,15 @@ import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 
 import * as Electron from "electron";
-import { AppImageUpdater, autoUpdater, DebUpdater, MacUpdater } from "electron-updater";
+import {
+  AppImageUpdater,
+  autoUpdater,
+  CancellationToken,
+  DebUpdater,
+  MacUpdater,
+} from "electron-updater";
+
+import { CLOSE_INHERITED_FDS_THEN_EXEC } from "./appImageRelaunch.ts";
 
 import * as HostProcess from "@t3tools/shared/HostProcess";
 
@@ -22,13 +30,6 @@ import { qaRelaunchMarkerPath } from "./QaUpdateRelaunch.ts";
 
 type AutoUpdater = typeof autoUpdater;
 type SpawnLog = (cmd: string, args?: Array<string>, ...rest: Array<unknown>) => Promise<boolean>;
-
-// Electron holds the AppImage runtime's keepalive pipe and some files without O_CLOEXEC; a
-// relaunched AppImage inherits them, so old runtimes and FUSE mounts never exit. bash (AppRun
-// already needs it; dash cannot close multi-digit fds) closes them before exec'ing the AppImage.
-// -p skips BASH_ENV and exported functions in the helper only; the AppImage still receives both.
-const CLOSE_INHERITED_FDS_THEN_EXEC =
-  'for fd in /proc/self/fd/*; do fd=${fd##*/}; case $fd in *[!0-9]*|[012]) ;; *) eval "exec $fd>&-" ;; esac; done; exec "$@"';
 
 const relaunchWithoutInheritedDescriptors = (updater: AppImageUpdater) => {
   const spawnLog = (AppImageUpdater.prototype as unknown as { spawnLog: SpawnLog }).spawnLog;
@@ -44,7 +45,8 @@ const relaunchWithoutInheritedDescriptors = (updater: AppImageUpdater) => {
 
 const QA_UPDATE_FLAG = "--agent-native-proof-update";
 
-const PLATFORM_INSTALL_FALLBACK_MS = 20_000;
+// Leave time for the native retry before Desktop restores the session at seven seconds.
+const PLATFORM_INSTALL_FALLBACK_MS = 3_000;
 
 // In electron-updater 6.8.9 MacUpdater.quitAndInstall() before Squirrel is ready adds a
 // permanent native listener, even on failure. Own that wait so recovery can cancel it.
@@ -75,6 +77,7 @@ export function isMacStagingError(cause: unknown) {
 // looks staged while Squirrel.Mac still replaces the old bundle and an install relaunches the old
 // version. Clear it when the file is handed to Squirrel; Squirrel's own event sets it again.
 // First in line, so no other listener starts an install against the stale flag.
+let squirrelStaging = false;
 const trackSquirrelRestaging = Effect.acquireRelease(
   Effect.sync(() => {
     const mac = autoUpdater as unknown as {
@@ -86,13 +89,23 @@ const trackSquirrelRestaging = Effect.acquireRelease(
     if (!("squirrelDownloadedUpdate" in mac)) return undefined;
     const restage = () => {
       mac.squirrelDownloadedUpdate = false;
+      squirrelStaging = autoUpdater.autoInstallOnAppQuit;
+    };
+    const settled = () => {
+      squirrelStaging = false;
     };
     const failed = (error: Error) => {
+      settled();
       if (!mac.squirrelDownloadedUpdate) stagingErrors.add(error);
     };
+    mac.nativeUpdater?.prependListener("update-downloaded", settled);
+    mac.nativeUpdater?.prependListener("update-not-available", settled);
     mac.nativeUpdater?.prependListener("error", failed);
     mac.prependListener("update-downloaded", restage);
     return () => {
+      settled();
+      mac.nativeUpdater?.removeListener("update-downloaded", settled);
+      mac.nativeUpdater?.removeListener("update-not-available", settled);
       mac.nativeUpdater?.removeListener("error", failed);
       mac.removeListener("update-downloaded", restage);
     };
@@ -103,13 +116,15 @@ const trackSquirrelRestaging = Effect.acquireRelease(
 function schedulePlatformInstallFallback(
   platform: NodeJS.Platform,
   pending: Effect.Effect<void> | undefined,
+  onHandoff: Effect.Effect<void>,
+  beginFallback: () => boolean,
 ): Effect.Effect<void, never, Scope.Scope> {
   if (platform !== "darwin") return Effect.void;
   // A staged handoff keeps its bounded fallback. An unfinished one must never enqueue a
   // second quit or leave the backends stopped indefinitely.
   return Effect.gen(function* () {
     if (pending) {
-      const ready = yield* pending.pipe(Effect.timeoutOption(PLATFORM_INSTALL_FALLBACK_MS));
+      const ready = yield* pending.pipe(Effect.timeoutOption("20 seconds"));
       if (Option.isNone(ready)) {
         const error = new Error("Timed out waiting for native update staging.");
         autoUpdater.emit("error", error, error.message);
@@ -119,10 +134,13 @@ function schedulePlatformInstallFallback(
       yield* Effect.sleep(PLATFORM_INSTALL_FALLBACK_MS);
     }
     yield* Effect.promise(drainT3Writes);
+    if (!pending && !beginFallback()) return;
     const result = drivePlatformInstall(platform, autoUpdater);
     if (result.error !== undefined || result.driven === "unavailable") {
       const error = new Error(result.error ?? "Platform installer unavailable");
       autoUpdater.emit("error", error, error.message);
+    } else if (pending) {
+      yield* onHandoff;
     }
   }).pipe(Effect.forkScoped, Effect.asVoid);
 }
@@ -309,13 +327,6 @@ export class ElectronUpdaterQuitAndInstallError extends Schema.TaggedError<Elect
   }
 }
 
-export const ElectronUpdaterError = Schema.Union([
-  ElectronUpdaterCheckForUpdatesError,
-  ElectronUpdaterDownloadUpdateError,
-  ElectronUpdaterQuitAndInstallError,
-]);
-export type ElectronUpdaterError = typeof ElectronUpdaterError.Type;
-
 export class ElectronUpdater extends Context.Service<
   ElectronUpdater,
   {
@@ -340,6 +351,8 @@ export class ElectronUpdater extends Context.Service<
       readonly isForceRunAfter: boolean;
       readonly canProceed?: Effect.Effect<boolean>;
       readonly onDeferred?: Effect.Effect<void>;
+      readonly beginFallback?: () => boolean;
+      readonly onHandoff?: Effect.Effect<void>;
     }) => Effect.Effect<void, ElectronUpdaterQuitAndInstallError, Scope.Scope>;
     readonly on: <Args extends ReadonlyArray<unknown>>(
       eventName: string,
@@ -391,18 +404,24 @@ const prepareInstall = (() => {
     native.once("update-not-available", unavailable);
     native.once("error", fail);
     try {
-      native.checkForUpdates();
+      // MacUpdater starts its own check just after announcing the ZIP. Squirrel
+      // rejects a second check while it is verifying that download.
+      if (!squirrelStaging) native.checkForUpdates();
     } catch (cause) {
       fail(cause);
     }
     return staged;
   };
 
-  // Timing out a caller cannot cancel Squirrel. Even a replacement ZIP must wait its turn.
+  // A timeout ends only this wait. Squirrel has no cancellation API, so retries join
+  // the native check until it reports success, failure or no update.
   return Effect.fn("ElectronUpdater.prepareInstall")(
     function* () {
       if (!(autoUpdater instanceof MacUpdater)) return;
+      // MacUpdater starts Squirrel itself on download. Do not ask the loopback feed
+      // for the same ZIP again once Squirrel has verified it.
       if (!current && inFlight) yield* Deferred.await(inFlight).pipe(Effect.ignore);
+      if (autoUpdater.autoInstallOnAppQuit && !pendingMacInstall("darwin")) return;
       yield* Deferred.await(current ?? start());
     },
     Effect.timeoutOrElse({
@@ -486,15 +505,19 @@ export const make = ElectronUpdater.of({
       catch: (cause) => new ElectronUpdaterCheckForUpdatesError({ channel, cause }),
     }).pipe(Effect.asVoid);
   }),
-  downloadUpdate: Effect.suspend(() => {
+  downloadUpdate: Effect.callback<void, ElectronUpdaterDownloadUpdateError>((resume) => {
     const channel = autoUpdater.channel;
-    return Effect.tryPromise({
-      try: () => {
-        applyQaUpdaterConfig();
-        return autoUpdater.downloadUpdate();
-      },
-      catch: (cause) => new ElectronUpdaterDownloadUpdateError({ channel, cause }),
-    }).pipe(Effect.asVoid);
+    applyQaUpdaterConfig();
+    const token = new CancellationToken();
+    const settled = Promise.try(() => autoUpdater.downloadUpdate(token)).then(
+      () => resume(Effect.void),
+      (cause) => resume(Effect.fail(new ElectronUpdaterDownloadUpdateError({ channel, cause }))),
+    );
+    // electron-updater reuses the same promise across channels until cancellation cleanup finishes.
+    return Effect.promise(() => {
+      token.cancel();
+      return settled;
+    });
   }),
   // Squirrel can finish staging after the download event. An automatic install must not
   // queue a future quit that will run without checking for new work.
@@ -507,6 +530,8 @@ export const make = ElectronUpdater.of({
     isForceRunAfter,
     canProceed,
     onDeferred,
+    beginFallback = () => true,
+    onHandoff = Effect.void,
   }) {
     const platform = yield* HostProcess.Platform;
     const channel = autoUpdater.channel;
@@ -547,7 +572,8 @@ export const make = ElectronUpdater.of({
           cause,
         }),
     });
-    if (marked) yield* schedulePlatformInstallFallback(platform, pending);
+    if (marked) yield* schedulePlatformInstallFallback(platform, pending, onHandoff, beginFallback);
+    if (!pending) yield* onHandoff;
   }),
   on: Effect.fn("ElectronUpdater.on")(function (eventName, listener) {
     const eventTarget = autoUpdater as unknown as {

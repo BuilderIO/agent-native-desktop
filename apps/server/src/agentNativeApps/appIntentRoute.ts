@@ -1,5 +1,5 @@
 import { APP_ROUTE_CONFIDENCE } from "../../../../agent-native/shell/intentRouter.ts";
-import { AppIntentRouteResult, type AppIntentRouteInput } from "@t3tools/contracts";
+import { AppIntentRouteResult, type AppIntentRouteInput } from "@t3tools/contracts/agentNativeApps";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

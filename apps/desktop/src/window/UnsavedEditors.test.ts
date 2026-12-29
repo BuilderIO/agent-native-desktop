@@ -1,7 +1,7 @@
 import * as NodeEvents from "node:events";
 import * as NodeVM from "node:vm";
 import type { BrowserWindow, MessageBoxOptions, WebContents, WebContentsView } from "electron";
-import type { QuitShortcutHintEvent } from "@t3tools/contracts";
+import type { QuitShortcutHintEvent } from "@t3tools/contracts/ipc";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { confirmQuit, setQuitConfirmation } from "../app/QuitConfirmation.ts";
 import {

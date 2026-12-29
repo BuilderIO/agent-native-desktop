@@ -1,9 +1,6 @@
-import {
-  resolveWorkspaceAppPath,
-  type ProactiveCard,
-  type ProactiveCardApp,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { resolveWorkspaceAppPath } from "@t3tools/contracts/workspaceAppPath";
+import { type ProactiveCard, type ProactiveCardApp } from "@t3tools/contracts/alwaysOn";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { isSafeAlwaysOnAppPath } from "@t3tools/shared/alwaysOnPolicy";
 import { companionKey, showCompanion } from "../workspace-apps/companionStore";
 import { findCatalogAppById } from "../workspace-apps/mobileApps";

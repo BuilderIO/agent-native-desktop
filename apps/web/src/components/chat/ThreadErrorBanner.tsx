@@ -1,7 +1,7 @@
 import {
   ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   type OrchestrationV2ProviderFailureClass,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_ADMIN_REQUEST,

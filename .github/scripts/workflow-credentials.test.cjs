@@ -101,6 +101,60 @@ test("the team DMG queues whole runs: one runs, only the newest waits, none is c
   assert.match(file, /published_build > current_build/);
 });
 
+test("team sync retries incomplete PR reads but never repeats a merge or dispatch", () => {
+  const script = jobs("workflows/sync-main-into-team-dmg.yml").sync.split("        run: |\n")[1];
+  const sha = "a".repeat(40);
+  const run = (scenario) => {
+    const { status, stdout } = spawnSync(
+      "bash",
+      [
+        "-c",
+        `
+        exec 3>&1
+        attempt=1
+        sleep() { attempt=$((attempt + 1)); }
+        incomplete() { echo "unexpected end of JSON input" >&2; return 1; }
+        gh() {
+          case "$2" in
+            */compare/*) echo 1 ;;
+            */pulls[?]*) echo 42 ;;
+            */pulls/42)
+              echo read >&3
+              case "$SCENARIO" in
+                recover) if [ "$attempt" = 1 ]; then incomplete; return 1; fi ;;
+                exhausted) incomplete; return 1 ;;
+                denied) echo "HTTP 403" >&2; return 1 ;;
+              esac
+              echo "true $SHA" ;;
+            */pulls/42/merge)
+              echo merge >&3
+              if [ "$SCENARIO" = write ]; then incomplete; return 1; fi
+              echo "$SHA" ;;
+            run) echo dispatch >&3 ;;
+            *) exit 1 ;;
+          esac
+        }
+        ${script}`,
+      ],
+      {
+        encoding: "utf8",
+        env: {
+          PATH: process.env.PATH,
+          GITHUB_REPOSITORY: "example/repo",
+          SHA: sha,
+          SCENARIO: scenario,
+        },
+      },
+    );
+    return [status === 0, stdout.match(/^(read|merge|dispatch)$/gm)];
+  };
+
+  assert.deepEqual(run("recover"), [true, ["read", "read", "merge", "dispatch"]]);
+  assert.deepEqual(run("exhausted"), [false, Array(30).fill("read")]);
+  assert.deepEqual(run("denied"), [false, ["read"]]);
+  assert.deepEqual(run("write"), [false, ["read", "merge"]]);
+});
+
 test("desktop checkout retries transient failures three times, always for the pinned commit", () => {
   const checkout = steps(jobs("workflows/desktop-team-dmg.yml").arm64)
     .find((step) => step.includes("name: Checkout"))
@@ -109,7 +163,7 @@ test("desktop checkout retries transient failures three times, always for the pi
   // The fetch runs inside command substitution, so its counter would be lost
   // in the subshell; the sleep stub runs in the outer shell and advances the
   // index into the injected failures. A missing entry recovers.
-  const attempt = (failures) => {
+  const attempt = (failures, runner = "macOS") => {
     const { status, stdout } = spawnSync(
       "bash",
       [
@@ -118,6 +172,11 @@ test("desktop checkout retries transient failures three times, always for the pi
       exec 3>&1
       index=0
       sleep() { index=$((index + 1)); echo "delay $1" >&3; }
+      timeout() {
+        echo "limit $1 $2" >&3
+        shift 2
+        "$@"
+      }
       git() {
         case " $* " in
           *" fetch "*)
@@ -125,6 +184,7 @@ test("desktop checkout retries transient failures three times, always for the pi
             name="FAILURE$index"
             failure=\${!name:-}
             if [[ -z "$failure" ]]; then return 0; fi
+            if [[ "$failure" == "deadline" ]]; then return 124; fi
             printf '%s\\n' "$failure" >&2
             return 128 ;;
           *" checkout "*) echo checkout >&3 ;;
@@ -139,6 +199,7 @@ test("desktop checkout retries transient failures three times, always for the pi
           GITHUB_SERVER_URL: "file:///unused",
           GITHUB_REPOSITORY: "fixture",
           GITHUB_SHA: sha,
+          RUNNER_OS: runner,
           TOKEN: "",
           ...Object.fromEntries(failures.map((failure, i) => [`FAILURE${i}`, failure])),
         },
@@ -162,6 +223,18 @@ test("desktop checkout retries transient failures three times, always for the pi
   // Git ends a stalled connection itself, and that counts as transient.
   assert.match(checkout, /-c http\.lowSpeedLimit=1000 -c http\.lowSpeedTime=60 fetch /);
   assert.deepEqual(attempt([stalled]), [true, [fetchLine, "delay 5", fetchLine, "checkout"]]);
+  // A silent timeout on Linux leaves time for the same pinned fetch to recover.
+  const bounded = ["limit --kill-after=10s 150s", fetchLine];
+  assert.deepEqual(attempt(["deadline"], "Linux"), [
+    true,
+    [...bounded, "delay 5", ...bounded, "checkout"],
+  ]);
+  assert.deepEqual(attempt(["deadline", "deadline", "deadline"], "Linux"), [
+    false,
+    [...bounded, "delay 5", ...bounded, "delay 15", ...bounded],
+  ]);
+  assert.deepEqual(attempt([authDenied], "Linux"), [false, bounded]);
+  assert.deepEqual(attempt([], "Windows"), [true, [fetchLine, "checkout"]]);
   // The incident sequence: interrupted pack, then connection timeout, then success.
   assert.deepEqual(attempt([interrupted, connectTimeout]), [
     true,

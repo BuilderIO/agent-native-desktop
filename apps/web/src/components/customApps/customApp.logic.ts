@@ -1,5 +1,5 @@
 import { LABS_WORKSPACE_ID, type ShellAppEntry } from "@agent-native/shell";
-import type { CustomAppRecord, InstalledMod } from "@t3tools/contracts";
+import type { CustomAppRecord, InstalledMod } from "@t3tools/contracts/customApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 

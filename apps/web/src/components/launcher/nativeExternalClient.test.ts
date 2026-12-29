@@ -115,6 +115,7 @@ it("matches all enabled native app and mod IDs to the desktop installer", async 
 });
 
 const retired = [
+  "brave:ask-my-tabs",
   "brave:clean-toolbar",
   "brave:compact-chrome",
   "brave:vertical-tabs",
@@ -131,13 +132,20 @@ const retired = [
   "rustyfiles:solid-surface",
   "zed:minimal-focus",
   "zed:quiet-defaults",
+  "zen:agent-split-view",
   "zen:arc-command-chrome",
+  "zen:ask-my-tabs",
   "zen:compact-sidebar",
   "zen:dual-toolbar",
+  "zen:link-scrolling",
   "zen:right-sidebar",
+  "zen:smart-history",
+  "zen:snooze-tabs",
+  "zen:tab-cleanup",
+  "zen:website-redesign",
 ];
 
-it("retires exactly the Settings-only offers from discovery and keeps them for management", () => {
+it("withholds retired and unavailable offers from discovery while keeping them for management", () => {
   const all = nativeExternalCatalog.flatMap(({ id }) =>
     (nativeExternalListing(id)?.mods ?? []).map((mod) => id + ":" + mod.id),
   );
@@ -146,7 +154,7 @@ it("retires exactly the Settings-only offers from discovery and keeps them for m
   );
   expect(
     all.filter((key) => isRetiredNativeMod(...(key.split(":") as [string, string]))),
-  ).toHaveLength(20);
+  ).toHaveLength(retired.length);
   for (const key of retired) {
     const [app, mod] = key.split(":") as [string, string];
     // Installed users still resolve localized copy and management for it.
@@ -159,5 +167,7 @@ it("retires exactly the Settings-only offers from discovery and keeps them for m
       key,
     ).not.toContain(mod);
   }
+  expect(nativeExternalDiscoveryMods("zen")).toEqual([]);
+  expect(nativeExternalDiscoveryMods("brave")).toEqual([]);
   expect(nativeExternalDiscoveryMods("zed").map((mod) => mod.id)).toContain("cursor-mode");
 });

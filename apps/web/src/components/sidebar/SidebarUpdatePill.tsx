@@ -1,7 +1,9 @@
+import * as Atom from "effect/reactivity/Atom";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
-import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
+import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts/ipc";
 import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
 import { desktopDownloadPage } from "@t3tools/shared/cliRelease";
 import * as Schema from "effect/Schema";
@@ -204,16 +206,30 @@ export async function installLocalUpdate(
     const m = await getMessages();
     const actionError = getDesktopUpdateActionError(result, expectedVersion, m);
     if (actionError) {
-      reportError(m(msg("Could not install update")), actionError);
+      // Desktop owns the retry dialog for a failed handoff, including late native errors.
+      if (result.state.errorContext !== "install" || reportError !== toastUpdateError) {
+        reportError(m(msg("Could not install update")), actionError);
+      }
       return false;
     }
     return result.accepted;
-  } catch (error) {
+  } catch {
     const m = await getMessages();
-    reportError(
-      m(msg("Could not install update")),
-      thrownErrorMessage(error, m) ?? m(msg("Install failed.")),
-    );
+    const title = m(msg("Could not install update"));
+    if (reportError === toastUpdateError) {
+      toastManager.add(
+        stackedThreadToast({
+          type: "error",
+          title,
+          actionProps: {
+            children: m(msg("Try again")),
+            onClick: () => void restartLocalUpdate(bridge, expectedVersion ?? null),
+          },
+        }),
+      );
+    } else {
+      reportError(title, m(msg("Install failed.")));
+    }
     return false;
   }
 }
@@ -238,13 +254,24 @@ export async function confirmInstallWhileWorking(
   });
 }
 
+const preparingRestartAtom = Atom.make(false).pipe(
+  Atom.keepAlive,
+  Atom.withLabel("desktop:preparing-restart"),
+);
+
 export async function restartLocalUpdate(
   bridge: DesktopBridge,
   version: string | null,
   reportError?: ReportLocalUpdateError,
 ) {
-  if (!(await confirmInstallWhileWorking(readThreadShells()))) return false;
-  return installLocalUpdate(bridge, version ?? undefined, reportError);
+  if (appAtomRegistry.get(preparingRestartAtom)) return false;
+  appAtomRegistry.set(preparingRestartAtom, true);
+  try {
+    if (!(await confirmInstallWhileWorking(readThreadShells()))) return false;
+    return await installLocalUpdate(bridge, version ?? undefined, reportError);
+  } finally {
+    appAtomRegistry.set(preparingRestartAtom, false);
+  }
 }
 
 function ManualUpdateNotice({
@@ -303,6 +330,7 @@ function SidebarUpdateControl() {
   const messages = useMessages();
   // The desktop updates this machine, whose policy the primary environment reports.
   const updatesDenial = managedUpdatesDenial(usePrimaryManagedPolicy(), messages);
+  const preparingRestart = useAtomValue(preparingRestartAtom);
   const [isActionPending, setIsActionPending] = useState(false);
   const [providerCheck, setProviderCheck] = useState<"button" | null>(null);
   const isCheckingProviders = providerCheck === "button";
@@ -366,21 +394,23 @@ function SidebarUpdateControl() {
     !showUpdateDetails && !showCheckIcon
       ? getDesktopUpdateIdleTooltip(state, updatesDenial, messages)
       : null;
-  const tooltip = runsEverything
-    ? everything.summary
-    : showUpdateDetails
-      ? state
-        ? desktopUpdateTooltip(
-            // No percentage until real bytes arrive: "Downloading update", never a made-up "(0%)".
-            isDownloading
-              ? { ...state, downloadPercent: ring.indeterminate ? null : ring.percent }
-              : state,
-            messages,
-          )
-        : gt`Update available`
-      : showCheckIcon
-        ? gt`Checking for updates…`
-        : (idleTooltip?.title ?? gt`Check for updates`);
+  const tooltip = preparingRestart
+    ? gt`Preparing to restart...`
+    : runsEverything
+      ? everything.summary
+      : showUpdateDetails
+        ? state
+          ? desktopUpdateTooltip(
+              // No percentage until real bytes arrive: "Downloading update", never a made-up "(0%)".
+              isDownloading
+                ? { ...state, downloadPercent: ring.indeterminate ? null : ring.percent }
+                : state,
+              messages,
+            )
+          : gt`Update available`
+        : showCheckIcon
+          ? gt`Checking for updates…`
+          : (idleTooltip?.title ?? gt`Check for updates`);
   const disabled = showCheckIcon
     ? true
     : runsEverything
@@ -388,9 +418,12 @@ function SidebarUpdateControl() {
       : showUpdateDetails
         ? isDesktopUpdateButtonDisabled(state)
         : !canCheckForUpdate(state);
-  const isInteractionDisabled = disabled || isActionPending || isRunningEverything;
+  const isInteractionDisabled =
+    disabled || isActionPending || isRunningEverything || preparingRestart;
   const showReleaseNotesPopover =
-    !isRunningEverything && shouldUseSidebarUpdateReleaseNotesPopover(showUpdateDetails, state);
+    !preparingRestart &&
+    !isRunningEverything &&
+    shouldUseSidebarUpdateReleaseNotesPopover(showUpdateDetails, state);
 
   const [releaseNotesTriggerFocusVisible, setReleaseNotesTriggerFocusVisible] = useState(false);
   // Release notes close when they stop applying, and open when they start
@@ -501,9 +534,9 @@ function SidebarUpdateControl() {
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}
         downloadPercent={state?.downloadPercent ?? null}
-        isCheckAnimating={showCheckIcon && !prefersReducedMotion}
+        isCheckAnimating={(preparingRestart || showCheckIcon) && !prefersReducedMotion}
         onCheckAnimationIteration={handleCheckAnimationIteration}
-        status={iconStatus}
+        status={preparingRestart ? "checking" : iconStatus}
       />
     );
 
@@ -524,6 +557,7 @@ function SidebarUpdateControl() {
             current={everything.machines}
             local={local}
             icon={statusIcon}
+            preparingRestart={preparingRestart}
             {...(run.localVersion === null &&
             action === "install" &&
             localUpdateVersion !== null &&
@@ -553,6 +587,7 @@ function SidebarUpdateControl() {
           aria-label={
             idleTooltip?.detail ? gt`${{ tooltip }}: ${{ detail: idleTooltip.detail }}` : tooltip
           }
+          aria-busy={preparingRestart || undefined}
           aria-disabled={isInteractionDisabled || undefined}
           className={cn(
             "inline-flex size-8 items-center justify-center rounded-full outline-hidden ring-ring transition-colors focus-visible:ring-2 focus-visible:ring-inset",

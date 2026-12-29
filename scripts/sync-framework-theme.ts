@@ -1,6 +1,9 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Effect, FileSystem } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as NodeURL from "node:url";
 import { AGENT_NATIVE_MVP_DARK_OVERRIDES } from "@t3tools/shared/themePalettes";
 

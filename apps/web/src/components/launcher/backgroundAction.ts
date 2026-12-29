@@ -1,12 +1,8 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  ThreadId,
-  MessageId,
-  type DesktopAppActivationPlatform,
-  type AppManageRequest,
-  type AppManageResult,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+import { ThreadId, MessageId } from "@t3tools/contracts/baseSchemas";
+import { type DesktopAppActivationPlatform } from "@t3tools/contracts/desktopAppActivation";
+import { type AppManageRequest, type AppManageResult } from "@t3tools/contracts/agentNativeApps";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import type { AnyRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";

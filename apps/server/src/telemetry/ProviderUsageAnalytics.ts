@@ -4,21 +4,19 @@
  *
  * @module ProviderUsageAnalytics
  */
-import { ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE } from "@t3tools/contracts";
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE } from "@t3tools/contracts/orchestrationV2";
 import type {
   OrchestrationV2ProviderFailure,
-  ModelSelection,
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2ProviderTurn,
   OrchestrationV2RunAttempt,
   OrchestrationV2TurnItem,
-  ProviderInteractionMode,
-  RunId,
-  RuntimeMode,
-  ThreadId,
-  TurnTokenUsage,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { TurnTokenUsage } from "@t3tools/contracts/providerRuntime";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -39,7 +37,10 @@ import {
 } from "./PrecisionShadowReview.ts";
 import * as PrecisionModelRunner from "./PrecisionModelRunner.ts";
 import * as PrecisionFollowUp from "./PrecisionFollowUp.ts";
-import { modelLabel } from "./ProviderDimensions.ts";
+import { PROVIDER_PROCESS_EXIT_CODES } from "@t3tools/provider-core/server/failure";
+import { scrubModelId } from "@t3tools/shared/telemetryScrub";
+import type { ToolCountField } from "./eventProjection.ts";
+import { modelLabel, providerAuthKind } from "./ProviderDimensions.ts";
 
 // Bump when a field changes meaning, so reports can split old and new rows.
 const REPORT_VERSION = 2;
@@ -102,6 +103,12 @@ export interface ProviderTurnReport {
   readonly driver: string;
   readonly providerTurn: OrchestrationV2ProviderTurn;
   readonly context?: ProviderTurnAnalyticsContext;
+  /** Time to the turn's first output of any kind: reasoning, a plan or text. */
+  readonly ttftMs?: number;
+  /** Tool calls the turn made, by kind. Full only: `eventProjection.ts` drops them at Minimal. */
+  readonly toolCounts?: Readonly<Partial<Record<ToolCountField, number>>>;
+  /** Generic tool calls the turn made, by a key from the closed list in `toolNames.ts`. Full only. */
+  readonly toolNameCounts?: Readonly<Record<string, number>>;
 }
 
 export interface RunSettledReport {
@@ -111,6 +118,10 @@ export interface RunSettledReport {
   readonly completedAt: DateTime.Utc;
   // Run-owned children were still open when the run settled; their later turns are not added.
   readonly childrenRunning: boolean;
+  /** The closed failure class of a failed run. */
+  readonly failureClass?: string;
+  /** Read only to tell a provider process exit apart. Never sent. */
+  readonly failureCode?: string | null;
 }
 
 /** One stored turn item, reduced to what binding and classifying it needs. Never reported. */
@@ -247,7 +258,12 @@ function modelObservation(
   if (distinct.size === 0 || models.some((entry) => entry === undefined || entry.length === 0)) {
     return {};
   }
-  return defined({ mixedModels: false, observedModel: label([...distinct][0]!) });
+  const observed = [...distinct][0]!;
+  return defined({
+    mixedModels: false,
+    observedModel: label(observed),
+    observedRawModel: scrubModelId(observed),
+  });
 }
 
 function selectionProperties(
@@ -257,6 +273,8 @@ function selectionProperties(
   const selection = context?.modelSelection;
   return defined({
     model: selection === undefined ? undefined : label(selection.model),
+    // Full only, like every raw model: `eventProjection.ts` drops it at Minimal.
+    rawModel: selection === undefined ? undefined : scrubModelId(selection.model),
     effort: selection === undefined ? undefined : selectedEffort(selection),
     serviceTier: selection === undefined ? undefined : selectedServiceTier(selection),
     runtimeMode: context?.runtimeMode,
@@ -305,6 +323,9 @@ export function providerTurnProperties(
     ...modelObservation([usage?.models], label),
     segment: context?.segment,
     childKind: childKind(context),
+    ttftMs: report.ttftMs,
+    ...report.toolCounts,
+    toolNameCounts: report.toolNameCounts,
     durationMs:
       providerTurn.startedAt && providerTurn.completedAt
         ? Math.max(
@@ -465,6 +486,12 @@ export class RequestUsageLedger {
       segment: report.context?.segment,
       providerTurn: report.providerTurn,
     });
+  }
+
+  /** The open run's driver and context, read before `settle` closes it. */
+  peek(runId: RunId) {
+    const entry = this.open.get(runId);
+    return { driver: entry?.driver, context: entry?.context };
   }
 
   settle(report: RunSettledReport, labeler: ModelLabeler): Properties | undefined {
@@ -647,6 +674,18 @@ export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?:
       (driver, model) =>
         modelLabel(providers, driver, model),
   );
+  const fullProperties = Effect.fn("ProviderTurnAnalytics.fullProperties")(function* (
+    context: ProviderTurnAnalyticsContext | undefined,
+  ) {
+    if (context === undefined || (yield* analytics.status).effectiveTier !== "full") return {};
+    const provider = (yield* registry.getProviders).find(
+      (candidate) => candidate.instanceId === context.modelSelection.instanceId,
+    );
+    return defined({
+      providerAuthKind: provider && providerAuthKind(provider),
+      providerCliVersion: provider?.version ?? undefined,
+    });
+  });
   return {
     runStarted: Effect.fn("ProviderTurnAnalytics.runStarted")(function* (input) {
       ledger.start(input.runId, input.driver, input.context);
@@ -686,10 +725,10 @@ export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?:
       if (followUps !== null && runId !== undefined && segment === "steering_restart") {
         yield* followUps.personSteeredRun(runId);
       }
-      yield* analytics.record(
-        "provider.turn.completed",
-        providerTurnProperties(report, yield* labeler),
-      );
+      yield* analytics.record("provider.turn.completed", {
+        ...providerTurnProperties(report, yield* labeler),
+        ...(yield* fullProperties(report.context)),
+      });
     }),
     turnItemObserved: Effect.fn("ProviderTurnAnalytics.turnItemObserved")((observation) =>
       Effect.sync(() => {
@@ -700,13 +739,30 @@ export const make = Effect.fn("ProviderTurnAnalytics.make")(function* (options?:
       }),
     ),
     runSettled: Effect.fn("ProviderTurnAnalytics.runSettled")(function* (report) {
+      const { driver, context } = ledger.peek(report.runId);
       const properties = ledger.settle(report, yield* labeler);
       if (shadowTracker !== null) {
         shadowTracker.settle(report);
       }
       if (followUps !== null) yield* followUps.runSettled(report);
-      if (properties !== undefined) {
-        yield* analytics.record("provider.request.completed", properties);
+      if (properties === undefined) return;
+      yield* analytics.record("provider.request.completed", {
+        ...properties,
+        ...(yield* fullProperties(context)),
+      });
+      if (report.status === "failed") {
+        if (PROVIDER_PROCESS_EXIT_CODES.has(report.failureCode ?? "")) {
+          yield* analytics.record("provider.session.crashed", {
+            provider: driver ?? "unknown",
+          });
+        }
+        yield* analytics.recordError({
+          runtime: "server",
+          source: "provider.run",
+          errorTag: report.failureClass ?? "ProviderRunFailed",
+          provider: driver,
+          rawModel: context?.modelSelection.model,
+        });
       }
     }),
     nextHumanTurnStarted: Effect.fn("ProviderTurnAnalytics.nextHumanTurnStarted")(

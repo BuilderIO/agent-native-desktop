@@ -1,4 +1,4 @@
-import type { AppIntentRouteResult } from "@t3tools/contracts";
+import type { AppIntentRouteResult } from "@t3tools/contracts/agentNativeApps";
 
 export interface AppRouteRequest {
   readonly message: string;

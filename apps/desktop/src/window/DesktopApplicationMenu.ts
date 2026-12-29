@@ -5,7 +5,7 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { desktopDownloadPage } from "@t3tools/shared/cliRelease";
-import type { DesktopUpdateChannel } from "@t3tools/contracts";
+import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 
@@ -41,6 +41,8 @@ export class DesktopApplicationMenuActionError extends Schema.TaggedError<Deskto
 export class DesktopApplicationMenu extends Context.Service<
   DesktopApplicationMenu,
   {
+    /** For dialogs shown before the menu exists. */
+    readonly applySavedLanguage: Effect.Effect<void>;
     readonly configure: Effect.Effect<void>;
   }
 >()("@t3tools/desktop/window/DesktopApplicationMenu") {}
@@ -99,20 +101,11 @@ const checkForUpdatesFromMenu = Effect.gen(function* () {
   let updateState = checkResult.state;
   while (updateState.status === "downloaded") {
     const version = updateState.downloadedVersion ?? updateState.availableVersion;
-    const { response } = yield* electronDialog.showMessageBox({
-      type: "info",
-      title: m(msg("Update ready")),
-      message:
-        version === null
-          ? m(msg`A new version of ${{ appName: environment.displayName }} is ready to install.`)
-          : m(msg`${{ appName: environment.displayName }} ${{ version }} is ready to install.`),
-      detail: m(
-        msg`${{ appName: environment.displayName }} will restart to install it. Any running tasks will be interrupted.`,
-      ),
-      buttons: [m(msg({ context: "button, restarts the app" })`Restart`), m(msg("Later"))],
-      defaultId: 0,
-      cancelId: 1,
-    });
+    const { response } = yield* DesktopUpdates.promptRestart(
+      electronDialog,
+      environment.displayName,
+      version,
+    );
     if (response !== 0) return false;
     if (version === null) {
       yield* updates.install;
@@ -647,6 +640,7 @@ export const make = Effect.gen(function* () {
   yield* frontend.onChange(() => runFork(configure));
   let rebuildsOnLocaleChange = false;
   return DesktopApplicationMenu.of({
+    applySavedLanguage,
     configure: applySavedLanguage.pipe(
       Effect.andThen(configure),
       Effect.tap(() =>

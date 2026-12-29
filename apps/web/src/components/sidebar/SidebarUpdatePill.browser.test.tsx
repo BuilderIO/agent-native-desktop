@@ -1,10 +1,16 @@
-import type { DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
+import { getMessages } from "gt-react";
+import type { CSSProperties } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
 import "~/index.css";
+import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";
 import { ToastProvider } from "../ui/toast";
 import { render, stubGlobal } from "../../../test/render";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
+import { Sidebar, SidebarProvider } from "../ui/sidebar";
+import { SidebarChromeFooter } from "./SidebarChrome";
 import { SidebarUpdatePill } from "./SidebarUpdatePill";
 import { UpdateEverythingDialog } from "./UpdateEverythingDialog";
 import type { UpdateEverythingRow } from "./updateEverything.logic";
@@ -41,6 +47,11 @@ vi.mock("../../env", async (importOriginal) => ({
   get isElectron() {
     return mocks.isElectron;
   },
+}));
+vi.mock("../../state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../state/environments")>()),
+  usePullRequestsSupported: () => true,
+  useIssuesSupported: () => true,
 }));
 vi.mock("./useUpdateEverything", async () => {
   const { useSyncExternalStore } = await import("react");
@@ -99,6 +110,42 @@ function setup(
   mocks.hasUpdates = hasUpdates;
   mocks.rows = rows;
 }
+
+it("shows preparation in the same button until the install is refused", async () => {
+  const state = {
+    ...nightlyUpdate([]),
+    status: "downloaded",
+    downloadedVersion: "0.0.50-nightly.2",
+  } as const;
+  setup(state);
+  const pending = Promise.withResolvers<void>();
+  const installUpdate = vi.fn(async () => {
+    await pending.promise;
+    return { accepted: false, completed: false, state };
+  });
+  using _bridge = stubGlobal("desktopBridge", { installUpdate, onUpdateState: () => () => {} });
+  await using screen = await render(
+    <AppAtomRegistryProvider>
+      <SidebarUpdatePill />
+    </AppAtomRegistryProvider>,
+  );
+  const button = screen.getByRole("button");
+  const original = button.element();
+  const width = original.getBoundingClientRect().width;
+  try {
+    await userEvent.click(button);
+    await expect.element(button).toHaveAccessibleName("Preparing to restart...");
+    await expect.element(button).toHaveAttribute("aria-busy", "true");
+    expect(button.element()).toBe(original);
+    expect(original.getBoundingClientRect().width).toBe(width);
+    expect(original.querySelector("svg.lucide-refresh-cw")).not.toBeNull();
+    original.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+    expect(installUpdate).toHaveBeenCalledTimes(1);
+  } finally {
+    pending.resolve();
+  }
+  await expect.element(button).not.toHaveAttribute("aria-busy");
+});
 
 it("offers a retry when a manual check ran but returned an error", async () => {
   const failed = {
@@ -249,5 +296,62 @@ describe("SidebarUpdatePill update everything", () => {
 
     await vi.waitFor(() => expect(mocks.run).toHaveBeenCalledTimes(1));
     expect(checkForUpdate).not.toHaveBeenCalled();
+  });
+});
+
+describe("SidebarUpdatePill install", () => {
+  it("shows the release notes on focus and installs the selected version when idle", async () => {
+    const installUpdate = vi.fn(async () => ({ accepted: true, completed: true }));
+    using _bridge = stubGlobal("desktopBridge", {
+      getLocalEnvironmentBootstraps: () => [],
+      installUpdate,
+      onUpdateState: () => () => {},
+    });
+    setup({
+      ...nightlyUpdate([
+        { version: "0.0.50-nightly.2", items: ["Faster sidebar scrolling."], totalItems: 1 },
+      ]),
+      status: "downloaded",
+      downloadedVersion: "0.0.50-nightly.2",
+    });
+    await using _screen = await render(
+      <>
+        <SidebarUpdatePill />
+        <ConfirmDialogHost />
+      </>,
+    );
+    await getMessages();
+    await userEvent.tab();
+    await expect.element(page.getByText("Faster sidebar scrolling.")).toBeVisible();
+
+    await userEvent.keyboard("{Enter}");
+    await vi.waitFor(() =>
+      expect(installUpdate).toHaveBeenCalledExactlyOnceWith("0.0.50-nightly.2"),
+    );
+    expect(page.getByRole("alertdialog").query()).toBeNull();
+  });
+});
+
+describe("SidebarChromeFooter at the narrowest sidebar", () => {
+  it.each([
+    ["one update button", "up-to-date", 2],
+    ["the manual update notice and Update everything", "manual", 3],
+  ] as const)("keeps every button inside with %s", async (_, status, count) => {
+    await page.viewport(1280, 800);
+    setup({ ...nightlyUpdate([]), status }, { hasUpdates: true });
+    await using screen = await render(
+      <SidebarProvider style={{ "--sidebar-width": "13rem" } as CSSProperties}>
+        <Sidebar>
+          <SidebarChromeFooter isElectron />
+        </Sidebar>
+      </SidebarProvider>,
+    );
+    const last = screen.getByRole("button", { name: "Update everything" });
+    await expect.element(last).toBeVisible();
+    const footer = last.element().closest('[data-sidebar="footer"]')!;
+    expect(footer.querySelectorAll("button")).toHaveLength(count);
+    expect(last.element().getBoundingClientRect().right).toBeLessThanOrEqual(
+      footer.getBoundingClientRect().right,
+    );
   });
 });

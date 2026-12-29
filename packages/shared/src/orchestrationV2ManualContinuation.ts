@@ -1,3 +1,4 @@
+import { isStoreInstallContext } from "@t3tools/contracts/composerContext";
 import { isCanvasRead } from "./alwaysOnPolicy.ts";
 import {
   latestExecutedRun,
@@ -7,13 +8,13 @@ import {
 import {
   ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   isDeliveredProviderTurn,
-  isStoreInstallContext,
+  WORKSPACE_MISSING_ERROR_CODE,
   isDelegatedAppThread,
   type OrchestrationV2ProviderTurn,
   type OrchestrationV2ProviderFailureClass,
   type OrchestrationV2Run,
   type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 export function unsentManualContinuationSource(
   run: Pick<OrchestrationV2Run, "manualContinuationOfRunId"> | undefined,
@@ -72,6 +73,7 @@ export function manualContinuationRunId(
   const refused = failure?.code === ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE;
   if (
     run.status === "failed" &&
+    failure?.code !== WORKSPACE_MISSING_ERROR_CODE &&
     ((visibleFailure !== undefined && visibleFailure !== failure?.class) ||
       (!refused && !supportsManualFailureContinuation(failure?.class)))
   )

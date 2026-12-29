@@ -1,4 +1,6 @@
-import type { EnvironmentId, ModelSelection, ProviderInstanceId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { useEffect, useState } from "react";
 import { useStableCallback } from "../../hooks/useStableCallback";
 import { readConnectAi, requestConnectAi, subscribeConnectAi } from "../../lib/connectAi";
