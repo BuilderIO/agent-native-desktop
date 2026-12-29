@@ -10,7 +10,7 @@ import { AboutSettingsPanel } from "./SettingsPanels";
 
 vi.mock(import("../../lib/telemetryFleet"), async (original) => ({
   ...(await original()),
-  desktopTelemetryAllowedAtom: (await import("effect/reactivity/Atom")).make(true),
+  desktopSendingTierAtom: (await import("effect/reactivity/Atom")).make("full"),
 }));
 vi.mock("../../env", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../env")>()),
