@@ -229,6 +229,7 @@ import * as ProviderContinuationRequests from "@t3tools/provider-core/server/Pro
 import { backgroundWorkNotification } from "@t3tools/provider-core/server/notification";
 import {
   makeProviderFailure,
+  signInRejected,
   makeProviderFailureTurnItem,
   makeProviderRetryTurnItem,
   PROVIDER_RETRY_BUDGET_MS,
@@ -1581,8 +1582,19 @@ function codexErrorHttpStatus(errorInfo: CodexErrorInfo | null | undefined): num
 }
 
 /** Codex says "unauthorized" when it can't renew a sign-in and passes a refused request's status on. */
-function codexSignInRefused(errorInfo: CodexErrorInfo | null | undefined): boolean {
-  return errorInfo === "unauthorized" || codexErrorHttpStatus(errorInfo) === 401;
+function codexSignInRefused(
+  errorInfo: CodexErrorInfo | null | undefined,
+  message?: string,
+  details?: string | null,
+): boolean {
+  const status = codexErrorHttpStatus(errorInfo);
+  if (errorInfo === "unauthorized" || status === 401) return true;
+  if (status === 400)
+    return /\binvalid_grant\b/i.test(message ?? "") || /\binvalid_grant\b/i.test(details ?? "");
+  return (
+    (errorInfo == null || errorInfo === "other") &&
+    (signInRejected(message) || signInRejected(details ?? undefined))
+  );
 }
 
 function codexUsageLimitError(
@@ -7051,7 +7063,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   makeProviderFailure({
                     message: payload.error.additionalDetails?.trim() || payload.error.message,
                     code: notificationCode,
-                    signInRefused: codexSignInRefused(payload.error.codexErrorInfo),
+                    signInRefused: codexSignInRefused(
+                      payload.error.codexErrorInfo,
+                      payload.error.message,
+                      payload.error.additionalDetails,
+                    ),
                     class: codexTerminalFailureClass(
                       payload.error.codexErrorInfo,
                       notificationCode,
@@ -7080,7 +7096,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     ? payload.error.message
                     : additionalDetails,
                 code,
-                signInRefused: codexSignInRefused(payload.error.codexErrorInfo),
+                signInRefused: codexSignInRefused(
+                  payload.error.codexErrorInfo,
+                  payload.error.message,
+                  payload.error.additionalDetails,
+                ),
                 class: codexUsageLimitError(code, payload.error.codexErrorInfo)
                   ? "usage_limit"
                   : code?.startsWith("http") === true || code?.startsWith("responseStream") === true
@@ -8301,7 +8321,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       makeProviderFailure({
                         message: input.failureMessage,
                         code: failureCode,
-                        signInRefused: codexSignInRefused(input.failureErrorInfo),
+                        signInRefused: codexSignInRefused(
+                          input.failureErrorInfo,
+                          input.failureMessage,
+                        ),
                         class: failureClass,
                       }),
                       input.failureMessage,
@@ -8333,7 +8356,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               if (
                 !completionHasClass &&
                 codexErrorHttpStatus(input.failureErrorInfo) === null &&
-                codexSignInRefused(retry?.errorInfo) &&
+                codexSignInRefused(retry?.errorInfo, retry?.nativeDetails) &&
                 (notification === undefined ||
                   notification.nativeCode === null ||
                   codexTerminalErrorNeedsEvidence(

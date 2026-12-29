@@ -6,6 +6,9 @@ import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { OnboardingPlanId } from "../onboarding/simpleOnboarding.logic";
 
 export interface ConnectAiRequest {
+  readonly reconnect?:
+    | { readonly plan: "chatgpt" | "claude"; readonly instanceId: ProviderInstanceId }
+    | undefined;
   readonly appId?: string | undefined;
   readonly environmentId?: EnvironmentId;
   /** One line of context, such as "Connect AI to finish installing Notes". */
