@@ -1357,7 +1357,7 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     retiredReviewedPatches: [
       {
         name: "Fixed Dark Mode",
-        description: "Retired mod kept only so existing installs can inspect or remove it cleanly.",
+        description: "No longer offered in the Store. You can keep using it or remove it.",
         sha256: "b41138a4398e7904fe046198081206ef8bf283778857c623873f660c69b6bc05",
         previousPatchIds: [
           "058e9c967da7bbe3bda63d1d7c4092aa98459475cee766233f1d86c5b187ab83",

@@ -201,7 +201,20 @@ it("finds a mod from a natural request in the existing Store without starting a 
       <StoreMods query="turn copied spreadsheet cells into a table" onManage={vi.fn()} />
     </GTProvider>,
   );
-  await expect.element(screen.getByText("Paste table", { exact: true })).toBeVisible();
+  const excalidrawPasteTable = screen
+    .getByRole("article", { name: "Paste table" })
+    .filter({ hasText: "for Excalidraw" });
+  await expect
+    .element(excalidrawPasteTable.getByText("Paste table", { exact: true }))
+    .toBeVisible();
+  await expect
+    .element(
+      excalidrawPasteTable.getByText(
+        "Turn copied spreadsheet cells into an editable whiteboard table in one paste.",
+        { exact: false },
+      ),
+    )
+    .toBeVisible();
   expect(
     source.mock.calls.every(([r]) => r.action === "catalog" || r.action === "reviewedList"),
   ).toBe(true);

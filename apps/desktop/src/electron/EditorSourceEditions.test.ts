@@ -9581,7 +9581,7 @@ it.each(["v1", "v2", "v3"] as const)(
       retiredReviewedPatches: [
         {
           name: "Fixed Dark Mode",
-          description: "Retired mod kept only for removal.",
+          description: "No longer offered in the Store. You can keep using it or remove it.",
           sha256: darkSha.v3,
           previousPatchIds: [darkSha.v1, darkSha.v2],
         },
