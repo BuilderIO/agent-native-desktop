@@ -217,12 +217,13 @@ it("leaves the app picker open when a chat install finishes after a new selectio
 });
 
 it.each([
-  ["hyperframes", "HyperFrames", "0.10.42"],
-  ["opencode", "OpenCode", "1.0.0"],
-  ["plannotator", "Plannotator", "1.0.0"],
+  ["hyperframes", "HyperFrames", "0.10.42", "details"],
+  ["hyperframes", "HyperFrames", "0.10.42", "retry"],
+  ["opencode", "OpenCode", "1.0.0", "search"],
+  ["plannotator", "Plannotator", "1.0.0", "cancel"],
 ] as const)(
-  "shows the %s destination immediately and restores the scrolled Apps list after launch",
-  async (appId, name, version) => {
+  "shows the %s destination immediately and restores the scrolled Apps list after launch (%s %s, %s)",
+  async (appId, name, version, scenario) => {
     await page.viewport(1024, 520);
     rememberNativeInstall(appId, version);
     selectLauncherPage("store");
@@ -256,7 +257,7 @@ it.each([
     );
     const apps = screen.getByRole("tab", { name: "Apps", exact: true });
     await apps.click();
-    for (const attempt of appId === "opencode" ? [1] : [1, 2]) {
+    for (const attempt of scenario === "cancel" ? [1, 2] : [1]) {
       gate = Promise.withResolvers<{ version: string }>();
       const open = screen.getByRole("button", { name: `Open ${name}`, exact: true }).last();
       await expect.element(open).toBeVisible();
@@ -265,7 +266,7 @@ it.each([
       const main = screen.getByRole("main");
       const top = main.element().scrollTop;
       expect(top).toBeGreaterThan(0);
-      if (attempt === 1 && appId !== "plannotator") {
+      if (scenario === "details" || scenario === "search") {
         await screen
           .getByRole("button", { name: new RegExp("^" + name + " ") })
           .last()
@@ -301,18 +302,18 @@ it.each([
         expect(main.element().scrollTop).toBe(top);
         continue;
       }
-      if (appId === "hyperframes" && attempt === 2) {
+      if (scenario === "retry") {
         await act(() => gate.reject(new Error("App unavailable")));
         await expect.element(loader).not.toBeInTheDocument();
         expect(main.element().scrollTop).toBe(top);
         gate = Promise.withResolvers<{ version: string }>();
         await screen.getByRole("button", { name: "Retry", exact: true }).click();
         expect(loader.element()).toBeVisible();
-        expect(opens).toBe(3);
+        expect(opens).toBe(2);
       }
       await act(() => gate.resolve({ version }));
       expect(activeEditor()).toBe(appId);
-      if (attempt === 1)
+      if (attempt === 1 && scenario !== "retry")
         expect(
           screen.container.querySelector('[data-launcher-tab-target][aria-current="page"]'),
         ).toBe(pendingTab);

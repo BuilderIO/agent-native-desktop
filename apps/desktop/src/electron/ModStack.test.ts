@@ -127,7 +127,14 @@ it.each([
   }
 });
 
-// These earlier revisions need help to install alongside Code or Slides.
+// Pin the conflicting revisions. Newer archives may sort first and apply cleanly.
+const conflictingRevision = {
+  code: "477da61e7eb0477d1935407c343f25f8e74ddd7d4ba85467415a20de50266ace",
+  "highlight-words": "b809c326e8b0b632cb34bc8686fee14eef3cd514cdf3dc6f773e917cc4ec6647",
+  "insert-equation": "0ad59bb14189faafda700a3ef62c739b9f5f12da54ed4ae67b48df0b29b5e3e7",
+  "agent-mentions": "6aae98bfdeae30973bf82d9fd13f176ade698b5c1d52ddb10793b143bd7157aa",
+};
+
 // Keep both sides in the same order as a successful manual resolution.
 it.each([
   ["highlight-words", "code", true],
@@ -140,18 +147,22 @@ it.each([
   async (first, second, direct) => {
     using temp = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "combined-"));
     const folder = (id: string) => NodePath.join(root, "excalidraw", "excalidraw-" + id);
-    const mod = (id: string) => ({
+    const mod = (id: typeof first | typeof second) => ({
       id,
       name: id,
       patch: NodeFS.readFileSync(NodePath.join(folder(id), "changes.patch"), "utf8"),
     });
     const latest = mod(first);
-    const previous = NodePath.join(folder(first), "previous");
-    const old = {
-      ...latest,
-      patch: NodeFS.readFileSync(NodePath.join(previous, NodeFS.readdirSync(previous)[0]!), "utf8"),
-    };
-    const sibling = mod(second);
+    const archived = (id: keyof typeof conflictingRevision) => ({
+      id,
+      name: id,
+      patch: NodeFS.readFileSync(
+        NodePath.join(folder(id), "previous", conflictingRevision[id] + ".patch"),
+        "utf8",
+      ),
+    });
+    const old = archived(first);
+    const sibling = second === "code" ? archived(second) : mod(second);
     const { git, base } = indexFor(temp.path, [old.patch, sibling.patch, latest.patch]);
     const repo = {
       indexed: async (args: string[], input?: string) => git(args, input),
@@ -188,7 +199,7 @@ it.each([
       tree: string,
       mods: readonly Receipt[],
       operation: "remove" | "update" | "install",
-      item: typeof old,
+      item: typeof old | typeof sibling,
       addition?: Receipt,
     ) =>
       composeEditorChange(
