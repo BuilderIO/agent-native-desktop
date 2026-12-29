@@ -159,8 +159,7 @@ const nativeExternalListings: readonly NativeExternalListing[] = [
       "Apple Speech transcription on macOS 26+. Summaries need Apple Intelligence on this Mac.",
     ),
     category: msg("Audio"),
-    // Finder and URL launches bypass --profile and the network sandbox.
-    storeEnabled: false,
+    storeEnabled: true,
     mods: nativeToolListings.filter((mod) => mod.appId === "anarlog"),
   },
   {

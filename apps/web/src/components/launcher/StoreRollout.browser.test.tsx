@@ -718,12 +718,10 @@ it.each([...new Set(listedMods.map(modGroup))])(
 it("says so when a linked app or mod is not in the Store", async () => {
   await using screen = await renderStore();
   try {
-    // Anarlog is withheld on purpose; the other link is from a newer website.
-    for (const app of ["anarlog", "not-here-yet"]) {
-      await openStoreLink("app/" + app);
-      await expect.element(screen.getByText("This app isn’t available right now.")).toBeVisible();
-      await expect.element(screen.getByText("Anarlog")).not.toBeInTheDocument();
-    }
+    await openStoreLink("app/anarlog");
+    await expect.poll(() => screen.container.querySelector("main h1")?.textContent).toBe("Anarlog");
+    await openStoreLink("app/not-here-yet");
+    await expect.element(screen.getByText("This app isn’t available right now.")).toBeVisible();
     await openStoreLink("mod/not-here-yet");
     await expect.element(screen.getByText("This mod isn’t available right now.")).toBeVisible();
     await screen.getByRole("tab", { name: "Apps" }).click();

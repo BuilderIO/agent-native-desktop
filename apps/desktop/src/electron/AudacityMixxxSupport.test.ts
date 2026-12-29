@@ -282,7 +282,7 @@ it("refuses to open or remove Anarlog while a different copy is running", async 
     expect(installed.enabledMods).toEqual([]);
     const run = execFile.getMockImplementation()!;
     execFile.mockImplementation((file, args) =>
-      file === "/usr/bin/osascript" && args.includes("com.hyprnote.stable")
+      file === "/usr/bin/osascript" && args.includes("com.builder.agentnative.anarlog")
         ? Promise.resolve({ stdout: "1\n", stderr: "" })
         : run(file, args),
     );
