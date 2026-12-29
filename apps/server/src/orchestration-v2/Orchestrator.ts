@@ -63,6 +63,7 @@ import {
   type OrchestrationV2TurnItem,
   isListedThreadLineage,
   sameThreadGroup,
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
   ORCHESTRATION_V2_HANDOFF_BLOCKING_RUN_STATUSES,
   ORCHESTRATION_V2_WORKSPACE_PREPARATION_FAILURE_CODE,
   isCompactionCommandMessage,
@@ -9011,7 +9012,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const source = latestExecutedRun(projection.runs);
       const failure = latestRootProviderFailure(source, projection.turnItems);
       const eligible =
-        failure?.class === "transport_error"
+        failure?.class === "transport_error" ||
+        failure?.code === ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE
           ? manualContinuationRunId(
               projection,
               threadShellFromProjection(projection).lastErrorClass ?? null,
