@@ -16831,6 +16831,7 @@
   "874052b0956dd86b": "Kod społeczności może zmienić dowolną część aplikacji. Może odczytywać Twoje pliki, uruchamiać polecenia lub wysyłać dane przez internet.",
   "0d63e71a531e7250": ["Zainstaluj tylko wtedy, gdy ufasz", " ", { "t": "a", "i": 1, "c": { "i": 2, "v": "v" } }, ". Ten kod nie został niezależnie zweryfikowany."],
   "0c00c8462677abeb": ["Nagrania są ciche? Włącz ", ["name"], " w Ustawieniach systemowych > Prywatność i ochrona > Mikrofon."],
+  "094d417fe93a8b7a": "Jeśli po udzieleniu dostępu do dźwięku systemowego Anarlog nadal o niego prosi, zamknij Anarlog (⌘Q) i otwórz aplikację ponownie w tym miejscu.",
   "c1268f138b078fac": "Z pliku ZIP",
   "f317888a3f9126d4": ["Kod źródłowy ", ["title"], " jest gotowy"],
   "20bb56515f5e334a": "To folder z plikami, a nie zainstalowana aplikacja.",

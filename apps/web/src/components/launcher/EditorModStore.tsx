@@ -585,7 +585,15 @@ export function EditorModStore(props: Props & { fullPane?: boolean }) {
                 />
               </div>
               {RECORDING_APPS.has(app.id) && !preparing && host.nativeStatus?.installed && (
-                <p className="mt-3 text-xs text-muted-foreground">{gt`Recordings silent? Turn on ${{ name: app.name }} in System Settings > Privacy & Security > Microphone.`}</p>
+                <p className="mt-3 text-xs text-muted-foreground">
+                  {gt`Recordings silent? Turn on ${{ name: app.name }} in System Settings > Privacy & Security > Microphone.`}
+                  {app.id === "anarlog" && (
+                    <>
+                      {" "}
+                      {gt`If Anarlog still asks for system audio after you allow it, quit Anarlog (⌘Q) and reopen it here.`}
+                    </>
+                  )}
+                </p>
               )}
             </Step>
             {app.id === "handy" && !preparing && host.nativeStatus && (

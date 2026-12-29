@@ -16114,6 +16114,7 @@
   "874052b0956dd86b": "Le code de la communauté peut modifier n’importe quelle partie de l’app. Il pourrait lire vos fichiers, exécuter des commandes ou envoyer des données sur Internet.",
   "0d63e71a531e7250": ["Installez-le uniquement si vous faites confiance à", " ", { "t": "a", "i": 1, "c": { "i": 2, "v": "v" } }, ". Ce code n’a pas fait l’objet d’un examen indépendant."],
   "0c00c8462677abeb": ["Enregistrements muets ? Activez ", ["name"], " dans Réglages Système > Confidentialité et sécurité > Microphone."],
+  "094d417fe93a8b7a": "Si Anarlog redemande l’accès à l’audio du système après votre autorisation, quittez Anarlog (⌘Q) et rouvrez-le ici.",
   "c1268f138b078fac": "Depuis un ZIP",
   "f317888a3f9126d4": ["Le code source de ", ["title"], " est prêt"],
   "20bb56515f5e334a": "Il s’agit d’un dossier de fichiers, pas d’une app installée.",
