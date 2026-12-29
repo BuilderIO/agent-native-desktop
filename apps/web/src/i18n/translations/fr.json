@@ -16091,7 +16091,7 @@
   "d403348d10303b67": ["L’installation ou l’exécution d’apps et de mods utilise environ ", ["cores"], " de ses cœurs de processeur, ce qui ralentit les agents et les builds."],
   "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly.",
   "f6774baffb1158ec": "L’adresse de téléchargement est inaccessible. Vérifiez votre connexion et réessayez.",
-  "af02d60bc70b23ed": "Cette ancienne version contient un mod dont la source n’a pas pu être vérifiée. Votre version actuelle reste inchangée.",
+  "206d8ed0a7a2b280": "Impossible de vérifier cette ancienne version. Votre version actuelle reste inchangée.",
   "067996f670ebdf9b": "Impossible de vérifier les mods bloqués. Vérifiez votre connexion et réessayez. Votre version actuelle reste inchangée.",
   "73e16e30620eccac": "Cette version contient un mod bloqué. Votre version actuelle reste inchangée.",
   "6c2d63cd6f3111a4": "Importez un dépôt GitHub ou créez une app, puis publiez-la dans Apps et mods depuis My Apps.",

@@ -15498,7 +15498,7 @@
   "d403348d10303b67": ["Installing or running apps and mods uses about ", ["cores"], " of its CPU cores, so agents and builds run slowly."],
   "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly.",
   "f6774baffb1158ec": "Can’t reach the download address. Check your connection and try again.",
-  "af02d60bc70b23ed": "This older version contains a mod whose source couldn’t be verified. Your current version is unchanged.",
+  "206d8ed0a7a2b280": "This older version couldn’t be verified. Your current version is unchanged.",
   "067996f670ebdf9b": "Couldn’t check for blocked mods. Check your connection and try again. Your current version is unchanged.",
   "73e16e30620eccac": "This version contains a blocked mod. Your current version is unchanged.",
   "6c2d63cd6f3111a4": "Import a GitHub repo or create an app, then publish it to Apps & Mods from My Apps.",

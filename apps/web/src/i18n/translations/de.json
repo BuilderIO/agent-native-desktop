@@ -16281,7 +16281,7 @@
   "d403348d10303b67": ["Das Installieren oder Ausführen von Apps und Mods belegt etwa ", ["cores"], " der CPU-Kerne. Agenten und Builds laufen deshalb langsam."],
   "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly.",
   "f6774baffb1158ec": "Die Download-Adresse ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",
-  "af02d60bc70b23ed": "Diese ältere Version enthält eine Mod, deren Quelle nicht bestätigt werden konnte. Deine aktuelle Version bleibt unverändert.",
+  "206d8ed0a7a2b280": "Diese ältere Version konnte nicht überprüft werden. Deine aktuelle Version bleibt unverändert.",
   "067996f670ebdf9b": "Gesperrte Mods konnten nicht geprüft werden. Prüfe deine Verbindung und versuche es erneut. Deine aktuelle Version bleibt unverändert.",
   "73e16e30620eccac": "Diese Version enthält einen gesperrten Mod. Deine aktuelle Version bleibt unverändert.",
   "6c2d63cd6f3111a4": "Importiere ein GitHub-Repo oder erstelle eine App und veröffentliche sie dann über My Apps in Apps & Mods.",

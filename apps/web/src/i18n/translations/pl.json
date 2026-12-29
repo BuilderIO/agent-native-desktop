@@ -16808,7 +16808,7 @@
   "d403348d10303b67": ["Instalowanie lub działanie aplikacji i modów zajmuje rdzenie procesora (około ", ["cores"], "), więc agenci i kompilacje działają wolno."],
   "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly.",
   "f6774baffb1158ec": "Nie można połączyć się z adresem pobierania. Sprawdź połączenie i spróbuj ponownie.",
-  "af02d60bc70b23ed": "Ta starsza wersja zawiera mod, którego źródła nie udało się zweryfikować. Bieżąca wersja pozostaje bez zmian.",
+  "206d8ed0a7a2b280": "Nie udało się zweryfikować tej starszej wersji. Bieżąca wersja pozostaje bez zmian.",
   "067996f670ebdf9b": "Nie udało się sprawdzić zablokowanych modów. Sprawdź połączenie i spróbuj ponownie. Bieżąca wersja pozostaje bez zmian.",
   "73e16e30620eccac": "Ta wersja zawiera zablokowany mod. Obecna wersja pozostała bez zmian.",
   "6c2d63cd6f3111a4": "Zaimportuj repozytorium GitHub lub utwórz aplikację, a następnie opublikuj ją w sekcji Aplikacje i mody z poziomu My Apps.",

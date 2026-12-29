@@ -15772,7 +15772,7 @@
   "d403348d10303b67": ["Installation eller körning av appar och moddar använder ungefär ", ["cores"], " av processorkärnorna, så agenter och byggen går långsamt."],
   "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly.",
   "f6774baffb1158ec": "Det går inte att nå nedladdningsadressen. Kontrollera anslutningen och försök igen.",
-  "af02d60bc70b23ed": "Den här äldre versionen innehåller en mod vars källa inte kunde verifieras. Din nuvarande version är oförändrad.",
+  "206d8ed0a7a2b280": "Det gick inte att verifiera den här äldre versionen. Din nuvarande version är oförändrad.",
   "067996f670ebdf9b": "Det gick inte att kontrollera blockerade moddar. Kontrollera anslutningen och försök igen. Din nuvarande version är oförändrad.",
   "73e16e30620eccac": "Den här versionen innehåller en blockerad modd. Din nuvarande version är oförändrad.",
   "6c2d63cd6f3111a4": "Importera ett GitHub-repo eller skapa en app och publicera den sedan i Appar och moddar från My Apps.",
