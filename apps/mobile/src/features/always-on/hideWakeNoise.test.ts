@@ -1,5 +1,8 @@
-import type { OrchestrationV2ProjectedTurnItem, OrchestrationV2TurnItem } from "@t3tools/contracts";
-import { MessageId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import type {
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { MessageId, RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";

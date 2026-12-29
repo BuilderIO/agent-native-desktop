@@ -111,7 +111,9 @@ export function NativePaneAction({
                 variant={running && !reopen ? "outline" : "default"}
                 disabled={busy || !!opening || restoring}
                 onClick={
-                  open ?? (() => (reopen ? void reload() : void acquireById(app.id, "open")))
+                  open ??
+                  (() =>
+                    reopen ? void reload() : void acquireById(app.id, "open", undefined, true))
                 }
               >
                 {busy
@@ -225,11 +227,7 @@ export function NativeReloadBar({
         <RotateCwIcon aria-hidden className={busy ? "motion-safe:animate-spin" : undefined} />
         {busy ? gt`Reloading…` : gt`Reload ${{ name }}`}
         {pending && !busy ? (
-          <span
-            aria-hidden
-
-            className="size-1.5 rounded-full bg-primary"
-          />
+          <span aria-hidden className="size-1.5 rounded-full bg-primary" />
         ) : null}
       </Button>
       {pending ? (

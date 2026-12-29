@@ -1,6 +1,6 @@
 import { visibleConnectAi, registerConnectAiPane, subscribeConnectAi } from "~/lib/connectAi";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { showThreadTab, threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { sessionForThread, subscribeInstalls } from "./installSession";
 import { canOpenTabMods, hasLocalWebMods } from "./LocalWebMods";
@@ -53,6 +53,7 @@ import {
   isNativeApp,
   setPickerOpen,
   isChatShown,
+  browserMailTab,
   editionTabs,
   liveTab,
   noteModChanges,
@@ -262,6 +263,7 @@ function AppTab({ app, visible, hosted }: { hosted: boolean; app: ArtcraftApp; v
           ? gt`OpenCode stopped. Reopen it to continue.`
           : isLocalWebId(id) ||
               id === "actual-budget" ||
+              id === "affine" ||
               id === "opendaw" ||
               id === "pireel" ||
               isDeveloperToolApp(id)
@@ -654,10 +656,14 @@ export function LauncherSurface({
   const listing = panel === "chat" && active && proposalMessage && proposalWorkspace;
   // A hidden app pane keeps its tabs mounted and gives the chat the whole window.
   // A saved app that is still starting already owns the saved split, so the chat never fills the window.
+  const owner = thread && scopedThreadKey(thread);
+  const building =
+    !!tab?.buildDraft || (!!tab?.buildThread && (!owner || tab.buildThread === owner));
   const show =
     !signingIn &&
-    ((!!tab && !appPaneHidden && !(sideChat && tab.buildDraft) && (home || sideChat)) || !!opening);
+    ((!!tab && !appPaneHidden && !(sideChat && building) && (home || sideChat)) || !!opening);
   const editionId = tab?.app.id.startsWith("photo-copy-") ? "photocraft" : tab?.app.id;
+  const browserMailbox = !!tab && browserMailTab(tab);
   const warningApp =
     show &&
     tab &&
@@ -668,7 +674,7 @@ export function LauncherSurface({
     !pickerOpen &&
     editionId &&
     (editionId === "t3" || isSourceEditableEditor(editionId)) &&
-    editionTabs(editionId).includes(tab)
+    (browserMailbox || editionTabs(editionId).includes(tab))
       ? editionId
       : undefined;
   const session = useSyncExternalStore(subscribeInstalls, () =>
@@ -677,7 +683,6 @@ export function LauncherSurface({
   const request = session?.items.findLast((item) => !item.modId);
   const app = session && editors.find((editor) => editor.id === session.appId);
   const verified = request?.state === "installed";
-  const owner = thread && scopedThreadKey(thread);
   const hasLayout = useLauncherThreads((threads) => !!owner && threads.has(owner));
   const arriving = verified && !!app && !active && !hasLayout && !!library.installed[app.id];
   const [dismissed, dismiss] = useState<AbortSignal>();
@@ -783,14 +788,16 @@ export function LauncherSurface({
   useEffect(() => {
     if (!hasSource) return;
     const restore = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, true);
-    const trial = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, false);
+    const reopen = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, false);
     const stop = subscribeTrialEnds((id) => restoreOpenTab(id, false));
     window.addEventListener("launcher-restore-blank", restore);
-    window.addEventListener("launcher-trial-ended", trial);
+    window.addEventListener("launcher-trial-ended", reopen);
+    window.addEventListener("launcher-edition-switched", reopen);
     return () => {
       stop();
       window.removeEventListener("launcher-restore-blank", restore);
-      window.removeEventListener("launcher-trial-ended", trial);
+      window.removeEventListener("launcher-trial-ended", reopen);
+      window.removeEventListener("launcher-edition-switched", reopen);
     };
   }, [restoreOpenTab]);
   const reloadForAgent = useStableCallback((id: string, current: () => boolean) =>
@@ -858,10 +865,16 @@ export function LauncherSurface({
         {warningApp && tab && (
           <div data-app-warning="">
             <RevokedMods
-              key={tab.app.id}
+              key={browserMailbox ? "mailcraft-browser" : tab.app.id}
               appId={warningApp}
+              browserMailbox={browserMailbox}
               {...(warningApp === tab.app.id && {
-                onRestored: (blank: boolean) => void restoreEdition(warningApp, blank),
+                onRestored: (blank: boolean) => {
+                  if (!browserMailbox) return void restoreEdition(warningApp, blank);
+                  // A loaded browser mailbox can contain an unsent message.
+                  if (blank && liveTab(warningApp) === tab)
+                    setEditions((prev) => ({ ...prev, mailcraft: (prev.mailcraft ?? 0) + 1 }));
+                },
               })}
             />
           </div>
@@ -895,6 +908,7 @@ export function LauncherSurface({
                 photo,
                 pendingMods,
                 buildDraft,
+                buildThread,
                 crossOriginIsolated,
                 downloads,
               } = guestTab;
@@ -933,6 +947,7 @@ export function LauncherSurface({
                       <LocalAppEditor
                         actionsHost={localAppActions}
                         buildDraft={buildDraft}
+                        buildThread={buildThread}
                         app={app}
                         url={url}
                         crossOriginIsolated={crossOriginIsolated}
@@ -943,7 +958,7 @@ export function LauncherSurface({
                     ) : isNativeApp(app) ? (
                       app.id === "mailcraft" ? (
                         <MailCraftSurface
-                          key={url}
+                          key={url + ":" + (editions.mailcraft ?? 0)}
                           browserUrl={url}
                           pending={pendingMods}
                           visible={show && !listing && active === app.id}

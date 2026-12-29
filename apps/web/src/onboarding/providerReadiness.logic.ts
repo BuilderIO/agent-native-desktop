@@ -1,10 +1,10 @@
-import type { ServerProvider } from "@t3tools/contracts";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import { isProviderCheckPending } from "@t3tools/client-runtime/state/provider-instance-display";
 
 export function getOnboardingProviderState(provider: ServerProvider | undefined) {
   if (provider === undefined) return "checking";
   if (!provider.enabled || provider.status === "disabled") return "disabled";
-  if (!provider.installed && provider.status === "warning" && provider.auth.status === "unknown")
-    return "checking";
+  if (isProviderCheckPending(provider)) return "checking";
   if (!provider.installed) return "install";
   if (provider.driver === "claudeAgent") {
     const compatibility = provider.compatibilityAdvisory?.status;

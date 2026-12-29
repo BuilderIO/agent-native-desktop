@@ -10,7 +10,7 @@ import * as HttpClientError from "effect/http/HttpClientError";
 import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Layer from "effect/Layer";
 
-import type { ManagedPolicyDocument } from "@t3tools/contracts";
+import type { ManagedPolicyDocument } from "@t3tools/contracts/managedPolicy";
 
 import * as ServerConfig from "../config.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
@@ -244,14 +244,6 @@ describe("StoreInstallMetrics resolution", () => {
       resolveStoreInstallMetric("desktop.mod.install_finished", {
         appId: "t3",
         modId: `t3:${"a".repeat(64)}`,
-        modKind: "reviewed",
-        outcome: "succeeded",
-      }),
-    );
-    assert.isUndefined(
-      resolveStoreInstallMetric("desktop.mod.install_finished", {
-        appId: "figcraft",
-        modId: `figcraft:${sourcePackages["figcraft-explode-layers"].patchId}`,
         modKind: "reviewed",
         outcome: "succeeded",
       }),

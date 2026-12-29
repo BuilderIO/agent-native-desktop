@@ -13,7 +13,7 @@ import {
   BUILDER_PROVIDER_INSTANCE_ID,
   ProviderDriverKind,
   type ProviderInstanceMutation,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
 
 import type { BuilderGatewayModel } from "./models.ts";
 

@@ -1,5 +1,6 @@
 import { selectNativeAssistantModel } from "@t3tools/shared/alwaysOnPolicy";
-import { ProviderInstanceId, ScheduledTaskId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
 import { assert, it } from "@effect/vitest";
 import { ALWAYS_ON_SILENT_REPLY, ALWAYS_ON_WAKE_MARKER } from "@t3tools/shared/alwaysOnPolicy";
 

@@ -175,7 +175,8 @@ interface YarnWorkspaceEditorSourceSpec extends Omit<
   "id" | "kind" | "yarnVersion"
 > {
   readonly kind: "yarn-workspace";
-  readonly id: "actual-budget";
+  readonly id: "actual-budget" | "affine";
+  readonly sparseRules?: readonly string[];
 }
 
 export interface NodeRollupEditorSourceSpec extends Omit<
@@ -537,6 +538,29 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
   {
     ...localEdition,
     kind: "yarn-workspace",
+    id: "affine",
+    name: "AFFiNE",
+    source: "https://github.com/toeverything/AFFiNE",
+    // These two are under AFFiNE's Enterprise Edition license and the web build needs neither.
+    sparseRules: ["/*", "!/packages/backend/", "!/packages/common/native/"],
+    version: "0.27.5",
+    revision: "c74befc12203a9655b3317c75fb497005a045254",
+    reviewedPatchSha256: sourcePackages["affine-export-markdown"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["affine-reminders"].manifest.title,
+        description: sourcePackages["affine-reminders"].manifest.description,
+        sha256: sourcePackages["affine-reminders"].patchId,
+      },
+    ],
+    webDir: "packages/frontend/apps/web",
+    nodeMajor: 22,
+    entryMarker: "AFFiNE",
+    editableRoots: ["packages/frontend/", "blocksuite/"],
+  },
+  {
+    ...localEdition,
+    kind: "yarn-workspace",
     id: "actual-budget",
     name: "Actual Budget",
     source: "https://github.com/actualbudget/actual",
@@ -635,6 +659,12 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
         description: sourcePackages["figcraft-check-tap-zones"].manifest.description,
         sha256: sourcePackages["figcraft-check-tap-zones"].patchId,
         previousPatchIds: sourcePackages["figcraft-check-tap-zones"].previousPatchIds,
+      },
+      {
+        name: sourcePackages["figcraft-explode-layers"].manifest.title,
+        description: sourcePackages["figcraft-explode-layers"].manifest.description,
+        sha256: sourcePackages["figcraft-explode-layers"].patchId,
+        previousPatchIds: sourcePackages["figcraft-explode-layers"].previousPatchIds,
       },
     ],
     webDir: "apps/figcraft-web",
@@ -897,7 +927,9 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
       "apps/filmcraft-web/src/import.rs",
       "apps/filmcraft-web/src/download_pacing.rs",
       "apps/filmcraft-web/src/fs.rs",
+      "apps/filmcraft-web/src/webcodecs.rs",
       "apps/filmcraft-web/tests/it/download_pacing.rs",
+      "crates/interchange/tests/it/uncarried_clips.rs",
       "crates/ui-egui/tests/it/clip_dialogs_ui.rs",
     ],
     editableRoots: ["apps/filmcraft-web/", "crates/"],
@@ -1784,6 +1816,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] =
 // These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
 export const isolatedSourceTabs: ReadonlySet<string> = new Set([
   "actual-budget",
+  "affine",
   "opendaw",
   "pireel",
 ]);
@@ -1800,6 +1833,7 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 export const editorPatchIntents = {
   posthog: sourcePackages["posthog-pin-baseline"].manifest.metadata.intent,
   "actual-budget": sourcePackages["actual-budget-check-balances"].manifest.metadata.intent,
+  affine: sourcePackages["affine-export-markdown"].manifest.metadata.intent,
   pireel: sourcePackages["pireel-import-captions"].manifest.metadata.intent,
   opendaw: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,

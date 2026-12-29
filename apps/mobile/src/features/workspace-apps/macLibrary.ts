@@ -1,4 +1,5 @@
-import type { EnvironmentId, PhoneApp } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PhoneApp } from "@t3tools/contracts/desktopHandoff";
 
 import type { Preferences } from "../../persistence/mobile-preferences";
 import { webApps } from "./launcherEditors";

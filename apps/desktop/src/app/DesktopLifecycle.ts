@@ -69,11 +69,9 @@ export class DesktopLifecycle extends Context.Service<
         readonly reportFailure: Effect.Effect<void>;
       },
     ) => Effect.Effect<void, never, DesktopLifecycleRuntimeServices>;
-    readonly register: Effect.Effect<
-      void,
-      never,
-      Scope.Scope | DesktopLifecycleRegistrationServices
-    >;
+    readonly register: (
+      isInstallActive: Effect.Effect<boolean>,
+    ) => Effect.Effect<void, never, Scope.Scope | DesktopLifecycleRegistrationServices>;
   }
 >()("@t3tools/desktop/app/DesktopLifecycle") {}
 
@@ -125,11 +123,7 @@ const requestDesktopShutdownAndWait = Effect.fn("desktop.lifecycle.requestShutdo
   },
 );
 
-interface QuitState {
-  phase: "running" | "checking" | "holding" | "waiting" | "allowed";
-  confirmed: boolean;
-  held: boolean;
-}
+type QuitState = DesktopState.QuitState;
 
 // The backend gets 5 seconds for SIGTERM and 1 second for SIGKILL.
 const SHUTDOWN_STALL_THRESHOLD = Duration.seconds(10);
@@ -146,6 +140,7 @@ function handleBeforeQuit(
     effect: Effect.Effect<A, E, DesktopLifecycleRegistrationServices>,
   ) => Promise<A>,
   quit: QuitState,
+  isInstallActive: () => boolean,
 ): void {
   if (quit.phase === "allowed") {
     void runEffect(
@@ -179,9 +174,17 @@ function handleBeforeQuit(
         if (!confirmed) return cancelQuit();
         quit.phase = "running";
         quit.confirmed = true;
-        handleBeforeQuit(event, runEffect, quit);
+        handleBeforeQuit(event, runEffect, quit, isInstallActive);
       })
       .catch(cancelQuit);
+    return;
+  }
+  if (isInstallActive()) {
+    void runEffect(
+      logLifecycleInfo("ignoring before-quit while update install is active").pipe(
+        Effect.withSpan("desktop.lifecycle.beforeQuit"),
+      ),
+    );
     return;
   }
   // Before closing guests: a held note page may be one of them.
@@ -194,7 +197,7 @@ function handleBeforeQuit(
       .then(() => {
         if (quit.phase !== "holding") return;
         quit.phase = "running";
-        handleBeforeQuit(event, runEffect, quit);
+        handleBeforeQuit(event, runEffect, quit, isInstallActive);
       });
     return;
   }
@@ -205,7 +208,7 @@ function handleBeforeQuit(
         if (quit.phase !== "checking") return;
         if (!closed) return cancelQuit();
         quit.phase = "running";
-        handleBeforeQuit(event, runEffect, quit);
+        handleBeforeQuit(event, runEffect, quit, isInstallActive);
       })
       .catch(cancelQuit);
     return;
@@ -216,7 +219,9 @@ function handleBeforeQuit(
       const state = yield* DesktopState.DesktopState;
       const electronWindow = yield* ElectronWindow.ElectronWindow;
       const electronApp = yield* ElectronApp.ElectronApp;
-      yield* Ref.set(state.quitting, true);
+
+      const wasQuitting = yield* Ref.getAndSet(state.quitting, true);
+      if (!wasQuitting) yield* Ref.set(state.quitClosedWindows, true);
       yield* logLifecycleInfo("before-quit received");
       const completed = yield* requestDesktopShutdownAndWait(
         electronWindow.destroyAll.pipe(
@@ -279,8 +284,7 @@ function quitFromSystem(
   );
 }
 
-/** @public */
-export const make = DesktopLifecycle.of({
+const make = DesktopLifecycle.of({
   relaunch: Effect.fn("desktop.lifecycle.relaunch")(function* (reason, channelSwitch) {
     const electronApp = yield* ElectronApp.ElectronApp;
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
@@ -294,6 +298,7 @@ export const make = DesktopLifecycle.of({
         withdrawQuit();
         return;
       }
+      if (!channelSwitch && state.quit.phase === "running") state.quit.phase = "waiting";
       yield* Ref.set(state.quitting, true);
       const shutdown = requestDesktopShutdownAndWait();
       yield* channelSwitch ? shutdown.pipe(Effect.timeout(SHUTDOWN_STALL_THRESHOLD)) : shutdown;
@@ -326,7 +331,7 @@ export const make = DesktopLifecycle.of({
       Effect.asVoid,
     );
   }),
-  register: Effect.gen(function* () {
+  register: Effect.fn("desktop.lifecycle.register")(function* (isInstallActive) {
     const desktopWindow = yield* DesktopWindow.DesktopWindow;
     const electronWindow = yield* ElectronWindow.ElectronWindow;
     const electronApp = yield* ElectronApp.ElectronApp;
@@ -334,11 +339,7 @@ export const make = DesktopLifecycle.of({
     const environment = yield* DesktopEnvironment.DesktopEnvironment;
     const context = yield* Effect.context<DesktopLifecycleRegistrationServices>();
     const runEffect = Effect.runPromiseWith(context);
-    const quit: QuitState = {
-      phase: "running",
-      confirmed: false,
-      held: false,
-    };
+    const { restoreAfterUpdateQuit, quit } = yield* DesktopState.DesktopState;
     yield* electronTheme.onUpdated(() => {
       void runEffect(
         desktopWindow.syncAppearance.pipe(Effect.withSpan("desktop.lifecycle.themeUpdated")),
@@ -349,12 +350,19 @@ export const make = DesktopLifecycle.of({
       // Cancelling the following app "before-quit" event breaks that sequence,
       // most visibly on macOS where the native updater performs the relaunch.
       quit.phase = "allowed";
-      // This event is synchronous and the updater's quit proceeds as soon as
-      // the listener returns, so a forked destroyAll would race the quit
-      // and windows could still be open when the process exits (visible on
-      // macOS). Destroy them inline.
+      // The updater resumes as soon as this listener returns. Ordinary shutdown
+      // waits for the main page to unload, which cannot run inside runSync.
       Effect.runSyncWith(context)(
-        electronWindow.destroyAll.pipe(
+        Ref.set(
+          restoreAfterUpdateQuit,
+          Effect.suspend(() => {
+            quit.phase = "running";
+            quit.confirmed = false;
+            quit.held = false;
+            return desktopWindow.activate.pipe(Effect.ignore);
+          }),
+        ).pipe(
+          Effect.andThen(electronWindow.destroyAllImmediately),
           Effect.andThen(logLifecycleInfo("allowing updater-controlled quit")),
           Effect.catchCause((cause) =>
             logLifecycleError("failed to destroy windows before updater quit", { cause }),
@@ -364,7 +372,13 @@ export const make = DesktopLifecycle.of({
       );
     });
     yield* electronApp.on("before-quit", (event: Electron.Event) => {
-      handleBeforeQuit(event, runEffect, quit);
+      // Linux runs dpkg asynchronously. On macOS and Windows, hold-to-quit has already hidden the windows.
+      handleBeforeQuit(
+        event,
+        runEffect,
+        quit,
+        () => environment.platform === "linux" && Effect.runSyncWith(context)(isInstallActive),
+      );
     });
     yield* electronApp.on("activate", () => {
       void runEffect(
@@ -462,7 +476,7 @@ export const make = DesktopLifecycle.of({
         process.once("exit", () => stopZygotesBeforeExit(process.pid));
       });
     }
-  }).pipe(Effect.withSpan("desktop.lifecycle.register")),
+  }),
 });
 
 export const layer = Layer.succeed(DesktopLifecycle, make);

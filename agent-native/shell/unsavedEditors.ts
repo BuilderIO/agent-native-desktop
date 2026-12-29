@@ -32,25 +32,29 @@ export function reloadEditorFrame(frame: HTMLIFrameElement) {
 
 export type EditorProtection = { readonly title: string; readonly known: boolean };
 
-const SILENT = new Set([
+export const injectedDirtyEditors = new Set([
   "figcraft",
-  "photocraft",
   "vectorcraft",
-  "designcraft",
   "wordcraft",
   "pdfcraft",
   "gridcraft",
   "deckcraft",
-  "notecraft",
   "soundcraft",
-  "cadcraft",
-  "texturecraft",
-  "materialcraft",
   "mailcraft",
   "solidcraft",
   "filmcraft",
   "effectcraft",
   "lightcraft",
+  "materialcraft",
+  "designcraft",
+  "cadcraft",
+  "texturecraft",
+]);
+
+const SILENT = new Set([
+  ...injectedDirtyEditors,
+  "photocraft",
+  "notecraft",
   "openpencil",
   "openslide",
   "univer",
@@ -59,6 +63,8 @@ const SILENT = new Set([
 const BEFOREUNLOAD_SIDE_EFFECT_APPS = new Set([
   // beforeunload posts `{ type: "tab-closing" }` to its SharedWorker (browser-preload/start.ts:96-98).
   "actual-budget",
+  // beforeunload disposes its storage client (packages/frontend/apps/web/src/app.tsx:40-42).
+  "affine",
   // beforeunload permanently sets `navigatingAway = true` (syncthingController.js:172-174).
   "syncthing",
   // beforeunload runs `mediaCacheService.destroyOnUnload`, clearing its cache and interval (mediaCacheService.ts:30, 195).

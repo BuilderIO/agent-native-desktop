@@ -1,3 +1,4 @@
+import { appPromo } from "./storeAppPromos";
 import { StoreVideo, type StoreClip } from "./StoreVideo";
 import { StoreTitle } from "./StoreTitle";
 import { StoreHighlights } from "./StoreHighlights";
@@ -187,11 +188,41 @@ export function galleryImages(id: string) {
 
 export function StoreGallery({ id, name }: { readonly id: string; readonly name: string }) {
   const images = galleries.get(id);
+  const promo = appPromo(id);
   const gt = useGT();
   const description = descriptionFor(id);
   return (
     <>
-      {images ? <ScreenshotGallery key={id} name={name} images={images} variant="app" /> : null}
+      {images ? (
+        <ScreenshotGallery key={id} name={name} images={images} video={promo} variant="app" />
+      ) : promo ? (
+        <StoreVideo clip={promo} poster={promo.poster} alt={promo.alt} />
+      ) : null}
+      {promo && promo.credits.length > 0 && (
+        <div className="text-xs leading-relaxed text-muted-foreground">
+          {promo.credits.map(({ text, href, license }) => (
+            <span key={text} className="not-last:after:content-['·'] not-last:after:mx-1">
+              {href ? (
+                <a
+                  className="hover:underline"
+                  href={new URL(href, "https://www.agent-native.com").href}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {text}
+                </a>
+              ) : (
+                text
+              )}
+              {license && (
+                <a className="ms-1 underline" href={license.href} target="_blank" rel="noreferrer">
+                  {license.name}
+                </a>
+              )}
+            </span>
+          ))}
+        </div>
+      )}
       {description ? (
         <section className={images ? "space-y-2 pt-2" : "space-y-2"}>
           <h2 className="text-lg font-semibold tracking-tight">
@@ -218,7 +249,7 @@ export function ScreenshotGallery({
 }: {
   readonly name: string;
   readonly images: readonly string[];
-  readonly video?: StoreClip | undefined;
+  readonly video?: (StoreClip & { poster?: string; alt?: string }) | undefined;
   readonly badge?: ReactNode;
   readonly stacked?: boolean | undefined;
   readonly heading?: string | undefined;
@@ -297,12 +328,12 @@ export function ScreenshotGallery({
           {video && images[0] && (
             <div
               className={cn(
-                "shrink-0 snap-start rounded-xl",
+                "max-w-full shrink-0 snap-start rounded-xl",
                 !stacked && "h-[min(55cqw,42vh,23rem)]",
               )}
               style={{ aspectRatio: video.width / video.height }}
             >
-              <StoreVideo clip={video} poster={images[0]} alt={name} />
+              <StoreVideo clip={video} poster={video.poster ?? images[0]} alt={video.alt ?? name} />
             </div>
           )}
           {(collapsed ? images.slice(0, 2) : images).map((src, i) => (

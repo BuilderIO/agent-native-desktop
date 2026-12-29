@@ -1,5 +1,8 @@
 import { CHECK_INSTALLS_EVENT, QUITTING_EVENT } from "@agent-native/shell/unsavedEditors";
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { isThreadWorking } from "@t3tools/client-runtime/state/thread-inbox";
+import { readThreadShells } from "~/state/entities";
 import type { AnyRouter } from "@tanstack/react-router";
 import { getOnboardingProviderState } from "~/onboarding/providerReadiness.logic";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -37,7 +40,13 @@ type Launcher = { router: AnyRouter; host: ReturnType<typeof useAdaptationHost> 
 if (typeof window !== "undefined") {
   // Asked before a close, a reload or a quit that can still be cancelled, so it only answers.
   window.addEventListener(CHECK_INSTALLS_EVENT, (event) => {
-    (event as CustomEvent<{ names?: string[] }>).detail?.names?.push(...runningInstallNames());
+    const detail = (event as CustomEvent<{ names?: string[]; chats?: string[] }>).detail;
+    detail?.names?.push(...runningInstallNames());
+    detail?.chats?.push(
+      ...readThreadShells()
+        .filter(isThreadWorking)
+        .map((thread) => thread.title.trim()),
+    );
   });
   window.addEventListener(QUITTING_EVENT, (event) => {
     noteQuitting((event as CustomEvent<{ quitting?: boolean }>).detail?.quitting === true);

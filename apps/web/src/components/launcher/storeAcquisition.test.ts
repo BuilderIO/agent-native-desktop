@@ -4,13 +4,10 @@ import {
   encodeAppProfileId,
   type ShellAppEntry,
 } from "@agent-native/shell/appProfile";
-import {
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  type ScopedThreadRef,
-  type TelemetryTrackInput,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type TelemetryTrackInput } from "@t3tools/contracts/telemetry";
 import { beforeEach, expect, it, vi } from "vite-plus/test";
 import { configureDesktopAnalytics, setDesktopEventTransportForTest } from "~/lib/analytics";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";

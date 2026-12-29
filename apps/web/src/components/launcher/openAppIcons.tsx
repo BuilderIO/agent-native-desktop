@@ -1,6 +1,12 @@
 import t3 from "../../../../../assets/prod/t3-black-web-apple-touch-180.png";
 import appflowy from "./icons/hosted/appflowy.png";
 import audacity from "./icons/hosted/audacity.png";
+import kdenlive from "./icons/hosted/kdenlive.png";
+import gimp from "./icons/hosted/gimp.svg";
+import inkscape from "./icons/hosted/inkscape.svg";
+import materialMaker from "./icons/hosted/material-maker.png";
+import frescobaldi from "./icons/hosted/frescobaldi.svg";
+import shotcut from "./icons/hosted/shotcut.png";
 import chromeDevtools from "./icons/hosted/chrome-devtools.svg";
 import codeServer from "./icons/hosted/code-server.svg";
 import dbeaver from "./icons/hosted/dbeaver.png";
@@ -26,6 +32,7 @@ import hyperframes from "./icons/hosted/hyperframes.svg";
 import genoffice from "./icons/hosted/genoffice.png";
 import immich from "./icons/hosted/immich.svg";
 import jsoncrack from "./icons/hosted/jsoncrack.svg";
+import dbgate from "./icons/hosted/dbgate.svg";
 import jspaint from "./icons/hosted/jspaint.svg";
 import mailspring from "./icons/hosted/mailspring.svg";
 import marimo from "./icons/hosted/marimo.png";
@@ -46,6 +53,7 @@ import opendaw from "./icons/hosted/opendaw.svg";
 import openpencil from "./icons/hosted/openpencil.svg";
 import openslide from "./icons/hosted/openslide.svg";
 import actualBudget from "./icons/hosted/actual-budget.png";
+import affine from "./icons/hosted/affine.png";
 import pireel from "./icons/hosted/pireel.svg";
 import pixelorama from "./icons/hosted/pixelorama.png";
 import posthog from "./icons/hosted/posthog.svg";
@@ -63,6 +71,20 @@ import superproductivity from "./icons/hosted/super-productivity.png";
 import svgedit from "./icons/hosted/svgedit.svg";
 import worldmonitor from "./icons/hosted/worldmonitor.svg";
 import zed from "./icons/hosted/zed.png";
+import firefox from "./icons/hosted/firefox.svg";
+import chartdb from "./icons/hosted/chartdb.png";
+import mazanoke from "./icons/hosted/mazanoke.png";
+import jan from "./icons/hosted/jan.png";
+import emdash from "./icons/hosted/emdash.png";
+import yogurt from "./icons/hosted/yogurt.png";
+import opensky from "./icons/hosted/opensky.png";
+import invokeai from "./icons/hosted/invokeai.png";
+import cap from "./icons/hosted/cap.png";
+import libreoffice from "./icons/hosted/libreoffice.png";
+import freecad from "./icons/hosted/freecad.svg";
+import thunderbird from "./icons/hosted/thunderbird.png";
+import zettlr from "./icons/hosted/zettlr.png";
+import mucommander from "./icons/hosted/mucommander.png";
 
 // For each new listing, check redistribution terms for the build we deliver, artwork
 // permissions and trademark rules separately. Record the sources and notices in gallery/CREDITS.txt.
@@ -96,13 +118,25 @@ const artwork = new Map([
   ["openwhispr", openwhispr],
   ["hex", hex],
   ["audacity", audacity],
+  ["kdenlive", kdenlive],
+  ["gimp", gimp],
+  ["inkscape", inkscape],
+  ["material-maker", materialMaker],
+  ["frescobaldi", frescobaldi],
+  ["shotcut", shotcut],
   ["mixxx", mixxx],
+  ["libreoffice", libreoffice],
+  ["freecad", freecad],
+  ["thunderbird", thunderbird],
+  ["zettlr", zettlr],
+  ["mucommander", mucommander],
   ["excalidraw", excalidraw],
   ["graphviz", graphviz],
   ["hyperframes", hyperframes],
   ["genoffice", genoffice],
   ["immich", immich],
   ["jsoncrack", jsoncrack],
+  ["dbgate", dbgate],
   ["jspaint", jspaint],
   ["mailspring", mailspring],
   ["markmap", markmap],
@@ -120,6 +154,7 @@ const artwork = new Map([
   ["openpencil", openpencil],
   ["openslide", openslide],
   ["actual-budget", actualBudget],
+  ["affine", affine],
   ["pireel", pireel],
   ["plannotator", plannotator],
   ["posthog", posthog],
@@ -132,6 +167,15 @@ const artwork = new Map([
   ["storybook", storybook],
   ["svgedit", svgedit],
   ["t3", t3],
+  ["firefox", firefox],
+  ["chartdb", chartdb],
+  ["mazanoke", mazanoke],
+  ["jan", jan],
+  ["emdash", emdash],
+  ["yogurt", yogurt],
+  ["opensky", opensky],
+  ["invokeai", invokeai],
+  ["cap", cap],
 ]);
 
 export function openAppArtwork(id: string) {

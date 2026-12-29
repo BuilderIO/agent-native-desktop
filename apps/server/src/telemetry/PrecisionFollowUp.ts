@@ -9,9 +9,8 @@ import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import type {
   OrchestrationV2ProviderTurn,
   OrchestrationV2TurnItem,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
 import * as Clock from "effect/Clock";
 import * as Deferred from "effect/Deferred";
@@ -120,6 +119,7 @@ export const OWN_APP_TOOLS: ReadonlySet<string> = new Set([
   "agent_native_screenshot",
   "agent_native_selected_chart",
   "agent_native_set_canvas_background",
+  "agent_native_solid_model",
   "agent_native_tabs",
   "agent_native_tool_search",
   "agent_native_update_elements",

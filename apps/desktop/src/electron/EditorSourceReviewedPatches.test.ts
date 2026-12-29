@@ -116,10 +116,7 @@ it.each(editorSourceSpecs.filter((entry) => entry.previousReviewedPatchSha256?.l
   },
 );
 
-it("offers every pinned source mod for installable editors unless deliberately withheld", () => {
-  const withheld = new Map([
-    ["figcraft-explode-layers", "The keyboard flow still needs verification."],
-  ]);
+it("offers every pinned source mod for installable editors", () => {
   const listed = new Set<string>(desktopSourcePackages.map(({ manifest }) => manifest.id));
   for (const spec of editorSourceSpecs) {
     const root = NodePath.join(mods, editorModsName(spec.id));
@@ -136,11 +133,6 @@ it("offers every pinned source mod for installable editors unless deliberately w
       if (kind !== "source") continue;
       const patch = NodeFS.readFileSync(NodePath.join(root, dir.name, "changes.patch"));
       const digest = NodeCrypto.hash("sha256", patch);
-      if (withheld.has(id)) {
-        expect(listed.has(id), id).toBe(false);
-        expect(offered.has(digest), id).toBe(false);
-        continue;
-      }
       expect(packageForPatch(spec.id, digest)?.manifest.id, id).toBe(id);
       expect(listed.has(id), id).toBe(true);
       expect(offered.has(digest), id).toBe(true);

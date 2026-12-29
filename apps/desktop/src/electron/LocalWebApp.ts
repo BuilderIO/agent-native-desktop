@@ -12,6 +12,13 @@ import { bindAppGateway } from "./AppGateway.ts";
 import { createLiveMods, trackedAssets } from "./localWeb/liveMods.ts";
 import { startCodeReviews } from "./localWeb/codeServerReviews.ts";
 import type { GetStage } from "./BackgroundGet.ts";
+import {
+  clearLocalWebLeftovers,
+  removeLocalWebRuntime,
+  replaceRuntime,
+  withSetupStage,
+} from "./LocalWebRuntimeFiles.ts";
+import { removeBundleTree } from "./NativeBundle.ts";
 import { buildSlots } from "./buildSlots.ts";
 import { createAppTab } from "./AppTab.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
@@ -172,7 +179,7 @@ async function buildStaticWebSite(
     await directory(NodePath.join(root, ".build-tools")),
     process.env,
   );
-  await tools.ensure(false, async () => true);
+  await tools.ensure(false, async () => true, cancel);
   const { program, env } = await tools.command("pnpm");
   const runEnv = {
     ...env,
@@ -186,6 +193,7 @@ async function buildStaticWebSite(
     signal: limited(),
     maxBuffer: 16 * 1024 * 1024,
   });
+  await build.prepare?.(sourceDir);
   for (const filter of [...(build.prereqFilters ?? []), build.buildFilter]) {
     await buildSlots.run(
       () => {
@@ -205,7 +213,7 @@ async function buildStaticWebSite(
   const target = inside(stage, staticSite.root);
   await NodeFSP.mkdir(NodePath.dirname(target), { recursive: true, mode: 0o700 });
   await NodeFSP.rename(builtOut, target);
-  await NodeFSP.rm(sourceDir, { recursive: true, force: true });
+  await removeBundleTree(sourceDir);
 }
 
 // A Python or source-built static app needs more time than unpacking one binary.
@@ -232,6 +240,7 @@ async function install(
   cancel: AbortSignal,
   beforePublish?: () => void,
   report: (stage: GetStage) => void = () => {},
+  opening = false,
 ) {
   const limited = () => AbortSignal.any([cancel, AbortSignal.timeout(installTimeout(manifest))]);
   let signal = limited();
@@ -239,6 +248,7 @@ async function install(
   const runtime = await directory(NodePath.join(root, "runtime"));
   const folder = NodePath.join(runtime, intelMac ? manifest.version + "-x64" : manifest.version);
   const tool = inside(folder, release.entry);
+  await clearLocalWebLeftovers(root);
   const verifyEntry = async (path: string) => {
     if (manifest.staticSite?.build && !release.entrySha256) {
       if (!(await NodeFSP.lstat(path)).isFile()) throw new Error("Invalid static entry.");
@@ -248,13 +258,26 @@ async function install(
   };
   try {
     await verifyEntry(tool);
-    return { tool, folder };
+    return { tool, folder, version: manifest.version };
   } catch {
-    // Missing or damaged: fetch the pinned release again.
+    // Open is independent of Get/Update. Never block an existing compatible
+    // export on a network download, or report it as the new version.
+    const previous = manifest.staticSite?.previous?.version;
+    if (opening && previous) {
+      const old = inside(runtime, intelMac ? previous + "-x64" : previous);
+      const entry = inside(old, release.entry);
+      try {
+        if ((await NodeFSP.realpath(entry)) === entry) {
+          await verifyEntry(entry);
+          return { tool: entry, folder: old, version: previous };
+        }
+      } catch {
+        // No usable prior export. A fresh install is required.
+      }
+    }
   }
   signal.throwIfAborted();
-  const stage = await NodeFSP.mkdtemp(NodePath.join(runtime, ".setup-"));
-  try {
+  await withSetupStage(runtime, async (stage) => {
     await unpackPinnedTool(
       stage,
       { title: manifest.name, url: release.url, bytes: release.bytes, hash: release.sha256 },
@@ -279,13 +302,9 @@ async function install(
     if (manifest.python) await installPythonPackages(manifest.python, extracted, stage, signal);
     signal.throwIfAborted();
     beforePublish?.();
-    await NodeFSP.rm(folder, { recursive: true, force: true });
-    await NodeFSP.rename(stage, folder);
-  } catch (error) {
-    await NodeFSP.rm(stage, { recursive: true, force: true });
-    throw error;
-  }
-  return { tool, folder };
+    await replaceRuntime(stage, folder);
+  });
+  return { tool, folder, version: manifest.version };
 }
 
 // The profile replaces the user's home for this app. Nothing is read from or written to
@@ -502,7 +521,11 @@ export function createLocalWebApp(
     ...(manifest.assistant ? { actions: manifest.assistant.actions } : {}),
     start: async (signal, forward) => {
       const root = await directory(base);
-      const { tool, folder: runtime } = await install(manifest, root, signal);
+      const {
+        tool,
+        folder: runtime,
+        version,
+      } = await install(manifest, root, signal, undefined, undefined, true);
       const profile = await directory(NodePath.join(root, "profile"));
       const env = localWebEnv(profile);
       await Promise.all(
@@ -563,7 +586,10 @@ export function createLocalWebApp(
               },
             });
         let gatewayClose: (() => Promise<void>) | undefined;
+        let upgrade: Promise<string | undefined> | undefined;
+        const cancelUpgrade = new AbortController();
         async function stop() {
+          cancelUpgrade.abort();
           reviews?.close();
           const closeGateway = gatewayClose;
           gatewayClose = undefined;
@@ -575,6 +601,7 @@ export function createLocalWebApp(
               if (sockets) await NodeFSP.rm(sockets.folder, { recursive: true, force: true });
             },
           });
+          await upgrade;
         }
         try {
           if (reviewSocket) reviews = await startCodeReviews(reviewSocket, forward);
@@ -618,11 +645,25 @@ export function createLocalWebApp(
           );
           gatewayClose = gateway.close;
           signal.throwIfAborted();
+          // Serve the working copy for this entire session. Build beside it and
+          // retry on the next launch if the network or build was unavailable.
+          const previous = manifest.staticSite?.previous;
+          const legacy = previous?.version === version;
+          const allowedReadOrigins = legacy
+            ? previous.allowedReadOrigins
+            : manifest.guest?.allowedReadOrigins;
+          if (legacy) {
+            upgrade = installLocalWebRuntime(
+              manifest,
+              root,
+              AbortSignal.any([signal, cancelUpgrade.signal]),
+            ).catch(() => undefined);
+          }
           return {
             ...(reviews ? { reviewReply: reviews.reply } : {}),
             origin: gateway.origin,
             url: gateway.url.slice(0, -1) + (manifest.run.startPath?.(context) ?? "/"),
-            version: manifest.version,
+            version,
             exited: serverProcess.exited,
             health: async () =>
               !serverProcess.hasExited() &&
@@ -650,9 +691,7 @@ export function createLocalWebApp(
                     exportExtensions: manifest.guest.saveExtensions,
                   }
                 : {}),
-              ...(manifest.guest?.allowedReadOrigins?.length
-                ? { allowedReadOrigins: manifest.guest.allowedReadOrigins }
-                : {}),
+              ...(allowedReadOrigins?.length ? { allowedReadOrigins } : {}),
             },
             stop,
           };
@@ -669,7 +708,7 @@ export function createLocalWebApp(
       throw new Error(`Could not start ${manifest.name}.`);
     },
     async remove() {
-      await NodeFSP.rm(NodePath.join(base, "runtime"), { recursive: true, force: true });
+      await removeLocalWebRuntime(base);
       await NodeFSP.rm(NodePath.join(base, "custom"), { recursive: true, force: true });
       await NodeFSP.rm(NodePath.join(base, MODS_FILE), { force: true });
     },

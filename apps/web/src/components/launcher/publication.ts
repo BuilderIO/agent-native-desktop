@@ -1,4 +1,4 @@
-import type { AppControlResult } from "@t3tools/contracts";
+import type { AppControlResult } from "@t3tools/contracts/agentNativeApps";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { trackPublishCompleted } from "~/lib/publishIntent";
@@ -38,10 +38,13 @@ export async function confirmPublication(
 ): Promise<AppControlResult> {
   const request = pending.get(confirmation);
   if (!request || request.key !== key || request.id !== id || !request.current())
-    return toolError(
-      "unavailable",
-      "No active confirmation for this listing. Do not upload anything.",
-    );
+    return {
+      status: "unavailable",
+      ...(!id.startsWith("local:") ? { publishBlockReason: "confirmation_inactive" as const } : {}),
+      message:
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- Private tool result for the agent.
+        "No active confirmation for this listing. Do not upload anything. Ask the person to reopen the listing, check its status and review it before choosing whether to confirm again.",
+    };
   pending.delete(confirmation);
   return request.apply();
 }

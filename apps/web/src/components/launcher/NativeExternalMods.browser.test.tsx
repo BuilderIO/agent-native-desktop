@@ -5,7 +5,7 @@ import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { render, type Screen } from "../../../test/render";
 import { HandyTranscriptTools } from "./HandyTranscriptTools";
-import { isAppInstalled } from "./library";
+import { isAppInstalled, useLibrary } from "./library";
 import { modIcon } from "./ModArtwork";
 import { nativeExternalCatalog, nativeExternalListing } from "./nativeExternalClient";
 import { NativeExternalDetailMods } from "./NativeExternalMods";
@@ -290,11 +290,18 @@ it.each([
 );
 
 it.each([
-  ["zen", "Zen Browser", "compact-sidebar", "Compact sidebar", "Ask across tabs"],
-  ["brave", "Brave Browser", "vertical-tabs", "Vertical tabs", "Compare selected tabs"],
+  ["zen", "Zen Browser", "compact-sidebar", "Compact sidebar", "ask-my-tabs", "Ask across tabs"],
+  [
+    "brave",
+    "Brave Browser",
+    "vertical-tabs",
+    "Vertical tabs",
+    "compact-chrome",
+    "Compact tabs and bookmarks",
+  ],
 ] as const)(
-  "does not offer the retired %s layout to someone who has not turned it on",
-  async (id, name, slug, label, kept) => {
+  "does not offer withheld %s mods to someone who has not turned them on",
+  async (id, name, slug, label, withheldId, withheld) => {
     source.mockReset();
     source.mockResolvedValue({
       nativeExternal: {
@@ -305,7 +312,7 @@ it.each([
         canRollbackEdit: false,
         mods: [
           { id: slug, enabled: false },
-          { id: "ask-my-tabs", enabled: false },
+          { id: withheldId, enabled: false },
         ],
       },
     });
@@ -314,10 +321,60 @@ it.each([
         <NativeExternalDetailMods appId={id} appName={name} />
       </GTProvider>,
     );
-    await expect.element(screen.getByRole("button", { name: "Get " + kept })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Get " + withheld }).query()).toBeNull();
     expect(screen.getByRole("button", { name: "Get " + label }).query()).toBeNull();
   },
 );
+
+it("shows a clear not-working state for existing Zen add-on mods and lets users turn them off", async () => {
+  source.mockReset();
+  const enabled = new Set<string>(["link-scrolling"]);
+  source.mockImplementation(
+    async (req: { action: string; id: string; slug?: string; enabled?: boolean }) => {
+      if (req.action === "nativeExternalSetMod" && req.slug) {
+        if (req.enabled) enabled.add(req.slug);
+        else enabled.delete(req.slug);
+      }
+      return {
+        nativeExternal: {
+          id: "zen",
+          installed: true,
+          running: true,
+          supported: true,
+          canRollbackEdit: false,
+          enabledMods: [],
+          mods: [
+            {
+              id: "link-scrolling",
+              name: "Link scrolling",
+              summary: "Scroll two versions of a document together in split view.",
+              enabled: enabled.has("link-scrolling"),
+              unavailable: "This mod isn't available in Zen yet.",
+            },
+          ],
+        },
+      };
+    },
+  );
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="zen" appName="Zen Browser" />
+    </GTProvider>,
+  );
+  await expect
+    .element(screen.getByText("Not working. This mod isn’t available in Zen yet."))
+    .toBeVisible();
+  expect(screen.getByText("Active in your isolated Zen Browser profile.").query()).toBeNull();
+  await screen.getByRole("button", { name: "Manage Link scrolling" }).click();
+  await page.getByRole("menuitem", { name: "Uninstall mod", exact: true }).click();
+  await expect.poll(() => enabled.has("link-scrolling")).toBe(false);
+  expect(source).toHaveBeenCalledWith({
+    action: "nativeExternalSetMod",
+    id: "zen",
+    slug: "link-scrolling",
+    enabled: false,
+  });
+});
 
 it("resolves distinct native mod artwork for compact rows and catalog entries", () => {
   const icons = new Set<string>();
@@ -361,19 +418,6 @@ it("shows native app mods with their pictures and independent toggles", async ()
   await page.viewport(1200, 900);
   for (const [appId, appName, expectedMods] of [
     [
-      "zen",
-      "Zen Browser",
-      [
-        ["agent-split-view", "Agent Split View"],
-        ["ask-my-tabs", "Ask across tabs"],
-        ["website-redesign", "Site reading styles"],
-        ["tab-cleanup", "Archive idle tabs"],
-        ["snooze-tabs", "Snooze tabs"],
-        ["link-scrolling", "Link scrolling"],
-        ["smart-history", "Find a past visit"],
-      ],
-    ],
-    [
       "audacity",
       "Audacity",
       [
@@ -381,7 +425,6 @@ it("shows native app mods with their pictures and independent toggles", async ()
         ["tame-sibilance", "Tame sibilance"],
       ],
     ],
-    ["brave", "Brave Browser", [["ask-my-tabs", "Compare selected tabs"]]],
     [
       "openwhispr",
       "OpenWhispr",
@@ -443,7 +486,7 @@ it("shows native app mods with their pictures and independent toggles", async ()
     );
 
     // Tiles show the screenshot and the app icon. Rows show the mod icon.
-    const tiles = appId === "zen" || appId === "audacity" ? 2 : 0;
+    const tiles = appId === "audacity" ? 2 : 0;
     expect(screen.container.querySelectorAll("[data-mod-card]")).toHaveLength(tiles);
     for (const [index, [modId, modName]] of expectedMods.entries()) {
       const card = screen.getByRole("article", { name: modName, exact: true }).element();
@@ -733,10 +776,45 @@ it("edits explicitly supplied Handy dictation on a copy without sending it to th
     expect(request).toEqual({ action: "nativeExternalStatus", id: "handy" });
 });
 
-it("preserves Handy dictation on a failed check and invalidates a stale retry", async () => {
-  source.mockReset().mockRejectedValueOnce(new Error("offline")).mockResolvedValue({
-    nativeExternal: handy,
+it("shows the saved Handy snippets and adds to them", async () => {
+  const saved = [{ phrase: "my sample address", value: "42 Example Street" }];
+  source.mockReset().mockImplementation(async (request: { snippets?: typeof saved }) => ({
+    liveSnippets: { state: "off", snippets: request.snippets ?? saved },
+  }));
+  await using screen = await render(<HandyTranscriptTools status={handy} />);
+  await expect.element(screen.getByText("my sample address")).toBeVisible();
+  await screen.getByLabelText("Spoken phrase").fill("Sign off");
+  await screen.getByLabelText("Replacement text").fill("Thanks!");
+  await screen.getByRole("button", { name: "Save phrase", exact: true }).click();
+  expect(source).toHaveBeenLastCalledWith({
+    action: "nativeExternalHandySnippets",
+    id: "handy",
+    snippets: [...saved, { phrase: "Sign off", value: "Thanks!" }],
   });
+});
+
+it("drops a Handy snippet that could not be saved and keeps the typing", async () => {
+  source.mockReset().mockImplementation(async (request: { snippets?: unknown }) => {
+    if (request.snippets) throw new Error("disk full");
+    return { liveSnippets: { state: "off", snippets: [] } };
+  });
+  await using screen = await render(<HandyTranscriptTools status={handy} />);
+  await expect.element(screen.getByText(/Say only a saved phrase/)).toBeVisible();
+  await screen.getByLabelText("Spoken phrase").fill("Sign off");
+  await screen.getByLabelText("Replacement text").fill("Thanks!");
+  await screen.getByRole("button", { name: "Save phrase", exact: true }).click();
+  await expect.element(screen.getByText(/wasn’t saved/)).toBeVisible();
+  await expect.element(screen.getByLabelText("Spoken phrase")).toHaveValue("Sign off");
+  expect(screen.getByRole("button", { name: "Remove phrase" }).query()).toBeNull();
+});
+
+it("preserves Handy dictation on a failed check and invalidates a stale retry", async () => {
+  source
+    .mockReset()
+    // Opening the panel reads the saved snippets first.
+    .mockResolvedValueOnce({ liveSnippets: { state: "off", snippets: [] } })
+    .mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ nativeExternal: handy });
   await using screen = await render(<HandyTranscriptTools status={handy} />);
   const draft = screen.getByLabelText("Handy dictation");
   const button = (name: string) => screen.getByRole("button", { name, exact: true });
@@ -812,4 +890,92 @@ it("keeps Handy work on invalid replacement but clears it on a confirmed profile
   expect(text.query()).toBeNull();
   expect(screen.getByText("Sign off").query()).toBeNull();
   expect(button("Try again").query()).toBeNull();
+});
+
+it("only updates Compositor after warning about incompatible projects", async () => {
+  let version = "1.9.5";
+  source.mockReset().mockImplementation(async (req: { action: string }) => {
+    if (req.action === "nativeExternalInstall") version = "2.2.1";
+    return {
+      nativeExternal: {
+        ...makeStatus("zed", { installed: true }),
+        id: "compositor",
+        version,
+        pinnedVersion: "2.2.1",
+        mods: [],
+        editableWorkspace: "",
+      },
+    };
+  });
+  confirm.mockReset().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <NativeExternalDetailMods appId="compositor" appName="Compositor" />
+    </GTProvider>,
+  );
+  const button = screen.getByRole("button", { name: "Update to 2.2.1" });
+  await button.click();
+  expect(confirm).toHaveBeenCalledWith(
+    expect.stringContaining("1.9.5 cannot open projects saved in 2.2.1"),
+    expect.anything(),
+  );
+  expect(version).toBe("1.9.5");
+  await button.click();
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Compositor updated to 2.2.1.");
+  expect(source).toHaveBeenCalledWith({
+    action: "nativeExternalInstall",
+    id: "compositor",
+    consented: true,
+  });
+  await expect.element(button).not.toBeInTheDocument();
+});
+
+it("explains a failed update and refreshes Compositor after a late failure", async () => {
+  let version = "1.9.5";
+  let attempts = 0;
+  source.mockReset().mockImplementation(async (req: { action: string }) => {
+    if (req.action === "nativeExternalInstall") {
+      if (++attempts === 1)
+        throw new Error("Can't reach the download address. Check your connection and try again.");
+      if (attempts === 2)
+        throw new Error("Compositor needs 40 MB of free disk space. Free up space and try again.");
+      version = "2.2.1";
+      throw new Error("profile failed");
+    }
+    return {
+      nativeExternal: {
+        ...makeStatus("zed", { installed: true }),
+        id: "compositor",
+        version,
+        pinnedVersion: "2.2.1",
+        mods: [],
+        editableWorkspace: "",
+      },
+    };
+  });
+  function Version() {
+    return <div>Installed {useLibrary().library.installed.compositor?.version}</div>;
+  }
+  confirm.mockReset().mockResolvedValue(true);
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <Version />
+      <NativeExternalDetailMods appId="compositor" appName="Compositor" />
+    </GTProvider>,
+  );
+  const button = screen.getByRole("button", { name: "Update to 2.2.1" });
+  await button.click();
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Could not download Compositor. Check your connection and try again.");
+  await expect.element(screen.getByText("Installed 1.9.5")).toBeInTheDocument();
+  await button.click();
+  await expect
+    .element(screen.getByRole("status"))
+    .toHaveTextContent("Compositor needs 40 MB of free disk space. Free up space and try again.");
+  await button.click();
+  await expect.element(button).not.toBeInTheDocument();
+  await expect.element(screen.getByText("Installed 2.2.1")).toBeInTheDocument();
 });

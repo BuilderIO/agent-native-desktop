@@ -1,4 +1,4 @@
-import type { PendingAppActionApproval } from "@t3tools/contracts";
+import type { PendingAppActionApproval } from "@t3tools/contracts/agentNativeApps";
 
 const approvalWords = (text: string) =>
   text
@@ -897,6 +897,10 @@ export function summarizeAgentNativeToolCall(toolName: string, input: unknown): 
       return "Prepare the open app's source files for editing.";
     case "agent_native_dbeaver_script":
       return "Write a SQL script in DBeaver.";
+    case "agent_native_solid_model":
+      return record.action === "exportStep"
+        ? "Export a STEP file from the open design."
+        : "Change the solid model in the open app.";
     case "agent_native_tabs": {
       const action = typeof record.action === "string" ? readableApprovalId(record.action) : "";
       return action ? `Manage app tabs (${action}).` : "Manage open app tabs.";

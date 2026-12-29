@@ -1,5 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
-import type { AdaptedDraft, CommunityModOrigin } from "./CommunitySafety.ts";
+import {
+  BlockedModError,
+  ModCheckUnavailable,
+  type AdaptedDraft,
+  type CommunityModOrigin,
+} from "./CommunitySafety.ts";
 import { genOfficeSourcePatch } from "./GenOfficeSource.ts";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import {
@@ -69,6 +74,8 @@ import { savedAppsChanged } from "./savedAppsChange.ts";
 import {
   checkpointTitleForPatch,
   createCheckpoints,
+  recoverUninstall,
+  removedDigest,
   restoreSource,
   validatePersonalPatch,
   type PersonalEdition,
@@ -96,6 +103,8 @@ import {
   withFailureEvidence,
   type FailureEvidence,
 } from "./ReviewedFailure.ts";
+const isBlockedMod = Schema.is(BlockedModError);
+const isModCheckUnavailable = Schema.is(ModCheckUnavailable);
 const isReviewedDraftChanged = Schema.is(ReviewedDraftChanged);
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
@@ -260,6 +269,7 @@ export interface EditorPackageStatusInfo {
 }
 
 export interface EditorSourceEditionsOptions {
+  readonly beforeMailRepair?: () => Promise<void>;
   readonly community?: import("./CommunitySafety.ts").CommunityVersions;
   readonly browserMail?: boolean;
   readonly keepUnfinishedOnRemove?: boolean;
@@ -750,6 +760,8 @@ export function createEditorSourceEditions(
   // Aborts the tools of the build running for an app when disk space runs low or it is cancelled.
   const buildSignals = new Map<string, AbortSignal>();
   const buildGuards = new Set<AbortController>();
+  // Checkouts whose AFFiNE install is running now.
+  const installing = new Set<string>();
   let buildsStopped = false;
   const freeSpace = (dir: string) =>
     options.freeBytes
@@ -1034,6 +1046,19 @@ export function createEditorSourceEditions(
     return { appDir, stateFile, targetDir, dir, dist, changes, delta };
   }
 
+  // The first queued mutation and all readers share this startup step. Status
+  // never waits behind a long build, and a failed repair leaves the old record in force.
+  const startup = new Map<string, Promise<void>>();
+  function initialRepair(id: string) {
+    let ready = startup.get(id);
+    if (!ready) {
+      ready = Promise.resolve()
+        .then(() => options.community && appManager(id).repairUninstall())
+        .catch(() => undefined);
+      startup.set(id, ready);
+    }
+    return ready;
+  }
   function appManager(id: string) {
     const spec = requireSpec(id);
     const paths = appPaths(id);
@@ -1064,7 +1089,7 @@ export function createEditorSourceEditions(
       }
     }
 
-    async function read(): Promise<State | undefined> {
+    async function readStored(): Promise<State | undefined> {
       if (!(await exists(paths.stateFile))) return undefined;
       const state = JSON.parse(await NodeFSP.readFile(paths.stateFile, "utf8")) as State;
       if (
@@ -1100,8 +1125,58 @@ export function createEditorSourceEditions(
       return state;
     }
 
+    async function repairUninstall() {
+      const state = await readStored();
+      const community = options.community;
+      const saved = state?.saved;
+      const previous = state?.previous;
+      const undo = state?.reviewedUndo;
+      if (!community || !state || state.pendingTree || !saved || !previous || !undo?.length) return;
+      if (id === "mailcraft") await options.beforeMailRepair?.();
+      const fixed = await recoverUninstall(
+        checkout(state.active),
+        community,
+        communityId,
+        saved,
+        previous,
+        undo,
+      );
+      if (fixed)
+        await writeState(state, { ...state, ...fixed }, (commit) =>
+          community.publish(communityId, fixed.saved, commit),
+        );
+    }
+
+    async function read(): Promise<State | undefined> {
+      await initialRepair(id);
+      return readStored();
+    }
+
+    async function writeState(
+      old: State | undefined,
+      next: State,
+      publishState: (commit: () => Promise<void>) => Promise<void>,
+      beforeCommit?: () => Promise<void>,
+    ) {
+      const stage = NodePath.join(
+        paths.appDir,
+        `.editions-${NodeCrypto.randomBytes(16).toString("hex")}.tmp`,
+      );
+      await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
+      try {
+        await unchanged(old);
+        await publishState(async () => {
+          await beforeCommit?.();
+          await NodeFSP.rename(stage, paths.stateFile);
+        });
+      } catch (error) {
+        await NodeFSP.rm(stage, { force: true });
+        throw error;
+      }
+    }
+
     async function unchanged(state: State | undefined) {
-      if (JSON.stringify(await read()) !== JSON.stringify(state)) {
+      if (JSON.stringify(await readStored()) !== JSON.stringify(state)) {
         throw new Error(`The ${spec.name} edition changed. Try again.`);
       }
     }
@@ -1196,6 +1271,9 @@ export function createEditorSourceEditions(
             next.saved && isStock(next, next.saved) ? [] : restoring,
             opts.keepDraft,
             removingPatches,
+            old?.saved && next.saved && old.active.id === next.active.id
+              ? () => removedDigest(checkout(old.active), old.saved!, next.saved!)
+              : undefined,
           )
         : undefined;
       // Only later, independent changes can be shared from a private restore.
@@ -1206,10 +1284,6 @@ export function createEditorSourceEditions(
         next.saved.sourceDigest !== unmodifiedSource
       )
         next.saved = { ...next.saved, personal: true };
-      const stage = NodePath.join(
-        paths.appDir,
-        `.editions-${NodeCrypto.randomBytes(16).toString("hex")}.tmp`,
-      );
       const switchBundle = !!native && old?.saved?.id !== next.saved?.id;
       if (switchBundle && next.saved) {
         const files = new Map<string, string>();
@@ -1218,25 +1292,21 @@ export function createEditorSourceEditions(
         if (!hash) throw new Error(`Missing ${spec.name} executable.`);
         next.saved = { ...next.saved, [native.hashKey]: hash };
       }
-      await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
-      try {
-        await unchanged(old);
-        const commit = async () => {
-          await opts.beforeCommit?.();
-          await NodeFSP.rename(stage, paths.stateFile);
-        };
-        const commitState = () =>
-          switching && options.community
-            ? options.community.publish(communityId, next.saved, commit, consumed)
-            : commit();
-        if (switchBundle) {
-          await options.beforeEditionSwitch?.(id);
-          await publishDockBundle(next.saved, commitState, !!opts.keepDraft && !restoring);
-        } else await commitState();
-      } catch (error) {
-        await disk.rm(stage, { force: true });
-        throw error;
-      }
+      await writeState(
+        old,
+        next,
+        async (commit) => {
+          const commitState = () =>
+            switching && options.community
+              ? options.community.publish(communityId, next.saved, commit, consumed)
+              : commit();
+          if (switchBundle) {
+            await options.beforeEditionSwitch?.(id);
+            await publishDockBundle(next.saved, commitState, !!opts.keepDraft && !restoring);
+          } else await commitState();
+        },
+        opts.beforeCommit,
+      );
       savedAppsChanged();
       // Before cleanup, so a retired checkout can still hand its history over.
       await track(old, next);
@@ -1245,6 +1315,11 @@ export function createEditorSourceEditions(
       }
     }
 
+    // A sparse checkout lacks the files of the folders it leaves out, so another checkout cannot be
+    // fetched from it. Those editors fetch the pinned source again, under the same rules.
+    const fetchFrom = (checkoutDir: string) =>
+      "sparseRules" in spec && spec.sparseRules ? spec.source : checkoutDir;
+
     async function fetchRepo(stage: string, sourceUrl: string, revision: string) {
       const remote =
         sourceUrl.startsWith("http") && !sourceUrl.endsWith(".git")
@@ -1252,7 +1327,7 @@ export function createEditorSourceEditions(
           : sourceUrl;
       await run(spec, stage, "git", ["init", "--quiet"]);
       // Directories under another license are filtered out before any file is downloaded.
-      const sparseRules = isPnpmEditorSource(spec) ? spec.sparseRules : undefined;
+      const sparseRules = "sparseRules" in spec ? spec.sparseRules : undefined;
       const sparse = !!sparseRules && sourceUrl === spec.source;
       await run(spec, stage, "git", [
         "fetch",
@@ -1538,7 +1613,9 @@ export function createEditorSourceEditions(
                 ? "app/layout.tsx"
                 : spec.id === "openslide"
                   ? "open-slide.config.ts"
-                  : "index.html",
+                  : spec.id === "affine"
+                    ? "src/index.tsx"
+                    : "index.html",
       );
       const index = NodePath.join(scratch ?? NodePath.join(workspace, ".git"), indexName);
       const inspectEnv = scratch
@@ -1583,6 +1660,37 @@ export function createEditorSourceEditions(
         );
       }
 
+      // Without the left-out folders, AFFiNE's install rewrites these, so they are restored
+      // afterwards. The note outlives a killed app, which tells the next run the rewrite is ours.
+      const rewritten = [
+        "tsconfig.json",
+        "tools/revert-update/tsconfig.json",
+        "tools/utils/src/workspace.gen.ts",
+      ];
+      const installNote = NodePath.join(workspace, ".git", "agent-native-installing");
+
+      async function restoreRewritten() {
+        await run(spec, workspace, "git", ["checkout", "--quiet", "HEAD", "--", ...rewritten]);
+        await NodeFSP.rm(installNote, { force: true });
+      }
+
+      async function recoverInstall() {
+        if (spec.id !== "affine" || installing.has(workspace) || !(await exists(installNote)))
+          return;
+        // Someone may have edited one since the app was killed, so keep what is there first.
+        const replaced = await NodeFSP.mkdtemp(
+          NodePath.join(workspace, ".git", "agent-native-replaced-"),
+        );
+        for (const file of rewritten) {
+          await NodeFSP.cp(NodePath.join(workspace, file), NodePath.join(replaced, file)).catch(
+            (error: NodeJS.ErrnoException) => {
+              if (error.code !== "ENOENT") throw error;
+            },
+          );
+        }
+        await restoreRewritten();
+      }
+
       async function checkWorkspace() {
         for (const path of [workspace, NodePath.join(workspace, ".git"), webDir, entryFile]) {
           if (!(await exists(path))) {
@@ -1594,6 +1702,7 @@ export function createEditorSourceEditions(
             `The managed ${spec.name} checkout no longer matches the pinned revision.`,
           );
         }
+        await recoverInstall();
         // Git diff refreshes file timestamps in the index. Keep that refresh private
         // when a reviewed Excalidraw install must preserve even partially staged files.
         const inspect = spec.isolate ? indexed : git;
@@ -2235,6 +2344,61 @@ export function createEditorSourceEditions(
             await disk.rm(outDir, { recursive: true, force: true });
             await NodeFSP.rename(sourceOut, outDir);
             await disk.rm(ngOut, { recursive: true, force: true });
+          } else if (spec.kind === "yarn-workspace" && spec.id === "affine") {
+            // The licensing boundary is the checkout. Refuse to build if a left-out folder appeared.
+            for (const folder of ["packages/backend", "packages/common/native"]) {
+              if ((await exists(NodePath.join(workspace, folder))) !== undefined) {
+                throw new Error(
+                  `${spec.name} source contains a directory that is not MIT licensed.`,
+                );
+              }
+            }
+            const yarn = ".yarn/releases/yarn-4.18.0.cjs";
+            const env = {
+              YARN_ENABLE_IMMUTABLE_INSTALLS: "1",
+              BUILD_TYPE: "stable",
+              PUBLIC_PATH: "/",
+              HUSKY: "0",
+              ELECTRON_SKIP_BINARY_DOWNLOAD: "1",
+              PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1",
+              SENTRYCLI_SKIP_DOWNLOAD: "1",
+            };
+            // Refuse to start if a rewritten file already differs, so nobody's edit is discarded.
+            await recoverInstall();
+            const edited = (
+              await run(spec, workspace, "git", ["diff", "--name-only", "HEAD", "--", ...rewritten])
+            ).trim();
+            if (edited) {
+              throw new Error(
+                `Only regular source files in ${spec.editableRoots.join(" and ")} can be edited (${edited.split("\n")[0]} is not allowed).`,
+              );
+            }
+            await NodeFSP.writeFile(installNote, "");
+            installing.add(workspace);
+            try {
+              await run(
+                spec,
+                workspace,
+                "node",
+                [
+                  yarn,
+                  "workspaces",
+                  "focus",
+                  "@affine/monorepo",
+                  "@affine/web",
+                  "@affine-tools/cli",
+                ],
+                { env, timeout: 900_000 },
+              );
+              await run(spec, workspace, "node", [yarn, "affine", "bundle", "-p", "@affine/web"], {
+                env,
+                timeout: 600_000,
+                ...(latest && { source: { workspace, delta: latest } }),
+              });
+            } finally {
+              await restoreRewritten().finally(() => installing.delete(workspace));
+            }
+            await finalizeWorkspaceDist(spec, NodePath.join(webDir, "dist"), outDir);
           } else if (spec.kind === "yarn-workspace") {
             const yarn = ".yarn/releases/yarn-4.17.1.cjs";
             const env = { YARN_ENABLE_IMMUTABLE_INSTALLS: "1" };
@@ -3099,7 +3263,7 @@ export function createEditorSourceEditions(
       change.signal.throwIfAborted();
       await using temp = await NodeFSP.mkdtempDisposable(NodePath.join(paths.appDir, "reviewed-"));
       const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
-      await fetchRepo(temp.path, repo.workspace, state.active.revision);
+      await fetchRepo(temp.path, fetchFrom(repo.workspace), state.active.revision);
       await writeExcludeAndGuide(temp.path);
       await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
       const stock = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
@@ -4242,10 +4406,12 @@ export function createEditorSourceEditions(
       const untrack = trackLocalModWork(() => true);
       try {
         const sameRevision = state.active.revision === spec.revision;
-        // A sparse checkout may be missing blobs. Otherwise the existing pin is
-        // already local, and replay must also work when upstream is unavailable.
-        const local = sameRevision && !(isPnpmEditorSource(spec) && spec.sparseRules);
-        await fetchRepo(stage, local ? old.workspace : spec.source, spec.revision);
+        // The existing pin is already local, and replay must also work when upstream is unavailable.
+        await fetchRepo(
+          stage,
+          sameRevision ? fetchFrom(old.workspace) : spec.source,
+          spec.revision,
+        );
         await writeExcludeAndGuide(stage);
         const candidate = checkout(nextRef);
         await candidate.saveBasePatchesCopy(base.patches);
@@ -5033,6 +5199,7 @@ export function createEditorSourceEditions(
         id !== "openslide" &&
         id !== "opendaw" &&
         id !== "actual-budget" &&
+        id !== "affine" &&
         id !== "pireel"
       ) {
         if (!fallback) {
@@ -5139,7 +5306,7 @@ export function createEditorSourceEditions(
             NodePath.join(paths.appDir, "original-"),
           );
           const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
-          await fetchRepo(temp.path, repo.workspace, state.active.revision);
+          await fetchRepo(temp.path, fetchFrom(repo.workspace), state.active.revision);
           await writeExcludeAndGuide(temp.path);
           await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
           const root = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
@@ -5267,8 +5434,16 @@ export function createEditorSourceEditions(
           if (verified) failedSelections.delete(id);
           else warn(edition.id + ":" + edition.digest);
         }
-        if (verified && edition === state.previous && state.saved && !isStock(state, edition))
-          await options.community?.checkFallback(communityId, edition, state.saved);
+        if (verified && edition === state.previous && state.saved && !isStock(state, edition)) {
+          try {
+            await options.community?.checkFallback(communityId, edition, state.saved);
+          } catch (error) {
+            if (!isBlockedMod(error) && !isModCheckUnavailable(error)) throw error;
+            // Skip a withdrawn backup. With no original, let Get fetch one.
+            const original = await originalDist(state);
+            return original && { ...original, original: true };
+          }
+        }
         if (
           !passive &&
           verified &&
@@ -5315,6 +5490,7 @@ export function createEditorSourceEditions(
         return { workspace, node: await node };
       },
       proposalHost,
+      repairUninstall,
       sweepLeftovers,
       adapt: async (request: AdaptationRequest): ReturnType<typeof adaptSource> => {
         const existing = await read();
@@ -5463,12 +5639,13 @@ export function createEditorSourceEditions(
       ensureOriginal,
       activeDist: (passive = false) =>
         native && !passive ? serial(id, () => activeDist()) : activeDist(passive),
-      async modVersion(previous = false) {
-        const state = await read();
+      async modVersion(previous = false, storedOnly = false) {
+        const state = storedOnly ? await readStored() : await read();
         const version = previous ? state?.previous : state?.saved;
         return state && version && !isStock(state, version) ? version.id : undefined;
       },
-      savedModVersion: async () => (await read())?.saved,
+      // Called inside ledger recovery. Never recursively start a repair.
+      savedModVersion: async () => (await readStored())?.saved,
       async phoneVersion() {
         return (await read())?.saved?.id;
       },
@@ -5508,7 +5685,7 @@ export function createEditorSourceEditions(
     }
     const signal = opts?.signal;
     if (signal?.aborted) return Promise.reject(signal.reason);
-    const prev = queues.get(id) ?? Promise.resolve();
+    const prev = queues.get(id) ?? initialRepair(id);
     const sweep = !swept.has(id);
     swept.add(id);
     const next = prev
@@ -5736,7 +5913,8 @@ export function createEditorSourceEditions(
       originalInFlight.set(id, { controller, promise });
       return promise;
     },
-    modVersion: (id: string, previous = false) => appManager(id).modVersion(previous),
+    modVersion: (id: string, previous = false, storedOnly = false) =>
+      appManager(id).modVersion(previous, storedOnly),
     savedModVersion: (id: string) => appManager(id).savedModVersion(),
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),

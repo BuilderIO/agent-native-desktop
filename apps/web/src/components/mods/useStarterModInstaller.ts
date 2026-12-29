@@ -9,7 +9,8 @@ import {
   type DispatchStarterSetupId,
   type DispatchStarterSetupOverrides,
 } from "@agent-native/shell";
-import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useRouter } from "@tanstack/react-router";
 import { runModInstall } from "../launcher/modInstall";
 import { msg } from "gt-react";

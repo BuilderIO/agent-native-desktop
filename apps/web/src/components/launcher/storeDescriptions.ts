@@ -255,6 +255,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "figcraft-check-tap-zones": msg(
     "Highlight undersized prototype hotspots and overlapping hit areas in Dev Mode.",
   ),
+  "figcraft-explode-layers": msg(
+    "Tilt the current frame in 3D on the canvas and spread its layers with soft shadows to inspect and select buried layers without changing the document. Shift+U does the same as Shift+3, for Mac keyboard layouts where Shift+3 already has another job (Hungarian, Bulgarian – Standard, Canadian – PC, Thai – Pattachote, Polish – QWERTZ and Dvorak – Left-Handed).",
+  ),
   "excalidraw-code": msg(
     "Choose Code window, paste your code and pick a language. Double-click the block to edit it again.",
   ),
@@ -568,6 +571,9 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   opendaw: msg(
     "openDAW is a free, open-source desktop digital audio workstation built as an alternative to Ableton Live, Logic Pro and GarageBand. Arrange multitrack clips, edit melodies in the piano roll, and mix built-in synthesizers, samplers and mastering effects with a 48 kHz WebAssembly AudioWorklet engine.",
   ),
+  affine: msg(
+    "AFFiNE is an open-source, privacy-focused workspace for docs, whiteboards and databases. This edition keeps a local workspace on your device.",
+  ),
   "actual-budget": msg(
     "Give each category a monthly amount and see what rolls over. Import a YNAB budget or start with the built-in demo.",
   ),
@@ -598,14 +604,50 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   helio: msg(
     "Helio is a free, open-source linear music sequencer and piano roll alternative to FL Studio and Logic Pro for sketching melodies and harmonic arrangements. Organize multi-track MIDI ideas with real-time scale highlighting and built-in versioning inside an isolated Apple silicon profile.",
   ),
+  kdenlive: msg(
+    "Kdenlive is a free, open-source multitrack video editor. Save first so the optional mods can trim pauses or make a vertical video from a copy of your last saved project.",
+  ),
+  shotcut: msg(
+    "Shotcut is a free, open-source video editor. Save first so the optional mods can trim pauses or make a vertical video from a copy of your last saved project.",
+  ),
+  gimp: msg(
+    "GIMP is a free, open-source photo editor and graphic design alternative to Adobe Photoshop. Retouch images with layers, masks, non-destructive filters and batch scripts in a separate workspace on your Mac.",
+  ),
+  inkscape: msg(
+    "Inkscape is a free, open-source vector drawing app and alternative to Adobe Illustrator. Create logos, icons, diagrams and multipage SVG artwork with live path tools and clean PDF export.",
+  ),
+  "material-maker": msg(
+    "Material Maker is a free, open-source material authoring app and alternative to Substance 3D Designer. Connect pattern and noise blocks to design textures with live 3D previews and exports for Godot, Unity and Unreal.",
+  ),
+  frescobaldi: msg(
+    "Frescobaldi is a free, open-source text editor for writing LilyPond sheet music as an alternative to Sibelius. Type scores with syntax highlighting, a Score Wizard and a linked PDF preview beside your text.",
+  ),
   audacity: msg(
     "Audacity is a free, open-source multitrack audio editor and recorder built as an alternative to Adobe Audition and GarageBand. Trim clips, shape waveforms and apply built-in effects offline inside a sandboxed Apple silicon workspace with external plug-ins and cloud sharing off.",
   ),
   mixxx: msg(
     "Mixxx is a free, open-source DJ performance suite built as an alternative to Serato DJ, Rekordbox and Traktor. Beatmatch across dual decks with live waveforms, cue points, loops and BPM sync in a dedicated offline library.",
   ),
+  libreoffice: msg(
+    "LibreOffice is a free, open-source office suite and an alternative to Microsoft Excel and Word for spreadsheets, documents and presentations. Work locally with Calc, Writer, Impress and Draw on ODF and Office formats inside an isolated Apple silicon profile.",
+  ),
+  freecad: msg(
+    "FreeCAD is a free, open-source parametric 3D CAD modeler and an alternative to SOLIDWORKS for mechanical parts, assemblies and CAM toolpaths. Edit constrained sketches, feature histories and STEP or STL exports locally inside an isolated Apple silicon profile.",
+  ),
+  thunderbird: msg(
+    "Thunderbird is a free, open-source desktop email, calendar and RSS client, an alternative to Gmail and Outlook for managing multiple accounts locally. Organize mail across IMAP folders, schedules and address books inside a separate profile that never opens or changes your existing Thunderbird mail.",
+  ),
+  zettlr: msg(
+    "Zettlr is a free, open-source Markdown editor and an alternative to Typora for notes, technical writing and academic papers. Organize folders of plain Markdown files with Zettelkasten links, Zotero citations and Pandoc exports inside an isolated Apple silicon profile.",
+  ),
+  mucommander: msg(
+    "muCommander is a free, open-source dual-pane file manager and an alternative to Finder for fast keyboard-driven file transfers. Browse local folders, ZIP archives and remote SFTP or SMB servers side by side inside an isolated Apple silicon profile.",
+  ),
   syncthing: msg(
     "Syncthing is an open-source, peer-to-peer file sync tool and a private alternative to Dropbox and iCloud Drive that keeps folders updated directly between your devices. Transfers are encrypted, and nothing is shared or announced on the network until you add folders yourself.",
+  ),
+  dbgate: msg(
+    "DbGate is an open-source database client for PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and MongoDB, an alternative to DBeaver and TablePlus. Browse and edit table data, write SQL with autocomplete and export results, with connections saved in a private folder on your Mac.",
   ),
   memos: msg(
     "Memos is an open-source quick-capture notebook, a lightweight alternative to Apple Notes and Obsidian for short thoughts, snippets and daily logs. Tag entries with hashtags, attach files and search everything instantly in a private local database with no server to host.",
@@ -740,6 +782,12 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   "jsoncrack-find-outliers": msg(
     "Right-click an array to jump to objects with missing keys or inconsistent value types. Press Escape to clear.",
   ),
+  "dbgate-confirm-writes": msg(
+    "Ask before DROP, TRUNCATE, or an UPDATE or DELETE without WHERE runs from a query.",
+  ),
+  "dbgate-explain-plan": msg(
+    "Read the plan for a single SELECT on PostgreSQL, MySQL, MariaDB or SQLite without running it.",
+  ),
   "openclaw-prompt-preflight": msg("Spot a risky action in your prompt before it runs."),
   "openclaw-session-brief-export": msg(
     "Take a clean summary of this session into another workspace.",
@@ -796,6 +844,33 @@ const descriptions: Readonly<Record<string, string | Msg>> = {
   ),
   "musescore-check-page-turns": msg(
     "Inspect laid-out page boundaries across your score or instrumental part and flag every page turn that lacks enough trailing and leading rest (or has a note tied across the break). Open Plugins > Check page turns, pick your minimum rest in beats, and jump straight to each tight page break with native selection without editing the score. Turn it off anytime to remove the QML plugin cleanly.",
+  ),
+  firefox: msg(
+    "Firefox is a free, open-source web browser built around privacy and Reader View. Browse in a dedicated profile that stays completely separate from any Firefox bookmarks, tabs or settings you already have.",
+  ),
+  chartdb: msg(
+    "ChartDB is an open-source database diagram editor for mapping tables, relationships and SQL schemas locally. Paste SQL or build tables visually, organize them by color and export SQL without an account.",
+  ),
+  mazanoke: msg(
+    "MAZANOKE is an open-source image optimizer that shrinks and converts batches of photos directly on your Mac. Adjust quality, limit dimensions and convert JPG, PNG, WebP, HEIC or ICO files offline with nothing uploaded.",
+  ),
+  jan: msg(
+    "Jan is an open-source desktop AI chat app for running local open-weight models offline or connecting cloud providers with your own API key. Organize documents into projects and keep chats in a dedicated profile separate from any existing Jan install.",
+  ),
+  emdash: msg(
+    "Emdash is an open-source desktop workspace for running coding agents in parallel, giving each task its own isolated Git worktree, diff view and pull request flow. It runs the verified official Apple silicon release in a separate profile.",
+  ),
+  yogurt: msg(
+    "Yogurt is a local-first meeting recorder and note taker that captures calls, transcribes audio and writes summaries on your Mac without an account or meeting bot. Import past Granola notes and keep every recording and model in a separate profile.",
+  ),
+  opensky: msg(
+    "Opensky is an open-source desktop screen and voice assistant that can click, type and navigate apps on your Mac using a private local vision model, an API key or ChatGPT. Built-in commands work offline in an isolated profile.",
+  ),
+  invokeai: msg(
+    "InvokeAI is an open-source image generation studio with a prompt workspace and a layered canvas for inpainting, outpainting and local refinements. Every saved image carries its generation settings, and all runtimes and models stay in an isolated profile.",
+  ),
+  cap: msg(
+    "Cap is an open-source screen recorder and Studio editor for capturing walkthroughs, trimming clips, adding blur masks and exporting high-resolution video locally on your Mac. Recordings and settings stay in a separate profile.",
   ),
 };
 // Mac App Store style key features: a few scannable lines per app, shown under its overview.
@@ -1311,6 +1386,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Smooth pan and zoom for large outlines"),
     msg("Configurable initial depth and shareable interactive pages"),
   ],
+  dbgate: [
+    msg("PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and MongoDB connections"),
+    msg("Table browsing, filtering and row editing"),
+    msg("SQL editor with autocomplete and query history"),
+    msg("Data export to CSV and JSON"),
+  ],
   jsoncrack: [
     msg("Interactive node graphs for JSON, YAML, CSV and XML"),
     msg("JSONPath querying to isolate nested fields quickly"),
@@ -1350,6 +1431,12 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Private local Desktop project storage with portable .odb bundle exports"),
     msg("Built locally from pinned AGPL-3.0-or-later source with zero telemetry"),
     msg("Optional Strip silence mod and direct agent edits"),
+  ],
+  affine: [
+    msg("Write block-based docs with links, tags and folders"),
+    msg("Turn any doc into an edgeless whiteboard"),
+    msg("Organize rows in table and Kanban databases"),
+    msg("Import Markdown, Notion and Obsidian files"),
   ],
   "actual-budget": [
     msg("Monthly envelopes with balances that carry forward"),
@@ -1428,6 +1515,18 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
       "Optional Arpeggio patterns mod fills the Arpeggiate menu with five ready-to-play patterns",
     ),
   ],
+  kdenlive: [
+    msg("Edit video and audio on a multitrack timeline"),
+    msg("Optional mods cut silent pauses or make a vertical copy"),
+    msg("Keep your open timeline unchanged while the mods work on a copy"),
+    msg("Open the new project with File > Open to review the changes"),
+  ],
+  shotcut: [
+    msg("Cut, trim and layer video and audio on a timeline"),
+    msg("Optional mods cut silent pauses or make a vertical copy"),
+    msg("Keep your open timeline unchanged while the mods work on a copy"),
+    msg("Open the new project with File > Open to review the changes"),
+  ],
   audacity: [
     msg("Edit multitrack waveforms with non-destructive clip trimming and snapping"),
     msg("Import and export WAV, FLAC, MP3 and Ogg Vorbis audio locally"),
@@ -1441,6 +1540,114 @@ const bullets: Readonly<Record<string, readonly string[]>> = {
     msg("Organize offline crates and playlists separate from your personal music library"),
     msg("Supports standard USB MIDI DJ controllers and built-in deck effects"),
     msg("Optional Classic meters and Larger controls mods for readable booth setups"),
+  ],
+  firefox: [
+    msg("Fast, independent browsing with Enhanced Tracking Protection"),
+    msg("Built-in Reader View for distraction-free articles"),
+    msg("Separate browser profile that never touches your personal Firefox"),
+    msg("Runs the verified official Mozilla release on your Mac"),
+  ],
+  chartdb: [
+    msg("Import existing schemas from SQL and edit tables visually"),
+    msg("Map table relationships and group schemas by color"),
+    msg("Export clean SQL, DBML, JSON, PNG or SVG locally"),
+    msg("Saves diagrams in your private desktop folder with no account needed"),
+  ],
+  mazanoke: [
+    msg("Shrink batches of JPG, PNG, WebP, HEIC and ICO images locally"),
+    msg("Control output quality and maximum width or height"),
+    msg("Compare file size savings and download images individually or together"),
+    msg("Runs offline with no sign-up and no uploads"),
+  ],
+  jan: [
+    msg("Run local open-weight models offline or connect your own cloud API keys"),
+    msg("Browse Jan Hub with memory fit indicators for your Mac"),
+    msg("Upload documents into Projects so every chat can reference the same files"),
+    msg("Separate data folder that never touches an existing Jan install"),
+  ],
+  emdash: [
+    msg("Give each coding task its own Git worktree, terminal and diff panel"),
+    msg("Run installed coding agents side by side without editing the same files"),
+    msg("Review branch changes and open pull requests from one workspace"),
+    msg("Runs the verified official Apple silicon release in a separate profile"),
+  ],
+  yogurt: [
+    msg("Record live calls or import audio files without a bot joining meetings"),
+    msg("Transcribe speech and generate local summaries with no account needed"),
+    msg("Bring over existing Granola history via CSV or direct import"),
+    msg("Keeps recordings, database and downloaded models in a separate profile"),
+  ],
+  opensky: [
+    msg("Drive Mac apps by voice or text with on-device speech recognition"),
+    msg("Choose a local vision model, your own API key or ChatGPT"),
+    msg("Run built-in desktop commands offline before connecting any model"),
+    msg("Runs the verified official Apple silicon release in a separate profile"),
+  ],
+  invokeai: [
+    msg("Generate images from a prompt workspace or node workflow locally"),
+    msg("Paint masks to inpaint, outpaint and refine selected areas on layers"),
+    msg("Recall prompts, seeds and model settings saved inside generated files"),
+    msg("Keeps the Python runtime, models and outputs in a separate profile"),
+  ],
+  cap: [
+    msg("Record screen, camera and microphone locally in Studio Mode"),
+    msg("Trim clips, split scenes and add blur masks before exporting video"),
+    msg("Export up to 4K locally or share links when signed in"),
+    msg("Keeps recordings and settings in a separate profile on your Mac"),
+  ],
+  gimp: [
+    msg("Edit photos with layers, masks, selections and color curves"),
+    msg("Apply and adjust non-destructive filters inside XCF projects"),
+    msg("Automate repetitive image edits with built-in plug-ins and scripts"),
+    msg("Open and export PNG, JPEG, WebP, TIFF and layered PSD files"),
+  ],
+  inkscape: [
+    msg("Draw scalable logos, icons and diagrams directly in standard SVG"),
+    msg("Combine, cut and reshape paths with non-destructive live effects"),
+    msg("Organize multiple artboards in one file and export individual pages"),
+    msg("Trace flat artwork into editable vector shapes and export print PDFs"),
+  ],
+  "material-maker": [
+    msg("Design procedural textures by connecting pattern and noise blocks"),
+    msg("Inspect materials flat and wrapped on a 3D model as you edit"),
+    msg("Start quickly from a built-in library of reusable patterns and materials"),
+    msg("Export finished texture maps for Godot, Unity, Unreal and Blender"),
+  ],
+  frescobaldi: [
+    msg("Write LilyPond scores with syntax highlighting and auto-completion"),
+    msg("Jump between a note on the page and its line of text with Point and Click"),
+    msg("Set up instruments, clefs and staves quickly with the Score Wizard"),
+    msg("Manage full scores and linked player parts from plain-text files"),
+  ],
+  libreoffice: [
+    msg("Full Calc spreadsheet formulas, pivot tables and charts alongside Writer documents"),
+    msg("Opens and saves ODF files as well as XLSX, DOCX, PPTX and PDF exports"),
+    msg("Runs completely offline with no subscription or cloud account required"),
+    msg("Isolated user profile keeps your personal LibreOffice setup untouched"),
+  ],
+  freecad: [
+    msg("Constrained 2D sketches that drive parametric 3D solids and assemblies"),
+    msg("Built-in TechDraw engineering sheets and CAM toolpath generation"),
+    msg("Imports and exports STEP, IGES, STL, OBJ and DXF fabrication files"),
+    msg("Isolated configuration and data folders on Apple silicon Macs with macOS 15+"),
+  ],
+  thunderbird: [
+    msg("Unified inbox for multiple IMAP, POP and Exchange mail accounts"),
+    msg("Built-in calendar, tasks, address book and RSS feed reader in one window"),
+    msg("Local full-text search, message filters and OpenPGP encryption support"),
+    msg("Launches in a separate profile without opening or modifying existing mail"),
+  ],
+  zettlr: [
+    msg("Clean Markdown editing for local folders of notes, drafts and manuscripts"),
+    msg("Zettelkasten wiki links, tags and instant full-text search across workspaces"),
+    msg("Built-in citation support for BibTeX, CSL JSON and Zotero libraries"),
+    msg("Isolated data folder keeps your personal Zettlr settings separate"),
+  ],
+  mucommander: [
+    msg("Side-by-side dual panes for copying, moving and comparing folders by keyboard"),
+    msg("Browse inside ZIP, TAR, GZIP and 7Z archives as regular folders"),
+    msg("Connect directly to FTP, SFTP, SMB, NFS, HTTP and S3 remote storage"),
+    msg("Isolated preferences and cache folders separate from any existing install"),
   ],
 };
 // A caveat that must stay visible beside the listing, such as an unofficial build or a required account.
@@ -1465,6 +1672,9 @@ const notes: Readonly<Record<string, string>> = {
   ),
   pireel: msg(
     "Unofficial local build from Pireel’s pinned AGPL-3.0-only source, not made or endorsed by Pireel’s authors. AI chat, transcription and generation are not included. Uploads are limited to 100 MiB each. Only a small set of Google Fonts loads offline, and sound effects, background removal and strong noise reduction are unavailable.",
+  ),
+  affine: msg(
+    "Unofficial local build of AFFiNE’s web edition. AI, sync, sharing and sign-in are unavailable. Your docs stay on this computer if you remove the app.",
   ),
   "actual-budget": msg(
     "Unofficial local build of Actual Budget. Bank connections and server sync are unavailable. Export a backup before removing the app.",
@@ -1537,11 +1747,44 @@ const notes: Readonly<Record<string, string>> = {
   helio: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary or extra sound packs. Not endorsed by Helio.",
   ),
+  kdenlive: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary and no speech models. Not endorsed by KDE.",
+  ),
+  shotcut: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary. Not endorsed by Meltytech.",
+  ),
+  gimp: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0-or-later) with no modified files. Not endorsed by the GIMP Team.",
+  ),
+  inkscape: msg(
+    "Runs the verified official Apple silicon release (GPL-2.0-or-later) with no modified files. Not endorsed by the Inkscape Project.",
+  ),
+  "material-maker": msg(
+    "Runs the verified official macOS release (MIT) with no modified files. Not endorsed by Rodz Labs.",
+  ),
+  frescobaldi: msg(
+    "Runs the verified official Apple silicon release (GPL-2.0-or-later) with no modified files. Install LilyPond separately to engrave PDFs. Not endorsed by Frescobaldi.",
+  ),
   audacity: msg(
     "Runs the verified official Apple silicon release (GPL-3.0) inside a macOS sandbox with external plug-ins and network access off. Not endorsed by Muse Group.",
   ),
   mixxx: msg(
     "Runs the verified official Apple silicon release (GPL-2.0-or-later) with no modified binary. Not endorsed by the Mixxx Development Team.",
+  ),
+  libreoffice: msg(
+    "Runs the verified official Apple silicon release (MPL-2.0) with no modified binary. Not endorsed by The Document Foundation.",
+  ),
+  freecad: msg(
+    "Requires an Apple silicon Mac with macOS 15 or later. Runs the verified official release (LGPL-2.1-or-later) with no modified binary. Not endorsed by The FreeCAD Project Association.",
+  ),
+  thunderbird: msg(
+    "Runs the verified official macOS release (MPL-2.0) with no modified binary in a separate profile. Not endorsed by Mozilla or MZLA Technologies.",
+  ),
+  zettlr: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0-only) with no modified binary. Not endorsed by Hendrik Erz or the Zettlr project.",
+  ),
+  mucommander: msg(
+    "Runs the verified official Apple silicon release (GPL-3.0-or-later) with no modified binary. Not endorsed by the muCommander project.",
   ),
   "code-server": msg(
     "Unofficial local edition powered by coder/code-server, not affiliated with Microsoft or Coder. Microsoft Marketplace and account sign-in are not included.",
@@ -1577,6 +1820,31 @@ const notes: Readonly<Record<string, string>> = {
   ),
   storybook: msg(
     "Connects only to a local Storybook server you start yourself. Never scans ports or runs project scripts automatically.",
+  ),
+  firefox: msg(
+    "Runs the verified official Mozilla release (MPL-2.0) in a separate profile with no modified binary. Not endorsed by Mozilla.",
+  ),
+  chartdb: msg(
+    "Runs locally in a private tab with no account sign-in, cloud prompts or analytics.",
+  ),
+  mazanoke: msg("Processes every image locally in your private tab with no network uploads."),
+  jan: msg(
+    "Runs the verified official release (Apache-2.0) in a separate data folder with no modified binary. Not endorsed by Jan.",
+  ),
+  emdash: msg(
+    "Runs the verified official Apple silicon release (Apache-2.0) in a separate profile with no modified binary. Requires macOS 13 or later. Not endorsed by Emdash.",
+  ),
+  yogurt: msg(
+    "Runs the verified official Apple silicon release (MIT) in a separate profile with no modified binary. Requires macOS 14.4 or later. First launch downloads local models. Not endorsed by Yogurt.",
+  ),
+  opensky: msg(
+    "Runs the verified official Apple silicon release (MIT) in a separate profile with no modified binary. Requires macOS 13 or later. Not endorsed by Opensky.",
+  ),
+  invokeai: msg(
+    "Runs the verified official Apple silicon launcher (Apache-2.0) in a separate profile with no modified binary. Requires macOS 11 or later. Not endorsed by InvokeAI.",
+  ),
+  cap: msg(
+    "Runs the verified official Apple silicon release (AGPL-3.0) in a separate profile with no modified binary. Requires macOS 12.3 or later. Cap’s official desktop build requires a paid license for work or commercial use. Not endorsed by Cap.",
   ),
 };
 // One line for rows, featured cards and detail headers. `descriptions` keeps the longer text.

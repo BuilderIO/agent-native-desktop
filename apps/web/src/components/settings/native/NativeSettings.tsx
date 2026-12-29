@@ -1,6 +1,6 @@
 import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { useState, useSyncExternalStore } from "react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { useEnvironmentQuery } from "../../../state/query";
@@ -10,7 +10,7 @@ import type {
   DesktopWorkspaceMetadata,
   NativePermission,
   NativePermissionList,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { m, type MessageResolver } from "../../../i18n/messages";
 import { useClientSettings } from "../../../hooks/useSettings";
 import { Button } from "../../ui/button";

@@ -9,6 +9,7 @@ import * as NodePath from "node:path";
 import { expect, it, vi } from "vite-plus/test";
 import { sourceModKey } from "./SourceModPackage.ts";
 import { simpleSidebar } from "./PackagedT3.ts";
+import { serverEntry } from "./T3Server.ts";
 import { preimages } from "./modPreimages.ts";
 import { createSourceEditions } from "./SourceEditions.ts";
 import { createCommunitySafety, patchSha } from "./CommunitySafety.ts";
@@ -101,6 +102,7 @@ async function setup(
   for (const [path, text] of Object.entries(files)) {
     await NodeFSP.mkdir(NodePath.dirname(NodePath.join(origin, path)), { recursive: true });
     await NodeFSP.writeFile(NodePath.join(origin, path), text);
+    if (path.endsWith("/vp")) await NodeFSP.chmod(NodePath.join(origin, path), 0o755);
   }
   git(origin, "init", "--quiet");
   git(origin, "commit", "--quiet", "--allow-empty", "--no-gpg-sign", "-m", "older history");
@@ -132,6 +134,26 @@ async function setup(
   const localGit = (...args: string[]) => git(cwd, ...args);
   return { engine, cwd, css, pin, update, localGit };
 }
+
+it("builds an edition's own server only when a change leaves apps/web", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "t3 editions "),
+  );
+  const tool = '#!/bin/sh\nset -eu\nmkdir "$3"\necho server > "$3/bin.mjs"\n';
+  const { engine } = await setup(root.path, "body {}\n", {
+    "apps/server/src/Flag.ts": "export const stock = true;\n",
+    "apps/server/node_modules/.bin/vp": tool,
+    "apps/server/node_modules/vite-plus/package.json": '{"bin":{"vp":"./bin/vp"}}',
+    "apps/server/node_modules/vite-plus/bin/vp": tool,
+  });
+  await engine.preview(await engine.apply(addition(), true));
+  const webOnly = await engine.save();
+  await expect(NodeFSP.stat(serverEntry(webOnly))).rejects.toMatchObject({ code: "ENOENT" });
+  await engine.preview(await engine.apply(addition("apps/server/src/Mod.ts")));
+  const full = await engine.save();
+  expect(await NodeFSP.readFile(serverEntry(full), "utf8")).toBe("server\n");
+  expect(await engine.current()).toBe(full);
+});
 
 it("retains the reviewed build and replays added and edited files through discard and rollback", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
@@ -257,7 +279,7 @@ it("rejects mixed, out-of-scope and link edits before writing files or executing
     expect(await engine.diff()).toBe("");
   }
   await NodeFSP.symlink(css, NodePath.join(cwd, file));
-  await expect(engine.preview()).rejects.toThrow("regular web source");
+  await expect(engine.preview()).rejects.toThrow("regular source");
   await NodeFSP.unlink(NodePath.join(cwd, file));
   await NodeFSP.writeFile(NodePath.join(cwd, "apps/web/.env.local"), "VITE_MODE=test");
   await expect(engine.preview()).rejects.toThrow("outside");
@@ -747,34 +769,35 @@ function sourceOf(patches: readonly string[]) {
   );
 }
 
-it("removes either of two shipped T3 mods while the other stays", async () => {
-  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-pair-"));
-  const mods = await Promise.all(
-    ["agent-inbox", "simple-sidebar"].map(async (id) => ({
-      id,
-      name: id,
-      patch: await NodeFSP.readFile(
-        new URL(`../../../../agent-native/upstream/mods/t3/${id}/changes.patch`, import.meta.url),
-        "utf8",
-      ),
-    })),
-  );
-  const patches = mods.map((mod) => mod.patch);
-  const { engine } = await setup(root.path, undefined, sourceOf(patches));
-  const { signal } = new AbortController();
-  for (const [i, mod] of mods.entries()) {
-    await engine.applyReviewed({ operation: "install", patches: [mod], signal });
-    expect(await engine.installedPatches(patches)).toEqual(patches.slice(0, i + 1));
-  }
-  for (const [i, mod] of mods.entries()) {
-    const other = mods[1 - i]!;
-    const change = { patches: [mod], installed: [other.patch], signal };
+it.each([0, 1])(
+  "removes either of two shipped T3 mods while the other stays (%i)",
+  async (removed) => {
+    await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "t3-pair-"));
+    const mods = await Promise.all(
+      ["agent-inbox", "simple-sidebar"].map(async (id) => ({
+        id,
+        name: id,
+        patch: await NodeFSP.readFile(
+          new URL(`../../../../agent-native/upstream/mods/t3/${id}/changes.patch`, import.meta.url),
+          "utf8",
+        ),
+      })),
+    );
+    const patches = mods.map((mod) => mod.patch);
+    const { engine } = await setup(root.path, undefined, sourceOf(patches));
+    const { signal } = new AbortController();
+    for (const [i, mod] of mods.entries()) {
+      await engine.applyReviewed({ operation: "install", patches: [mod], signal });
+      expect(await engine.installedPatches(patches)).toEqual(patches.slice(0, i + 1));
+    }
+    const other = mods[1 - removed]!;
+    const change = { patches: [mods[removed]!], installed: [other.patch], signal };
     await engine.applyReviewed({ ...change, operation: "remove" });
     expect(await engine.installedPatches(patches)).toEqual([other.patch]);
     await engine.applyReviewed({ operation: "undo", patches: [], signal });
     expect(await engine.installedPatches(patches)).toEqual(patches);
-  }
-});
+  },
+);
 
 it("recovers an exact interrupted install on restart but never cleans a later user edit", async () => {
   await using root = await NodeFSP.mkdtempDisposable(
@@ -1453,6 +1476,75 @@ it("drops only the removed linked patch and rejects undo after withdrawal", asyn
   await safety.assertAllowed("t3");
   await expect(app.rollback()).rejects.toThrow("blocked");
 });
+
+it("repairs an old T3 uninstall with only the separate installed list", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "old-t3-"));
+  const { engine, pin } = await setup(root.path);
+  const installed = [];
+  for (const raw of [addition("apps/web/src/Lower.ts"), addition()]) {
+    const patch = await engine.apply(raw, true);
+    await engine.preview(patch);
+    await engine.save();
+    installed.push({
+      app: "t3",
+      sha: patchSha(raw),
+      finalSha: patchSha(patch),
+      title: "Theme",
+      edition: await engine.phoneVersion(),
+    });
+  }
+  await engine.applyReviewed({
+    operation: "remove",
+    patches: [{ id: "theme", name: "Theme", patch: addition() }],
+    signal: new AbortController().signal,
+  });
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, "community-mods.json"),
+    JSON.stringify({ installed, pending: {} }),
+  );
+  const safety = createCommunitySafety(root.path, async () => ({
+    status: 200,
+    json: { revoked: [patchSha(addition())] },
+  }));
+  const failing = createSourceEditions(root.path, pin, undefined, {
+    ...safety,
+    publish: async () => {
+      throw new Error("repair failed");
+    },
+  });
+  await expect(failing.phoneVersion()).resolves.toBeDefined();
+  await expect(safety.assertAllowed("t3")).rejects.toThrow("blocked");
+  const cold = createSourceEditions(root.path, pin, undefined, safety);
+  expect((await cold.personalEdition()).origins?.map((row) => row.sha)).toEqual([
+    installed[0]!.sha,
+  ]);
+  await safety.assertAllowed("t3");
+  await expect(cold.rollback()).rejects.toThrow("blocked");
+});
+it("drops a normalized bottom layer only when its entire change was removed", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "bottom-"));
+  const { pin } = await setup(root.path);
+  let revoked: string[] = [];
+  const safety = createCommunitySafety(root.path, async () => ({ status: 200, json: { revoked } }));
+  const app = createSourceEditions(root.path, pin, undefined, safety);
+  const patches = [addition(), addition("apps/web/src/Middle.ts"), addition("apps/web/src/Top.ts")];
+  for (const raw of patches) {
+    const patch = await app.apply(raw, true);
+    await safety.begin("t3", { sha: patchSha(raw), finalSha: patchSha(patch), title: "Theme" });
+    await app.preview(patch);
+    await app.save();
+  }
+  await app.applyReviewed({
+    operation: "remove",
+    patches: [{ id: "theme", name: "Theme", patch: addition() }],
+    signal: new AbortController().signal,
+  });
+  revoked = [patchSha(addition())];
+  await safety.assertAllowed("t3");
+  expect((await app.personalEdition()).origins?.map((row) => row.sha)).toEqual(
+    patches.slice(1).map(patchSha),
+  );
+});
 it("preserves the origin of a partially removed linked patch", async () => {
   await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "partial-"));
   const { pin, css } = await setup(root.path);
@@ -1547,6 +1639,101 @@ it.each([
   expect((await updated.personalEdition()).patch).toContain("export const local");
 });
 
+it("restores the older local edit after a different Personal Apps version", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "local-after-account-"),
+  );
+  const { engine, pin, css } = await setup(root.path);
+  await NodeFSP.writeFile(css, "body { color: teal; }\n");
+  await engine.preview(await engine.diff());
+  await engine.save();
+  const [local] = (await engine.checkpoints()).checkpoints;
+  await engine.restoreCheckpoint("original");
+  await NodeFSP.writeFile(css, "body { color: red; }\n");
+  await engine.preview(await engine.diff());
+  await engine.save();
+  const account = await engine.personalEdition();
+  await engine.restoreCheckpoint("original");
+  await engine.restorePersonal(account, "");
+  await engine.restoreCheckpoint(local!.id);
+  const [restored] = (await engine.checkpoints()).checkpoints;
+  await engine.restoreCheckpoint("original");
+  const safety = createCommunitySafety(root.path, async () => ({
+    status: 200,
+    json: { revoked: [] },
+  }));
+  const updated = createSourceEditions(root.path, pin, undefined, safety);
+  await updated.restoreCheckpoint(restored!.id);
+  expect(await NodeFSP.readFile(css, "utf8")).toContain("teal");
+});
+
+it("checks each layer of a legacy account restore matching an older untracked local tree", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(
+    NodePath.join(NodeOS.tmpdir(), "same-account-"),
+  );
+  const { engine, pin } = await setup(root.path);
+  let first = "";
+  for (const file of ["Footer", "Help"]) {
+    const patch = await engine.apply(addition("apps/web/src/" + file + ".ts"), true);
+    first ||= patchSha(patch);
+    await engine.preview(patch);
+    await engine.save();
+  }
+  const account = await engine.personalEdition();
+  await engine.restoreCheckpoint("original");
+  await engine.restorePersonal(account, "");
+  const [target] = (await engine.checkpoints()).checkpoints;
+  await engine.restoreCheckpoint("original");
+  const safety = createCommunitySafety(root.path, async () => ({
+    status: 200,
+    json: { revoked: [first] },
+  }));
+  const updated = createSourceEditions(root.path, pin, undefined, safety);
+  await expect(updated.restoreCheckpoint(target!.id)).rejects.toThrow(/verified|blocked/);
+  expect((await updated.personalEdition()).patch).toBe("");
+});
+it.each(["legacy account", "pruned linked"])(
+  "refuses a %s stack with missing per-mod history",
+  async (kind) => {
+    await using root = await NodeFSP.mkdtempDisposable(
+      NodePath.join(NodeOS.tmpdir(), "legacy-stack-"),
+    );
+    const { engine, pin } = await setup(root.path);
+    for (const file of ["Footer", "Help"]) {
+      const patch = await engine.apply(addition("apps/web/src/" + file + ".ts"), true);
+      await engine.preview(patch);
+      await engine.save();
+    }
+    let [target] = (await engine.checkpoints()).checkpoints;
+    if (kind === "legacy account") {
+      const account = await engine.personalEdition();
+      // A second machine knows only the combined patch.
+      const other = createSourceEditions(NodePath.join(root.path, "recipient"), pin);
+      await other.ensureTools(async () => true);
+      await other.prepare();
+      await other.restorePersonal(account, "");
+      [target] = (await other.checkpoints()).checkpoints;
+      await other.restoreCheckpoint("original");
+    } else {
+      await engine.applyReviewed({
+        operation: "remove",
+        patches: [{ id: "help", name: "Help", patch: addition("apps/web/src/Help.ts") }],
+        signal: new AbortController().signal,
+      });
+      await engine.restoreCheckpoint("original");
+    }
+    const dir = kind === "legacy account" ? NodePath.join(root.path, "recipient") : root.path;
+    await NodeFSP.rm(NodePath.join(dir, "history"), { recursive: true, force: true });
+    const safety = createCommunitySafety(dir, async () => ({
+      status: 200,
+      json: { revoked: [patchSha(addition("apps/web/src/Footer.ts"))] },
+    }));
+    const updated = createSourceEditions(dir, pin, undefined, safety);
+    await expect(updated.restoreCheckpoint(target!.id)).rejects.toThrow(/verified|blocked/);
+    expect((await updated.personalEdition()).patch).toBe("");
+  },
+);
+
 it.each(["Store", "Personal Apps", "unverified"])(
   "checks pre-tracking %s layers against their actual base",
   async (kind) => {
@@ -1626,6 +1813,15 @@ it.each(["Undo", "Undo with stale installed record", "fallback"])(
       const clean = await updated.current();
       expect(clean).not.toBe(dir);
       await NodeFSP.writeFile(NodePath.join(clean!, "index.html"), "damaged");
+      const offline = createSourceEditions(
+        root.path,
+        pin,
+        undefined,
+        createCommunitySafety(root.path, async () => {
+          throw new Error("offline");
+        }),
+      );
+      await expect(offline.current()).resolves.toBeUndefined();
       await expect(updated.current()).rejects.toThrow("blocked");
     }
     expect(await updated.phoneVersion()).toBe(before);

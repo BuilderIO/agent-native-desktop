@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { StoreInstallCount, communityInstallItem } from "./StoreInstallCount";
 import { ReportListing } from "./ReportListing";
 import { AppGetProgress, usePendingAppInstall } from "./AppGetProgress";
@@ -8,7 +9,7 @@ import { ScreenshotGallery } from "./StoreGallery";
 import type { useStoreDirectory } from "./StoreDirectory";
 import { CommunitySkeleton } from "./StoreSkeleton";
 import { StoreListingPane } from "./StoreListingPane";
-import { DesktopAppActivationPlatform } from "@t3tools/contracts";
+import { DesktopAppActivationPlatform } from "@t3tools/contracts/desktopAppActivation";
 import { runBackgroundAction } from "./backgroundAction";
 import { BackgroundChat } from "./BackgroundChat";
 import { toastManager } from "../ui/toast";
@@ -35,7 +36,7 @@ import {
 import { Input } from "../ui/input";
 import { TrustNote, repoOwner } from "./CommunityTrust";
 import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../ui/select";
-import { canGet, cancellableGet, editors, startLocalApp } from "./library";
+import { canGet, cancellableGet, editors, startImportedApp } from "./library";
 import { source, type CommunityListing } from "./sourceClient";
 import { formatLauncherError } from "./launcherError";
 import { recordStarPromptFriction } from "../GitHubStarPrompt";
@@ -296,7 +297,7 @@ function AgentSetup({
       onSettled?.({ status: "opened" });
       await nav({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(ref) });
       if (signal?.aborted) return;
-      startLocalApp(id, undefined, importedName);
+      await startImportedApp(id, importedName, scopedThreadKey(ref), signal);
       close();
     } catch (e) {
       if (!signal?.aborted) fail(formatLauncherError(e, gt`Could not start the agent.`));

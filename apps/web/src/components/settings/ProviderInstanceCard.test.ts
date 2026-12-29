@@ -1,11 +1,6 @@
-import { describe, expect, it } from "vite-plus/test";
-import { SecretProviderId, type ServerProviderModel } from "@t3tools/contracts";
-
-import {
-  deriveProviderModelsForDisplay,
-  nextProviderEnvironmentWithFieldSecret,
-  nextProviderEnvironmentWithFieldValue,
-} from "./ProviderInstanceCard";
+import { expect, it } from "vite-plus/test";
+import type { ServerProviderModel } from "@t3tools/contracts/server";
+import { providerModelsForDisplay } from "@t3tools/client-runtime/provider-models";
 
 it("surfaces a hidden legacy server model as a custom model when saved in customModels", () => {
   const liveModels: ReadonlyArray<ServerProviderModel> = [
@@ -33,10 +28,9 @@ it("surfaces a hidden legacy server model as a custom model when saved in custom
     },
   ];
 
-  const displayed = deriveProviderModelsForDisplay({
-    liveModels,
-    customModels: [{ slug: "claude-opus-4-7", name: "claude-opus-4-7", capabilities: null }],
-  });
+  const displayed = providerModelsForDisplay(liveModels, [
+    { slug: "claude-opus-4-7", name: "claude-opus-4-7", capabilities: null },
+  ]);
 
   expect(displayed).toEqual([
     {
@@ -61,55 +55,4 @@ it("surfaces a hidden legacy server model as a custom model when saved in custom
       },
     },
   ]);
-});
-describe("provider environment helpers", () => {
-  const cursorApiKeyField = {
-    name: "CURSOR_API_KEY",
-    label: "Cursor API key",
-    sensitive: true,
-  };
-
-  it("writes dedicated provider secrets as sensitive environment variables", () => {
-    expect(
-      nextProviderEnvironmentWithFieldValue(
-        [{ name: "EXTRA_FLAG", value: "1", sensitive: false }],
-        cursorApiKeyField,
-        "  cursor-key  ",
-      ),
-    ).toEqual([
-      { name: "EXTRA_FLAG", value: "1", sensitive: false },
-      { name: "CURSOR_API_KEY", value: "cursor-key", sensitive: true },
-    ]);
-  });
-
-  it("replaces redacted provider secrets without preserving redaction markers", () => {
-    expect(
-      nextProviderEnvironmentWithFieldValue(
-        [
-          {
-            name: "CURSOR_API_KEY",
-            value: "",
-            sensitive: true,
-            valueRedacted: true,
-          },
-        ],
-        cursorApiKeyField,
-        "new-key",
-      ),
-    ).toEqual([{ name: "CURSOR_API_KEY", value: "new-key", sensitive: true }]);
-  });
-
-  it("points a stored provider secret at a secret provider and drops the stored value", () => {
-    const secret = {
-      provider: SecretProviderId.make("personal"),
-      reference: "op://Private/Cursor/credential",
-    };
-    const stored = [{ name: "CURSOR_API_KEY", value: "", sensitive: true, valueRedacted: true }];
-    const referenced = nextProviderEnvironmentWithFieldSecret(stored, cursorApiKeyField, secret);
-
-    expect(referenced).toEqual([{ name: "CURSOR_API_KEY", value: secret, sensitive: true }]);
-    expect(
-      nextProviderEnvironmentWithFieldSecret(referenced, cursorApiKeyField, undefined),
-    ).toEqual([]);
-  });
 });

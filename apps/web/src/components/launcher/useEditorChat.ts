@@ -1,5 +1,5 @@
 import { currentAppDocument, subscribeAppSelection } from "@agent-native/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useRouter } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";
