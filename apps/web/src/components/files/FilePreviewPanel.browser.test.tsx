@@ -477,7 +477,10 @@ describe("source file focus", () => {
 
     await vi.waitFor(() => expect(editor()?.getAttribute("contenteditable")).toBe("true"));
     await userEvent.click(editor()!);
-    await userEvent.keyboard("{Control>}{Home}{/Control}x");
+    // The editor binds document start to Cmd+Home on Mac.
+    await userEvent.keyboard(
+      isMacPlatform(navigator.platform) ? "{Meta>}{Home}{/Meta}x" : "{Control>}{Home}{/Control}x",
+    );
     await vi.waitFor(() => expect(editor()?.textContent).toContain("xconst server"));
     expect(state.optimistic?.contents).toContain("xconst server");
     await userEvent.keyboard(
