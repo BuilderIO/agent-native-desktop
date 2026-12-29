@@ -933,9 +933,11 @@ const CHECKPOINT_FRAMES = 4_000;
 const CHECKPOINT_MAX_AGE_MS = 30_000;
 const CHECKPOINT_NOTIFY_MS = 50;
 // PASSIVE runs during active writes leave a tail that grows the WAL across passes until a quiet gap
-// lets it reset. Past this size the worker briefly blocks the writer to copy the tail. The writer must
-// not do it with wal_autocheckpoint: while readers keep the WAL from resetting, that syncs every commit.
+// lets it reset. Past this size the worker briefly blocks the writer to copy the tail.
 const BACKSTOP_FRAMES = 20_000;
+// About 400 MB. Bounds the WAL if the worker hangs without stopping. Well above BACKSTOP_FRAMES,
+// because while readers keep the WAL from resetting, wal_autocheckpoint syncs on every commit.
+const WRITER_LIMIT_FRAMES = 100_000;
 // SQLite's own default, for a writer whose checkpoint worker stopped.
 const DEFAULT_AUTOCHECKPOINT_FRAMES = 1_000;
 
@@ -1242,8 +1244,8 @@ const make = Effect.fn("makeWithDatabase")(function* (
     const autocheckpoint = (frames: number) =>
       opened.executeUnprepared(`PRAGMA wal_autocheckpoint = ${frames}`, [], undefined);
     const restore = autocheckpoint(DEFAULT_AUTOCHECKPOINT_FRAMES);
-    // First, so a worker that stops while starting still leaves the writer checkpointing.
-    yield* autocheckpoint(0);
+    // First, so it cannot undo the restore of a worker that stops while starting.
+    yield* autocheckpoint(WRITER_LIMIT_FRAMES);
     checkpointAfterWrite = yield* startCheckpointWorker(options.filename, restore);
     if (checkpointAfterWrite === undefined) yield* restore;
   }

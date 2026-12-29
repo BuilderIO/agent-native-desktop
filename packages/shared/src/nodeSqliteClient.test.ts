@@ -957,7 +957,8 @@ it.effect("the writer checkpoints its own WAL again once the checkpoint worker s
     yield* Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const autocheckpoint = sql`PRAGMA wal_autocheckpoint`.values;
-      assert.deepEqual(yield* autocheckpoint, [[0]]);
+      // Still limited while the worker runs, in case it hangs.
+      assert.deepEqual(yield* autocheckpoint, [[100_000]]);
       const worker = checkpointWorkers.at(-1)!;
       yield* Effect.promise(() => worker.terminate());
       yield* Effect.promise(() => workerExits.get(worker)!);
