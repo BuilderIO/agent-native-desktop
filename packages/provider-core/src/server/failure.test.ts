@@ -146,7 +146,7 @@ it("recognizes a refused Codex login on process exit without exposing Windows st
   assert.equal(failure.code, ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE);
   assert.notInclude(failure.message, "Example");
   for (const text of ["403 Unauthorized", "MCP server: 401 Unauthorized", "exit code 1"]) {
-    assert.isNull(exited(text).code);
+    assert.equal(exited(text).code, "process_exited");
   }
 });
 
