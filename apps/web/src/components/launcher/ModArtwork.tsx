@@ -670,6 +670,8 @@ const summaries = new Map([
 
 // Scope captures of app-specific tools to the app shown in the frame.
 const nativeKeys = new Map([
+  ["dbgate:confirm-writes", "dbgate-confirm-writes"],
+  ["dbgate:explain-plan", "dbgate-explain-plan"],
   ["dbgate:dbgate-confirm-writes", "dbgate-confirm-writes"],
   ["dbgate:dbgate-explain-plan", "dbgate-explain-plan"],
   ...staticEditorListings.map((m) => [m.appId + ":" + m.id, m.promoId] as const),
