@@ -110,6 +110,7 @@ import second from "./gallery/figcraft-2.webp";
 import replacement from "./gallery/figcraft-3.webp";
 import {
   acquire,
+  browserMailbox,
   closeEditor,
   editors,
   editionTabs,
@@ -1517,6 +1518,120 @@ it("does not prompt again or hide Retry when two switches start close together",
     closeEditor("excalidraw");
   }
 });
+
+it("keeps Restore original reachable when opening a blocked browser mailbox", async () => {
+  vi.clearAllMocks();
+  const app = editors.find((entry) => entry.id === "mailcraft")!;
+  let blocked = true;
+  const sha = "d".repeat(64);
+  mocks.confirm.mockResolvedValue(true);
+  mocks.source.mockImplementation(async (request) => {
+    if (
+      request.action === "editorRollback" &&
+      request.checkpointId === "original" &&
+      request.reviewedDigest === sha
+    )
+      blocked = false;
+    if (request.action === "modRevoked")
+      return {
+        revoked: blocked
+          ? [{ app: app.id, browser: true, title: "Layout", sha, latest: false }]
+          : [],
+      };
+    return { nativeReady: true, prepared: true, activeVersion: "0.19.0" };
+  });
+  await acquire(app, "open");
+  await using screen = await render(
+    <GTProvider translations={{ en: {} }} locale="en">
+      <div className="h-screen">
+        <LauncherSurface>
+          <div>home</div>
+        </LauncherSurface>
+      </div>
+    </GTProvider>,
+  );
+  try {
+    await expect.element(screen.getByText(/Layout was blocked/)).toBeVisible();
+    await browserMailbox();
+    expect(liveTab(app.id)?.url).toBeFalsy();
+    await screen.getByRole("button", { name: "Restore original" }).click();
+    await expect.element(screen.getByText(/Layout was blocked/)).not.toBeInTheDocument();
+    await browserMailbox();
+    await expect.element(page.getByLabelText("mailcraft unsaved board")).toBeVisible();
+    expect(editionTabs(app.id)).toHaveLength(0);
+  } finally {
+    closeEditor(app.id);
+  }
+});
+
+it.each(["at open", "while open"])(
+  "offers Restore original for a browser mailbox blocked %s without a Mac install",
+  async (when) => {
+    vi.clearAllMocks();
+    const app = editors.find((entry) => entry.id === "mailcraft")!;
+    const sha = "d".repeat(64);
+    let blocked = when === "at open";
+    mocks.confirm.mockResolvedValue(true);
+    mocks.source.mockImplementation(async (request) => {
+      if (
+        request.action === "editorRollback" &&
+        request.id === app.id &&
+        request.checkpointId === "original" &&
+        request.reviewedDigest === sha
+      ) {
+        blocked = false;
+        return { blockedBeforeOpen: when === "at open" };
+      }
+      if (request.action === "modRevoked")
+        return {
+          revoked: [
+            { app: app.id, sha: "e".repeat(64), title: "Mac only", latest: true },
+            ...(blocked
+              ? [{ app: app.id, sha, title: "Layout", latest: false, browser: true }]
+              : []),
+          ],
+        };
+      return { nativeReady: false, prepared: true };
+    });
+    await acquire(app, "open");
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <div className="h-screen">
+          <LauncherSurface>
+            <div>home</div>
+          </LauncherSurface>
+        </div>
+      </GTProvider>,
+    );
+    try {
+      const draft = page.getByLabelText("mailcraft unsaved board");
+      await expect.element(draft).toBeVisible();
+      expect(editionTabs(app.id)).toHaveLength(0);
+      const frame = () => screen.container.querySelector('[data-testid="frame-mailcraft"] iframe');
+      const before = frame();
+      expect(before).toBeTruthy();
+      if (!blocked) {
+        await draft.fill("Unsent message");
+        blocked = true;
+        window.dispatchEvent(new Event("focus"));
+      }
+      await expect.element(screen.getByText(/Layout was blocked/)).toBeVisible();
+      await expect.element(screen.getByText(/Mac only was blocked/)).not.toBeInTheDocument();
+      await screen.getByRole("button", { name: "Restore original" }).click();
+      await vi.waitFor(() => expect(blocked).toBe(false));
+      await expect.element(screen.getByText(/Layout was blocked/)).not.toBeInTheDocument();
+      if (when === "while open") {
+        expect(frame()).toBe(before);
+        await expect.element(draft).toHaveValue("Unsent message");
+      } else {
+        await vi.waitFor(() => expect(frame()).not.toBe(before));
+        await expect.element(draft).toBeVisible();
+      }
+    } finally {
+      closeEditor(app.id);
+    }
+  },
+);
 
 it("keeps an unsaved browser draft mounted when rolling back MailCraft for Mac", async () => {
   vi.clearAllMocks();
