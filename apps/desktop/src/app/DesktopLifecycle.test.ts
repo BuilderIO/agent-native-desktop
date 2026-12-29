@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { afterEach, beforeEach } from "vite-plus/test";
+import { afterEach, beforeEach, vi } from "vite-plus/test";
 import * as NodeEvents from "node:events";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -26,6 +26,9 @@ import * as DesktopWindow from "../window/DesktopWindow.ts";
 import { registerWorkspaceGuest } from "../window/WorkspaceAppClose.ts";
 import { setQuitConfirmation } from "./QuitConfirmation.ts";
 import { setUnsavedEditorsDeps, watchUnsavedEditors } from "../window/UnsavedEditors.ts";
+
+const { getAllWindows } = vi.hoisted(() => ({ getAllWindows: vi.fn() }));
+vi.mock("electron", () => ({ BrowserWindow: { getAllWindows } }));
 
 function layerElectronApp(
   appListeners: Map<string, (...args: readonly unknown[]) => void>,
@@ -95,6 +98,7 @@ function layerElectronWindow(destroyAll: Effect.Effect<void> = Effect.void) {
     prepareReveal: () => Effect.succeed(false),
     reveal: () => Effect.void,
     sendAll: () => Effect.void,
+    destroyAllImmediately: Effect.void,
     destroyAll,
     syncAllAppearance: () => Effect.void,
   });
@@ -412,6 +416,16 @@ describe("DesktopLifecycle", () => {
     (platform) => {
       const appListeners = new Map<string, (...args: readonly unknown[]) => void>();
       let windowsDestroyed = false;
+      const main = {
+        isDestroyed: () => windowsDestroyed,
+        // A live renderer need not deliver "closed" before close() returns.
+        once: () => undefined,
+        close: () => undefined,
+        destroy: () => {
+          windowsDestroyed = true;
+        },
+      } as unknown as Electron.BrowserWindow;
+      getAllWindows.mockReturnValue([main]);
       const layerEnvironment = Layer.succeed(DesktopEnvironment.DesktopEnvironment, {
         platform,
         isDevelopment: false,
@@ -422,11 +436,7 @@ describe("DesktopLifecycle", () => {
         Layer.provideMerge(layerElectronApp(appListeners)),
         Layer.provideMerge(layerElectronTheme),
         Layer.provideMerge(
-          layerElectronWindow(
-            Effect.sync(() => {
-              windowsDestroyed = true;
-            }),
-          ),
+          ElectronWindow.layer.pipe(Layer.provide(Layer.succeed(HostProcess.Platform, platform))),
         ),
         Layer.provideMerge(
           layerDesktopWindow({
@@ -445,8 +455,10 @@ describe("DesktopLifecycle", () => {
           const lifecycle = yield* DesktopLifecycle.DesktopLifecycle;
           yield* lifecycle.register(Effect.succeed(true));
 
+          const windows = yield* ElectronWindow.ElectronWindow;
+          yield* windows.setMain(main);
           appListeners.get("before-quit-for-update")?.();
-          yield* Effect.yieldNow;
+          assert.isTrue(windowsDestroyed, "windows must be gone when the updater resumes");
 
           let prevented = false;
           const event = {
@@ -460,7 +472,6 @@ describe("DesktopLifecycle", () => {
             prevented,
             "cancelling this event prevents the updater from completing its relaunch",
           );
-          assert.isTrue(windowsDestroyed);
 
           const state = yield* DesktopState.DesktopState;
           assert.isTrue(yield* Ref.get(state.quitting));

@@ -34,7 +34,7 @@ import { Spinner } from "../ui/spinner";
 import { toastManager } from "../ui/toast";
 import { BoundedFileView, ModPatchReview, ModPatchSummary, isLargePatch } from "./ModPatchReview";
 import { Input } from "../ui/input";
-import { currentWorkspaceAppMode } from "@agent-native/shell";
+import { currentWorkspaceAppMode, useWorkspaceApp } from "@agent-native/shell";
 import { openSyncAccount } from "./personalLibrary";
 import { submitPublication } from "./publication";
 import { runAdvancedAction } from "./customModAdvanced";
@@ -78,7 +78,8 @@ function Listing({ id, workspace, close, preparing }: Props) {
   const { proposalMessage, proposalRevision } = useLibrary();
   // Save returns the updated listing. Only catch up if a new revision arrived during the edit.
   const revision = workspace ? proposalRevision : 0;
-  const refresh = editingAt ?? revision;
+  const signingIn = useWorkspaceApp()?.catalogId === "dispatch" && publicationIssue === "store";
+  const refresh = editingAt ?? (signingIn ? undefined : revision);
   // A write owns the visible listing until it finishes. Coalesce any overlapping
   // reads into one refresh afterward, including a read already in flight.
   const reads = useRef<symbol | "working" | "deferred" | null>(null);
@@ -164,8 +165,10 @@ function Listing({ id, workspace, close, preparing }: Props) {
     },
     [],
   );
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Read the listing on open and when the workspace has a new revision.
-  useEffect(load, [load, refresh]);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Refresh the mounted listing on return from sign-in as well as on open and revision changes.
+  useEffect(() => {
+    if (refresh !== undefined) load();
+  }, [load, refresh]);
   function begin(action: "submit" | "export" | "withdraw") {
     reads.current = reads.current ? "deferred" : "working";
     setOperation(action);

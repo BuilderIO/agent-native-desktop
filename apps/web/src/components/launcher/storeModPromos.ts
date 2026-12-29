@@ -352,6 +352,18 @@ const picks = [
     search: "find duplicate payments transactions",
   },
   {
+    id: "affine-export-markdown",
+    appId: "affine",
+    name: msg("Export everything"),
+    search: "export all docs workspace markdown backup zip",
+  },
+  {
+    id: "affine-reminders",
+    appId: "affine",
+    name: msg("Remind me"),
+    search: "reminder due date task notification",
+  },
+  {
     id: "pireel-import-captions",
     appId: "pireel",
     name: msg("Import captions"),
@@ -507,6 +519,13 @@ const picks = [
     search: "split headings",
   },
   {
+    id: "brave-ask-my-tabs",
+    listingId: "brave:ask-my-tabs",
+    appId: "brave",
+    name: msg("Compare selected tabs"),
+    search: "compare selected tabs",
+  },
+  {
     id: "comfyui-compare-workflows",
     listingId: "comfyui:compare-workflows",
     appId: "comfyui",
@@ -622,6 +641,20 @@ const picks = [
     appId: "graphviz",
     name: msg("Shortest route"),
     search: "shortest route",
+  },
+  {
+    id: "dbgate-confirm-writes",
+    listingId: "dbgate:confirm-writes",
+    appId: "dbgate",
+    name: msg("Confirm before writes"),
+    search: "confirm delete update without where",
+  },
+  {
+    id: "dbgate-explain-plan",
+    listingId: "dbgate:explain-plan",
+    appId: "dbgate",
+    name: msg("Explain plan"),
+    search: "explain query plan",
   },
   {
     id: "jsoncrack-create-patch",

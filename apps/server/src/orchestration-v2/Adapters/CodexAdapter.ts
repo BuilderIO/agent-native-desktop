@@ -229,6 +229,7 @@ import * as ProviderContinuationRequests from "@t3tools/provider-core/server/Pro
 import { backgroundWorkNotification } from "@t3tools/provider-core/server/notification";
 import {
   makeProviderFailure,
+  signInRejected,
   makeProviderFailureTurnItem,
   makeProviderRetryTurnItem,
   PROVIDER_RETRY_BUDGET_MS,
@@ -1581,8 +1582,19 @@ function codexErrorHttpStatus(errorInfo: CodexErrorInfo | null | undefined): num
 }
 
 /** Codex says "unauthorized" when it can't renew a sign-in and passes a refused request's status on. */
-function codexSignInRefused(errorInfo: CodexErrorInfo | null | undefined): boolean {
-  return errorInfo === "unauthorized" || codexErrorHttpStatus(errorInfo) === 401;
+function codexSignInRefused(
+  errorInfo: CodexErrorInfo | null | undefined,
+  message?: string,
+  details?: string | null,
+): boolean {
+  const status = codexErrorHttpStatus(errorInfo);
+  if (errorInfo === "unauthorized" || status === 401) return true;
+  if (status === 400)
+    return /\binvalid_grant\b/i.test(message ?? "") || /\binvalid_grant\b/i.test(details ?? "");
+  return (
+    (errorInfo == null || errorInfo === "other") &&
+    (signInRejected(message) || signInRejected(details ?? undefined))
+  );
 }
 
 function codexUsageLimitError(
@@ -7051,7 +7063,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                   makeProviderFailure({
                     message: payload.error.additionalDetails?.trim() || payload.error.message,
                     code: notificationCode,
-                    signInRefused: codexSignInRefused(payload.error.codexErrorInfo),
+                    signInRefused: codexSignInRefused(
+                      payload.error.codexErrorInfo,
+                      payload.error.message,
+                      payload.error.additionalDetails,
+                    ),
                     class: codexTerminalFailureClass(
                       payload.error.codexErrorInfo,
                       notificationCode,
@@ -7080,7 +7096,11 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                     ? payload.error.message
                     : additionalDetails,
                 code,
-                signInRefused: codexSignInRefused(payload.error.codexErrorInfo),
+                signInRefused: codexSignInRefused(
+                  payload.error.codexErrorInfo,
+                  payload.error.message,
+                  payload.error.additionalDetails,
+                ),
                 class: codexUsageLimitError(code, payload.error.codexErrorInfo)
                   ? "usage_limit"
                   : code?.startsWith("http") === true || code?.startsWith("responseStream") === true
@@ -7788,19 +7808,21 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
           }).pipe(Effect.orDie, turnTerminalizationPermit.withPermits(1)),
         );
 
-        // Even a first command callback without a reason can authorize unsandboxed execution.
-        // Only permissions/requestApproval describes a reusable permission scope.
-        const approveOnce = Effect.fn("CodexAdapter.approveOnce")(function* (
+        const approveItem = Effect.fn("CodexAdapter.approveItem")(function* (
           context: ActiveCodexTurnContext,
           itemId: string,
           requestKind: "command" | "file-change",
           prompt: string | undefined,
           reason: string | null | undefined,
           approvalId?: string | null,
+          allowSession = false,
         ) {
           const id = approvalId ?? itemId;
           const attempt = context.approvalAttempts.get(id) ?? 0;
           context.approvalAttempts.set(id, attempt + 1);
+          // Codex keys reuse by command, cwd and permissions. Never answer a later callback
+          // locally: even a prompt without a reason can authorize unsandboxed execution.
+          const offerSession = allowSession && attempt === 0;
           const artifacts = yield* buildApprovalRequestArtifacts({
             context,
             nativeItemId: itemId,
@@ -7811,6 +7833,14 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             options: [
               { decision: "cancel", label: "Cancel" },
               { decision: "decline", label: "Decline" },
+              ...(offerSession
+                ? [
+                    {
+                      decision: "acceptForSession" as const,
+                      label: "Allow this command for this session",
+                    },
+                  ]
+                : []),
               { decision: "accept", label: "Approve" },
             ],
           });
@@ -7850,9 +7880,8 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               }),
             ),
           );
-          // Older clients can still send a session choice.
-          if (resolved === "acceptForSession" || resolved === "acceptAlways")
-            return "accept" as const;
+          if (resolved === "acceptForSession") return offerSession ? resolved : "accept";
+          if (resolved === "acceptAlways") return "accept" as const;
           return resolved;
         });
 
@@ -7868,25 +7897,35 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
             }
             // T3's Full access policy is granular, under which Codex still asks before commands it
             // deems dangerous. Managed-network asks enforce the user's allowlist, so they still ask.
+            const networkApproval =
+              payload.networkApprovalContext != null ||
+              (payload.proposedNetworkPolicyAmendments ?? []).length > 0;
             if (
               context.input.runtimePolicy.runtimeMode === "full-access" &&
               context.input.runtimePolicy.approvalPolicy === undefined &&
               context.input.runtimePolicy.sandboxPolicy === undefined &&
-              payload.networkApprovalContext == null &&
-              (payload.proposedNetworkPolicyAmendments ?? []).length === 0
+              !networkApproval
             ) {
               return {
                 decision: "accept",
               } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
             }
             return {
-              decision: yield* approveOnce(
+              decision: yield* approveItem(
                 context,
                 payload.itemId,
                 "command",
                 codexCommandApprovalPrompt(payload),
                 payload.reason,
                 payload.approvalId,
+                context.input.runtimePolicy.runtimeMode === "approval-required" &&
+                  !networkApproval &&
+                  payload.approvalId == null &&
+                  payload.kind !== "writeStdin" &&
+                  !payload.reason &&
+                  !!payload.command?.trim() &&
+                  payload.cwd != null &&
+                  payload.cwd === context.input.runtimePolicy.cwd,
               ),
             } satisfies CodexSchema.CommandExecutionRequestApprovalResponse;
           }).pipe(Effect.orDie),
@@ -7903,7 +7942,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               );
             }
             return {
-              decision: yield* approveOnce(
+              decision: yield* approveItem(
                 context,
                 payload.itemId,
                 "file-change",
@@ -8170,7 +8209,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 payload,
               );
             }
-            const decision = yield* approveOnce(
+            const decision = yield* approveItem(
               context,
               payload.callId,
               "command",
@@ -8194,7 +8233,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                 payload,
               );
             }
-            const decision = yield* approveOnce(
+            const decision = yield* approveItem(
               context,
               payload.callId,
               "file-change",
@@ -8301,7 +8340,10 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
                       makeProviderFailure({
                         message: input.failureMessage,
                         code: failureCode,
-                        signInRefused: codexSignInRefused(input.failureErrorInfo),
+                        signInRefused: codexSignInRefused(
+                          input.failureErrorInfo,
+                          input.failureMessage,
+                        ),
                         class: failureClass,
                       }),
                       input.failureMessage,
@@ -8333,7 +8375,7 @@ export const makeCodexAdapter = Effect.fn("makeCodexAdapter")(function* (
               if (
                 !completionHasClass &&
                 codexErrorHttpStatus(input.failureErrorInfo) === null &&
-                codexSignInRefused(retry?.errorInfo) &&
+                codexSignInRefused(retry?.errorInfo, retry?.nativeDetails) &&
                 (notification === undefined ||
                   notification.nativeCode === null ||
                   codexTerminalErrorNeedsEvidence(

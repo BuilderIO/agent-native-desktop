@@ -53,6 +53,7 @@ import {
   isNativeApp,
   setPickerOpen,
   isChatShown,
+  browserMailTab,
   editionTabs,
   liveTab,
   noteModChanges,
@@ -64,6 +65,7 @@ import { AppPanePicker } from "./AppPanePicker";
 import { AppLaunching } from "./AppLaunching";
 import { NativeSeparateWindow } from "./SeparateWindowCard";
 import { LauncherTabs } from "./LauncherTabs";
+import { GenOfficeSurface } from "./GenOfficeSurface";
 import { MailCraftSurface } from "./MailCraftSurface";
 import { AppFlowySurface } from "./AppFlowySurface";
 import { MailspringSurface } from "./MailspringSurface";
@@ -261,6 +263,7 @@ function AppTab({ app, visible, hosted }: { hosted: boolean; app: ArtcraftApp; v
           ? gt`OpenCode stopped. Reopen it to continue.`
           : isLocalWebId(id) ||
               id === "actual-budget" ||
+              id === "affine" ||
               id === "opendaw" ||
               id === "pireel" ||
               isDeveloperToolApp(id)
@@ -660,6 +663,7 @@ export function LauncherSurface({
     !signingIn &&
     ((!!tab && !appPaneHidden && !(sideChat && building) && (home || sideChat)) || !!opening);
   const editionId = tab?.app.id.startsWith("photo-copy-") ? "photocraft" : tab?.app.id;
+  const browserMailbox = !!tab && browserMailTab(tab);
   const warningApp =
     show &&
     tab &&
@@ -670,7 +674,7 @@ export function LauncherSurface({
     !pickerOpen &&
     editionId &&
     (editionId === "t3" || isSourceEditableEditor(editionId)) &&
-    editionTabs(editionId).includes(tab)
+    (browserMailbox || editionTabs(editionId).includes(tab))
       ? editionId
       : undefined;
   const session = useSyncExternalStore(subscribeInstalls, () =>
@@ -784,14 +788,16 @@ export function LauncherSurface({
   useEffect(() => {
     if (!hasSource) return;
     const restore = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, true);
-    const trial = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, false);
+    const reopen = (event: Event) => restoreOpenTab((event as CustomEvent<string>).detail, false);
     const stop = subscribeTrialEnds((id) => restoreOpenTab(id, false));
     window.addEventListener("launcher-restore-blank", restore);
-    window.addEventListener("launcher-trial-ended", trial);
+    window.addEventListener("launcher-trial-ended", reopen);
+    window.addEventListener("launcher-edition-switched", reopen);
     return () => {
       stop();
       window.removeEventListener("launcher-restore-blank", restore);
-      window.removeEventListener("launcher-trial-ended", trial);
+      window.removeEventListener("launcher-trial-ended", reopen);
+      window.removeEventListener("launcher-edition-switched", reopen);
     };
   }, [restoreOpenTab]);
   const reloadForAgent = useStableCallback((id: string, current: () => boolean) =>
@@ -859,10 +865,16 @@ export function LauncherSurface({
         {warningApp && tab && (
           <div data-app-warning="">
             <RevokedMods
-              key={tab.app.id}
+              key={browserMailbox ? "mailcraft-browser" : tab.app.id}
               appId={warningApp}
+              browserMailbox={browserMailbox}
               {...(warningApp === tab.app.id && {
-                onRestored: (blank: boolean) => void restoreEdition(warningApp, blank),
+                onRestored: (blank: boolean) => {
+                  if (!browserMailbox) return void restoreEdition(warningApp, blank);
+                  // A loaded browser mailbox can contain an unsent message.
+                  if (blank && liveTab(warningApp) === tab)
+                    setEditions((prev) => ({ ...prev, mailcraft: (prev.mailcraft ?? 0) + 1 }));
+                },
               })}
             />
           </div>
@@ -946,11 +958,13 @@ export function LauncherSurface({
                     ) : isNativeApp(app) ? (
                       app.id === "mailcraft" ? (
                         <MailCraftSurface
-                          key={url}
+                          key={url + ":" + (editions.mailcraft ?? 0)}
                           browserUrl={url}
                           pending={pendingMods}
                           visible={show && !listing && active === app.id}
                         />
+                      ) : app.id === "genoffice" ? (
+                        <GenOfficeSurface />
                       ) : app.id === "appflowy" ? (
                         <AppFlowySurface visible={show && !listing && active === app.id} />
                       ) : app.id === "mailspring" ? (

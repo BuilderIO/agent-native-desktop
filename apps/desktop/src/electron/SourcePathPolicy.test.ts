@@ -25,6 +25,25 @@ it("limits bundled exceptions to their exact path and rejects sponsored surfaces
   }
 });
 
+it("lets a T3 mod change the server and shared packages, but not the database or build files", () => {
+  for (const path of [
+    "apps/web/src/index.css",
+    "apps/server/src/orchestration-v2/Orchestrator.ts",
+    "packages/contracts/src/orchestrationV2.ts",
+  ])
+    expect(isAllowedSourceModPath("t3", path)).toBe(true);
+  for (const path of [
+    "apps/server/src/persistence/Migrations.ts",
+    "apps/server/src/persistence/Migrations/099_Mod.ts",
+    "apps/server/package.json",
+    "apps/server/vite.config.ts",
+    "apps/desktop/src/main.ts",
+    "packages/contracts/package.json",
+    "packages/contracts/src/../../escape.ts",
+  ])
+    expect(isAllowedSourceModPath("t3", path)).toBe(false);
+});
+
 it.each(["dart", "maven"] as const)("checks path segments before accepting %s roots", (kind) => {
   const policy = { kind, editableRoots: ["src/"] };
   for (const path of [

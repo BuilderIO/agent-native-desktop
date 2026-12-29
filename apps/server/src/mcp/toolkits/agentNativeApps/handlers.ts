@@ -22,6 +22,7 @@ import {
   CanvasCreateReason,
   EditorChartReadResult,
   type EditorBackgroundRequest,
+  type EditorCadRequest,
   type EditorContentRequest,
   type EditorSceneReadRequest,
   type EditorSceneUpdateRequest,
@@ -76,6 +77,7 @@ import {
   type AgentNativeAppConnection,
   type AgentNativeAppError,
 } from "../../../agentNativeApps/AgentNativeAppClient.ts";
+import { ToolCallFailure } from "../../ToolFailures.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import { currentUserMessages } from "../../appTurn.ts";
 import { recordModIdeaGap } from "../../../feedback/modIdea.ts";
@@ -312,9 +314,9 @@ const threadOriginApp = McpInvocationContext.McpInvocationContext.pipe(
   Effect.map((invocation) => invocation.thread?.originApp),
 );
 
-/** FigCraft, Excalidraw and the like are not workspace apps, so these are the tools that reach them. */
+/** FigCraft, draw.io and the like are not workspace apps, so these are the tools that reach them. */
 const localAppTools =
-  "Use app_get_state for its status, agent_native_app_get to open it, and agent_native_read_elements, agent_native_create_content or agent_native_update_elements for content in the app beside this chat.";
+  "Use app_get_state for its status and agent_native_app_get to open it. Only an editor that opens inside Agent-Native, such as FigCraft or SolidCraft, has content tools in the side chat (start with agent_native_read_elements). An app in its own window, such as draw.io, shares no contents with chat.";
 
 const localAppNamed = (named: string) => {
   const key = named.trim().toLowerCase();
@@ -994,6 +996,7 @@ const editCanvas = Effect.fn("AgentNativeApps.editCanvas")(function* (
     | Omit<typeof EditorContentRequest.Type, "confirm">
     | Omit<typeof EditorSceneUpdateRequest.Type, "confirm">
     | Omit<typeof EditorBackgroundRequest.Type, "confirm">
+    | Omit<typeof EditorCadRequest.Type, "confirm">
     | typeof EditorSceneReadRequest.Type,
 ) {
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
@@ -1897,18 +1900,32 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
     ...(confirmation === undefined ? {} : { confirmation }),
   };
   const failure = openFailure({ name: app ?? "App", url: "desktop launcher" });
+  const call = action === "publish" ? yield* ToolCallFailure : undefined;
   const scope = yield* McpInvocationContext.requireThreadMcpCapability("preview").pipe(
-    Effect.mapError(failure),
+    Effect.mapError((error) => {
+      if (action !== "publish") return failure(error);
+      if (call) call.publishDenial = "preview_required";
+      return new OrchestratorMcpFailure({
+        code: "capability_denied",
+        message:
+          'Ask the person to enable "Agent browser access" in Settings, start a new Desktop chat for this app and reopen History. Do not upload anything.',
+      });
+    }),
   );
   if (input.action !== "state" && input.action !== "listMods") {
     const { caller, threads, limits } = yield* loadCaller();
     const installRunId = scope.thread.originatingRunId ?? caller?.activeRunId;
     if (input.action === "installMod" && installRunId) input = { ...input, installRunId };
-    if (limits.interactionMode !== "default")
+    if (limits.interactionMode !== "default") {
+      if (call) call.publishDenial = "plan_mode";
       return yield* new OrchestratorMcpFailure({
         code: "capability_denied",
-        message: "Changing apps is unavailable in plan mode.",
+        message:
+          action === "publish"
+            ? "Switch out of plan mode and choose Publish mod in History."
+            : "Changing apps is unavailable in plan mode.",
       });
+    }
     if (action === "removeMod" || action === "rebuild") {
       const target = (yield* appTurn({ caller, threads }, scope, "control", app))?.target;
       if (!target)
@@ -1934,6 +1951,7 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
         Effect.map((result) =>
           Option.getOrElse(decodeAppControlResult(result), (): AppControlResult => ({
             status: "unavailable",
+            ...(action === "publish" ? { publishBlockReason: "desktop_update" } : {}),
             message: "This desktop cannot manage apps from chat yet. Update Agent-Native Desktop.",
           })),
         ),
@@ -1968,7 +1986,16 @@ const appControl = Effect.fn("AgentNativeApps.appControl")(function* ({
       PreviewAutomationClientDisconnectedError: (error) =>
         reads ? Effect.fail(error) : unsettled("The desktop restarted or disconnected meanwhile."),
     }),
-    Effect.mapError(failure),
+    Effect.mapError((error) => {
+      if (action === "publish" && error._tag === "PreviewAutomationUnavailableError") {
+        if (call) call.publishDenial = "preview_unavailable";
+        return new OrchestratorMcpFailure({
+          code: "capability_denied",
+          message: "Reconnect Agent-Native Desktop and reopen the app's chat before retrying.",
+        });
+      }
+      return failure(error);
+    }),
   );
   // A mod can be saved or queued with an ok status before it is usable.
   const state = result.state;
@@ -2141,6 +2168,21 @@ export const layer = McpToolAccess.toLayer(AgentNativeAppsToolkit, {
               ? "Not updated: the person is dragging, resizing or rotating a shape. Wait until they let go, read the elements again, then retry."
               : "Update not confirmed. Read the elements again and check the visible board and approval before trying again.",
       );
+    }),
+  ),
+  agent_native_solid_model: McpToolAccess.actsAsCaller((input) =>
+    Effect.gen(function* () {
+      const result = yield* editCanvas({ ...input, operation: "cadEdit" });
+      const detail = typeof result?.detail === "string" ? result.detail : undefined;
+      const outcome = canvasEditResult(
+        result,
+        detail ?? "Done.",
+        "Not confirmed. Read the design and check the visible model and approval before trying again.",
+      );
+      // The guest says why a step was refused and whether it was undone.
+      return result?.applied !== true && detail && outcome.reason === "legacy"
+        ? { applied: false, message: detail }
+        : outcome;
     }),
   ),
   agent_native_set_canvas_background: McpToolAccess.actsAsCaller((input) =>

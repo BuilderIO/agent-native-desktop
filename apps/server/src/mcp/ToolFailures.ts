@@ -8,7 +8,11 @@ import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 
 /** One tool call's declared failure code, written by its handler. */
-export const ToolCallFailure = Context.Reference<{ code?: string } | undefined>(
+export type CallFailure = {
+  code?: string;
+  publishDenial?: "read_only" | "plan_mode" | "preview_required" | "preview_unavailable";
+};
+export const ToolCallFailure = Context.Reference<CallFailure | undefined>(
   "t3/mcp/ToolCallFailure",
   { defaultValue: () => undefined },
 );

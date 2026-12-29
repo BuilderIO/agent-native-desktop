@@ -60,7 +60,7 @@ type TabApp =
       remove: () => Promise<void>;
     }
   | {
-      id: "actual-budget" | "opendaw" | "pireel";
+      id: "actual-budget" | "affine" | "opendaw" | "pireel";
       version?: string;
       remove?: () => Promise<void>;
       name: string;
@@ -392,6 +392,8 @@ const ALLOWED_APP_IDS = new Set([
   "drawdb",
   "stackedit",
   "mermaid",
+  "chartdb",
+  "mazanoke",
   "memos",
   "code-server",
   "syncthing",
@@ -402,7 +404,9 @@ const ALLOWED_APP_IDS = new Set([
   "svgedit",
   "graphviz",
   "jsoncrack",
+  "dbgate",
   "actual-budget",
+  "affine",
   "opendaw",
   "pireel",
   "worldmonitor",

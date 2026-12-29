@@ -69,6 +69,13 @@
   overflow: hidden;
   border-radius: inherit;
 }
+.media:has(video) {
+  grid-template-rows: minmax(0, 1fr);
+}
+.media > span:has(video) {
+  height: 100%;
+  min-height: 0;
+}
 .media > * {
   border-radius: 0;
 }

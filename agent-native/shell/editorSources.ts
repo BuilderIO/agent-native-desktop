@@ -17,7 +17,83 @@ export const appFlowyMentionsSha256 =
 export const appFlowyMarkdownSha256 =
   "f8aa82eedfb68e8724a56140454dd56f05ecde3b4b4885a428148eba147d6e66";
 
+/**
+ * An app built from source on this Mac and published as its own app bundle.
+ * `{profileDir}`, `{appDir}` and `{service}` in build environment values are filled in by Desktop.
+ */
+export interface NativeApp {
+  /** Folder for the source and built editions, beside the other editors. */
+  readonly dataDir: string;
+  /** Folder for the running app's own data, beside the editor source folder. */
+  readonly profileDir: string;
+  readonly name: string;
+  /** Name of the published bundle and of the executable inside it. */
+  readonly executable: string;
+  readonly bundleId: string;
+  /** Field of the saved edition that records the published executable. */
+  readonly hashKey: "mailCraftHash" | "genOfficeHash";
+  /** File under `Contents` whose bytes differ between builds. Defaults to the executable. */
+  readonly identity?: string;
+  readonly build: NativeBuild;
+  /** Cargo builds only. Checked-in property list template, relative to the source checkout. */
+  readonly infoPlist?: {
+    readonly template: string;
+    readonly upstreamBundleId: string;
+    /** Removed so the private build does not register for the system's files or links. */
+    readonly handlers: RegExp;
+  };
+  /** Cargo builds only. */
+  readonly icon?: { readonly from: string; readonly to: string };
+  /** The source file every checkout must have, relative to the overridden `webDir`. */
+  readonly entryFile: string;
+  /** What the first build asks the user to accept. */
+  readonly notice: {
+    readonly downloadGB: number;
+    readonly freeGB: number;
+    readonly minutes: number;
+  };
+  /** Lines of the workspace guide an agent reads before editing. */
+  readonly guide: { readonly editing: string; readonly keep: string };
+  /** Source fields that differ from the same app's browser build. */
+  readonly overrides: {
+    readonly webDir: string;
+    readonly editableRoots: readonly string[];
+    readonly baseOnlyPaths: readonly string[];
+  };
+}
+
+/** How Desktop turns a source checkout into the app. */
+export type NativeBuild = {
+  readonly env: Readonly<Record<string, string>>;
+  readonly timeoutMs: number;
+} & (
+  | {
+      readonly tool: "cargo";
+      readonly args: readonly string[];
+      /** Relative to the Cargo target folder. */
+      readonly binary: string;
+    }
+  | {
+      /** An npm workspace that electron-builder packages. */
+      readonly tool: "electron";
+      /** Root package scripts, run in order. */
+      readonly scripts: readonly string[];
+      /** Folder of the package that electron-builder packages, relative to the checkout. */
+      readonly app: string;
+    }
+);
+
+/** The spec for an app's Mac build: native fields replace those of its browser build. */
+export function nativeAppSpec<Spec extends { readonly macApp?: NativeApp }>(spec: Spec): Spec {
+  const app = spec.macApp;
+  return app ? { ...spec, ...app.overrides, native: app, requiresLocalEdition: true } : spec;
+}
+
 interface EditorCapabilities {
+  /** Set only on the resolved Mac spec. See `nativeAppSpec`. */
+  readonly native?: NativeApp;
+  /** How the app is built on a Mac, when that differs from the browser build. */
+  readonly macApp?: NativeApp;
   readonly extraExtensions?: readonly string[];
   readonly baseOnlyPaths?: readonly string[];
   readonly isolate?: boolean;
@@ -39,7 +115,7 @@ export const drawingCapabilities = {
   finalize: "localFonts",
 } as const satisfies EditorCapabilities;
 
-export interface RustTrunkEditorSourceSpec {
+export interface RustTrunkEditorSourceSpec extends EditorCapabilities {
   readonly kind: "rust-trunk";
   readonly id:
     | "figcraft"
@@ -69,7 +145,7 @@ export interface RustTrunkEditorSourceSpec {
   readonly cargoProfile: string;
   readonly cargoFeatures?: readonly string[];
   /** Defaults to `trunk build`. `xtask-web` runs the repository's own `cargo xtask web --dev` bundler. */
-  readonly build?: "xtask-web" | "mailcraft-mac";
+  readonly build?: "xtask-web";
   readonly wasmBindgen: "0.2.129" | "0.2.130";
   readonly minRustMinor: number;
   /** Its build scripts link Apple's own libraries, which the bundled linker does not have. */
@@ -99,7 +175,8 @@ interface YarnWorkspaceEditorSourceSpec extends Omit<
   "id" | "kind" | "yarnVersion"
 > {
   readonly kind: "yarn-workspace";
-  readonly id: "actual-budget";
+  readonly id: "actual-budget" | "affine";
+  readonly sparseRules?: readonly string[];
 }
 
 export interface NodeRollupEditorSourceSpec extends Omit<
@@ -254,6 +331,20 @@ export interface StaticEditorSourceSpec {
   readonly editableRoots: readonly string[];
 }
 
+export interface NpmElectronEditorSourceSpec {
+  readonly kind: "npm-electron";
+  readonly id: "genoffice";
+  readonly name: string;
+  readonly source: string;
+  readonly version: string;
+  readonly revision: string;
+  readonly webDir: string;
+  readonly nodeMajor: 22;
+  readonly minRustMinor: number;
+  readonly needsAppleTools: true;
+  readonly editableRoots: readonly string[];
+}
+
 export type EditorSourceSpec = (
   | StandaloneNextSourceSpec
   | RustTrunkEditorSourceSpec
@@ -266,6 +357,7 @@ export type EditorSourceSpec = (
   | PnpmEditorSourceSpec
   | NpmViteEditorSourceSpec
   | StaticEditorSourceSpec
+  | NpmElectronEditorSourceSpec
 ) &
   EditorCapabilities & {
     // A production build of the pinned source, published by release CI and fetched on Get.
@@ -443,6 +535,29 @@ export const univerEditorSpec: PnpmViteEditorSourceSpec & EditorSourceSpec =
   });
 
 const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
+  {
+    ...localEdition,
+    kind: "yarn-workspace",
+    id: "affine",
+    name: "AFFiNE",
+    source: "https://github.com/toeverything/AFFiNE",
+    // These two are under AFFiNE's Enterprise Edition license and the web build needs neither.
+    sparseRules: ["/*", "!/packages/backend/", "!/packages/common/native/"],
+    version: "0.27.5",
+    revision: "c74befc12203a9655b3317c75fb497005a045254",
+    reviewedPatchSha256: sourcePackages["affine-export-markdown"].patchId,
+    additionalReviewedPatches: [
+      {
+        name: sourcePackages["affine-reminders"].manifest.title,
+        description: sourcePackages["affine-reminders"].manifest.description,
+        sha256: sourcePackages["affine-reminders"].patchId,
+      },
+    ],
+    webDir: "packages/frontend/apps/web",
+    nodeMajor: 22,
+    entryMarker: "AFFiNE",
+    editableRoots: ["packages/frontend/", "blocksuite/"],
+  },
   {
     ...localEdition,
     kind: "yarn-workspace",
@@ -998,6 +1113,43 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     fontsRevision: "b076417b5880bd4154bd22f00695b1d28c6bea83",
     canvasId: "mailcraft_canvas",
     editableRoots: ["apps/mailcraft-web/", "crates/"],
+    macApp: {
+      dataDir: "mailcraft-mac",
+      profileDir: "mailcraft",
+      name: "MailCraft",
+      executable: "MailCraft",
+      bundleId: "com.agentnative.mailcraft.edition",
+      hashKey: "mailCraftHash",
+      build: {
+        tool: "cargo",
+        args: ["build", "--release", "--locked", "-p", "mailcraft"],
+        binary: "release/mailcraft",
+        env: {
+          MAILCRAFT_EDITION_ROOT: "{profileDir}",
+          MAILCRAFT_APP_DIR: "{appDir}",
+          MAILCRAFT_KEYCHAIN_SERVICE: "{service}",
+          MACOSX_DEPLOYMENT_TARGET: "11.0",
+        },
+        timeoutMs: 3_600_000,
+      },
+      infoPlist: {
+        template: "packaging/macos/Info.plist.in",
+        upstreamBundleId: "io.github.billsecond.mailcraft",
+        handlers: /<!-- Files MailCraft opens:[\s\S]*?(?=<\/dict>\s*<\/plist>)/,
+      },
+      icon: { from: "assets/app-icon/mailcraft.icns", to: "MailCraft.icns" },
+      entryFile: "main.rs",
+      notice: { downloadGB: 2, freeGB: 11, minutes: 40 },
+      guide: {
+        editing: "You are editing upstream Rust for the macOS app.",
+        keep: "- Keep the native mailbox and sign-in behavior intact.",
+      },
+      overrides: {
+        webDir: "apps/mailcraft/src",
+        editableRoots: ["apps/mailcraft/src/", "crates/"],
+        baseOnlyPaths: ["apps/mailcraft/Cargo.toml"],
+      },
+    },
   },
   {
     kind: "rust-trunk",
@@ -1610,6 +1762,50 @@ const rawEditorSourceSpecs: readonly EditorSourceSpec[] = [
     entryMarker: "JS Paint",
     editableRoots: ["index.html", "src/", "styles/"],
   },
+  {
+    kind: "npm-electron",
+    id: "genoffice",
+    name: "GenOffice",
+    source: "https://github.com/genspark-ai/genoffice",
+    version: "0.15.893",
+    revision: "2fe04a9e3ec7568f3bf1e4a31a35702b47e47e02",
+    webDir: "apps/shell",
+    nodeMajor: 22,
+    minRustMinor: 95,
+    needsAppleTools: true,
+    editableRoots: ["apps/", "packages/"],
+    isolate: true,
+    allowDraft: true,
+    requiresLocalEdition: true,
+    macApp: {
+      dataDir: "genoffice-mac",
+      profileDir: "genoffice",
+      name: "GenOffice",
+      // A different name from the maker's app, so the two never share a bundle or data folder.
+      executable: "GenOffice Mod",
+      bundleId: "com.agentnative.genoffice-mod",
+      hashKey: "genOfficeHash",
+      identity: "Resources/agent-native-build",
+      build: {
+        tool: "electron",
+        scripts: ["notices", "build:all"],
+        app: "apps/shell",
+        env: {},
+        timeoutMs: 3_600_000,
+      },
+      entryFile: "src/main/index.ts",
+      notice: { downloadGB: 1, freeGB: 9, minutes: 10 },
+      guide: {
+        editing: "You are editing upstream TypeScript for the GenOffice Mac app.",
+        keep: "- Keep the app's updater and usage analytics off.",
+      },
+      overrides: {
+        webDir: "apps/shell",
+        editableRoots: ["apps/", "packages/"],
+        baseOnlyPaths: [],
+      },
+    },
+  },
   ...(skylineRelease ? [skylineEditorSpec] : []),
   univerEditorSpec,
 ];
@@ -1620,6 +1816,7 @@ export const editorSourceSpecs: readonly EditorSourceSpec[] =
 // These curated editors run in dedicated cross-origin-isolated WebContentsView tabs.
 export const isolatedSourceTabs: ReadonlySet<string> = new Set([
   "actual-budget",
+  "affine",
   "opendaw",
   "pireel",
 ]);
@@ -1636,6 +1833,7 @@ export function isSourceEditableEditor(id: string): id is EditorSourceSpec["id"]
 export const editorPatchIntents = {
   posthog: sourcePackages["posthog-pin-baseline"].manifest.metadata.intent,
   "actual-budget": sourcePackages["actual-budget-check-balances"].manifest.metadata.intent,
+  affine: sourcePackages["affine-export-markdown"].manifest.metadata.intent,
   pireel: sourcePackages["pireel-import-captions"].manifest.metadata.intent,
   opendaw: sourcePackages["opendaw-strip-silence"].manifest.metadata.intent,
   figcraft: sourcePackages["figcraft-classic"].manifest.metadata.intent,
@@ -1666,6 +1864,8 @@ export const editorPatchIntents = {
   jspaint: sourcePackages["jspaint-mirror-brush"].manifest.metadata.intent,
   presenton: sourcePackages["presenton-comments"].manifest.metadata.intent,
   opendesign: sourcePackages["opendesign-comments"].manifest.metadata.intent,
+  genoffice:
+    "When I undo a sort or delete on a large sheet, bring back every row, including the ones below the visible area.",
   univer:
     "Add an Ask button that shows the exact cells I selected, then asks one of my local agents about only those cells. Show what will be sent before I press Ask, send nothing until I do, and show the answer in the same window. Verify that closing the window shares nothing and that my sheet is unchanged.",
 } as const;

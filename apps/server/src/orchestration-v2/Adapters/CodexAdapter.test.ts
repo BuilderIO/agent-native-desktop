@@ -3229,7 +3229,9 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
             .find((entry) => entry.type === "approval_request" && entry.requestId === request.id);
           assert.deepEqual(
             item?.type === "approval_request" && item.options?.map((option) => option.decision),
-            ["cancel", "decline", "accept"],
+            protocol === "modern" && seen.size === 2
+              ? ["cancel", "decline", "acceptForSession", "accept"]
+              : ["cancel", "decline", "accept"],
           );
           if (seen.size < 2) {
             assert.equal(
@@ -3289,14 +3291,21 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
                       permissions,
                     }),
                   );
-                  decisions.push(
-                    yield* controller.sendServerRequest("item/commandExecution/requestApproval", {
-                      ...base,
-                      itemId: "shell",
-                      cwd: "/workspace",
-                      command: "printf two >> src/main.tsx",
-                    }),
-                  );
+                  for (const [itemId, command] of [
+                    ["shell", "ls -la"],
+                    ["files", "rg --files --hidden"],
+                    ["parent", "ls -la ..; ls -la ../.."],
+                    ["app", "ls -ld '/Applications/Example.app'"],
+                  ] as const) {
+                    decisions.push(
+                      yield* controller.sendServerRequest("item/commandExecution/requestApproval", {
+                        ...base,
+                        itemId,
+                        cwd: "/workspace",
+                        command,
+                      }),
+                    );
+                  }
                 } else {
                   decisions.push(
                     yield* controller.sendServerRequest("item/fileChange/requestApproval", {
@@ -3323,9 +3332,21 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
             runtimePolicy: { runtimeMode: "approval-required", cwd },
           });
           const seen = new Set<string>();
-          for (const kind of cwd === "/workspace"
-            ? ["file-change", "file-change", "command"]
-            : ["file-change", "command"]) {
+          const replies =
+            cwd === "/workspace"
+              ? ([
+                  ["file-change", "acceptForSession"],
+                  ["file-change", "acceptForSession"],
+                  ["command", "acceptForSession"],
+                  ["command", "decline"],
+                  ["command", "cancel"],
+                  ["command", "decline"],
+                ] as const)
+              : ([
+                  ["file-change", "decline"],
+                  ["command", "decline"],
+                ] as const);
+          for (const [kind, decision] of replies) {
             const request = yield* turn
               .awaitRequest((r) => !seen.has(r.id))
               .pipe(Effect.raceFirst(turn.awaitTerminal().pipe(Effect.as(null))));
@@ -3334,7 +3355,7 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
             seen.add(request.id);
             yield* turn.respond({
               requestId: request.id,
-              decision: cwd === "/workspace" ? "acceptForSession" : "decline",
+              decision,
             });
           }
           yield* turn.awaitTerminal();
@@ -3342,7 +3363,10 @@ describe("CodexAdapter model, approvals, MCP & steering", () => {
         assert.deepEqual(decisions, [
           { decision: "accept" },
           { permissions, scope: "session" },
-          { decision: "accept" },
+          { decision: "acceptForSession" },
+          { decision: "decline" },
+          { decision: "cancel" },
+          { decision: "decline" },
           { decision: "decline" },
           { decision: "decline" },
         ]);
@@ -5213,7 +5237,8 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
     }).pipe(Effect.scoped, Effect.provide(layerAdapterTest)),
   );
 
-  const refusedDetails = "unexpected status 401 Unauthorized: Sign in again.";
+  // Only the structured retry status identifies the cause here, so a later turn has no evidence.
+  const refusedDetails = "The request was rejected.";
   it.effect.each([
     {
       name: "other repeats the retry",
@@ -5467,6 +5492,15 @@ describe("CodexAdapter retries, failure classification, reasoning & media", () =
       expectedClass: "provider_error" as const,
       expectedCode: "invalid_encrypted_content",
       expectedMessage: "encrypted conversation history",
+    },
+    {
+      name: "windows-refresh-rejected",
+      error: {
+        message: "C:\\Users\\Test\\.codex\\auth.json\r\nOAuth error: invalid_grant",
+        codexErrorInfo: "other",
+      },
+      expectedClass: "provider_error" as const,
+      expectedCode: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
     },
     {
       name: "unauthorized",

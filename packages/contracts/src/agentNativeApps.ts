@@ -740,6 +740,24 @@ export const EditorSceneUpdateRequest = Schema.Struct({
   elements: Schema.Array(EditorSceneUpdate).check(Schema.isMinLength(1), Schema.isMaxLength(50)),
   confirm: Schema.Boolean,
 });
+const CadLength = Schema.Finite.check(Schema.isGreaterThan(0), Schema.isLessThanOrEqualTo(100_000));
+const CadCoordinate = Schema.Finite.check(
+  Schema.isBetween({ minimum: -100_000, maximum: 100_000 }),
+);
+const CadPoint = Schema.Tuple([CadCoordinate, CadCoordinate, CadCoordinate]);
+/** One solid-modeling step in the visible SolidCraft design. Lengths are millimetres. */
+export const EditorCadRequest = Schema.Struct({
+  operation: Schema.Literal("cadEdit"),
+  action: Schema.Literals(["box", "cylinder", "cut", "exportStep"]),
+  body: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64))),
+  size: Schema.optionalKey(Schema.Tuple([CadLength, CadLength, CadLength])),
+  diameter: Schema.optionalKey(CadLength),
+  height: Schema.optionalKey(CadLength),
+  position: Schema.optionalKey(CadPoint),
+  axis: Schema.optionalKey(Schema.Literals(["X", "Y", "Z"])),
+  fileName: Schema.optionalKey(Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(64))),
+  confirm: Schema.Boolean,
+});
 export const EditorBackgroundRequest = Schema.Struct({
   operation: Schema.Literal("setBackground"),
   color: SceneColor,
@@ -937,7 +955,31 @@ export const AppControlRequest = Schema.Struct({
   confirmation: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(128))),
 });
 export type AppControlRequest = typeof AppControlRequest.Type;
+export const ModPublishBlockReason = Schema.Literals([
+  "desktop_required",
+  "desktop_update",
+  "restricted_chat",
+  "find_mods",
+  "cli_missing",
+  "cli_only",
+  "app_missing",
+  "profile_only",
+  "unsupported_app",
+  "workspace_cancelled",
+  "workspace_unavailable",
+  "no_change",
+  "unsaved_edits",
+  "listing_missing",
+  "listing_invalid",
+  "screenshots_missing",
+  "app_update",
+  "preview_missing",
+  "confirmation_inactive",
+]);
+export type ModPublishBlockReason = typeof ModPublishBlockReason.Type;
+
 export const AppControlResult = Schema.Struct({
+  publishBlockReason: Schema.optionalKey(ModPublishBlockReason),
   status: Schema.Literals(["ok", "busy", "unavailable", "failed", "needs_listing"]),
   message: Schema.String,
   state: Schema.optionalKey(LiveAppState),

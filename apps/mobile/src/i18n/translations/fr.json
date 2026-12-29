@@ -8849,5 +8849,9 @@
   "742b7e50bb279c18": "Repérer les notes omises",
   "06e8aeb885c455e3": "Identifiez les lignes de votre mémo qui ont peu de points communs avec le résumé.",
   "d403348d10303b67": ["L’installation ou l’exécution d’apps et de mods utilise environ ", ["cores"], " de ses cœurs de processeur, ce qui ralentit les agents et les builds."],
-  "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly."
+  "79c1175191d93fb9": "Work waits for a free CPU most of the time, so agents and builds run slowly.",
+  "ca9f5fc7bcc6b165": "Confirmer avant d’écrire",
+  "9ab267fbfcf2fcf2": "Demander confirmation avant qu’une requête exécute DROP, TRUNCATE, ou un UPDATE ou DELETE sans WHERE.",
+  "e94341e688463ff9": "Expliquer le plan",
+  "aaa76c7c47cb3f0b": "Voyez avant de l’exécuter si une requête parcourt toute la table ou utilise un index."
 }

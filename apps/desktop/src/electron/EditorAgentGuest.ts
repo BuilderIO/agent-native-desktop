@@ -257,7 +257,211 @@ function installAgent(origin: string, id: string) {
     },
   };
 
-  const adapter = { wordcraft: word, deckcraft: deck, gridcraft: grid }[id as "wordcraft"];
+  type Body = {
+    name: string;
+    bbox: { min: number[]; max: number[] };
+    volume_mm3: number;
+    faces: number;
+    closed: boolean;
+  };
+  type Design = { undo: number; active_sketch: unknown };
+  type Change = {
+    warning: string | null;
+    created_bodies: string[];
+    changed_bodies: string[];
+    removed_bodies: string[];
+  };
+  const bodies = async (api: Editor) =>
+    ((await api.execute("inspect.measure", {})) as { bodies: Body[] }).bodies;
+  const design = async (api: Editor) => (await api.execute("document.inspect", {})) as Design;
+  const millimetres = (value: number) => Number(value.toFixed(3));
+  function describeBody(body: Body) {
+    const size = body.bbox.max.map((value, axis) => millimetres(value - body.bbox.min[axis]!));
+    return (
+      size.join(" x ") +
+      " mm from (" +
+      body.bbox.min.map(millimetres).join(", ") +
+      "), volume " +
+      millimetres(body.volume_mm3) +
+      " mm3, " +
+      body.faces +
+      " faces, " +
+      (body.closed ? "closed" : "open")
+    );
+  }
+
+  const solid: Adapter = {
+    async read(api) {
+      const all = await bodies(api);
+      return {
+        truncated: all.length > maxItems,
+        elements: all.slice(0, maxItems).map((body) => ({
+          ...element(body.name, "body", describeBody(body)),
+          min: body.bbox.min.map(millimetres),
+          max: body.bbox.max.map(millimetres),
+          volumeMm3: millimetres(body.volume_mm3),
+          faces: body.faces,
+          closed: body.closed,
+        })),
+      };
+    },
+    async part(api) {
+      const list = (await api.execute("document.list", {})) as { active_document_id: string };
+      return list.active_document_id;
+    },
+    // Existing solids are changed only through cad() below.
+    async update() {
+      throw new Error();
+    },
+  };
+
+  type Cad = {
+    action?: "box" | "cylinder" | "cut" | "exportStep";
+    body?: string;
+    size?: number[];
+    diameter?: number;
+    height?: number;
+    position?: number[];
+    axis?: "X" | "Y" | "Z";
+    fileName?: string;
+  };
+  const failed = (detail: string) => ({ ok: false, detail });
+  // One checked SolidCraft step. A step that fails its check, or can't be read back, is undone
+  // only while it is the single new undo step of the same design and the person has not typed or
+  // clicked, so their own work is never undone.
+  async function cad(
+    api: Editor,
+    step: Cad,
+    part?: string,
+  ): Promise<{ ok: boolean; detail: string }> {
+    const typed = inputs;
+    // SolidCraft opens on its Start page, which covers the design these steps change.
+    const list = (await api.execute("document.list", {})) as {
+      start_page?: boolean;
+      active_document_id: string;
+    };
+    // The person may switch designs or type while SolidCraft answers; asked again before each write.
+    const unchanged = async () =>
+      inputs === typed && (await solid.part!(api)) === part && inputs === typed;
+    const moved =
+      "The design changed while preparing this step. Read it again. Nothing was changed.";
+    if (list.active_document_id !== part) return failed(moved);
+    if (list.start_page)
+      await api.execute("document.activate", { document_id: list.active_document_id });
+    const before = await bodies(api);
+    if (step.action === "exportStep") {
+      if (!before.length) return failed("There is no body to export.");
+      if (!(await unchanged())) return failed(moved);
+      const name = (step.fileName ?? "model").replace(/[^\w .-]/g, "-").replace(/\.ste?p$/i, "");
+      await api.execute("file.export_step", { path: "/downloads/" + name + ".step" });
+      return {
+        ok: true,
+        detail:
+          "Sent " +
+          name +
+          ".step (" +
+          before.length +
+          (before.length === 1 ? " body" : " bodies") +
+          ") to the app's save step. Ask the person to confirm where it was saved.",
+      };
+    }
+    const start = await design(api);
+    if (start.active_sketch) return failed("Finish the open sketch first.");
+    const axis = step.axis ?? "Z";
+    const target = before.find((body) => body.name === step.body);
+    let command: string;
+    let args: object;
+    if (step.action === "box") {
+      if (!step.size) return failed("A box needs size [x, y, z].");
+      const [length, width, height] = step.size;
+      command = "solid.box";
+      args = { length, width, height, corner: step.position ?? [0, 0, 0], operation: "new" };
+    } else if (step.action === "cylinder") {
+      if (!step.diameter || !step.height) return failed("A cylinder needs diameter and height.");
+      command = "solid.cylinder";
+      args = {
+        diameter: step.diameter,
+        height: step.height,
+        base: step.position ?? [0, 0, 0],
+        axis,
+        operation: "new",
+      };
+    } else if (step.action === "cut") {
+      if (!target) return failed("No body has that name. Read the design again.");
+      if (!step.diameter || !step.position)
+        return failed("A through-cut needs body, diameter and position.");
+      const along = "XYZ".indexOf(axis);
+      const base = [...step.position];
+      base[along] = target.bbox.min[along]! - 1;
+      command = "solid.cylinder";
+      args = {
+        diameter: step.diameter,
+        height: target.bbox.max[along]! - target.bbox.min[along]! + 2,
+        base,
+        axis,
+        operation: "cut",
+        targets: [target.name],
+      };
+    } else return failed("Unsupported action.");
+    if (step.action !== "cut" && step.body) {
+      if (target) return failed("A body with that name already exists.");
+      args = { ...args, body_name: step.body };
+    }
+    if (!(await unchanged())) return failed(moved);
+    let made: Body | undefined;
+    let problem = "";
+    // Everything after the write stays in here: a failed read-back must not look like no change.
+    try {
+      const change = (await api.execute(command, args)) as Change;
+      if (change.warning) problem = String(change.warning).slice(0, 300);
+      else if (change.removed_bodies.length) problem = "The step would remove a body.";
+      else if (step.action === "cut" && change.created_bodies.length)
+        problem = "The cut would split the body.";
+      else {
+        const name = step.action === "cut" ? target!.name : change.created_bodies[0];
+        made = (await bodies(api)).find((body) => body.name === name);
+        if (!made) problem = "The body was not found after the step.";
+        else if ((await solid.part!(api)) !== part)
+          problem = "The open design changed during the step.";
+        else if (step.action === "cut" && !(made.volume_mm3 < target!.volume_mm3 - 1e-6))
+          problem = "The cut removed no material.";
+      }
+    } catch (error) {
+      problem = String((error as Error).message ?? error).slice(0, 300);
+    }
+    if (!problem)
+      return {
+        ok: true,
+        detail:
+          (step.action === "cut" ? "Cut through " : "Created ") +
+          made!.name +
+          ": " +
+          describeBody(made!) +
+          ". One undo step in SolidCraft reverts it.",
+      };
+    try {
+      if ((await solid.part!(api)) === part) {
+        const { undo } = await design(api);
+        if (undo <= start.undo) return failed(problem + " Nothing was changed.");
+        if (undo === start.undo + 1 && (await unchanged())) {
+          await api.execute("edit.undo", {});
+          if ((await design(api)).undo <= start.undo)
+            return failed(problem + " The step was undone.");
+        }
+      }
+    } catch {
+      // SolidCraft can't say what happened, so report the change as possible.
+    }
+    lastRead = { ...lastRead, spent: true };
+    return failed(
+      problem +
+        " The change may still be in the design. Read the design again before doing anything else.",
+    );
+  }
+
+  const adapter = { wordcraft: word, deckcraft: deck, gridcraft: grid, solidcraft: solid }[
+    id as "wordcraft"
+  ];
 
   // Rolls back every write of a failed batch, read-back failures included; resolves whether all
   // are back. Undo only while nobody else has typed, checking each undo restored its own write;
@@ -309,7 +513,9 @@ function installAgent(origin: string, id: string) {
         connection.postMessage({ type: "editResult", id: data?.id, ok, data: result }, []);
       const api = globals[id];
       if (
-        (data?.type !== "readElements" && data?.type !== "updateElements") ||
+        (data?.type !== "readElements" &&
+          data?.type !== "updateElements" &&
+          !(data?.type === "cadEdit" && id === "solidcraft")) ||
         !api ||
         !target ||
         data.target !== target ||
@@ -330,7 +536,17 @@ function installAgent(origin: string, id: string) {
           return reply(true, result);
         }
         // A write goes only to the document part its read saw, such as the same sheet.
-        if (read && (read.spent || read.part !== part)) return reply(false);
+        if (read && (read.spent || read.part !== part))
+          return reply(
+            false,
+            data.type === "cadEdit"
+              ? { detail: "Read the design again before the next change. Nothing was changed." }
+              : undefined,
+          );
+        if (data.type === "cadEdit") {
+          const { ok, detail } = await cad(api, data.edit, part);
+          return reply(ok, { detail });
+        }
         return reply(Array.isArray(data.elements) && (await update(data.elements, read?.seen)));
       } catch {
         return reply(false);
@@ -364,7 +580,7 @@ export function editorAgentScript(
   origin: string,
 ): string {
   const editor = catalogEditor(url, app, origin);
-  if (editor?.id !== "wordcraft" && editor?.id !== "deckcraft" && editor?.id !== "gridcraft")
+  if (!editor || !["wordcraft", "deckcraft", "gridcraft", "solidcraft"].includes(editor.id))
     return "";
   const target = JSON.stringify(origin).replaceAll("<", "\\u003c");
   return `<script>(${installAgent.toString()})(${target},${JSON.stringify(editor.id)});</script>`;
