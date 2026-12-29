@@ -68,6 +68,30 @@ export const staticEditors = [
       ],
     ],
   },
+  {
+    id: "chartdb",
+    name: "ChartDB",
+    repo: "chartdb/chartdb",
+    path: "/",
+    page: "index.html",
+    root: "usr/share/nginx/html",
+    bytes: 58097222,
+    sha256: "214f42d57cb9913483bcaf4fa5e0c2aa80ce98de0c0d160b318ea1d3973e4bcd",
+    bundle: "",
+    hooks: [],
+  },
+  {
+    id: "mazanoke",
+    name: "MAZANOKE",
+    repo: "civilblur/mazanoke",
+    path: "/",
+    page: "index.html",
+    root: "usr/share/nginx/html",
+    bytes: 2252403,
+    sha256: "95e76541150accdceb465098b20d11945fb769285e51a4f8e395b7879a140643",
+    bundle: "",
+    hooks: [],
+  },
 ] as const;
 export type StaticEditor = (typeof staticEditors)[number];
 

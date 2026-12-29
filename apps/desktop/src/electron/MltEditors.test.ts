@@ -11,6 +11,7 @@ import {
   type NativeExternalManifest,
   type NativeExternalRunner,
 } from "./NativeExternalApp.ts";
+import { SHOTCUT_NATIVE_MANIFEST as shotcut } from "./ShotcutSupport.ts";
 
 async function fixture(manifest: NativeExternalManifest) {
   const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "video store-"));
@@ -43,9 +44,14 @@ async function fixture(manifest: NativeExternalManifest) {
         // sandbox-exec replaces itself with the app, so ps shows only the app.
         const command = last?.file === "/usr/bin/sandbox-exec" ? last.args.slice(2) : [];
         const shownCommand = personal
-          ? "/Applications/kdenlive.app/Contents/MacOS/kdenlive"
+          ? `/Applications/${manifest.bundleName}/Contents/MacOS/${manifest.executableName}`
           : command.join(" ");
-        const stdout = running ? `S ${shownCommand}` : "";
+        // Shotcut's window belongs to a child of the process Desktop started.
+        const stdout = args.includes("-axww")
+          ? `${process.pid + 1} ${process.pid} ${shownCommand}`
+          : running
+            ? `S ${shownCommand}`
+            : "";
         return { stdout, stderr: "" };
       }
       return {
@@ -91,14 +97,17 @@ async function fixture(manifest: NativeExternalManifest) {
   };
 }
 
-describe("Kdenlive", () => {
+describe.each([kdenlive, shotcut])("$name", (manifest) => {
   it("sees its own window, switches mods while open and blocks only removal", async () => {
-    await using f = await fixture(kdenlive);
+    await using f = await fixture(manifest);
     f.allow();
-    const installed = await f.apps.install("kdenlive");
+    const installed = await f.apps.install(manifest.id);
     expect(installed).toMatchObject({ verified: true, source: "managed", enabledMods: [] });
-    await f.apps.launch("kdenlive");
-    expect(await f.apps.launch("kdenlive")).toMatchObject({ running: true });
+    await f.apps.launch(manifest.id);
+    expect(f.launches[0]!.args.join(" ")).toContain(
+      manifest.id === "shotcut" ? `--appdata ${NodePath.join(f.profile, "appdata")}` : "",
+    );
+    expect(await f.apps.launch(manifest.id)).toMatchObject({ running: true });
     expect(f.launches).toHaveLength(1);
     expect(f.launches[0]!.file).toBe("/usr/bin/sandbox-exec");
     expect(f.launches[0]!.args[1]).toContain("(deny user-preference*)");
@@ -108,22 +117,25 @@ describe("Kdenlive", () => {
     });
     // Show brings that one window to the front.
     expect(f.shown).toEqual([
-      [String(process.pid), NodePath.join(installed.appPath!, "Contents/MacOS/kdenlive")],
+      [
+        String(manifest.id === "shotcut" ? process.pid + 1 : process.pid),
+        NodePath.join(installed.appPath!, "Contents/MacOS", manifest.executableName),
+      ],
     ]);
     expect(f.bareOpens()).toBe(0);
-    const loaded = await f.apps.reloadFingerprint("kdenlive");
+    const loaded = await f.apps.reloadFingerprint(manifest.id);
     await f.setMod(true);
     // Nothing to apply: Desktop must not call the new mod unready.
-    expect(await f.apps.reloadFingerprint("kdenlive")).toBe(loaded);
+    expect(await f.apps.reloadFingerprint(manifest.id)).toBe(loaded);
     await f.setMod(false);
-    await expect(f.apps.remove("kdenlive")).rejects.toThrow(/Quit/);
+    await expect(f.apps.remove(manifest.id)).rejects.toThrow(/Quit/);
     // A personal copy now holding that process number is not ours.
     f.reuseProcessNumber();
-    expect(await f.apps.status("kdenlive")).toMatchObject({ running: false });
-    await f.apps.launch("kdenlive");
+    expect(await f.apps.status(manifest.id)).toMatchObject({ running: false });
+    await f.apps.launch(manifest.id);
     expect(f.shown).toHaveLength(1);
     expect(f.launches).toHaveLength(2);
     f.quit();
-    expect((await f.apps.remove("kdenlive")).installed).toBe(false);
+    expect((await f.apps.remove(manifest.id)).installed).toBe(false);
   });
 });

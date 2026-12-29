@@ -5,6 +5,7 @@ import * as NodePath from "node:path";
 import * as NodeVM from "node:vm";
 import { expect, it } from "vite-plus/test";
 import { packDrawDB } from "../../../scripts/pack-drawdb.ts";
+import type { LocalWebMod } from "../LocalWebManifest.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "../LocalWebGateway.ts";
 import { createStaticEditor, editorFile } from "./staticRuntime.ts";
 import { connectEditor, staticEditors } from "./staticEditors.ts";
@@ -162,18 +163,27 @@ it.each(staticEditors)(
   "keeps $name local with exact build hooks and independent, reversible mod choices",
   async (editor) => {
     await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "editor-"));
-    const catalog = { drawdb, mermaid, stackedit }[editor.id];
+    const catalog: readonly LocalWebMod[] = {
+      drawdb,
+      mermaid,
+      stackedit,
+      chartdb: [],
+      mazanoke: [],
+    }[editor.id];
     const app = createStaticEditor(editor, root.path);
     const bundle = editor.hooks.map(([anchor]) => anchor).join("\n");
-    expect(() => connectEditor(editor, bundle + bundle)).toThrow("Unexpected editor build");
-    expect(() => connectEditor(editor, "unknown release")).toThrow("Unexpected editor build");
-    const file = NodePath.join(root.path, editor.bundle);
-    await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
-    await NodeFSP.writeFile(file, bundle);
+    if (editor.hooks.length > 0) {
+      expect(() => connectEditor(editor, bundle + bundle)).toThrow("Unexpected editor build");
+      expect(() => connectEditor(editor, "unknown release")).toThrow("Unexpected editor build");
+      const file = NodePath.join(root.path, editor.bundle);
+      await NodeFSP.mkdir(NodePath.dirname(file), { recursive: true });
+      await NodeFSP.writeFile(file, bundle);
+    }
     await NodeFSP.writeFile(NodePath.join(root.path, editor.page), "<html><head></head></html>");
     await NodeFSP.writeFile(NodePath.join(root.path, "sw.js"), "old service worker");
     await expect(app.setMod("unknown", true)).rejects.toThrow("Unknown mod");
-    for (const mask of [0, 1, 3, 2, 0]) {
+    const masks = catalog.length > 0 ? [0, 1, 3, 2, 0] : [0];
+    for (const mask of masks) {
       for (const [i, m] of catalog.entries()) await app.setMod(m.id, Boolean(mask & (1 << i)));
       const saved = await createStaticEditor(editor, root.path).mods();
       const active = catalog.filter((m, i) => saved[i]?.id === m.id && saved[i].enabled);
@@ -190,8 +200,11 @@ it.each(staticEditors)(
         expect((await get("/sw.js")).status).toBe(404);
         expect((await get("/..%2Fmods.json")).status).toBe(404);
         const html = await (await get(editor.path)).text();
-        const js = await (await get("/" + editor.bundle)).text();
-        expect(js).toBe(mask || editor.id === "drawdb" ? connectEditor(editor, bundle) : bundle);
+        expect(html).toContain("<html>");
+        if (editor.hooks.length > 0) {
+          const js = await (await get("/" + editor.bundle)).text();
+          expect(js).toBe(mask || editor.id === "drawdb" ? connectEditor(editor, bundle) : bundle);
+        }
         for (const [i, mod] of catalog.entries()) {
           const enabled = Boolean(mask & (1 << i));
           const asset = "/__local-web/" + mod.id + ".js";
@@ -276,4 +289,20 @@ it("serves drawDB's SQL editor, workers and icon fonts locally under the existin
   } finally {
     await gateway.close();
   }
+});
+
+it("serves ChartDB local config and SPA routes while keeping cloud and analytics off", async () => {
+  await using root = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "chartdb-"));
+  const editor = staticEditors.find((entry) => entry.id === "chartdb")!;
+  await NodeFSP.writeFile(
+    NodePath.join(root.path, editor.page),
+    "<html><body>chartdb</body></html>",
+  );
+  const config = await editorFile(editor, root.path, "/config.js", false);
+  expect(config?.type).toBe("text/javascript; charset=utf-8");
+  expect(config?.data.toString("utf8")).toContain('HIDE_CHARTDB_CLOUD: "true"');
+  expect(config?.data.toString("utf8")).toContain('DISABLE_ANALYTICS: "true"');
+  const diagram = await editorFile(editor, root.path, "/diagrams/local-1", false);
+  expect(Buffer.from(diagram!.data).toString("utf8")).toContain("chartdb");
+  expect(await editorFile(editor, root.path, "/..%2Fmods.json", false)).toBeUndefined();
 });
