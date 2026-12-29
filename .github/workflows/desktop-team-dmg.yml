@@ -557,7 +557,7 @@ jobs:
           hdiutil detach "$mount"
 
       - name: Smoke test the packaged Electron app and matching update
-        if: ${{ false }}
+        if: ${{ !inputs.background_proof }}
         shell: bash
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}
