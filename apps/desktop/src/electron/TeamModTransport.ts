@@ -11,6 +11,7 @@ export const TEAM_MODS_PATH = "/dispatch/_agent-native/team-mods";
 const FIRST_PARTY_PAGE = `${LABS_ORIGIN}/dispatch/_agent-native/auth/session`;
 const WORLD_ID = 1002;
 const TIMEOUT_MS = 20_000;
+const LISTING_WRITE_TIMEOUT_MS = 60_000;
 
 type LabsService = "team" | "personal" | "community";
 const basePaths = {
@@ -204,7 +205,10 @@ function labsTransport(
       const first = await attempt(request, true, listing, TIMEOUT_MS);
       if (first && ![502, 503, 504].includes(first.status)) return first;
     }
-    const result = await attempt(request, false, listing, listing ? TIMEOUT_MS / 2 : TIMEOUT_MS);
+    // The deadline includes opening the account page and uploading up to 5 MiB.
+    const timeout =
+      service === "community" && request.method !== "GET" ? LISTING_WRITE_TIMEOUT_MS : TIMEOUT_MS;
+    const result = await attempt(request, false, listing, listing ? timeout / 2 : timeout);
     if (!result) throw new Error("Labs is unavailable.");
     return result;
   };
