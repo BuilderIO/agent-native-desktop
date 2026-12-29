@@ -297,15 +297,7 @@
   "444b911c0f1addfb": "Sign-in took too long. Try again.",
   "121929dbba12f444": "After an update or mod, macOS may ask again to use your saved mail passwords.",
   "a5d9f73400130316": ["Build ", ["app"], " for Mac?"],
-  "7c99c1eef37c2de3": [
-    "The first build downloads the source, dependencies and any missing tools. Allow about ",
-    ["download"],
-    " GB of downloads, ",
-    ["free"],
-    " GB of free space and up to ",
-    ["minutes"],
-    " minutes."
-  ],
+  "7c99c1eef37c2de3": ["The first build downloads the source, dependencies and any missing tools. Allow about ", ["download"], " GB of downloads, ", ["free"], " GB of free space and up to ", ["minutes"], " minutes."],
   "44d396306ac993a1": ["Quit ", ["app"], " first so it can save your work."],
   "9b94fea37859ad13": "An open app blocked the restart. Save your work and try again.",
   "c41fac85bb423877": "Desktop stayed open. Save your work and try restarting again.",

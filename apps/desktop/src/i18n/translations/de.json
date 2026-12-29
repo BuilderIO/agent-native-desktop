@@ -297,15 +297,7 @@
   "444b911c0f1addfb": "Die Anmeldung hat zu lange gedauert. Versuche es erneut.",
   "121929dbba12f444": "Nach einem Update oder einer Mod fragt macOS möglicherweise erneut, ob es deine gespeicherten E-Mail-Passwörter verwenden darf.",
   "a5d9f73400130316": [["app"], " für Mac erstellen?"],
-  "7c99c1eef37c2de3": [
-    "Beim ersten Erstellen werden Quellcode, Abhängigkeiten und fehlende Werkzeuge geladen. Plane etwa ",
-    ["download"],
-    " GB Downloads, ",
-    ["free"],
-    " GB freien Speicherplatz und bis zu ",
-    ["minutes"],
-    " Minuten ein."
-  ],
+  "7c99c1eef37c2de3": ["Beim ersten Erstellen werden Quellcode, Abhängigkeiten und fehlende Werkzeuge geladen. Plane etwa ", ["download"], " GB Downloads, ", ["free"], " GB freien Speicherplatz und bis zu ", ["minutes"], " Minuten ein."],
   "44d396306ac993a1": ["Beende zuerst ", ["app"], ", damit deine Arbeit gespeichert wird."],
   "9b94fea37859ad13": "Eine offene App hat den Neustart verhindert. Speichere deine Arbeit und versuche es erneut.",
   "c41fac85bb423877": "Desktop blieb geöffnet. Speichere deine Arbeit und versuche den Neustart erneut.",

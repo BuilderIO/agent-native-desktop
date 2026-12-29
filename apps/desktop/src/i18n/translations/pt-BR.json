@@ -297,15 +297,7 @@
   "444b911c0f1addfb": "O login demorou muito. Tente novamente.",
   "121929dbba12f444": "Após uma atualização ou um mod, o macOS pode pedir permissão novamente para usar as senhas de e-mail salvas.",
   "a5d9f73400130316": ["Compilar o ", ["app"], " para Mac?"],
-  "7c99c1eef37c2de3": [
-    "A primeira compilação baixa o código-fonte, as dependências e as ferramentas que faltam. Reserve cerca de ",
-    ["download"],
-    " GB de downloads, ",
-    ["free"],
-    " GB de espaço livre e até ",
-    ["minutes"],
-    " minutos."
-  ],
+  "7c99c1eef37c2de3": ["A primeira compilação baixa o código-fonte, as dependências e as ferramentas que faltam. Reserve cerca de ", ["download"], " GB de downloads, ", ["free"], " GB de espaço livre e até ", ["minutes"], " minutos."],
   "44d396306ac993a1": ["Encerre o ", ["app"], " primeiro para salvar seu trabalho."],
   "9b94fea37859ad13": "Um aplicativo aberto impediu a reinicialização. Salve seu trabalho e tente novamente.",
   "c41fac85bb423877": "O Desktop continuou aberto. Salve seu trabalho e tente reiniciar novamente.",

@@ -297,15 +297,7 @@
   "444b911c0f1addfb": "La connexion a pris trop de temps. Réessayez.",
   "121929dbba12f444": "Après une mise à jour ou un mod, macOS peut redemander l’autorisation d’utiliser les mots de passe de messagerie enregistrés.",
   "a5d9f73400130316": ["Compiler ", ["app"], " pour Mac ?"],
-  "7c99c1eef37c2de3": [
-    "La première compilation télécharge le code source, les dépendances et les outils manquants. Prévoyez environ ",
-    ["download"],
-    " Go de téléchargements, ",
-    ["free"],
-    " Go d’espace libre et jusqu’à ",
-    ["minutes"],
-    " minutes."
-  ],
+  "7c99c1eef37c2de3": ["La première compilation télécharge le code source, les dépendances et les outils manquants. Prévoyez environ ", ["download"], " Go de téléchargements, ", ["free"], " Go d’espace libre et jusqu’à ", ["minutes"], " minutes."],
   "44d396306ac993a1": ["Quittez d’abord ", ["app"], " pour enregistrer votre travail."],
   "9b94fea37859ad13": "Une application ouverte a empêché le redémarrage. Enregistrez votre travail et réessayez.",
   "c41fac85bb423877": "Desktop est resté ouvert. Enregistrez votre travail et réessayez de redémarrer.",

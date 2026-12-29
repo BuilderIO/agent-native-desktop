@@ -297,15 +297,7 @@
   "444b911c0f1addfb": "El inicio de sesión ha tardado demasiado. Vuelve a intentarlo.",
   "121929dbba12f444": "Después de una actualización o un mod, macOS puede volver a pedirte permiso para usar las contraseñas de correo guardadas.",
   "a5d9f73400130316": ["¿Compilar ", ["app"], " para Mac?"],
-  "7c99c1eef37c2de3": [
-    "La primera compilación descarga el código, las dependencias y las herramientas que falten. Calcula unos ",
-    ["download"],
-    " GB de descargas, ",
-    ["free"],
-    " GB de espacio libre y hasta ",
-    ["minutes"],
-    " minutos."
-  ],
+  "7c99c1eef37c2de3": ["La primera compilación descarga el código, las dependencias y las herramientas que falten. Calcula unos ", ["download"], " GB de descargas, ", ["free"], " GB de espacio libre y hasta ", ["minutes"], " minutos."],
   "44d396306ac993a1": ["Cierra ", ["app"], " primero para que guarde tu trabajo."],
   "9b94fea37859ad13": "Una aplicación abierta ha impedido el reinicio. Guarda tu trabajo e inténtalo de nuevo.",
   "c41fac85bb423877": "Desktop sigue abierto. Guarda tu trabajo e intenta reiniciar de nuevo.",

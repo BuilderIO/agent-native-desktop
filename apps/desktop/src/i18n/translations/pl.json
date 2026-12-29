@@ -297,15 +297,7 @@
   "444b911c0f1addfb": "Logowanie trwało zbyt długo. Spróbuj ponownie.",
   "121929dbba12f444": "Po aktualizacji lub zainstalowaniu modyfikacji macOS może ponownie poprosić o zgodę na użycie zapisanych haseł do poczty.",
   "a5d9f73400130316": ["Skompilować ", ["app"], " na Maca?"],
-  "7c99c1eef37c2de3": [
-    "Pierwsza kompilacja pobiera kod źródłowy, zależności i brakujące narzędzia. Przygotuj się na pobranie około ",
-    ["download"],
-    " GB danych, ",
-    ["free"],
-    " GB wolnego miejsca i do ",
-    ["minutes"],
-    " minut oczekiwania."
-  ],
+  "7c99c1eef37c2de3": ["Pierwsza kompilacja pobiera kod źródłowy, zależności i brakujące narzędzia. Przygotuj się na pobranie około ", ["download"], " GB danych, ", ["free"], " GB wolnego miejsca i do ", ["minutes"], " minut oczekiwania."],
   "44d396306ac993a1": ["Najpierw zamknij ", ["app"], ", aby zapisać pracę."],
   "9b94fea37859ad13": "Otwarta aplikacja zablokowała ponowne uruchomienie. Zapisz pracę i spróbuj ponownie.",
   "c41fac85bb423877": "Aplikacja Desktop pozostała otwarta. Zapisz pracę i spróbuj ponownie uruchomić aplikację.",

@@ -297,15 +297,7 @@
   "444b911c0f1addfb": "Inloggningen tog för lång tid. Försök igen.",
   "121929dbba12f444": "Efter en uppdatering eller en mod kan macOS be om tillåtelse igen att använda dina sparade e-postlösenord.",
   "a5d9f73400130316": ["Bygga ", ["app"], " för Mac?"],
-  "7c99c1eef37c2de3": [
-    "Första gången hämtas källkod, beroenden och verktyg som saknas. Räkna med cirka ",
-    ["download"],
-    " GB hämtningar, ",
-    ["free"],
-    " GB ledigt utrymme och upp till ",
-    ["minutes"],
-    " minuter."
-  ],
+  "7c99c1eef37c2de3": ["Första gången hämtas källkod, beroenden och verktyg som saknas. Räkna med cirka ", ["download"], " GB hämtningar, ", ["free"], " GB ledigt utrymme och upp till ", ["minutes"], " minuter."],
   "44d396306ac993a1": ["Avsluta ", ["app"], " först så att ditt arbete kan sparas."],
   "9b94fea37859ad13": "En öppen app blockerade omstarten. Spara ditt arbete och försök igen.",
   "c41fac85bb423877": "Desktop är fortfarande öppet. Spara ditt arbete och försök starta om igen.",
