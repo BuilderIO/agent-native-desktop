@@ -1227,6 +1227,8 @@ jobs:
           sign=(codesign --force --timestamp --keychain build.keychain --sign "Developer ID Application")
           team="anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\""
           library="$app/Contents/Frameworks/cloudsync.dylib"
+          plutil -replace NSCalendarsFullAccessUsageDescription -string \
+            "Match your meeting notes to events on this Mac and show upcoming meetings in Anarlog." "$app/Contents/Info.plist"
           apple_retry "Library signing" "${sign[@]}" --options runtime "$library"
           apple_retry "App signing" "${sign[@]}" --options runtime \
             --entitlements "$GITHUB_WORKSPACE/.github/scripts/anarlog/Entitlements.plist" "$app"
@@ -1239,11 +1241,11 @@ jobs:
           from pathlib import Path
           data = Path("signed.plist").read_bytes()
           grants = plistlib.loads(data) if data.strip() else {}
-          audio = "com.apple.security.device.audio-input"
-          if set(grants) != {audio} or grants[audio] is not True:
-              raise SystemExit("Expected only audio input on the signed app")
+          expected = {"com.apple.security.device.audio-input", "com.apple.security.personal-information.calendars"}
+          if set(grants) != expected or not all(value is True for value in grants.values()):
+              raise SystemExit("Expected only audio input and calendars on the signed app")
           info = plistlib.loads(Path(sys.argv[1]).read_bytes())
-          for key in ("NSMicrophoneUsageDescription", "NSAudioCaptureUsageDescription"):
+          for key in ("NSMicrophoneUsageDescription", "NSAudioCaptureUsageDescription", "NSCalendarsFullAccessUsageDescription"):
               if not isinstance(info.get(key), str) or not info[key].strip():
                   raise SystemExit(f"Missing {key}")
           PY
