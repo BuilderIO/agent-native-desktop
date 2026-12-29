@@ -1,7 +1,12 @@
 import { cancelledTrial } from "./localModRefresh";
 import { photoFillAccess } from "./photoFillAccess";
 import { plannotatorHint } from "~/lib/plannotatorHint";
-import type { AppManageResult, ClientTelemetryProperties } from "@t3tools/contracts";
+import { connectionFailure, downloadErrors } from "@agent-native/shell/storeDownload";
+import type {
+  AppManageResult,
+  ClientTelemetryProperties,
+  DownloadReason,
+} from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { CatalogInstall } from "./installSession";
 import {
@@ -559,14 +564,13 @@ export function canLaunch(app: ArtcraftApp) {
 export function localPackage(app: ArtcraftApp) {
   return Boolean(runtime && app.web);
 }
+/** Apps withheld from the Store on purpose. Their links don't resolve either. */
+export function isUnlistedApp(id: string) {
+  return id === skylineApp.id || (isExternalNativeApp({ id }) && !isExternalNativeStoreEnabled(id));
+}
 export function canGet(app: ArtcraftApp) {
   // Keep existing copies openable and removable while these apps are off the Store.
-  if (
-    app.id === mailspringApp.id ||
-    app.id === skylineApp.id ||
-    (isExternalNativeApp(app) && !isExternalNativeStoreEnabled(app.id))
-  )
-    return false;
+  if (app.id === mailspringApp.id || isUnlistedApp(app.id)) return false;
   if (localPackage(app) || opensWebsite(app)) return true;
   if (nativeMailCraft(app.id)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
@@ -594,6 +598,8 @@ type Library = {
 export type LocalApp = ArtcraftApp & {
   buildThread?: string;
   hasPreview?: boolean;
+  githubImport?: boolean;
+  installChat?: boolean;
   localId: string;
   blocked?: boolean;
   isPrivate?: boolean;
@@ -631,6 +637,8 @@ export async function readLocalApps() {
       const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
       if (app.draft && app.hasPreview) entry.hasPreview = true;
       if (app.buildThread) entry.buildThread = app.buildThread;
+      if (app.githubImport) entry.githubImport = true;
+      if (app.installChat) entry.installChat = true;
       if (app.isPrivate) entry.isPrivate = true;
       return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
     });
@@ -1501,6 +1509,7 @@ export async function startImportedApp(
   const stored = await source({ action: "localDraftState", id });
   if (signal?.aborted) return;
   const app = localApp(id, name?.trim() || m(msg("New app")), false);
+  app.githubImport = true;
   if (stored.buildThread) app.buildThread = stored.buildThread;
   if (stored.reviewedUrl) app.hasPreview = true;
   const tab = await loadLocalTab(app);
@@ -1592,15 +1601,18 @@ export function isBlockedLocalApp(error: unknown) {
 
 async function loadLocalTab(app: LocalApp): Promise<Tab> {
   const tab = { app, url: "", version: "" };
-  if (!app.saved && !app.hasPreview) return { ...tab, buildThread: app.buildThread };
   try {
+    if (!app.saved && !app.hasPreview) {
+      if (app.githubImport) await source({ action: "localCheckImport", id: app.localId });
+      return { ...tab, buildThread: app.buildThread };
+    }
     const edition = await localAppEdition(
       app.saved ? "localOpen" : "localOpenPreview",
       app.localId,
     );
     return { ...tab, ...edition };
   } catch (error) {
-    if (!app.saved) {
+    if (!app.saved && app.hasPreview) {
       // Keep in another window retires the preview while My Apps still lists it.
       const current = (await readLocalApps()).find((item) => item.id === app.id);
       if (current?.saved) return loadLocalTab(current);
@@ -2348,6 +2360,7 @@ async function acquireCatalogApp(
     }
   }
   let issue: string | undefined;
+  let downloadReason: DownloadReason | undefined;
   let repairable = false;
   const outcome = await acquire(app, {
     action,
@@ -2355,7 +2368,8 @@ async function acquireCatalogApp(
     signal,
     direct,
     atCatalogOrigin,
-    reportIssue: (message, canRepair = false) => {
+    reportIssue: (message, canRepair = false, reason) => {
+      downloadReason = reason;
       issue = message;
       repairable = canRepair;
     },
@@ -2366,6 +2380,7 @@ async function acquireCatalogApp(
     return {
       status: "failed" as const,
       detail: issue,
+      ...(downloadReason && { downloadReason }),
       ...(repairable ? { repairable: true } : {}),
     };
   // The app's tab stays selected after a failed Open, so check this before calling it opened.
@@ -2478,9 +2493,14 @@ function collectErrorMeta(error: unknown): {
   return { codes, steps, messages, loopback };
 }
 
+export function unreachableDownloadMessage() {
+  return m(msg("Can’t reach the download address. Check your connection and try again."));
+}
+
 function isKnownHostDownloadMessage(detail: string): boolean {
   const trimmed = detail.trim();
   return (
+    connectionFailure(trimmed) !== undefined ||
     // AppTab.ts
     /^Could not download [^.\n/\\]+\. Check your connection and try again\.$/.test(trimmed) ||
     // T3BuildTools.ts / HyperFramesExport.ts
@@ -2589,14 +2609,16 @@ function measureGet(
   return (
     outcome: "installed" | "cancelled" | "unverified",
     errorCategory?: string,
-    stage?: "agent_timeout",
-    evidence?: Pick<ClientTelemetryProperties, "installAttempts" | "installRecovery">,
+    evidence?: Pick<
+      ClientTelemetryProperties,
+      "installAttempts" | "installRecovery" | "downloadReason"
+    > & { stage?: "agent_timeout" },
   ) => {
+    const { downloadReason, ...metrics } = evidence ?? {};
     const result = {
       ...app,
       durationMs: Math.max(0, Date.now() - startedAt),
-      ...(stage ? { stage } : {}),
-      ...evidence,
+      ...metrics,
     };
     if (outcome === "installed") {
       const version =
@@ -2611,6 +2633,7 @@ function measureGet(
         ...result,
         action: "get",
         errorCategory: errorCategory ?? "unknown",
+        ...(downloadReason && { downloadReason }),
       });
     }
   };
@@ -2634,6 +2657,7 @@ async function runStoreInstall(
     source: "store",
   });
   let errorCategory: string | undefined;
+  let downloadReason: DownloadReason | undefined;
   const readiness = { ...Promise.withResolvers<boolean>(), jobs: new Set<string>() };
   openingForMods.set(id, readiness);
   ++selection;
@@ -2666,6 +2690,7 @@ async function runStoreInstall(
       running = run(current);
       const result = await running;
       running = undefined;
+      downloadReason = "downloadReason" in result ? result.downloadReason : undefined;
       errorCategory = result.status === "failed" ? classifyErrorCategory(result.detail) : undefined;
       if (errorCategory === "unknown" && result.status === "failed" && result.detail) {
         // The agent receives a bounded hint instead of the original host diagnostic.
@@ -2715,8 +2740,9 @@ async function runStoreInstall(
     finishGet(
       install.failureCategory && !complete ? "unverified" : outcome,
       timeout ? errorCategory : (install.failureCategory ?? errorCategory),
-      timeout ? "agent_timeout" : undefined,
       {
+        ...(timeout && { stage: "agent_timeout" }),
+        ...(downloadReason && { downloadReason }),
         installAttempts: attempts === 0 ? "none" : attempts === 1 ? "once" : "multiple",
         ...(recovery && { installRecovery: recovery }),
       },
@@ -2786,7 +2812,7 @@ export async function acquire(
     | StoreInstall
     | {
         action: "get" | "open";
-        reportIssue: (message: string, repairable?: boolean) => void;
+        reportIssue: (message: string, repairable?: boolean, reason?: DownloadReason) => void;
         direct?: boolean;
         atCatalogOrigin?: (() => boolean) | undefined;
         current: () => boolean;
@@ -2799,7 +2825,11 @@ export async function acquire(
 ) {
   if (typeof input !== "string" && "install" in input) {
     const { install } = input;
-    let failureReason: "spaceFailed" | "downloadFailed" | ReturnType<typeof nativeInstallRefusal>;
+    let failureReason:
+      | "unreachable"
+      | "spaceFailed"
+      | "downloadFailed"
+      | ReturnType<typeof nativeInstallRefusal>;
     const done = await runStoreInstall(
       app.id,
       install,
@@ -2816,7 +2846,11 @@ export async function acquire(
         );
         if (result.status === "failed") {
           if (result.detail === installHints.space) failureReason = "spaceFailed";
-          else if (result.detail === installHints.download) failureReason = "downloadFailed";
+          else if (result.detail === installHints.download)
+            failureReason =
+              result.downloadReason && Object.hasOwn(downloadErrors, result.downloadReason)
+                ? "unreachable"
+                : "downloadFailed";
           else failureReason = nativeInstallRefusal(app.id, result.detail);
         }
         return result;
@@ -2877,6 +2911,7 @@ export async function acquire(
       : undefined;
   let getOutcome: "installed" | "cancelled" | "unverified" = "cancelled";
   let errorCategory: string | undefined;
+  let downloadReason: DownloadReason | undefined;
   // Collect selections while stock downloads. The existing mod queue waits on this
   // acquisition instead of attempting a second Get or starting a source checkout.
   const readiness = beforeOpen
@@ -3414,10 +3449,20 @@ export async function acquire(
       // Only known categories are safe for the model. Build logs may contain private paths.
       const detail = formatLauncherError(error, "");
       const category = installIssue(detail, error);
+      if (category === "download") {
+        const { messages } = collectErrorMeta(error);
+        downloadReason =
+          messages.map(connectionFailure).find(Boolean) ??
+          (messages.some((message) => /(?:HTTP |\()\d{3}\)?\.?$/.test(message))
+            ? "http"
+            : "unknown");
+      }
       if (errorCategory === "unknown") errorCategory = category;
       let issue = installHints[category];
       let repairable = installRepairable(detail, category, error);
-      if (app.web?.teamOnly && category === "download")
+      if (downloadReason && Object.hasOwn(downloadErrors, downloadReason))
+        installSummary = unreachableDownloadMessage();
+      else if (app.web?.teamOnly && category === "download")
         installSummary = m(msg`Could not download ${{ name: app.name }}`);
       if (
         app.id === appflowyApp.id &&
@@ -3442,7 +3487,7 @@ export async function acquire(
         repairable = false;
       }
       if (chatRequest) {
-        chatRequest.reportIssue(issue, repairable);
+        chatRequest.reportIssue(issue, repairable, downloadReason);
         return;
       }
       if (!stillHere()) return;
@@ -3465,7 +3510,7 @@ export async function acquire(
     });
     return "failed" as const;
   } finally {
-    finishGet?.(getOutcome, errorCategory);
+    finishGet?.(getOutcome, errorCategory, downloadReason ? { downloadReason } : undefined);
     if (opening && session.opening === opening) patch({ opening: null });
     setGetStage(app.id, null);
     if (readiness) {

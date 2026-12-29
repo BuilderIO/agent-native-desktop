@@ -455,6 +455,7 @@ it("continues GitHub import with a newly connected Claude without requiring Sonn
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(source).toHaveBeenCalledWith({
       action: "githubImport",
+      buildThread: expect.stringMatching(/^local:import-/),
       requestId: expect.any(String),
       repo: "Ardour/ardour",
     });
@@ -582,6 +583,7 @@ it.each(["My Apps", "Apps & Mods"])(
       await vi.waitFor(() =>
         expect(source).toHaveBeenCalledWith({
           action: "githubImport",
+          buildThread: expect.stringMatching(/^local:import-/),
           requestId: expect.any(String),
           repo: "example/studio",
         }),
@@ -589,7 +591,14 @@ it.each(["My Apps", "Apps & Mods"])(
       await expect.element(dialog).not.toBeInTheDocument();
       expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localImport" }));
       expect(source.mock.calls.filter(([request]) => request.action === "githubImport")).toEqual([
-        [{ action: "githubImport", requestId: expect.any(String), repo: "example/studio" }],
+        [
+          {
+            action: "githubImport",
+            requestId: expect.any(String),
+            repo: "example/studio",
+            buildThread: "local:" + send.mock.calls[0]![0].threadId,
+          },
+        ],
       ]);
       expect(start).toHaveBeenCalledOnce();
       expect(start).toHaveBeenCalledWith(
@@ -882,6 +891,7 @@ it("installs the reviewed revision from Community", async () => {
     await vi.waitFor(() =>
       expect(source).toHaveBeenCalledWith({
         action: "githubImport",
+        buildThread: expect.stringMatching(/^local:import-/),
         requestId: expect.any(String),
         repo: listing.repo,
         revision: listing.revision,
@@ -1585,6 +1595,7 @@ it("gets a catalog repository with a connected Builder.io account without asking
     );
     expect(source).toHaveBeenCalledWith({
       action: "githubImport",
+      buildThread: expect.stringMatching(/^local:import-/),
       requestId: expect.any(String),
       repo: "example/studio",
     });
@@ -1622,6 +1633,7 @@ it.each([
       await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
       expect(source).toHaveBeenCalledWith({
         action: "githubImport",
+        buildThread: expect.stringMatching(/^local:import-/),
         requestId: expect.any(String),
         repo,
       });

@@ -599,6 +599,13 @@ export const sameThreadGroup = (
   b: ThreadGroup | null | undefined,
 ) => a?.id === b?.id && a?.name === b?.name && iconKey(a?.icon) === iconKey(b?.icon);
 
+/**
+ * How hard a thread keeps its context small. `eager` compacts the provider session early;
+ * `stateless` starts every new turn in a fresh session. Absent reads as `standard`.
+ */
+export const ThreadCompactionMode = Schema.Literals(["standard", "eager", "stateless"]);
+export type ThreadCompactionMode = typeof ThreadCompactionMode.Type;
+
 export const OrchestrationV2AppThread = Schema.Struct({
   ...OrchestrationV2CreationFields,
   id: ThreadId,
@@ -660,6 +667,7 @@ export const OrchestrationV2AppThread = Schema.Struct({
   group: Schema.optional(Schema.NullOr(ThreadGroup)),
   /** MCP servers and skills this thread switches on or off. Absent: tools follow settings. */
   toolOverrides: Schema.optional(ThreadToolOverrides),
+  compactionMode: Schema.optional(ThreadCompactionMode),
   lastVisitedAt: Schema.NullOr(Schema.DateTimeUtc).pipe(
     Schema.withDecodingDefault(Effect.succeed(null)),
   ),
@@ -3579,6 +3587,7 @@ export const OrchestrationV2Command = Schema.Union([
     interactionMode: ProviderInteractionMode,
     branch: Schema.NullOr(GitRefName),
     worktreePath: Schema.NullOr(TrimmedNonEmptyString),
+    compactionMode: Schema.optional(ThreadCompactionMode),
     toolOverrides: Schema.optional(ThreadToolOverrides),
     /** The group the new thread starts in. Ignored while Thread groups is off. */
     group: Schema.optional(ThreadGroup),
@@ -3764,6 +3773,7 @@ export const OrchestrationV2Command = Schema.Union([
     limitRecovery: Schema.optional(Schema.NullOr(OrchestrationV2LimitRecoveryUpdate)),
     /** Link (object) or unlink (null) a pull request; absent leaves it unchanged. */
     linkedPullRequest: Schema.optional(Schema.NullOr(ThreadLinkedPullRequest)),
+    compactionMode: Schema.optional(ThreadCompactionMode),
   }),
   Schema.Struct({
     type: Schema.Literal("thread.pull-request.link"),

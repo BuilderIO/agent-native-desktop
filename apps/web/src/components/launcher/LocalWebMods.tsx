@@ -29,19 +29,23 @@ export function canOpenTabMods({ app, photo, url }: ReturnType<typeof useLibrary
   );
 }
 
-export type InstalledLocalWebMod = LocalWebModState & { readonly appId: string };
+export type InstalledLocalWebMod = LocalWebModState & {
+  readonly appId: string;
+  readonly unavailable?: string | undefined;
+};
 
 /** The enabled mods of these apps, read from the host that runs them. */
 async function installedHostMods(appIds: readonly string[]) {
   const reads = await Promise.allSettled(
     appIds.map(async (appId) => {
       const native = nativeExternalListing(appId);
-      const mods = native
-        ? (await nativeExternalStatus(native.id)).mods.map((mod) => ({
-            ...mod,
-            description: mod.summary,
-          }))
-        : await localWebMods(appId);
+      const mods: ReadonlyArray<LocalWebModState & { readonly unavailable?: string | undefined }> =
+        native
+          ? (await nativeExternalStatus(native.id)).mods.map((mod) => ({
+              ...mod,
+              description: mod.summary,
+            }))
+          : await localWebMods(appId);
       return mods
         .filter((mod) => mod.enabled)
         .map((mod): InstalledLocalWebMod => ({ ...mod, appId }));

@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- DBeaver source editing runs pinned Git, JDK and Maven inside the isolated launcher profile.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -105,8 +106,7 @@ const defaultExec: DBeaverSourceExec = {
   run: (file, args, options) =>
     execFileAsync(file, [...args], { ...options, maxBuffer: 64 * 1024 * 1024 }),
   download: async (tool, dest) => {
-    // oxlint-disable-next-line effecttsgo/global-fetch -- Public, SHA-pinned build tool archives independent of Electron sessions.
-    const response = await fetch(tool.url, {
+    const response = await fetchStoreDownload(tool.url, {
       credentials: "omit",
       signal: AbortSignal.timeout(300_000),
     });

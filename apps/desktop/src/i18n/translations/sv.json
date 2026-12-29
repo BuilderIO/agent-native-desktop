@@ -377,5 +377,9 @@
   "e6dbcb1f0ba532af": "Den här inloggningslänken är ogiltig.",
   "767e3b24cdb94f9d": "Inloggningen slutfördes inte. Du kan stänga den här fliken.",
   "648572415646fa97": "Du är inloggad. Du kan stänga den här fliken och återgå till appen.",
-  "444b911c0f1addfb": "Inloggningen tog för lång tid. Försök igen."
+  "444b911c0f1addfb": "Inloggningen tog för lång tid. Försök igen.",
+  "9b94fea37859ad13": "En öppen app blockerade omstarten. Spara ditt arbete och försök igen.",
+  "c41fac85bb423877": "Desktop är fortfarande öppet. Spara ditt arbete och försök starta om igen.",
+  "d35e15e79ab8b8eb": "Namnlös tråd",
+  "fb3e75ac436e176f": "Desktop kunde inte installera uppdateringen. Försök igen."
 }

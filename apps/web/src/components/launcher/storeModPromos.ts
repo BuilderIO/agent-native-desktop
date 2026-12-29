@@ -11,8 +11,6 @@ export const inlineModIds = [
   "figcraft-classic",
   "excalidraw-code",
   "squoosh-batch",
-  "zen-agent-split-view",
-  "zen-ask-my-tabs",
   "figcraft-compare-gaps",
   "comfyui-trace-inputs",
   "photocraft-darkroom",
@@ -20,7 +18,6 @@ export const inlineModIds = [
   "comfyui-compare-workflows",
   "chrome-devtools-responsive-bar",
   "svgedit-select-matching-paint",
-  "zen-tab-cleanup",
 ];
 
 // Artwork uses a slug. Native and developer tool listings use app-scoped IDs.
@@ -329,60 +326,6 @@ const picks = [
     name: msg("Check recipients"),
     search: "check recipients",
     openDetail: true,
-  },
-  {
-    id: "zen-agent-split-view",
-    listingId: "zen:agent-split-view",
-    appId: "zen",
-    name: msg("Agent Split View"),
-    search: "agent split view",
-  },
-  {
-    id: "zen-ask-my-tabs",
-    listingId: "zen:ask-my-tabs",
-    appId: "zen",
-    name: msg("Ask across tabs"),
-    search: "ask across tabs",
-  },
-  {
-    id: "zen-website-redesign",
-    listingId: "zen:website-redesign",
-    appId: "zen",
-    name: msg("Site reading styles"),
-    search: "site reading styles",
-  },
-  {
-    id: "zen-tab-cleanup",
-    listingId: "zen:tab-cleanup",
-    appId: "zen",
-    name: msg("Archive idle tabs"),
-    search: "archive idle tabs",
-  },
-  {
-    id: "zen-smart-history",
-    listingId: "zen:smart-history",
-    appId: "zen",
-    name: msg("Find a past visit"),
-    search: "find a past visit",
-  },
-  {
-    id: "zen-snooze-tabs",
-    appId: "zen",
-    name: msg("Snooze tabs"),
-    search: "snooze tabs",
-  },
-  {
-    id: "zen-link-scrolling",
-    appId: "zen",
-    name: msg("Link scrolling"),
-    search: "link scrolling",
-  },
-  {
-    id: "brave-ask-my-tabs",
-    listingId: "brave:ask-my-tabs",
-    appId: "brave",
-    name: msg("Compare selected tabs"),
-    search: "compare selected tabs",
   },
   {
     id: "opendesign-check-tap-targets",
@@ -738,6 +681,12 @@ const picks = [
     appId: "figcraft",
     name: msg({ context: "FigCraft Dev Mode Measurements command" })`Check tap zones`,
     search: "check tap zones",
+  },
+  {
+    id: "figcraft-explode-layers",
+    appId: "figcraft",
+    name: msg({ context: "FigCraft View menu command" })`Explode layers`,
+    search: "explode layers",
   },
   {
     id: "excalidraw-run-diagram",

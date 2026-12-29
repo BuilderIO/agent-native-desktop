@@ -75,6 +75,7 @@ interface Edition {
 }
 
 export interface GitHubImport {
+  installThread?: string;
   repo: string;
   revision: string;
   pinned: boolean;
@@ -757,6 +758,11 @@ export function createLocalApps(root: string, origin = "t3code://app", now = Dat
               canRollback: false,
               draft: true,
               ...(item.state.preview ? { hasPreview: true } : {}),
+              ...(item.state.github ? { githubImport: true } : {}),
+              ...(item.state.buildThread &&
+              item.state.buildThread === item.state.github?.installThread
+                ? { installChat: true }
+                : {}),
               ...(item.state.buildThread ? { buildThread: item.state.buildThread } : {}),
             });
         }

@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- managed editions live inside this launcher's isolated desktop profile.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import { ReviewedError } from "./ReviewedFailure.ts";
 import { createMailCraftApp, nativeMailCraftSpec, readBrowserMailbox } from "./MailCraftApp.ts";
 import { personalRequest } from "@t3tools/shared/personalApps";
@@ -500,6 +501,7 @@ export const sourceRequest = Schema.Struct({
     "appOpened",
     "localWorkspace",
     "localDraftState",
+    "localCheckImport",
     "localOpenPreview",
     "localPreview",
     "localOpen",
@@ -688,6 +690,7 @@ export const sourceRequest = Schema.Struct({
     "nativeExternalPrepareEdit",
     "nativeExternalRollbackEdit",
     "nativeExternalRemove",
+    "nativeExternalHandySnippets",
     "nativeReloadStatus",
     "nativeReload",
     "nativeReloadAuto",
@@ -758,6 +761,14 @@ export const sourceRequest = Schema.Struct({
   ),
   receiptId: Schema.optional(Schema.String.check(Schema.isMaxLength(communityCaps.listingId))),
   profileEditId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
+  snippets: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        phrase: Schema.String.check(Schema.isMaxLength(2000)),
+        value: Schema.String.check(Schema.isMaxLength(2000)),
+      }),
+    ).check(Schema.isMaxLength(1000)),
+  ),
   checkpointId: Schema.optional(
     Schema.String.check(Schema.isPattern(/^(?:original|[a-f0-9]{40})$/)),
   ),
@@ -1006,7 +1017,8 @@ export function createSourceLauncher(
           launch: async (owner) => {
             await nativeExternalApps.launch(id);
             const pid = await nativeExternalApps.runningPid(id);
-            if (pid)
+            // Placing a window asks to control System Events; Kdenlive's stays where it opens.
+            if (pid && id !== "kdenlive")
               tileNativeApp(owner as Electron.WebContents | undefined, pid, nativeExternalTile);
           },
         },
@@ -1462,7 +1474,7 @@ export function createSourceLauncher(
   const team = createModCatalog(
     NodePath.join(root, "team-catalog"),
     gitDir,
-    undefined,
+    fetchStoreDownload,
     hostCapabilities,
   );
   const base = store.list()[0]!.base;
@@ -2566,6 +2578,7 @@ export function createSourceLauncher(
       listingEdit,
       receiptId,
       profileEditId,
+      snippets,
       checkpointId,
       teamKey,
       teamBase,
@@ -3342,6 +3355,11 @@ export function createSourceLauncher(
       const result = await consumeGhosttyDraft(nativeExternalApps.profileDir("ghostty"), slug);
       return { ghosttyPrompt: result.ok ? result.draft.prompt : null };
     }
+    if (action === "nativeExternalHandySnippets") {
+      return {
+        liveSnippets: await nativeExternalApps.handyLiveSnippets({ snippets, on: enabled }),
+      };
+    }
     if (
       action === "nativeExternalStatus" ||
       action === "nativeExternalInstall" ||
@@ -3374,6 +3392,11 @@ export function createSourceLauncher(
                 repairOnly === true,
               ),
             }));
+          }
+          if (id === "compositor" && consented === true) {
+            if (!owner || owner.isDestroyed() || owner.getType() !== "window")
+              throw new Error("Confirm the update in the Compositor window.");
+            return { nativeExternal: await nativeExternalApps.updateCompositor() };
           }
           return { nativeExternal: await nativeExternalApps.install(id) };
         } finally {
@@ -3409,7 +3432,7 @@ export function createSourceLauncher(
         // Records the fingerprint of what just launched, so later edits read as changes to reload.
         await nativeAppReload.status(id).catch(() => undefined);
         const pid = await nativeExternalApps.runningPid(id);
-        if (pid) tileNativeApp(owner, pid, nativeExternalTile);
+        if (pid && id !== "kdenlive") tileNativeApp(owner, pid, nativeExternalTile);
         return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {
@@ -3820,10 +3843,11 @@ export function createSourceLauncher(
       }
       try {
         const imported = await github.importRepo(repo, revision, {
+          ...(buildThread && { installThread: buildThread }),
           confirmInstall: async (target) => {
             if (revision && !target.isPrivate)
               await verifyPublicGitHubRevision(
-                fetch,
+                fetchStoreDownload,
                 target.owner,
                 target.name,
                 target.revision,
@@ -4069,6 +4093,9 @@ export function createSourceLauncher(
             ...(caps?.downloads ? { downloads: true } : {}),
           };
         }
+        case "localCheckImport":
+          await github.assertAllowed(id, true);
+          return {};
         case "localOpenPreview":
         case "localPreview": {
           await github.assertAllowed(id, true);
@@ -5592,6 +5619,7 @@ export function createSourceLauncher(
           return {
             dir: active.dir,
             id: active.id,
+            ...(active.original && { original: true }),
             verifyAsset: active.verifyAsset,
             // Older saved, original and Undo builds have no generated plugin files.
             // Keep their code and edits, and fetch the matching stock only on demand.
@@ -5610,10 +5638,10 @@ export function createSourceLauncher(
         return undefined;
       }
       const stock = releaseStock(id);
-      if (stock !== undefined) return stock ?? undefined;
+      if (stock !== undefined) return stock ? { ...stock, original: true } : undefined;
       const fallback = resolveBundledEditorDir("editor-defaults", id);
       if (fallback && NodeFS.existsSync(NodePath.join(fallback, "index.html"))) {
-        return { dir: fallback, id: "default" };
+        return { dir: fallback, id: "default", original: true };
       }
       return undefined;
     },

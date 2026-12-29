@@ -133,6 +133,7 @@ const summaries = new Map([
   ],
   ["figcraft-simulate-colorblindness", msg("Compare four color vision modes.")],
   ["figcraft-check-tap-zones", msg("Audit tap target sizes and hit-area overlaps in Dev Mode.")],
+  ["figcraft-explode-layers", msg("Pull the current frame's layers apart in 3D on the canvas.")],
   ["photocraft-history", msg("Slide across your canvas to compare edits.")],
   ["photocraft-separate-texture", msg("Retouch skin texture and tone separately.")],
   ["photocraft-layer-names", msg("Rename selected layers while keeping the rest of each name.")],

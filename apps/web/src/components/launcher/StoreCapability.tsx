@@ -123,7 +123,7 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
       case "kdenlive":
         return gt`Kdenlive opens in its own window with its own settings. macOS Open and Save windows still share their last folder and size with any other Kdenlive. Save first. The mods work on a copy of your last saved project. Choose File > Open to see the copy. If Kdenlive asks about unsaved changes, choose Cancel to keep them on screen.`;
       case "handy":
-        return gt`Handy needs an Apple silicon Mac, a speech model, Microphone and Accessibility. If you already have Handy, use that copy. Quit Handy before switching from Finder to Agent-Native.`;
+        return gt`Handy needs an Apple silicon Mac, a speech model, Microphone and Accessibility. If you already have Handy, use that copy. Quit Handy before switching from Finder to Agent-Native. Handy’s setup turns on Launch at Login. To keep it off, switch it off during setup or later in Handy under Advanced > Launch on Startup.`;
       case "mixxx":
         return gt`Mixxx opens in its own native window with a dedicated offline library folder. Check the Mods tab for classic VU meters and interface scaling.`;
       case "native":

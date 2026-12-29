@@ -111,7 +111,10 @@ describe("Kdenlive", () => {
       [String(process.pid), NodePath.join(installed.appPath!, "Contents/MacOS/kdenlive")],
     ]);
     expect(f.bareOpens()).toBe(0);
+    const loaded = await f.apps.reloadFingerprint("kdenlive");
     await f.setMod(true);
+    // Nothing to apply: Desktop must not call the new mod unready.
+    expect(await f.apps.reloadFingerprint("kdenlive")).toBe(loaded);
     await f.setMod(false);
     await expect(f.apps.remove("kdenlive")).rejects.toThrow(/Quit/);
     // A personal copy now holding that process number is not ours.

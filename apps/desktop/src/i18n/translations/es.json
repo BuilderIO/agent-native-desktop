@@ -377,5 +377,9 @@
   "e6dbcb1f0ba532af": "Este enlace de inicio de sesión no es válido.",
   "767e3b24cdb94f9d": "No se ha completado el inicio de sesión. Puedes cerrar esta pestaña.",
   "648572415646fa97": "Has iniciado sesión. Puedes cerrar esta pestaña y volver a la aplicación.",
-  "444b911c0f1addfb": "El inicio de sesión ha tardado demasiado. Vuelve a intentarlo."
+  "444b911c0f1addfb": "El inicio de sesión ha tardado demasiado. Vuelve a intentarlo.",
+  "9b94fea37859ad13": "Una aplicación abierta ha impedido el reinicio. Guarda tu trabajo e inténtalo de nuevo.",
+  "c41fac85bb423877": "Desktop sigue abierto. Guarda tu trabajo e intenta reiniciar de nuevo.",
+  "d35e15e79ab8b8eb": "Hilo sin título",
+  "fb3e75ac436e176f": "Desktop no pudo instalar la actualización. Inténtalo de nuevo."
 }

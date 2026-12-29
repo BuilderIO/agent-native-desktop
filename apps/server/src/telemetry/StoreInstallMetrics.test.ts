@@ -251,14 +251,6 @@ describe("StoreInstallMetrics resolution", () => {
     assert.isUndefined(
       resolveStoreInstallMetric("desktop.mod.install_finished", {
         appId: "figcraft",
-        modId: `figcraft:${sourcePackages["figcraft-explode-layers"].patchId}`,
-        modKind: "reviewed",
-        outcome: "succeeded",
-      }),
-    );
-    assert.isUndefined(
-      resolveStoreInstallMetric("desktop.mod.install_finished", {
-        appId: "figcraft",
         modId: `figcraft:${sourcePackages["figcraft-classic"].patchId}`,
         modKind: "reviewed",
         outcome: "failed",

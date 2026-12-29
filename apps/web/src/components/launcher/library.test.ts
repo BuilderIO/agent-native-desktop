@@ -1,3 +1,4 @@
+import { COMPOSITOR_NATIVE_MANIFEST } from "../../../../../agent-native/upstream/packages/mods/desktop/CompositorSupport.ts";
 import { afterEach, expect, it, vi } from "vite-plus/test";
 
 // The library is reimported with a fresh storage fixture for each test. Keep
@@ -13,6 +14,24 @@ vi.mock("~/lib/utils", () => {
 });
 
 const key = "agent-native:launcher-library:v1";
+
+it("keeps Compositor changes and disk space refusals specific to Get", async () => {
+  const { nativeInstallRefusal } = await import("./launcherError");
+  const changed = "Compositor changed. Reopen the Store to check the installed version.";
+  expect(nativeInstallRefusal("compositor", changed)).toBe("compositorChanged");
+  expect(
+    nativeInstallRefusal(
+      "compositor",
+      "Compositor needs 40 MB of free disk space. Free up space and try again.",
+    ),
+  ).toBe("compositorSpace");
+  expect(nativeInstallRefusal("handy", changed)).toBeUndefined();
+});
+
+it("lists the Compositor version installed by the pinned manifest", async () => {
+  const { nativeExternalListing } = await import("./nativeExternalClient");
+  expect(nativeExternalListing("compositor")?.version).toBe(COMPOSITOR_NATIVE_MANIFEST.version);
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -470,7 +489,8 @@ it("mounts an import only after persistence and recovers the stored chat after a
   expect(library.liveTab("local:daymark")).toBeUndefined();
   write.resolve();
   await opening;
-  expect(source).toHaveBeenLastCalledWith({ action: "localDraftState", id: "daymark" });
+  expect(source).toHaveBeenCalledWith({ action: "localDraftState", id: "daymark" });
+  expect(source).toHaveBeenLastCalledWith({ action: "localCheckImport", id: "daymark" });
   expect(library.liveTab("local:daymark")).toMatchObject({
     app: { buildThread: "local:stored" },
     buildThread: "local:stored",
@@ -2073,7 +2093,7 @@ it.each([
   ["lapce", "0.4.6"],
   ["codeedit", "0.3.6"],
   ["drawio", "32.8.8"],
-  ["compositor", "1.9.5"],
+  ["compositor", COMPOSITOR_NATIVE_MANIFEST.version],
   ["bruno", "4.4.0"],
   ["rustyfiles", "1.3.0"],
   ["musescore", "4.7.8"],
@@ -2639,6 +2659,14 @@ it.each([
     expected: "downloadFailed",
   },
   {
+    label: "proxy failure across launcher IPC",
+    error: () =>
+      new Error(
+        "Error invoking remote method 'desktop:launcher-source': Error: Can't reach the download address. Check your proxy settings.",
+      ),
+    expected: "unreachable",
+  },
+  {
     label: "DBeaverApp.ts:591 host download message",
     error: () => new Error("DBeaver download returned HTTP 503"),
     expected: "downloadFailed",
@@ -2681,6 +2709,13 @@ it.each([
     } as never,
   });
   expect(outcome).toBe(expected);
+  if (expected === "unreachable") {
+    const { trackDesktopEvent } = await import("~/lib/analytics");
+    expect(trackDesktopEvent).toHaveBeenCalledWith(
+      "desktop.app.install_failed",
+      expect.objectContaining({ errorCategory: "download", downloadReason: "proxy" }),
+    );
+  }
 });
 
 it.each<{

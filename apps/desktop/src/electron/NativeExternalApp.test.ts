@@ -196,8 +196,57 @@ describe("createNativeExternalApps", () => {
     ]);
     await apps.setMod("handy", "spoken-formatting", false);
     expect((await apps.status("handy")).enabledMods).toEqual(["voice-snippets"]);
+    const data = NodePath.join(base.accountHome!, "Library/Application Support/com.pais.handy");
+    await NodeFSP.mkdir(data, { recursive: true });
+    // Handy was opened here once, which claims the account library.
+    await NodeFSP.writeFile(NodePath.join(root, "handy", "handy-library"), "0.10.3");
+    const phrases = [{ phrase: "my sample address", value: "42 Example Street" }];
+    const turnOn = { snippets: phrases, on: true };
+    expect(await apps.handyLiveSnippets(turnOn)).toEqual({ state: "on", snippets: phrases });
+    expect(await apps.handyLiveSnippets()).toEqual({ state: "on", snippets: phrases });
+    const off = { state: "off", snippets: phrases };
+    const idle = owner;
+    owner = "running";
+    expect(await apps.handyLiveSnippets({ on: false })).toEqual({
+      state: "on",
+      problem: "running",
+      snippets: phrases,
+    });
+    await expect(apps.setMod("handy", "voice-snippets", false)).rejects.toThrow(/Quit Handy first/);
+    owner = idle;
+    expect(await apps.handyLiveSnippets({ on: false })).toEqual(off);
+    await apps.handyLiveSnippets(turnOn);
+    await apps.setMod("handy", "voice-snippets", false);
+    expect(await apps.handyLiveSnippets()).toEqual(off);
+    await expect(apps.handyLiveSnippets(turnOn)).rejects.toThrow(/Add Voice snippets/);
+    await NodeFSP.rm(data, { recursive: true });
+    await apps.setMod("handy", "voice-snippets", true);
     await apps.setMod("handy", "voice-snippets", false);
     expect((await apps.status("handy")).enabledMods).toEqual([]);
+    // A damaged list is kept aside, and turning off still works.
+    const base_ = NodePath.join(root, "handy");
+    const stored = NodePath.join(base_, "snippets.json");
+    await NodeFSP.writeFile(stored, "[{");
+    expect(await apps.handyLiveSnippets({ on: false })).toEqual({
+      state: "off",
+      problem: "damaged",
+      snippets: [],
+    });
+    const aside = (await NodeFSP.readdir(base_)).find((n) => n.startsWith("snippets.damaged-"))!;
+    expect(await NodeFSP.readFile(NodePath.join(base_, aside), "utf8")).toBe("[{");
+    // An unreadable one is never written over.
+    await NodeFSP.mkdir(stored);
+    expect(await apps.handyLiveSnippets({ on: false })).toEqual({
+      state: "off",
+      problem: "unread",
+      snippets: null,
+    });
+    await expect(apps.handyLiveSnippets({ snippets: phrases })).rejects.toThrow(/Could not read/);
+    await NodeFSP.rmdir(stored);
+    await apps.handyLiveSnippets({ snippets: phrases });
+    // The list survives the app, so a reinstall finds it again.
+    await apps.remove("handy");
+    expect((await apps.handyLiveSnippets()).snippets).toEqual(phrases);
   });
 
   it("refuses unclaimed Handy data and preserves its own library across reinstall", async () => {
@@ -4017,7 +4066,8 @@ describe("createNativeExternalApps", () => {
       ).toBe(false);
 
       // Live profile mutations are rejected while running, while prepareEdit still snapshots layout/ without racing live profile.
-      const firstMod = manifest.mods[0]!.id;
+      const firstMod =
+        (await apps.status(id)).mods.find((mod) => !mod.unavailable)?.id ?? manifest.mods[0]!.id;
       await expect(apps.setMod(id, firstMod, true)).rejects.toThrow(/Quit the running isolated/i);
       await expect(apps.rollbackEdit(id)).rejects.toThrow(/Quit the running isolated/i);
       await expect(apps.remove(id)).rejects.toThrow(/Quit the running isolated/i);
@@ -4334,7 +4384,7 @@ describe("createNativeExternalApps", () => {
     }
   });
 
-  it("applies and cleanly reverts Zen browser-tools mods without disabling extension signing", async () => {
+  it("refuses unavailable Zen add-on mods, keeps layout prefs working, and lets existing profiles turn recorded add-on mods off", async () => {
     const root = await makeTempDir();
     const managedZen = NodePath.join(root, "zen", "Zen.app");
     await createFakeBundle(managedZen, "zen", "1.26b");
@@ -4343,20 +4393,11 @@ describe("createNativeExternalApps", () => {
     const profileDir = apps.profileDir("zen");
     const userJsPath = NodePath.join(profileDir, "zen-profile", "user.js");
     const userContentPath = NodePath.join(profileDir, "zen-profile", "chrome", "userContent.css");
-    const stagedManifest = NodePath.join(
-      profileDir,
-      "extensions",
-      "browser-tools",
-      "manifest.json",
-    );
-    const stagedEnabled = NodePath.join(
-      profileDir,
-      "extensions",
-      "browser-tools",
-      "enabled-mods.js",
-    );
+    const stagedDir = NodePath.join(profileDir, "extensions", "browser-tools");
+    const stagedManifest = NodePath.join(stagedDir, "manifest.json");
+    const statePath = NodePath.join(root, "zen", "state.json");
 
-    for (const modId of [
+    const unavailableZenMods = [
       "agent-split-view",
       "ask-my-tabs",
       "website-redesign",
@@ -4364,50 +4405,65 @@ describe("createNativeExternalApps", () => {
       "smart-history",
       "snooze-tabs",
       "link-scrolling",
-    ]) {
-      await apps.setMod("zen", modId, true);
+    ];
+
+    for (const modId of unavailableZenMods) {
+      await expect(apps.setMod("zen", modId, true)).rejects.toThrow(
+        "This mod isn't available in Zen yet.",
+      );
     }
 
+    const afterRefusal = await apps.status("zen");
+    expect(afterRefusal.enabledMods).toEqual([]);
+    for (const modId of unavailableZenMods) {
+      expect(afterRefusal.mods.find((mod) => mod.id === modId)).toMatchObject({
+        enabled: false,
+        unavailable: "This mod isn't available in Zen yet.",
+      });
+    }
+
+    // Preference-only Zen layout mods continue to work.
+    await apps.setMod("zen", "compact-sidebar", true);
     const userJs = await NodeFSP.readFile(userJsPath, "utf8");
-    expect(userJs).toContain('user_pref("zen.boosts.custom-fonts", true);');
-    expect(userJs).toContain('user_pref("zen.view.show-clear-tabs-button", true);');
-    expect(userJs).toContain('user_pref("browser.urlbar.suggest.history", true);');
+    expect(userJs).toContain('user_pref("zen.view.compact.enable-at-startup", true);');
     expect(userJs).not.toContain("xpinstall.signatures.required");
 
-    expect(await NodeFSP.readFile(userContentPath, "utf8")).toContain(
-      "BEGIN AGENT NATIVE MANAGED SITE STYLES",
+    // Existing profile with previously recorded Zen add-on mods can still report clearly and turn them off.
+    await NodeFSP.mkdir(stagedDir, { recursive: true });
+    await NodeFSP.writeFile(stagedManifest, "{}");
+    await NodeFSP.mkdir(NodePath.dirname(userContentPath), { recursive: true });
+    await NodeFSP.writeFile(
+      userContentPath,
+      "/* BEGIN AGENT NATIVE MANAGED SITE STYLES */\n/* placeholder */\n/* END AGENT NATIVE MANAGED SITE STYLES */\n",
     );
-    const ffManifest = JSON.parse(await NodeFSP.readFile(stagedManifest, "utf8"));
-    expect(ffManifest.browser_specific_settings.gecko.id).toBe("zen-tools@agent-native.com");
-    const enabledJs = await NodeFSP.readFile(stagedEnabled, "utf8");
-    expect(enabledJs).toContain('"ask":true');
-    expect(enabledJs).toContain('"cleanup":true');
-    expect(enabledJs).toContain('"snooze":true');
-    expect(enabledJs).toContain('"linkScrolling":true');
-    expect(enabledJs).toContain('"history":true');
-    expect(enabledJs).toContain('"little":false');
-    expect(enabledJs).toContain('"redesign":true');
+    const existingState = JSON.parse(await NodeFSP.readFile(statePath, "utf8")) as {
+      enabledMods: string[];
+    };
+    await NodeFSP.writeFile(
+      statePath,
+      JSON.stringify({
+        ...existingState,
+        enabledMods: ["compact-sidebar", "snooze-tabs", "link-scrolling"],
+      }),
+    );
 
-    expect(ffManifest.permissions).toContain("alarms");
+    const legacyStatus = await apps.status("zen");
+    expect(legacyStatus.enabledMods).toEqual(["compact-sidebar"]);
+    expect(legacyStatus.mods.find((mod) => mod.id === "snooze-tabs")).toMatchObject({
+      enabled: true,
+      unavailable: "This mod isn't available in Zen yet.",
+    });
+    expect(legacyStatus.mods.find((mod) => mod.id === "link-scrolling")).toMatchObject({
+      enabled: true,
+      unavailable: "This mod isn't available in Zen yet.",
+    });
+
     await apps.setMod("zen", "snooze-tabs", false);
-    const remaining = await NodeFSP.readFile(stagedEnabled, "utf8");
-    expect(remaining).toContain('"snooze":false');
-    expect(remaining).toContain('"linkScrolling":true');
-    const withoutSnooze = JSON.parse(await NodeFSP.readFile(stagedManifest, "utf8"));
-    expect(withoutSnooze.permissions).not.toContain("sessions");
-
-    // Revert every mod and confirm complete cleanup
-    for (const modId of [
-      "agent-split-view",
-      "ask-my-tabs",
-      "website-redesign",
-      "tab-cleanup",
-      "smart-history",
-      "snooze-tabs",
-      "link-scrolling",
-    ]) {
-      await apps.setMod("zen", modId, false);
-    }
+    await apps.setMod("zen", "link-scrolling", false);
+    const afterCleanup = await apps.status("zen");
+    expect(afterCleanup.enabledMods).toEqual(["compact-sidebar"]);
+    expect(afterCleanup.mods.find((mod) => mod.id === "snooze-tabs")?.enabled).toBe(false);
+    expect(afterCleanup.mods.find((mod) => mod.id === "link-scrolling")?.enabled).toBe(false);
     expect(
       await NodeFSP.stat(stagedManifest).then(
         () => true,
@@ -4420,6 +4476,8 @@ describe("createNativeExternalApps", () => {
         () => false,
       ),
     ).toBe(false);
+
+    await apps.setMod("zen", "compact-sidebar", false);
   });
 
   it("stages and loads Chromium browser-tools automatically for Brave Ask My Tabs, and cleans up on disable", async () => {
