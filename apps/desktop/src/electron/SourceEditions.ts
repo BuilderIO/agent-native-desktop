@@ -537,7 +537,9 @@ export function createSourceEditions(
       );
       const present = sources.filter((path) =>
         files.some((file) =>
-          path.startsWith(":(glob)") ? file.startsWith("packages/") : file.startsWith(path + "/"),
+          path.startsWith(":(glob)")
+            ? /^packages\/[^/]+\/src\//.test(file)
+            : file.startsWith(path + "/"),
         ),
       );
       await indexed(["add", "--all", "--force", "--", ...present]);
