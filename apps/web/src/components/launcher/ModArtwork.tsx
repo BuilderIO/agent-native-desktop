@@ -18,6 +18,8 @@ import musescoreFindParallels from "../../../../../agent-native/upstream/mods/mu
 import musescoreCheckPageTurns from "../../../../../agent-native/upstream/mods/musescore/musescore-check-page-turns/mod.json" with { type: "json" };
 import audacityDetectPlosives from "../../../../../agent-native/upstream/mods/audacity/audacity-detect-plosives/mod.json" with { type: "json" };
 import audacityTameSibilance from "../../../../../agent-native/upstream/mods/audacity/audacity-tame-sibilance/mod.json" with { type: "json" };
+import dbgateConfirmWrites from "../../../../../agent-native/upstream/mods/dbgate/dbgate-confirm-writes/mod.json" with { type: "json" };
+import dbgateExplainPlan from "../../../../../agent-native/upstream/mods/dbgate/dbgate-explain-plan/mod.json" with { type: "json" };
 import { descriptionFor } from "./storeDescriptions";
 import { immichModListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
@@ -69,6 +71,8 @@ packaged.set(musescoreFindParallels.id, musescoreFindParallels);
 packaged.set(musescoreCheckPageTurns.id, musescoreCheckPageTurns);
 packaged.set(audacityDetectPlosives.id, audacityDetectPlosives);
 packaged.set(audacityTameSibilance.id, audacityTameSibilance);
+packaged.set(dbgateConfirmWrites.id, dbgateConfirmWrites);
+packaged.set(dbgateExplainPlan.id, dbgateExplainPlan);
 
 function asset(manifest: { app: string; id: string }, path: string) {
   return packageMedia[
