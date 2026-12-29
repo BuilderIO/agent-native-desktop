@@ -1294,7 +1294,7 @@ export function createSourceLauncher(
     );
     tabs.set(
       "affine",
-      createAffine(NodePath.join(root, "affine"), () => editorEditions.activeDist("affine")),
+      createAffine(NodePath.join(root, "affine"), () => launchTabEdition("affine")),
     );
     tabs.set(
       "pireel",
