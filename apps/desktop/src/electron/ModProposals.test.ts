@@ -824,10 +824,11 @@ it.each([true, false])(
   },
 );
 
-it("refuses a label inside an object introduced by an unselected change", async () => {
+it("reviews a real dependency together only with the selected change and the exact reviewed patch", async () => {
   await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
-  const { first, workspace, propose: write, read } = await session(tmp.path);
+  const { harness, first, workspace, propose: write, read } = await session(tmp.path);
   const file = NodePath.join(workspace, "apps/figcraft-web/src/locales/en.json");
+  await keep(first, web(workspace), webText("Unrelated edit"));
   await keep(first, file, labels({ badge: { title: "Selection size" } }));
   await keep(first, file, labels({ badge: { color: "Brand color", title: "Selection size" } }));
   const entries = await history(workspace);
@@ -835,6 +836,31 @@ it("refuses a label inside an object introduced by an unselected change", async 
   await write(latest.patch, [latest]);
   await NodeFSP.unlink(NodePath.join(workspace, ".agent-native-proposal/mod.json"));
   await expect(read()).rejects.toThrow(/depends on another change|rolled back or replaced/);
+
+  const pinned = (sha: string, mode: "preview" | "complete", digest?: string) =>
+    readModProposal(workspace, "figcraft", harness.revision, undefined, sha, mode, digest);
+  await write(latest.patch, entries.slice(1));
+  await NodeFSP.unlink(NodePath.join(workspace, ".agent-native-proposal/mod.json"));
+  await expect(pinned(entries[0]!.sha256, "preview")).rejects.toThrow("different saved change");
+  const { includedChanges, ...proposal } = (await pinned(latest.sha256, "preview"))!;
+  expect(includedChanges).toHaveLength(2);
+  await expect(pinned(latest.sha256, "complete")).rejects.toThrow(/review/i);
+  await expect(pinned(latest.sha256, "complete", "a".repeat(64))).rejects.toThrow(/review/i);
+  const digest = proposalHash(proposal);
+  const verified = (await pinned(latest.sha256, "complete", digest))!;
+  expect(verified).toEqual(proposal);
+  const { mod } = previewModZip(buildModZip(canonicalModBundle(verified, digest).files));
+  expect(mod.patch).not.toContain("Unrelated edit");
+  const recipient = harness.makeManager(NodePath.join(tmp.path, "clean"));
+  await recipient.ensureTools("figcraft", async () => true);
+  const clean = await recipient.prepare("figcraft");
+  await recipient.stageImported("figcraft", mod.patch, mod.base);
+  expect(
+    await NodeFSP.readFile(NodePath.join(clean, NodePath.relative(workspace, file)), "utf8"),
+  ).toBe(await NodeFSP.readFile(file, "utf8"));
+  expect(await NodeFSP.readFile(web(clean), "utf8")).toBe(webText());
+  expect(await NodeFSP.readFile(web(workspace), "utf8")).toBe(webText("Unrelated edit"));
+  expect(await history(workspace)).toEqual(entries);
 });
 
 it("cuts a neighbouring change in the same file against stock source", async () => {

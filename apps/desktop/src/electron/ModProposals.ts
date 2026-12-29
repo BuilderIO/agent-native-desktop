@@ -474,7 +474,7 @@ export function modProposalGuide(info: {
     "",
     `1. Read \`${history}/history/INDEX.json\`. Each entry is one saved change set (id, savedAt, files, added/removed counts, \`patchFile\`). Entries of kind \`reviewed\` are installed or imported third-party mods. Never offer them as the user's work.`,
     "2. Read the entries' patches and match the request to them. Take only the entries, and inside an entry only the change blocks, that the request describes. Everything else is unrelated, even in the same file. Adjacent labels in a locale file can be independent. When the requested change adds its own labels beside an earlier change, select only the requested entry and let app_open_publish_mod check it before suggesting that both are needed.",
-    "3. Ask the user, naming the candidates by date and files, and write nothing until they answer, when: more than one entry plausibly matches; a single saved change mixes requested and unrelated work and cannot be separated by whole patch hunks; or the change needs an earlier unrelated entry to apply. Never guess and never include a neighbouring change to make it work.",
+    "3. Ask the user, naming the candidates by date and files, and write nothing until they answer, when: more than one entry plausibly matches; a single saved change mixes requested and unrelated work and cannot be separated by whole patch hunks; or the change needs an earlier unrelated entry to apply. If the user agrees to include a dependency, keep the requested entry and add only the agreed entries to listing.json. Never include a neighbouring change without asking.",
     "4. Include all saved steps of a refinement, even if the last edit replaced an earlier one. The app replays selected edits in save order against the original app. Never run Git or write a patch yourself.",
     `5. For a new listing put only these three files in \`${modProposalFolder}/\` (remove an old mod.json if present):`,
     '   - `listing.json`: `{"title":"<2-5 concrete words, 80 chars max>","summary":"<2-3 specific plain-language sentences, 500 chars max: sentence 1 states the concrete user outcome; sentence 2 names the exact app area/control changed and what behaves differently from stock; sentence 3 (optional) notes who it helps or any limit; no vague marketing or internal jargon like draft/preview/patch>","tags":["1-5","lowercase","search-terms"],"icon":"<one distinct emoji>","entries":[{"id":"<history id>","sha256":"<its sha256>"}]}`. List only the selected edits. To select part of an entry, include "hunks":[1,3] on that entry for the requested whole @@ sections, numbered from 1 across its patch.',
@@ -669,8 +669,15 @@ export async function readModProposal(
   edit?: { reviewedDigest: string; title: string; summary: string; icon: string },
   selectedChange?: string,
   mode: "complete" | "preview" = "complete",
+  reviewedDigest?: string,
 ): Promise<
-  { mod: SourceModPackage; listing: ModListing; missingScreenshots?: number[] } | undefined
+  | {
+      mod: SourceModPackage;
+      listing: ModListing;
+      missingScreenshots?: number[];
+      includedChanges?: Pick<ModHistoryEntry, "id" | "savedAt" | "files">[];
+    }
+  | undefined
 > {
   if (!NodePath.isAbsolute(workspace) || !commit.test(base))
     throw new Error("Invalid source workspace.");
@@ -716,10 +723,7 @@ export async function readModProposal(
   if (supplied?.screenshots !== undefined)
     throw new Error("Put promo images in tile-1.png and tile-2.png, not in mod.json.");
   const listing = parseListing(rawListing);
-  if (
-    selectedChange &&
-    (listing.entries.length !== 1 || listing.entries[0]?.sha256 !== selectedChange)
-  )
+  if (selectedChange && !listing.entries.some((entry) => entry.sha256 === selectedChange))
     throw stale("this listing belongs to a different saved change. Keep it separate.");
   const missingScreenshots: number[] = [];
   const tiles = [tile1, tile2].flatMap((tile, index) => {
@@ -866,6 +870,22 @@ export async function readModProposal(
       extras: { icon: listing.icon },
     },
   };
+  if (selected.size > 1 && !edit) {
+    // Keep local history out of the package and its digest. A partial selection
+    // can include fewer files than the whole history entry.
+    if (mode === "preview") {
+      const includedChanges = history.flatMap(({ id, savedAt }) => {
+        const delta = selected.get(id);
+        if (!delta) return [];
+        const files = extractPatchFiles(mod.app, delta);
+        if (!files) throw stale("check the files in the selected changes.");
+        return [{ id, savedAt, files }];
+      });
+      return { ...proposal, includedChanges };
+    }
+    if (selectedChange && proposalHash(proposal) !== reviewedDigest)
+      throw stale("review the combined changes in the listing first.");
+  }
   if (!edit) return proposal;
   if (proposalHash(proposal) !== edit.reviewedDigest)
     throw stale("the mod changed. Refresh the listing before editing.");

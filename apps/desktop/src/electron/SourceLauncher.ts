@@ -3755,15 +3755,17 @@ export function createSourceLauncher(
         action === "modProposal" && !listingEdit
           ? await modListingStamp(expectedWorkspace)
           : undefined;
-      const proposal = await readModProposal(
+      const checked = await readModProposal(
         expectedWorkspace,
         id,
         pin,
         listingEdit && reviewedDigest ? { ...listingEdit, reviewedDigest } : undefined,
         selectedChange,
         action === "modProposal" && !listingEdit ? "preview" : "complete",
+        reviewedDigest,
       );
-      if (!proposal) throw new Error("Ask your agent to prepare the change as a mod first.");
+      if (!checked) throw new Error("Ask your agent to prepare the change as a mod first.");
+      const { includedChanges, ...proposal } = checked;
       if (proposal.missingScreenshots)
         return {
           ...(read?.stamp && { proposalStamp: read.stamp }),
@@ -3792,6 +3794,7 @@ export function createSourceLauncher(
         );
         return {
           modDraft: proposal,
+          ...(includedChanges && { includedChanges }),
           ...(stamp && { proposalStamp: stamp }),
           proposalDigest: digest,
           modBundle: { id: bundle.id, path: bundle.path, files: bundle.files },
