@@ -6,7 +6,7 @@ import {
 } from "@agent-native/shell/unsavedEditors";
 import { GTProvider } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { ToastProvider } from "../ui/toast";
 import { commands, page } from "vite-plus/test/browser";

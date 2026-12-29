@@ -1,4 +1,4 @@
-import { matchWorkspaceAppLink, sameWorkspaceAppView } from "@t3tools/contracts";
+import { matchWorkspaceAppLink, sameWorkspaceAppView } from "@t3tools/contracts/workspaceAppPath";
 
 import { resolveMarkdownLinkPresentation } from "../../lib/markdownLinks";
 import { setCompanionMode, showCompanion } from "./companionStore";

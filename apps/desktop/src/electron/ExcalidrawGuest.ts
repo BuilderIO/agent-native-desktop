@@ -1,5 +1,5 @@
 import type { WebContents } from "electron";
-import type { EditorContent, EditorSceneUpdate } from "@t3tools/contracts";
+import type { EditorContent, EditorSceneUpdate } from "@t3tools/contracts/agentNativeApps";
 
 // Serialized once into a direct editor frame. All content travels as structured
 // data on the port, never as script, clipboard writes or access to Electron.

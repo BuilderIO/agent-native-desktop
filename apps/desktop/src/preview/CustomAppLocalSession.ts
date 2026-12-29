@@ -4,7 +4,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { CustomAppLocalPreviewRegistry, type CustomAppPreviewMode } from "@t3tools/contracts";
+import {
+  CustomAppLocalPreviewRegistry,
+  type CustomAppPreviewMode,
+} from "@t3tools/contracts/customApps";
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { localAppOrigin } from "./customAppOrigin.ts";
 

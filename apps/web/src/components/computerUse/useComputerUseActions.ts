@@ -4,7 +4,8 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { ComputerUseRequestId, EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { ComputerUseRequestId } from "@t3tools/contracts/computerUse";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
 
 import { m } from "~/i18n/messages";

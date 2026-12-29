@@ -1,20 +1,23 @@
 import { publishAppSelection, publishHighlightedText } from "./appSelection";
 import { registerAppCaptureTarget } from "./appCaptureTarget";
-import type { WorkspaceAppTabClaimResult, WorkspaceAppTurnGrantResult } from "@t3tools/contracts";
+import type {
+  WorkspaceAppTabClaimResult,
+  WorkspaceAppTurnGrantResult,
+} from "@t3tools/contracts/agentNativeApps";
+import { isWorkspaceAppApprovalUrl } from "@t3tools/contracts/agentNativeApps";
 import {
-  isWorkspaceAppApprovalUrl,
   matchWorkspaceAppLink,
   resolveWorkspaceAppPath,
   sameWorkspaceAppView,
   workspaceAppDestination,
   workspaceAppLocationMatches,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workspaceAppPath";
 import type {
   WorkspaceAppPaneInput,
   WorkspaceAppPaneResult,
-  DesktopBridge,
-  EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import type { DesktopBridge } from "@t3tools/contracts/ipc";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { IconArrowLeft, IconLoader2, IconMessage, IconSettings, IconX } from "@tabler/icons-react";
 import {
   Children,

@@ -1,9 +1,9 @@
-import type { AgentFeedbackMode } from "@t3tools/contracts";
+import type { AgentFeedbackMode } from "@t3tools/contracts/settings";
 
 import type { ProviderAdapterRuntimePolicy } from "./ProviderAdapter.ts";
 
-/** None while agent feedback is off, so users who never opt in pay no context for it. */
-const AGENT_FEEDBACK_INSTRUCTIONS = {
+/** Omit feedback instructions when the tool is disabled. */
+export const AGENT_FEEDBACK_INSTRUCTIONS = {
   off: "",
   "on-request": "Use `t3_feedback` only when the user asks you to send T3 feedback.",
   auto: "`t3_feedback` reports are wanted and cheap. Send one, then continue, when an Agent-Native tool or `t3` command fails or gives a wrong result, the user corrects how you use Agent-Native, or an Agent-Native capability you looked for is missing. Once per problem; also when the user asks. Only about Agent-Native, never the user's code or other tools.",
@@ -53,8 +53,8 @@ export function buildRuntimeInstructions(runtime: {
   const effort = toSingleLine(runtime.reasoningEffort ?? "");
   const modelLabel =
     modelName && modelName !== model ? `${modelName} (model slug: ${model})` : model;
-  const modelInfo = model && model !== "auto" && model !== "default" ? `, as ${modelLabel}` : "";
-  const effortInfo = effort ? ` with ${effort} reasoning effort` : "";
+  const modelInfo = model && !isUnnamedSetting(model) ? `, as ${modelLabel}` : "";
+  const effortInfo = effort && !isUnnamedSetting(effort) ? ` with ${effort} reasoning effort` : "";
   const deferredAppTools =
     harness === "Claude Code"
       ? "\nIf workspace app tools are deferred, load agent_native_app_open and agent_native_app_call together in one ToolSearch, then use the guide directly."
@@ -71,6 +71,8 @@ export function buildRuntimeInstructions(runtime: {
   const main = `${runtimeInfo}\n\n${instructions}${feedback}${deferredAppTools}${runtime.workspaceApps ? `\n\n${runtime.workspaceApps}` : ""}`;
   return workspace === "" ? main : `${main}\n\n${workspace}`;
 }
+
+const isUnnamedSetting = (value: string) => /^(auto|default)$/i.test(value);
 
 function toSingleLine(value: string): string {
   return value.replaceAll(/\s+/g, " ").trim();

@@ -12,7 +12,7 @@ import {
   AppShortcutSelectionSchema,
   AppShortcutStateSchema,
   type AppShortcutState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/appShortcuts";
 import { AppShortcutController, type ShortcutApp } from "@agent-native/shell/appShortcuts";
 import {
   DESKTOP_WORKSPACES,

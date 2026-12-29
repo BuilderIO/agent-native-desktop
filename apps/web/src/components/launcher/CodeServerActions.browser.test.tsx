@@ -98,7 +98,8 @@ it("keeps one rejection toast and dismisses it when the next pick starts", async
 
 it("opens a removable selection in Agents and only sends to the chosen recipient on confirmation", async () => {
   const { registerWorkspaceAppAssistantMentions } = await import("@agent-native/shell");
-  const { EnvironmentId, ProviderInstanceId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
+  const { ProviderInstanceId } = await import("@t3tools/contracts/providerInstance");
   const id = EnvironmentId.make("local");
   const deliver = vi.fn(
     async (
@@ -221,7 +222,8 @@ it.each([
   "routes a %s comment without Modern Workbench and returns only an explicit proposal",
   async (provider, driver) => {
     const { registerWorkspaceAppAssistantMentions } = await import("@agent-native/shell");
-    const { EnvironmentId, ProviderInstanceId } = await import("@t3tools/contracts");
+    const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
+    const { ProviderInstanceId } = await import("@t3tools/contracts/providerInstance");
     const deliver = vi.fn(
       async (
         _app: string,

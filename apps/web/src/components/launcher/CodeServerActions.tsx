@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import { ProviderDriverKind } from "@t3tools/contracts";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { useRenderedAppearance } from "~/hooks/useTheme";
 import { useGT } from "gt-react";
 import {

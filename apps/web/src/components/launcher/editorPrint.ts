@@ -1,4 +1,4 @@
-import { MAX_PRINT_PREVIEW_BYTES } from "@t3tools/contracts";
+import { MAX_PRINT_PREVIEW_BYTES } from "@t3tools/contracts/ipc";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { toastManager } from "../ui/toast";
