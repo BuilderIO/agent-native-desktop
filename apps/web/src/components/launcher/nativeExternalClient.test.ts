@@ -55,17 +55,17 @@ it("matches all enabled native app and mod IDs to the desktop installer", async 
   ]);
   expect(manifests.anarlog).toMatchObject({
     version: "2.0.22",
-    teamId: "6SLY7V277V",
+    bundleId: "com.builder.agentnative.anarlog",
+    teamId: "W3PMF2T3MW",
     minDarwinMajor: 25,
     verifyGatekeeper: true,
   });
   expect(nativeExternalListing("anarlog")).toMatchObject({
     version: manifests.anarlog?.version,
     source: manifests.anarlog?.sourceUrl,
-    storeEnabled: false,
+    storeEnabled: true,
   });
-  expect(nativeExternalDiscoveryMods("anarlog")).toEqual([]);
-  expect(nativeExternalListing("anarlog")?.mods.map((mod) => mod.id)).toEqual([
+  expect(nativeExternalDiscoveryMods("anarlog").map((mod) => mod.id)).toEqual([
     "check-summary-details",
     "find-missed-notes",
   ]);
