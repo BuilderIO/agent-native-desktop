@@ -1,5 +1,6 @@
 import { useNavigation } from "@react-navigation/native";
-import { AuthSettingsWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import { AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { alwaysOnBotDisplayName } from "@t3tools/shared/alwaysOnPolicy";
 import { nextAssistantName } from "@t3tools/shared/assistantName";
 import { useGT } from "gt-react-native";

@@ -1,6 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Native desktop app verification and isolated launch run inside Electron main.
 // oxlint-disable effecttsgo/global-date -- Imperative Electron install and launch record timestamps.
 // oxlint-disable effecttsgo/global-timers -- Launch startup liveness check uses a short bounded grace timer.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as Schema from "effect/Schema";
 import { removeBundleTree, uninstallBundle } from "./NativeBundle.ts";
 import {
@@ -63,6 +64,24 @@ import { RUSTYFILES_NATIVE_MANIFEST } from "./RustyFilesSupport.ts";
 import { NATIVE_CODE_EDITOR_MANIFESTS } from "./NativeCodeEditorsSupport.ts";
 import { AUDACITY_NATIVE_MANIFEST } from "./AudacitySupport.ts";
 import { KDENLIVE_NATIVE_MANIFEST } from "./KdenliveSupport.ts";
+import { FIREFOX_NATIVE_MANIFEST } from "./FirefoxSupport.ts";
+import {
+  CATALOG_NATIVE_APP_IDS,
+  CATALOG_NATIVE_MANIFESTS,
+  type CatalogNativeAppId,
+} from "./CatalogNativeSupport.ts";
+import {
+  PHOTO_DRAWING_APP_IDS,
+  PHOTO_DRAWING_MANIFESTS,
+  type PhotoDrawingAppId,
+} from "./PhotoDrawingSupport.ts";
+import {
+  OFFICE_CAD_APP_IDS,
+  OFFICE_CAD_NATIVE_MANIFESTS,
+  type OfficeCadAppId,
+} from "./OfficeCadSupport.ts";
+import { isMltEditor } from "./MltEditors.ts";
+import { SHOTCUT_NATIVE_MANIFEST } from "./ShotcutSupport.ts";
 import { ANARLOG_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/AnarlogSupport.ts";
 import { HEX_NATIVE_MANIFEST } from "../../../../agent-native/upstream/packages/mods/desktop/HexSupport.ts";
 import { HELIO_NATIVE_MANIFEST } from "./HelioSupport.ts";
@@ -106,37 +125,102 @@ import {
   NATIVE_BROWSER_APP_IDS,
   NATIVE_BROWSER_MANIFESTS,
   resolveBrowserLaunchOptions,
-  supportsLocalWebExtensionLaunch,
+  supportsLocalWebExtensionLaunch as upstreamSupportsLocalWebExtensionLaunch,
   type NativeBrowserAppId,
 } from "./NativeBrowserSupport.ts";
 
-export { NATIVE_BROWSER_APP_IDS, supportsLocalWebExtensionLaunch, type NativeBrowserAppId };
+export { NATIVE_BROWSER_APP_IDS, type NativeBrowserAppId };
 
 const execFileAsync = NodeUtil.promisify(NodeChildProcess.execFile);
 
 import type {
   NativeExternalStoredState,
   NativeExternalProfileCleanupResult,
-  NativeExternalAppId,
-  NativeExternalLaunchOptions,
-  NativeExternalAppStatus,
-  NativeExternalEditSession,
-  ManagedJsonKeyRecord,
-  ManagedJsonParentRecord,
-  NativeExternalManifest,
-} from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
-export type {
-  NativeExternalAppId,
+  NativeExternalAppId as UpstreamNativeExternalAppId,
   NativeExternalLaunchOptions,
   NativeExternalModSpec,
-  NativeExternalAppStatus,
-  NativeExternalEditSession,
+  NativeExternalAppStatus as UpstreamNativeExternalAppStatus,
+  NativeExternalEditSession as UpstreamNativeExternalEditSession,
+  ManagedJsonKeyRecord,
+  ManagedJsonParentRecord,
+  NativeExternalManifest as UpstreamNativeExternalManifest,
+} from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
+export type CatalogNativeExternalAppId =
+  | PhotoDrawingAppId
+  | OfficeCadAppId
+  | "firefox"
+  | CatalogNativeAppId;
+export type NativeExternalAppId = UpstreamNativeExternalAppId | CatalogNativeExternalAppId;
+export type NativeExternalAppStatus = Omit<UpstreamNativeExternalAppStatus, "id"> & {
+  readonly id: NativeExternalAppId;
+};
+export type NativeExternalEditSession = Omit<UpstreamNativeExternalEditSession, "status"> & {
+  readonly status: NativeExternalAppStatus;
+};
+export type NativeExternalManifest = Omit<UpstreamNativeExternalManifest, "id"> & {
+  readonly id: NativeExternalAppId;
+};
+export type {
+  NativeExternalLaunchOptions,
+  NativeExternalModSpec,
   ManagedJsonKeyRecord,
   ManagedJsonParentRecord,
   NativeExternalStoredState,
   NativeExternalProfileCleanupResult,
-  NativeExternalManifest,
 } from "../../../../agent-native/upstream/packages/mods/desktop/nativeTypes.ts";
+
+const CATALOG_NATIVE_EXTERNAL_APP_IDS = [
+  ...PHOTO_DRAWING_APP_IDS,
+  ...OFFICE_CAD_APP_IDS,
+  "firefox",
+  ...CATALOG_NATIVE_APP_IDS,
+] as const satisfies readonly CatalogNativeExternalAppId[];
+
+const CATALOG_NATIVE_EXTERNAL_ID_SET: ReadonlySet<string> = new Set(
+  CATALOG_NATIVE_EXTERNAL_APP_IDS,
+);
+
+export function isCatalogNativeExternalAppId(id: string): id is CatalogNativeExternalAppId {
+  return CATALOG_NATIVE_EXTERNAL_ID_SET.has(id);
+}
+
+export function supportsLocalWebExtensionLaunch(id: NativeExternalAppId): boolean {
+  return !isCatalogNativeExternalAppId(id) && upstreamSupportsLocalWebExtensionLaunch(id);
+}
+
+type DesktopNativeExternalModStatus = NativeExternalModSpec & {
+  readonly enabled: boolean;
+  readonly unavailable?: string | undefined;
+};
+
+type DesktopNativeExternalAppStatus = Omit<NativeExternalAppStatus, "mods"> & {
+  readonly mods: readonly DesktopNativeExternalModStatus[];
+};
+
+const ZEN_UNAVAILABLE_EXTENSION_MOD_IDS = new Set([
+  "agent-split-view",
+  "ask-my-tabs",
+  "website-redesign",
+  "tab-cleanup",
+  "smart-history",
+  "snooze-tabs",
+  "link-scrolling",
+]);
+
+const ZEN_UNAVAILABLE_EXTENSION_MOD_MESSAGE = "This mod isn't available in Zen yet.";
+
+function nativeModUnavailableReason(
+  manifest: NativeExternalManifest,
+  mod: NativeExternalModSpec,
+): string | undefined {
+  if ("unavailable" in mod && typeof mod.unavailable === "string" && mod.unavailable) {
+    return mod.unavailable;
+  }
+  if (manifest.id === "zen" && ZEN_UNAVAILABLE_EXTENSION_MOD_IDS.has(mod.id)) {
+    return ZEN_UNAVAILABLE_EXTENSION_MOD_MESSAGE;
+  }
+  return undefined;
+}
 export class MeetilyModelsRequired extends Schema.TaggedError<MeetilyModelsRequired>()(
   "MeetilyModelsRequired",
   { message: Schema.String },
@@ -224,7 +308,7 @@ const defaultRunner: NativeExternalRunner = {
     child.unref();
     return child;
   },
-  fetchImpl: fetch,
+  fetchImpl: fetchStoreDownload,
 };
 
 export function defaultNativeExternalRunner(
@@ -252,6 +336,10 @@ const OWN_PERMISSION_APPS: ReadonlySet<NativeExternalAppId> = new Set([
   "meetily",
   "mixxx",
   "zen",
+  "firefox",
+  "yogurt",
+  "opensky",
+  "cap",
 ]);
 const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
@@ -468,7 +556,7 @@ function run([pid, executable, bundle, identifier]) {
       $.NSApplicationActivateIgnoringOtherApps | $.NSApplicationActivateAllWindows);
   }
   let attempts = 20;
-  while (bundle && !app.isFinishedLaunching && !count() && attempts-- > 0) tick();
+  while (!app.isFinishedLaunching && !count() && attempts-- > 0) tick();
   if (bundle && !app.isFinishedLaunching && !count()) return "starting";
   verify();
   if (app.isHidden) app.unhide;
@@ -517,7 +605,8 @@ function run([pid, executable, bundle, identifier]) {
  * Browsers that open a window in the running copy when started again on the same profile. A
  * macOS reopen event would do it too, but asks the person for permission to control the app.
  */
-const reopensWindow = (id: NativeExternalAppId) => id === "brave" || id === "zen";
+const reopensWindow = (id: NativeExternalAppId) =>
+  id === "brave" || id === "zen" || id === "firefox";
 
 /** Zen's isolation flags make a second start ignore the running copy; the profile still pins it. */
 function reopenLaunch(args: readonly string[], env: NodeJS.ProcessEnv) {
@@ -2494,6 +2583,8 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   ...NATIVE_CODE_EDITOR_MANIFESTS,
   audacity: AUDACITY_NATIVE_MANIFEST,
   kdenlive: KDENLIVE_NATIVE_MANIFEST,
+  ...PHOTO_DRAWING_MANIFESTS,
+  shotcut: SHOTCUT_NATIVE_MANIFEST,
   anarlog: {
     ...ANARLOG_NATIVE_MANIFEST,
     mods: anarlogToolListings.map(({ id, name, summary }) => ({
@@ -2514,6 +2605,9 @@ export const NATIVE_EXTERNAL_APP_MANIFESTS: Readonly<
   },
   meetily: meetilyManifest(meetilyToolListings),
   ...NATIVE_BROWSER_MANIFESTS,
+  ...OFFICE_CAD_NATIVE_MANIFESTS,
+  firefox: FIREFOX_NATIVE_MANIFEST,
+  ...CATALOG_NATIVE_MANIFESTS,
 };
 
 export function isNativeExternalAppId(id: string): id is NativeExternalAppId {
@@ -2780,6 +2874,14 @@ function createSingleNativeExternalApp(
       ),
   );
   const validModIds = new Set(manifest.mods.map((mod) => mod.id));
+  const unavailableMods = new Map<string, string>(
+    manifest.mods.flatMap((mod) => {
+      const reason = nativeModUnavailableReason(manifest, mod);
+      return reason ? [[mod.id, reason] as const] : [];
+    }),
+  );
+  const activeModsForSync = (mods: readonly string[]) =>
+    new Set(mods.filter((id) => !unavailableMods.has(id)));
   const systemSearchPaths = manifest.systemAppNames.length
     ? (runner.systemSearchPaths?.[manifest.id] ?? defaultSystemSearchPaths(manifest))
     : [];
@@ -2997,7 +3099,9 @@ function createSingleNativeExternalApp(
   async function readRunningLaunch(): ReturnType<typeof readRecordedLaunch> {
     return (
       (await readRecordedLaunch()) ??
-      (manifest.id === "zen" ? await findRestartedZen().catch(() => null) : null)
+      (manifest.id === "zen" || manifest.id === "firefox"
+        ? await findRestartedZen().catch(() => null)
+        : null)
     );
   }
 
@@ -3192,8 +3296,9 @@ function run([id]) {
       } else if (
         manifest.id === "musescore" ||
         manifest.id === "helio" ||
-        manifest.id === "kdenlive" ||
-        manifest.id === "hex"
+        isMltEditor(manifest.id) ||
+        manifest.id === "hex" ||
+        isCatalogNativeExternalAppId(manifest.id)
       ) {
         const executable = NodePath.join(
           managedAppPath,
@@ -3381,7 +3486,7 @@ function run([id]) {
   }
 
   async function statusImpl(): Promise<
-    NativeExternalAppStatus & { hasProfileChanges: boolean; earlierLibrary?: boolean }
+    DesktopNativeExternalAppStatus & { hasProfileChanges: boolean; earlierLibrary?: boolean }
   > {
     const [state, detected, running, backupExists] = await Promise.all([
       readState(),
@@ -3438,8 +3543,15 @@ function run([id]) {
       hasProfileChanges: canRollbackEdit && (await profileChanged().catch(() => false)),
       ...(state.profileEditId && { profileEditId: state.profileEditId }),
       ...(state.restoredEditId && { restoredEditId: state.restoredEditId }),
-      enabledMods,
-      mods: manifest.mods.map((mod) => ({ ...mod, enabled: enabledSet.has(mod.id) })),
+      enabledMods: enabledMods.filter((id) => !unavailableMods.has(id)),
+      mods: manifest.mods.map((mod) => {
+        const unavailable = unavailableMods.get(mod.id);
+        return {
+          ...mod,
+          enabled: enabledSet.has(mod.id),
+          ...(unavailable ? { unavailable } : {}),
+        };
+      }),
     };
   }
 
@@ -3574,7 +3686,11 @@ function run([id]) {
           if (repairOnly) throw new Error("Quit Meetily before repairing its models.");
           return statusImpl();
         }
-        const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+        const synced = await manifest.syncProfile(
+          profileDir,
+          activeModsForSync(state.enabledMods),
+          state,
+        );
         if (needsModels) await provisionModels(await prepareMeetilyModels(profileDir, signal));
         signal?.throwIfAborted();
         beforePublish?.();
@@ -3588,7 +3704,8 @@ function run([id]) {
       }
 
       await NodeFSP.mkdir(base, { recursive: true, mode: 0o700 });
-      if (needsModels) await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+      if (needsModels)
+        await manifest.syncProfile(profileDir, activeModsForSync(state.enabledMods), state);
       const models = needsModels ? await prepareMeetilyModels(profileDir, signal) : undefined;
       if (
         manifest.id === "meetily" ||
@@ -3717,7 +3834,11 @@ function run([id]) {
         // removal outside Desktop before the first launch.
         if (manifest.id === "openwhispr") await protectOpenWhisprProfile(manifest.version);
         if (manifest.id === "compositor") await protectCompositor(manifest.version, true);
-        const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+        const synced = await manifest.syncProfile(
+          profileDir,
+          activeModsForSync(state.enabledMods),
+          state,
+        );
         await writeState({
           ...synced,
           source: "managed",
@@ -3873,12 +3994,16 @@ function run([id]) {
     });
   }
 
-  async function setMod(modId: string, enabled: boolean): Promise<NativeExternalAppStatus> {
+  async function setMod(modId: string, enabled: boolean): Promise<DesktopNativeExternalAppStatus> {
     if (!supported) {
       throw new Error(`${manifest.name} mods require an Apple silicon Mac.`);
     }
     if (!validModIds.has(modId)) {
       throw new Error(`Unknown ${manifest.name} mod.`);
+    }
+    if (enabled) {
+      const reason = unavailableMods.get(modId);
+      if (reason) throw new Error(reason);
     }
     return serialize(async () => {
       const state = await readState();
@@ -3922,8 +4047,8 @@ function run([id]) {
         if (!enabled) menuTool.stop();
         return statusImpl();
       }
-      // Kdenlive's mods are scripts it never loads, so they can change while it is open.
-      const loadsMods = manifest.id !== "handy" && manifest.id !== "kdenlive";
+      // The video editors never load their mods' scripts, so those can change while they are open.
+      const loadsMods = manifest.id !== "handy" && !isMltEditor(manifest.id);
       if (loadsMods && manifest.guardWhileRunning && (await readRunningLaunch())) {
         throw new Error(
           `Quit the running isolated ${manifest.name} instance before changing layout settings.`,
@@ -3936,7 +4061,7 @@ function run([id]) {
       if (activateShortcut && !installed) {
         throw new Error("Install Ghostty before enabling shortcuts.");
       }
-      const synced = await manifest.syncProfile(profileDir, new Set(nextMods), {
+      const synced = await manifest.syncProfile(profileDir, activeModsForSync(nextMods), {
         ...state,
         enabledMods: nextMods,
       });
@@ -4016,7 +4141,7 @@ function run([id]) {
       const running = manifest.guardWhileRunning ? await readRunningLaunch() : null;
       const synced = running
         ? state
-        : await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+        : await manifest.syncProfile(profileDir, activeModsForSync(state.enabledMods), state);
       await NodeFSP.mkdir(editableWorkspace, { recursive: true, mode: 0o700 });
       const dirKinds: Array<{ readonly name: string; readonly kind: "dir" | "missing" }> = [];
       for (const name of manifest.editableDirs ?? []) {
@@ -4273,7 +4398,7 @@ function run([id]) {
         }
         const synced = await manifest.syncProfile(
           profileDir,
-          new Set(state.enabledMods),
+          activeModsForSync(state.enabledMods),
           manifest.preserveLiveManagedStateOnRollback
             ? {
                 ...state,
@@ -4456,11 +4581,17 @@ function run([id]) {
         await install();
     }
     return serialize(async () => {
-      const resolvedOptions = await resolveBrowserLaunchOptions(
-        manifest.id,
-        manifest.name,
-        options,
-      );
+      const resolvedOptions = isCatalogNativeExternalAppId(manifest.id)
+        ? options?.localExtensionDirs?.length
+          ? (() => {
+              throw new Error(
+                manifest.id === "firefox"
+                  ? "Firefox does not support loading unpacked local WebExtensions via CLI flags without modifying its signed bundle."
+                  : `${manifest.name} does not support local WebExtension launch options.`,
+              );
+            })()
+          : {}
+        : await resolveBrowserLaunchOptions(manifest.id, manifest.name, options);
       await recoverCompositor();
       let unverified = false;
       const detected = await detectInstall(() => {
@@ -4499,19 +4630,21 @@ function run([id]) {
           `Quit the running isolated ${manifest.name} instance before launching with opt-in local WebExtensions.`,
         );
       }
-      const isolatedProfile = [
-        "ghostty",
-        "zed",
-        "zen",
-        "brave",
-        "bruno",
-        "hex",
-        "handy",
-        "meetily",
-        "openwhispr",
-        "anarlog",
-        "kdenlive",
-      ].includes(manifest.id);
+      const isolatedProfile =
+        [
+          "ghostty",
+          "zed",
+          "zen",
+          "brave",
+          "bruno",
+          "hex",
+          "handy",
+          "meetily",
+          "openwhispr",
+          "anarlog",
+          "kdenlive",
+          "shotcut",
+        ].includes(manifest.id) || isCatalogNativeExternalAppId(manifest.id);
       if (
         running &&
         (running.source === "managed" || isolatedProfile) &&
@@ -4538,6 +4671,16 @@ function run([id]) {
           const recovery = `Open ${manifest.name} from the menu bar, or quit it and try again.`;
           const showError = () =>
             new Error(`Could not show the running ${manifest.name} window. ${recovery}`);
+          // Shotcut draws its window in a child of the process Desktop started.
+          let windowPid = running.pid;
+          if (manifest.id === "shotcut") {
+            const table = await runner.execFile("/bin/ps", ["-axww", "-o", "pid=,ppid=,command="]);
+            for (const line of table.stdout.split("\n")) {
+              const [, pid, parent, command] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
+              if (Number(parent) === running.pid && command?.startsWith(`${detected.execPath} `))
+                windowPid = Number(pid);
+            }
+          }
           let stdout: string;
           try {
             if (manifest.id === "hex") {
@@ -4551,7 +4694,7 @@ function run([id]) {
               "JavaScript",
               "-e",
               activateProfileWindow,
-              String(running.pid),
+              String(windowPid),
               detected.execPath,
               ...(tray ? [detected.appPath, manifest.bundleId] : []),
             ]));
@@ -4597,7 +4740,11 @@ function run([id]) {
       }
 
       const state = await readState();
-      const synced = await manifest.syncProfile(profileDir, new Set(state.enabledMods), state);
+      const synced = await manifest.syncProfile(
+        profileDir,
+        activeModsForSync(state.enabledMods),
+        state,
+      );
       if (synced !== state) {
         await writeState(synced);
       }
@@ -4704,6 +4851,23 @@ function run([id]) {
       }
       return statusImpl();
     });
+  }
+
+  /** Raise the app someone just opened, once its window is up. `wanted` stops it when they move on. */
+  async function bringToFront(wanted: () => boolean) {
+    const [running, detected] = await Promise.all([readRunningLaunch(), detectInstall()]);
+    if (!running || !detected || running.appPath !== detected.appPath) return;
+    for (let tries = 0; tries < 5 && wanted(); tries++) {
+      const { stdout } = await runner.execFile("/usr/bin/osascript", [
+        "-l",
+        "JavaScript",
+        "-e",
+        activateProfileWindow,
+        String(running.pid),
+        detected.execPath,
+      ]);
+      if (stdout.trim() !== "0") return;
+    }
   }
 
   async function remove(): Promise<NativeExternalAppStatus> {
@@ -4836,6 +5000,7 @@ function run([id]) {
         : statusImpl,
     install,
     launch,
+    bringToFront,
     setMod,
     prepareEdit,
     rollbackEdit,
@@ -4866,9 +5031,11 @@ function run([id]) {
     },
     /** Changes when a mod or an editable profile file changes, which a running instance has not loaded. */
     reloadFingerprint: async () => {
-      // Kdenlive loads none of its mods' scripts, so a change to them is never waiting to apply.
-      if (manifest.id === "kdenlive") return "";
-      const parts = (await readState()).enabledMods.filter((id) => !menuTools.has(id)).sort();
+      // The video editors load none of their mods' scripts, so a change is never waiting to apply.
+      if (isMltEditor(manifest.id)) return "";
+      const parts = (await readState()).enabledMods
+        .filter((id) => !menuTools.has(id) && !unavailableMods.has(id))
+        .sort();
       for (const file of manifest.editableFiles) {
         const content = await NodeFSP.readFile(NodePath.join(editableWorkspace, file)).catch(
           () => undefined,
@@ -4917,6 +5084,8 @@ export function createNativeExternalApps(
     ) => resolve(id).install({ withModels, signal, beforePublish, repairOnly }),
     launch: (id: NativeExternalAppId, options?: NativeExternalLaunchOptions) =>
       resolve(id).launch(options),
+    bringToFront: (id: NativeExternalAppId, wanted: () => boolean) =>
+      resolve(id).bringToFront(wanted),
     setMod: (id: NativeExternalAppId, modId: string, enabled: boolean) =>
       resolve(id).setMod(modId, enabled),
     prepareEdit: (id: NativeExternalAppId) => resolve(id).prepareEdit(),

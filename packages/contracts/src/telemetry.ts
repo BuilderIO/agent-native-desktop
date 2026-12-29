@@ -54,6 +54,18 @@ export const PublishIntentEntry = Schema.Literals([
 ]);
 export type PublishIntentEntry = typeof PublishIntentEntry.Type;
 
+export const DownloadReason = Schema.Literals([
+  "dns",
+  "proxy",
+  "tls",
+  "timeout",
+  "offline",
+  "connection",
+  "http",
+  "unknown",
+]);
+export type DownloadReason = typeof DownloadReason.Type;
+
 export const InstallAttempts = Schema.Literals(["none", "once", "multiple"]);
 export const InstallRecovery = Schema.Literals([
   "provider_retry",
@@ -64,6 +76,7 @@ export const InstallRecovery = Schema.Literals([
 export type InstallRecovery = typeof InstallRecovery.Type;
 
 export const ClientTelemetryProperties = Schema.Struct({
+  downloadReason: Schema.optionalKey(DownloadReason),
   installAttempts: Schema.optionalKey(InstallAttempts),
   installRecovery: Schema.optionalKey(InstallRecovery),
   route: Schema.optionalKey(bounded(160)),

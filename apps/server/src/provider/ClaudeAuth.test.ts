@@ -1,11 +1,12 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
-import { type ProviderAuthState, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ProviderAuthState } from "@t3tools/contracts/providerSetup";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as Deferred from "effect/Deferred";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -243,6 +244,19 @@ describe.skipIf(HostProcess.Platform.defaultValue() === "win32")("Claude Code si
       const retry = yield* waiting;
       assert.notStrictEqual(retry.flowId, prompt.flowId);
       yield* controller.cancel(owner, retry.flowId!);
+    }).pipe(Effect.scoped, Effect.provide(testLayer)),
+  );
+
+  it.live("rejects a Windows pasted code when the CLI still reports signed out", () =>
+    Effect.gen(function* () {
+      const { controller, waiting, finished } = yield* makeHarness({
+        statusSaysSignedOut: true,
+      }).pipe(Effect.provideService(HostProcess.Platform, "win32"));
+      yield* controller.start(owner, Effect.void, "claudeai", undefined, "server");
+      const prompt = yield* waiting;
+      assert.deepInclude(prompt.interaction, { callbackKind: "code", url: PRINTED_URL });
+      yield* controller.complete(owner, { flowId: prompt.flowId!, callbackUrl: "good-code#state" });
+      assert.strictEqual((yield* finished).phase, "failed");
     }).pipe(Effect.scoped, Effect.provide(testLayer)),
   );
 

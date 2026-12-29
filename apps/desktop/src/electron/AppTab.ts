@@ -1,3 +1,4 @@
+import { connectionFailure } from "@agent-native/shell/storeDownload";
 import * as Electron from "electron";
 import { watchesAppEdits } from "@agent-native/shell/unsavedEditors";
 import type { LocalWebId } from "@t3tools/shared/localWebApps";
@@ -60,7 +61,7 @@ type TabApp =
       remove: () => Promise<void>;
     }
   | {
-      id: "actual-budget" | "opendaw" | "pireel";
+      id: "actual-budget" | "affine" | "opendaw" | "pireel";
       version?: string;
       remove?: () => Promise<void>;
       name: string;
@@ -392,6 +393,8 @@ const ALLOWED_APP_IDS = new Set([
   "drawdb",
   "stackedit",
   "mermaid",
+  "chartdb",
+  "mazanoke",
   "memos",
   "code-server",
   "syncthing",
@@ -402,7 +405,9 @@ const ALLOWED_APP_IDS = new Set([
   "svgedit",
   "graphviz",
   "jsoncrack",
+  "dbgate",
   "actual-budget",
+  "affine",
   "opendaw",
   "pireel",
   "worldmonitor",
@@ -608,6 +613,7 @@ function appTabFailureMessage(app: TabApp, cause: unknown): string {
   if (app.id === "immich" && cause instanceof Error) {
     if (cause.message === memoryRequired || cause.message === downloadFailed) return cause.message;
   }
+  if (cause instanceof Error && connectionFailure(cause.message)) return cause.message;
   const kind = classifyAppTabFailure(cause);
   const label = appTabDisplayName(app);
   if (kind === "space")

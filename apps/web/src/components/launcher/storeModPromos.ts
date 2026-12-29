@@ -11,8 +11,6 @@ export const inlineModIds = [
   "figcraft-classic",
   "excalidraw-code",
   "squoosh-batch",
-  "zen-agent-split-view",
-  "zen-ask-my-tabs",
   "figcraft-compare-gaps",
   "comfyui-trace-inputs",
   "photocraft-darkroom",
@@ -20,7 +18,6 @@ export const inlineModIds = [
   "comfyui-compare-workflows",
   "chrome-devtools-responsive-bar",
   "svgedit-select-matching-paint",
-  "zen-tab-cleanup",
 ];
 
 // Artwork uses a slug. Native and developer tool listings use app-scoped IDs.
@@ -331,60 +328,6 @@ const picks = [
     openDetail: true,
   },
   {
-    id: "zen-agent-split-view",
-    listingId: "zen:agent-split-view",
-    appId: "zen",
-    name: msg("Agent Split View"),
-    search: "agent split view",
-  },
-  {
-    id: "zen-ask-my-tabs",
-    listingId: "zen:ask-my-tabs",
-    appId: "zen",
-    name: msg("Ask across tabs"),
-    search: "ask across tabs",
-  },
-  {
-    id: "zen-website-redesign",
-    listingId: "zen:website-redesign",
-    appId: "zen",
-    name: msg("Site reading styles"),
-    search: "site reading styles",
-  },
-  {
-    id: "zen-tab-cleanup",
-    listingId: "zen:tab-cleanup",
-    appId: "zen",
-    name: msg("Archive idle tabs"),
-    search: "archive idle tabs",
-  },
-  {
-    id: "zen-smart-history",
-    listingId: "zen:smart-history",
-    appId: "zen",
-    name: msg("Find a past visit"),
-    search: "find a past visit",
-  },
-  {
-    id: "zen-snooze-tabs",
-    appId: "zen",
-    name: msg("Snooze tabs"),
-    search: "snooze tabs",
-  },
-  {
-    id: "zen-link-scrolling",
-    appId: "zen",
-    name: msg("Link scrolling"),
-    search: "link scrolling",
-  },
-  {
-    id: "brave-ask-my-tabs",
-    listingId: "brave:ask-my-tabs",
-    appId: "brave",
-    name: msg("Compare selected tabs"),
-    search: "compare selected tabs",
-  },
-  {
     id: "opendesign-check-tap-targets",
     appId: "opendesign",
     name: msg("Check tap targets"),
@@ -407,6 +350,18 @@ const picks = [
     appId: "actual-budget",
     name: msg("Find possible duplicates"),
     search: "find duplicate payments transactions",
+  },
+  {
+    id: "affine-export-markdown",
+    appId: "affine",
+    name: msg("Export everything"),
+    search: "export all docs workspace markdown backup zip",
+  },
+  {
+    id: "affine-reminders",
+    appId: "affine",
+    name: msg("Remind me"),
+    search: "reminder due date task notification",
   },
   {
     id: "pireel-import-captions",
@@ -564,6 +519,13 @@ const picks = [
     search: "split headings",
   },
   {
+    id: "brave-ask-my-tabs",
+    listingId: "brave:ask-my-tabs",
+    appId: "brave",
+    name: msg("Compare selected tabs"),
+    search: "compare selected tabs",
+  },
+  {
     id: "comfyui-compare-workflows",
     listingId: "comfyui:compare-workflows",
     appId: "comfyui",
@@ -679,6 +641,20 @@ const picks = [
     appId: "graphviz",
     name: msg("Shortest route"),
     search: "shortest route",
+  },
+  {
+    id: "dbgate-confirm-writes",
+    listingId: "dbgate:confirm-writes",
+    appId: "dbgate",
+    name: msg("Confirm before writes"),
+    search: "confirm delete update without where",
+  },
+  {
+    id: "dbgate-explain-plan",
+    listingId: "dbgate:explain-plan",
+    appId: "dbgate",
+    name: msg("Explain plan"),
+    search: "explain query plan",
   },
   {
     id: "jsoncrack-create-patch",

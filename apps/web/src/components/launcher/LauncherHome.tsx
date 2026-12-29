@@ -91,6 +91,7 @@ import { LaunchTile } from "./LaunchTile";
 import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { splitLauncherError } from "./launcherError";
 import { GitHubStars, ProjectLinks, repo, starCount } from "./ProjectLinks";
+import { GenOfficeBuildFiles, GenOfficeUpdate } from "./GenOfficeSurface";
 import { AppPreview, AppTile, modAppBadge, featureImage } from "./StoreArt";
 import {
   DiscoverGrid,
@@ -169,7 +170,7 @@ import { WorkspaceGet } from "./WorkspaceGet";
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { useLiveStoreMods } from "./useLiveStoreMods";
-import { nativeExternalListing } from "./nativeExternalClient";
+import { isExternalNativeApp, nativeExternalListing } from "./nativeExternalClient";
 
 type Props = {
   readonly initialPage?: import("./library").LauncherPage;
@@ -569,7 +570,7 @@ function Detail({
   readonly back: () => void;
   readonly reviewed: ReviewedMods;
 }) {
-  const { busy, library, tabs, installFailures, errorAppId } = useLibrary();
+  const { busy, getting, library, tabs, installFailures, errorAppId } = useLibrary();
   const detailFailure =
     !library.installed[app.id] && errorAppId !== app.id ? installFailures.get(app.id) : undefined;
   const gt = useGT();
@@ -630,6 +631,10 @@ function Detail({
         ) : null}
       </div>
       <RequiresAccount app={app} />
+      {app.id === "genoffice" && !installed && canLaunch(app) ? (
+        <GenOfficeBuildFiles busy={!!busy || getting.includes(app.id)} />
+      ) : null}
+      {app.id === "genoffice" && installed ? <GenOfficeUpdate /> : null}
       {detailFailure ? (
         <p role="status" className="text-sm text-foreground">
           {detailFailure.message}
@@ -677,7 +682,9 @@ function Detail({
                         ? canLaunch(app)
                           ? gt`One local project · No thumbnails`
                           : gt`Requires Agent-Native on an Apple silicon Mac`
-                        : app.id === "appflowy" || (nativeApp && app.id === "mailcraft")
+                        : app.id === "appflowy" ||
+                            app.id === "genoffice" ||
+                            (nativeApp && app.id === "mailcraft")
                           ? canLaunch(app)
                             ? gt`Built on this device · ${{ version: editorSourceById(app.id)?.version ?? "0.15.3" }}`
                             : gt`Requires Agent-Native on an Apple silicon Mac`
@@ -854,6 +861,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const modalReturn = back && "visit" in back.returnTo ? back.returnTo : undefined;
   const [mod, setMod] = useState(destination.modId ?? modalReturn?.modId);
   const [promo, setPromo] = useState(modalReturn?.promo);
+  const [missing, setMissing] = useState(destination.missing);
   const [tab, setTab] = useState<StoreTab>(
     destination.tab ??
       back?.tab ??
@@ -917,6 +925,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   function setDetail(app: App | null, trigger?: HTMLElement) {
     related.current = [];
     if (app) rememberOrigin(trigger);
+    setMissing(undefined);
     setMod(undefined);
     setPromo(undefined);
     setSelection(app);
@@ -958,6 +967,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     hasSource && (page === "store" || page === "mods" || (!!detail && !("appId" in detail))),
   );
   const starter = useStarterModInstaller();
+  const modUnlisted =
+    tab === "mods" &&
+    !!mod &&
+    !reviewed.loading &&
+    !reviewed.error &&
+    (starter.resolved || !starter.ready || !!starter.error);
   const { seed, shuffle } = usePromoShuffle(back?.seed);
   const [search, setSearch] = useState(destination.query ?? back?.search ?? "");
   const [sort, setSort] = useState<StoreSort>(back?.sort ?? "category");
@@ -1242,7 +1257,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       void openLocalApp(app);
     } else if (library.installed[app.id]) {
       requestGuestFrameFocus(app.id);
-      void acquire(app, isAppTab(app.id) ? "storeOpen" : "open");
+      void acquire(app, isAppTab(app.id) || isExternalNativeApp(app) ? "storeOpen" : "open");
     } else setDetail(app);
   }
   function workspaceAction(app: ShellAppEntry, prominent = false) {
@@ -1336,6 +1351,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     );
   }
   function changeSearch(value: string) {
+    setMissing(undefined);
     setMod(undefined);
     setPromo(undefined);
     setSearch(value);
@@ -1674,6 +1690,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                   size="sm-pill"
                   variant={tab === id ? "secondary" : "ghost-muted"}
                   onClick={() => {
+                    setMissing(undefined);
                     setMod(undefined);
                     setPromo(undefined);
                     setManageApp(undefined);
@@ -1704,6 +1721,17 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                 {elsewhere === "mods" ? gt`View mods` : gt`View apps`}
               </InlineButton>
             </p>
+          ) : null}
+          {inStore && !showingDetail && (missing || modUnlisted) ? (
+            // A listed mod renders its own page once its catalog has loaded.
+            <Alert role="status" className="group-has-[[data-store-mod]]/store:hidden">
+              <CircleAlertIcon />
+              <AlertDescription>
+                {missing === "app"
+                  ? gt`This app isn’t available right now.`
+                  : gt`This mod isn’t available right now.`}
+              </AlertDescription>
+            </Alert>
           ) : null}
           {retryChat || newApp?.tag === "CreateFailed" ? (
             <p role="alert" className="text-sm text-destructive">

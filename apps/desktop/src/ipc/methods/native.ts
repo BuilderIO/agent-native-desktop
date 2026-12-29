@@ -8,7 +8,7 @@ import {
   type DesktopVoiceSetupCommand,
   type DesktopVoiceSetupResult,
   type DesktopVoiceSetupEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { companionWarnings } from "../../native/CompanionWarnings.ts";
 import * as Electron from "electron";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -18,7 +18,7 @@ import * as Schema from "effect/Schema";
 import {
   DesktopVoicePreferencesSchema,
   DesktopVoiceUnavailableReasonSchema,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import {
   appPermissions,
   PermissionStateAdapter,

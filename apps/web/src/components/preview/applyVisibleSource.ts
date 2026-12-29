@@ -1,5 +1,6 @@
 import { currentAppCaptureTarget } from "@agent-native/shell";
-import type { EditorApplySourceRequest, ScopedThreadRef } from "@t3tools/contracts";
+import type { EditorApplySourceRequest } from "@t3tools/contracts/agentNativeApps";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { useLauncherThreads } from "~/launcherThreadTabs";
 import { readThreadShell } from "~/state/entities";

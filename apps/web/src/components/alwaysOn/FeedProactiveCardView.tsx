@@ -1,5 +1,6 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { AlwaysOnFeedActionInput, AlwaysOnFeedItem, EnvironmentId } from "@t3tools/contracts";
+import type { AlwaysOnFeedActionInput, AlwaysOnFeedItem } from "@t3tools/contracts/alwaysOn";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { IconCircleCheck } from "@tabler/icons-react";
 import { useGT } from "gt-react";
 import { type ComponentProps, useState } from "react";

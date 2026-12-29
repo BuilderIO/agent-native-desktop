@@ -4,15 +4,14 @@ import { assert, it } from "@effect/vitest";
 import {
   ALWAYS_ON_DEFAULT_BOT_ID,
   AlwaysOnFeedItemId,
-  DEFAULT_SERVER_SETTINGS,
-  ProviderInstanceId,
-  ProviderDriverKind,
-  ServerProvider,
-  TextGenerationError,
   type ProactiveCard,
-  type RuntimeMode,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
+import { ProviderInstanceId, ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { ServerProvider } from "@t3tools/contracts/server";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import { type RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

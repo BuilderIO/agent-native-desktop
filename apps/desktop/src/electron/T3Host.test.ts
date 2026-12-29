@@ -9,6 +9,7 @@ import * as NodePath from "node:path";
 import * as NodeUtil from "node:util";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { expect, it, vi } from "vite-plus/test";
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import {
   createT3Host,
   configureFirstLaunch,
@@ -21,7 +22,11 @@ vi.mock("node:os", { spy: true });
 
 vi.mock("electron", async () => {
   const { EventEmitter } = await import("node:events");
-  return { autoUpdater: new EventEmitter(), dialog: { showMessageBox: vi.fn() } };
+  return {
+    autoUpdater: new EventEmitter(),
+    net: { fetch: vi.fn() },
+    dialog: { showMessageBox: vi.fn() },
+  };
 });
 
 const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
@@ -131,6 +136,32 @@ it("checks the extracted client before publishing the runtime", async () => {
   try {
     await expect(host.open()).rejects.toThrow("SHA-256");
     expect(await NodeFSP.readdir(NodePath.join(test.root, "runtime"))).toEqual([]);
+  } finally {
+    await host.stop();
+  }
+});
+
+it("runs an edition's changed server with Node beside the release's packages", async () => {
+  await using test = await fixture();
+  const { spec, tarball } = await makeRuntimeTarball(test.root, "0.1.34");
+  const client = NodePath.join(test.root, "edition", "dist");
+  const server = NodePath.join(test.root, "edition", "server");
+  await NodeFSP.mkdir(client, { recursive: true });
+  await NodeFSP.mkdir(server);
+  await NodeFSP.writeFile(NodePath.join(client, "index.html"), "kept-mod");
+  await NodeFSP.writeFile(
+    NodePath.join(server, "bin.mjs"),
+    `const port = process.argv[process.argv.indexOf("--port") + 1];
+console.log("Pairing URL: http://127.0.0.1:" + port + "/pair#token=modded-server");
+setInterval(() => {}, 1000);
+`,
+  );
+  const host = createT3Host(test.root, spec);
+  try {
+    test.download.mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
+    await expect(host.open(client)).resolves.toContain("#token=modded-server");
+    await host.stop();
+    await expect(host.open()).resolves.toContain("#token=0.1.34");
   } finally {
     await host.stop();
   }
@@ -728,23 +759,52 @@ it("recovers an idle detached guest in one open and protects active and foreign 
   }
 });
 
+it("keeps Store retries out of the web cache and native bridge probes off the proxy", async () => {
+  await using test = await fixture();
+  const { net } = await import("electron");
+  vi.stubGlobal("process", Object.create(process, { type: { value: "browser" } }));
+  const release = new URL("https://downloads.example.org/app.zip");
+  vi.mocked(net.fetch).mockResolvedValueOnce(new Response("release"));
+  await fetchStoreDownload(release, { cache: "force-cache", credentials: "include" });
+  expect(net.fetch).toHaveBeenCalledWith(
+    release.href,
+    expect.objectContaining({ cache: "no-store", credentials: "omit" }),
+  );
+
+  const bridge = new URL("http://127.0.0.1:12345/status");
+  for (const input of [bridge, bridge.href]) {
+    test.download.mockResolvedValueOnce(new Response("ready"));
+    await fetchStoreDownload(input, { cache: "force-cache" });
+    expect(test.download).toHaveBeenLastCalledWith(
+      input,
+      expect.objectContaining({ cache: "no-store" }),
+    );
+  }
+});
+
 it("releases the custom client profile on updater quit without waiting for host disposal", async () => {
   await using test = await fixture();
-  const { autoUpdater } = await import("electron");
+  const { autoUpdater, net } = await import("electron");
   const { spec, tarball } = await makeRuntimeTarball(test.root, "0.1.16", { profileLock: true });
   const host = createT3Host(test.root, spec);
   const client = NodePath.join(test.root, "custom");
   await NodeFSP.mkdir(client);
   await NodeFSP.writeFile(NodePath.join(client, "index.html"), "kept-mod");
-  test.download.mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
+  vi.mocked(net.fetch).mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
   vi.stubGlobal(
     "process",
     Object.create(process, {
+      type: { value: "browser" },
       versions: { value: { ...process.versions, electron: "fixture" } },
     }),
   );
   try {
     await expect(host.open(client)).resolves.toContain("0.1.16-kept");
+    expect(net.fetch).toHaveBeenCalledWith(
+      spec.archive,
+      expect.objectContaining({ credentials: "omit" }),
+    );
+    expect(test.download).not.toHaveBeenCalled();
     autoUpdater.emit("before-quit-for-update");
     await vi.waitFor(() => expect(host.activeVersion()).toBeUndefined());
     await expect(host.open(client)).resolves.toContain("0.1.16-kept");

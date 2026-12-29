@@ -385,7 +385,13 @@ it("never redirects a listed browser mod to the active tab, or mutates for a sta
   host.native = { id: "zen", installed: true, running: true, mods: [shared] };
   showThreadTab(context.threadKey, "editor:zen", true);
   const listed = await appControl({ action: "listMods" }, context);
-  expect(listed.mods?.[0]?.id).toBe(shared.id);
+  expect(listed.mods?.[0]).toMatchObject({
+    id: shared.id,
+    installed: false,
+    configured: true,
+    enabled: false,
+  });
+  expect(listed.state?.installedMods).toEqual([]);
   showThreadTab(context.threadKey, "editor:brave", true);
   const remove = { action: "removeMod", mods: [shared.id] } as const;
   expect((await appControl(remove, context)).status).not.toBe("ok");
@@ -921,6 +927,7 @@ it("opens the mod listing only once this chat's change has one", async () => {
   host.workspace = "/managed/figcraft";
   expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
     status: "needs_listing",
+    publishBlockReason: "listing_missing",
     workspace: "/managed/figcraft",
     message: expect.stringMatching(/before\/result.*no fake images.*app_open_publish_mod/i),
   });
@@ -950,6 +957,22 @@ it("opens the mod listing only once this chat's change has one", async () => {
   expect(partial.message).toContain("tile-2.png");
   expect(partial.message).not.toContain("tile-1.png");
   expect(host.showListing).not.toHaveBeenCalled();
+  expect(partial.publishBlockReason).toBe("screenshots_missing");
+  for (const reason of ["listing_invalid", "preview_missing"]) {
+    host.source
+      .mockImplementationOnce(async () => ({ saved: true }))
+      .mockImplementationOnce(async () => ({ proposalStamp: "saved" }))
+      .mockImplementationOnce(async () => {
+        if (reason === "listing_invalid") throw new Error("Wrong version");
+        return {};
+      });
+    expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
+      status: "needs_listing",
+      publishBlockReason: reason,
+      message: expect.stringContaining("retry app_open_publish_mod"),
+    });
+    expect(host.showListing).not.toHaveBeenCalled();
+  }
   incomplete = false;
   expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
     status: "ok",
@@ -1050,6 +1073,7 @@ it("resolves a saved app workspace for publish across chats without setup gates 
   expect(await appControl({ app: "figcraft", action: "publish" }, context)).toMatchObject({
     status: "unavailable",
     workspace: "/managed/figcraft",
+    publishBlockReason: "unsaved_edits",
     message: expect.stringContaining("agent_native_apply_source"),
   });
 

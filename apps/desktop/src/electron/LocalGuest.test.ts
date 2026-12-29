@@ -11,7 +11,7 @@ import { openWebui } from "./localWeb/openWebui.ts";
 import { mermaidDownloads } from "./localWeb/staticEditors.ts";
 import { graphviz } from "./localWeb/graphviz.ts";
 import { jsoncrack } from "./localWeb/jsoncrack.ts";
-import { createLocalTab } from "./LocalTab.ts";
+import { createDrawDBTab, createLocalTab } from "./LocalTab.ts";
 
 vi.mock("node:fs/promises", async (original) => ({
   ...(await original<typeof import("node:fs/promises")>()),
@@ -151,6 +151,31 @@ it("replaces the last launch's handlers and cached files when the same storage o
   expect(session.downloads.size).toBe(1);
   expect(await headersFor("http://127.0.0.1:40000/")).toEqual({ "x-launch": "token-2" });
   expect(await headersFor(origin + "/")).toEqual({});
+});
+
+it.each([
+  ["a local guest", origin, () => createLocalTab(origin, undefined, guest)],
+  ["drawDB", "https://www.drawdb.app", () => createDrawDBTab(guest.storage)],
+] as const)("lets %s copy from its own pages but never read the clipboard", (_, home, open) => {
+  open();
+  const session = electron.sessions.get(guest.storage) as FakeSession;
+  const check = session.setPermissionCheckHandler.mock.lastCall![0];
+  const request = session.setPermissionRequestHandler.mock.lastCall![0];
+  const requested = (permission: string, requestingUrl: string) => {
+    const answer = vi.fn();
+    request({ getURL: () => home + "/" }, permission, answer, { requestingUrl });
+    return answer.mock.lastCall![0];
+  };
+  for (const [permission, from, allowed] of [
+    ["clipboard-sanitized-write", home + "/editor", true],
+    ["clipboard-sanitized-write", "https://example.com/", false],
+    ["clipboard-sanitized-write", "http://127.0.0.1:34568/", false],
+    ["clipboard-read", home + "/editor", false],
+    ["media", home + "/editor", false],
+  ] as const) {
+    expect(check(null, permission, from, {})).toBe(allowed);
+    expect(requested(permission, from)).toBe(allowed);
+  }
 });
 
 it("limits a guest with storage to its own origin", () => {
@@ -317,6 +342,62 @@ it("stages each app’s own exports and the enabled patch download without addin
     expect(electron.warning).not.toHaveBeenCalled();
     expect(electron.error).not.toHaveBeenCalled();
     expect(frame.send.mock.calls.some(([, url]) => url.startsWith("data:"))).toBe(false);
+  } finally {
+    await NodeFSP.rm(storagePath, { recursive: true, force: true });
+  }
+});
+
+it("waits for an attached Open window before showing the Save window", async () => {
+  const storagePath = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "exports-"));
+  const owner = Object.assign(new NodeEvents.EventEmitter(), {
+    focused: false,
+    isFocused: () => owner.focused,
+  });
+  electron.owner.mockReturnValue(owner);
+  const executeJavaScript = vi.fn(async () => {});
+  const frame = {
+    origin,
+    isDestroyed: () => false,
+    send: vi.fn(),
+    get framesInSubtree() {
+      return [{ executeJavaScript }];
+    },
+  };
+  const bytes = Buffer.from("graph TD");
+  const target = NodePath.join(storagePath, "diagram.mmd");
+  const setSavePath = vi.fn();
+  const once = vi.fn();
+  const url = "data:text/plain;charset=utf-8,graph%20TD";
+  try {
+    createLocalTab(origin, undefined, { ...guest, ...mermaid.guest });
+    const session = electron.sessions.get(guest.storage) as FakeSession;
+    const download = session.on.mock.calls.at(-1)![1] as (...args: unknown[]) => void;
+    electron.save.mockResolvedValueOnce({ canceled: false, filePath: target });
+    download(
+      { defaultPrevented: false, preventDefault: vi.fn() },
+      {
+        getURL: () => url,
+        getURLChain: () => [url],
+        getFilename: () => "diagram.mmd",
+        getMimeType: () => "text/plain",
+        setSavePath,
+        once,
+        getReceivedBytes: () => bytes.length,
+        getTotalBytes: () => bytes.length,
+      },
+      { mainFrame: frame, session: { storagePath } },
+      frame,
+    );
+    await NodeFSP.writeFile(setSavePath.mock.calls[0]![0], bytes);
+    const done = once.mock.calls[0]![1]({}, "completed");
+    await vi.waitFor(() => expect(owner.listenerCount("focus")).toBe(1));
+    owner.emit("focus"); // Switching apps and back with the Open window still up.
+    expect(electron.save).not.toHaveBeenCalled();
+
+    owner.focused = true;
+    await done;
+    expect(await NodeFSP.readFile(target)).toEqual(bytes);
+    expect(executeJavaScript).toHaveBeenCalledTimes(2);
   } finally {
     await NodeFSP.rm(storagePath, { recursive: true, force: true });
   }

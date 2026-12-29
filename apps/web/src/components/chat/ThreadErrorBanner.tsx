@@ -1,4 +1,7 @@
-import type { OrchestrationV2ProviderFailureClass } from "@t3tools/contracts";
+import {
+  ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+  type OrchestrationV2ProviderFailureClass,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   CHATGPT_USAGE_LIMIT_CODE,
   CHATGPT_WORKSPACE_ADMIN_REQUEST,
@@ -99,6 +102,7 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
 }) {
   const gt = useGT();
   if (!error) return null;
+  const reconnect = onRetry && errorCode === ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE;
   const workspaceLimit = errorCode === CHATGPT_WORKSPACE_USAGE_LIMIT_CODE;
   const chatGptLimit = workspaceLimit || errorCode === CHATGPT_USAGE_LIMIT_CODE;
   const variant = errorClass === "usage_limit" || chatGptLimit ? "warning" : "error";
@@ -111,7 +115,9 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
           <CircleAlertIcon />
         )}
         <AlertDescription>
-          {chatGptLimit ? (
+          {reconnect ? (
+            gt`Sign in again`
+          ) : chatGptLimit ? (
             <div className="space-y-1">
               <p className="font-medium">
                 <T>ChatGPT usage limit reached</T>
@@ -130,7 +136,7 @@ export const ThreadErrorBanner = memo(function ThreadErrorBanner({
           <AlertAction>
             {onRetry ? (
               <Button variant="outline" size="sm" onClick={onRetry}>
-                {gt`Retry`}
+                {reconnect ? gt`Reconnect` : gt`Retry`}
               </Button>
             ) : null}
             {workspaceLimit ? (

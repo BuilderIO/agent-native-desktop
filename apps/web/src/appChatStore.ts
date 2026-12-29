@@ -8,7 +8,8 @@ import {
 } from "@agent-native/shell";
 import { layoutStorage } from "@agent-native/shell/layoutPreferences";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { EnvironmentId, ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef, ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { create } from "zustand";

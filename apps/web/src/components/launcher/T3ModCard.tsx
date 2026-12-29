@@ -19,7 +19,7 @@ import { ReviewedAction, useReviewedAction } from "./ReviewedAction";
 import type { SourceMod } from "./sourceClient";
 
 // Match the catalog's SHA-256(base + patch). Names and instructions are editable.
-type Artwork =
+export type Artwork =
   | "browser-element-picker"
   | "simple-sidebar"
   | "sidebar"

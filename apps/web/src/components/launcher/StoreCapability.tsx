@@ -30,6 +30,13 @@ function scope(app: Listing) {
   if (usesLocalWeb(app.id)) return "local";
   if (isNativeApp(app)) {
     if (app.id === "zen" || app.id === "brave") return "browser";
+    if (app.id === "firefox") return "firefox";
+    if (app.id === "jan") return "jan";
+    if (app.id === "emdash") return "emdash";
+    if (app.id === "yogurt") return "yogurt";
+    if (app.id === "opensky") return "opensky";
+    if (app.id === "invokeai") return "invokeai";
+    if (app.id === "cap") return "cap";
     if (app.id === "zed") return "zed";
     if (app.id === "ghostty") return "ghostty";
     if (app.id === "musescore") return "musescore";
@@ -40,9 +47,20 @@ function scope(app: Listing) {
     if (app.id === "helio") return "helio";
     if (app.id === "audacity") return "audacity";
     if (app.id === "kdenlive") return "kdenlive";
+    if (app.id === "gimp") return "gimp";
+    if (app.id === "inkscape") return "inkscape";
+    if (app.id === "material-maker") return "material-maker";
+    if (app.id === "frescobaldi") return "frescobaldi";
+    if (app.id === "shotcut") return "shotcut";
     if (app.id === "handy") return "handy";
     if (app.id === "mixxx") return "mixxx";
+    if (app.id === "libreoffice") return "libreoffice";
+    if (app.id === "freecad") return "freecad";
+    if (app.id === "thunderbird") return "thunderbird";
+    if (app.id === "zettlr") return "zettlr";
+    if (app.id === "mucommander") return "mucommander";
     if (app.id === "dbeaver") return "sql";
+    if (app.id === "genoffice") return "genoffice";
     if (app.id === "appflowy") return "documents";
     return app.id === "mailspring" ? "mailspring" : "native";
   }
@@ -50,6 +68,7 @@ function scope(app: Listing) {
   if (app.id === "hyperframes") return "studio";
   if (app.id === "opendaw") return "opendaw";
   if (app.id === "actual-budget") return "actual-budget";
+  if (app.id === "affine") return "affine";
   if (app.id === "pireel") return "pireel";
   if (app.url && !localPackage(app)) {
     if (canOpenSourceEdition(app) && (app.id === "excalidraw" || app.id === "squoosh"))
@@ -92,6 +111,20 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Mods run in a local copy. Save your file before switching from the website, then reopen it.`;
       case "browser":
         return gt`Opens in a separate browser window. Mods change settings in its dedicated profile. They don’t rebuild the browser.`;
+      case "firefox":
+        return gt`Firefox opens in its own window with a separate profile. Your personal Firefox bookmarks, tabs and settings stay untouched.`;
+      case "jan":
+        return gt`Jan opens in its own window with a separate data folder. Your existing Jan chats, models and settings stay untouched.`;
+      case "emdash":
+        return gt`Emdash needs an Apple silicon Mac with macOS 13 or later. It opens in its own window with a separate profile while keeping your local Git repositories and installed coding agents available.`;
+      case "yogurt":
+        return gt`Yogurt needs an Apple silicon Mac with macOS 14.4 or later. It opens in its own window with a separate data and model folder. Recording live calls requires Microphone and Screen Recording access, and first-time setup downloads local speech and summary models.`;
+      case "opensky":
+        return gt`Opensky needs an Apple silicon Mac with macOS 13 or later. It opens in its own window with a separate profile. Driving apps on screen requires Accessibility and Screen Recording access, plus Microphone access for voice commands.`;
+      case "invokeai":
+        return gt`InvokeAI needs an Apple silicon Mac with macOS 11 or later. It opens in its own window with a separate profile and installs its Python runtime and any models you choose inside that isolated folder.`;
+      case "cap":
+        return gt`Cap needs an Apple silicon Mac with macOS 12.3 or later. It opens in its own window with a separate data and recordings folder. Screen capture requires Screen Recording, Microphone and Camera access. Cap’s official desktop build requires a paid license for work or commercial use.`;
       case "zed":
         return gt`Zed opens in its own native window with an isolated Agent-Native profile. Your personal Zed install and settings are never touched. Check the Mods tab for optional profile tweaks.`;
       case "ghostty":
@@ -122,10 +155,30 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Audacity opens in its own native window inside a macOS sandbox with external plug-ins and network access off. Work in its isolated profile folder and check the Mods tab for startup and scaling options.`;
       case "kdenlive":
         return gt`Kdenlive opens in its own window with its own settings. macOS Open and Save windows still share their last folder and size with any other Kdenlive. Save first. The mods work on a copy of your last saved project. Choose File > Open to see the copy. If Kdenlive asks about unsaved changes, choose Cancel to keep them on screen.`;
+      case "gimp":
+        return gt`GIMP opens in its own window with its own settings. Your existing GIMP settings stay separate. macOS Open and Save windows still share their last folder and size with any other GIMP.`;
+      case "inkscape":
+        return gt`Inkscape opens in its own window with its own settings. Your existing Inkscape settings stay separate. macOS Open and Save windows still share their last folder and size with any other Inkscape.`;
+      case "material-maker":
+        return gt`Material Maker opens in its own window with its own settings. Your existing Material Maker settings stay separate. macOS Open and Save windows still share their last folder and size with any other Material Maker.`;
+      case "frescobaldi":
+        return gt`Frescobaldi opens in its own window with its own settings. Engraving a finished score into a PDF requires LilyPond installed on this Mac. macOS Open and Save windows still share their last folder and size with any other Frescobaldi.`;
+      case "shotcut":
+        return gt`Shotcut opens in its own window with its own settings. Save first. The mods work on a copy of your last saved project. Choose File > Open to see the copy. If Shotcut asks to save changes, choose Cancel to keep them on screen.`;
       case "handy":
         return gt`Handy needs an Apple silicon Mac, a speech model, Microphone and Accessibility. If you already have Handy, use that copy. Quit Handy before switching from Finder to Agent-Native. Handy’s setup turns on Launch at Login. To keep it off, switch it off during setup or later in Handy under Advanced > Launch on Startup.`;
       case "mixxx":
         return gt`Mixxx opens in its own native window with a dedicated offline library folder. Check the Mods tab for classic VU meters and interface scaling.`;
+      case "libreoffice":
+        return gt`LibreOffice opens in its own native window with an isolated user profile on an Apple silicon Mac. Your existing LibreOffice settings and templates stay separate.`;
+      case "freecad":
+        return gt`FreeCAD requires an Apple silicon Mac with macOS 15 or later. It opens in its own native window with isolated configuration and data folders so any existing FreeCAD setup stays separate.`;
+      case "thunderbird":
+        return gt`Thunderbird opens in its own native window with a separate profile folder. Your existing Thunderbird mail profiles and accounts are never opened or changed.`;
+      case "zettlr":
+        return gt`Zettlr opens in its own native window with an isolated data folder on an Apple silicon Mac. Your existing Zettlr settings, themes and workspaces stay separate.`;
+      case "mucommander":
+        return gt`muCommander opens in its own native window with isolated preferences and cache folders on an Apple silicon Mac. Any existing muCommander bookmarks and settings stay separate.`;
       case "native":
         return gt`This app opens separately. Check the Mods tab for add-on availability.`;
       case "chrome-devtools":
@@ -150,6 +203,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         if ("id" in app && app.id === "memos")
           return gt`Your notes stay in a private folder on this Mac. Memos asks you to create a local account the first time you open it.`;
         return gt`Runs locally in a private folder on this Mac.`;
+      case "genoffice":
+        return gt`GenOffice is built on this Mac, then opens in its own window with its own data folder.`;
       case "documents":
         return gt`AppFlowy is built on this Mac, then opens separately with its own local workspace.`;
       case "mailspring":
@@ -160,6 +215,8 @@ export function StoreCapability({ app, importing }: { app: Listing; importing?: 
         return gt`Edit one local project. Rendering and export aren’t available here.`;
       case "opendaw":
         return gt`Your projects stay on this device. First-time setup may take a few minutes.`;
+      case "affine":
+        return gt`Docs stay on this device. AI, sync and sharing need AFFiNE’s servers and are unavailable.`;
       case "actual-budget":
         return gt`Budgets stay in this tab’s local storage. Bank connections and server sync are unavailable.`;
       case "pireel":

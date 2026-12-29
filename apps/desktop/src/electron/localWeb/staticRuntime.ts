@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- The static editor shares Desktop's verified downloads, private app profiles and loopback gateway.
+import { fetchStoreDownload } from "../StoreDownload.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
@@ -9,6 +10,7 @@ import { createAppTab } from "../AppTab.ts";
 import { drawDBExportExtensions } from "../LocalTab.ts";
 import { loadLocalGuest } from "../GuestRecovery.ts";
 import { readEditionFile } from "../LauncherPackages.ts";
+import type { LocalWebMod } from "../LocalWebManifest.ts";
 import { createLocalWebModStore, directory } from "../LocalWebApp.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "../LocalWebGateway.ts";
 import { downloadPinned, extractPinnedArchive, verifyTool } from "../T3BuildTools.ts";
@@ -22,7 +24,13 @@ import { mods as mermaid } from "../../../../../agent-native/upstream/packages/m
 import { mods as stackedit } from "../../../../../agent-native/upstream/packages/mods/desktop/localWeb/stackeditMods.ts";
 import { connectEditor, mermaidDownloads, type StaticEditor } from "./staticEditors.ts";
 
-const catalogs = { drawdb, stackedit, mermaid };
+const catalogs: Readonly<Record<StaticEditor["id"], readonly LocalWebMod[]>> = {
+  drawdb,
+  stackedit,
+  mermaid,
+  chartdb: [],
+  mazanoke: [],
+};
 const version = (editor: StaticEditor) => editor.sha256.slice(0, 12);
 
 // Only the upstream image's static build layer is needed. Never pull an image tag, run a
@@ -48,8 +56,7 @@ export async function installStaticEditor(
     ? "https://auth.docker.io/token?service=registry.docker.io"
     : "https://ghcr.io/token?service=ghcr.io";
   const limited = AbortSignal.any([signal, AbortSignal.timeout(120_000)]);
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Public registry discovery never uses the user's browser session.
-  const response = await fetch(auth + "&scope=repository:" + editor.repo + ":pull", {
+  const response = await fetchStoreDownload(auth + "&scope=repository:" + editor.repo + ":pull", {
     credentials: "omit",
     signal: limited,
   });
@@ -88,8 +95,23 @@ export async function editorFile(
 ) {
   // Do not let an upstream service worker replay a page from an earlier mod selection.
   if (path === "/sw.js" || path === "/service-worker.js") return;
+  if (editor.id === "chartdb" && path === "/config.js") {
+    return {
+      type: "text/javascript; charset=utf-8",
+      data: Buffer.from(
+        'window.env = { HIDE_CHARTDB_CLOUD: "true", DISABLE_ANALYTICS: "true" };\n',
+      ),
+    };
+  }
   const page =
-    path === "/" || path === editor.path || (editor.id === "drawdb" && path.startsWith("/editor/"));
+    path === "/" ||
+    path === editor.path ||
+    (editor.id === "drawdb" && path.startsWith("/editor/")) ||
+    (editor.id === "chartdb" &&
+      (path === "/examples" ||
+        path === "/templates" ||
+        path.startsWith("/templates/") ||
+        path.startsWith("/diagrams/")));
   const name = page ? editor.page : decodeURIComponent(path.slice(1));
   if (!page && name.endsWith(".html")) return;
   const bytes =
@@ -111,7 +133,7 @@ export async function editorFile(
       );
     return { type, data: Buffer.from(html) };
   }
-  if ((enabled || editor.id === "drawdb") && name === editor.bundle)
+  if (editor.hooks.length > 0 && (enabled || editor.id === "drawdb") && name === editor.bundle)
     return { type, data: Buffer.from(connectEditor(editor, Buffer.from(bytes).toString("utf8"))) };
   return { type, data: bytes };
 }
@@ -181,6 +203,8 @@ export function createStaticEditor(editor: StaticEditor, base: string) {
               drawdb: { exportExtensions: drawDBExportExtensions },
               stackedit: { exportExtensions: ["md", "html", "txt", "json"] },
               mermaid: mermaidDownloads,
+              chartdb: { exportExtensions: ["sql", "dbml", "json", "png", "svg"] },
+              mazanoke: { exportExtensions: ["jpg", "jpeg", "png", "webp", "ico", "zip"] },
             }[editor.id],
           },
         };

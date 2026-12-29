@@ -9,7 +9,7 @@ import {
   registerLocalAppOrigins,
   setConnectedDesktopWorkspaces,
 } from "@agent-native/shell/appProfile";
-import { DesktopHostedWorkspace } from "@t3tools/contracts";
+import { DesktopHostedWorkspace } from "@t3tools/contracts/ipc";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

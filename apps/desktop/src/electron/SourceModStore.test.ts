@@ -24,7 +24,10 @@ const mod: SourceMod = {
 it("round-trips all starter diffs via chosen files without publishing or replacing files", async () => {
   await using tmp = await temp();
   const starters = createSourceModStore().list();
-  expect(starters.map((item) => item.name)).toEqual(["New Chat in Last Project"]);
+  expect(starters.map((item) => item.name)).toEqual([
+    "New Chat in Last Project",
+    "Thread Compaction Mode",
+  ]);
   for (const starter of starters) {
     expect(starter.base).toEqual(mod.base);
     const file = NodePath.join(tmp.path, starter.name + ".json");

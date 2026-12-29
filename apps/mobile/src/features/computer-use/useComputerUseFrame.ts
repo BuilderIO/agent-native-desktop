@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useEffect, useState } from "react";
 
 import { computerUseFrameUrl, useComputerUseFrameAccess } from "../../state/computerUse";

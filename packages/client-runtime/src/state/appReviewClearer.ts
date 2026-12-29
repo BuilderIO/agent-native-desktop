@@ -1,5 +1,7 @@
-import type { AppActionApprovalDecisionInput } from "@t3tools/contracts";
-import { AppActionApprovalError } from "@t3tools/contracts";
+import {
+  AppActionApprovalError,
+  type AppActionApprovalDecisionInput,
+} from "@t3tools/contracts/agentNativeApps";
 import type { AtomCommandResult } from "./runtime.ts";
 import * as Cause from "effect/Cause";
 import * as Schema from "effect/Schema";

@@ -163,7 +163,7 @@ test("desktop checkout retries transient failures three times, always for the pi
   // The fetch runs inside command substitution, so its counter would be lost
   // in the subshell; the sleep stub runs in the outer shell and advances the
   // index into the injected failures. A missing entry recovers.
-  const attempt = (failures) => {
+  const attempt = (failures, runner = "macOS") => {
     const { status, stdout } = spawnSync(
       "bash",
       [
@@ -172,6 +172,11 @@ test("desktop checkout retries transient failures three times, always for the pi
       exec 3>&1
       index=0
       sleep() { index=$((index + 1)); echo "delay $1" >&3; }
+      timeout() {
+        echo "limit $1 $2" >&3
+        shift 2
+        "$@"
+      }
       git() {
         case " $* " in
           *" fetch "*)
@@ -179,6 +184,7 @@ test("desktop checkout retries transient failures three times, always for the pi
             name="FAILURE$index"
             failure=\${!name:-}
             if [[ -z "$failure" ]]; then return 0; fi
+            if [[ "$failure" == "deadline" ]]; then return 124; fi
             printf '%s\\n' "$failure" >&2
             return 128 ;;
           *" checkout "*) echo checkout >&3 ;;
@@ -193,6 +199,7 @@ test("desktop checkout retries transient failures three times, always for the pi
           GITHUB_SERVER_URL: "file:///unused",
           GITHUB_REPOSITORY: "fixture",
           GITHUB_SHA: sha,
+          RUNNER_OS: runner,
           TOKEN: "",
           ...Object.fromEntries(failures.map((failure, i) => [`FAILURE${i}`, failure])),
         },
@@ -216,6 +223,18 @@ test("desktop checkout retries transient failures three times, always for the pi
   // Git ends a stalled connection itself, and that counts as transient.
   assert.match(checkout, /-c http\.lowSpeedLimit=1000 -c http\.lowSpeedTime=60 fetch /);
   assert.deepEqual(attempt([stalled]), [true, [fetchLine, "delay 5", fetchLine, "checkout"]]);
+  // A silent timeout on Linux leaves time for the same pinned fetch to recover.
+  const bounded = ["limit --kill-after=10s 150s", fetchLine];
+  assert.deepEqual(attempt(["deadline"], "Linux"), [
+    true,
+    [...bounded, "delay 5", ...bounded, "checkout"],
+  ]);
+  assert.deepEqual(attempt(["deadline", "deadline", "deadline"], "Linux"), [
+    false,
+    [...bounded, "delay 5", ...bounded, "delay 15", ...bounded],
+  ]);
+  assert.deepEqual(attempt([authDenied], "Linux"), [false, bounded]);
+  assert.deepEqual(attempt([], "Windows"), [true, [fetchLine, "checkout"]]);
   // The incident sequence: interrupted pack, then connection timeout, then success.
   assert.deepEqual(attempt([interrupted, connectTimeout]), [
     true,

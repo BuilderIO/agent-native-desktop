@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Editor source builds probe local toolchains and unpack pinned archives without system-wide installs.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import {
   isPnpmEditorSource,
   type EditorSourceSpec,
@@ -50,44 +51,44 @@ const execFile = NodeUtil.promisify(NodeChildProcess.execFile);
 const rustTarget = intelMac ? "x86_64-apple-darwin" : "aarch64-apple-darwin";
 
 const rustCompilerHash = intelMac
-  ? "d788934c1fdca7f59217bc4de90641b80cc20e4764b449aaa2dda96392378c63"
-  : "3fcd7f1709f62dda58bf4db2dcfd630a451e750aadaaa551a21cc4a627a37b4c";
+  ? "d61902508b0d27d80202540b96326879125dbb2c64c87094f095b471d6084f13"
+  : "363255fc6383e76914f449499d3262fffa7cedbd1f3141f43a042656372ed1f4";
 const rustRelease = {
-  title: "Rust 1.100.0 (wasm32)",
-  version: "1.100.0",
+  title: "Rust 1.101.0 (wasm32)",
+  version: "1.101.0",
   hash: rustCompilerHash,
   components: [
     {
-      url: `https://static.rust-lang.org/dist/2026-11-12/rustc-1.100.0-${rustTarget}.tar.xz`,
-      bytes: intelMac ? 62_154_312 : 51_389_176,
+      url: `https://static.rust-lang.org/dist/2026-12-24/rustc-1.101.0-${rustTarget}.tar.xz`,
+      bytes: intelMac ? 61_116_088 : 51_290_368,
       hash: rustCompilerHash,
       entries: [
-        `rustc-1.100.0-${rustTarget}/rustc/bin`,
-        `rustc-1.100.0-${rustTarget}/rustc/lib`,
-        `rustc-1.100.0-${rustTarget}/rustc/libexec`,
+        `rustc-1.101.0-${rustTarget}/rustc/bin`,
+        `rustc-1.101.0-${rustTarget}/rustc/lib`,
+        `rustc-1.101.0-${rustTarget}/rustc/libexec`,
       ],
     },
     {
-      url: `https://static.rust-lang.org/dist/2026-11-12/cargo-1.100.0-${rustTarget}.tar.xz`,
-      bytes: intelMac ? 9_559_880 : 8_911_696,
+      url: `https://static.rust-lang.org/dist/2026-12-24/cargo-1.101.0-${rustTarget}.tar.xz`,
+      bytes: intelMac ? 9_425_172 : 8_791_704,
       hash: intelMac
-        ? "b597b59d15b19469b8ee19d2800217d8946511e4a8d930ff839bf7688b15a7c6"
-        : "7e18265d2d2cda8dec6cac4d0faa3bbafe927b401e5185350abc7d669f9adafb",
-      entries: [`cargo-1.100.0-${rustTarget}/cargo/bin`],
+        ? "af6b1252140c0588bb43a0e443844dc7969996afc3212ffcccee4a2fc3d28fa9"
+        : "b0605e3bfa84d23e6566f91c8b7451b75f45ea20bb43ebb86c646c48ddfc6d37",
+      entries: [`cargo-1.101.0-${rustTarget}/cargo/bin`],
     },
     {
-      url: `https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-${rustTarget}.tar.xz`,
-      bytes: intelMac ? 30_371_808 : 30_458_808,
+      url: `https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-${rustTarget}.tar.xz`,
+      bytes: intelMac ? 30_928_796 : 31_103_460,
       hash: intelMac
-        ? "1cc179e8e58af18b6fcfc095065a75fb6ed9afb9e33dc7fd596551cf755efe9f"
-        : "9345645b6f56eea28bf8cc2c0f628a61d507a688f91c1bec5ae6bfad216a16c7",
-      entries: [`rust-std-1.100.0-${rustTarget}/rust-std-${rustTarget}/lib`],
+        ? "7ba6198488cbb87776cabcb0b711f885a2f3e7fa8ec33b121c48f52c880a01f3"
+        : "7122678529507c84881fe191fa2be6d28014b9cbf73723853d161680bffe2b0d",
+      entries: [`rust-std-1.101.0-${rustTarget}/rust-std-${rustTarget}/lib`],
     },
     {
-      url: "https://static.rust-lang.org/dist/2026-11-12/rust-std-1.100.0-wasm32-unknown-unknown.tar.xz",
-      bytes: 23_018_664,
-      hash: "19b7954d650fc0d22767eceb76b8e03d07ce0d6a9f4234f33c32a17ee8d6d7b9",
-      entries: ["rust-std-1.100.0-wasm32-unknown-unknown/rust-std-wasm32-unknown-unknown/lib"],
+      url: "https://static.rust-lang.org/dist/2026-12-24/rust-std-1.101.0-wasm32-unknown-unknown.tar.xz",
+      bytes: 23_380_576,
+      hash: "1ab16d107993f17138ce172dcb414fa9d382b05e937e6467847008dff3bf801a",
+      entries: ["rust-std-1.101.0-wasm32-unknown-unknown/rust-std-wasm32-unknown-unknown/lib"],
     },
   ],
 } as const;
@@ -224,8 +225,7 @@ export async function downloadVerified(
   signal = AbortSignal.timeout(300_000),
   onProgress?: () => void,
 ) {
-  // oxlint-disable-next-line effecttsgo/global-fetch -- Public, SHA-pinned build tool archives independent of Electron sessions.
-  const response = await fetch(url, { credentials: "omit", signal });
+  const response = await fetchStoreDownload(url, { credentials: "omit", signal });
   if (!response.ok || !response.body)
     throw new Error(`Could not download build tool (${response.status}).`);
   let bytes = 0;
@@ -263,7 +263,7 @@ function compatibleRust(version: string, minMinor: number) {
 
 function requiresTrunk(spec: RustTrunkEditorSourceSpec) {
   return (
-    spec.build !== "mailcraft-mac" &&
+    !spec.native &&
     spec.build !== "xtask-web" &&
     spec.id !== "effectcraft" &&
     spec.id !== "filmcraft"
@@ -863,7 +863,7 @@ export function createEditorBuildTools(
     // cc shim without the command line tools, which would prompt for a global install.
     const check = options.hasAppleTools ?? hasAppleTools;
     if (HostProcess.Platform.defaultValue() !== "darwin" || (await check(env, signal))) return {};
-    if (spec.kind === "rust-trunk" && spec.needsAppleTools)
+    if ((spec.kind === "rust-trunk" || spec.kind === "npm-electron") && spec.needsAppleTools)
       throw new EditorPrerequisiteError(appleToolsNeeded);
     return managedLinker(linkerDir, signal).catch(() => {
       signal?.throwIfAborted();
@@ -1177,6 +1177,60 @@ export function createEditorBuildTools(
       return;
     }
 
+    if (spec.kind === "npm-electron") {
+      // Its Rust sidecar links Apple's own libraries, so the linker check throws without them.
+      const [git, node, rust] = await Promise.all([
+        findGit("probe", signal),
+        findNode(spec.nodeMajor, true),
+        findRust(spec.minRustMinor, false),
+        macLinker(spec, signal),
+      ]);
+      signal?.throwIfAborted();
+      const releases = {
+        git: gitRelease,
+        node: { ...node22Release, title: node22Release.title + " with npm" },
+        rust: { title: rustRelease.title, bytes: rustTotalBytes },
+      };
+      const missing: Array<keyof typeof releases> = [];
+      if (!git) missing.push("git");
+      if (!node) missing.push("node");
+      if (!rust) missing.push("rust");
+      if (!missing.length && !checkout) return;
+      if (missing.length && !canAutoInstall())
+        throw new Error(
+          `Install ${missing.map((name) => releases[name].title).join(", ")} to edit ${spec.name} source on this platform.`,
+        );
+      const approved = await confirm({
+        appId: spec.id,
+        appName: spec.name,
+        tools: missing.map((name) => releases[name].title),
+        downloadBytes: missing.reduce((total, name) => total + releases[name].bytes, 0),
+        checkout,
+      });
+      if (!approved) throw new Error(`${spec.name} source setup was cancelled.`);
+      const timeout = AbortSignal.timeout(300_000);
+      const download = signal ? AbortSignal.any([signal, timeout]) : timeout;
+      download.throwIfAborted();
+      const results = await Promise.allSettled(
+        missing.map((name) => {
+          switch (name) {
+            case "git":
+              return installGit(root, gitDir(), download);
+            case "node":
+              return installNode22(root, nodeNpmDir(), true, download);
+            case "rust":
+              return installRust(root, rustDir(), rustRelease, () =>
+                managedRust(spec.minRustMinor),
+              );
+          }
+        }),
+      );
+      for (const result of results) {
+        if (result.status === "rejected") throw result.reason;
+      }
+      return;
+    }
+
     if (spec.kind === "bun-vite") {
       const [git, node, bun] = await Promise.all([findGit(), findNode(spec.nodeMajor), findBun()]);
       const missing: Array<"git" | "node" | "bun"> = [];
@@ -1227,9 +1281,9 @@ export function createEditorBuildTools(
     const needsTrunk = requiresTrunk(spec);
     const [git, rust, trunk, bindgen, linker] = await Promise.all([
       findGit(),
-      findRust(spec.minRustMinor, spec.build !== "mailcraft-mac"),
+      findRust(spec.minRustMinor, !spec.native),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
-      spec.build === "mailcraft-mac" ? undefined : findWasmBindgen(spec.wasmBindgen),
+      spec.native ? undefined : findWasmBindgen(spec.wasmBindgen),
       macLinker(spec, signal),
     ]);
     signal?.throwIfAborted();
@@ -1237,17 +1291,16 @@ export function createEditorBuildTools(
     if (!git) missing.push("git");
     if (!rust) missing.push("rust");
     if (needsTrunk && !trunk) missing.push("trunk");
-    if (spec.build !== "mailcraft-mac" && !bindgen) missing.push("wasm-bindgen");
+    if (!spec.native && !bindgen) missing.push("wasm-bindgen");
     if (!linker) missing.push("linker");
     if (!missing.length && !checkout) return;
     if (missing.length && !canAutoInstall()) {
       const needed: Record<(typeof missing)[number], string> = {
         linker: linkerRelease.title,
         git: "git 2.38+",
-        rust:
-          spec.build === "mailcraft-mac"
-            ? `Rust 1.${spec.minRustMinor}+`
-            : `Rust 1.${spec.minRustMinor}+ with wasm32-unknown-unknown target`,
+        rust: spec.native
+          ? `Rust 1.${spec.minRustMinor}+`
+          : `Rust 1.${spec.minRustMinor}+ with wasm32-unknown-unknown target`,
         trunk: "trunk 0.21+",
         "wasm-bindgen": `wasm-bindgen ${spec.wasmBindgen}`,
       };
@@ -1372,6 +1425,48 @@ export function createEditorBuildTools(
         },
       };
     }
+    if (spec.kind === "npm-electron") {
+      const [node, rust] = await Promise.all([
+        findNode(spec.nodeMajor, true),
+        findRust(spec.minRustMinor, false),
+      ]);
+      if (!node || !rust || (program !== "node" && program !== "npm"))
+        throw new Error(`Set up ${spec.name} source editing to finish installing build tools.`);
+      // The downloaded Node carries npm's files but no `npm` command for its scripts to call.
+      await NodeFSP.symlink(npmCli(node), NodePath.join(NodePath.dirname(node), "npm")).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code !== "EEXIST") throw error;
+        },
+      );
+      return {
+        program: node,
+        ...(program === "npm" ? { prefixArgs: [npmCli(node)] } : {}),
+        env: {
+          ...env,
+          // Package scripts start node and cargo by name.
+          PATH: [
+            NodePath.dirname(node),
+            NodePath.dirname(rust.rustc),
+            NodePath.dirname(git),
+            env.PATH,
+          ]
+            .filter(Boolean)
+            .join(NodePath.delimiter),
+          RUSTC: rust.rustc,
+          CARGO: rust.cargo,
+          RUSTUP_TOOLCHAIN: undefined,
+          RUSTUP_AUTO_INSTALL: "0",
+          ELECTRON_CACHE: NodePath.join(root, "electron-cache"),
+          electron_config_cache: NodePath.join(root, "electron-cache"),
+          ELECTRON_BUILDER_CACHE: NodePath.join(root, "electron-builder-cache"),
+          DO_NOT_TRACK: "1",
+          npm_config_update_notifier: "false",
+          ...(NodePath.dirname(git) === gitDir()
+            ? { GIT_EXEC_PATH: gitDir(), GIT_TEMPLATE_DIR: "" }
+            : {}),
+        },
+      };
+    }
     if (isPnpmEditorSource(spec)) {
       if (program !== "node" && program !== "pnpm") {
         throw new Error(`${program} is not used for ${spec.name}.`);
@@ -1463,15 +1558,15 @@ export function createEditorBuildTools(
     }
     const needsTrunk = requiresTrunk(spec);
     const [rust, trunk, bindgen, linker] = await Promise.all([
-      findRust(spec.minRustMinor, spec.build !== "mailcraft-mac"),
+      findRust(spec.minRustMinor, !spec.native),
       needsTrunk ? findTrunk() : Promise.resolve(undefined),
-      spec.build === "mailcraft-mac" ? undefined : findWasmBindgen(spec.wasmBindgen),
+      spec.native ? undefined : findWasmBindgen(spec.wasmBindgen),
       macLinker(spec),
     ]);
     if (
       !rust ||
       (needsTrunk && !trunk) ||
-      (spec.build !== "mailcraft-mac" && !bindgen) ||
+      (!spec.native && !bindgen) ||
       !linker ||
       (program === "trunk" && !trunk)
     ) {

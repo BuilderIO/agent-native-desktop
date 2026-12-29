@@ -4,7 +4,8 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import sharp from "sharp";
 
 import { storeSearchCatalog } from "../apps/server/src/agentNativeApps/storeSearch.ts";
@@ -140,16 +141,6 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
       expect(catalog.mods.filter(({ appId }) => appId === "musescore").map(({ id }) => id)).toEqual(
         ["musescore-check-page-turns", "musescore-find-parallels"],
       );
-      expect(catalog.mods).toContainEqual(
-        expect.objectContaining({
-          id: "zen-agent-split-view",
-          appId: "zen",
-          featured: {
-            image: expect.stringMatching(/\/zen-agent-split-view-1\.webp$/),
-            search: "agent split view",
-          },
-        }),
-      );
       expect(catalog.apps).toContainEqual(
         expect.objectContaining({ id: "immich", storeListed: true }),
       );
@@ -175,7 +166,7 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
           expect.objectContaining({
             id,
             publicSlug: id,
-            directLink: false,
+            directLink: true,
             screenshots: expect.arrayContaining([expect.stringMatching(/\.webp$/)]),
           }),
         );
@@ -185,12 +176,6 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
       expect(modIds).toEqual(
         expect.arrayContaining([
           "figcraft-explode-layers",
-          "zen-ask-my-tabs",
-          "zen-tab-cleanup",
-          "zen-website-redesign",
-          "zen-snooze-tabs",
-          "zen-link-scrolling",
-          "zen-smart-history",
           "brave-ask-my-tabs",
           "compositor-compare-edits",
           "rustyfiles-compare-folders",
@@ -203,6 +188,13 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
         ]),
       );
       for (const retired of [
+        "zen-agent-split-view",
+        "zen-ask-my-tabs",
+        "zen-tab-cleanup",
+        "zen-website-redesign",
+        "zen-snooze-tabs",
+        "zen-link-scrolling",
+        "zen-smart-history",
         "zen-little-browser",
         "zen-command-center",
         "brave-command-center",
