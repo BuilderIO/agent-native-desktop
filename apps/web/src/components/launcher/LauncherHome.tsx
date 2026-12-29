@@ -169,7 +169,7 @@ import { WorkspaceGet } from "./WorkspaceGet";
 import { useSourceChat } from "./useSourceChat";
 import { hasSource, hasT3, source } from "./sourceClient";
 import { useLiveStoreMods } from "./useLiveStoreMods";
-import { nativeExternalListing } from "./nativeExternalClient";
+import { isExternalNativeApp, nativeExternalListing } from "./nativeExternalClient";
 
 type Props = {
   readonly initialPage?: import("./library").LauncherPage;
@@ -1250,7 +1250,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       void openLocalApp(app);
     } else if (library.installed[app.id]) {
       requestGuestFrameFocus(app.id);
-      void acquire(app, isAppTab(app.id) ? "storeOpen" : "open");
+      void acquire(app, isAppTab(app.id) || isExternalNativeApp(app) ? "storeOpen" : "open");
     } else setDetail(app);
   }
   function workspaceAction(app: ShellAppEntry, prominent = false) {

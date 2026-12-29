@@ -384,6 +384,8 @@ type Request = {
   frames?: string;
   consented?: boolean;
   repairOnly?: boolean;
+  /** Someone pressed Open: bring the app's window in front of Agent-Native. */
+  front?: boolean;
   switchId?: string;
   expiresAt?: number;
   cancel?: boolean;

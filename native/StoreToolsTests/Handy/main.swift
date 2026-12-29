@@ -41,4 +41,11 @@ MainActor.assumeIsolated {
         try! files.removeItem(at: url)
     }
     precondition(!blocked([]))
+
+    // Right after a launch the identity or the app list may not be there yet.
+    precondition(HandySession.check(nil, copies: 1, terminated: false) == .waiting)
+    precondition(HandySession.check("7:1.000000", copies: 0, terminated: false) == .waiting)
+    precondition(HandySession.check("7:1.000000", copies: 1, terminated: false) == .ready("7:1.000000"))
+    precondition(HandySession.check("7:1.000000", copies: 2, terminated: false) == .failed)
+    precondition(HandySession.check(nil, copies: 1, terminated: true) == .failed)
 }
