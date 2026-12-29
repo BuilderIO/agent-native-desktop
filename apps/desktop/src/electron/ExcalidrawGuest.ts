@@ -770,9 +770,10 @@ function installDrawing(origin: string, url: string) {
       };
       const reload = (deadline: number, expected?: string) => {
         retry = undefined;
-        if (navigating || performance.now() >= deadline || !available() || board() !== root) return;
+        if (navigating || performance.now() >= deadline || board() !== root) return;
         const state = editor.state;
-        if (state.isLoading) {
+        // A tab can be back on screen before the visibility observer reports it.
+        if (!available() || state.isLoading) {
           retry = window.setTimeout(() => reload(deadline, expected), 400);
           return;
         }

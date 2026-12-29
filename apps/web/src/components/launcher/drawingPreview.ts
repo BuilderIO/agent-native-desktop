@@ -103,7 +103,7 @@ export function reloadSavedDrawing(
   frame: HTMLIFrameElement,
   signal: AbortSignal,
   ready: () => void,
-  loaded?: () => void,
+  loadedAfterCancel: () => void,
 ) {
   const origin = window.location.protocol + "//excalidraw.artcraft.invalid";
   const shown = () => frame.isConnected && frame.src === origin + "/";
@@ -126,9 +126,15 @@ export function reloadSavedDrawing(
     stop.abort();
     signal.removeEventListener("abort", cancel);
     if (!shown() || (signal.aborted && !started)) return;
-    loaded?.();
-    if (signal.aborted) return;
+    if (signal.aborted) return loadedAfterCancel();
+    // A load can precede the new board's first paint. Keep the change pending
+    // until the board answers, unless another Get supersedes this wait.
+    const superseded = () => {
+      if (shown()) loadedAfterCancel();
+    };
+    signal.addEventListener("abort", superseded, { once: true });
     probeLocalBoard(frame, origin, signal, () => {
+      signal.removeEventListener("abort", superseded);
       if (current()) ready();
     });
   };
