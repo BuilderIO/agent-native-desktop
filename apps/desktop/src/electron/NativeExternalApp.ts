@@ -504,7 +504,7 @@ function run([pid, executable, bundle, identifier]) {
       $.NSApplicationActivateIgnoringOtherApps | $.NSApplicationActivateAllWindows);
   }
   let attempts = 20;
-  while (bundle && !app.isFinishedLaunching && !count() && attempts-- > 0) tick();
+  while (!app.isFinishedLaunching && !count() && attempts-- > 0) tick();
   if (bundle && !app.isFinishedLaunching && !count()) return "starting";
   verify();
   if (app.isHidden) app.unhide;
@@ -4774,6 +4774,23 @@ function run([id]) {
     });
   }
 
+  /** Raise the app someone just opened, once its window is up. `wanted` stops it when they move on. */
+  async function bringToFront(wanted: () => boolean) {
+    const [running, detected] = await Promise.all([readRunningLaunch(), detectInstall()]);
+    if (!running || !detected || running.appPath !== detected.appPath) return;
+    for (let tries = 0; tries < 5 && wanted(); tries++) {
+      const { stdout } = await runner.execFile("/usr/bin/osascript", [
+        "-l",
+        "JavaScript",
+        "-e",
+        activateProfileWindow,
+        String(running.pid),
+        detected.execPath,
+      ]);
+      if (stdout.trim() !== "0") return;
+    }
+  }
+
   async function remove(): Promise<NativeExternalAppStatus> {
     return serialize(async () => {
       if (manifest.id === "handy" && (await handySession(runner, managedAppPath, "remove")))
@@ -4904,6 +4921,7 @@ function run([id]) {
         : statusImpl,
     install,
     launch,
+    bringToFront,
     setMod,
     prepareEdit,
     rollbackEdit,
@@ -4987,6 +5005,8 @@ export function createNativeExternalApps(
     ) => resolve(id).install({ withModels, signal, beforePublish, repairOnly }),
     launch: (id: NativeExternalAppId, options?: NativeExternalLaunchOptions) =>
       resolve(id).launch(options),
+    bringToFront: (id: NativeExternalAppId, wanted: () => boolean) =>
+      resolve(id).bringToFront(wanted),
     setMod: (id: NativeExternalAppId, modId: string, enabled: boolean) =>
       resolve(id).setMod(modId, enabled),
     prepareEdit: (id: NativeExternalAppId) => resolve(id).prepareEdit(),
