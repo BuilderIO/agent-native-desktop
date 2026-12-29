@@ -8,6 +8,7 @@ on:
     branches: [main]
     paths:
       - .github/workflows/editor-stock.yml
+      - .github/scripts/anarlog/**
       - apps/desktop/scripts/build-editor-stock.ts
       - apps/desktop/src/electron/EditorStock.ts
   workflow_dispatch:
@@ -51,3 +52,51 @@ jobs:
           path: ${{ runner.temp }}/stock
           if-no-files-found: error
           retention-days: 14
+
+  anarlog:
+    # Public sources only. No publishing, signing identities, caches, or release credentials.
+    runs-on: macos-26
+    permissions: {}
+    timeout-minutes: 150
+    concurrency:
+      group: editor-stock-${{ github.ref }}-anarlog
+      cancel-in-progress: true
+    steps:
+      - name: Check out the packaging files
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/anarlog
+            agent-native/mods
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: package.json
+          package-manager-cache: false
+      - name: Load the pinned Desktop launch policy
+        run: env -i HOME="$HOME" PATH="$PATH" node agent-native/sync-mods.ts
+      - name: Check Apple silicon and Metal
+        run: |
+          test "$(uname -m)" = arm64
+          xcodebuild -version
+          if ! xcrun metal --version; then
+            xcodebuild -downloadComponent MetalToolchain
+          fi
+          xcrun metal --version
+          df -h .
+      - name: Build the isolated community edition
+        run: |
+          env -i HOME="$HOME" PATH="$PATH" TMPDIR="$RUNNER_TEMP" \
+            bash .github/scripts/anarlog/build.sh
+      - name: Verify the packaged app creates a private meeting library
+        run: |
+          env -i HOME="$HOME" PATH="$PATH" TMPDIR="$RUNNER_TEMP" \
+            node .github/scripts/anarlog/smoke.mjs "$RUNNER_TEMP/stock/Anarlog.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: anarlog-arm64-adhoc
+          path: |
+            ${{ runner.temp }}/stock/Anarlog.zip
+            ${{ runner.temp }}/stock/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 2
