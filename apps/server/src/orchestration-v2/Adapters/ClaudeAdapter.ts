@@ -312,6 +312,7 @@ import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderS
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import {
   makeProviderFailure,
+  signInRejected,
   makeProviderRetryTurnItem,
   PROVIDER_RETRY_BUDGET_MS,
   providerProcessExitGuidance,
@@ -1076,7 +1077,14 @@ function claudeProcessExitFailure(
   cause: Cause.Cause<ClaudeAgentSdkQueryRunnerError>,
 ): { readonly message: string; readonly code: string } | undefined {
   const error = Cause.squash(cause);
-  const exit = claudeProcessExit(isClaudeAgentSdkQueryRunnerError(error) ? error.cause : error);
+  const sdkError = isClaudeAgentSdkQueryRunnerError(error) ? error.cause : error;
+  if (sdkError instanceof Error && signInRejected(sdkError.message)) {
+    return {
+      message: "Claude could not authenticate.",
+      code: ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
+    };
+  }
+  const exit = claudeProcessExit(sdkError);
   return exit === undefined ? undefined : { message: `${exit.status}.`, code: exit.code };
 }
 
@@ -2382,7 +2390,9 @@ export const makeClaudeQueryRunner = (
                             status: startupExit.status,
                             guidance: providerProcessExitGuidance(
                               `${stderrTail}\n${startupFailure ?? ""}`,
-                              startupFailure,
+                              signInRejected(stderrTail) || signInRejected(startupFailure)
+                                ? "Claude could not authenticate. Sign in again."
+                                : startupFailure,
                             ),
                             cause,
                           })
@@ -6169,6 +6179,7 @@ function providerFailureFromResult(
       message: text,
       quotedFrom: text === structuredError ? undefined : claudeQuoteSource(text),
       code: message.subtype,
+      signInRefused: !usageLimited && (authenticationFailed || message.errors.some(signInRejected)),
       class: failureClass,
     });
   }
@@ -6201,13 +6212,15 @@ function providerFailureFromResult(
     message: text,
     quotedFrom:
       text === listedError || text === message.result ? claudeQuoteSource(text) : undefined,
+    // OAuth refresh can fail with invalid_grant (400) before an API request.
+    signInRefused:
+      !usageLimited &&
+      ((apiErrorStatus === null && (authenticationFailed || signInRejected(message.result))) ||
+        (apiErrorStatus === 400 && /\binvalid_grant\b/i.test(message.result))),
     code:
       apiErrorStatus !== null
         ? `api_error_${apiErrorStatus}`
-        : authenticationFailed
-          ? // The CLI drops an expired sign-in before any request, so it has no status.
-            ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE
-          : (message.terminal_reason ?? "sdk_result_error"),
+        : (message.terminal_reason ?? "sdk_result_error"),
     class: failureClass,
     retryable: apiErrorStatus === 429 || apiErrorStatus === 529 ? true : null,
     resetAt: resetAt ?? null,

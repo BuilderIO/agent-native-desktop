@@ -137,6 +137,19 @@ it("preserves actionable T3 errors wrapped by turn startup", () => {
   );
 });
 
+it("recognizes a refused Codex login on process exit without exposing Windows stderr", () => {
+  const exited = (stderr: string) =>
+    makeProviderFailure({
+      cause: { _tag: "CodexAppServerProcessExitedError", code: 1, stderr },
+    });
+  const failure = exited("C:\\Users\\Example\\.codex\\auth.json\r\nrefresh_token_reused");
+  assert.equal(failure.code, ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE);
+  assert.notInclude(failure.message, "Example");
+  for (const text of ["403 Unauthorized", "MCP server: 401 Unauthorized", "exit code 1"]) {
+    assert.isNull(exited(text).code);
+  }
+});
+
 it("explains ACP sign-in and MCP startup failures without exposing agent details", () => {
   const providerSessionId = ProviderSessionId.make("provider-session:private-id");
   const sessionOpenFailure = (code: number, details?: string, method = "session/new") => ({
