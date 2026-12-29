@@ -16,6 +16,10 @@ on:
       - scripts/retry-apple-step*.sh
   workflow_dispatch:
     inputs:
+      sign_anarlog:
+        description: "Only sign the reviewed Anarlog DMG on main (no Desktop build or publication)"
+        type: boolean
+        default: false
       synced_main_sha:
         description: "Main commit merged by the team sync"
         type: string
@@ -35,7 +39,7 @@ on:
 # same commit and a merge cannot cancel a release in progress. The publish jobs keep their own
 # groups below, and a build older than the published feed still never replaces it.
 concurrency:
-  group: desktop-team-dmg-run-${{ github.ref }}
+  group: ${{ inputs.sign_anarlog && 'anarlog-sign' || 'desktop-team-dmg-run' }}-${{ github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -43,6 +47,7 @@ permissions:
 
 jobs:
   editors:
+    if: ${{ !inputs.sign_anarlog }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     permissions:
@@ -378,7 +383,8 @@ jobs:
         with:
           toolchain: stable
 
-      - name: Resolve signing
+      - &resolve-apple-signing
+        name: Resolve signing
         if: github.event_name != 'pull_request'
         id: signing
         shell: bash
@@ -405,7 +411,8 @@ jobs:
               ;;
           esac
 
-      - name: Import signing certificate
+      - &import-apple-certificate
+        name: Import signing certificate
         if: steps.signing.outputs.signed == 'true'
         shell: bash
         env:
@@ -1171,3 +1178,94 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.releases-token.outputs.token }}
         run: bash .github/scripts/attach-windows-team-release.sh BuilderIO/agent-native-desktop-releases "v0.2.$GITHUB_RUN_NUMBER"
+
+  sign-anarlog:
+    if: >-
+      github.repository == 'BuilderIO/agent-native-desktop' && github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main' && inputs.sign_anarlog && !inputs.background_proof
+    runs-on: macos-26
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    env:
+      APPLE_TEAM_ID: W3PMF2T3MW
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github/scripts/anarlog
+            scripts
+      # No caller-supplied ref, binary or checksum. Never launch guest code here.
+      - name: Verify the reviewed Editor stock artifact before importing the certificate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git hash-object .github/scripts/anarlog/managed.patch)" = c3b340fefbe4925c3852d696a9d3c32975439dbd
+          cd "$RUNNER_TEMP"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18146854873/zip" > artifact.zip
+          echo "ab1fcb13c15303ae6475730c9794c0c7afe2022fdd4d7f4f2629107323be4d41  artifact.zip" | shasum -a 256 -c -
+          unzip -p artifact.zip Anarlog.zip > Anarlog.zip
+          echo "197a4f470fb1e1ea8d01bb5b931d17b710c2795f90a6c3f1d6ea84e47a9db60a  Anarlog.zip" | shasum -a 256 -c -
+          ditto -x -k Anarlog.zip guest
+          codesign --verify --strict --deep -R='identifier "com.builder.agentnative.anarlog"' guest/Anarlog.app
+      - *resolve-apple-signing
+      - *import-apple-certificate
+      - name: Sign and notarize the app and its installer
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "${{ steps.signing.outputs.signed }}" = true
+          source scripts/retry-apple-step.sh
+          cd "$RUNNER_TEMP"
+          app=guest/Anarlog.app
+          dmg=Anarlog.dmg
+          sign=(codesign --force --timestamp --keychain build.keychain --sign "Developer ID Application")
+          team="anchor apple generic and certificate leaf[subject.OU] = \"$APPLE_TEAM_ID\""
+          library="$app/Contents/Frameworks/cloudsync.dylib"
+          plutil -replace NSCalendarsFullAccessUsageDescription -string \
+            "Match your meeting notes to events on this Mac and show upcoming meetings in Anarlog." "$app/Contents/Info.plist"
+          apple_retry "Library signing" "${sign[@]}" --options runtime "$library"
+          apple_retry "App signing" "${sign[@]}" --options runtime \
+            --entitlements "$GITHUB_WORKSPACE/.github/scripts/anarlog/Entitlements.plist" "$app"
+          for target in "$library" "$app"; do
+            codesign --verify --strict --deep -R="$team" "$target"
+          done
+          codesign -d --entitlements - --xml "$app" > signed.plist
+          python3 - "$app/Contents/Info.plist" <<'PY'
+          import plistlib, sys
+          from pathlib import Path
+          data = Path("signed.plist").read_bytes()
+          grants = plistlib.loads(data) if data.strip() else {}
+          expected = {"com.apple.security.device.audio-input", "com.apple.security.personal-information.calendars"}
+          if set(grants) != expected or not all(value is True for value in grants.values()):
+              raise SystemExit("Expected only audio input and calendars on the signed app")
+          info = plistlib.loads(Path(sys.argv[1]).read_bytes())
+          for key in ("NSMicrophoneUsageDescription", "NSAudioCaptureUsageDescription", "NSCalendarsFullAccessUsageDescription"):
+              if not isinstance(info.get(key), str) or not info[key].strip():
+                  raise SystemExit(f"Missing {key}")
+          PY
+          ditto -c -k --keepParent "$app" signed.zip
+          apple_notarize signed.zip
+          apple_retry "Staple app" xcrun stapler staple "$app"
+          xcrun stapler validate "$app"
+          spctl --assess --type execute "$app"
+          hdiutil create -fs HFS+ -format UDZO -volname Anarlog -srcfolder guest "$dmg"
+          apple_retry "DMG codesign" "${sign[@]}" "$dmg"
+          apple_notarize "$dmg"
+          apple_retry "Staple DMG" xcrun stapler staple "$dmg"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature "$dmg"
+          shasum -a 256 "$dmg" | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: Anarlog-arm64-notarized
+          path: |
+            ${{ runner.temp }}/Anarlog.dmg
+            ${{ runner.temp }}/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 14
