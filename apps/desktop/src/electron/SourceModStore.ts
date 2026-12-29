@@ -8,7 +8,7 @@ export {
   readJson,
 } from "../../../../agent-native/upstream/packages/mods/desktop/SourceModStore.ts";
 import { directory } from "./ModDirectory.ts";
-import { lastProject, threadCompaction } from "./PackagedT3.ts";
+import { lastProject, threadCompaction, threadNotifications } from "./PackagedT3.ts";
 import {
   extractPatchFiles,
   validateSourceModPackage,
@@ -60,7 +60,11 @@ export function validate(value: unknown): SourceMod {
 export function createSourceModStore(picker: Partial<typeof t3Dialogs> = {}) {
   const { open, save } = { ...t3Dialogs, ...picker };
   return {
-    list: (): SourceMod[] => [{ ...lastProject }, { ...threadCompaction }],
+    list: (): SourceMod[] => [
+      { ...lastProject },
+      { ...threadCompaction },
+      { ...threadNotifications },
+    ],
     async exportFile(input: SourceMod) {
       const mod = validate(input);
       const file = await save(filename("mod", mod.name));
