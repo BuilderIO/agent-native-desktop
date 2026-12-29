@@ -23837,7 +23837,7 @@
   "9ef0b3ed8925255f": "Could not switch versions.",
   "303e79027ba7c2d7": "Back to my version",
   "1121efeb505dc03b": "View original",
-  "af02d60bc70b23ed": "This older version contains a mod whose source couldn’t be verified. Your current version is unchanged.",
+  "206d8ed0a7a2b280": "This older version couldn’t be verified. Your current version is unchanged.",
   "067996f670ebdf9b": "Couldn’t check for blocked mods. Check your connection and try again. Your current version is unchanged.",
   "73e16e30620eccac": "This version contains a blocked mod. Your current version is unchanged.",
   "382225086615aff5": [["title"], " no longer fits the current version of ", ["appName"], "."],

@@ -22948,7 +22948,7 @@
   "9ef0b3ed8925255f": "Could not switch versions.",
   "303e79027ba7c2d7": "Back to my version",
   "1121efeb505dc03b": "View original",
-  "af02d60bc70b23ed": "이 이전 버전에는 출처를 확인할 수 없는 모드가 있습니다. 현재 버전은 그대로 유지됩니다.",
+  "206d8ed0a7a2b280": "이전 버전을 확인할 수 없습니다. 현재 버전은 변경되지 않았습니다.",
   "067996f670ebdf9b": "차단된 모드를 확인할 수 없습니다. 연결을 확인하고 다시 시도하세요. 현재 버전은 그대로 유지됩니다.",
   "73e16e30620eccac": "이 버전에는 차단된 모드가 포함되어 있습니다. 현재 버전은 그대로 유지됩니다.",
   "382225086615aff5": [["title"], " no longer fits the current version of ", ["appName"], "."],
