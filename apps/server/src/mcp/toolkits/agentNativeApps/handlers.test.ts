@@ -1789,6 +1789,8 @@ describe("agent_native_app_open", () => {
                 ] as const) {
                   const refused = yield* call(tool, args);
                   expect(refused.isError, tool).toBe(true);
+                  if (tool === "app_open_publish_mod")
+                    expect(text(refused)).toContain("Switch out of plan mode");
                 }
                 expect(invocations).toHaveLength(1);
               }),
@@ -1805,6 +1807,12 @@ describe("agent_native_app_open", () => {
             ["preview"],
             (call) =>
               Effect.gen(function* () {
+                const mod = yield* call("app_open_publish_mod", {});
+                expect(mod.structuredContent).toMatchObject({
+                  status: "unavailable",
+                  publishBlockReason: "desktop_update",
+                  message: expect.stringContaining("Update Agent-Native Desktop"),
+                });
                 const result = yield* call("app_get_state", {});
                 expect(result.structuredContent).toMatchObject({
                   status: "unavailable",
