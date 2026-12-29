@@ -25,6 +25,7 @@ import { readModPackage } from "../../../../agent-native/upstream/packages/mods/
 import { createEditorModFile, createSourceModStore } from "./SourceModStore.ts";
 import { reviewedRevision, reviewedRevisions, reviewedT3Mods } from "./ReviewedT3Mods.ts";
 import { sourceModKey, formatModPackageMarkdown } from "./SourceModPackage.ts";
+import { dbgate } from "./localWeb/dbgate.ts";
 
 const root = NodePath.resolve(import.meta.dirname, "../../../../agent-native/upstream/mods");
 const pins: Record<string, string> = JSON.parse(
@@ -103,6 +104,11 @@ it("binds every offered source mod to the reviewed package, base and installed i
       };
       expect(manifest.target).toEqual({ repo: repos[manifest.app], subdir: "." });
       expect(editorSourceById(manifest.app)).toBeUndefined();
+    } else if (manifest.app === "dbgate") {
+      // A local web app, not an editor source: its mods build on the commit of the pinned release.
+      expect(editorSourceById(manifest.app)).toBeUndefined();
+      expect(dbgate.version).toBe("7.4.0");
+      expect(manifest.base).toBe("a2b36ee098b586811c89d5dcbe454c44023ee389");
     } else if (!t3) expect(editorSourceById(manifest.app)?.revision).toBe(manifest.base);
     else {
       const payload =

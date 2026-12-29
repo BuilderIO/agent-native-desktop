@@ -27014,5 +27014,16 @@
   "9caf8088ce29a350": "Keep your open timeline unchanged while the mods work on a copy",
   "318f6ac76346f8d0": "Open the new project with File > Open to review the changes",
   "fb9d47fb9ac59e04": "Runs the verified official Apple silicon release (GPL-3.0) with no modified binary and no speech models. Not endorsed by KDE.",
-  "710b1c608d7fbc3d": "Free and open-source video editor."
+  "710b1c608d7fbc3d": "Free and open-source video editor.",
+  "ca9f5fc7bcc6b165": "Confirm before writes",
+  "9ab267fbfcf2fcf2": "Ask before DROP, TRUNCATE, or an UPDATE or DELETE without WHERE runs from a query.",
+  "e94341e688463ff9": "Explain plan",
+  "aaa76c7c47cb3f0b": "See whether a query scans a table or uses an index before you run it.",
+  "66bdba2262023c10": "Read the plan for a single SELECT on PostgreSQL, MySQL, MariaDB or SQLite without running it.",
+  "7fe5f958a7d8678e": "Browse databases and run SQL in a private workspace on this Mac.",
+  "d18aceae9af7b766": "DbGate is an open-source database client for PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and MongoDB, an alternative to DBeaver and TablePlus. Browse and edit table data, write SQL with autocomplete and export results, with connections saved in a private folder on your Mac.",
+  "4f707a2d05178e03": "PostgreSQL, MySQL, MariaDB, SQLite, SQL Server and MongoDB connections",
+  "3038f5c608c3dcce": "Table browsing, filtering and row editing",
+  "64954e0a05f3f8a7": "SQL editor with autocomplete and query history",
+  "335aad3e5fb8a75a": "Data export to CSV and JSON"
 }

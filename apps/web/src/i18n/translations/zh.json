@@ -25746,5 +25746,16 @@
   "9caf8088ce29a350": "模组处理副本，当前打开的时间线保持不变",
   "318f6ac76346f8d0": "选择“文件 > 打开”查看新项目中的更改",
   "fb9d47fb9ac59e04": "使用已验证的 Apple 芯片官方版本（GPL-3.0），未修改可执行文件，不含语音模型。未经 KDE 背书。",
-  "710b1c608d7fbc3d": "免费开源的视频编辑器。"
+  "710b1c608d7fbc3d": "免费开源的视频编辑器。",
+  "ca9f5fc7bcc6b165": "写入前确认",
+  "9ab267fbfcf2fcf2": "在查询执行 DROP、TRUNCATE，或不带 WHERE 的 UPDATE 或 DELETE 之前先询问。",
+  "e94341e688463ff9": "查看执行计划",
+  "aaa76c7c47cb3f0b": "在运行查询前，查看它是全表扫描还是使用索引。",
+  "66bdba2262023c10": "查看 PostgreSQL、MySQL、MariaDB 或 SQLite 中单条 SELECT 的执行计划，且不运行它。",
+  "7fe5f958a7d8678e": "在这台 Mac 的私有工作区中浏览数据库并运行 SQL。",
+  "d18aceae9af7b766": "DbGate 是一款开源数据库客户端，支持 PostgreSQL、MySQL、MariaDB、SQLite、SQL Server 和 MongoDB，可替代 DBeaver 和 TablePlus。浏览和编辑表数据，借助自动补全编写 SQL 并导出结果，连接信息保存在你的 Mac 上的私有文件夹中。",
+  "4f707a2d05178e03": "PostgreSQL、MySQL、MariaDB、SQLite、SQL Server 和 MongoDB 连接",
+  "3038f5c608c3dcce": "表浏览、筛选和行编辑",
+  "64954e0a05f3f8a7": "支持自动补全和查询历史的 SQL 编辑器",
+  "335aad3e5fb8a75a": "将数据导出为 CSV 和 JSON"
 }

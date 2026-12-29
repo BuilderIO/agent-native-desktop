@@ -15296,5 +15296,9 @@
   "35191466396e93e0": ["+", ["percent"], " % jetzt"],
   "eb1790e015a8b351": ["+", ["percent"], " % Wird gleich zurückgesetzt"],
   "8e371011c030c973": ["+", ["percent"], " % in ", ["duration"]],
-  "9ac896a5565fa8d9": "Tragen Sie die Localhost-Adresse für Vite, Next.js, Astro oder Storybook mit einem Klick ein. Ihre Ports werden nicht gescannt."
+  "9ac896a5565fa8d9": "Tragen Sie die Localhost-Adresse für Vite, Next.js, Astro oder Storybook mit einem Klick ein. Ihre Ports werden nicht gescannt.",
+  "ca9f5fc7bcc6b165": "Vor Änderungen bestätigen",
+  "9ab267fbfcf2fcf2": "Nachfragen, bevor DROP, TRUNCATE oder ein UPDATE oder DELETE ohne WHERE aus einer Abfrage ausgeführt wird.",
+  "e94341e688463ff9": "Abfrageplan erklären",
+  "aaa76c7c47cb3f0b": "Sieh vor dem Ausführen, ob eine Abfrage eine Tabelle vollständig liest oder einen Index nutzt."
 }

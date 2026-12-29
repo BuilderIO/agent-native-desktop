@@ -22,6 +22,7 @@ export const LOCAL_WEB_IDS = [
   "svgedit",
   "graphviz",
   "jsoncrack",
+  "dbgate",
 ] as const;
 
 export type LocalWebId = (typeof LOCAL_WEB_IDS)[number];
