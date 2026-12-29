@@ -25603,6 +25603,7 @@
     ["name"],
     ". Освободите место на диске и повторите попытку."
   ],
+  "f6774baffb1158ec": "Адрес загрузки недоступен. Проверьте подключение и повторите попытку.",
   "278b18b9f46053f5": [
     "Не удалось загрузить ",
     ["name"],
@@ -26079,6 +26080,8 @@
   ],
   "366d70a1b083efad": "View mods",
   "5657855a25f6f85c": "View apps",
+  "cba090034d685c4c": "Это приложение сейчас недоступно.",
+  "95b9aa958b590e6a": "Этот мод сейчас недоступен.",
   "68b842788b75e74a": "Could not start a new app. Try again.",
   "6859b8d97a05a4ab": "Agent-Native checks the download against the pinned release before opening it.",
   "a457c84f819d4474": "This app isn’t available on this device.",

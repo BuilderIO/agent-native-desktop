@@ -72,6 +72,7 @@ export interface EditorDownloadWindowLike {
   isMinimized: () => boolean;
   isDestroyed?: () => boolean;
   isFocused?: () => boolean;
+  flashFrame?: (flag: boolean) => void;
 }
 
 export interface EditorDownloadBridgeDeps {
@@ -183,7 +184,8 @@ async function defaultShowErrorBox(title: string, content: string) {
 /**
  * Waits until the window is focused, or `"closed"` once it closes or its work is discarded. macOS
  * sends no `focus` event when an attached sheet closes, so the state is polled too. Saves stay
- * queued while the person answers a question about this window's unsaved work.
+ * queued while the person answers a question about this window's unsaved work. The Dock icon bounces
+ * or the taskbar button flashes meanwhile, since the Save window can't show yet.
  */
 function waitForWindowFocus(
   owner: EditorDownloadWindowLike,
@@ -205,6 +207,7 @@ function waitForWindowFocus(
     }, 200);
     const done = (outcome: "focused" | "closed") => {
       clearInterval(timer);
+      if (!owner.isDestroyed?.()) owner.flashFrame?.(false);
       emitter.removeListener?.("focus", onFocus);
       emitter.removeListener?.("closed", onClosed);
       discarded.removeEventListener("abort", onClosed);
@@ -217,6 +220,7 @@ function waitForWindowFocus(
     emitter.on!("focus", onFocus);
     emitter.on!("closed", onClosed);
     discarded.addEventListener("abort", onClosed);
+    if (!owner.isFocused?.()) owner.flashFrame?.(true);
   });
 }
 

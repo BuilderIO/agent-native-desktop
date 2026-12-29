@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- managed editions live inside this launcher's isolated desktop profile.
+import { fetchStoreDownload } from "./StoreDownload.ts";
 import { ReviewedError } from "./ReviewedFailure.ts";
 import { createMailCraftApp, nativeMailCraftSpec, readBrowserMailbox } from "./MailCraftApp.ts";
 import { personalRequest } from "@t3tools/shared/personalApps";
@@ -502,6 +503,7 @@ export const sourceRequest = Schema.Struct({
     "appOpened",
     "localWorkspace",
     "localDraftState",
+    "localCheckImport",
     "localOpenPreview",
     "localPreview",
     "localOpen",
@@ -1475,7 +1477,7 @@ export function createSourceLauncher(
   const team = createModCatalog(
     NodePath.join(root, "team-catalog"),
     gitDir,
-    undefined,
+    fetchStoreDownload,
     hostCapabilities,
   );
   const base = store.list()[0]!.base;
@@ -3845,10 +3847,11 @@ export function createSourceLauncher(
       }
       try {
         const imported = await github.importRepo(repo, revision, {
+          ...(buildThread && { installThread: buildThread }),
           confirmInstall: async (target) => {
             if (revision && !target.isPrivate)
               await verifyPublicGitHubRevision(
-                fetch,
+                fetchStoreDownload,
                 target.owner,
                 target.name,
                 target.revision,
@@ -4094,6 +4097,9 @@ export function createSourceLauncher(
             ...(caps?.downloads ? { downloads: true } : {}),
           };
         }
+        case "localCheckImport":
+          await github.assertAllowed(id, true);
+          return {};
         case "localOpenPreview":
         case "localPreview": {
           await github.assertAllowed(id, true);

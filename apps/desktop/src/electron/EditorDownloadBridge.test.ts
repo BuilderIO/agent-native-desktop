@@ -73,6 +73,7 @@ class FakeWindow extends NodeEvents.EventEmitter implements EditorDownloadWindow
   visible = true;
   minimized = false;
   focusable = true;
+  flashFrame = vi.fn();
   webContents = {
     executeJavaScript: vi.fn(async () => ({ synced: true, frames: [] })),
   };
@@ -453,10 +454,12 @@ describe("attachEditorDownloadBridge", () => {
     }
     await vi.waitFor(() => expect(owner.listenerCount("focus")).toBe(1));
     expect(showSaveDialog).not.toHaveBeenCalled();
+    expect(owner.flashFrame.mock.calls).toEqual([[true]]);
 
     owner.focused = true; // Cancel on the sheet: focused again, but no event.
     await vi.waitFor(() => expect(exec).toHaveBeenCalledTimes(2));
     expect(order).toEqual(["first.ecproj", "second.ecproj"]);
+    expect(owner.flashFrame.mock.calls).toEqual([[true], [false]]);
     for (const name of order) {
       expect(await NodeFSP.readFile(NodePath.join(dir, name), "utf8")).toBe(name);
     }

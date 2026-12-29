@@ -45,6 +45,7 @@ it("resolves every public group against Desktop listings without granting Get", 
   const source = vi.fn();
   vi.stubGlobal("localStorage", { getItem: () => null });
   vi.stubGlobal("launcherPackages", { source, t3Supported: true });
+  vi.resetModules();
   try {
     const { editors, canGet, canImportEditor } = await import("./library");
     const { entries } = resolveWorkspaceApps(DESKTOP_WORKSPACES, DESKTOP_ORIGIN_ALLOWLIST);

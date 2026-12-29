@@ -1,256 +1,27 @@
-import { staticEditorListings } from "./developerToolsCatalog";
-import { artcraftCatalog } from "@agent-native/shell/artcraftCatalog";
+import { editorSourceSpecs } from "@agent-native/shell/editorSources";
+import { desktopSourcePackages } from "@agent-native/shell/sourcePackages";
 import { firstPartyStoreApps, type StoreLink } from "@t3tools/shared/storeLink";
 import { storeStarterMods } from "../mods/modState";
+import { localWebModListings } from "./developerToolsCatalog";
+import { editors, isUnlistedApp } from "./library";
+import { nativeDetailListings } from "./nativeDetailListings";
+import { nativeExternalCatalog, nativeExternalDiscoveryMods } from "./nativeExternalClient";
+import { reviewedListing } from "./reviewedEditorIdea";
+import { runtimeMods } from "./runtimeMods";
 
 const site = "https://www.agent-native.com/apps/";
 
-// A published link identifies a listing. LauncherHome still checks what this device can open.
-// Never forward an account, local app, or patch ID.
-const apps = new Map([
-  ...artcraftCatalog.map(({ id }) => [id, id] as const),
-  ...[
-    "t3",
-    "opencode",
-    "excalidraw",
-    "squoosh",
-    "super-productivity",
-    "readest",
-    "marimo",
-    "drawdb",
-    "mermaid",
-    "jsoncrack",
-    "stackedit",
-    "svgedit",
-    "jspaint",
-    "graphviz",
-    "hyperframes",
-    "univer",
-    "opendaw",
-    "opendesign",
-    "presenton",
-    "actual-budget",
-    "pireel",
-    "posthog",
-    "plannotator",
-    "chrome-devtools",
-    "storybook",
-    "appflowy",
-    "dbeaver",
-    "memos",
-    "openslide",
-    "mailspring",
-    "openpencil",
-    "comfyui",
-    "sculta",
-    "pixelorama",
-    "opencut",
-    "code-server",
-    "zed",
-    "ghostty",
-    "openclaw",
-    "markmap",
-    "zen",
-    "brave",
-    "syncthing",
-    "immich",
-    "open-webui",
-    "worldmonitor",
-    "musescore",
-    "audacity",
-    "kdenlive",
-    "firefox",
-    "chartdb",
-    "mazanoke",
-    "jan",
-    "emdash",
-    "yogurt",
-    "opensky",
-    "invokeai",
-    "cap",
-    "gimp",
-    "inkscape",
-    "material-maker",
-    "frescobaldi",
-    "libreoffice",
-    "freecad",
-    "thunderbird",
-    "zettlr",
-    "mucommander",
-    "shotcut",
-  ].map((id) => [id, id] as const),
-  ...firstPartyStoreApps,
-]);
+const scoped = (mod: { appId: string; id: string }) => mod.appId + ":" + mod.id;
 
-const nestedMods = new Map([
-  ...staticEditorListings.map((m) => [m.appId + ":" + m.id, m.appId] as const),
-  ["immich:compare-details", "immich"],
-  ["immich:rank-sharpness", "immich"],
-  ["memos:carry-unfinished", "memos"],
-  ["memos:split-headings", "memos"],
-  ["code-server:route-comments", "code-server"],
-  ["comfyui:compare-workflows", "comfyui"],
-  ["comfyui:trace-inputs", "comfyui"],
-  ["plannotator:check-overlaps", "plannotator"],
-  ["plannotator:check-anchors", "plannotator"],
-  ["open-webui:compare-answers", "open-webui"],
-  ["open-webui:collect-code", "open-webui"],
-  ["svgedit:select-matching-paint", "svgedit"],
-  ["svgedit:merge-shades", "svgedit"],
-  ["graphviz:trace-branch", "graphviz"],
-  ["graphviz:shortest-route", "graphviz"],
-  ["jsoncrack:create-patch", "jsoncrack"],
-  ["jsoncrack:find-outliers", "jsoncrack"],
-  ["figcraft:original-tabs", "figcraft"],
-  ["figcraft:photo-copy", "figcraft"],
-  ["photocraft:photo-fill", "photocraft"],
-  ["figcraft:color-variants", "figcraft"],
-  ["dbeaver:compare-results", "dbeaver"],
-  ["dbeaver:copy-mermaid", "dbeaver"],
-  ["dbeaver:assistant", "dbeaver"],
-  ["mailspring:split-inbox", "mailspring"],
-  ["mailspring:check-recipients", "mailspring"],
-  ["appflowy:agent-mentions", "appflowy"],
-  ["appflowy:export-markdown", "appflowy"],
-  ["appflowy:assistant", "appflowy"],
-]);
+// Shown only on their app's page, so no Mods catalog lists them.
+const appPageMods = [
+  { appId: "appflowy", id: "assistant" },
+  { appId: "mailspring", id: "split-inbox" },
+  { appId: "mailspring", id: "check-recipients" },
+];
 
-const mods = new Map([
-  ...storeStarterMods.map(({ id }) => [id, id] as const),
-  ...[
-    ...nestedMods.keys(),
-    "figcraft:agent-mentions",
-    "photocraft:agent-mentions",
-    "simple-sidebar",
-    "browser-element-picker",
-    "last-project",
-    "excalidraw-dark",
-    "excalidraw-slides",
-    "excalidraw-paste-table",
-    "excalidraw-insert-equation",
-    "figcraft-swatch-pinning",
-    "figcraft-export-presets",
-    "figcraft-pdf-page-order",
-    "figcraft-merge-shades",
-    "figcraft-compare-gaps",
-    "figcraft-stress-test-text",
-    "figcraft-simulate-colorblindness",
-    "figcraft-check-tap-zones",
-    "figcraft-explode-layers",
-    "squoosh-presets",
-    "squoosh-crop-freely",
-    "squoosh-choose-background",
-    "squoosh-limit-size",
-    "pdfcraft-agent-mentions",
-    "excalidraw-export-grid",
-    "excalidraw-highlight-words",
-    "excalidraw-select-branch",
-    "excalidraw-tidy-diagram",
-    "excalidraw-run-diagram",
-    "excalidraw-agent-mentions",
-    "openpencil-agent-mentions",
-    "openpencil-spacing-guides",
-    "openpencil-remap-fonts",
-    "openpencil-stress-test-text",
-    "openpencil-preview-breakpoints",
-    "openpencil-simulate-colorblindness",
-    "openpencil-export-sets",
-    "openpencil-merge-shades",
-    "openpencil-copy-all-text",
-    "univer-agent-mentions",
-    "univer-compare-sheets",
-    "univer-split-rows",
-    "univer-quick-pivot",
-    "univer-keep-latest",
-    "univer-highlight-duplicates",
-    "univer-formula-auditor",
-    "univer-unpivot-columns",
-    "univer-match-names",
-    "openslide-agent-mentions",
-    "openslide-skip-slides",
-    "openslide-speaker-notes",
-    "openslide-print-handouts",
-    "openslide-loop-slides",
-    "openslide-speaker-teleprompter",
-    "hyperframes-zoom-clicks",
-    "hyperframes-copy-chapters",
-    "pdfcraft-find-blanks",
-    "pdfcraft-find-duplicates",
-    "pdfcraft-interleave-scans",
-    "pdfcraft-split-spreads",
-    "jspaint-mirror-brush",
-    "jspaint-tile-preview",
-    "deckcraft-estimate-pacing",
-    "deckcraft-flag-overflow",
-    "wordcraft-find-repeats",
-    "wordcraft-check-acronyms",
-    "designcraft-size-cover",
-    "designcraft-weigh-copies",
-    "cadcraft-total-paths",
-    "cadcraft-group-circles",
-    "filmcraft-copy-chapters",
-    "filmcraft-zoom-clicks",
-    "soundcraft-select-alternates",
-    "soundcraft-strum-chords",
-    "materialcraft-find-dead-ends",
-    "materialcraft-trace-impact",
-    "effectcraft-find-gaps",
-    "effectcraft-find-busy-frames",
-    "gridcraft-unpivot-columns",
-    "gridcraft-compare-sheets",
-    "notecraft-show-backlinks",
-    "notecraft-find-broken-links",
-    "mailcraft-split-inbox",
-    "mailcraft-check-audience",
-    "vectorcraft-compare-gaps",
-    "vectorcraft-flag-fractional-edges",
-    "lightcraft-focus-peaking",
-    "lightcraft-blink-compare",
-    "lightcraft-darkroom",
-    "solidcraft-check-bed-fit",
-    "solidcraft-compare-blanks",
-    "texturecraft-check-seams",
-    "texturecraft-budget-maps",
-    "photocraft-darkroom",
-    "photocraft-separate-texture",
-    "photocraft-layer-names",
-    "photocraft-check-fringes",
-    "posthog-rotate-dashboards",
-    "opencode-review",
-    "opencode-diff-bookmarks",
-    "mailspring-smart-followups",
-    "super-productivity-focus3",
-    "super-productivity-freshstart",
-    "posthog-pin-baseline",
-    "super-productivity-quick-capture",
-    "opendaw-select-alternates",
-    "opendaw-strip-silence",
-    "opendesign-comments",
-    "opendesign-check-tap-targets",
-    "presenton-comments",
-    "presenton-flag-overflow",
-    "actual-budget-check-balances",
-    "actual-budget-find-repeats",
-    "pireel-import-captions",
-    "pireel-correct-all",
-    "chrome-devtools:responsive-bar",
-    "chrome-devtools:quick-ports",
-    "syncthing:test-ignores",
-    "syncthing:sync-help",
-    "storybook:story-jump",
-    "storybook:viewport-bar",
-    "zed:cursor-mode",
-    "zed:compare-syntax",
-    "zed:open-workspace",
-    "musescore:find-parallels",
-    "musescore:check-page-turns",
-    "audacity:detect-plosives",
-    "audacity:tame-sibilance",
-    "kdenlive:cut-pauses",
-    "kdenlive:vertical-copy",
-    "shotcut:cut-pauses",
-    "shotcut:vertical-copy",
-  ].map((id) => [id, id.replace(":", "-")] as const),
+// The website published these mods under another name.
+const publishedAs = new Map([
   ["agent-inbox", "inbox"],
   ["figcraft-classic", "figcraft-classic-tools"],
   ["photocraft-history", "photocraft-history-wipe"],
@@ -259,6 +30,62 @@ const mods = new Map([
   ["squoosh-batch", "squoosh-batch-compression"],
   ["excalidraw-code", "excalidraw-code-window"],
 ]);
+
+type Links = {
+  /** Listing ID to the name in its public link. */
+  readonly apps: ReadonlyMap<string, string>;
+  readonly mods: ReadonlyMap<string, string>;
+  /** Mods whose link opens the page of the app they belong to. */
+  readonly appOf: ReadonlyMap<string, string>;
+};
+
+// Every listing comes from the catalogs the Store renders, so a new app or mod needs no entry here.
+// Account, local and patch IDs are never part of them.
+let links: Links | undefined;
+function storeLinks() {
+  if (links) return links;
+  const appOf = new Map(
+    [...localWebModListings, ...nativeDetailListings, ...appPageMods].map((mod) => [
+      scoped(mod),
+      mod.appId,
+    ]),
+  );
+  const ids = [
+    ...storeStarterMods.map((mod) => mod.id),
+    ...desktopSourcePackages.flatMap(({ manifest }) => (manifest.app === "t3" ? manifest.id : [])),
+    ...editorSourceSpecs.flatMap((spec) =>
+      [
+        spec.reviewedPatchSha256,
+        ...(spec.additionalReviewedPatches ?? []).map((patch) => patch.sha256),
+      ].flatMap((digest) => {
+        const { promoId } = reviewedListing(spec.id, spec.id + ":" + digest);
+        return digest && !promoId.includes(digest) ? promoId : [];
+      }),
+    ),
+    ...nativeExternalCatalog.flatMap((app) =>
+      nativeExternalDiscoveryMods(app.id).map((mod) => scoped({ appId: app.id, id: mod.id })),
+    ),
+    ...editors.flatMap((app) =>
+      Object.values(runtimeMods).flatMap((mod) =>
+        mod !== runtimeMods.theme && mod.supports(app.id)
+          ? scoped({ appId: app.id, id: mod.id })
+          : [],
+      ),
+    ),
+    "mailspring-smart-followups",
+    ...appOf.keys(),
+  ];
+  links = {
+    apps: new Map([
+      ...editors.flatMap(({ id }) => (isUnlistedApp(id) ? [] : [[id, id] as const])),
+      ...firstPartyStoreApps,
+    ]),
+    mods: new Map(ids.map((id) => [id, publishedAs.get(id) ?? id.replace(":", "-")] as const)),
+    appOf,
+  };
+  return links;
+}
+
 const categories = new Map([
   ["productivity", "productivity"],
   ["documents", "documents"],
@@ -270,7 +97,7 @@ const categories = new Map([
   ["utilities", "utilities"],
 ]);
 
-function desktopId(mapping: Map<string, string>, slug: string) {
+function desktopId(mapping: ReadonlyMap<string, string>, slug: string) {
   for (const [id, published] of mapping) if (published === slug) return id;
   return undefined;
 }
@@ -280,17 +107,26 @@ export type StoreRequest = string | StoreLink | { tab: "mods"; localModId: strin
 
 export function storeDestination(request: StoreRequest) {
   if (!request || typeof request === "string") return { appId: request };
+  const { apps, mods, appOf } = storeLinks();
   const modId =
     "localModId" in request
       ? request.localModId
       : "mod" in request
         ? desktopId(mods, request.mod)
         : undefined;
+  const appId = "app" in request ? desktopId(apps, request.app) : modId && appOf.get(modId);
   const filter = "filter" in request ? request.filter : null;
   return {
     tab: request.tab,
-    appId: "app" in request ? desktopId(apps, request.app) : modId && nestedMods.get(modId),
+    appId,
     modId,
+    // The link names a listing this version doesn't offer.
+    missing:
+      "app" in request && !appId
+        ? ("app" as const)
+        : "mod" in request && !modId
+          ? ("mod" as const)
+          : undefined,
     query: "query" in request ? request.query : "",
     collection: filter && request.tab === "apps" ? desktopId(categories, filter) : undefined,
     filter: filter && request.tab === "mods" ? desktopId(apps, filter) : undefined,
@@ -298,11 +134,11 @@ export function storeDestination(request: StoreRequest) {
 }
 
 export function officialAppSlug(id: string | undefined) {
-  return id ? apps.get(id) : undefined;
+  return id ? storeLinks().apps.get(id) : undefined;
 }
 
 export function officialModSlug(id: string | undefined) {
-  return id ? mods.get(id) : undefined;
+  return id ? storeLinks().mods.get(id) : undefined;
 }
 
 export function appLink(id: string | undefined) {
@@ -325,7 +161,7 @@ export function collectionLink(
   const query = search.trim();
   if (tab === "discover" && !query) return site;
   const params = new URLSearchParams({ tab: tab === "mods" ? "mods" : "apps" });
-  const app = filter && apps.get(filter);
+  const app = officialAppSlug(filter);
   const group = category && categories.get(category);
   if (tab === "mods" && app) params.set("app", app);
   if (tab === "apps" && group && !query) params.set("category", group);
