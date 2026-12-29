@@ -209,22 +209,24 @@ export function StoreGallery({ id, name }: { readonly id: string; readonly name:
   );
 }
 
-function GalleryPopup({
+export function GalleryPopup({
   name,
   images,
-  active,
+  active = 0,
   setIndex,
   label,
+  video,
 }: {
   name: string;
   images: readonly string[];
-  active: number;
-  setIndex: (i: number) => void;
-  label: (i: number) => string;
+  active?: number;
+  setIndex?: (i: number) => void;
+  label?: (i: number) => string;
+  video?: StoreClip | undefined;
 }) {
   const gt = useGT();
-  const multiple = images.length > 1;
-  const move = (delta: number) => setIndex((active + delta + images.length) % images.length);
+  const multiple = images.length > 1 && !!setIndex;
+  const move = (delta: number) => setIndex?.((active + delta + images.length) % images.length);
   function keys(event: React.KeyboardEvent) {
     if (!multiple || event.altKey || event.metaKey || event.ctrlKey) return;
     if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
@@ -264,11 +266,22 @@ function GalleryPopup({
             <StoreTitle>{name}</StoreTitle>
           </DialogTitle>
         </div>
-        <img
-          src={images[active]}
-          alt={label(active)}
-          className="mx-auto max-h-[min(78vh,calc(100dvh-10rem))] max-w-[min(90vw,calc(100vw-3rem))] rounded-md object-contain"
-        />
+        {video ? (
+          <div
+            className="mx-auto rounded-md"
+            style={{
+              width: `min(90vw, calc(100vw - 3rem), calc((100dvh - 10rem) * ${video.width / video.height}))`,
+            }}
+          >
+            <StoreVideo clip={video} poster={images[active]!} alt={name} />
+          </div>
+        ) : (
+          <img
+            src={images[active]}
+            alt={label?.(active) ?? name}
+            className="mx-auto max-h-[min(78vh,calc(100dvh-10rem))] max-w-[min(90vw,calc(100vw-3rem))] rounded-md object-contain"
+          />
+        )}
         {controls}
       </div>
     </DialogPopup>

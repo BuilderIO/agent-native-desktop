@@ -1,3 +1,4 @@
+import "../../../test/storeAgent";
 import { appTier } from "../../../../../agent-native/upstream/packages/mods/desktop/store/storeTiers";
 import { shuffled } from "@agent-native/shell/storeShuffle";
 import { loadStoreFont } from "./storeTestFont";
@@ -7,13 +8,13 @@ import { editorSourceById } from "@agent-native/shell/editorSources";
 import type { ReviewedMod } from "./useReviewedMods";
 import { GTProvider } from "gt-react";
 import { expect, it, onTestFinished, vi } from "vite-plus/test";
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { render } from "../../../test/render";
 import { applyThemeColorPreview, getDefaultThemeColors } from "~/themePalette";
 import { refreshTheme } from "~/hooks/useTheme";
 import { TooltipProvider } from "../ui/tooltip";
 import { FeaturedRail, PromoCard } from "./FeaturedRail";
-import { editors } from "./library";
+import { acquireForMod, editors } from "./library";
 import { LauncherHome } from "./LauncherHome";
 import { hasOpenAppIcon } from "./openAppIcons";
 import { StoreActionButton } from "./StoreActionButton";
@@ -35,6 +36,10 @@ vi.mock("./sourceClient", () => ({
   source,
 }));
 vi.mock("./useSourceChat", () => ({ useSourceChat: () => vi.fn() }));
+vi.mock("./library", async (original) => ({
+  ...(await original<typeof import("./library")>()),
+  acquireForMod: vi.fn(async () => false),
+}));
 vi.unstubAllGlobals();
 
 function store(initialPage: "store" | "mods") {
@@ -252,7 +257,7 @@ it.each([1160, 480])("rotates and wraps Featured at %i pixels", async (width) =>
   await using screen = await render(
     <div className="@container">
       <FeaturedRail interval={500}>
-        {["one", "two"].map((id) => (
+        {["one", "two", "three", "four"].map((id) => (
           <PromoCard key={id} id={id} name={id} pitch={id} cta="View" onSelect={vi.fn()} />
         ))}
       </FeaturedRail>
@@ -267,7 +272,8 @@ it.each([1160, 480])("rotates and wraps Featured at %i pixels", async (width) =>
   rail.style.scrollBehavior = "auto";
   await expect.element(screen.getByRole("button", { name: "Next featured app" })).toBeVisible();
   const firstSlot =
-    rail.children[1]!.getBoundingClientRect().left - rail.children[0]!.getBoundingClientRect().left;
+    rail.children[width === 1160 ? 2 : 1]!.getBoundingClientRect().left -
+    rail.children[0]!.getBoundingClientRect().left;
   expect(firstSlot).toBeGreaterThan(100);
   await expect.poll(() => rail.scrollLeft, { timeout: 3000 }).toBeCloseTo(firstSlot, 0);
   await expect.poll(() => rail.scrollLeft, { timeout: 6000 }).toBe(0);
@@ -281,13 +287,60 @@ it("keeps missing listings out of the picks and opens a native mod once", async 
   await expect.element(rail).toBeVisible();
   expect(rail.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
   await expect.element(rail.getByText("Classic UI")).not.toBeInTheDocument();
-  const tile = rail.getByRole("button", { name: /Carry unfinished/ });
+  const tile = rail.getByRole("button", { name: /Carry unfinished View mod/ });
   await tile.click();
   await expect.element(screen.getByRole("button", { name: "Back to mods" })).toBeVisible();
   await screen.getByRole("button", { name: "Back to mods" }).click();
   await expect.element(tile).toHaveFocus();
   await expect
     .element(screen.getByRole("article", { name: "Carry unfinished" }))
+    .not.toBeInTheDocument();
+});
+
+it("zooms the whole poster and returns keyboard focus without opening the listing", async () => {
+  await page.viewport(1160, 800);
+  pending();
+  await using screen = await render(store("mods"));
+  const rail = screen.getByRole("region", { name: "Featured" });
+  const zoom = rail.getByRole("button", { name: "Zoom in" }).first();
+  await expect.element(zoom).toBeVisible();
+  const target = zoom.element();
+  const picture = target.parentElement!.getBoundingClientRect();
+  expect(getComputedStyle(target).cursor).toBe("zoom-in");
+  for (const edge of [0.1, 0.5, 0.9]) {
+    expect(
+      document.elementFromPoint(
+        picture.left + picture.width * edge,
+        picture.top + picture.height / 2,
+      ),
+    ).toBe(target);
+  }
+  target.focus();
+  await userEvent.keyboard("{Enter}");
+  const dialog = page.getByRole("dialog");
+  await expect.element(dialog).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await expect.element(dialog).not.toBeInTheDocument();
+  await expect.element(zoom).toHaveFocus();
+  await expect
+    .element(screen.getByRole("button", { name: "Back to mods" }))
+    .not.toBeInTheDocument();
+});
+
+it("routes featured Get through the native mod installer without opening detail", async () => {
+  pending();
+  await using screen = await render(store("mods"));
+  const rail = screen.getByRole("region", { name: "Featured" });
+  await rail.getByRole("button", { name: "Get Carry unfinished" }).click();
+  await expect
+    .poll(() => vi.mocked(acquireForMod).mock.calls)
+    .toContainEqual([
+      expect.objectContaining({ id: "memos" }),
+      expect.any(AbortSignal),
+      { authorized: true },
+    ]);
+  await expect
+    .element(screen.getByRole("button", { name: "Back to mods" }))
     .not.toBeInTheDocument();
 });
 
@@ -309,9 +362,9 @@ it("opens the featured Darkroom install and its two photos from the Mods highlig
   ]);
   await using screen = await render(store("mods"));
   const rail = screen.getByRole("region", { name: "Featured" });
-  const tile = rail.getByRole("button", { name: /Darkroom Layout/ });
+  const tile = rail.getByRole("button", { name: /Darkroom Layout View mod/ });
   await expect.element(tile).toBeVisible();
-  expect(rail.element().querySelector("article button")).toBe(tile.element());
+  expect(rail.element().querySelector("article [data-store-row] button")).toBe(tile.element());
   expect(rail.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
   await expect
     .element(screen.getByRole("article", { name: "Darkroom Layout" }))
@@ -366,7 +419,8 @@ it("keeps the same picks when moving between Discover, Apps and Mods", async () 
   expect(new Set(mods).size).toBe(mods.length);
 });
 
-it("spans every tile with its picture on one neutral surface", async () => {
+// oracle-change(apps/web/src/components/launcher/StorePromo.browser.test.tsx): posters sit directly above the compact row without a surrounding card.
+it("spans each plain column with rounded media", async () => {
   await page.viewport(1100, 800);
   // Narrower, equal and wider than the 16:10 frame.
   const apps = ["brave", "open-webui", "filmcraft"];
@@ -385,20 +439,19 @@ it("spans every tile with its picture on one neutral surface", async () => {
       ))}
     </div>,
   );
-  const surfaces = new Set<string>();
   for (const id of apps) {
     const tile = screen.container.querySelector<HTMLElement>(`[data-art="${id}"]`)!;
     const image = tile.querySelector("img")!;
     await image.decode();
     const style = getComputedStyle(tile);
     expect(style.backgroundImage, id).toBe("none");
-    surfaces.add(style.backgroundColor);
+    expect(style.backgroundColor).toBe("rgba(0, 0, 0, 0)");
+    expect(parseFloat(getComputedStyle(image.parentElement!).borderRadius)).toBeGreaterThan(0);
     const picture = image.getBoundingClientRect();
     expect(picture.width, id).toBeCloseTo(tile.clientWidth, 0);
     // No strip above a wide picture.
-    expect(picture.top - tile.getBoundingClientRect().top, id).toBeCloseTo(1, 0);
+    expect(picture.top - tile.getBoundingClientRect().top, id).toBeCloseTo(0, 0);
   }
-  expect(surfaces.size).toBe(1);
 });
 
 it.each(["ltr", "rtl"])(
@@ -417,7 +470,7 @@ it.each(["ltr", "rtl"])(
       "ghostty",
     ];
     await using screen = await render(
-      <div dir={dir}>
+      <div dir={dir} className="bg-background text-foreground">
         {cards.map((id) => (
           <PromoCard
             key={id}
@@ -459,7 +512,7 @@ it.each(["ltr", "rtl"])(
     for (const dark of [false, true]) {
       screen.container.classList.toggle("dark", dark);
       for (const tile of tiles) {
-        const bg = rgb(getComputedStyle(tile).backgroundColor);
+        const bg = rgb(getComputedStyle(tile.closest("[dir]")!).backgroundColor);
         for (const label of tile.querySelectorAll("button [id]")) {
           const style = getComputedStyle(label);
           expect(style.opacity).toBe("1");
@@ -474,7 +527,7 @@ it.each(["ltr", "rtl"])(
   },
 );
 
-it("shows one full-width Discover hero with its whole picture and working arrows", async () => {
+it("pages Discover by two aligned columns, or one on narrow screens", async () => {
   await page.viewport(1160, 510);
   pending();
   onTestFinished(() => refreshTheme());
@@ -505,8 +558,12 @@ it("shows one full-width Discover hero with its whole picture and working arrows
     await page.screenshot({ element: main, path: `test-results/discover-${width}-${theme}.png` });
     const art = image.getBoundingClientRect();
     const card = hero.getBoundingClientRect();
-    expect(card.width).toBeCloseTo(track.clientWidth, 0);
-    expect(art.width).toBeGreaterThan(card.width / 2);
+    const gap = parseFloat(getComputedStyle(track).columnGap);
+    expect(card.width).toBeCloseTo(
+      width === 360 ? track.clientWidth : (track.clientWidth - gap) / 2,
+      0,
+    );
+    expect(art.width).toBeCloseTo(card.width, 0);
     expect(art.width / art.height).toBeCloseTo(image.naturalWidth / image.naturalHeight, 1);
     expect(art.top).toBeGreaterThanOrEqual(card.top - 1);
     expect(art.bottom).toBeLessThanOrEqual(card.bottom + 1);
@@ -517,9 +574,9 @@ it("shows one full-width Discover hero with its whole picture and working arrows
       .querySelectorAll(":scope > div:last-child button")[1]!
       .getBoundingClientRect();
     const text = pitch.getBoundingClientRect();
-    expect(text.bottom).toBeLessThan(action.top);
-    if (width === 360) expect(text.top).toBeGreaterThan(art.bottom);
-    else expect(text.right).toBeLessThan(art.left);
+    expect(text.top).toBeGreaterThan(art.bottom);
+    expect(text.right).toBeLessThan(action.left);
+    expect(title.getBoundingClientRect().left).toBeCloseTo(text.left, 0);
     expect(main.scrollWidth).toBeLessThanOrEqual(main.clientWidth);
   }
   const next = hero.closest("article")!.nextElementSibling!;
