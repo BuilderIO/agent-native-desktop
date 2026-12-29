@@ -3,7 +3,7 @@ import {
   sessionGrantsScope,
   type SessionGrantInput,
 } from "@t3tools/contracts/auth";
-import type { FilesystemBrowseEntry } from "@t3tools/contracts/filesystem";
+import type { FilesystemBrowseEntry, FilesystemBrowseResult } from "@t3tools/contracts/filesystem";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { request } from "../rpc/client.ts";
 import { foldSearchText } from "@t3tools/shared/path";
@@ -74,6 +74,34 @@ export function resolveFilesystemReadAccess(
     isPending: false,
     error: null,
   };
+}
+
+/** Why a listed folder is blank when it may not be read, or null when it could be read. */
+export function folderAccessDeniedText(
+  listing: Pick<FilesystemBrowseResult, "parentPath" | "accessDenied"> | null,
+  isThisMac: boolean,
+  resolve: M = mSource,
+): string | null {
+  if (listing?.accessDenied === undefined) return null;
+  const folder = listing.parentPath.split(/[\\/]/).findLast(Boolean) ?? listing.parentPath;
+  switch (listing.accessDenied) {
+    case "files-and-folders":
+      return resolve(
+        isThisMac
+          ? msg`Agent-Native can't open the ${{ folder }} folder. Allow it in System Settings.`
+          : msg`Agent-Native can't open the ${{ folder }} folder. Allow it in System Settings on that Mac.`,
+      );
+    case "full-disk-access":
+      return resolve(
+        isThisMac
+          ? msg`Agent-Native can't open the ${{ folder }} folder. Turn on Full Disk Access in System Settings, then reopen Agent-Native.`
+          : msg`Agent-Native can't open the ${{ folder }} folder. Turn on Full Disk Access in System Settings on that Mac, then reopen Agent-Native there.`,
+      );
+    case "file-permissions":
+      return resolve(
+        msg`Agent-Native can't open the ${{ folder }} folder. Your account doesn't have permission to read it.`,
+      );
+  }
 }
 
 export function getFilesystemBrowsePath(query: string, platform = "", enabled = true) {

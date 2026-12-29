@@ -10,6 +10,10 @@ export const MAC_PERMISSION_SETTINGS_URLS = {
 
 export type MacPermission = keyof typeof MAC_PERMISSION_SETTINGS_URLS;
 
+/** Folder access has a switch for the app already, so it needs no setup window. */
+export const MAC_FOLDER_ACCESS_SETTINGS_URL =
+  "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_FilesAndFolders";
+
 export const MAC_PERMISSION_SETUP_TITLES: Record<MacPermission, string> = {
   "screen-recording": msg("Set up Screen Recording"),
   accessibility: msg("Set up Accessibility"),
