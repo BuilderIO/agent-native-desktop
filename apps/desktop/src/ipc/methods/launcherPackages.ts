@@ -348,7 +348,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
     const electronWindow = yield* Effect.serviceOption(ElectronWindow.ElectronWindow);
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
     const [
-      { createLabsTeamTransport },
+      { createLabsTeamTransport, labsView },
       { createHttpTeamService },
       { createLoopbackGhosttyHudBackendBridge },
       appProfile,
@@ -403,16 +403,7 @@ export const installLauncherPackages = Effect.fn("desktop.ipc.launcherPackages")
           );
           return createLabsTeamTransport(
             () => runPromise(previewManager.value.getBrowserSession(scope, persistent, namespace)),
-            (session) =>
-              new WebContentsView({
-                webPreferences: {
-                  session,
-                  sandbox: true,
-                  contextIsolation: true,
-                  nodeIntegration: false,
-                  javascript: false,
-                },
-              }),
+            labsView(WebContentsView),
             personal,
           );
         }

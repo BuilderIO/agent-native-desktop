@@ -18,9 +18,11 @@ export async function storeAccount(transport?: CommunityTransport, expected?: st
     method: "GET",
     path: "/_agent-native/community-apps?account=1",
   });
+  if (response?.status === 401 || response?.status === 403)
+    throw new PublicationSignInRequired("store");
   const { account, name } = (response?.json ?? {}) as Record<string, unknown>;
   if (response?.status !== 200 || typeof account !== "string" || !/^[a-f0-9]{64}$/.test(account))
-    throw new PublicationSignInRequired("store");
+    throw new Error("Could not confirm your Apps & Mods account. Try again.");
   if (expected !== undefined && account !== expected)
     throw new Error("Your Apps & Mods account changed. Open the listing again.");
   return { account, name: typeof name === "string" && !name.includes("@") ? name : undefined };
