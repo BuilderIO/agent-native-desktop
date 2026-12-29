@@ -28,6 +28,7 @@ import {
 } from "@t3tools/client-runtime/operations/projects";
 import {
   filterFilesystemBrowseEntries,
+  folderAccessDeniedText,
   getFilesystemBrowsePath,
 } from "@t3tools/client-runtime/state/filesystem";
 import {
@@ -456,10 +457,12 @@ function FolderBrowser(props: {
   const pinnedMatches = isWindowsPlatform(environment.platform)
     ? browsePath.filterQuery.toLowerCase() === pinned.toLowerCase()
     : browsePath.filterQuery === pinned;
+  const listing = AsyncResult.getOrElse(browseResult, () => null);
   const { visibleEntries } = filterFilesystemBrowseEntries(
-    AsyncResult.getOrElse(browseResult, () => null)?.entries ?? [],
+    listing?.entries ?? [],
     pinnedMatches ? "" : browsePath.filterQuery,
   );
+  const accessDeniedText = folderAccessDeniedText(listing, false, m);
   const failure =
     browseResult._tag === "Failure"
       ? isMissingCloneParentBrowseFailure({
@@ -468,7 +471,9 @@ function FolderBrowser(props: {
         })
         ? { missing: true, text: m(msg("This folder does not exist yet. Cloning creates it.")) }
         : { missing: false, text: formatQueryError(browseResult.cause) }
-      : null;
+      : accessDeniedText === null
+        ? null
+        : { missing: false, text: accessDeniedText };
   const open = (name: string) => {
     const next = pinned
       ? getCloneDestinationBrowsePath({

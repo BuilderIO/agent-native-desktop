@@ -294,6 +294,7 @@ import {
   createPaletteHighlight,
   scrollCommandPaletteRowIntoView,
 } from "./CommandPaletteResults";
+import { FolderAccessNotice } from "./FolderAccessNotice";
 import { EnvironmentMachineIcon } from "./EnvironmentMachineIcon";
 import { Checkbox } from "./ui/checkbox";
 import { ProjectFilePicker } from "./files/ProjectFilePicker";
@@ -3219,6 +3220,7 @@ function OpenCommandPaletteDialog(props: {
     canSubmitBrowsePath &&
     !isBrowsePending &&
     browseAccessError === null &&
+    browseResult?.accessDenied === undefined &&
     query.trim().length > 0 &&
     !hasHighlightedBrowseItem &&
     (hasTrailingPathSeparator(query) ? !browseResult : exactBrowseEntry === null);
@@ -3845,7 +3847,14 @@ function OpenCommandPaletteDialog(props: {
         <div role="status" className="px-4 py-3 text-sm text-muted-foreground">
           <T>Loading folders...</T>
         </div>
-      ) : null}
+      ) : (
+        <FolderAccessNotice
+          environmentId={browseEnvironmentId}
+          listing={browseResult}
+          onRefresh={browseQuery.refresh}
+          className="px-4 py-3"
+        />
+      )}
       <CommandPaletteThreadQueryContext value={threadSearchQuery}>
         <CommandPaletteVirtualizedResults
           rows={resultRows.rows}
