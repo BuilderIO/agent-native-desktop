@@ -6,9 +6,8 @@ import {
 import type {
   BrowserApprovalDecision,
   BrowserApprovalId,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/browserApproval";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
 
 import { m } from "~/i18n/messages";

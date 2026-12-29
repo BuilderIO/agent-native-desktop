@@ -6478,3 +6478,35 @@ it("passes the MailCraft quit request through source setup", async () => {
     await app.dispose();
   }
 });
+
+it("brings a native app forward only for Open, while Agent-Native is still in front", async () => {
+  const native = await import("./NativeExternalApp.ts");
+  const { BrowserWindow } = await import("electron");
+  const create = native.createNativeExternalApps;
+  const raised = vi.fn<(id: string, wanted: boolean) => void>();
+  using _native = vi
+    .spyOn(native, "createNativeExternalApps")
+    .mockImplementation((...args: Parameters<typeof create>) => ({
+      ...create(...args),
+      launch: async (id) => ({ id, installed: true }) as never,
+      runningPid: async () => undefined,
+      bringToFront: async (id, wanted) => raised(id, wanted()),
+    }));
+  let focused = true;
+  vi.mocked(BrowserWindow.fromWebContents).mockReturnValue({
+    isFocused: () => focused,
+  } as unknown as Electron.BrowserWindow);
+  try {
+    await using app = await fixture();
+    const owner = windowOwner();
+    const open = { action: "nativeExternalLaunch", id: "drawio" } as const;
+    await app.handle(open, owner);
+    await app.handle({ ...open, front: true }, owner);
+    await vi.waitFor(() => expect(raised.mock.calls).toEqual([["drawio", true]]));
+    focused = false;
+    await app.handle({ ...open, front: true }, owner);
+    await vi.waitFor(() => expect(raised).toHaveBeenLastCalledWith("drawio", false));
+  } finally {
+    vi.mocked(BrowserWindow.fromWebContents).mockReset();
+  }
+});

@@ -1,17 +1,17 @@
 import {
   AuthOrchestrationOperateScope,
   AuthSourceControlWriteScope,
-  EnvironmentId,
-  ThreadId,
-  ProviderInstanceId,
-} from "@t3tools/contracts";
-import type { VcsListRefsResult } from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { VcsListRefsResult } from "@t3tools/contracts/git";
 import type { EnvironmentShellState } from "@t3tools/client-runtime/state/shell";
 import { resolveAutoFeatureBranchName } from "@t3tools/shared/git";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { mSource } from "gt-react-native";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const state = vi.hoisted(() => ({

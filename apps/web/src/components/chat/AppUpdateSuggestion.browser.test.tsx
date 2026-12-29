@@ -1,7 +1,7 @@
 import { createRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import { EnvironmentId, MessageId, RunId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, RunId } from "@t3tools/contracts/baseSchemas";
 import { render } from "../../../test/render";
 import { ThreadTimeline } from "./ThreadTimeline";
 import type { TimelineEntry } from "../../session-logic";

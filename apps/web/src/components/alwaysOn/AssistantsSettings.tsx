@@ -7,9 +7,9 @@ import {
   type AlwaysOnBot,
   type AlwaysOnExternalProviderSpec,
   type AlwaysOnUpsertBotInput,
-  type DesktopWorkspaceMetadata,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
+import { type DesktopWorkspaceMetadata } from "@t3tools/contracts/ipc";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT } from "gt-react";
 import { ArrowUpRightIcon, CheckIcon, ChevronDownIcon, CopyIcon, PlusIcon } from "lucide-react";
 import { useId, useState, useSyncExternalStore } from "react";

@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, type AppControlRequest } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type AppControlRequest } from "@t3tools/contracts/agentNativeApps";
 import type { AnyRouter } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import { claimModTool, runModInstall, startModInstall } from "./modInstall";

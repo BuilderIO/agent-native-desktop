@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { flushSync } from "react-dom";
 import { useSyncExternalStore, type ReactNode } from "react";
@@ -128,7 +128,7 @@ function TurnLines({
             <Button
               size="sm"
               variant="outline"
-              onClick={() => void acquireFromChat(thread, appId, "open", visible)}
+              onClick={() => void acquireFromChat(thread, appId, "open", visible, true)}
             >
               {gt`Use app`}
             </Button>

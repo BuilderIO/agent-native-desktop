@@ -1,4 +1,5 @@
-import type { BrowserMemoryEntry, EnvironmentId } from "@t3tools/contracts";
+import type { BrowserMemoryEntry } from "@t3tools/contracts/browserMemory";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { T, useGT, useMessages } from "gt-react";
 import { Trash2Icon } from "lucide-react";
 import { useState } from "react";

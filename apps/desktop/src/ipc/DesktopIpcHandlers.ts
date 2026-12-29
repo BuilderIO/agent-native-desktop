@@ -5,6 +5,7 @@ import { installAgentNativeRuntime } from "./methods/agentNativeRuntime.ts";
 import { exportDiagnostics } from "./methods/diagnostics.ts";
 import { installAppShortcuts } from "../shortcuts/DesktopAppShortcuts.ts";
 import { installNativeIpc } from "./methods/native.ts";
+import { copyFile, removeStaleCopies } from "./methods/copyFile.ts";
 import { startFileDrag } from "./methods/fileDrag.ts";
 import * as Effect from "effect/Effect";
 
@@ -65,12 +66,14 @@ import {
   openExternal,
   makePrintPreviews,
   readMedia,
+  takeWslImagePaste,
   writeClipboardPng,
   restartAudioService,
   openSystemSettings,
   checkSystemPermission,
   pasteAsText,
   probeRemoteEditors,
+  flushLocalStorage,
   revealWindow,
   allowThreadPopout,
   revealThreadPopout,
@@ -152,6 +155,8 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(getLocalEnvironmentBearerToken);
 
   yield* ipc.handle(startFileDrag);
+  yield* ipc.handle(copyFile);
+  yield* removeStaleCopies.pipe(Effect.forkScoped);
   yield* ipc.handle(restartAudioService);
   yield* ipc.handle(exportDiagnostics);
   yield* ipc.handle(getClientSettings);
@@ -204,6 +209,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(previews.stage);
   yield* ipc.handle(previews.finish);
   yield* ipc.handle(readMedia);
+  yield* ipc.handle(takeWslImagePaste);
   yield* ipc.handle(writeClipboardPng);
   yield* ipc.handle(receiveProviderAuthCallback);
   yield* ipc.handle(cancelProviderAuthCallback);
@@ -213,6 +219,7 @@ export const installDesktopIpcHandlers = Effect.fn("desktop.ipc.installHandlers"
   yield* ipc.handle(appleSpeechPrepare);
   yield* ipc.handle(appleSpeechTranscribe);
   yield* ipc.handle(pasteAsText);
+  yield* ipc.handle(flushLocalStorage);
   yield* ipc.handle(revealWindow);
   yield* ipc.handle(allowThreadPopout);
   yield* ipc.handle(revealThreadPopout);

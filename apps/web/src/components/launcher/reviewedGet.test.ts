@@ -1,4 +1,5 @@
-import { EnvironmentId, ThreadId, MessageId, ProviderInstanceId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, MessageId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { expect, it, vi } from "vite-plus/test";
 import type { useAdaptationHost } from "./useAdaptationHost";
 import type { ReviewedMod } from "./useReviewedMods";

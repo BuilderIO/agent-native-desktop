@@ -1,6 +1,6 @@
 import "~/index.css";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 import { GTProvider } from "gt-react";
 import { useSyncExternalStore } from "react";
 import { expect, it, vi } from "vite-plus/test";

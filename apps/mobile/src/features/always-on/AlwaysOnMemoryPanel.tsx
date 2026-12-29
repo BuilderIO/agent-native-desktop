@@ -2,7 +2,7 @@ import type {
   AlwaysOnMemoryDocument,
   AlwaysOnSkillId,
   AlwaysOnSkillSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { TextInput, View } from "react-native";

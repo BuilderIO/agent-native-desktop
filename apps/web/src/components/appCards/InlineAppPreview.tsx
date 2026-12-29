@@ -3,7 +3,7 @@ import {
   type FirstPaintGuest,
   type ShellAppEntry,
 } from "@agent-native/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { inlineCardPreviewUrl } from "@t3tools/shared/alwaysOnPolicy";
 import {
   clampInlineAppHeight,

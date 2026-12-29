@@ -10,13 +10,12 @@ import {
   type ShellAppEntry,
   type WorkspaceAppView,
 } from "@agent-native/shell";
+import { canvasCreationTypes, type LiveAppState } from "@t3tools/contracts/agentNativeApps";
+import { matchWorkspaceAppLink } from "@t3tools/contracts/workspaceAppPath";
 import {
-  canvasCreationTypes,
-  matchWorkspaceAppLink,
   type ComposerContextId,
-  type LiveAppState,
   type UnknownContextRecord,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/composerContext";
 import {
   formatComposerContextHref,
   formatComposerContextReference,

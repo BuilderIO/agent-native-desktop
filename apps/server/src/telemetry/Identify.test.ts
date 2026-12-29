@@ -6,20 +6,13 @@ import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
 import * as Path from "effect/Path";
-import * as References from "effect/References";
 
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { CLOUD_LINKED_USER_ID } from "../cloud/config.ts";
 import * as ServerConfig from "../config.ts";
 import * as Identify from "./Identify.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
-
-interface CapturedLog {
-  readonly message: unknown;
-  readonly annotations: Readonly<Record<string, unknown>>;
-}
 
 const sha256 = Effect.fn("test.sha256")(function* (value: string) {
   const digest = yield* Digest.Digest;
@@ -28,25 +21,8 @@ const sha256 = Effect.fn("test.sha256")(function* (value: string) {
   );
 });
 
-const makeCaptureLogger = (logs: CapturedLog[]) =>
-  Logger.make(({ fiber, message }) => {
-    logs.push({
-      message,
-      annotations: fiber.getRef(References.CurrentLogAnnotations),
-    });
-  });
-
-const layerIdentity = (prefix: string, logs?: CapturedLog[]) =>
-  Layer.provideMerge(
-    ServerSecretStore.layer,
-    ServerConfig.layerTest(process.cwd(), { prefix }),
-  ).pipe(
-    Layer.merge(
-      logs === undefined
-        ? Layer.empty
-        : Logger.layer([makeCaptureLogger(logs)], { mergeWithExisting: false }),
-    ),
-  );
+const layerIdentity = (prefix: string) =>
+  Layer.provideMerge(ServerSecretStore.layer, ServerConfig.layerTest(process.cwd(), { prefix }));
 
 it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("telemetry identity", (it) => {
   it.effect(

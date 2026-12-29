@@ -3,7 +3,7 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import * as Schema from "effect/Schema";
-import { ReviewedFailure } from "@t3tools/contracts";
+import { ReviewedFailure } from "@t3tools/contracts/reviewedMods";
 import { directory, readJson } from "./SourceModStore.ts";
 import { withLocalModWork } from "./LocalModActivity.ts";
 
