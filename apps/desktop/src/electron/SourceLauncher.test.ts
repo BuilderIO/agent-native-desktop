@@ -1249,7 +1249,7 @@ it("checks a withdrawn commit before handing saved files to native tabs", async 
   using isolated = vi.spyOn(Isolated, "createIsolatedEditorTab");
   await using app = await fixture();
   const revision = "b".repeat(40);
-  const ids = ["hyperframes", "opencode", "actual-budget", "pireel", "opendaw"];
+  const ids = ["hyperframes", "opencode", "actual-budget", "affine", "pireel", "opendaw"];
   await NodeFSP.writeFile(
     NodePath.join(app.root, "community-mods.json"),
     JSON.stringify({
@@ -1470,6 +1470,7 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
     base: starter.base,
     mods: [...result.mods, mod],
     editorPatches: [
+      "affine",
       "actual-budget",
       "opendaw",
       "figcraft",
