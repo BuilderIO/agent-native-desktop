@@ -10,6 +10,8 @@ import * as NodePath from "node:path";
 import * as NodeZlib from "node:zlib";
 import { expect, it, vi } from "vite-plus/test";
 import { createEditorSourceEditions } from "./EditorSourceEditions.ts";
+import { buildModZip, canonicalModBundle } from "./ModRepository.ts";
+import { previewModZip } from "./ModGitHubSource.ts";
 import { createModReview, proposalHash } from "./CommunityModReview.ts";
 import { createModHistory, readModProposal } from "./ModProposals.ts";
 import { createSourceEditions } from "./SourceEditions.ts";
@@ -245,6 +247,7 @@ async function editorHarness(basePath: string) {
   const revision = await makeFixtureRepo(upstreamDir, {
     "Cargo.toml": "[workspace]\n",
     "apps/figcraft-web/index.html": `<!doctype html><body><canvas id="figcraft_canvas"></canvas></body>\n`,
+    "apps/figcraft-web/src/locales/en.json": labels(),
     "apps/figcraft-web/src/web.rs": webText(),
     "crates/ui-egui/src/menus.rs": `pub const MENU: &str = "Copy";\npub const FOOTER: &str = "Default";\n`,
   });
@@ -766,6 +769,72 @@ it("applies the accepted proposal to a clean install without the other change", 
   await expect(readModProposal(clean, "figcraft", harness.revision)).rejects.toThrow(
     "not the user's own change",
   );
+});
+
+function labels(extra: Record<string, unknown> = {}) {
+  return (
+    JSON.stringify(
+      { labels: { paste: "Paste", copy: "Copy", ...extra, cut: "Cut", undo: "Undo" } },
+      null,
+      2,
+    ) + "\n"
+  );
+}
+
+it.each([true, false])(
+  "isolates adjacent locale insertions with the later mod first: %s",
+  async (laterFirst) => {
+    await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+    const { harness, first, workspace, propose: write, read } = await session(tmp.path);
+    const file = "apps/figcraft-web/src/locales/en.json";
+    const local = NodePath.join(workspace, file);
+    const badge = { selectionSize: "Selection size", selected: "Selected" };
+    const palette = { brandPalette: "Brand palette", color: "Brand color" };
+    await NodeFSP.writeFile(web(workspace), webText("Badge"));
+    await keep(first, local, labels(badge));
+    await NodeFSP.writeFile(menus(workspace), footer("Palette"));
+    const both = labels({ ...palette, ...badge });
+    await keep(first, local, both);
+    const entries = await history(workspace);
+    expect(entries).toHaveLength(2);
+    const unsaved = webText("Working on another change");
+    await NodeFSP.writeFile(web(workspace), unsaved);
+    for (const i of laterFirst ? [1, 0] : [0, 1]) {
+      const entry = entries[i]!;
+      await write(entry.patch, [entry]);
+      await NodeFSP.unlink(NodePath.join(workspace, ".agent-native-proposal/mod.json"));
+      const proposal = (await read())!;
+      const bundle = canonicalModBundle(proposal, proposalHash(proposal));
+      const { mod } = previewModZip(buildModZip(bundle.files));
+      expect(mod.patch).toBe(proposal.mod.patch);
+      expect(mod.patch).not.toMatch(i ? /selectionSize|Badge|Selected/ : /[Pp]alette|Brand color/);
+      const recipient = harness.makeManager(NodePath.join(tmp.path, "clean-" + i));
+      await recipient.ensureTools("figcraft", async () => true);
+      const clean = await recipient.prepare("figcraft");
+      await recipient.stageImported("figcraft", mod.patch, mod.base);
+      expect(await NodeFSP.readFile(NodePath.join(clean, file), "utf8")).toBe(
+        labels(i ? palette : badge),
+      );
+      expect(await NodeFSP.readFile(web(clean), "utf8")).toBe(i ? webText() : webText("Badge"));
+      expect(await NodeFSP.readFile(menus(clean), "utf8")).toBe(footer(i ? "Palette" : "Default"));
+      expect(await NodeFSP.readFile(local, "utf8")).toBe(both);
+      expect(await NodeFSP.readFile(web(workspace), "utf8")).toBe(unsaved);
+      expect(await history(workspace)).toEqual(entries);
+    }
+  },
+);
+
+it("refuses a label inside an object introduced by an unselected change", async () => {
+  await using tmp = await NodeFSP.mkdtempDisposable(NodePath.join(NodeOS.tmpdir(), "mod-prop-"));
+  const { first, workspace, propose: write, read } = await session(tmp.path);
+  const file = NodePath.join(workspace, "apps/figcraft-web/src/locales/en.json");
+  await keep(first, file, labels({ badge: { title: "Selection size" } }));
+  await keep(first, file, labels({ badge: { color: "Brand color", title: "Selection size" } }));
+  const entries = await history(workspace);
+  const latest = entries.at(-1)!;
+  await write(latest.patch, [latest]);
+  await NodeFSP.unlink(NodePath.join(workspace, ".agent-native-proposal/mod.json"));
+  await expect(read()).rejects.toThrow(/depends on another change|rolled back or replaced/);
 });
 
 it("cuts a neighbouring change in the same file against stock source", async () => {
