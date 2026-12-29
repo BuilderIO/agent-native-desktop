@@ -1090,11 +1090,13 @@ export function createSourceLauncher(
         servingEdition: packages?.servingEdition,
         keepUnfinishedOnRemove: true,
         community: safety,
+        beforeMailRepair: splitMail,
         browserMail: true,
       })
     : undefined;
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     community: safety,
+    beforeMailRepair: splitMail,
     resolveSpec(id) {
       const spec = editorSourceById(id);
       return mailcraft && spec?.id === "mailcraft" && spec.kind === "rust-trunk"
@@ -1170,13 +1172,13 @@ export function createSourceLauncher(
     }
   }
   async function splitMail() {
-    const browser = await browserMail?.modVersion("mailcraft");
+    const browser = await browserMail?.modVersion("mailcraft", false, true);
     if (browser)
       await safety.separateBrowserMail(
         browser,
-        await editorEditions.modVersion("mailcraft"),
-        await browserMail?.modVersion("mailcraft", true),
-        await editorEditions.modVersion("mailcraft", true),
+        await editorEditions.modVersion("mailcraft", false, true),
+        await browserMail?.modVersion("mailcraft", true, true),
+        await editorEditions.modVersion("mailcraft", true, true),
       );
   }
   async function currentEdition(app: string) {
@@ -1429,7 +1431,7 @@ export function createSourceLauncher(
     const enabled = !!standaloneRoot && t3Supported && (await isT3Standalone(standaloneAppPath()));
     if (!enabled) return { enabled };
     const clientDir = await editions.current().catch((error: unknown) => {
-      if (isBlockedMod(error)) return null;
+      if (isBlockedMod(error) || isModCheckUnavailable(error)) return null;
       throw error;
     });
     if (clientDir === null) return { enabled, updatePending: false, reopenBlocked: true };
@@ -4393,7 +4395,7 @@ export function createSourceLauncher(
         // A blocked backup cannot run, but the person still needs status and recovery actions.
         if (action === "editorStatus")
           return editionUrl(reply).catch((error: unknown) => {
-            if (isBlockedMod(error)) return reply;
+            if (isBlockedMod(error) || isModCheckUnavailable(error)) return reply;
             throw error;
           });
         return editionUrl(reply);
