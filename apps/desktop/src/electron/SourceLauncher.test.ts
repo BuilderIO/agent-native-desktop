@@ -6580,3 +6580,44 @@ it("brings a native app forward only for Open, while Agent-Native is still in fr
     vi.mocked(BrowserWindow.fromWebContents).mockReset();
   }
 });
+
+it("marks an installed retired mod as retired in reviewedList and omits it when not installed", async () => {
+  const spec = editorSourceById("excalidraw")!;
+  const retired = spec.retiredReviewedPatches![0]!;
+  const retiredId = `excalidraw:${retired.sha256}`;
+  let installed = true;
+  editorHooks.wrap = (editions) => ({
+    ...editions,
+    reviewedIds: async () => ["excalidraw"],
+    batchPatch: async (app, sha) =>
+      app === "excalidraw" && sha === retired.sha256
+        ? {
+            text: "retired patch",
+            installed,
+            prepared: true,
+            drift: false,
+            blocked: undefined,
+            undo: undefined,
+          }
+        : undefined,
+  });
+  await using app = await fixture();
+  const owner = windowOwner();
+  const withInstalled = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in withInstalled)) throw Error("Expected reviewed mods");
+  expect(withInstalled.reviewedStatus.items).toContainEqual(
+    expect.objectContaining({
+      id: retiredId,
+      appId: "excalidraw",
+      name: "Fixed Dark Mode",
+      installed: true,
+      retired: true,
+    }),
+  );
+  installed = false;
+  const withoutInstalled = await app.handle({ action: "reviewedList" }, owner);
+  if (!("reviewedStatus" in withoutInstalled)) throw Error("Expected reviewed mods");
+  expect(
+    withoutInstalled.reviewedStatus.items.find((item) => item.id === retiredId),
+  ).toBeUndefined();
+});

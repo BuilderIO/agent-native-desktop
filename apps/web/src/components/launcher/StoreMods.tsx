@@ -427,7 +427,7 @@ function SourceList({
     if (app.id === t3App.id && (!discover || catalog?.mods?.length)) return [];
     if (active !== "all" && active !== app.id) return [];
     if (!canLaunch(app) || !canGet(app) || active === "t3") return [];
-    const items = reviewed.items.filter((i) => i.appId === app.id);
+    const items = reviewed.items.filter((i) => i.appId === app.id && !i.retired);
     if (items.length)
       return items.map((item) => ({ app, name: item.name, summary: item.description, item }));
     if (!editorIds?.includes(app.id)) return [];
@@ -886,7 +886,7 @@ export function BuiltInMods({
       if (
         (editorRecommendations(app.id).length ||
           catalog?.editorPatches?.includes(app.id) ||
-          sourceState.reviewed.items.some((i) => i.appId === app.id)) &&
+          sourceState.reviewed.items.some((i) => i.appId === app.id && !i.retired)) &&
         canLaunch(app) &&
         canGet(app) &&
         editorPatchIdea(app.id)

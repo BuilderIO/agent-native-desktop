@@ -1810,6 +1810,7 @@ export function createSourceLauncher(
             installed: entry.installed,
             canUndo: !!entry.undo?.includes(id),
             ...(isLive ? { live: true as const } : {}),
+            ...("retired" in patch && patch.retired ? { retired: true as const } : {}),
             ...(removeToUpdate ? { removeToUpdate } : {}),
             ...(undoCard ? { undoCard: spec.id + ":" + undoCard } : {}),
             // Excalidraw (examples excluded) needs about 3.1 GB plus staging headroom.
