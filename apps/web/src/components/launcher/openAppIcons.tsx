@@ -31,6 +31,7 @@ import hex from "./icons/hosted/hex.svg";
 import hyperframes from "./icons/hosted/hyperframes.svg";
 import immich from "./icons/hosted/immich.svg";
 import jsoncrack from "./icons/hosted/jsoncrack.svg";
+import dbgate from "./icons/hosted/dbgate.svg";
 import jspaint from "./icons/hosted/jspaint.svg";
 import mailspring from "./icons/hosted/mailspring.svg";
 import marimo from "./icons/hosted/marimo.png";
@@ -133,6 +134,7 @@ const artwork = new Map([
   ["hyperframes", hyperframes],
   ["immich", immich],
   ["jsoncrack", jsoncrack],
+  ["dbgate", dbgate],
   ["jspaint", jspaint],
   ["mailspring", mailspring],
   ["markmap", markmap],

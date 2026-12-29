@@ -16395,5 +16395,16 @@
   "7a59d1ee4fb70af3": "Zettlr s'ouvre dans sa propre fenêtre native avec un dossier de données isolé sur un Mac Apple Silicon. Vos réglages, thèmes et espaces de travail Zettlr existants restent séparés.",
   "c0534c3cf7ddf69d": "muCommander s'ouvre dans sa propre fenêtre native avec des dossiers de préférences et de cache isolés sur un Mac Apple Silicon. Vos signets et réglages muCommander existants restent séparés.",
   "aa38a97880e54577": "Utilise la version officielle vérifiée pour puce Apple (GPL-3.0), sans modifier le programme. Non approuvée par Meltytech.",
-  "7c7e3359c614db59": "Éditeur vidéo simple qui ouvre presque tous les fichiers."
+  "7c7e3359c614db59": "Éditeur vidéo simple qui ouvre presque tous les fichiers.",
+  "ca9f5fc7bcc6b165": "Confirmer avant d’écrire",
+  "9ab267fbfcf2fcf2": "Demander confirmation avant qu’une requête exécute DROP, TRUNCATE, ou un UPDATE ou DELETE sans WHERE.",
+  "e94341e688463ff9": "Expliquer le plan",
+  "aaa76c7c47cb3f0b": "Voyez avant de l’exécuter si une requête parcourt toute la table ou utilise un index.",
+  "66bdba2262023c10": "Lire le plan d’un seul SELECT sur PostgreSQL, MySQL, MariaDB ou SQLite sans l’exécuter.",
+  "7fe5f958a7d8678e": "Parcourez des bases de données et exécutez du SQL dans un espace de travail privé sur ce Mac.",
+  "d18aceae9af7b766": "DbGate est un client de bases de données open source pour PostgreSQL, MySQL, MariaDB, SQLite, SQL Server et MongoDB, une alternative à DBeaver et TablePlus. Parcourez et modifiez les données des tables, écrivez du SQL avec saisie automatique et exportez les résultats. Les connexions sont enregistrées dans un dossier privé sur votre Mac.",
+  "4f707a2d05178e03": "Connexions PostgreSQL, MySQL, MariaDB, SQLite, SQL Server et MongoDB",
+  "3038f5c608c3dcce": "Parcours et filtrage des tables, modification des lignes",
+  "64954e0a05f3f8a7": "Éditeur SQL avec saisie automatique et historique des requêtes",
+  "335aad3e5fb8a75a": "Export des données en CSV et JSON"
 }

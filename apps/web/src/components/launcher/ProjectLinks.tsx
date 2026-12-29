@@ -7,6 +7,8 @@ import snapshot from "./stars.json";
 
 const frameworkRepo = "BuilderIO/agent-native";
 const stars: Readonly<Record<string, number>> = snapshot.stars;
+// Repositories added after the snapshot, with the day each was counted.
+const countedLater: Readonly<Record<string, string>> = { "dbgate/dbgate": "2026-12-28" };
 const compactCount = new Intl.NumberFormat(undefined, {
   notation: "compact",
   maximumFractionDigits: 1,
@@ -18,7 +20,9 @@ export function GitHubStars({ app }: { readonly app: ArtcraftApp }) {
   const gt = useGT();
   const count = starCount(app);
   if (count === undefined) return null;
-  const description = gt`${{ count: count.toLocaleString() }} GitHub stars on ${{ date: snapshot.asOf }}`;
+  const later = countedLater[repo(app)];
+  const date = later && later > snapshot.asOf ? later : snapshot.asOf;
+  const description = gt`${{ count: count.toLocaleString() }} GitHub stars on ${{ date }}`;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -94,6 +98,7 @@ const websites = new Map([
   ["mermaid", "https://mermaid.js.org/"],
   ["stackedit", "https://stackedit.io/"],
   ["jsoncrack", "https://jsoncrack.com/"],
+  ["dbgate", "https://dbgate.org/"],
   ["firefox", "https://www.firefox.com/en-US/"],
   ["chartdb", "https://chartdb.io/"],
   ["mazanoke", "https://github.com/civilblur/mazanoke"],

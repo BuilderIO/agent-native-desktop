@@ -12,6 +12,13 @@ import { bindAppGateway } from "./AppGateway.ts";
 import { createLiveMods, trackedAssets } from "./localWeb/liveMods.ts";
 import { startCodeReviews } from "./localWeb/codeServerReviews.ts";
 import type { GetStage } from "./BackgroundGet.ts";
+import {
+  clearLocalWebLeftovers,
+  removeLocalWebRuntime,
+  replaceRuntime,
+  withSetupStage,
+} from "./LocalWebRuntimeFiles.ts";
+import { removeBundleTree } from "./NativeBundle.ts";
 import { buildSlots } from "./buildSlots.ts";
 import { createAppTab } from "./AppTab.ts";
 import { LOCAL_WEB_TOKEN_HEADER, startLocalWebGateway } from "./LocalWebGateway.ts";
@@ -206,7 +213,7 @@ async function buildStaticWebSite(
   const target = inside(stage, staticSite.root);
   await NodeFSP.mkdir(NodePath.dirname(target), { recursive: true, mode: 0o700 });
   await NodeFSP.rename(builtOut, target);
-  await NodeFSP.rm(sourceDir, { recursive: true, force: true });
+  await removeBundleTree(sourceDir);
 }
 
 // A Python or source-built static app needs more time than unpacking one binary.
@@ -241,6 +248,7 @@ async function install(
   const runtime = await directory(NodePath.join(root, "runtime"));
   const folder = NodePath.join(runtime, intelMac ? manifest.version + "-x64" : manifest.version);
   const tool = inside(folder, release.entry);
+  await clearLocalWebLeftovers(root);
   const verifyEntry = async (path: string) => {
     if (manifest.staticSite?.build && !release.entrySha256) {
       if (!(await NodeFSP.lstat(path)).isFile()) throw new Error("Invalid static entry.");
@@ -269,8 +277,7 @@ async function install(
     }
   }
   signal.throwIfAborted();
-  const stage = await NodeFSP.mkdtemp(NodePath.join(runtime, ".setup-"));
-  try {
+  await withSetupStage(runtime, async (stage) => {
     await unpackPinnedTool(
       stage,
       { title: manifest.name, url: release.url, bytes: release.bytes, hash: release.sha256 },
@@ -295,12 +302,8 @@ async function install(
     if (manifest.python) await installPythonPackages(manifest.python, extracted, stage, signal);
     signal.throwIfAborted();
     beforePublish?.();
-    await NodeFSP.rm(folder, { recursive: true, force: true });
-    await NodeFSP.rename(stage, folder);
-  } catch (error) {
-    await NodeFSP.rm(stage, { recursive: true, force: true });
-    throw error;
-  }
+    await replaceRuntime(stage, folder);
+  });
   return { tool, folder, version: manifest.version };
 }
 
@@ -705,7 +708,7 @@ export function createLocalWebApp(
       throw new Error(`Could not start ${manifest.name}.`);
     },
     async remove() {
-      await NodeFSP.rm(NodePath.join(base, "runtime"), { recursive: true, force: true });
+      await removeLocalWebRuntime(base);
       await NodeFSP.rm(NodePath.join(base, "custom"), { recursive: true, force: true });
       await NodeFSP.rm(NodePath.join(base, MODS_FILE), { force: true });
     },
