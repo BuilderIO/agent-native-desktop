@@ -59,6 +59,9 @@ import {
   acquireWorkspace,
   acquireById,
   closeEditor,
+  noteModChanges,
+  settleTabMods,
+  liveTab,
   activeEditor,
   isAppInstalled,
   setWorkspaceInstalled,
@@ -2220,6 +2223,54 @@ it.each(["app", "mod", "missed twice", "declined", "stopped"])(
     handle.finish(taken ? "installed" : "unverified");
   },
 );
+
+it("drops the drawing's Reopen card only when its own pending change clears", async () => {
+  using _agent = setupAgent();
+  const app = editors.find((a) => a.id === "excalidraw")!;
+  const modId = "excalidraw:palette";
+  const thread = nextThread();
+  source.mockResolvedValue({
+    editionUrl: location.protocol + "//excalidraw.artcraft.invalid/",
+    saved: true,
+    version: "1",
+  });
+  await acquire(app, { action: "open", current: () => true, reportIssue: vi.fn() });
+  try {
+    expect(liveTab(app.id)).toBeDefined();
+    createThread.mockResolvedValueOnce(thread);
+    const handle = startAppInstall(app.id, () => true, { modId, sourceMod: true, name: "Palette" });
+    const run = handle.run();
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    const [, , context, options] = sendTurn.mock.calls[0]!;
+    expect(claimInstallMod(thread, app.id, modId)).toBe(true);
+    end(thread.threadId);
+    await run;
+    noteModChanges([
+      { appId: app.id, id: modId },
+      { appId: app.id, id: "other" },
+    ]);
+    handle.finish("reload");
+    await using screen = await render(
+      <GTProvider translations={{ en: {} }} locale="en">
+        <InstallTurnStatus
+          thread={thread}
+          message={{ id: options.messageId, role: "user", runId: "run", context }}
+        />
+      </GTProvider>,
+    );
+    const card = screen.getByText(/Changes saved. Reopen Excalidraw/);
+    await expect.element(card).toBeVisible();
+    settleTabMods(app.id, new Set(["unrelated"]));
+    await expect.element(card).toBeVisible();
+    settleTabMods(app.id, new Set([modId]));
+    await expect.element(card).not.toBeInTheDocument();
+    expect(liveTab(app.id)?.pendingMods).toEqual(new Set(["other"]));
+  } finally {
+    closeEditor(app.id);
+    await removeEditor(app);
+    source.mockReset();
+  }
+});
 
 it("keeps ordinary and past install turns free of install cards after a cold return", async () => {
   using _agent = setupAgent();

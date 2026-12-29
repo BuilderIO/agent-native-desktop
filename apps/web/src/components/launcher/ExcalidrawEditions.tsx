@@ -34,7 +34,7 @@ export function ExcalidrawEditions({
 
   const onWebsite = !hasLocal || originalAt === edition;
 
-  const busy = useSyncExternalStore(subscribeToGets, () => hasPendingGets("excalidraw"));
+  const busy = useSyncExternalStore(subscribeToGets, () => hasPendingGets("excalidraw", "writes"));
   const [candidate, stage] = useState<{
     pending: ReadonlySet<string> | undefined;
     url: string;
@@ -69,7 +69,7 @@ export function ExcalidrawEditions({
           const version = reply.activeVersion ?? reply.version;
           if (
             signal.aborted ||
-            hasPendingGets("excalidraw") ||
+            hasPendingGets("excalidraw", "writes") ||
             reply.editionUrl !== expected ||
             !version ||
             reply.previewing
@@ -96,7 +96,7 @@ export function ExcalidrawEditions({
             frame,
             signal,
             () => {
-              if (hasPendingGets("excalidraw")) settleTabMods("excalidraw", reloaded);
+              if (hasPendingGets("excalidraw", "writes")) settleTabMods("excalidraw", reloaded);
               else setTabEdition("excalidraw", expected, version, true, reloaded);
             },
             // The frame now shows the saved edition even if a later Get cancels this wait.
@@ -139,7 +139,7 @@ export function ExcalidrawEditions({
     if (!from || !to) return;
     let current = true;
     const valid = () =>
-      current && from.isConnected && to.isConnected && !hasPendingGets("excalidraw");
+      current && from.isConnected && to.isConnected && !hasPendingGets("excalidraw", "writes");
     void (async () => {
       const empty = await drawingIsEmpty(from);
       if (!valid()) return;

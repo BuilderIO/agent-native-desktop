@@ -23,7 +23,7 @@ export function ReviewedActivation({
   // Shows Reopen on the tab itself while the Mods drawer, which has its own, is closed.
   notice?: boolean | "inline";
 }) {
-  const busy = useSyncExternalStore(subscribeToGets, () => hasPendingGets(appId));
+  const busy = useSyncExternalStore(subscribeToGets, () => hasPendingGets(appId, "writes"));
   // Local web hosts apply reversible changes in place. Startup hooks and
   // unresponsive guests always need an explicit Reopen.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the host owns the loaded guest and its document safety check.
