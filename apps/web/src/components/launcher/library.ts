@@ -602,7 +602,12 @@ export function localPackage(app: ArtcraftApp) {
 }
 /** Apps withheld from the Store on purpose. Their links don't resolve either. */
 export function isUnlistedApp(id: string) {
-  return id === skylineApp.id || (isExternalNativeApp({ id }) && !isExternalNativeStoreEnabled(id));
+  return (
+    id === skylineApp.id ||
+    // Hidden until it has chat control and two mods.
+    id === genofficeApp.id ||
+    (isExternalNativeApp({ id }) && !isExternalNativeStoreEnabled(id))
+  );
 }
 export function canGet(app: ArtcraftApp) {
   // Keep existing copies openable and removable while these apps are off the Store.

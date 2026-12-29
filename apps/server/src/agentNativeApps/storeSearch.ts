@@ -43,18 +43,9 @@ const liveWorkspaceApps: readonly BaseStoreApp[] = (DESKTOP_WORKSPACES[0]?.apps 
   },
 );
 
-const liveArtcraftApps: readonly BaseStoreApp[] = [
-  ...artcraftCatalog
-    .filter((app) => app.web || isSourceEditableEditor(app.id))
-    .map(({ id, name, category, summary }) => ({ id, name, category, tagline: summary })),
-  // Built from source into its own Mac app, with no web edition or shared listing.
-  {
-    id: "genoffice",
-    name: "GenOffice",
-    category: "Documents",
-    tagline: "Edit documents, spreadsheets and slides in a separate Mac window.",
-  },
-];
+const liveArtcraftApps: readonly BaseStoreApp[] = artcraftCatalog
+  .filter((app) => app.web || isSourceEditableEditor(app.id))
+  .map(({ id, name, category, summary }) => ({ id, name, category, tagline: summary }));
 
 const guestIds = Object.keys(GUEST_STARTER_APPS) as Array<keyof typeof GUEST_STARTER_APPS>;
 function modsFor(id: string) {

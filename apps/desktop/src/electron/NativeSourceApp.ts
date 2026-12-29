@@ -13,11 +13,11 @@ export const nativeBundle = (app: NativeApp) => app.executable + ".app";
 export const nativeExecutable = (app: NativeApp) =>
   `${nativeBundle(app)}/Contents/MacOS/${app.executable}`;
 
-/** A per-profile name, so two Desktop profiles never share one Keychain entry. */
 /** The bundle file whose hash says which build is published. */
 export const nativeIdentity = (app: NativeApp) =>
   app.identity ? `${nativeBundle(app)}/Contents/${app.identity}` : nativeExecutable(app);
 
+/** A per-profile name, so two Desktop profiles never share one Keychain entry. */
 export function nativeService(app: NativeApp, profile: string) {
   return app.bundleId + "." + NodeCrypto.hash("sha256", NodePath.resolve(profile)).slice(0, 32);
 }
