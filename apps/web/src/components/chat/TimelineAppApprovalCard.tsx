@@ -1,4 +1,7 @@
-import { isPreClearedAppReview, isWorkspaceAppApprovalUrl } from "@t3tools/contracts";
+import {
+  isPreClearedAppReview,
+  isWorkspaceAppApprovalUrl,
+} from "@t3tools/contracts/agentNativeApps";
 import { useAtomValue } from "@effect/atom-react";
 import {
   appActionApprovalMessage,
@@ -13,7 +16,9 @@ import {
   visibleText,
   type MailNotice,
 } from "@t3tools/client-runtime/app-action-approval";
-import type { EnvironmentId, PendingAppActionApproval, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PendingAppActionApproval } from "@t3tools/contracts/agentNativeApps";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import {
   approveShownWorkspaceAppReview,

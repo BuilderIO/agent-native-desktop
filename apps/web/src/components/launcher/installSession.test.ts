@@ -1,10 +1,7 @@
-import {
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  type ScopedThreadRef,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import { expect, it, vi } from "vite-plus/test";
 import { isProviderConnected } from "~/providerInstances";
 import { closeConnectAi, completeConnectAi, readConnectAi } from "~/lib/connectAi";

@@ -14,6 +14,10 @@ The chat beside the page sees what you have open. Each message carries the page 
 titles of your tabs, so you can ask about what you are reading. The agent can open tabs and click,
 type and scroll in them, and page content is treated as untrusted text, not as instructions.
 
+- **Local vs. remote**: On the desktop app, tabs for your local environment run natively. On web, mobile, or remote environments, tabs stream from the host's headless Chromium (~120 MB one-time download; see [Browser host setup](./remote-access.md#browser-host-setup)). On desktop, tabs you open for a remote environment can also load locally over the [preview tunnel](./remote-access.md#browser-on-a-remote-environment).
+- **Passkeys**: Streamed tabs can't use passkeys from the device you're viewing on. If nothing answers a passkey sign-in or registration you start, it fails after about 30 seconds. Use another sign-in method or your own browser.
+- **Find on page**: Press `mod+f` inside a desktop browser tab (or use its **⋮** menu if the page intercepts `mod+f`).
+
 You decide what the agent can do:
 
 - **Sites.** The first time the agent wants to use a site, a card over the page asks you to allow

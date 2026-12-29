@@ -2146,6 +2146,13 @@ it.each([
     expect(library.activeEditor()).toBe(id);
     expect(library.visibleChatEditor()).toBe(id);
 
+    // Only a person pressing Open asks for the app's window in front.
+    source.mockClear();
+    await library.acquireById(id, "open", undefined, true);
+    await library.acquire(app, "storeOpen");
+    const open = { action: "nativeExternalLaunch", id, front: true };
+    expect(source.mock.calls).toEqual([[open], [open]]);
+
     await library.removeEditor(app);
     expect(source.mock.calls.at(-1)?.[0]).toEqual({ action: "nativeExternalRemove", id });
     expect(saved().installed[id]).toBeUndefined();

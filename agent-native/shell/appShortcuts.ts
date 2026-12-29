@@ -3,7 +3,7 @@ import type {
   AppShortcutConfig,
   AppShortcutRow,
   AppShortcutState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/appShortcuts";
 
 /**
  * Pure-TS controller for per-app global shortcuts.

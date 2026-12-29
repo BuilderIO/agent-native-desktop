@@ -1,9 +1,6 @@
-import {
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 import { useComposerDraftStore, partializeComposerDraftStoreState } from "./composerDraftStore";
 import { preferredAppChoice } from "./components/launcher/sourceAgent";

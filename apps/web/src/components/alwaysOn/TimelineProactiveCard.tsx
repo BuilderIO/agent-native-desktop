@@ -8,11 +8,10 @@ import {
 import {
   matchWorkspaceAppLink,
   resolveWorkspaceAppPath,
-  type AlwaysOnFeedItemId,
-  type AppCardSpec,
-  type ProactiveCard,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/workspaceAppPath";
+import { type AlwaysOnFeedItemId, type ProactiveCard } from "@t3tools/contracts/alwaysOn";
+import { type AppCardSpec } from "@t3tools/contracts/appCard";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { showWorkspaceAppBesideChat, useWorkspaceAppEntries } from "@agent-native/shell";
 import { useGT, useMessages } from "gt-react";
 import { type ComponentProps, use } from "react";

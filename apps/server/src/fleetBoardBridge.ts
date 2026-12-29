@@ -29,7 +29,7 @@ import {
   normalizeFleetBoardUrl,
   parseFleetBoardJoinCommand,
   planFleetBoardSteerDelivery,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/fleetBoard";
 import * as NodeCrypto from "node:crypto";
 import { lock as lockFile } from "proper-lockfile";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";

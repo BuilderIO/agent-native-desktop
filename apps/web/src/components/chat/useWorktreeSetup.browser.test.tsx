@@ -1,4 +1,4 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useLayoutEffect } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { render } from "../../../test/render";
@@ -20,7 +20,8 @@ function Probe({ environmentId }: { environmentId: EnvironmentId }) {
     ownerKey: "draft",
     activeThread: undefined,
     threadRef: null,
-    serverProjection: null,
+    threadDetailRef: null,
+    runs: [],
     activityRun: null,
     localPreparing: false,
     sendQueuesBehindSetup: false,
