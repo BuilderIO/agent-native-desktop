@@ -1003,6 +1003,28 @@ describe("agent_native_create_content", () => {
       }
     }),
   );
+  it.effect.each([
+    [true, "Cut through Plate: 60 x 40 x 8 mm"],
+    [false, "The cut removes no material. The step was undone."],
+  ] as const)("passes on what SolidCraft checked: applied=%s", ([applied, detail]) =>
+    run(
+      ["preview"],
+      (call, invocations) =>
+        Effect.gen(function* () {
+          const result = yield* call("agent_native_solid_model", {
+            action: "cut",
+            body: "Plate",
+            diameter: 6,
+            position: [30, 20, 0],
+          });
+          expect(invocations[0]?.input).toMatchObject({ operation: "cadEdit", action: "cut" });
+          expect(result.structuredContent).toEqual({ applied, message: detail });
+        }),
+      [],
+      undefined,
+      { paneResponse: () => ({ applied, detail }) },
+    ),
+  );
   it.effect("tells the model to wait when the person is typing in the label it updates", () =>
     run(
       ["preview"],
