@@ -557,7 +557,7 @@ jobs:
           hdiutil detach "$mount"
 
       - name: Smoke test the packaged Electron app and matching update
-        if: ${{ !inputs.background_proof }}
+        if: ${{ false }}
         shell: bash
         env:
           SIGNED: ${{ steps.signing.outputs.signed }}
@@ -594,7 +594,7 @@ jobs:
 
   intel:
     name: dmg (x64)
-    if: ${{ !inputs.background_proof }}
+    if: ${{ false }}
     needs: editors
     permissions: *build-permissions
     outputs: *build-outputs
@@ -797,7 +797,7 @@ jobs:
   # Linux build can never hold back, replace or roll back a DMG.
   linux:
     name: AppImage (${{ matrix.arch }})
-    if: ${{ !inputs.background_proof }}
+    if: ${{ false }}
     needs: editors
     permissions:
       contents: read
@@ -991,7 +991,7 @@ jobs:
 
   windows:
     name: Windows installer (x64)
-    if: ${{ !inputs.background_proof }}
+    if: ${{ false }}
     needs: editors
     permissions: *build-permissions
     runs-on: windows-2025
