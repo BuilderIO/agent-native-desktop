@@ -1,5 +1,6 @@
 import { resolveCustomAppEntry } from "../customApps/resolveCustomAppEntry";
-import { resolveWorkspaceAppPath, type ScopedThreadRef } from "@t3tools/contracts";
+import { resolveWorkspaceAppPath } from "@t3tools/contracts/workspaceAppPath";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { ShellAppEntry } from "@agent-native/shell";
 import type { AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import { mapAtomCommandResult } from "@t3tools/client-runtime/state/runtime";

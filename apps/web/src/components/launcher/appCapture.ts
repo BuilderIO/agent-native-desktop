@@ -7,7 +7,7 @@ import type {
   DesktopAppViewCaptureReply,
   DesktopAppViewCaptureRequest,
   DesktopBridge,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
 import { hasSource, source, type AppViewCaptureErrorCode } from "./sourceClient";

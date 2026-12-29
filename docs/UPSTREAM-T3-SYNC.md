@@ -40,17 +40,6 @@ To preview what the automated sync script would do (clean merge vs. exact confli
 node scripts/sync-upstream.ts --upstream https://github.com/pingdotgg/t3code.git --dry-run
 ```
 
-## Changes brought over early
-
-Delete an entry once the sync that contains it lands.
-
-- **pingdotgg/t3code#63120 (`82b9c81219c`), storage limit only:** the limit on long tool text, in `apps/server/src/orchestration-v2/`.
-  - `toolItemStorage.ts` and its test: take upstream's versions.
-  - `ProviderEventIngestor.ts`: keep our `capProviderItemForStorage` call in place of upstream's `capToolItemForStorage`. `TurnGrants.ts` needs the full input of an open app call.
-  - `EventSink.ts`: keep our two `capEndedAppCall` calls, which shorten app calls the server ends itself.
-  - `ProviderEventIngestor.test.ts`: keep our "stored text" tests.
-  - The "Delete old tool calls" setting was left out. It stays off by default, as upstream has it.
-
 ## Conflict resolution
 
 Use this procedure when resolving upstream drift:
@@ -83,7 +72,7 @@ Use this procedure when resolving upstream drift:
 - [ ] **Trace conflicts back to the shared revision.** Compare each side with the merge base, including renamed files. Keep upstream's implementation when a fix has since arrived in both histories. Retain app-specific behavior at the launcher, app context or driver boundary. Record any remaining core override and the failing case it protects in the PR.
   - For chat, keep the send guard around asynchronous app context reads. Hold a read while typing and pressing Enter again. Reload during an upload in both an existing chat and a new one. Verify the prompt survives, a newer draft wins and removing one environment leaves other drafts alone.
   - For providers, change only the model list during a run, then separately change accounts under the same provider ID. Verify the first turn can finish and that the next turn uses the new account. Exercise local and SSH sign-in, cancellation and retry. Preserve managed executable discovery when adopting an upstream driver.
-  - For SQLite, compare migration names and bodies as well as numbers. Desktop already recorded its own migrations 112–121 and mapped T3's 112–124 to 122–134. Preserve shipped ledger entries, assign fresh IDs to new migrations and update the migration head. Exercise a populated older database, a second open, a missing row and a conflicting entry using disposable copies.
+  - For SQLite, compare migration names and bodies as well as numbers. Desktop reserved 112–121 for its own migrations and mapped T3's 112–185 to 122–195. Both histories include ProjectSettledThreadsIndex, recorded as 170 on Desktop. Preserve shipped ledger entries, assign fresh IDs to new migrations and update the migration head. Exercise a populated older database, a second open, a missing row and a conflicting entry using disposable copies.
 - [ ] **Run local verification before pushing:**
 
   ```bash

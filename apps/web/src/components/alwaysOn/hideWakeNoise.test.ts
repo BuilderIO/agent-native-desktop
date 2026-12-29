@@ -1,4 +1,4 @@
-import { RunId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { ALWAYS_ON_WAKE_MARKER, buildAlwaysOnMentionPrompt } from "@t3tools/shared/alwaysOnPolicy";
 import { describe, expect, it } from "vite-plus/test";
 

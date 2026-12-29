@@ -1,6 +1,7 @@
 import { ModInstallReview } from "./ModInstallReview";
 import { useRouter } from "@tanstack/react-router";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useGT, useMessages } from "gt-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { useComposerDraftStore } from "~/composerDraftStore";

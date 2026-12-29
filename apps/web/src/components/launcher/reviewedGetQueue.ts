@@ -1,11 +1,7 @@
 import { addAgentChatTab, captureAgentChatOrigin } from "~/chatSidebarTabs";
-import {
-  EnvironmentId,
-  ThreadId,
-  MessageId,
-  type ScopedThreadRef,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId, MessageId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type { AnyRouter } from "@tanstack/react-router";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";

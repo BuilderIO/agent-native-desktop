@@ -9,11 +9,10 @@ import {
   type AlwaysOnFeedItem,
   type AlwaysOnFeedItemId,
   type AlwaysOnFeedStatus,
-  ModelSelection,
   ProactiveCard,
-  type ProjectId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   alwaysOnCardPattern,
   alwaysOnRepeatableAction,

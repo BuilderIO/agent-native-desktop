@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useSyncExternalStore } from "react";
 
 export type BuilderSignInPhase = "idle" | "preparing" | "waiting" | "expired";

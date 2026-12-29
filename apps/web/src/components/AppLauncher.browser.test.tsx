@@ -1,5 +1,5 @@
 import "../../test/storeAgent";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
   createRootRoute,
@@ -13,7 +13,7 @@ import { useComposerDraftStore } from "~/composerDraftStore";
 import { copyTabsForNewChat, showThreadTab, useLauncherThreads } from "~/launcherThreadTabs";
 import { SidebarDraftBlock, useSidebarDrafts } from "./sidebar/SidebarDraftBlock";
 import { restoreThreadTab } from "./launcher/ThreadTabs";
-import { MessageId } from "@t3tools/contracts";
+import { MessageId } from "@t3tools/contracts/baseSchemas";
 import { confirmDialogsFor, isConfirmDialogActive } from "../confirmDialog";
 import { DraftId } from "../composerDraftStore";
 import { EditorSuggestions } from "./launcher/overlays/EditorSuggestions";

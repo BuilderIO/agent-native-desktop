@@ -1,4 +1,4 @@
-import type { AppConnectResult } from "@t3tools/contracts";
+import type { AppConnectResult } from "@t3tools/contracts/agentNativeApps";
 import { LABS_ORIGIN, isConnectedWorkspaceOrigin, type ShellAppEntry } from "./appProfile";
 
 export const CATALOG_REFRESH_MS = 10 * 60_000;

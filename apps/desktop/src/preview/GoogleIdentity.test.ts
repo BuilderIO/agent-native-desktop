@@ -19,7 +19,10 @@ vi.mock("electron", () => ({
     getPreferredSystemLanguages: () => [],
   },
   BrowserWindow: {},
-  session: { defaultSession: { setUserAgent: vi.fn() }, fromPartition: vi.fn() },
+  session: {
+    defaultSession: { getUserAgent: () => "Mozilla/5.0 Electron/44.0.0", setUserAgent: vi.fn() },
+    fromPartition: vi.fn(),
+  },
 }));
 
 import { copyGoogleCookies, googleCookieDetails } from "./GoogleIdentity.ts";

@@ -50,6 +50,12 @@ describe("brand and upstream-URL guard (shell + shared packages)", () => {
         NodeFS.readFileSync(NodePath.join(REPO_ROOT, rel), "utf8")
           .split("\n")
           .forEach((line, index) => {
+            // Exact read-side protocol constant for PeerLinks sessions, never displayed.
+            if (
+              rel === "packages/client-runtime/src/accessMatrix.ts" &&
+              line === 'const LINKED_MACHINE_PREFIXES = ["Agent-Native · ", "T3 Code · "];'
+            )
+              return;
             if (UPSTREAM_PATTERNS.some((pattern) => pattern.test(line))) {
               violations.push(`${rel}:${index + 1}: ${line.trim().slice(0, 120)}`);
             }

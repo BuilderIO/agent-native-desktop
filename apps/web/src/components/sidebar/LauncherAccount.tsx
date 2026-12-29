@@ -10,7 +10,7 @@ import {
 } from "@agent-native/shell";
 import { openSyncAccount, watchPersonalLibrary } from "../launcher/personalLibrary";
 import { markStoreStep } from "~/lib/storeMilestones";
-import type { DesktopPreviewAccount } from "@t3tools/contracts";
+import type { DesktopPreviewAccount } from "@t3tools/contracts/ipc";
 import { useGT } from "gt-react";
 import {
   CircleUserRoundIcon,

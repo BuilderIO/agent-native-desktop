@@ -1,10 +1,10 @@
 import {
   DEFAULT_SPEECH_POST_PROCESSING_PROMPT,
   type EnvironmentSpeechPostProcessingRequest,
-  type OrchestrationV2AppThread,
   type SpeechCleanupScope,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/speech";
+import { type OrchestrationV2AppThread } from "@t3tools/contracts/orchestrationV2";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { resolveChatTextModel } from "@t3tools/shared/model";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

@@ -8,7 +8,7 @@ import type {
   LiveAppJob,
   LiveAppMod,
   LiveAppState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
 import { threadSelection, useLauncherThreads } from "~/launcherThreadTabs";
 import { appRestartStartedAt, isAppRestarting, reloadApp } from "./appRestarts";
 import { sourceEditor } from "./editorFeatureRequest";
