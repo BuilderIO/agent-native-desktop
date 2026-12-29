@@ -1,3 +1,4 @@
+import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { shuffled } from "@agent-native/shell/storeShuffle";
 import { StoreVideo, type StoreClip } from "./StoreVideo";
 import { ModAppLabel } from "./ModListing";
@@ -214,6 +215,7 @@ export function StoreTile({
   onSelect,
   triggerRef,
   action,
+  radio = false,
 }: {
   readonly id: string;
   readonly mod?: boolean;
@@ -226,11 +228,28 @@ export function StoreTile({
   readonly cta?: ReactNode;
   readonly ctaVisible?: boolean;
   readonly icon?: ReactNode;
-  readonly onSelect: (trigger: HTMLElement) => void;
+  readonly onSelect?: (trigger: HTMLElement) => void;
   readonly triggerRef?: Ref<HTMLButtonElement> | undefined;
   readonly action?: ReactNode;
+  /** One choice in the surrounding RadioGroup, with `id` as its value. */
+  readonly radio?: boolean;
 }) {
   const dom = useId();
+  const text = (
+    <>
+      <StoreTitle id={`${dom}-name`} className={styles.coverName}>
+        {name}
+      </StoreTitle>
+      {app && (
+        <span className="mt-1 text-xs">
+          <ModAppLabel app={app} />
+        </span>
+      )}
+      <StoreTitle id={`${dom}-pitch`} className={styles.coverPitch}>
+        {pitch}
+      </StoreTitle>
+    </>
+  );
   return (
     <div
       className={cn(styles.tile, video && "group")}
@@ -253,26 +272,27 @@ export function StoreTile({
           ) : (
             icon
           )}
-          <button
-            type="button"
-            ref={triggerRef}
-            className={styles.feature}
-            aria-labelledby={cta ? `${dom}-name ${dom}-action` : `${dom}-name`}
-            aria-describedby={`${dom}-pitch`}
-            onClick={(event) => onSelect(event.currentTarget)}
-          >
-            <StoreTitle id={`${dom}-name`} className={styles.coverName}>
-              {name}
-            </StoreTitle>
-            {app && (
-              <span className="mt-1 text-xs">
-                <ModAppLabel app={app} />
-              </span>
-            )}
-            <StoreTitle id={`${dom}-pitch`} className={styles.coverPitch}>
-              {pitch}
-            </StoreTitle>
-          </button>
+          {radio ? (
+            <RadioPrimitive.Root
+              value={id}
+              className={styles.feature}
+              aria-labelledby={`${dom}-name`}
+              aria-describedby={`${dom}-pitch`}
+            >
+              {text}
+            </RadioPrimitive.Root>
+          ) : (
+            <button
+              type="button"
+              ref={triggerRef}
+              className={styles.feature}
+              aria-labelledby={cta ? `${dom}-name ${dom}-action` : `${dom}-name`}
+              aria-describedby={`${dom}-pitch`}
+              onClick={(event) => onSelect?.(event.currentTarget)}
+            >
+              {text}
+            </button>
+          )}
         </div>
         {cta && (
           <span id={`${dom}-action`} className={ctaVisible ? styles.previewLink : "sr-only"}>

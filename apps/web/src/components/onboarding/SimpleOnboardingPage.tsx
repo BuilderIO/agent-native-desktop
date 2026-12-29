@@ -180,7 +180,6 @@ export function SimpleOnboardingPage({
   const router = useRouter();
   // Standard Apps & Mods installs need no AI. Settings and Welcome keep the plain explore wording.
   const storeFirst = hasDesktopStore() && !onExit;
-  const contentArea = workspaceAreaProps("welcome", 1, gt`Get started`);
   const providers =
     useAtomValue(providersIgnoringCheckedAtAtom(environmentId)) ?? EMPTY_SERVER_PROVIDERS;
   const { providerInstances, defaultModelSelection } = useEnvironmentSettings(
@@ -446,13 +445,19 @@ export function SimpleOnboardingPage({
 
   if (embedded) return body;
 
+  return <WelcomeFrame>{body}</WelcomeFrame>;
+}
+
+/** The window every first-run step fills. */
+export function WelcomeFrame({ children }: { readonly children: ReactNode }) {
+  const gt = useGT();
   return (
     <SidebarInset
-      {...contentArea}
+      {...workspaceAreaProps("welcome", 1, gt`Get started`)}
       role="main"
       className="h-dvh min-h-0 overflow-hidden overscroll-y-none"
     >
-      {body}
+      {children}
     </SidebarInset>
   );
 }

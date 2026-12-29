@@ -1542,8 +1542,9 @@ function installDrawing(origin: string, url: string) {
     });
     mounted.observe(document.body, { subtree: true, childList: true });
   }
-  new IntersectionObserver(([entry]) => {
-    visible = entry?.isIntersecting === true;
+  new IntersectionObserver((entries) => {
+    // An app revealed as its install ends reports hidden and shown together. The last one holds.
+    visible = entries.at(-1)?.isIntersecting === true;
     refresh();
   }).observe(document.documentElement);
   // Opening a file can replace a board without changing the frame URL.

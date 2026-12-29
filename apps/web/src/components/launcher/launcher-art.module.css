@@ -125,6 +125,49 @@
   outline: 2px solid var(--ring);
   outline-offset: 2px;
 }
+.feature[data-checked]::after {
+  box-shadow: 0 0 0 2px var(--primary);
+}
+/* Three choices side by side. Without room for that, each keeps its picture beside the text.
+   Named, because every tile sits in a container of its own. */
+.choiceArea {
+  container: choices / inline-size;
+  width: 100%;
+}
+.choices {
+  display: grid;
+  gap: 16px;
+}
+/* Side by side, a picture's spare height would read as a gap, so each one fills its frame. */
+.choices .media img {
+  height: 100%;
+  object-fit: cover;
+  object-position: left top;
+}
+.choices .heading {
+  align-items: flex-start;
+}
+@container choices (width >= 640px) {
+  .choices {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .choices .cover {
+    padding: 16px;
+  }
+}
+@container choices (width < 640px) {
+  .choices .tile {
+    flex-direction: row;
+  }
+  .choices .picture {
+    align-self: center;
+    width: 38%;
+    border-radius: 13px 0 0 13px;
+  }
+  .choices .cover {
+    padding: 12px 16px;
+  }
+}
 .coverName,
 .coverPitch {
   width: 100%;
