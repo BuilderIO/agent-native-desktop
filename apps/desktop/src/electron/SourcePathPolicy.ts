@@ -1,8 +1,12 @@
 import type { EditorSourceSpec } from "@agent-native/shell/editorSources";
 import { skylineProtectedPaths } from "@agent-native/shell/skylineSource";
 
+// The web client, the server and the packages they share. A file outside apps/web makes the edition
+// build its own server too.
 const t3FilePattern =
-  /^apps\/web\/src\/(?:[\w@+-][\w.@+-]*\/)*[\w@+-][\w.@+-]*\.(?:tsx?|css|json|md)$/;
+  /^(?:apps\/(?:web|server)|packages\/[\w-]+)\/src\/(?:[\w@+-][\w.@+-]*\/)*[\w@+-][\w.@+-]*\.(?:tsx?|css|json|md)$/;
+// A database migration would leave the chat data unreadable to stock T3 after an undo.
+const t3Migrations = /^apps\/server\/src\/persistence\/Migrations(?:\/|\.ts$)/;
 
 const rustAllowedExtensions = /\.(?:rs|html|js|mjs|css|json|svg|wgsl|txt|md)$/;
 const rustBlockedBasenames = new Set(["Cargo.toml", "Cargo.lock", "Trunk.toml", "build.rs"]);
@@ -55,6 +59,7 @@ export function sourcePathAllowed(
       t3FilePattern.test(path) &&
       !parts.includes("node_modules") &&
       name !== "package.json" &&
+      !t3Migrations.test(path) &&
       !path.startsWith("apps/web/src/branding.logic.")
     );
   }
