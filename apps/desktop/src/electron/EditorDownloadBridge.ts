@@ -182,10 +182,9 @@ async function defaultShowErrorBox(title: string, content: string) {
 }
 
 /**
- * Waits until the window is focused, or `"closed"` once it closes or its work is discarded. macOS
- * sends no `focus` event when an attached sheet closes, so the state is polled too. Saves stay
- * queued while the person answers a question about this window's unsaved work. The Dock icon bounces
- * or the taskbar button flashes meanwhile, since the Save window can't show yet.
+ * Waits for focus, or `"closed"` once the window closes or its work is discarded. The `focus` event
+ * alone can't be trusted: macOS skips it when an attached sheet closes, and sends it when the app
+ * comes back with a sheet still up, where a new Save window would never appear or answer.
  */
 function waitForWindowFocus(
   owner: EditorDownloadWindowLike,
@@ -201,23 +200,21 @@ function waitForWindowFocus(
   };
   if (typeof emitter.on !== "function") return Promise.resolve("focused");
   return new Promise((resolve) => {
-    const timer = setInterval(() => {
+    const check = () => {
       if (owner.isDestroyed?.()) done("closed");
       else if (!confirming() && owner.isFocused?.()) done("focused");
-    }, 200);
+    };
+    const timer = setInterval(check, 200);
     const done = (outcome: "focused" | "closed") => {
       clearInterval(timer);
       if (!owner.isDestroyed?.()) owner.flashFrame?.(false);
-      emitter.removeListener?.("focus", onFocus);
+      emitter.removeListener?.("focus", check);
       emitter.removeListener?.("closed", onClosed);
       discarded.removeEventListener("abort", onClosed);
       resolve(outcome);
     };
-    const onFocus = () => {
-      if (!confirming()) done("focused");
-    };
     const onClosed = () => done("closed");
-    emitter.on!("focus", onFocus);
+    emitter.on!("focus", check);
     emitter.on!("closed", onClosed);
     discarded.addEventListener("abort", onClosed);
     if (!owner.isFocused?.()) owner.flashFrame?.(true);
