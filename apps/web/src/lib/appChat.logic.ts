@@ -1,5 +1,6 @@
 import type { DraftId } from "../composerDraftStore";
-import type { EnvironmentId, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 /** The chat an app shows: a sent thread, or a draft that has not been sent yet. */
 export type AppChatRef =

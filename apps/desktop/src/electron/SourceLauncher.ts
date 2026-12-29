@@ -195,7 +195,8 @@ import {
   setT3ShortcutPreference,
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
-import { AppSetting, reviewedCommands } from "@t3tools/contracts";
+import { AppSetting } from "@t3tools/contracts/agentNativeApps";
+import { reviewedCommands } from "@t3tools/contracts/reviewedMods";
 import { plannotatorTextSizeScript } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 import { msg } from "gt-i18n";
 import { CheckpointConflictError, CheckpointUnverifiedError } from "./Checkpoints.ts";
@@ -501,6 +502,7 @@ export const sourceRequest = Schema.Struct({
     "appOpened",
     "localWorkspace",
     "localDraftState",
+    "localCheckImport",
     "localOpenPreview",
     "localPreview",
     "localOpen",
@@ -3842,6 +3844,7 @@ export function createSourceLauncher(
       }
       try {
         const imported = await github.importRepo(repo, revision, {
+          ...(buildThread && { installThread: buildThread }),
           confirmInstall: async (target) => {
             if (revision && !target.isPrivate)
               await verifyPublicGitHubRevision(
@@ -4091,6 +4094,9 @@ export function createSourceLauncher(
             ...(caps?.downloads ? { downloads: true } : {}),
           };
         }
+        case "localCheckImport":
+          await github.assertAllowed(id, true);
+          return {};
         case "localOpenPreview":
         case "localPreview": {
           await github.assertAllowed(id, true);

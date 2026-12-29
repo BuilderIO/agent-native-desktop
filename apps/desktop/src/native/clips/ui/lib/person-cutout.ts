@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import * as Effect from "effect/Effect";
 import type { ImageSegmenter } from "@mediapipe/tasks-vision";
 
 import modelUrl from "./mediapipe/selfie_segmenter.tflite?url&no-inline";

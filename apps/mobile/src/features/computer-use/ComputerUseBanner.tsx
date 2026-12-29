@@ -2,9 +2,8 @@ import { useIsFocused } from "@react-navigation/native";
 import {
   type ComputerUsePendingApproval,
   type ComputerUseSession,
-  type EnvironmentId,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/computerUse";
+import { type EnvironmentId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react-native";
 import { useState } from "react";
 import { Pressable, View } from "react-native";

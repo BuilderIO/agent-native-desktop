@@ -4,19 +4,17 @@ import { shellAppKey, type ShellAppEntry } from "@agent-native/shell";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import type { AnyRouter } from "@tanstack/react-router";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { storeInstallSelection } from "@t3tools/contracts/composerContext";
+import { type EnvironmentId, type MessageId, type RunId } from "@t3tools/contracts/baseSchemas";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
 import {
   ORCHESTRATION_V2_SIGN_IN_REFUSED_FAILURE_CODE,
-  storeInstallSelection,
-  type EnvironmentId,
-  type MessageId,
-  type ModelSelection,
   type OrchestrationV2ProviderFailureClass,
   type OrchestrationV2TurnItem,
-  type InstallRecovery,
-  type ProviderInstanceId,
-  type RunId,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { type InstallRecovery } from "@t3tools/contracts/telemetry";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { formatComposerContextReference } from "@t3tools/shared/composerContextReferences";
 import { msg } from "gt-react";
 import { m } from "~/i18n/messages";
@@ -347,7 +345,7 @@ export async function importForInstall(thread: ScopedThreadRef, repo: string) {
   if (!authorized(session) || session.active !== item) return { status: "declined" as const };
   let detail: string | undefined;
   const result = await cancellableGet(
-    { action: "githubImport", ...session.repository },
+    { action: "githubImport", ...session.repository, buildThread: scopedThreadKey(thread) },
     session.controller.signal,
   ).catch((error: unknown) => {
     detail = formatLauncherError(error, "") || undefined;

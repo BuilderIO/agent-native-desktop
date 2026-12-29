@@ -2,12 +2,12 @@ import { createContext, use, type ReactNode } from "react";
 import { RegistryContext } from "@effect/atom-react";
 import {
   AppActionApprovalId,
-  EnvironmentId,
-  ThreadId,
   type PendingAppActionApproval,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Cause from "effect/Cause";
-import { AsyncResult, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import type { TimelineEntry } from "../../session-logic";
 import { PendingAppApprovals, ThreadAppApprovals } from "./PendingAppApprovals";
 import { describe, expect, it, onTestFinished, vi } from "vite-plus/test";

@@ -4,7 +4,8 @@ import { environmentServerConfigsAtom } from "~/state/server";
 import { primaryEnvironmentIdAtom } from "~/state/primaryEnvironment";
 import { importForInstall, sessionForThread } from "./installSession";
 import { claimModTool } from "./modInstall";
-import { ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import { t3Guest } from "@agent-native/shell/t3Guest";
 import { editorSourceById } from "@agent-native/shell/editorSources";
 import { appControl } from "./liveAppState";
@@ -17,8 +18,11 @@ import { expect, it, onTestFinished, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { StrictMode } from "react";
 import { RegistryContext } from "@effect/atom-react";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
-import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { WorkspaceAppAutomation } from "../preview/WorkspaceAppAutomation";
 import { act, render, stubGlobal } from "../../../test/render";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
@@ -455,6 +459,7 @@ it("continues GitHub import with a newly connected Claude without requiring Sonn
     await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
     expect(source).toHaveBeenCalledWith({
       action: "githubImport",
+      buildThread: expect.stringMatching(/^local:import-/),
       requestId: expect.any(String),
       repo: "Ardour/ardour",
     });
@@ -582,6 +587,7 @@ it.each(["My Apps", "Apps & Mods"])(
       await vi.waitFor(() =>
         expect(source).toHaveBeenCalledWith({
           action: "githubImport",
+          buildThread: expect.stringMatching(/^local:import-/),
           requestId: expect.any(String),
           repo: "example/studio",
         }),
@@ -589,7 +595,14 @@ it.each(["My Apps", "Apps & Mods"])(
       await expect.element(dialog).not.toBeInTheDocument();
       expect(source).not.toHaveBeenCalledWith(expect.objectContaining({ action: "localImport" }));
       expect(source.mock.calls.filter(([request]) => request.action === "githubImport")).toEqual([
-        [{ action: "githubImport", requestId: expect.any(String), repo: "example/studio" }],
+        [
+          {
+            action: "githubImport",
+            requestId: expect.any(String),
+            repo: "example/studio",
+            buildThread: "local:" + send.mock.calls[0]![0].threadId,
+          },
+        ],
       ]);
       expect(start).toHaveBeenCalledOnce();
       expect(start).toHaveBeenCalledWith(
@@ -882,6 +895,7 @@ it("installs the reviewed revision from Community", async () => {
     await vi.waitFor(() =>
       expect(source).toHaveBeenCalledWith({
         action: "githubImport",
+        buildThread: expect.stringMatching(/^local:import-/),
         requestId: expect.any(String),
         repo: listing.repo,
         revision: listing.revision,
@@ -1585,6 +1599,7 @@ it("gets a catalog repository with a connected Builder.io account without asking
     );
     expect(source).toHaveBeenCalledWith({
       action: "githubImport",
+      buildThread: expect.stringMatching(/^local:import-/),
       requestId: expect.any(String),
       repo: "example/studio",
     });
@@ -1622,6 +1637,7 @@ it.each([
       await vi.waitFor(() => expect(start).toHaveBeenCalledOnce());
       expect(source).toHaveBeenCalledWith({
         action: "githubImport",
+        buildThread: expect.stringMatching(/^local:import-/),
         requestId: expect.any(String),
         repo,
       });

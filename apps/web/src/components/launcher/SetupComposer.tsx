@@ -1,6 +1,7 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { AuthOrchestrationOperateScope, type ServerProvider } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { type ServerProvider } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 import { useGT } from "gt-react";
 import { useEffect, useRef, useState, useLayoutEffect, useSyncExternalStore } from "react";
@@ -26,7 +27,7 @@ import {
   type ChatComposerHandle,
   type ChatComposerProps,
 } from "../chat/ChatComposer";
-import { environmentFileAttachmentBytes } from "../chat/composerAttachmentFiles";
+import { environmentFileUploadLimit } from "../chat/composerAttachmentFiles";
 import { ComposerSurface } from "../chat/ComposerSurface";
 import { ExpandedImageDialogHost, openExpandedImagePreview } from "../chat/ExpandedImageDialog";
 import { toastManager } from "../ui/toast";
@@ -118,7 +119,7 @@ function SetupComposer({
   };
   const focus = () => composer.current?.focusAtEnd();
   const canOperate = useEnvironmentScope(environmentId, AuthOrchestrationOperateScope);
-  const limit = environmentFileAttachmentBytes(
+  const limit = environmentFileUploadLimit(
     serverConfig,
     Option.getOrNull(usePreparedConnection(environmentId)),
   );
@@ -158,7 +159,10 @@ function SetupComposer({
               attachmentUploadsCapabilityKnown={!!serverConfig}
               supportsAttachmentUploads={!!serverConfig}
               supportsQuestionAttachments={false}
-              maxFileAttachmentBytes={limit}
+              maxFileAttachmentBytes={limit.maxFileAttachmentBytes}
+              indirectUploadRoute={limit.indirectRoute}
+              threadOwesWork={() => false}
+              onPromptEdit={() => {}}
               routeKind="draft"
               routeThreadRef={scopeThreadRef(environmentId, threadId)}
               multipleModelSelections={null}

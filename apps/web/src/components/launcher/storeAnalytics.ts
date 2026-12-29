@@ -1,4 +1,4 @@
-import type { StoreAppViewSource, StoreTab } from "@t3tools/contracts";
+import type { StoreAppViewSource, StoreTab } from "@t3tools/contracts/telemetry";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { trackDesktopEvent } from "~/lib/analytics";
 import { officialAppSlug } from "./storeLinks";

@@ -1,12 +1,9 @@
 import { cancelledTrial } from "./localModRefresh";
 import { photoFillAccess } from "./photoFillAccess";
 import { plannotatorHint } from "~/lib/plannotatorHint";
+import type { AppManageResult } from "@t3tools/contracts/agentNativeApps";
+import type { ClientTelemetryProperties, DownloadReason } from "@t3tools/contracts/telemetry";
 import { connectionFailure, downloadErrors } from "@agent-native/shell/storeDownload";
-import type {
-  AppManageResult,
-  ClientTelemetryProperties,
-  DownloadReason,
-} from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { CatalogInstall } from "./installSession";
 import {
@@ -551,14 +548,13 @@ export function canLaunch(app: ArtcraftApp) {
 export function localPackage(app: ArtcraftApp) {
   return Boolean(runtime && app.web);
 }
+/** Apps withheld from the Store on purpose. Their links don't resolve either. */
+export function isUnlistedApp(id: string) {
+  return id === skylineApp.id || (isExternalNativeApp({ id }) && !isExternalNativeStoreEnabled(id));
+}
 export function canGet(app: ArtcraftApp) {
   // Keep existing copies openable and removable while these apps are off the Store.
-  if (
-    app.id === mailspringApp.id ||
-    app.id === skylineApp.id ||
-    (isExternalNativeApp(app) && !isExternalNativeStoreEnabled(app.id))
-  )
-    return false;
+  if (app.id === mailspringApp.id || isUnlistedApp(app.id)) return false;
   if (localPackage(app) || opensWebsite(app)) return true;
   if (nativeMailCraft(app.id)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
@@ -586,6 +582,8 @@ type Library = {
 export type LocalApp = ArtcraftApp & {
   buildThread?: string;
   hasPreview?: boolean;
+  githubImport?: boolean;
+  installChat?: boolean;
   localId: string;
   blocked?: boolean;
   isPrivate?: boolean;
@@ -623,6 +621,8 @@ export async function readLocalApps() {
       const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
       if (app.draft && app.hasPreview) entry.hasPreview = true;
       if (app.buildThread) entry.buildThread = app.buildThread;
+      if (app.githubImport) entry.githubImport = true;
+      if (app.installChat) entry.installChat = true;
       if (app.isPrivate) entry.isPrivate = true;
       return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
     });
@@ -1493,6 +1493,7 @@ export async function startImportedApp(
   const stored = await source({ action: "localDraftState", id });
   if (signal?.aborted) return;
   const app = localApp(id, name?.trim() || m(msg("New app")), false);
+  app.githubImport = true;
   if (stored.buildThread) app.buildThread = stored.buildThread;
   if (stored.reviewedUrl) app.hasPreview = true;
   const tab = await loadLocalTab(app);
@@ -1584,15 +1585,18 @@ export function isBlockedLocalApp(error: unknown) {
 
 async function loadLocalTab(app: LocalApp): Promise<Tab> {
   const tab = { app, url: "", version: "" };
-  if (!app.saved && !app.hasPreview) return { ...tab, buildThread: app.buildThread };
   try {
+    if (!app.saved && !app.hasPreview) {
+      if (app.githubImport) await source({ action: "localCheckImport", id: app.localId });
+      return { ...tab, buildThread: app.buildThread };
+    }
     const edition = await localAppEdition(
       app.saved ? "localOpen" : "localOpenPreview",
       app.localId,
     );
     return { ...tab, ...edition };
   } catch (error) {
-    if (!app.saved) {
+    if (!app.saved && app.hasPreview) {
       // Keep in another window retires the preview while My Apps still lists it.
       const current = (await readLocalApps()).find((item) => item.id === app.id);
       if (current?.saved) return loadLocalTab(current);

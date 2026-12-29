@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { EditPhoneApp, ThreadId } from "@t3tools/contracts";
+import { EditPhoneApp } from "@t3tools/contracts/desktopHandoff";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { AnyRouter } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { rememberAppLaunch } from "~/appChatStore";

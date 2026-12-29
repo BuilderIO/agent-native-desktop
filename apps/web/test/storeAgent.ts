@@ -1,5 +1,6 @@
 import { vi } from "vite-plus/test";
-import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { AppInstall } from "../src/components/launcher/installChat";
 
 // Component suites exercise the native claim as a connected provider. The actual

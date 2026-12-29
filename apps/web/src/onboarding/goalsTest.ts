@@ -1,4 +1,4 @@
-import { OnboardingGroup } from "@t3tools/contracts";
+import { OnboardingGroup } from "@t3tools/contracts/telemetry";
 import * as Schema from "effect/Schema";
 
 const GROUP_KEY = "agent-native:onboarding-goals-test";

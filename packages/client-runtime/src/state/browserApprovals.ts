@@ -1,11 +1,11 @@
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
-  WS_METHODS,
   type BrowserApprovalId,
   type BrowserApprovalState,
   type BrowserPendingApproval,
-  type ThreadId,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/browserApproval";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as Atom from "effect/reactivity/Atom";
 
 import type { EnvironmentRegistry } from "../connection/registry.ts";
 import {

@@ -1,5 +1,6 @@
+import { T, useGT, useMessages, Var } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -33,6 +34,8 @@ export function FleetBoardSettings({
   readonly environmentId: EnvironmentId;
   readonly environmentLabel: string | null;
 }) {
+  const gt = useGT();
+  const m = useMessages();
   const statusQuery = useEnvironmentQuery(
     fleetBoardEnvironment.status({ environmentId, input: {} }),
   );
@@ -64,7 +67,7 @@ export function FleetBoardSettings({
   const humanInputId = useId();
 
   const status = statusQuery.data;
-  const preview = resolveFleetBoardJoinPreview(joinInput, actorOverride, humanOverride);
+  const preview = resolveFleetBoardJoinPreview(joinInput, actorOverride, humanOverride, m);
 
   const handleConnect = async (event: FormEvent) => {
     event.preventDefault();
@@ -74,7 +77,7 @@ export function FleetBoardSettings({
     const result = await connectBoard({ environmentId, input: payload });
     setBusyAction(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
-      failureToast("Could not connect to Fleet Board", String(squashAtomCommandFailure(result)));
+      failureToast(gt`Could not connect to Fleet Board`, String(squashAtomCommandFailure(result)));
       return;
     }
     setJoinInput("");
@@ -88,7 +91,7 @@ export function FleetBoardSettings({
     setBusyAction(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       failureToast(
-        "Could not disconnect from Fleet Board",
+        gt`Could not disconnect from Fleet Board`,
         String(squashAtomCommandFailure(result)),
       );
     }
@@ -106,7 +109,7 @@ export function FleetBoardSettings({
     setBusyAction(null);
     if (result._tag === "Failure" && !isAtomCommandInterrupted(result)) {
       failureToast(
-        "Could not update Fleet Board settings",
+        gt`Could not update Fleet Board settings`,
         String(squashAtomCommandFailure(result)),
       );
     }
@@ -117,33 +120,40 @@ export function FleetBoardSettings({
   return (
     <SettingsSection id="fleet-board" title={title}>
       {statusQuery.error ? (
-        <SettingsRow title="Could not load Fleet Board status" description={statusQuery.error} />
+        <SettingsRow
+          title={gt`Could not load Fleet Board status`}
+          description={statusQuery.error}
+        />
       ) : !status ? (
-        <SettingsRow title="Loading Fleet Board status…" role="status" />
+        <SettingsRow title={gt`Loading Fleet Board status…`} role="status" />
       ) : status.state === "disconnected" ? (
         <div className={ITEM_ROW_CLASSNAME}>
           <form onSubmit={(event) => void handleConnect(event)} className="w-full space-y-3">
             <div className="space-y-1">
-              <h3 className="text-sm font-medium text-foreground">Connect to Fleet Board</h3>
+              <h3 className="text-sm font-medium text-foreground">
+                <T>Connect to Fleet Board</T>
+              </h3>
               <p className="text-xs text-muted-foreground">
-                Paste the 1-line{" "}
-                <code className="font-mono text-foreground">
-                  board join &lt;url&gt; &lt;token&gt;
-                </code>{" "}
-                command from <code className="font-mono text-foreground">/agents</code> to stream
-                live provenance, voluntary leases, and milestone chips.
+                <T>
+                  Paste the 1-line{" "}
+                  <code className="font-mono text-foreground">
+                    board join &lt;url&gt; &lt;token&gt;
+                  </code>{" "}
+                  command from <code className="font-mono text-foreground">/agents</code> to stream
+                  live provenance, voluntary leases, and milestone chips.
+                </T>
               </p>
             </div>
             <div className="space-y-2">
               <label htmlFor={joinInputId} className="sr-only">
-                Fleet Board join command
+                <T>Fleet Board join command</T>
               </label>
               <Input
                 id={joinInputId}
                 type="password"
                 autoComplete="off"
                 spellCheck={false}
-                placeholder="board join https://fleet.example.com <token>"
+                placeholder={gt`board join https://fleet.example.com <token>`}
                 value={joinInput}
                 disabled={!canConnect || busyAction !== null}
                 onChange={(event) => setJoinInput(event.target.value)}
@@ -151,7 +161,7 @@ export function FleetBoardSettings({
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <div className="space-y-1">
                   <label htmlFor={actorInputId} className="text-xs text-muted-foreground">
-                    Actor name (optional)
+                    <T>Actor name (optional)</T>
                   </label>
                   <Input
                     id={actorInputId}
@@ -163,11 +173,11 @@ export function FleetBoardSettings({
                 </div>
                 <div className="space-y-1">
                   <label htmlFor={humanInputId} className="text-xs text-muted-foreground">
-                    Human owner (optional)
+                    <T>Human owner (optional)</T>
                   </label>
                   <Input
                     id={humanInputId}
-                    placeholder={preview.humanName ?? "Your name"}
+                    placeholder={preview.humanName ?? gt`Your name`}
                     value={humanOverride}
                     disabled={!canConnect || busyAction !== null}
                     onChange={(event) => setHumanOverride(event.target.value)}
@@ -179,9 +189,15 @@ export function FleetBoardSettings({
               <p className="text-xs text-destructive">{preview.error}</p>
             ) : preview.valid && preview.boardHost ? (
               <p className="text-xs text-muted-foreground">
-                Ready to join{" "}
-                <span className="font-medium text-foreground">{preview.boardHost}</span>
-                {preview.provenancePreview ? ` as ${preview.provenancePreview}` : ""}
+                <T>
+                  Ready to join{" "}
+                  <span className="font-medium text-foreground">
+                    <Var>{preview.boardHost}</Var>
+                  </span>
+                </T>
+                {preview.provenancePreview
+                  ? gt` as ${{ provenance: preview.provenancePreview }}`
+                  : ""}
               </p>
             ) : null}
             <div className="flex items-center justify-end">
@@ -190,7 +206,7 @@ export function FleetBoardSettings({
                 size="xs"
                 disabled={!canConnect || !preview.valid || busyAction !== null}
               >
-                {busyAction === "connect" ? "Connecting…" : "Connect"}
+                {busyAction === "connect" ? gt`Connecting…` : gt`Connect`}
               </Button>
             </div>
           </form>
@@ -202,12 +218,12 @@ export function FleetBoardSettings({
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex min-h-5 items-center gap-1.5">
                   <ConnectionStatusDot
-                    tooltipText={formatFleetBoardStatusLabel(status)}
+                    tooltipText={formatFleetBoardStatusLabel(status, m)}
                     dotClassName={status.state === "connected" ? "bg-success" : "bg-destructive"}
                     pingClassName={null}
                   />
                   <h3 className="text-sm font-medium text-foreground">
-                    {formatFleetBoardStatusLabel(status)}
+                    {formatFleetBoardStatusLabel(status, m)}
                   </h3>
                 </div>
                 <p className="truncate text-xs text-muted-foreground">
@@ -226,15 +242,15 @@ export function FleetBoardSettings({
                     disabled={busyAction !== null}
                     onClick={() => void handleDisconnect()}
                   >
-                    {busyAction === "disconnect" ? "Disconnecting…" : "Disconnect"}
+                    {busyAction === "disconnect" ? gt`Disconnecting…` : gt`Disconnect`}
                   </Button>
                 </div>
               ) : null}
             </div>
           </div>
           <SettingsRow
-            title="Share active worktree paths"
-            description="Include active worktree and owned file paths in Fleet Board presence heartbeats."
+            title={gt`Share active worktree paths`}
+            description={gt`Include active worktree and owned file paths in Fleet Board presence heartbeats.`}
           >
             <Switch
               checked={status.preferences.shareActiveWorktreePaths}
@@ -245,8 +261,8 @@ export function FleetBoardSettings({
             />
           </SettingsRow>
           <SettingsRow
-            title="Share PR and milestone activity"
-            description="Publish concise pull request and milestone chips to linked Fleet Board threads."
+            title={gt`Share PR and milestone activity`}
+            description={gt`Publish concise pull request and milestone chips to linked Fleet Board threads.`}
           >
             <Switch
               checked={status.preferences.sharePullRequestActivity}
@@ -256,9 +272,9 @@ export function FleetBoardSettings({
               }
             />
           </SettingsRow>
-          <SettingsRow title="Let this board message my agents">
+          <SettingsRow title={gt`Let this board message my agents`}>
             <Switch
-              aria-label="Let this board message my agents"
+              aria-label={gt`Let this board message my agents`}
               checked={status.preferences.messagesAllowedSince !== null}
               disabled={!canUpdatePreferences || busyAction !== null}
               onCheckedChange={(checked) => void handleTogglePreference("allowMessages", checked)}

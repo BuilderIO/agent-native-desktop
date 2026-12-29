@@ -1,4 +1,7 @@
-import { GITHUB_SEARCH_TERMS_MAX, type AppGithubSearchAnswer } from "@t3tools/contracts";
+import {
+  GITHUB_SEARCH_TERMS_MAX,
+  type AppGithubSearchAnswer,
+} from "@t3tools/contracts/agentNativeApps";
 import { useGT } from "gt-react";
 import { useId, useState } from "react";
 import { Button } from "../ui/button";

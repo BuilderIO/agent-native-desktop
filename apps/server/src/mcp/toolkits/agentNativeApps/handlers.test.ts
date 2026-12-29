@@ -4,20 +4,17 @@ import * as ConfigProvider from "effect/ConfigProvider";
 import * as ServerSettings from "../../../serverSettings.ts";
 import { describe, expect, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { AppActionApprovalId } from "@t3tools/contracts/agentNativeApps";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import { MessageId, RunId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import {
-  AppActionApprovalId,
-  ComposerContextId,
-  MessageId,
-  RunId,
-  EnvironmentId,
-  OrchestratorMcpFailure,
   PreviewAutomationClientDisconnectedError,
   PreviewAutomationError,
   PreviewAutomationNoAvailableHostError,
   PreviewAutomationTimeoutError,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/previewAutomation";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as DateTime from "effect/DateTime";
@@ -26,7 +23,8 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import { taskOutcome } from "../../../telemetry/TaskOutcome.ts";
 import * as TurnGrants from "../../../agentNativeApps/TurnGrants.ts";
@@ -452,20 +450,17 @@ const run = <A, E>(
         Layer.provide(
           appsOverrides.analytics === undefined
             ? Layer.empty
-            : Layer.succeed(
-                AnalyticsService.AnalyticsService,
-                AnalyticsService.AnalyticsService.of({
-                  isEnabled: Effect.succeed(true),
-                  record: (event, properties) =>
-                    Effect.sync(() => {
-                      appsOverrides.analytics?.(event, { ...properties });
-                      return true;
-                    }),
-                  flush: Effect.void,
-                  recordOwners: () => Effect.void,
-                  recordingConfig: Effect.succeed(null),
-                }),
-              ),
+            : Layer.mock(AnalyticsService.AnalyticsService)({
+                isEnabled: Effect.succeed(true),
+                record: (event, properties) =>
+                  Effect.sync(() => {
+                    appsOverrides.analytics?.(event, { ...properties });
+                    return true;
+                  }),
+                flush: Effect.void,
+                recordOwners: () => Effect.void,
+                recordingConfig: Effect.succeed(null),
+              }),
         ),
         Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-mcp-apps-open-test-" })),
         Layer.provide(NodeServices.layer),

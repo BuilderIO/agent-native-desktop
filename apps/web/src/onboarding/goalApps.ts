@@ -1,5 +1,5 @@
 import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
-import type { OnboardingApp, OnboardingGoal } from "@t3tools/contracts";
+import type { OnboardingApp, OnboardingGoal } from "@t3tools/contracts/telemetry";
 import { msg } from "gt-react";
 
 import { canGet, canLaunch, editors, isAppInstalled } from "~/components/launcher/library";

@@ -1,4 +1,5 @@
-import { ALWAYS_ON_DEFAULT_BOT_ID, resolveWorkspaceAppPath } from "@t3tools/contracts";
+import { ALWAYS_ON_DEFAULT_BOT_ID } from "@t3tools/contracts/alwaysOn";
+import { resolveWorkspaceAppPath } from "@t3tools/contracts/workspaceAppPath";
 import { useWorkspaceAppEntries } from "@agent-native/shell";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
@@ -17,12 +18,8 @@ import { IconInbox } from "@tabler/icons-react";
 import { T, useGT } from "gt-react";
 import { useState } from "react";
 import { useAtomValue } from "@effect/atom-react";
-import type {
-  EnvironmentId,
-  ProviderApprovalDecision,
-  RuntimeRequestId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import { threadEnvironment } from "~/state/threads";
 import { needsYouRequestsAtom } from "~/state/threads";
 import { useOrchestrationCommand } from "~/state/use-orchestration-command";

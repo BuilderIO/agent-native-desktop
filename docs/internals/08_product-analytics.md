@@ -5,6 +5,10 @@ no events to PostHog themselves: the one exception is the Desktop renderer's ses
 (below), which loads `posthog-js` for replay only. PostHog person profiles stay disabled, and
 visiting hosted web without an authenticated connection does not count as product use.
 
+## Consent
+
+Apply the host policy, environment opt-outs and saved telemetry level before delivery. A cached shell environment cannot establish consent while shell discovery is pending. Keep event fields within the selected tier and check the active choice before flushing queued events. Recording requires Full on the client and primary host, plus a separate opt-in.
+
 ## Identity
 
 - **`distinct_id` is the install id.** Both are the hash of a random id persisted in the state
