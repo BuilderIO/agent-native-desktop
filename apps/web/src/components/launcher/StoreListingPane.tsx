@@ -20,6 +20,7 @@ import {
 } from "lucide-react";
 import { requestConfirmDialog } from "~/confirmDialog";
 import { Button } from "../ui/button";
+import { Checkbox } from "../ui/checkbox";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
 import {
@@ -55,6 +56,7 @@ type Draft = {
   digest: string;
   files?: string[] | undefined;
   bundle?: CanonicalModBundlePreview | undefined;
+  includedChanges?: Awaited<ReturnType<typeof source>>["includedChanges"];
   destination?: { account: string; name?: string; repo?: string; path?: string } | undefined;
 } & ({ kind: "app"; app: AppListing } | { kind: "mod"; entry: ProposedMod });
 type Props = { preparing?: boolean; id: string; workspace?: string; close: () => void };
@@ -64,6 +66,7 @@ export function StoreListingPane(props: Props) {
 function Listing({ id, workspace, close, preparing }: Props) {
   const gt = useGT();
   const [draft, setDraft] = useState<Draft | null>();
+  const [combinedDigest, setCombinedDigest] = useState<string>();
   const [updatePending, setUpdatePending] = useState(false);
   const [incomplete, setIncomplete] = useState<IncompleteMod>();
   const [receipt, setReceipt] = useState<ReviewReceipt>();
@@ -127,6 +130,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
             kind: "mod",
             entry: result.modDraft,
             bundle: result.modBundle,
+            includedChanges: result.includedChanges,
             destination: result.destination,
             digest,
           });
@@ -183,6 +187,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
   const createRepo = local && receipt?.status === "approved" && !receipt.repo;
   const appName = editors.find((entry) => entry.id === id)?.name ?? id;
   const isMod = draft?.kind === "mod";
+  const needsConsent = !!draft?.includedChanges && combinedDigest !== draft.digest;
   const publishMod = isMod && !receipt?.repo;
   async function saveDetails(data: FormData) {
     if (busy || !workspace || draft?.kind !== "mod") return;
@@ -210,6 +215,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
           bundle: result.modBundle,
           destination: result.destination,
           digest: result.proposalDigest,
+          includedChanges: draft.includedChanges,
         });
         applyReviewStatus(result);
         setEditingAt(undefined);
@@ -220,7 +226,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
     setOperation(undefined);
   }
   async function exportZip() {
-    if (busy || !workspace || draft?.kind !== "mod") return;
+    if (busy || needsConsent || !workspace || draft?.kind !== "mod") return;
     begin("export");
     setError("");
     try {
@@ -284,7 +290,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
       (isMod && receipt.status === "approved" && !receipt.repo) ||
       createRepo);
   async function submit(button: HTMLButtonElement) {
-    if (!draft || !destination || preparing || busy || !canSubmit) return;
+    if (!draft || !destination || preparing || busy || needsConsent || !canSubmit) return;
     begin("submit");
     setError("");
     try {
@@ -299,7 +305,13 @@ function Listing({ id, workspace, close, preparing }: Props) {
       };
       const next = await submitPublication(
         workspace
-          ? { action: "modPublish", id, workspace, ...consent }
+          ? {
+              action: "modPublish",
+              id,
+              workspace,
+              ...(selectedChange ? { selectedChange } : {}),
+              ...consent,
+            }
           : {
               action: local && !createRepo ? "communityDraft" : "communityPublish",
               id,
@@ -621,6 +633,27 @@ function Listing({ id, workspace, close, preparing }: Props) {
             )}
             {receipt?.reason && <p className="text-sm wrap-anywhere">{receipt.reason}</p>}
 
+            {draft?.includedChanges && !editing && (
+              <div className="space-y-1 text-sm">
+                <label className="flex items-center gap-2 font-medium">
+                  <Checkbox
+                    checked={!needsConsent}
+                    disabled={busy}
+                    onCheckedChange={(checked) =>
+                      setCombinedDigest(checked ? draft.digest : undefined)
+                    }
+                  />
+                  {gt`Include these changes together`}
+                </label>
+                <ul className="ms-6 text-xs text-muted-foreground">
+                  {draft.includedChanges.map(({ id: changeId, savedAt, files }) => (
+                    <li key={changeId} className="wrap-anywhere">
+                      {new Date(savedAt).toLocaleString()} · {files.join(", ")}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {repo ? (
               <PublishedLink
                 repo={repo}
@@ -628,7 +661,9 @@ function Listing({ id, workspace, close, preparing }: Props) {
                 path={publishedPath}
                 status={state}
                 isMod={isMod}
-                onExportZip={isMod && workspace ? () => void exportZip() : undefined}
+                onExportZip={
+                  isMod && workspace && !needsConsent ? () => void exportZip() : undefined
+                }
                 exporting={operation === "export"}
               />
             ) : (
@@ -661,7 +696,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                       <Button
                         variant="outline"
                         size="multiline"
-                        disabled={preparing || busy}
+                        disabled={preparing || busy || needsConsent}
                         onClick={() => void exportZip()}
                       >
                         {operation === "export" ? <Spinner /> : <DownloadIcon />}
@@ -671,7 +706,7 @@ function Listing({ id, workspace, close, preparing }: Props) {
                     {canSubmit && (
                       <Button
                         size="multiline"
-                        disabled={preparing || busy}
+                        disabled={preparing || busy || needsConsent}
                         onClick={(event) => void submit(event.currentTarget)}
                       >
                         {operation === "submit" ? (

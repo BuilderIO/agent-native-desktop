@@ -274,7 +274,13 @@ it("starts publication for only the current authored change, leaving older versi
     if (stage === "update") return { updatePending: true };
     if (stage === "screenshots") return { incompleteMod: { missingScreenshots: [2] } };
     return {
-      proposalDigest: "a".repeat(64),
+      proposalDigest: (stage === "changed" ? "c" : "a").repeat(64),
+      ...(stage !== "ready" && {
+        includedChanges: [
+          { id: "canvas", savedAt: "2026-01-01T12:01:00Z", files: ["Canvas.tsx"] },
+          { id: "palette", savedAt: "2026-01-01T12:02:00Z", files: ["Palette.tsx"] },
+        ],
+      }),
       destination: { account: "a".repeat(64), repo: "example/mods" },
       modDraft: {
         mod: { app: id, base: "a".repeat(40), patch: "-light\n+dark" },
@@ -331,6 +337,30 @@ it("starts publication for only the current authored change, leaving older versi
     const publish = page.getByRole("button", { name: "Publish on GitHub" });
     await expect.element(publish).toBeVisible();
     await expect.element(publish).toBeEnabled();
+    stage = "combined";
+    await review();
+    const check = page.getByRole("checkbox", { name: "Include these changes together" });
+    await expect.element(check).toBeVisible();
+    await expect.element(page.getByText(/Canvas.tsx/)).toBeVisible();
+    await expect.element(page.getByText(/Palette.tsx/)).toBeVisible();
+    const zip = page.getByRole("button", { name: "Export ZIP" });
+    await expect.element(zip).toBeDisabled();
+    await expect.element(publish).toBeDisabled();
+    await check.click();
+    await expect.element(publish).toBeEnabled();
+    await zip.click();
+    expect(source).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "modExportZip",
+        selectedChange: digest,
+        reviewedDigest: "a".repeat(64),
+      }),
+    );
+    stage = "changed";
+    await review();
+    await expect.element(check).not.toBeChecked();
+    await expect.element(publish).toBeDisabled();
+    await page.screenshot({ path: "test-results/history-bundle.png" });
     const requests = source.mock.calls.map(([request]) => request);
     for (const request of requests.filter((request) => request.action === "modProposal"))
       expect(request.selectedChange).toBe(digest);

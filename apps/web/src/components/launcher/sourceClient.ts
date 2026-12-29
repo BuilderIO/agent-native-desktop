@@ -526,6 +526,7 @@ type Reply = Partial<SourceStatus> & {
   /** localSave kept a new version rather than the one already saved. */
   changed?: boolean;
   modDraft?: ProposedMod;
+  includedChanges?: { id: string; savedAt: string; files: string[] }[];
   modBundle?: CanonicalModBundlePreview;
   exported?: boolean;
   proposalDigest?: string;

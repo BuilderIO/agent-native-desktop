@@ -40,10 +40,10 @@ export function PublishMod({
             "First use app_open_publish_mod with " +
               JSON.stringify({ app: id }) +
               " to check the local listing.",
-            "Read .agent-native-mod-guide.md in the returned workspace. Prepare ONLY the saved change with history sha256 " +
+            "Read .agent-native-mod-guide.md in the returned workspace. Start with only the saved change with history sha256 " +
               digest +
               ".",
-            "If it is missing or ambiguous ask first. Keep unrelated changes and unsaved edits out. Use only synthetic screenshots, never personal data.",
+            "If it is missing or ambiguous ask first. If validation shows a dependency, name the required edits and ask before combining them. If agreed, keep the selected change and add only the agreed entries to listing.json, then validate again. Keep unrelated changes and unsaved edits out. Use only synthetic screenshots, never personal data.",
             "Validate with app_open_publish_mod again and briefly explain the next step. Do not commit, upload, submit or publish.",
           ].join(" "),
         undefined,

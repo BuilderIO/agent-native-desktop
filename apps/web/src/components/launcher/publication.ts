@@ -9,6 +9,7 @@ type Submission = {
   id: string;
   workspace?: string;
   reviewedDigest: string;
+  selectedChange?: string;
   account: string;
   repo?: string;
   modPath?: string;
