@@ -290,11 +290,18 @@ it.each([
 );
 
 it.each([
-  ["zen", "Zen Browser", "compact-sidebar", "Compact sidebar", "Ask across tabs"],
-  ["brave", "Brave Browser", "vertical-tabs", "Vertical tabs", "Compare selected tabs"],
+  ["zen", "Zen Browser", "compact-sidebar", "Compact sidebar", "ask-my-tabs", "Ask across tabs"],
+  [
+    "brave",
+    "Brave Browser",
+    "vertical-tabs",
+    "Vertical tabs",
+    "compact-chrome",
+    "Compact tabs and bookmarks",
+  ],
 ] as const)(
   "does not offer withheld %s mods to someone who has not turned them on",
-  async (id, name, slug, label, withheld) => {
+  async (id, name, slug, label, withheldId, withheld) => {
     source.mockReset();
     source.mockResolvedValue({
       nativeExternal: {
@@ -305,7 +312,7 @@ it.each([
         canRollbackEdit: false,
         mods: [
           { id: slug, enabled: false },
-          { id: "ask-my-tabs", enabled: false },
+          { id: withheldId, enabled: false },
         ],
       },
     });

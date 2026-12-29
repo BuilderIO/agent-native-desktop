@@ -176,6 +176,7 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
       expect(modIds).toEqual(
         expect.arrayContaining([
           "figcraft-explode-layers",
+          "brave-ask-my-tabs",
           "compositor-compare-edits",
           "rustyfiles-compare-folders",
           "codeedit-review-changes",
@@ -194,7 +195,6 @@ it.layer(NodeServices.layer)("Desktop Store catalog", (it) => {
         "zen-snooze-tabs",
         "zen-link-scrolling",
         "zen-smart-history",
-        "brave-ask-my-tabs",
         "zen-little-browser",
         "zen-command-center",
         "brave-command-center",

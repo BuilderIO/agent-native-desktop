@@ -534,7 +534,6 @@ it("keeps Featured app-only and shows Popular mods with their app icons below th
   const popular = screen.getByRole("region", { name: "Popular mods" });
   await expect.element(popular).toBeVisible();
   expect(popular.element().querySelector('[data-mod^="zen-"]')).toBeNull();
-  expect(popular.element().querySelector('[data-mod="brave-ask-my-tabs"]')).toBeNull();
   expect(popular.element().querySelectorAll("article [data-mod]")).toHaveLength(2);
   const tile = popular.element().querySelector('[data-mod="memos-carry-unfinished"]')!;
   // The app's icon sits on the corner of the mod's own icon, beside the name.

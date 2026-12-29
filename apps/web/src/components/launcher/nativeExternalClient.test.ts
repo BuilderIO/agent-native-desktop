@@ -115,7 +115,6 @@ it("matches all enabled native app and mod IDs to the desktop installer", async 
 });
 
 const retired = [
-  "brave:ask-my-tabs",
   "brave:clean-toolbar",
   "brave:compact-chrome",
   "brave:vertical-tabs",
@@ -168,6 +167,6 @@ it("withholds retired and unavailable offers from discovery while keeping them f
     ).not.toContain(mod);
   }
   expect(nativeExternalDiscoveryMods("zen")).toEqual([]);
-  expect(nativeExternalDiscoveryMods("brave")).toEqual([]);
+  expect(nativeExternalDiscoveryMods("brave").map((mod) => mod.id)).toEqual(["ask-my-tabs"]);
   expect(nativeExternalDiscoveryMods("zed").map((mod) => mod.id)).toContain("cursor-mode");
 });
