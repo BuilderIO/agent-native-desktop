@@ -53,9 +53,8 @@ export function installGuestLinks() {
   };
 }
 
-// Only this guest's focused main frame, immediately after local input. Never
-// grant clipboard reads, background writes or permissions to other local tabs.
-export function configureGuestWrites(contents: WebContents, origin: string, standalone = false) {
+// T3 can notify in the background. Clipboard writes also require recent focused input.
+export function configureGuestWrites(contents: WebContents, origin: string) {
   let until = 0;
   contents.on("before-mouse-event", (_event, input) => {
     if (input.type === "mouseUp" && input.button === "left") until = performance.now() + 1000;
@@ -76,26 +75,25 @@ export function configureGuestWrites(contents: WebContents, origin: string, stan
     details: { isMainFrame: boolean; requestingUrl?: string },
   ) {
     return (
-      permission === "clipboard-sanitized-write" &&
       sender === contents &&
       details.isMainFrame &&
-      performance.now() < until &&
       !contents.isDestroyed() &&
-      contents.isFocused() &&
       URL.parse(contents.getURL())?.origin === origin &&
       !!details.requestingUrl &&
-      URL.parse(details.requestingUrl)?.origin === origin
+      URL.parse(details.requestingUrl)?.origin === origin &&
+      (permission === "notifications" ||
+        (permission === "clipboard-sanitized-write" &&
+          performance.now() < until &&
+          contents.isFocused()))
     );
   }
   contents.session.setPermissionCheckHandler(
     (sender, permission, requestingOrigin, details) =>
-      (standalone && permission === "notifications") ||
-      (URL.parse(requestingOrigin)?.origin === origin && allowed(sender, permission, details)),
+      URL.parse(requestingOrigin)?.origin === origin && allowed(sender, permission, details),
   );
   contents.session.setPermissionRequestHandler((sender, permission, answer, details) => {
-    if (standalone && permission === "notifications") return answer(true);
     const grant = allowed(sender, permission, details);
-    if (grant) until = 0;
+    if (grant && permission === "clipboard-sanitized-write") until = 0;
     answer(grant);
   });
 }
