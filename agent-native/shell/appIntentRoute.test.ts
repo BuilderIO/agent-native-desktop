@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { AppIntentRouteResult } from "@t3tools/contracts";
+import type { AppIntentRouteResult } from "@t3tools/contracts/agentNativeApps";
 
 import {
   planRouteResult,

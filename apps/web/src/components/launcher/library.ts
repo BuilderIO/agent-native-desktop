@@ -1,12 +1,9 @@
 import { cancelledTrial } from "./localModRefresh";
 import { photoFillAccess } from "./photoFillAccess";
 import { plannotatorHint } from "~/lib/plannotatorHint";
+import type { AppManageResult } from "@t3tools/contracts/agentNativeApps";
+import type { ClientTelemetryProperties, DownloadReason } from "@t3tools/contracts/telemetry";
 import { connectionFailure, downloadErrors } from "@agent-native/shell/storeDownload";
-import type {
-  AppManageResult,
-  ClientTelemetryProperties,
-  DownloadReason,
-} from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { CatalogInstall } from "./installSession";
 import {

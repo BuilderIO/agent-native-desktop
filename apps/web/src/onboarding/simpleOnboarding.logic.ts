@@ -2,13 +2,15 @@ import {
   BUILDER_PROVIDER_INSTANCE_ID,
   defaultInstanceIdForDriver,
   ProviderDriverKind,
-  type ModelSelection,
-  type ProviderAuthState,
-  type ProviderInstallState,
   type ProviderInstanceConfig,
   type ProviderInstanceId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  type ProviderAuthState,
+  type ProviderInstallState,
+} from "@t3tools/contracts/providerSetup";
+import { type ServerProvider } from "@t3tools/contracts/server";
 
 import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 import { availableModelSelection } from "../lib/chatThreadActions";

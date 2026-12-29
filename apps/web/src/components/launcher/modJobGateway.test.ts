@@ -16,7 +16,7 @@ vi.mock("@t3tools/client-runtime/state/runtime", () => ({ runAtomCommand: comman
 vi.mock("~/state/entities", () => ({ readThreadShell: shell, readThreadShells: shells }));
 vi.mock("~/lib/utils", () => ({ newThreadId: () => "job", newMessageId: () => "message" }));
 vi.mock("../../rpc/atomRegistry", async () => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   return {
     appAtomRegistry: {
       get: (atom: string) => (atom === "providers" ? providers() : DEFAULT_SERVER_SETTINGS),
@@ -152,7 +152,8 @@ it.each([
   "pending approval",
   "held queue",
 ] as const)("selects a scoped mod chat without changing the source (%s)", async (state) => {
-  const { EnvironmentId, ThreadId, ProviderInstanceId } = await import("@t3tools/contracts");
+  const { EnvironmentId, ThreadId } = await import("@t3tools/contracts/baseSchemas");
+  const { ProviderInstanceId } = await import("@t3tools/contracts/providerInstance");
   const { rememberAppLaunch, rememberThreadLayout, markChatTabClosed } =
     await import("~/appChatStore");
   const { useComposerDraftStore } = await import("~/composerDraftStore");

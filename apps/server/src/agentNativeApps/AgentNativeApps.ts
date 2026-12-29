@@ -11,11 +11,10 @@ import {
   AppCatalogRow,
   type AppConnectResult,
   type WorkspaceAppPaneContext,
-  type ProviderInteractionMode,
-  type OrchestrationV2ConversationMessage,
-  type ProviderDriverKind,
-  type RuntimeMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { type ProviderInteractionMode, type RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { type OrchestrationV2ConversationMessage } from "@t3tools/contracts/orchestrationV2";
+import { type ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import {
   sessionPaneWorkspace,
   DESKTOP_ORIGIN_ALLOWLIST,
@@ -46,8 +45,8 @@ import {
   type AppIntentRouteInput,
   type AppIntentRouteResult,
   type PendingAppActionApproval,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/agentNativeApps";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { appActionAsksThePerson, appToolIsUndeclaredWrite } from "./appActionApproval.ts";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

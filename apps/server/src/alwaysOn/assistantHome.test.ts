@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import { AlwaysOnError, type AlwaysOnSkillId } from "@t3tools/contracts";
+import { AlwaysOnError, type AlwaysOnSkillId } from "@t3tools/contracts/alwaysOn";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";

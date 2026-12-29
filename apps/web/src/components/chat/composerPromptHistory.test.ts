@@ -1,10 +1,5 @@
-import {
-  ComposerContextId,
-  type ComposerContextKind,
-  EnvironmentId,
-  ScheduledTaskId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { ComposerContextId, type ComposerContextKind } from "@t3tools/contracts/composerContext";
+import { EnvironmentId, ScheduledTaskId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   formatComposerContextReference,
   threadContextRecord,
@@ -17,7 +12,7 @@ import {
   stepComposerPromptHistory,
   type ComposerPromptHistoryPosition,
 } from "./composerPromptHistory";
-import { environmentContextRecord } from "../../lib/composerContextRecords";
+import { environmentContextRecord } from "@t3tools/shared/composerContextReferences";
 import { DROPPED_APP_VIEW_NOTE, isDroppedAppView } from "../../lib/appViewContext";
 
 // A record shaped like one the composer makes when an app item is dragged in.
@@ -68,6 +63,28 @@ describe("recallableComposerPrompt", () => {
     expect(recallableComposerPrompt(`Fix\n${bigDiff}`)).toBe("Fix");
     const example = "Use <review_comment>example</review_comment>";
     expect(recallableComposerPrompt(example)).toBe(example);
+  });
+
+  it("strips appended context blocks back to the text the user wrote", () => {
+    const terminal = (line: number) =>
+      `<terminal_context>\n- shell line ${line}:\n  okay\n</terminal_context>`;
+    const kept = `Why does this fail?\n${terminal(1)}\nIs it the shell?`;
+    expect(recallableComposerPrompt(`${kept}\n\n${terminal(4)}`)).toBe(kept);
+    expect(
+      recallableComposerPrompt(`Explain @shell:4 now\n\n${terminal(4)}\n\n${terminal(7)}`),
+    ).toBe("Explain now");
+    for (const [sent, expected] of [
+      ["version @shell:4.5", "version @shell:4.5"],
+      ["请看@shell:4", "请看@shell:4"],
+      ["see @shell:4px and @shell:4", "see @shell:4px and"],
+      ["Check @shell:4.", "Check."],
+    ]) {
+      expect(recallableComposerPrompt(`${sent}\n\n${terminal(4)}`)).toBe(expected);
+    }
+    const inline = "Write <preview_annotation>\na\n</preview_annotation> or <preview_annotation>";
+    expect(recallableComposerPrompt(`${inline}\nb\n</preview_annotation>`)).toBe(
+      `${inline}\nb\n</preview_annotation>`,
+    );
   });
 });
 

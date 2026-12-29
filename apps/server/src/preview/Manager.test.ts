@@ -1,7 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it } from "@effect/vitest";
-import { type PreviewEvent, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PreviewEvent } from "@t3tools/contracts/preview";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -66,6 +67,8 @@ it.layer(layer)("PreviewManager", (it) => {
       const collector = yield* collectEvents;
       const opened = yield* manager.open({ threadId, runtime: "server", reveal: false });
       yield* manager.requestReveal({ threadId, tabId: opened.tabId, force: true });
+      yield* manager.setAgentWorking({ threadId, tabId: opened.tabId, working: true });
+      expect((yield* manager.list({ threadId })).sessions[0]?.agentWorking).toBe(true);
       const first = (yield* manager.list({ threadId })).sessions[0];
       expect(first?.reveal).toBe(true);
       expect(first?.revealRequest?.force).toBe(true);

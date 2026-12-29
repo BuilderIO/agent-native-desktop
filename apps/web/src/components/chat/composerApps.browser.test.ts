@@ -4,7 +4,7 @@ import {
   messageAppChipEntries,
   workspaceAppEntries,
 } from "@agent-native/shell";
-import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { expect, it, vi } from "vite-plus/test";
 import { confirmDialogsFor, resetConfirmDialogForTests } from "../../confirmDialog";
 import { recallComposerMessage } from "./composerPromptHistory";

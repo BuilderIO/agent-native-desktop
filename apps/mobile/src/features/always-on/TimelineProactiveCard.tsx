@@ -1,10 +1,10 @@
 import type {
   AlwaysOnFeedActionInput,
   AlwaysOnFeedItem,
-  AppCardSpec,
   ProactiveCard,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/alwaysOn";
+import type { AppCardSpec } from "@t3tools/contracts/appCard";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   alwaysOnConnectionDestination,
   isSlackThreadPath,

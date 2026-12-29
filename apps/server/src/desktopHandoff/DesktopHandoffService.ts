@@ -14,7 +14,7 @@ import {
   type DesktopHandoffReviewSummary,
   type DesktopHandoffSnapshot,
   type DesktopHandoffStatusReport,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/desktopHandoff";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

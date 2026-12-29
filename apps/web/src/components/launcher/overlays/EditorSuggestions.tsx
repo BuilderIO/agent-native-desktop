@@ -19,7 +19,7 @@ import {
   type ComposerThreadTarget,
 } from "~/composerDraftStore";
 import { isModContext } from "~/lib/appViewContext";
-import { removeInlineContextReference } from "~/lib/composerContextReferences";
+import { removeInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { Button } from "~/components/ui/button";
 import type { ChatMessage } from "~/types";
 import { isLocalApp, toggleDrawer, useLibrary } from "../library";

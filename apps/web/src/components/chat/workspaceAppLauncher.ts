@@ -1,5 +1,5 @@
 import type { ShellAppEntry } from "@agent-native/shell";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { createContext, useContext } from "react";
 
 /**

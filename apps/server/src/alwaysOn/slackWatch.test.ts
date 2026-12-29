@@ -1,7 +1,7 @@
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
-import { AlwaysOnError } from "@t3tools/contracts";
+import { AlwaysOnError } from "@t3tools/contracts/alwaysOn";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 

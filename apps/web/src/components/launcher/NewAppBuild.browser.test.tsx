@@ -1,4 +1,4 @@
-import { ProjectId } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import { renderLocalApp } from "./localAppLauncher.testkit";
 import { createNewApp } from "./library";
 import type { AppRouter } from "~/router";
