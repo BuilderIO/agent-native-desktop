@@ -36,6 +36,9 @@ export const ClientTelemetryEventName = Schema.Literals([
   "desktop.mod.action",
   "desktop.mod.custom_action",
   "desktop.mod.waitlist_submitted",
+  "desktop.store.viewed",
+  "desktop.store.app_viewed",
+  "desktop.store.searched",
   "desktop.publish_app.clicked",
   "desktop.publish_mod.clicked",
   "desktop.publish_app.completed",
@@ -53,6 +56,22 @@ export const PublishIntentEntry = Schema.Literals([
   "mod_draft_review",
 ]);
 export type PublishIntentEntry = typeof PublishIntentEntry.Type;
+
+export const StoreTab = Schema.Literals(["discover", "apps", "mods", "community", "installed"]);
+export type StoreTab = typeof StoreTab.Type;
+
+/** What a person clicked to reach an app's Store page. */
+export const StoreAppViewSource = Schema.Literals([
+  "featured",
+  "highlight",
+  "list",
+  "search",
+  "related",
+  "my_apps",
+  "chat",
+  "link",
+]);
+export type StoreAppViewSource = typeof StoreAppViewSource.Type;
 
 export const DownloadReason = Schema.Literals([
   "dns",
@@ -95,6 +114,8 @@ export const ClientTelemetryProperties = Schema.Struct({
   action: Schema.optionalKey(bounded(64)),
   outcome: Schema.optionalKey(bounded(32)),
   source: Schema.optionalKey(bounded(64)),
+  storeTab: Schema.optionalKey(StoreTab),
+  foundApps: Schema.optionalKey(Schema.Boolean),
   pinned: Schema.optionalKey(Schema.Boolean),
   durationMs: Schema.optionalKey(NonNegativeNumber),
   errorCategory: Schema.optionalKey(bounded(64)),

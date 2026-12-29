@@ -106,6 +106,8 @@ import { featuredMods, inlineModIds } from "./storeModPromos";
 import { ModListing } from "./ModListing";
 import { ModArtwork, modVideo } from "./ModArtwork";
 import { splitHighlights } from "./storeMix";
+import type { StoreTab } from "@t3tools/contracts/telemetry";
+import { trackStoreAppView, useStoreBrowsingAnalytics } from "./storeAnalytics";
 import { storeCollections, storeId } from "./storeCollections";
 import { compactAppName } from "@agent-native/shell/appNames";
 import { StoreAppPromo, StoreAppRow, AppShowcase } from "./StorePreview";
@@ -179,7 +181,6 @@ type Props = {
   readonly onOpenMods: () => void;
 };
 type App = ArtcraftApp | ShellAppEntry;
-type StoreTab = "discover" | "apps" | "mods" | "community" | "installed";
 type StoreSort = "category" | "popular" | "name";
 type RelatedOrigin = { id: string; top: number; target: string };
 type ModPromo = { appId: string; listingId: string };
@@ -890,6 +891,13 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     const app = catalog.entries.find((item) => item.catalogId === id);
     return app ? { id, unavailable: app } : null;
   });
+  const [arrival] = useState(() => {
+    if (!requestedDetail || !selection) return null;
+    const app = "unavailable" in selection ? selection.unavailable : selection;
+    // Featured apps in New chat and app chips in a message ask by ID. Links carry a tab.
+    const source = typeof requestedDetail === "string" ? ("chat" as const) : ("link" as const);
+    return { id: storeId(app), source };
+  });
   // A link from elsewhere (the New chat Store preview) opens this app's page first.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the request is consumed once the page that honors it has mounted
   useEffect(() => {
@@ -910,6 +918,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   const related = useRef<RelatedOrigin[]>(modalReturn?.related ?? []);
   const returning = useRef<RelatedOrigin | undefined>(undefined);
   function showRelated(from: ArtcraftApp, to: ArtcraftApp) {
+    trackStoreAppView(to.id, "related");
     related.current.push({ id: from.id, target: to.id, top: scroller.current?.scrollTop ?? 0 });
     setMod(undefined);
     setSelection(to);
@@ -929,6 +938,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     setMod(undefined);
     setPromo(undefined);
     setSelection(app);
+  }
+  function viewApp(app: App, trigger?: HTMLElement, promo?: "featured" | "highlight") {
+    trackStoreAppView(storeId(app), query ? "search" : inStore ? (promo ?? "list") : "my_apps");
+    setDetail(app, trigger);
   }
   const detail =
     selection && "appId" in selection
@@ -1141,6 +1154,12 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
           query,
           describeApp,
         );
+  useStoreBrowsingAnalytics({
+    tab: inStore ? tab : undefined,
+    query,
+    foundApps: searchApps.length > 0,
+    arrival,
+  });
   const suggestions =
     !inStore && query
       ? rankStore<App>(
@@ -1258,7 +1277,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     } else if (library.installed[app.id]) {
       requestGuestFrameFocus(app.id);
       void acquire(app, isAppTab(app.id) || isExternalNativeApp(app) ? "storeOpen" : "open");
-    } else setDetail(app);
+    } else viewApp(app);
   }
   function workspaceAction(app: ShellAppEntry, prominent = false) {
     return (
@@ -1310,10 +1329,10 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
         }
         onSelect={(trigger) => {
           if ("appId" in app) {
-            if (workspaceDetails) setDetail(app, trigger);
+            if (workspaceDetails) viewApp(app, trigger);
             else if (inMyApps(app)) open(app);
           } else if (isLocalApp(app)) open(app);
-          else setDetail(app, trigger);
+          else viewApp(app, trigger);
         }}
       >
         {"appId" in app ? (
@@ -1552,7 +1571,9 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       <StoreAppPromo
         key={key(app)}
         app={app}
-        onSelect={(trigger) => setDetail(app, trigger)}
+        onSelect={(trigger) =>
+          viewApp(app, trigger, picks.includes(app) ? "featured" : "highlight")
+        }
         action={<AppAction app={app} reviewed={reviewed} />}
       />
     );
