@@ -1,5 +1,6 @@
 // oxlint-disable effecttsgo/global-timers -- Per-request deadline on an Electron view callback, outside any Effect fiber.
 import { observeLabsSession } from "./LabsSession.ts";
+import type { CommunityTransport } from "./CommunityApps.ts";
 import type { Session } from "electron";
 import { LABS_ORIGIN } from "@agent-native/shell/appProfile";
 import type { TeamHttpResponse, TeamTransport } from "./TeamModClient.ts";
@@ -11,6 +12,28 @@ const FIRST_PARTY_PAGE = `${LABS_ORIGIN}/dispatch/_agent-native/auth/session`;
 const WORLD_ID = 1002;
 const TIMEOUT_MS = 20_000;
 
+type LabsService = "team" | "personal" | "community";
+const basePaths = {
+  team: TEAM_MODS_PATH,
+  personal: "/dispatch/_agent-native/personal-apps",
+  community: "",
+};
+type GetSession = () => Promise<Session>;
+type CreateView = (session: Session) => { readonly webContents: Electron.WebContents };
+
+export function labsView(WebContentsView: typeof Electron.WebContentsView): CreateView {
+  return (session) =>
+    new WebContentsView({
+      webPreferences: {
+        session,
+        sandbox: true,
+        contextIsolation: true,
+        nodeIntegration: false,
+        javascript: false,
+      },
+    });
+}
+
 /** The one expression that runs inside the page. Everything variable is JSON, never concatenated code. */
 export function teamFetchScript(
   request: {
@@ -19,7 +42,7 @@ export function teamFetchScript(
     readonly headers: Readonly<Record<string, string>>;
     readonly body?: unknown;
   },
-  personal = false,
+  service: LabsService = "team",
 ): string {
   const init = {
     method: request.method,
@@ -29,7 +52,7 @@ export function teamFetchScript(
     cache: "no-store",
     ...(request.body === undefined ? {} : { body: JSON.stringify(request.body) }),
   };
-  return `fetch(${JSON.stringify(`${personal ? "/dispatch/_agent-native/personal-apps" : TEAM_MODS_PATH}${request.path}`)},${JSON.stringify(init)}).then(async r=>({status:r.status,text:(await r.text()).slice(0,4194304)}))`;
+  return `fetch(${JSON.stringify(`${basePaths[service]}${request.path}`)},${JSON.stringify(init)}).then(async r=>({status:r.status,text:(await r.text()).slice(0,4194304)}))`;
 }
 
 function parse(text: string): unknown {
@@ -40,17 +63,73 @@ function parse(text: string): unknown {
   }
 }
 
+export function createLabsTeamTransport(
+  getSession: GetSession,
+  createView: CreateView,
+  personal = false,
+): TeamTransport {
+  return labsTransport(getSession, createView, personal ? "personal" : "team");
+}
+
+export function createCommunityTransport(
+  getSession: GetSession,
+  createView: CreateView,
+): CommunityTransport {
+  const signedIn = labsTransport(getSession, createView, "community");
+  return async ({ method, path, headers, body }) => {
+    const url = new URL("/dispatch" + path, LABS_ORIGIN);
+    if (
+      ![
+        "/dispatch/_agent-native/community-apps",
+        "/dispatch/_agent-native/community-apps/report",
+        "/dispatch/_agent-native/community-apps/revocations",
+        "/dispatch/_agent-native/community-mod-review",
+        "/dispatch/_agent-native/community-mod-review/report",
+        "/dispatch/_agent-native/community-mod-review/revocations",
+      ].includes(url.pathname)
+    )
+      throw new Error("Unknown Apps & Mods endpoint.");
+
+    const requestHeaders = { ...headers, "X-Agent-Native-CSRF": "1" };
+    // Catalogs, reports and withdrawal lists are public. Only the publisher's requests
+    // need a first-party view, including the receipt read before checking the destination.
+    const listing =
+      url.pathname.endsWith("/community-apps") || url.pathname.endsWith("/community-mod-review");
+    if (
+      listing &&
+      (method !== "GET" || url.searchParams.has("account") || url.searchParams.has("id"))
+    ) {
+      return signedIn({
+        method,
+        path: url.pathname + url.search,
+        headers: requestHeaders,
+        ...(body === undefined ? {} : { body }),
+      });
+    }
+    const session = await getSession();
+    const response = await session.fetch(url.href, {
+      method,
+      headers: requestHeaders,
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      credentials: "include",
+      redirect: "error",
+      cache: "no-store",
+      signal: AbortSignal.timeout(30000),
+    });
+    const json: unknown = await response.json().catch(() => null);
+    return { status: response.status, json };
+  };
+}
+
 /**
  * Talks to the real Labs service with the signed-in Dispatch session. A main-process fetch has no
  * top-level site, so Chromium omits the partitioned session cookies. Loading a first-party page in
  * a hidden view and fetching from inside it keeps the cookie partition intact.
  */
-export function createLabsTeamTransport(
-  getSession: () => Promise<Session>,
-  createView: (session: Session) => {
-    readonly webContents: Electron.WebContents;
-  },
-  personal = false,
+function labsTransport(
+  getSession: GetSession,
+  createView: CreateView,
+  service: LabsService,
 ): TeamTransport {
   async function attempt(
     request: Parameters<TeamTransport>[0],
@@ -82,7 +161,7 @@ export function createLabsTeamTransport(
                 headers: request.headers ?? {},
                 ...(request.body === undefined ? {} : { body: request.body }),
               },
-              personal,
+              service,
             ),
           },
         ]);
@@ -116,7 +195,8 @@ export function createLabsTeamTransport(
     }
   }
   return async (request) => {
-    if (!request.path.startsWith("/") || request.path.includes("..")) throw new Error("Bad path");
+    if (!request.path.startsWith("/") || request.path.split("?")[0]!.includes(".."))
+      throw new Error("Bad path");
     // A cold Dispatch view can fail before the first list reaches Labs. Only replay discovery.
     const listing =
       request.method === "GET" && (request.path === "/list" || request.path.startsWith("/list?"));

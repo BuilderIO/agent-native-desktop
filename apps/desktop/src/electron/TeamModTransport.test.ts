@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import { personalApps } from "./PersonalApps.ts";
-import { createLabsTeamTransport, teamFetchScript } from "./TeamModTransport.ts";
+import { reviewStatus, storeAccount } from "./StorePublication.ts";
+import {
+  createCommunityTransport,
+  createLabsTeamTransport,
+  teamFetchScript,
+} from "./TeamModTransport.ts";
 
 const PAGE = "https://labs.agent-native.com/dispatch/_agent-native/auth/session";
 
@@ -153,4 +158,70 @@ describe("team mods Labs transport", () => {
     expect(off.close).toHaveBeenCalledTimes(1);
     await expect(transport({ method: "GET", path: "/../x" })).rejects.toThrow("Bad path");
   });
+});
+
+describe("community listings", () => {
+  it("reads the embedded account again after sign-in and refuses an account change", async () => {
+    const session = { fetch: vi.fn() };
+    const account = "a".repeat(64);
+    const signedIn = fakeView({ status: 200, text: JSON.stringify({ account }) });
+    const create = vi
+      .fn(() => signedIn.view)
+      .mockReturnValueOnce(fakeView({ status: 401, text: "{}" }).view);
+    const transport = createCommunityTransport(async () => session as never, create);
+    const refresh = () =>
+      reviewStatus(transport, async () => undefined, true, "", "app", "owner/app");
+    await expect(refresh()).resolves.toMatchObject({ signInRequired: "store" });
+    await expect(refresh()).resolves.toMatchObject({ destination: { account, repo: "owner/app" } });
+    expect(create).toHaveBeenCalledWith(session);
+    expect(signedIn.load).toHaveBeenCalledWith(PAGE, expect.anything());
+    expect(signedIn.run).toHaveBeenCalledWith(1002, [
+      { code: expect.stringContaining("/dispatch/_agent-native/community-apps?account=1") },
+    ]);
+    expect(session.fetch).not.toHaveBeenCalled();
+    await expect(storeAccount(transport, "b".repeat(64))).rejects.toThrow("account changed");
+    signedIn.run.mockResolvedValueOnce({ status: 503, text: "{}" });
+    await expect(refresh()).resolves.toMatchObject({
+      receiptError: expect.stringContaining("Try again"),
+    });
+  });
+
+  it.each(["community-apps", "community-mod-review"])(
+    "keeps %s receipts and writes first-party, without replaying submissions",
+    async (route) => {
+      const path = "/_agent-native/" + route;
+      const view = fakeView({ status: 200, text: "{}" });
+      const create = vi.fn(() => view.view);
+      const fetch = vi.fn(async () => new Response("{}"));
+      const transport = createCommunityTransport(async () => ({ fetch }) as never, create);
+      await transport({ method: "GET", path: path + "?id=a%2Fb" });
+      expect(view.run).toHaveBeenCalledWith(1002, [
+        { code: expect.stringContaining("/dispatch" + path + "?id=a%2Fb") },
+      ]);
+      view.run.mockRejectedValueOnce(new Error("offline"));
+      await expect(
+        transport({
+          method: "POST",
+          path,
+          headers: { "X-Agent-Native-Store-Account": "account" },
+          body: { title: "local" },
+        }),
+      ).rejects.toThrow("offline");
+      expect(view.run).toHaveBeenLastCalledWith(1002, [
+        {
+          code: expect.stringMatching(
+            /"X-Agent-Native-Store-Account":"account".*"X-Agent-Native-CSRF":"1"/,
+          ),
+        },
+      ]);
+      expect(view.close).toHaveBeenCalledTimes(2);
+      await transport({ method: "GET", path });
+      await transport({ method: "GET", path: path + "/revocations" });
+      await expect(
+        transport({ method: "GET", path: "/_agent-native/other?account=1" }),
+      ).rejects.toThrow("Unknown");
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(create).toHaveBeenCalledTimes(2);
+    },
+  );
 });

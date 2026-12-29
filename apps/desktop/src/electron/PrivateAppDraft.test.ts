@@ -62,6 +62,8 @@ it("sends only kept app files to private review and gates GitHub creation on tha
     method: "GET",
     path: "/_agent-native/community-apps?id=one",
   });
+  transport.mockResolvedValueOnce({ status: 401, json: {} });
+  await expect(reopened.status(digest)).rejects.toMatchObject({ service: "store" });
   await reopened.verify("app", listing, digest);
   html = "another";
   await expect(review.verify("app", listing, digest)).rejects.toThrow("changed");

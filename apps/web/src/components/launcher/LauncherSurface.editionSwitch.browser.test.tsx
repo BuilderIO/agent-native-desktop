@@ -1809,7 +1809,7 @@ async function openListing(
   const app = editors.find((entry) => entry.id === "excalidraw")!;
   // The launcher remembers shown versions per workspace for the whole session.
   const workspace = `/fixture/listing-${name}`;
-  const listing = { title: "", hold: false, held: [] as Array<() => void> };
+  const listing = { title: "", signedOut, hold: false, held: [] as Array<() => void> };
   const digest = (title: string) => title.charCodeAt(0).toString(16).repeat(32);
   const proposal = (title: string) => ({
     proposalStamp: title,
@@ -1837,7 +1837,7 @@ async function openListing(
       listing.title = edit.title;
     }
     const result = proposal(listing.title);
-    if (signedOut)
+    if (listing.signedOut)
       return {
         ...result,
         receipt: undefined,
@@ -1916,7 +1916,7 @@ it.each([
 );
 
 it("shows the Dispatch account instead of the split editor and returns to the same listing", async () => {
-  const { screen, pane, shows } = await openListing("account", false, true);
+  const { screen, pane, shows, listing } = await openListing("account", true, true);
   await using _screen = screen;
   const previousMode = currentWorkspaceAppMode();
   try {
@@ -1928,7 +1928,9 @@ it("shows the Dispatch account instead of the split editor and returns to the sa
     const back = screen.getByRole("button", { name: "Back to app" });
     const header = back.element().parentElement!;
     expect(getComputedStyle(header).paddingLeft).toBe("142px");
+    listing.signedOut = false;
     await back.click();
+    await expect.element(pane.getByRole("button", { name: /Publish on GitHub$/ })).toBeEnabled();
     expect(currentWorkspaceAppMode()).toBe("panel");
     await shows("Original");
     expect(pane.element()).toBe(original);
