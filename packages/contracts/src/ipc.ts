@@ -1196,7 +1196,7 @@ export const DesktopAppleSpeechTranscribeInputSchema = Schema.Struct({
   pcm: Schema.Uint8Array,
 });
 
-export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access"]);
+export const SystemSettingsPaneSchema = Schema.Literals(["full-disk-access", "files-and-folders"]);
 export type SystemSettingsPane = typeof SystemSettingsPaneSchema.Type;
 
 export type NativePermission =
@@ -1753,7 +1753,7 @@ export interface DesktopBridge {
   /** Consumes a native Ctrl+V in a WSL desktop window when Chromium supplied no paste data. */
   takeWslImagePaste?: () => Promise<Uint8Array | null>;
   openSystemSettings: (pane: SystemSettingsPane) => Promise<boolean>;
-  checkSystemPermission: (pane: SystemSettingsPane) => Promise<boolean>;
+  checkSystemPermission: (pane: "full-disk-access") => Promise<boolean>;
   probeRemoteEditors: () => Promise<readonly EditorId[]>;
   /**
    * Pastes the clipboard in the focused page of the main window, or of the thread pop-out

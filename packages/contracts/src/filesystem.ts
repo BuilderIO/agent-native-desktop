@@ -39,9 +39,22 @@ export const FilesystemBrowseEntry = Schema.Struct({
 });
 export type FilesystemBrowseEntry = typeof FilesystemBrowseEntry.Type;
 
+/**
+ * What refused a folder: a macOS setting under Privacy & Security, or the folder's own file
+ * permissions.
+ */
+export const FilesystemAccessDenial = Schema.Literals([
+  "files-and-folders",
+  "full-disk-access",
+  "file-permissions",
+]);
+export type FilesystemAccessDenial = typeof FilesystemAccessDenial.Type;
+
 export const FilesystemBrowseResult = Schema.Struct({
   parentPath: NonBlankString,
   entries: Schema.Array(FilesystemBrowseEntry),
+  /** Set when `parentPath` may not be read, so it is not mistaken for an empty folder. */
+  accessDenied: Schema.optionalKey(FilesystemAccessDenial),
 });
 export type FilesystemBrowseResult = typeof FilesystemBrowseResult.Type;
 

@@ -11,7 +11,11 @@ import * as Path from "effect/Path";
 import * as RcMap from "effect/RcMap";
 import * as Schema from "effect/Schema";
 
-import type { FilesystemBrowseInput, FilesystemBrowseResult } from "@t3tools/contracts/filesystem";
+import type {
+  FilesystemAccessDenial,
+  FilesystemBrowseInput,
+  FilesystemBrowseResult,
+} from "@t3tools/contracts/filesystem";
 import type {
   ProjectEntry,
   ProjectListEntriesInput,
@@ -159,6 +163,33 @@ const resolveBrowseTarget = Effect.fn("WorkspaceEntries.resolveBrowseTarget")(fu
     input.partialPath,
   );
 });
+
+const MAC_PROTECTED_HOME_FOLDERS = [
+  "/Desktop",
+  "/Documents",
+  "/Downloads",
+  "/Library/CloudStorage",
+  "/Library/Mobile Documents",
+];
+
+/** Null when the folder failed to open for another reason. */
+export function folderAccessDenial(input: {
+  readonly code: string | undefined;
+  readonly platform: NodeJS.Platform;
+  readonly homeDirectory: string;
+  readonly folder: string;
+}): FilesystemAccessDenial | null {
+  if (input.code === "EACCES") return "file-permissions";
+  if (input.code !== "EPERM") return null;
+  if (input.platform !== "darwin") return "file-permissions";
+  // macOS privacy settings refuse with EPERM; plain file permissions refuse with EACCES.
+  const folder = `${input.folder.toLowerCase()}/`;
+  const home = input.homeDirectory.toLowerCase();
+  return folder.startsWith("/volumes/") ||
+    MAC_PROTECTED_HOME_FOLDERS.some((name) => folder.startsWith(`${home}${name.toLowerCase()}/`))
+    ? "files-and-folders"
+    : "full-disk-access";
+}
 
 // A link to an unresponsive network share must not hold up the local entries beside it.
 const SYMLINK_TARGET_STAT_TIMEOUT = Duration.seconds(1);
@@ -313,7 +344,9 @@ export const make = Effect.gen(function* () {
       const parentPath = endsWithSeparator ? resolvedInputPath : path.dirname(resolvedInputPath);
       const prefix = endsWithSeparator ? "" : path.basename(resolvedInputPath);
 
-      const dirents = yield* Effect.tryPromise({
+      const platform = yield* HostProcess.Platform;
+      const homeDirectory = yield* HostProcess.HomeDirectory;
+      const listing = yield* Effect.tryPromise({
         try: () => NodeFSP.readdir(parentPath, { withFileTypes: true }),
         catch: (cause) =>
           new WorkspaceEntriesReadDirectoryError({
@@ -323,20 +356,28 @@ export const make = Effect.gen(function* () {
             cause,
           }),
       }).pipe(
-        Effect.catchIf(
-          (error) => {
-            const code = (error.cause as NodeJS.ErrnoException | undefined)?.code;
-            return code === "EACCES" || code === "EPERM";
-          },
-          () => Effect.succeed([]),
-        ),
+        Effect.map((dirents) => ({ dirents })),
+        Effect.catch((error) => {
+          const accessDenied = folderAccessDenial({
+            code: (error.cause as NodeJS.ErrnoException | undefined)?.code,
+            platform,
+            homeDirectory,
+            folder: parentPath,
+          });
+          return accessDenied === null
+            ? Effect.fail(error)
+            : Effect.succeed({ accessDenied });
+        }),
       );
+      if ("accessDenied" in listing) {
+        return { parentPath, entries: [], accessDenied: listing.accessDenied };
+      }
 
       const showHidden = endsWithSeparator || prefix.startsWith(".");
       const lowerPrefix = prefix.toLowerCase();
       const entries: Array<{ readonly name: string; readonly fullPath: string }> = [];
       const symlinkCandidates: Array<{ readonly name: string; readonly fullPath: string }> = [];
-      for (const dirent of dirents) {
+      for (const dirent of listing.dirents) {
         if (!dirent.isDirectory() && !dirent.isSymbolicLink()) continue;
         // Project workspace roots are trimmed on decode, so a trailing-space folder would add a different path.
         if (
