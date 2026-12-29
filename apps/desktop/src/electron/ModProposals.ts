@@ -150,7 +150,13 @@ function changes(patch: string) {
   let added: string[] = [];
   const flush = () => {
     if (!removed.length && !added.length) return;
-    if (removed.length === added.length) {
+    const members =
+      !removed.length && file.includes("/locales/") && file.endsWith(".json")
+        ? labelMembers(added)
+        : undefined;
+    if (members) {
+      for (const [key, value] of members) result.add(JSON.stringify([file, line, key, value]));
+    } else if (removed.length === added.length) {
       removed.forEach((before, i) =>
         result.add(JSON.stringify([file, line + i, before, added[i]])),
       );
@@ -184,6 +190,83 @@ function containsChanges(all: string, subset: string) {
   const available = changes(all);
   const requested = changes(subset);
   return requested.size > 0 && [...requested].every((change) => available.has(change));
+}
+
+// The labels in a single insertion must be complete siblings. In particular,
+// a child added inside a section created by another mod is not independent.
+function labelMembers(lines: string[]) {
+  const fields = lines
+    .map((line) => line.slice(1))
+    .join("\n")
+    .trimEnd();
+  if (!fields.endsWith(",")) return;
+  try {
+    const members = JSON.parse("{" + fields.slice(0, -1) + "}") as Record<string, unknown>;
+    return Object.entries(members);
+  } catch {
+    return;
+  }
+}
+
+// Reducing a pure insertion to zero context can move it to EOF. Reuse the
+// stock context only when the saved block contains the exact selected lines
+// at this location. Changes to existing labels still require normal replay.
+function localeInsertion(file: string) {
+  const [header, hunk, ...others] = file.split(/(?=^@@ )/m);
+  if (!header || !hunk || others.length || !/^--- a\/.*\/locales\/[^/\n]+\.json$/m.test(header))
+    return;
+  const lines = hunk.slice(0, -1).split("\n");
+  const start = lines.findIndex((line) => line.startsWith("+"));
+  const added = lines.filter((line) => line.startsWith("+"));
+  if (
+    start < 1 ||
+    lines.some((line) => line.startsWith("-")) ||
+    lines.slice(start, start + added.length).some((line) => !line.startsWith("+"))
+  )
+    return;
+  const anchor = Number(/^@@ -(\d+)/.exec(hunk)?.[1]) + start - 1;
+  return { header, lines, start, added, anchor };
+}
+
+function separateLabels(saved: string, selected: string) {
+  const current = localeInsertion(saved);
+  const wanted = localeInsertion(selected);
+  if (!current || !wanted || current.added.length <= wanted.added.length) return;
+  const offset = current.added.indexOf(wanted.added[0]!);
+  if (offset < 0 || !wanted.added.every((line, i) => current.added[offset + i] === line)) return;
+  if (wanted.anchor < current.anchor || wanted.anchor > current.anchor + offset) return;
+  const keys = new Set<string>();
+  for (const group of [
+    current.added.slice(0, offset),
+    wanted.added,
+    current.added.slice(offset + wanted.added.length),
+  ]) {
+    if (!group.length) continue;
+    const members = labelMembers(group);
+    if (!members) return;
+    for (const [key] of members) {
+      if (keys.has(key)) return;
+      keys.add(key);
+    }
+  }
+  const { lines, start } = current;
+  lines.splice(start, current.added.length, ...wanted.added);
+  lines[0] = lines[0]!.replace(/\+(\d+)(?:,\d+)? @@/, "+$1," + (lines.length - 1) + " @@");
+  return current.header.replace(/^index .*\n/m, "") + lines.join("\n") + "\n";
+}
+
+function replayLabels(saved: string, patch: string) {
+  if (!patch.includes("/locales/")) return patch;
+  const files = /(?=^diff --git )/m;
+  const key = (file: string) => file.slice(0, file.indexOf("\n"));
+  const byFile = new Map(saved.split(files).map((file) => [key(file), file]));
+  return patch
+    .split(files)
+    .map((file) => {
+      const combined = byFile.get(key(file));
+      return combined ? (separateLabels(combined, file) ?? file) : file;
+    })
+    .join("");
 }
 
 function timestamp(date: Date) {
@@ -390,7 +473,7 @@ export function modProposalGuide(info: {
     `The proposal folder is the sole exception to the source path restrictions. Write the listing summary in 2-3 specific, useful sentences, starting with a short summary of what the mod does. Use this only when the user asks to publish, share or export a change they made to ${info.name}. A new chat, even a week later, can do it: the saved history spans every session.`,
     "",
     `1. Read \`${history}/history/INDEX.json\`. Each entry is one saved change set (id, savedAt, files, added/removed counts, \`patchFile\`). Entries of kind \`reviewed\` are installed or imported third-party mods. Never offer them as the user's work.`,
-    "2. Read the entries' patches and match the request to them. Take only the entries, and inside an entry only the change blocks, that the request describes. Everything else is unrelated, even in the same file.",
+    "2. Read the entries' patches and match the request to them. Take only the entries, and inside an entry only the change blocks, that the request describes. Everything else is unrelated, even in the same file. Adjacent labels in a locale file can be independent. When the requested change adds its own labels beside an earlier change, select only the requested entry and let app_open_publish_mod check it before suggesting that both are needed.",
     "3. Ask the user, naming the candidates by date and files, and write nothing until they answer, when: more than one entry plausibly matches; a single saved change mixes requested and unrelated work and cannot be separated by whole patch hunks; or the change needs an earlier unrelated entry to apply. Never guess and never include a neighbouring change to make it work.",
     "4. Include all saved steps of a refinement, even if the last edit replaced an earlier one. The app replays selected edits in save order against the original app. Never run Git or write a patch yourself.",
     `5. For a new listing put only these three files in \`${modProposalFolder}/\` (remove an old mod.json if present):`,
@@ -662,7 +745,11 @@ export async function readModProposal(
     if (entry.kind !== "edit")
       throw new Error(`Saved change ${id} is an installed mod, not the user's own change.`);
     if (selected.has(id)) throw new Error(`Saved change ${id} is declared twice.`);
-    selected.set(id, selectedPatch(entry.patch, hunks));
+    const patch = selectedPatch(entry.patch, hunks);
+    selected.set(
+      id,
+      listing.entries.length === 1 && active.saved ? replayLabels(active.saved, patch) : patch,
+    );
   }
   let mod: SourceModPackage;
   // Clean apply: against stock plus this app's bundled patches, then against what is installed now.
