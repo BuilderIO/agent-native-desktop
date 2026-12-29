@@ -30,6 +30,7 @@ type Request = {
   take: () => Promise<AppControlResult>;
 };
 const requests = new Set<Request>();
+const verifiedMessage = "The selected mod was installed and verified.";
 const message = "This installation is no longer pending.";
 const unavailable: AppControlResult = { status: "unavailable", message };
 
@@ -74,7 +75,16 @@ export function claimModTool(thread: ScopedThreadRef, input: AppControlRequest) 
     (results) =>
       response.resolve({
         status: results.find((result) => result.status !== "ok")?.status ?? "ok",
-        message: results.map((result, index) => ids[index] + ": " + result.message).join("\n"),
+        message: results
+          .map((result, index) => {
+            // A shared board refresh can confirm an earlier mod while the last one finishes.
+            const confirmed =
+              input.app === "excalidraw" &&
+              result.status === "ok" &&
+              members?.[index]?.state === "installed";
+            return ids[index] + ": " + (confirmed ? verifiedMessage : result.message);
+          })
+          .join("\n"),
       }),
     response.reject,
   );
@@ -169,7 +179,7 @@ export function startModInstall(
             ? "The mod was saved. The drawing has not confirmed the change yet. Let it refresh automatically. Only suggest saving and choosing Reopen if Desktop still offers it after editing. Do not reinstall or close the app."
             : "The mod was saved but is not active in the open app. Ask the user to save their work and choose Reopen. Do not reinstall it or close the app.",
         );
-      else if (outcome === "installed") reply("ok", "The selected mod was installed and verified.");
+      else if (outcome === "installed") reply("ok", verifiedMessage);
       else reply("failed", "The installation could not be verified. Do not report success.");
       if (
         options.nativeMod &&

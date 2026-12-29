@@ -2224,6 +2224,70 @@ it.each(["app", "mod", "missed twice", "declined", "stopped"])(
   },
 );
 
+it("reports each drawing mod's latest state when the batch finishes refreshing", async () => {
+  using _agent = setupAgent();
+  const app = editors.find((a) => a.id === "excalidraw")!;
+  const thread = nextThread();
+  source.mockResolvedValue({
+    editionUrl: location.protocol + "//excalidraw.artcraft.invalid/",
+    saved: true,
+    version: "1",
+  });
+  await acquire(app, { action: "open", current: () => true, reportIssue: vi.fn() });
+  const mods = ["excalidraw:first", "excalidraw:pending", "excalidraw:last"];
+  const last = Promise.withResolvers<boolean>();
+  const abort = new AbortController();
+  createThread.mockResolvedValueOnce(thread);
+  await using screen = await render(<Timeline thread={thread} />);
+  const installs = mods.map((id, index) =>
+    runModInstall(
+      app.id,
+      id,
+      id,
+      screen.router!,
+      async () => (index === 2 ? last.promise : "reload"),
+      {
+        sourceMod: true,
+        batchable: true,
+        signal: abort.signal,
+      },
+    ),
+  );
+  try {
+    await vi.waitFor(() => expect(sendTurn).toHaveBeenCalledOnce());
+    noteModChanges(mods.map((id) => ({ appId: app.id, id })));
+    const reply = claimModTool(thread, {
+      operation: "appControl",
+      action: "installMod",
+      app: app.id,
+      mods,
+    });
+    await vi.waitFor(() =>
+      expect(sessionForThread(thread)?.active?.members?.map((item) => item.state)).toEqual([
+        "reload",
+        "reload",
+        "installing",
+      ]),
+    );
+    settleTabMods(app.id, new Set(["excalidraw:first", "excalidraw:last"]));
+    last.resolve(true);
+    const result = await reply;
+    end(thread.threadId);
+    expect(await Promise.all(installs)).toEqual([true, true, true]);
+    expect(result?.message.split("\n")).toEqual([
+      expect.stringMatching(/^excalidraw:first: .*installed and verified/),
+      expect.stringMatching(/^excalidraw:pending: .*not confirmed/),
+      expect.stringMatching(/^excalidraw:last: .*installed and verified/),
+    ]);
+  } finally {
+    last.resolve(false);
+    abort.abort();
+    closeEditor(app.id);
+    await removeEditor(app);
+    source.mockReset();
+  }
+});
+
 it("drops the drawing's Reopen card only when its own pending change clears", async () => {
   using _agent = setupAgent();
   const app = editors.find((a) => a.id === "excalidraw")!;
