@@ -398,16 +398,17 @@ it("lists a featured app once per Discover category", async () => {
   await using screen = await render(launcher("store"));
   await expect.element(screen.getByRole("tab", { name: "Discover" })).toBeVisible();
   const sections = [...screen.container.querySelectorAll("section[aria-label]")].filter(
-    (section) => section.querySelector("[data-art]") && section.querySelector(".border-b"),
+    (section) =>
+      section.querySelector("[data-art]") && section.querySelector('[data-store-row="compact"]'),
   );
   expect(sections.length).toBeGreaterThan(0);
   for (const section of sections) {
     const featured = [...section.querySelectorAll("[data-art]")].map(
       (card) => editors.find((app) => app.id === card.getAttribute("data-art"))?.name,
     );
-    const rows = [...section.querySelectorAll(".border-b > button .font-semibold")].map(
-      (title) => title.textContent,
-    );
+    const rows = [
+      ...section.querySelectorAll('[data-store-row="compact"] > button .font-semibold'),
+    ].map((title) => title.textContent);
     for (const name of featured) expect(rows).not.toContain(name);
   }
 });

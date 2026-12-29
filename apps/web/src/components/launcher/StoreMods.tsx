@@ -1,3 +1,4 @@
+import { cn } from "~/lib/utils";
 import { useAppFlowyDetailMods } from "./AppFlowySurface";
 import { useDBeaverDetailMods } from "./DBeaverSurface";
 import { nativeDetailListings } from "./nativeDetailListings";
@@ -16,7 +17,7 @@ import { useGT, useMessages, T } from "gt-react";
 import { ModInformation, starterBatchEntries, useModUninstall } from "../mods/ModsPage";
 import { DiscoverGrid, HighlightGrid } from "./FeaturedRail";
 import { StoreShare } from "./StoreShare";
-import { isPromoTile, ModCard, ModCollection, promosFirst } from "./ModCard";
+import { type ModPromotion, isPromoTile, ModCard, ModCollection, promosFirst } from "./ModCard";
 import { EditorRecommendation, editorRecommendations } from "./EditorRecommendations";
 import { sidebarListing } from "./SidebarModCard";
 import { ModScreenshot } from "./ModScreenshot";
@@ -287,6 +288,7 @@ function NoModResults() {
 }
 
 function ListingModCard({
+  promotion,
   app,
   modId,
   name,
@@ -294,6 +296,7 @@ function ListingModCard({
   compact,
   requiresApp,
 }: {
+  readonly promotion?: ModPromotion | undefined;
   readonly app: (typeof editors)[number];
   readonly modId: string;
   readonly name: string;
@@ -306,6 +309,7 @@ function ListingModCard({
   const { status, error } = useHostMods(app.id, !!library.installed[app.id] || linked);
   return (
     <NativeModCard
+      promotion={promotion}
       appId={app.id}
       appName={app.name}
       compact={compact}
@@ -320,6 +324,57 @@ function ListingModCard({
       }}
     />
   );
+}
+
+export function useListingModCards(listingMods: ReturnType<typeof rankListingMods>) {
+  const { library } = useLibrary();
+  const selected = useContext(StoreShare)?.mod;
+  const readNative = (id: string) =>
+    listingMods.some(
+      ({ app, modId }) =>
+        app.id === id && (!!library.installed[id] || selected === id + ":" + modId),
+    );
+  const appflowy = useAppFlowyDetailMods(readNative("appflowy"));
+  const dbeaver = useDBeaverDetailMods(readNative("dbeaver"));
+  return (
+    { app, modId, name, summary }: (typeof listingMods)[number],
+    compact: boolean,
+    promotion?: ModPromotion,
+  ) => {
+    const detail = app.id === "appflowy" ? appflowy : app.id === "dbeaver" ? dbeaver : undefined;
+    if (detail) {
+      const mod = detail.mods.find((item) => item.id === modId);
+      if (!mod)
+        return detail.error ? (
+          <p role="alert" key={app.id + ":" + modId}>
+            {detail.error}
+          </p>
+        ) : null;
+      return (
+        <NativeModCard
+          key={app.id + ":" + modId}
+          appId={app.id}
+          appName={app.name}
+          compact={compact}
+          promotion={promotion}
+          mod={mod}
+        />
+      );
+    }
+    return (
+      <div key={`${app.id}:${modId}`} className="min-w-0">
+        <ListingModCard
+          promotion={promotion}
+          app={app}
+          modId={modId}
+          name={name}
+          summary={summary}
+          compact={compact}
+          requiresApp={appInstalledByMod(app.id, library.installed)?.name}
+        />
+      </div>
+    );
+  };
 }
 
 type Spotlights = ReadonlyMap<string, () => ReactNode>;
@@ -445,7 +500,12 @@ function SourceList({
           </p>
         )}
         {catalog && (
-          <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
+          <div
+            className={cn(
+              "grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2",
+              active === "all" && "@5xl:grid-cols-3",
+            )}
+          >
             {ordered.map(({ mod, kind }) => {
               const props = {
                 installed: catalog?.installedPatches?.includes(mod.patch) ?? false,
@@ -504,13 +564,7 @@ function SourceList({
     (row) => !highlighted.includes(listingId(row)),
   );
   const selected = useContext(StoreShare)?.mod;
-  const readNative = (id: string) =>
-    listingMods.some(
-      ({ app, modId }) =>
-        app.id === id && (!!library.installed[id] || selected === id + ":" + modId),
-    );
-  const appflowy = useAppFlowyDetailMods(readNative("appflowy"));
-  const dbeaver = useDBeaverDetailMods(readNative("dbeaver"));
+  const listingCard = useListingModCards(listingMods);
   function withArt<T>(items: readonly T[], id: (row: T) => string, render: (row: T) => ReactNode) {
     if (active !== "all")
       return promosFirst(
@@ -549,41 +603,8 @@ function SourceList({
   function listingRows(items: typeof listingMods) {
     if (!items.length) return null;
     return (
-      <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
-        {withArt(items, listingId, ({ app, modId, name, summary }) => {
-          const detail =
-            app.id === "appflowy" ? appflowy : app.id === "dbeaver" ? dbeaver : undefined;
-          if (detail) {
-            const mod = detail.mods.find((item) => item.id === modId);
-            if (!mod)
-              return detail.error ? (
-                <p role="alert" key={app.id + ":" + modId}>
-                  {detail.error}
-                </p>
-              ) : null;
-            return (
-              <NativeModCard
-                key={app.id + ":" + modId}
-                appId={app.id}
-                appName={app.name}
-                compact={active === "all"}
-                mod={mod}
-              />
-            );
-          }
-          return (
-            <div key={`${app.id}:${modId}`} className="min-w-0">
-              <ListingModCard
-                app={app}
-                modId={modId}
-                name={name}
-                summary={summary}
-                compact={active === "all"}
-                requiresApp={appInstalledByMod(app.id, library.installed)?.name}
-              />
-            </div>
-          );
-        })}
+      <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
+        {withArt(items, listingId, (row) => listingCard(row, active === "all"))}
       </div>
     );
   }
@@ -596,7 +617,7 @@ function SourceList({
     }
     return (
       <>
-        <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
+        <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
           {withArt(items, editorId, (row) => {
             const { app, name, summary, item, fallbackId } = row;
             const listing = item && sidebarListing(item);
@@ -1001,13 +1022,13 @@ export function BuiltInMods({
               {id === "other" ? null : appIcon(id, "size-5 rounded-md")}
               {id === "other" ? gt`Other apps` : apps.get(id)}
             </h3>
-            <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
+            <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
               {mods.map((mod) => modCard(mod))}
             </div>
           </div>
         ))
       ) : (
-        <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2">
+        <div className="grid min-w-0 gap-x-6 gap-y-4 @2xl:grid-cols-2 @5xl:grid-cols-3">
           {active === "all"
             ? catalog.map((mod) => modCard(mod))
             : promosFirst(

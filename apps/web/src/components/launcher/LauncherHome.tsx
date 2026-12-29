@@ -91,19 +91,12 @@ import { LauncherErrorDetails } from "./LauncherErrorDetails";
 import { splitLauncherError } from "./launcherError";
 import { GitHubStars, ProjectLinks, repo, starCount } from "./ProjectLinks";
 import { GenOfficeBuildFiles, GenOfficeUpdate } from "./GenOfficeSurface";
-import { AppPreview, AppTile, modAppBadge, featureImage } from "./StoreArt";
-import {
-  DiscoverGrid,
-  HighlightGrid,
-  FeaturedRail,
-  PromoCard,
-  usePromoShuffle,
-} from "./FeaturedRail";
+import { AppPreview, AppTile, featureImage } from "./StoreArt";
+import { DiscoverGrid, HighlightGrid, FeaturedRail, usePromoShuffle } from "./FeaturedRail";
 import { useStarterModInstaller } from "../mods/useStarterModInstaller";
 import { sidebarListing } from "./SidebarModCard";
 import { featuredMods, inlineModIds } from "./storeModPromos";
-import { ModListing } from "./ModListing";
-import { ModArtwork, modVideo } from "./ModArtwork";
+import { ReviewedAction } from "./ReviewedAction";
 import { splitHighlights } from "./storeMix";
 import type { StoreTab } from "@t3tools/contracts/telemetry";
 import { trackStoreAppView, useStoreBrowsingAnalytics } from "./storeAnalytics";
@@ -116,7 +109,8 @@ import { StoreShare, StoreDetailHeader, useStoreCopy, visibleStoreMod } from "./
 import { officialAppInstallItem, StoreInstallCount } from "./StoreInstallCount";
 import { RelatedApps } from "./RelatedApps";
 import { AppDetailTabs } from "./AppDetailTabs";
-import { useReviewedMods, type ReviewedMods } from "./useReviewedMods";
+import { useStableCallback } from "~/hooks/useStableCallback";
+import { isPending, useReviewedMods, type ReviewedMods } from "./useReviewedMods";
 import { EditorPackageDetails } from "./EditorPackageDetails";
 import { AppDetailMods } from "./AppDetailMods";
 import { SourceUpdate } from "./SourceUpdate";
@@ -125,13 +119,13 @@ import {
   rankStarterMods,
   StoreListings,
   StoreMods,
+  useListingModCards,
   type ModListPosition,
 } from "./StoreMods";
 import { firstPartyStoreApps } from "@t3tools/shared/storeLink";
-import { ModCollection } from "./ModCard";
+import { ModCollection, ModCard } from "./ModCard";
 import { InstalledMods } from "../mods/ModsPage";
 import { storeStarterMods } from "../mods/modState";
-import { STARTER_MODS } from "../onboarding/starterCatalog";
 import {
   acquire,
   onStoreOpen,
@@ -1351,7 +1345,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   }
   function list(items: readonly App[]) {
     return (
-      <div className="grid min-w-0 gap-x-7 @2xl:grid-cols-2 @5xl:grid-cols-3">{items.map(row)}</div>
+      <div className="grid min-w-0 gap-x-6 @2xl:grid-cols-2 @5xl:grid-cols-3">{items.map(row)}</div>
     );
   }
   function changeSearch(value: string) {
@@ -1563,19 +1557,14 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
       />
     );
   }
-  const modPromos =
-    inStore && hasSource && !reviewed.loading
-      ? featuredMods(
-          resolveMessage,
-          reviewed.items,
-          shuffle,
-          new Set(
-            rankListingMods("", resolveMessage).map(({ app, modId }) => app.id + ":" + modId),
-          ),
-        )
-      : [];
-  // Later workspace reads may add rows. Only replace a pick when it becomes unavailable.
   const [pickedIds, setPickedIds] = useState<readonly string[]>([]);
+  const showMods = inStore && hasSource && !reviewed.loading;
+  const listings = showMods ? rankListingMods("", resolveMessage) : [];
+  const byListing = new Map(listings.map((row) => [row.app.id + ":" + row.modId, row]));
+  const modPromos = showMods
+    ? featuredMods(resolveMessage, reviewed.items, shuffle, byListing, pickedIds)
+    : [];
+  // Later workspace reads may add rows. Only replace a pick when it becomes unavailable.
   const retained = pickedIds.flatMap((id) => modPromos.find((mod) => mod.id === id) ?? []);
   const { highlights: modPicks, rows: modRows } = splitHighlights(
     [...retained, ...modPromos.filter((mod) => !retained.includes(mod))],
@@ -1585,23 +1574,16 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
   if (modPicks.length !== pickedIds.length || modPicks.some((mod, i) => pickedIds[i] !== mod.id)) {
     setPickedIds(modPicks.map((mod) => mod.id));
   }
-  const modApp = (appId: string) => {
-    const starterApp = STARTER_MODS.find((mod) => mod.appCatalogId === appId)?.appName;
-    return (
-      editors.find((app) => app.id === appId)?.name ??
-      (starterApp ? resolveMessage(starterApp) : undefined)
-    );
-  };
-  const viewMod = (pick: (typeof modPromos)[number], trigger?: HTMLElement) => {
+  const listingCard = useListingModCards(
+    !query && (tab === "discover" || tab === "mods")
+      ? modPromos.flatMap((mod) => mod.listing ?? [])
+      : [],
+  );
+  const viewMod = useStableCallback((pick: (typeof modPromos)[number], trigger?: HTMLElement) => {
     const app = editors.find((entry) => entry.id === pick.appId);
     const available =
       storeStarterMods.some((item) => item.id === pick.listingId) ||
-      (app &&
-        canLaunch(app) &&
-        (pick.listingId.includes(":") ||
-          reviewed.items.some(
-            (item) => item.appId === pick.appId && sidebarListing(item).promoId === pick.listingId,
-          )));
+      (app && canLaunch(app) && (pick.listing || pick.item));
     if (available) {
       rememberOrigin(trigger);
       setPromo({ appId: pick.appId, listingId: pick.listingId });
@@ -1611,26 +1593,32 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
     setTab("mods");
     setCollection(null);
     scroller.current?.scrollTo({ top: 0 });
-  };
-  function modPromo(mod: (typeof modPromos)[number]) {
+  });
+  function modPromo(mod: (typeof modPromos)[number], compact = false) {
+    const promotion = {
+      id: mod.id,
+      name: mod.name,
+      onSelect: (trigger: HTMLElement) => viewMod(mod, trigger),
+    };
+    const { listing, item } = mod;
+    if (listing) return listingCard(listing, compact, promotion);
+    if (!item) return null;
     return (
-      <PromoCard
+      <ModCard
         key={mod.key}
-        mod
-        icon={<ModArtwork id={mod.id} small />}
-        badge={modAppBadge(mod.appId)}
-        id={mod.id}
-        name={mod.name}
-        pitch={mod.pitch ?? ""}
-        image={mod.image}
-        video={modVideo(mod.id)}
-        cta={<T>View mod</T>}
-        ctaVisible
-        onSelect={(trigger) => viewMod(mod, trigger)}
+        promotion={promotion}
+        compact={compact}
+        appId={mod.appId}
+        appName={editors.find((app) => app.id === mod.appId)?.name}
+        promoId={mod.listingId}
+        name={item.name}
+        summary={sidebarListing(item).summary}
+        actionsDisabled={!!reviewed.error && !isPending(item)}
+        action={<ReviewedAction item={item} controller={reviewed} />}
       />
     );
   }
-  const modHighlights = <HighlightGrid>{modPicks.map(modPromo)}</HighlightGrid>;
+  const modHighlights = <HighlightGrid>{modPicks.map((mod) => modPromo(mod))}</HighlightGrid>;
   const spotlights = new Map<string, () => ReactNode>();
   if (tab === "mods" && !query) {
     for (const id of inlineModIds) {
@@ -2117,28 +2105,7 @@ function LauncherPageContent({ initialPage, entries, onOpenApp, onOpenMods }: Pr
                       {modHighlights}
                       {modRows.length ? (
                         <DiscoverGrid label={gt`Popular mods`}>
-                          {modRows.map((mod) => (
-                            <div key={mod.key} className="min-w-0 border-b border-border/65">
-                              <ModListing
-                                name={mod.name}
-                                app={modApp(mod.appId)}
-                                summary={mod.pitch}
-                                icon={<ModArtwork id={mod.id} small />}
-                                onSelect={() => viewMod(mod)}
-                                action={
-                                  <Button
-                                    size="sm-pill"
-                                    variant="secondary"
-                                    className="min-w-14 shrink-0"
-                                    aria-label={gt`View ${{ name: mod.name }}`}
-                                    onClick={() => viewMod(mod)}
-                                  >
-                                    {gt`View`}
-                                  </Button>
-                                }
-                              />
-                            </div>
-                          ))}
+                          {modRows.map((mod) => modPromo(mod, true))}
                         </DiscoverGrid>
                       ) : null}
                     </section>

@@ -412,9 +412,9 @@ it.each([320, 980])(
     const icon = badge.getBoundingClientRect();
     expect(icon.bottom).toBeLessThanOrEqual(cover.bottom);
     expect(icon.top).toBeGreaterThan(leadFrame.bottom);
-    // Get sits beside the name when there is room, and below it otherwise.
+    // oracle-change(apps/web/src/components/launcher/ModCard.browser.test.tsx): the compact row fits Get alongside the icon at both widths.
     const install = screen.getByRole("button", { name: "Get " + name }).element();
-    expect(install.getBoundingClientRect().top > icon.bottom).toBe(width === 320);
+    expect(install.getBoundingClientRect().top).toBeLessThan(icon.bottom);
     await page.screenshot({ element: card, path: `test-results/picker-${width}.png` });
     await screen.getByRole("button", { name, exact: true }).click();
     const frames = screen.getByRole("button", { name: /^Enlarge / }).elements();

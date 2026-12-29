@@ -2,7 +2,8 @@ import { sourcePackages } from "@agent-native/shell/sourcePackages";
 import { immichModListings, staticEditorListings } from "./developerToolsCatalog";
 import { msg } from "gt-react";
 import { supportsStoreMods } from "./library";
-import { modImages, modSummary } from "./ModArtwork";
+import type { rankListingMods } from "./storeCatalogSearch";
+import { modImages } from "./ModArtwork";
 import { sidebarListing } from "./SidebarModCard";
 import { isPending, type ReviewedMod } from "./useReviewedMods";
 import type { MessageResolver } from "~/i18n/messages";
@@ -747,16 +748,24 @@ export function featuredMods(
   resolve: MessageResolver,
   items: readonly ReviewedMod[],
   shuffle: <T>(items: readonly T[]) => readonly T[],
-  listings: ReadonlySet<string>,
+  listings: ReadonlyMap<string, ReturnType<typeof rankListingMods>[number]>,
+  pickedIds: readonly string[],
 ) {
-  const eligible = new Set(
-    items
-      .filter((item) => !item.installed && !item.reopenRequired && !isPending(item))
-      .map((item) => sidebarListing(item).promoId),
-  );
+  const reviewed = new Map(items.map((item) => [sidebarListing(item).promoId, item]));
   return shuffle(picks).flatMap((pick) => {
     if (pick.appId === "t3") return [];
-    if ("listingId" in pick ? !listings.has(pick.listingId) : !eligible.has(pick.id)) return [];
+    const listing = "listingId" in pick ? listings.get(pick.listingId) : undefined;
+    const item = "listingId" in pick ? undefined : reviewed.get(pick.id);
+    if (!listing && !item) return [];
+    // Don't promote an existing job. Keep a new Get in its original slot while it runs.
+    if (
+      item &&
+      (item.appId !== pick.appId ||
+        item.installed ||
+        item.reopenRequired ||
+        (isPending(item) && !pickedIds.includes(pick.id)))
+    )
+      return [];
     const image = modImages(pick.id)[0];
     const runnable = supportsStoreMods(pick.appId);
     return image && runnable
@@ -766,8 +775,8 @@ export function featuredMods(
             id: pick.id,
             appId: pick.appId,
             name: resolve(pick.name),
-            pitch: modSummary(pick.id, resolve),
-            image,
+            listing,
+            item,
             search: pick.search,
             listingId: "listingId" in pick ? pick.listingId : pick.id,
           },

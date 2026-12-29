@@ -4,14 +4,12 @@ import type { ArtcraftApp } from "@agent-native/shell/artcraftCatalog";
 import { useNavigateToLauncher } from "~/hooks/useNavigateToLauncher";
 import { cn } from "~/lib/utils";
 import type { ShellAppEntry } from "@agent-native/shell";
-import { StoreTitle } from "./StoreTitle";
 import { GitHubStars } from "./ProjectLinks";
-import styles from "./launcher-art.module.css";
 import { requestStoreDetail, editors } from "./library";
 import { appPromo } from "./storeAppPromos";
 import { AppTile, featureImage } from "./StoreArt";
 import { featuredCount, featuredPitch, featuredStoreApps, editorTagline } from "./storeFeatured";
-import { FeaturedRail, PromoCard, usePromoShuffle } from "./FeaturedRail";
+import { FeaturedRail, PromoCard, StoreTile, usePromoShuffle } from "./FeaturedRail";
 
 export function StoreAppPromo({
   app,
@@ -33,6 +31,7 @@ export function StoreAppPromo({
       id={app.id}
       name={app.name}
       icon={<AppTile app={app} />}
+      titleBadge={!radio && <GitHubStars app={app} />}
       image={featureImage(app.id)}
       video={appPromo(app.id)}
       pitch={(pitch ? resolve(pitch) : editorTagline(app, resolve)) ?? ""}
@@ -59,32 +58,14 @@ export function StoreAppRow({
   readonly children?: ReactNode;
 }) {
   return (
-    <div
-      className={cn(
-        styles.appRow,
-        "relative flex min-w-0 items-center gap-2 border-b border-border/65 py-3",
-      )}
-    >
-      <button
-        type="button"
-        onClick={(event) => onSelect(event.currentTarget)}
-        className="group flex min-w-0 flex-1 items-center gap-3 text-left"
-      >
-        <AppTile app={app} />
-        <span className="min-w-0 flex-1">
-          <span className="flex flex-wrap items-center gap-x-2">
-            <StoreTitle className="max-w-full text-balance font-semibold tracking-tight">
-              {name}
-            </StoreTitle>
-            {badge}
-          </span>
-          <span data-app-summary="" className="block truncate text-xs text-muted-foreground">
-            {summary}
-          </span>
-        </span>
-      </button>
-      {children}
-    </div>
+    <StoreTile
+      name={name}
+      icon={<AppTile app={app} />}
+      titleBadge={badge}
+      pitch={summary}
+      onSelect={onSelect}
+      action={children}
+    />
   );
 }
 
@@ -111,7 +92,7 @@ export function AppShowcase({
         title={title}
         onSeeAll={onSeeAll}
         rows={
-          <div className="mt-1 grid min-w-0 gap-x-7 @2xl:grid-cols-2 @5xl:grid-cols-3">
+          <div className="grid min-w-0 gap-x-6 @2xl:grid-cols-2 @5xl:grid-cols-3">
             {rows.map(renderRow)}
           </div>
         }

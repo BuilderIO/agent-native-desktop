@@ -1,7 +1,8 @@
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { shuffled } from "@agent-native/shell/storeShuffle";
 import { StoreVideo, type StoreClip } from "./StoreVideo";
-import { ModAppLabel } from "./ModListing";
+import { GalleryPopup } from "./StoreGallery";
+import { Dialog, DialogTrigger } from "../ui/dialog";
 import { StoreTitle } from "./StoreTitle";
 import { useGT, T } from "gt-react";
 import { ChevronLeftIcon, ChevronRightIcon } from "lucide-react";
@@ -102,6 +103,8 @@ export function usePaging(count: number, label?: string) {
   };
 }
 
+const columns = "auto-cols-[100%] gap-x-6 @2xl:auto-cols-[calc((100%-1.5rem)/2)]";
+
 export function FeaturedRail({
   children,
   interval = ROTATE_MS,
@@ -126,7 +129,7 @@ export function FeaturedRail({
       if (
         document.hidden ||
         !track.clientWidth ||
-        track.parentElement?.matches(":hover, :focus-within")
+        track.parentElement?.matches(":hover, :focus-within, :has([aria-expanded=true])")
       )
         return;
       const bounds = track.getBoundingClientRect();
@@ -155,8 +158,8 @@ export function FeaturedRail({
         ref={rail}
         onScroll={onScroll}
         className={cn(
-          onSeeAll ? "auto-cols-[100%] @2xl:auto-cols-[calc((100%-1rem)/2)]" : styles.hero,
-          "grid grid-flow-col snap-x snap-mandatory gap-4 overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none]",
+          columns,
+          "grid grid-flow-col snap-x snap-mandatory overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none]",
         )}
       >
         {children}
@@ -167,15 +170,17 @@ export function FeaturedRail({
 }
 
 export function HighlightGrid({ children }: { children: ReactNode }) {
-  return <div className="grid min-w-0 gap-4 empty:hidden @2xl:grid-cols-2">{children}</div>;
+  return (
+    <div className="grid min-w-0 gap-x-6 gap-y-4 empty:hidden @2xl:grid-cols-2">{children}</div>
+  );
 }
 
 export function DiscoverGrid({ children, label }: { children: ReactNode; label: string }) {
   const count = Children.count(children);
   const { rail, previous, next, onScroll } = usePaging(count, label);
   return (
-    <div className="relative min-w-0">
-      <div className="absolute top-1/2 -start-4 z-10 -translate-y-1/2 @xl:-start-8 @3xl:-start-9">
+    <div className="relative grid min-w-0 grid-cols-2 @xl:block">
+      <div className="justify-self-end @xl:absolute @xl:top-1/2 @xl:-start-8 @xl:z-10 @xl:-translate-y-1/2 @3xl:-start-9">
         {previous}
       </div>
       <div
@@ -183,9 +188,9 @@ export function DiscoverGrid({ children, label }: { children: ReactNode; label: 
         data-discover-grid=""
         onScroll={onScroll}
         className={cn(
-          "relative grid auto-cols-[100%] grid-flow-col snap-x snap-mandatory gap-x-7 overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none] [&>*]:snap-start",
-          "@2xl:auto-cols-[calc((100%-1.75rem)/2)] @5xl:auto-cols-[calc((100%-3.5rem)/3)]",
-          count > 3 && "@max-xl:mx-4",
+          columns,
+          "@5xl:auto-cols-[calc((100%-3rem)/3)]",
+          "relative col-span-full row-start-1 grid grid-flow-col snap-x snap-mandatory overflow-x-auto motion-safe:scroll-smooth [scrollbar-width:none] [&>*]:snap-start",
           count > 2 ? "grid-rows-3" : count === 2 ? "grid-rows-2" : "grid-rows-1",
           count <= 2 ? "@2xl:grid-rows-1" : count <= 4 && "@2xl:grid-rows-2",
           count <= 3 ? "@5xl:grid-rows-1" : count <= 6 && "@5xl:grid-rows-2",
@@ -193,22 +198,23 @@ export function DiscoverGrid({ children, label }: { children: ReactNode; label: 
       >
         {children}
       </div>
-      <div className="absolute top-1/2 -end-4 z-10 -translate-y-1/2 @xl:-end-8 @3xl:-end-9">
+      <div className="@xl:absolute @xl:top-1/2 @xl:-end-8 @xl:z-10 @xl:-translate-y-1/2 @3xl:-end-9">
         {next}
       </div>
     </div>
   );
 }
-// The one promo tile for apps and mods.
+
+// A poster adds media above the same listing row, with separate zoom and detail targets.
 export function StoreTile({
   id,
   mod = false,
   name,
-  app,
   pitch,
   image,
   video,
   badge,
+  titleBadge,
   cta,
   ctaVisible = false,
   icon,
@@ -217,90 +223,130 @@ export function StoreTile({
   action,
   radio = false,
 }: {
-  readonly id: string;
+  readonly id?: string | undefined;
   readonly mod?: boolean;
   readonly name: string;
-  readonly app?: string | undefined;
-  readonly pitch: string;
+  readonly pitch: ReactNode;
   readonly image?: string | undefined;
   readonly video?: StoreClip | undefined;
   readonly badge?: ReactNode;
+  readonly titleBadge?: ReactNode;
   readonly cta?: ReactNode;
   readonly ctaVisible?: boolean;
   readonly icon?: ReactNode;
   readonly onSelect?: (trigger: HTMLElement) => void;
   readonly triggerRef?: Ref<HTMLButtonElement> | undefined;
   readonly action?: ReactNode;
-  /** One choice in the surrounding RadioGroup, with `id` as its value. */
   readonly radio?: boolean;
 }) {
   const dom = useId();
+  const gt = useGT();
   const text = (
     <>
-      <StoreTitle id={`${dom}-name`} className={styles.coverName}>
-        {name}
-      </StoreTitle>
-      {app && (
-        <span className="mt-1 text-xs">
-          <ModAppLabel app={app} />
+      {badge ? (
+        <span className={styles.modIcon}>
+          {icon}
+          {badge}
         </span>
+      ) : (
+        icon
       )}
-      <StoreTitle id={`${dom}-pitch`} className={styles.coverPitch}>
-        {pitch}
-      </StoreTitle>
-    </>
-  );
-  return (
-    <div
-      className={cn(styles.tile, video && "group")}
-      {...(mod ? { "data-mod": id } : { "data-art": id })}
-    >
-      {image && (
-        <div className={styles.picture}>
-          <div className={styles.media}>
-            <TilePicture src={image} video={video} />
-          </div>
-        </div>
-      )}
-      <div className={styles.cover}>
-        <div className={styles.heading}>
-          {badge ? (
-            <span className={styles.modIcon}>
-              {icon}
-              {badge}
-            </span>
-          ) : (
-            icon
-          )}
-          {radio ? (
-            <RadioPrimitive.Root
-              value={id}
-              className={styles.feature}
-              aria-labelledby={`${dom}-name`}
-              aria-describedby={`${dom}-pitch`}
-            >
-              {text}
-            </RadioPrimitive.Root>
-          ) : (
-            <button
-              type="button"
-              ref={triggerRef}
-              className={styles.feature}
-              aria-labelledby={cta ? `${dom}-name ${dom}-action` : `${dom}-name`}
-              aria-describedby={`${dom}-pitch`}
-              onClick={(event) => onSelect?.(event.currentTarget)}
-            >
-              {text}
-            </button>
-          )}
-        </div>
-        {cta && (
-          <span id={`${dom}-action`} className={ctaVisible ? styles.previewLink : "sr-only"}>
-            {cta}
+      <span className="min-w-0 flex-1">
+        <span className="flex flex-wrap items-center gap-x-2">
+          <StoreTitle
+            id={`${dom}-name`}
+            className={cn("max-w-full text-balance font-semibold tracking-tight", mod && "text-sm")}
+          >
+            {name}
+          </StoreTitle>
+          {titleBadge}
+        </span>
+        {pitch && (
+          <span
+            id={`${dom}-pitch`}
+            data-store-summary=""
+            className="block truncate text-xs text-muted-foreground"
+          >
+            {pitch}
           </span>
         )}
-        {action ? <div className={mod ? styles.modActions : styles.action}>{action}</div> : null}
-      </div>
+      </span>
+    </>
+  );
+  const trigger = cn(
+    "flex min-w-0 flex-1 cursor-pointer items-center gap-3 rounded-xl text-start focus-visible:inset-ring-2 focus-visible:inset-ring-ring",
+    mod && "basis-36 @max-3xs/listing:basis-full",
+    id && styles.feature,
+  );
+  const row = (
+    <div
+      data-store-row={id ? "featured" : "compact"}
+      className={cn(
+        "flex min-w-0 items-center gap-2",
+        mod ? "@container/listing flex-wrap" : styles.appRow,
+        id ? "pt-2 pb-3" : mod && !pitch ? "py-1" : "py-3",
+        !radio && "relative",
+      )}
+    >
+      {radio ? (
+        <RadioPrimitive.Root
+          value={id}
+          className={trigger}
+          aria-labelledby={`${dom}-name`}
+          aria-describedby={`${dom}-pitch`}
+        >
+          {text}
+        </RadioPrimitive.Root>
+      ) : (
+        <button
+          type="button"
+          ref={triggerRef}
+          className={trigger}
+          aria-labelledby={
+            cta ? `${dom}-name ${dom}-action` : mod || image ? `${dom}-name` : undefined
+          }
+          aria-describedby={(image || mod) && pitch ? `${dom}-pitch` : undefined}
+          onClick={(event) => onSelect?.(event.currentTarget)}
+        >
+          {text}
+        </button>
+      )}
+      {cta && (
+        <span id={`${dom}-action`} className={ctaVisible ? styles.previewLink : "sr-only"}>
+          {cta}
+        </span>
+      )}
+      {id && action ? (
+        <div className="z-20 flex max-w-full items-center gap-2">{action}</div>
+      ) : (
+        action
+      )}
+    </div>
+  );
+  if (!id) return row;
+  return (
+    <div className={cn(styles.tile, "group")} {...(mod ? { "data-mod": id } : { "data-art": id })}>
+      {image && (
+        <div className={styles.picture}>
+          <TilePicture src={image} video={video} />
+          {!radio && (
+            <Dialog>
+              <DialogTrigger
+                render={
+                  <button
+                    type="button"
+                    className="absolute inset-0 z-10 size-full cursor-zoom-in rounded-[inherit] focus-visible:inset-ring-2 focus-visible:inset-ring-ring"
+                  />
+                }
+                aria-label={gt`Zoom in`}
+                aria-describedby={`${dom}-name`}
+              />
+              <GalleryPopup name={name} images={[image]} video={video} />
+            </Dialog>
+          )}
+        </div>
+      )}
+      {row}
     </div>
   );
 }

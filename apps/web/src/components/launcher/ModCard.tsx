@@ -2,7 +2,7 @@ import { cn } from "~/lib/utils";
 import { ModChatLink } from "./ModChatLink";
 import { StoreTitle } from "./StoreTitle";
 import { useGT, useMessages } from "gt-react";
-import { createContext, Fragment, useContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { createPortal } from "react-dom";
 import { StoreShare, StoreDetailHeader } from "./StoreShare";
@@ -16,7 +16,7 @@ import { ModArtwork, modDescription, modImages, modVideo, modSummary } from "./M
 import { isExternalNativeApp } from "./nativeExternalClient";
 import { modAppBadge } from "./StoreArt";
 import { ScreenshotGallery } from "./StoreGallery";
-import { StoreTile, TilePicture } from "./FeaturedRail";
+import { HighlightGrid, TilePicture } from "./FeaturedRail";
 
 const SetupCards = createContext(false);
 const GridTile = createContext<boolean | null>(null);
@@ -41,7 +41,15 @@ export function ModCollection({
   );
 }
 
+// A shelf may use a different artwork slug and route detail through the Store.
+export type ModPromotion = {
+  id: string;
+  name: string;
+  onSelect: (trigger: HTMLElement) => void;
+};
+
 type ModCardProps = {
+  promotion?: ModPromotion | undefined;
   name: string;
   summary: string;
   // Replaces the description while it runs, so the card keeps its size.
@@ -84,7 +92,7 @@ type ModCardProps = {
     }
 );
 
-/** Whether a card renders as a big promo tile, rather than a compact row. */
+/** Whether the listing gets a poster above its row. */
 export function isPromoTile(
   props: Pick<ModCardProps, "appId" | "promoId" | "compact" | "installedStatus" | "sidebar"> & {
     installed?: boolean;
@@ -109,22 +117,28 @@ export function promosFirst(items: readonly ModGridItem[]) {
   const promos = items.filter((item) => item.promo).slice(0, 2);
   const lead = promos.length === 2 ? promos : [];
   const rows = items.filter((item) => !lead.includes(item));
-  return [...lead, ...rows].map((item, index) => (
-    <Fragment key={item.key}>
-      {lead.length > 0 && index === lead.length && (
-        <div aria-hidden className="col-span-full -mb-2 border-t" />
-      )}
-      <div className="min-w-0">
-        <GridTile value={index < lead.length}>{item.node}</GridTile>
-      </div>
-    </Fragment>
-  ));
+  const render = (item: ModGridItem, featured: boolean) => (
+    <div className="min-w-0" key={item.key}>
+      <GridTile value={featured}>{item.node}</GridTile>
+    </div>
+  );
+  const result = rows.map((item) => render(item, false));
+  if (lead.length) {
+    result.unshift(
+      <div className="col-span-full" key={lead.map((item) => item.key).join("/")}>
+        <HighlightGrid>{lead.map((item) => render(item, true))}</HighlightGrid>
+      </div>,
+    );
+  }
+  return result;
 }
 
 /** Keep the Store artwork and grid positions stable as Get turns into Manage. */
 export function ModGrid({ items }: { items: readonly ModGridItem[] }) {
   return (
-    <div className="grid gap-x-6 gap-y-6 empty:hidden @2xl:grid-cols-2">{promosFirst(items)}</div>
+    <div className="grid gap-x-6 gap-y-4 empty:hidden @2xl:grid-cols-2 @5xl:grid-cols-3">
+      {promosFirst(items)}
+    </div>
   );
 }
 
@@ -135,7 +149,9 @@ export function ModCard(props: ModCardProps) {
   const setup = useContext(SetupCards);
   const store = useContext(StoreShare);
   const [selected, setDetail] = useState(false);
-  const detail = selected || (!props.batchRow && !!props.promoId && props.promoId === store?.mod);
+  const detail =
+    selected ||
+    (!props.promotion && !props.batchRow && !!props.promoId && props.promoId === store?.mod);
   const origin = useRef<{ scroller?: HTMLElement | undefined; top: number } | null>(null);
   // Restore focus when React has actually remounted the listing button.
   const restoreTrigger = useStableCallback((button: HTMLButtonElement | null) => {
@@ -145,9 +161,11 @@ export function ModCard(props: ModCardProps) {
     button.focus({ preventScroll: true });
     if (saved.scroller) saved.scroller.scrollTop = saved.top;
   });
-  const { name, summary, children, error, onDetail, promoId } = props;
+  const { summary, children, error, onDetail, promotion } = props;
+  const name = promotion?.name ?? props.name;
+  const promoId = promotion?.id ?? props.promoId;
   useStoreGet(
-    promoId,
+    props.promoId,
     "onGet" in props &&
       !props.installed &&
       !props.pending &&
@@ -413,44 +431,12 @@ export function ModCard(props: ModCardProps) {
         {message}
       </article>
     );
-  if (images[0] && tile) {
-    return (
-      <article
-        aria-label={name}
-        data-mod-card={promoId}
-        className="@container flex h-full min-w-0 flex-col"
-      >
-        <StoreTile
-          id={promoId!}
-          mod
-          name={name}
-          app={app}
-          pitch={pitch || summary}
-          image={images[0]}
-          video={video}
-          icon={icon}
-          badge={badge}
-          onSelect={showDetails}
-          triggerRef={restoreTrigger}
-          action={
-            <>
-              {action}
-              {"viewProgress" in props && <span data-mod-chat="">{chat}</span>}
-              {!chat && setupNote && (
-                <span role="status" className="min-w-0 truncate text-xs font-medium">
-                  {setupNote}
-                </span>
-              )}
-            </>
-          }
-        />
-        {message}
-      </article>
-    );
-  }
   return (
     <div className="min-w-0">
       <ModListing
+        poster={
+          tile && promoId && images[0] ? { id: promoId, image: images[0], video, badge } : undefined
+        }
         name={name}
         summary={props.installedStatus ? undefined : pitch || summary}
         setupNote={setupNote}
@@ -469,7 +455,8 @@ export function ModCard(props: ModCardProps) {
           ))
         }
         triggerRef={restoreTrigger}
-        onSelect={showDetails}
+        promoted={!!promotion}
+        onSelect={promotion?.onSelect ?? showDetails}
       />
       {message}
     </div>
