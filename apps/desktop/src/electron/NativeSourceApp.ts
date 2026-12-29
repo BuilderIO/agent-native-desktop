@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Build, publish and track a profile-local macOS bundle.
+import { signMacBundle } from "./MacLocalSigning.ts";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";
 import { disk } from "./EditionFs.ts";
@@ -57,7 +58,7 @@ export async function bundleNativeApp(
   );
   await NodeFSP.writeFile(NodePath.join(contents, "Info.plist"), plist);
   await exec("/usr/bin/plutil", ["-lint", NodePath.join(contents, "Info.plist")]);
-  await exec("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", app.bundleId, bundle]);
+  await signMacBundle(exec, bundle, { bundleId: app.bundleId });
   await exec("/usr/bin/codesign", ["--verify", "--strict", "--deep", bundle]);
 }
 
@@ -105,7 +106,7 @@ export async function buildElectronApp(
   );
   await disk.rm(output, { recursive: true, force: true });
   await NodeFSP.writeFile(NodePath.join(dist, nativeIdentity(app)), NodeCrypto.randomUUID());
-  await exec("/usr/bin/codesign", ["--force", "--sign", "-", "--identifier", app.bundleId, bundle]);
+  await signMacBundle(exec, bundle, { bundleId: app.bundleId });
   await exec("/usr/bin/codesign", ["--verify", "--strict", "--deep", bundle]);
 }
 

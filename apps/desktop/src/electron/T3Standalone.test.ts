@@ -72,6 +72,8 @@ it("pins the local certificate across rebuilds and falls back only when unconfig
       "--deep",
       "--sign",
       "-",
+      "--identifier",
+      id,
       bundle,
     ]);
     run.mockClear();
@@ -82,6 +84,8 @@ it("pins the local certificate across rebuilds and falls back only when unconfig
       "--deep",
       "--sign",
       "-",
+      "--identifier",
+      id,
       bundle,
     ]);
     vi.stubEnv("AGENT_NATIVE_CODESIGN_IDENTITY", "Missing");

@@ -1,4 +1,5 @@
 // oxlint-disable effecttsgo/node-builtin-import -- AppFlowy source editing runs pinned Git and private Flutter and Rust toolchains inside the isolated launcher profile.
+import { signMacBundle } from "./MacLocalSigning.ts";
 import { fetchStoreDownload } from "./StoreDownload.ts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import type { GetStage } from "./BackgroundGet.ts";
@@ -537,7 +538,11 @@ export function createAppFlowySource(options: AppFlowySourceOptions) {
     if (await isFile(NodePath.join(repoDir, MARKDOWN_ACTION))) {
       await NodeFSP.writeFile(NodePath.join(NodePath.dirname(target), "export-markdown"), "");
     }
-    await exec.run("/usr/bin/codesign", ["--force", "--deep", "--sign", "-", target], quiet);
+    await signMacBundle(
+      (file, args, options) => exec.run(file, args, { ...quiet, ...options }),
+      target,
+      { bundleId: APPFLOWY_EDITION_BUNDLE_ID, deep: true },
+    );
   }
 
   /**
