@@ -39,6 +39,8 @@ export type ReviewedItem = ReviewedChange["patches"][number] & {
   removeToUpdate?: boolean;
   // Not part of this app. Every Get must confirm that the Store still offers it.
   live?: true;
+  // Retired from the Store and kept only so existing installs can be managed or removed.
+  retired?: true;
   // Removed and no longer offered. Only Undo can use it, from the card with this ID.
   undoCard?: string;
 };
