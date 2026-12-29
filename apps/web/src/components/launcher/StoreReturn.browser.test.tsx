@@ -218,7 +218,7 @@ it.each([370, 1280])(
     const first = promos[0]!;
     const img = first.querySelector("img")!;
     await img.decode();
-    const pitch = first.querySelector("button")!.querySelectorAll("span")[1]!;
+    const pitch = first.querySelector('[id$="-pitch"]')!;
     const bounds = pitch.getBoundingClientRect();
     const image = img.getBoundingClientRect();
     expect(bounds.top - image.bottom).toBeGreaterThanOrEqual(13);
