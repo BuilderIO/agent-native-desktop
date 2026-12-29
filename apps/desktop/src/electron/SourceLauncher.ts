@@ -1,7 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- managed editions live inside this launcher's isolated desktop profile.
 import { fetchStoreDownload } from "./StoreDownload.ts";
 import { ReviewedError } from "./ReviewedFailure.ts";
-import { createMailCraftApp, nativeMailCraftSpec, readBrowserMailbox } from "./MailCraftApp.ts";
+import { createGenOfficeApp } from "./GenOfficeApp.ts";
+import { createMailCraftApp, readBrowserMailbox } from "./MailCraftApp.ts";
 import { personalRequest } from "@t3tools/shared/personalApps";
 import { personalApps } from "./PersonalApps.ts";
 import { consumeGhosttyDraft } from "./GhosttyAgent.ts";
@@ -51,6 +52,7 @@ import { installStudioRuntime } from "./HyperFramesRuntime.ts";
 import { installOpenCodeRuntime } from "./OpenCodeRuntime.ts";
 import { createHyperFrames } from "./HyperFrames.ts";
 import { createActualBudget } from "./ActualBudgetApp.ts";
+import { createAffine } from "./AffineApp.ts";
 import { createPireel } from "./PireelApp.ts";
 import { createOpenDaw } from "./OpenDawApp.ts";
 import { createOpenCode } from "./OpenCode.ts";
@@ -77,12 +79,15 @@ import {
   type TileOptions,
   type TileWindow,
 } from "./NativeWindowTiler.ts";
+import { isMltEditor } from "./MltEditors.ts";
 import {
   createNativeExternalApps,
   MeetilyModelsRequired,
   defaultNativeExternalRunner,
+  isCatalogNativeExternalAppId,
   isNativeExternalAppId,
   NATIVE_EXTERNAL_APP_MANIFESTS,
+  type NativeExternalAppId,
 } from "./NativeExternalApp.ts";
 import { copyMeetilyRecording } from "./MeetilyRecording.ts";
 import { createNativeAppReload, type NativeReloadAdapter } from "./NativeAppReload.ts";
@@ -124,6 +129,7 @@ import {
   appFlowyMarkdownSha256,
   editorPatchIntents,
   editorSourceById,
+  nativeAppSpec,
   editorSourceSpecs,
   isolatedSourceTabs as isolatedEditions,
 } from "@agent-native/shell/editorSources";
@@ -195,7 +201,8 @@ import {
   setT3ShortcutPreference,
 } from "./T3Shortcut.ts";
 import * as Schema from "effect/Schema";
-import { AppSetting, reviewedCommands } from "@t3tools/contracts";
+import { AppSetting } from "@t3tools/contracts/agentNativeApps";
+import { reviewedCommands } from "@t3tools/contracts/reviewedMods";
 import { plannotatorTextSizeScript } from "../../../../agent-native/upstream/packages/mods/desktop/localWeb/plannotatorMods.ts";
 import { msg } from "gt-i18n";
 import { CheckpointConflictError, CheckpointUnverifiedError } from "./Checkpoints.ts";
@@ -371,7 +378,7 @@ async function confirmEditorSetup(
             msg`The source checkout and build cache need about ${{ size: String(setupFreeGB(editorSourceById(plan.appId)!)) }} GB of free space during setup.`,
           )
         : "",
-      plan.appId === "mailcraft"
+      editorSourceById(plan.appId)?.macApp
         ? ""
         : m(msg("Your installed editor stays available if setup fails.")),
     ]
@@ -393,7 +400,7 @@ async function appleToolsReady(
   const spec = editorSourceById(appId);
   if (
     HostProcess.Platform.defaultValue() !== "darwin" ||
-    spec?.kind !== "rust-trunk" ||
+    (spec?.kind !== "rust-trunk" && spec?.kind !== "npm-electron") ||
     !spec.needsAppleTools
   )
     return true;
@@ -501,6 +508,7 @@ export const sourceRequest = Schema.Struct({
     "appOpened",
     "localWorkspace",
     "localDraftState",
+    "localCheckImport",
     "localOpenPreview",
     "localPreview",
     "localOpen",
@@ -637,6 +645,9 @@ export const sourceRequest = Schema.Struct({
     "blenderAction",
     "blenderRemove",
     "appflowyStatus",
+    "genofficeLaunch",
+    "genofficeBuildFiles",
+    "genofficeDeleteBuildFiles",
     "mailcraftLaunch",
     "mailcraftChooseMailbox",
     "mailcraftBringMail",
@@ -726,6 +737,7 @@ export const sourceRequest = Schema.Struct({
   frames: Schema.optional(Schema.String.check(Schema.isPattern(/^[a-f0-9]{64}$/))),
   consented: Schema.optional(Schema.Boolean),
   repairOnly: Schema.optional(Schema.Boolean),
+  front: Schema.optional(Schema.Boolean),
   switchId: Schema.optional(Schema.String.check(Schema.isMaxLength(64))),
   expiresAt: Schema.optional(Schema.Finite),
   cancel: Schema.optional(Schema.Boolean),
@@ -1010,14 +1022,15 @@ export function createSourceLauncher(
             id !== "meetily" &&
             id !== "openwhispr" &&
             id !== "anarlog" &&
-            id !== "kdenlive",
+            !isMltEditor(id) &&
+            !isCatalogNativeExternalAppId(id),
           runningPid: () => nativeExternalApps.runningPid(id),
           fingerprint: () => nativeExternalApps.reloadFingerprint(id),
           launch: async (owner) => {
             await nativeExternalApps.launch(id);
             const pid = await nativeExternalApps.runningPid(id);
-            // Placing a window asks to control System Events; Kdenlive's stays where it opens.
-            if (pid && id !== "kdenlive")
+            // Placing a window asks to control System Events; these stay where they open.
+            if (pid && !isMltEditor(id) && !isCatalogNativeExternalAppId(id))
               tileNativeApp(owner as Electron.WebContents | undefined, pid, nativeExternalTile);
           },
         },
@@ -1078,6 +1091,16 @@ export function createSourceLauncher(
     HostProcess.Platform.defaultValue() === "darwin"
       ? createMailCraftApp(NodePath.join(root, "mailcraft"), defaultAppFlowyRunner())
       : undefined;
+  // Apps built from source into their own Mac app. Each closes before its bundle changes.
+  const genoffice =
+    HostProcess.Platform.defaultValue() === "darwin"
+      ? createGenOfficeApp(NodePath.join(root, "genoffice"), defaultAppFlowyRunner())
+      : undefined;
+  const nativeApps: Readonly<Record<string, { requireClosed: () => Promise<void> }>> = {
+    ...(genoffice && { genoffice }),
+    ...(mailcraft && { mailcraft }),
+  };
+  const isNative = (id: string) => Object.hasOwn(nativeApps, id);
   // Serve saved browser mods from their original checkout, even during a Mac build.
   const browserMail = mailcraft
     ? createEditorSourceEditions(NodePath.join(root, "editor-source"), {
@@ -1085,28 +1108,26 @@ export function createSourceLauncher(
         servingEdition: packages?.servingEdition,
         keepUnfinishedOnRemove: true,
         community: safety,
+        beforeMailRepair: splitMail,
         browserMail: true,
       })
     : undefined;
   const editorEditions = createEditorSourceEditions(NodePath.join(root, "editor-source"), {
     community: safety,
+    beforeMailRepair: splitMail,
     resolveSpec(id) {
       const spec = editorSourceById(id);
-      return mailcraft && spec?.id === "mailcraft" && spec.kind === "rust-trunk"
-        ? nativeMailCraftSpec(spec)
-        : spec;
+      return spec && isNative(id) ? nativeAppSpec(spec) : spec;
     },
     async beforeEditionSwitch(id) {
-      if (id === "mailcraft") {
-        await splitMail();
-        await mailcraft?.requireClosed();
-      }
+      if (id === "mailcraft") await splitMail();
+      await nativeApps[id]?.requireClosed();
     },
     livePatch: liveMods.patch,
     preparePresenton: (workspace, node) => preparePresenton(workspace, presentonRoot, node),
     basePatchesDir: editorModsDir,
     bundledStock: (id) => {
-      if (mailcraft && id === "mailcraft") return;
+      if (isNative(id)) return;
       const stock = releaseStock(id);
       if (stock !== undefined) return stock ?? undefined;
       const dir = resolveBundledEditorDir("editor-defaults", id);
@@ -1165,13 +1186,13 @@ export function createSourceLauncher(
     }
   }
   async function splitMail() {
-    const browser = await browserMail?.modVersion("mailcraft");
+    const browser = await browserMail?.modVersion("mailcraft", false, true);
     if (browser)
       await safety.separateBrowserMail(
         browser,
-        await editorEditions.modVersion("mailcraft"),
-        await browserMail?.modVersion("mailcraft", true),
-        await editorEditions.modVersion("mailcraft", true),
+        await editorEditions.modVersion("mailcraft", false, true),
+        await browserMail?.modVersion("mailcraft", true, true),
+        await editorEditions.modVersion("mailcraft", true, true),
       );
   }
   async function currentEdition(app: string) {
@@ -1283,6 +1304,10 @@ export function createSourceLauncher(
       createActualBudget(NodePath.join(root, "actual-budget"), () =>
         launchTabEdition("actual-budget"),
       ),
+    );
+    tabs.set(
+      "affine",
+      createAffine(NodePath.join(root, "affine"), () => launchTabEdition("affine")),
     );
     tabs.set(
       "pireel",
@@ -1424,7 +1449,7 @@ export function createSourceLauncher(
     const enabled = !!standaloneRoot && t3Supported && (await isT3Standalone(standaloneAppPath()));
     if (!enabled) return { enabled };
     const clientDir = await editions.current().catch((error: unknown) => {
-      if (isBlockedMod(error)) return null;
+      if (isBlockedMod(error) || isModCheckUnavailable(error)) return null;
       throw error;
     });
     if (clientDir === null) return { enabled, updatePending: false, reopenBlocked: true };
@@ -1794,25 +1819,37 @@ export function createSourceLauncher(
     return result.sort((a, b) => a.id.localeCompare(b.id));
   }
   let editorSetup = Promise.resolve();
-  async function confirmFirstMailBuild(
+  async function confirmFirstNativeBuild(
+    appId: string,
     owner: Electron.WebContents | undefined,
     signal: AbortSignal,
   ) {
-    if (!mailcraft) return true;
-    await mailcraft.requireClosed();
-    if ((await editorEditions.status("mailcraft")).saved) return true;
+    const native = editorSourceById(appId)?.macApp;
+    const guest = nativeApps[appId];
+    if (!native || !guest) return true;
+    await guest.requireClosed();
+    if ((await editorEditions.status(appId)).saved) return true;
     const { m } = await import("../i18n/messages.ts");
+    const { downloadGB, freeGB, minutes } = native.notice;
+    const notes: Record<string, string> = {
+      mailcraft: m(
+        msg("After an update or mod, macOS may ask again to use your saved mail passwords."),
+      ),
+    };
     return (
       !!owner &&
       showSetupDialog(
         {
           type: "question",
-          message: m(msg("Build MailCraft for Mac?")),
-          detail: m(
-            msg(
-              "The first build downloads the source, dependencies and any missing tools. Allow about 2 GB of downloads, 11 GB of free space and up to 40 minutes. After an update or mod, macOS may ask again to use your saved mail passwords.",
+          message: m(msg`Build ${{ app: native.name }} for Mac?`),
+          detail: [
+            m(
+              msg`The first build downloads the source, dependencies and any missing tools. Allow about ${{ download: String(downloadGB) }} GB of downloads, ${{ free: String(freeGB) }} GB of free space and up to ${{ minutes: String(minutes) }} minutes.`,
             ),
-          ),
+            notes[appId],
+          ]
+            .filter(Boolean)
+            .join(" "),
           buttons: [m(msg("Build")), m(msg("Cancel"))],
           defaultId: 0,
           cancelId: 1,
@@ -1843,7 +1880,7 @@ export function createSourceLauncher(
     if (!spec) throw new Error("Unknown editor.");
     // Apple's installer can take many minutes. Wait here so that other apps' setups don't.
     const owner = gets.ownerOf(appId) ?? requesters.get(appId) ?? shellWindow;
-    if (appId === "mailcraft" && !(await confirmFirstMailBuild(owner, signal)))
+    if (!(await confirmFirstNativeBuild(appId, owner, signal)))
       throw new DOMException("Cancelled", "AbortError");
     if (!(await appleToolsReady(appId, owner, signal)))
       throw new EditorPrerequisiteError(appleToolsNeeded);
@@ -1873,7 +1910,7 @@ export function createSourceLauncher(
       );
     });
     const packageCheck = async () => {
-      if ((mailcraft && appId === "mailcraft") || spec.kind !== "rust-trunk" || !packages) return;
+      if (isNative(appId) || spec.kind !== "rust-trunk" || !packages) return;
       const installed = await packages.ensure(appId, "manual", { signal });
       if (operation !== "remove" && operation !== "undo" && installed.version !== spec.version)
         throw new Error("Update this editor before installing mods.");
@@ -2359,12 +2396,7 @@ export function createSourceLauncher(
         return Promise.reject(new Error("Another T3 operation is in progress."));
       if (id === undefined && t3Supported)
         return withLocalModWork(() => gets.start("t3", requestId, owner, host.install));
-      if (
-        id &&
-        !(mailcraft && id === "mailcraft") &&
-        editorSourceById(id)?.kind === "rust-trunk" &&
-        packages
-      ) {
+      if (id && !isNative(id) && editorSourceById(id)?.kind === "rust-trunk" && packages) {
         return withLocalModWork(() =>
           gets.start(id, requestId, owner, async (signal, publish) => {
             const installed = await packages.ensure(id, "manual", {
@@ -2452,15 +2484,39 @@ export function createSourceLauncher(
     tileOptions?: TileOptions,
   ) {
     if (!owner || owner.isDestroyed()) return;
-    void import("electron")
-      .then(({ BrowserWindow, screen }) => {
+    return import("electron")
+      .then(async ({ BrowserWindow, screen }) => {
         screenFor = (bounds) => screen.getDisplayMatching(bounds).workArea;
         const shell = BrowserWindow.fromWebContents(owner);
         if (!shell) return;
         const window = shell as unknown as TileWindow;
-        return typeof target === "number"
+        await (typeof target === "number"
           ? nativeTiler.tileProcess(window, target, tileOptions)
-          : nativeTiler.tile(window, target);
+          : nativeTiler.tile(window, target));
+      })
+      .catch(() => {});
+  }
+  /** Runs beside an Open. It raises nothing once the person has left Agent-Native. */
+  function showOpenedApp(
+    owner: Electron.WebContents | undefined,
+    id: NativeExternalAppId,
+    placed: Promise<void> | undefined,
+  ) {
+    if (!owner || owner.isDestroyed()) return;
+    void import("electron")
+      .then(async ({ BrowserWindow }) => {
+        // Placement needs Agent-Native in front, but may sit behind a permission question.
+        if (placed) {
+          const timeout = new Promise((resolve) => {
+            // oxlint-disable-next-line effecttsgo/global-timers -- Bounds one wait; placement keeps running.
+            setTimeout(resolve, 2_000);
+          });
+          await Promise.race([placed, timeout]);
+        }
+        await nativeExternalApps.bringToFront(id, () => {
+          const shell = owner.isDestroyed() ? null : BrowserWindow.fromWebContents(owner);
+          return !!shell?.isFocused();
+        });
       })
       .catch(() => {});
   }
@@ -2541,6 +2597,7 @@ export function createSourceLauncher(
       meetingToken,
       consented,
       repairOnly,
+      front,
       windowWidth,
       mod,
       page,
@@ -3126,6 +3183,23 @@ export function createSourceLauncher(
       return { setupIssue: result.tag === "Failed" ? "failed" : "cancelled" } as const;
     }
     if (action === "appflowyStatus") return { appflowy: await appflowy.status() };
+    if (action === "genofficeBuildFiles")
+      return { genofficeBuildFiles: await editorEditions.buildFiles("genoffice") };
+    if (action === "genofficeDeleteBuildFiles")
+      return withLocalModWork(async () => {
+        await editorEditions.removeBuildFiles("genoffice");
+        return { genofficeBuildFiles: await editorEditions.buildFiles("genoffice") };
+      });
+    if (action === "genofficeLaunch") {
+      const { m } = await import("../i18n/messages.ts");
+      if (!genoffice || !owner) throw new Error(m(msg("GenOffice for Mac requires a Mac window.")));
+      const active = await launchEdition("genoffice");
+      if (!active) throw new Error(m(msg("Install GenOffice first.")));
+      if (active.preview)
+        throw new Error(m(msg("Keep or discard your GenOffice changes before opening the app.")));
+      tileNativeApp(owner, await genoffice.launch(active.dir), nativeExternalTile);
+      return {};
+    }
     if (
       action === "mailcraftLaunch" ||
       action === "mailcraftChooseMailbox" ||
@@ -3431,7 +3505,11 @@ export function createSourceLauncher(
         // Records the fingerprint of what just launched, so later edits read as changes to reload.
         await nativeAppReload.status(id).catch(() => undefined);
         const pid = await nativeExternalApps.runningPid(id);
-        if (pid && id !== "kdenlive") tileNativeApp(owner, pid, nativeExternalTile);
+        const placed =
+          pid && !isMltEditor(id) && !isCatalogNativeExternalAppId(id)
+            ? tileNativeApp(owner, pid, nativeExternalTile)
+            : undefined;
+        if (front === true) showOpenedApp(owner, id, placed);
         return { nativeExternal };
       }
       if (action === "nativeExternalSetMod") {
@@ -3538,7 +3616,10 @@ export function createSourceLauncher(
         )
           throw new Error("The saved version changed. Refresh Apps & Mods.");
         await browserMail.ensureTools(app, (plan) => confirmEditorSetup(plan, owner));
-        return await browserMail.restoreCheckpoint(app, "original");
+        const restored = await browserMail.restoreCheckpoint(app, "original");
+        return firstDocument.get(app) === "blocked"
+          ? { ...restored, blockedBeforeOpen: true }
+          : restored;
       }
       if (
         app === "mailcraft" &&
@@ -3842,6 +3923,7 @@ export function createSourceLauncher(
       }
       try {
         const imported = await github.importRepo(repo, revision, {
+          ...(buildThread && { installThread: buildThread }),
           confirmInstall: async (target) => {
             if (revision && !target.isPrivate)
               await verifyPublicGitHubRevision(
@@ -4091,6 +4173,9 @@ export function createSourceLauncher(
             ...(caps?.downloads ? { downloads: true } : {}),
           };
         }
+        case "localCheckImport":
+          await github.assertAllowed(id, true);
+          return {};
         case "localOpenPreview":
         case "localPreview": {
           await github.assertAllowed(id, true);
@@ -4284,6 +4369,13 @@ export function createSourceLauncher(
           (error instanceof ReviewedError && error.failure.kind === "mailcraft-running")
         )
           setupError = error.message;
+        // GenOffice's tools are its first download, so say when the network is what failed.
+        if (
+          id === "genoffice" &&
+          error instanceof Error &&
+          /^(?:fetch failed|Could not download build tool \(\d{3}\)\.?)$/.test(error.message)
+        )
+          setupError = error.message;
       };
       const setupReply = (setupIssue: "cancelled" | "failed") => ({
         setupIssue,
@@ -4309,12 +4401,11 @@ export function createSourceLauncher(
         }
         try {
           if (
-            id === "mailcraft" &&
-            mailcraft &&
+            isNative(id!) &&
             (action === "editorInstall" || action === "editorPreview" || action === "editorUpgrade")
           ) {
-            if (quiet && !(await editorEditions.status(id)).saved) return "cancelled";
-            if (!quiet && !(await confirmFirstMailBuild(owner ?? shellWindow, signal)))
+            if (quiet && !(await editorEditions.status(id!)).saved) return "cancelled";
+            if (!quiet && !(await confirmFirstNativeBuild(id!, owner ?? shellWindow, signal)))
               return "cancelled";
           }
           if (!quiet && !(await appleToolsReady(id!, owner ?? shellWindow, signal)))
@@ -4374,30 +4465,27 @@ export function createSourceLauncher(
           return { setupIssue: "failed" as const, ...(setupError ? { setupError } : {}) };
         }
       }
-      const web =
-        mailcraft && id === "mailcraft"
-          ? undefined
-          : artcraftCatalog.find((app) => app.id === id)?.web;
+      const web = isNative(id!) ? undefined : artcraftCatalog.find((app) => app.id === id)?.web;
       const editionScheme = new URL(origin).protocol;
       async function withEditionUrl<T extends object>(reply: T) {
         // A blocked backup cannot run, but the person still needs status and recovery actions.
         if (action === "editorStatus")
           return editionUrl(reply).catch((error: unknown) => {
-            if (isBlockedMod(error)) return reply;
+            if (isBlockedMod(error) || isModCheckUnavailable(error)) return reply;
             throw error;
           });
         return editionUrl(reply);
       }
       async function editionUrl<T extends object>(reply: T) {
-        if (mailcraft && id === "mailcraft")
+        if (isNative(id!))
           return {
             ...reply,
-            ...(await mailcraft.mailboxStatus()),
+            ...(id === "mailcraft" ? await mailcraft?.mailboxStatus() : {}),
             // Open can restore a missing Dock bundle. A status probe must not replace it.
             nativeReady:
               action === "editorStatus"
-                ? await editorEditions.canLaunchMailCraft()
-                : !!(await editorEditions.activeDist(id)),
+                ? await editorEditions.canLaunchNative(id!)
+                : !!(await editorEditions.activeDist(id!)),
           };
         if (id === "hyperframes" || id === "opencode" || isolatedEditions.has(id!)) return reply;
         const active =
@@ -4444,7 +4532,7 @@ export function createSourceLauncher(
         case "editorInstall": {
           const install = async (signal?: AbortSignal, beforePublish?: () => void) => {
             // Restoring the committed bundle needs neither a download nor build tools.
-            if (!(mailcraft && id === "mailcraft" && (await editorEditions.canLaunchMailCraft()))) {
+            if (!(isNative(id!) && (await editorEditions.canLaunchNative(id!)))) {
               const issue = await setupEditor(signal);
               if (issue) return setupReply(issue);
             }
@@ -5529,7 +5617,7 @@ export function createSourceLauncher(
       });
     },
     async beforeEditorUpgrade(context: LauncherPackageUpgrade) {
-      if (mailcraft && context.id === "mailcraft") return;
+      if (isNative(context.id)) return;
       if (installer.active(context.id)) throw new Error("A mod is being installed for this app.");
       if (!editorEditions.supported(context.id)) return;
       const current = await editorEditions.status(context.id);
@@ -5563,7 +5651,7 @@ export function createSourceLauncher(
       readonly from: { readonly version: string; readonly sha256: string };
       readonly to: { readonly version: string; readonly sha256: string };
     }) {
-      if (mailcraft && context.id === "mailcraft") return;
+      if (isNative(context.id)) return;
       if (installer.active(context.id)) throw new Error("A mod is being installed for this app.");
       if (!editorEditions.supported(context.id)) return undefined;
       return editorEditions.preparePackageRollback(context.id, {

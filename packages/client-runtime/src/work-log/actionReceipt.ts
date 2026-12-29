@@ -1,10 +1,7 @@
-import type {
-  ActionReceipt,
-  ActionReceiptUndoInput,
-  OrchestrationMessageContext,
-  OrchestrationV2TurnItem,
-  RunId,
-} from "@t3tools/contracts";
+import type { ActionReceipt, ActionReceiptUndoInput } from "@t3tools/contracts/agentNativeApps";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import { compactDynamicToolOutput } from "@t3tools/shared/toolOutput";
 import { mSource, msg } from "gt-i18n";
 import type { M } from "gt-i18n";

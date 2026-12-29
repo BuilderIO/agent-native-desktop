@@ -1,13 +1,9 @@
 import { figcraftActions } from "./figcraftActions";
 import { createElement } from "react";
 import { act, fakeTimers, render } from "../../../test/render";
-import {
-  EditorChartReadRequest,
-  EditorChartReadResult,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EditorChartReadRequest, EditorChartReadResult } from "@t3tools/contracts/agentNativeApps";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { createShownChats } from "../preview/shownChats";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { assistantDiscussionThreadPrefix } from "@t3tools/shared/alwaysOnPolicy";

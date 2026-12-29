@@ -1,4 +1,4 @@
-import type { DesktopWorkspaceMetadata } from "@t3tools/contracts";
+import type { DesktopWorkspaceMetadata } from "@t3tools/contracts/ipc";
 
 export const DEFAULT_AGENT_NATIVE_MCP_URL = "https://dispatch.agent-native.com/mcp";
 

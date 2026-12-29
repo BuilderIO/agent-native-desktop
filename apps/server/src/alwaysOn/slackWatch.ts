@@ -1,4 +1,4 @@
-import { AlwaysOnError, type AlwaysOnSlackWatchChannel } from "@t3tools/contracts";
+import { AlwaysOnError, type AlwaysOnSlackWatchChannel } from "@t3tools/contracts/alwaysOn";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

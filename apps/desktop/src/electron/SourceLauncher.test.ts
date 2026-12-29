@@ -704,16 +704,61 @@ it("can recover an interrupted checkout before checking for an unsaved draft", a
   expect(desktop.apply).not.toHaveBeenCalled();
 });
 
+it.each([false, true])(
+  "only reloads a restored browser mailbox if it never opened (served=%s)",
+  async (served) => {
+    using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
+    const id = "mailcraft";
+    const sha = "f".repeat(64);
+    let web: string | undefined = "browser";
+    editorHooks.wrap = (editions) => {
+      if (editorHooks.options?.resolveSpec) return editions;
+      return {
+        ...editions,
+        modVersion: async () => web,
+        activeDist: async () => ({ id: "browser", dir: "fixture", preview: false }),
+        ensureTools: async () => {},
+        restoreCheckpoint: async () => {
+          web = undefined;
+          return editions.status(id);
+        },
+      };
+    };
+    await using app = await fixture();
+    if (served) await app.editorEdition(id);
+    await NodeFSP.writeFile(
+      NodePath.join(app.root, "community-mods.json"),
+      JSON.stringify({
+        installed: [{ app: "mailcraft-browser", sha, title: "Layout", edition: web }],
+        lastRevoked: [sha],
+      }),
+    );
+    await expect(app.editorEdition(id)).rejects.toThrow("blocked");
+    const result = await app.handle({
+      action: "editorRollback",
+      id,
+      reviewedDigest: sha,
+      checkpointId: "original",
+    });
+    expect(web).toBeUndefined();
+    expect("blockedBeforeOpen" in result && result.blockedBeforeOpen).toBe(!served);
+  },
+);
+
 it("keeps browser MailCraft protected when the Mac edition rolls back", async () => {
   using _platform = vi.spyOn(HostProcess.Platform, "defaultValue").mockReturnValue("darwin");
   const id = "mailcraft";
   let mac: string | undefined = "native";
   let web: string | undefined = "browser";
+  const reads: boolean[] = [];
   editorHooks.wrap = (editions) => {
     const browser = !editorHooks.options?.resolveSpec;
     return {
       ...editions,
-      modVersion: async () => (browser ? web : mac),
+      modVersion: async (_id: string, _previous?: boolean, storedOnly?: boolean) => {
+        reads.push(storedOnly === true);
+        return browser ? web : mac;
+      },
       activeDist: async () => ({
         id: browser ? "browser" : "native",
         dir: "fixture",
@@ -736,6 +781,7 @@ it("keeps browser MailCraft protected when the Mac edition rolls back", async ()
     }),
   );
   await app.handle({ action: "editorRollback", id });
+  expect(reads.slice(0, 4)).toEqual([true, true, true, true]);
   await expect(app.editorEdition(id)).rejects.toThrow("blocked");
   await expect(app.handle({ action: "modRevoked", id })).resolves.toMatchObject({
     revoked: [{ app: id, sha, latest: true }],
@@ -1203,7 +1249,7 @@ it("checks a withdrawn commit before handing saved files to native tabs", async 
   using isolated = vi.spyOn(Isolated, "createIsolatedEditorTab");
   await using app = await fixture();
   const revision = "b".repeat(40);
-  const ids = ["hyperframes", "opencode", "actual-budget", "pireel", "opendaw"];
+  const ids = ["hyperframes", "opencode", "actual-budget", "affine", "pireel", "opendaw"];
   await NodeFSP.writeFile(
     NodePath.join(app.root, "community-mods.json"),
     JSON.stringify({
@@ -1424,6 +1470,7 @@ it("requires the exact saved mod and a separate refresh to see approved changes"
     base: starter.base,
     mods: [...result.mods, mod],
     editorPatches: [
+      "affine",
       "actual-budget",
       "opendaw",
       "figcraft",
@@ -6476,5 +6523,37 @@ it("passes the MailCraft quit request through source setup", async () => {
     });
   } finally {
     await app.dispose();
+  }
+});
+
+it("brings a native app forward only for Open, while Agent-Native is still in front", async () => {
+  const native = await import("./NativeExternalApp.ts");
+  const { BrowserWindow } = await import("electron");
+  const create = native.createNativeExternalApps;
+  const raised = vi.fn<(id: string, wanted: boolean) => void>();
+  using _native = vi
+    .spyOn(native, "createNativeExternalApps")
+    .mockImplementation((...args: Parameters<typeof create>) => ({
+      ...create(...args),
+      launch: async (id) => ({ id, installed: true }) as never,
+      runningPid: async () => undefined,
+      bringToFront: async (id, wanted) => raised(id, wanted()),
+    }));
+  let focused = true;
+  vi.mocked(BrowserWindow.fromWebContents).mockReturnValue({
+    isFocused: () => focused,
+  } as unknown as Electron.BrowserWindow);
+  try {
+    await using app = await fixture();
+    const owner = windowOwner();
+    const open = { action: "nativeExternalLaunch", id: "drawio" } as const;
+    await app.handle(open, owner);
+    await app.handle({ ...open, front: true }, owner);
+    await vi.waitFor(() => expect(raised.mock.calls).toEqual([["drawio", true]]));
+    focused = false;
+    await app.handle({ ...open, front: true }, owner);
+    await vi.waitFor(() => expect(raised).toHaveBeenLastCalledWith("drawio", false));
+  } finally {
+    vi.mocked(BrowserWindow.fromWebContents).mockReset();
   }
 });

@@ -489,7 +489,8 @@ it("mounts an import only after persistence and recovers the stored chat after a
   expect(library.liveTab("local:daymark")).toBeUndefined();
   write.resolve();
   await opening;
-  expect(source).toHaveBeenLastCalledWith({ action: "localDraftState", id: "daymark" });
+  expect(source).toHaveBeenCalledWith({ action: "localDraftState", id: "daymark" });
+  expect(source).toHaveBeenLastCalledWith({ action: "localCheckImport", id: "daymark" });
   expect(library.liveTab("local:daymark")).toMatchObject({
     app: { buildThread: "local:stored" },
     buildThread: "local:stored",
@@ -2144,6 +2145,13 @@ it.each([
     expect(saved().recent).toEqual([id]);
     expect(library.activeEditor()).toBe(id);
     expect(library.visibleChatEditor()).toBe(id);
+
+    // Only a person pressing Open asks for the app's window in front.
+    source.mockClear();
+    await library.acquireById(id, "open", undefined, true);
+    await library.acquire(app, "storeOpen");
+    const open = { action: "nativeExternalLaunch", id, front: true };
+    expect(source.mock.calls).toEqual([[open], [open]]);
 
     await library.removeEditor(app);
     expect(source.mock.calls.at(-1)?.[0]).toEqual({ action: "nativeExternalRemove", id });

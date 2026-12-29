@@ -1,12 +1,9 @@
 import { cancelledTrial } from "./localModRefresh";
 import { photoFillAccess } from "./photoFillAccess";
 import { plannotatorHint } from "~/lib/plannotatorHint";
+import type { AppManageResult } from "@t3tools/contracts/agentNativeApps";
+import type { ClientTelemetryProperties, DownloadReason } from "@t3tools/contracts/telemetry";
 import { connectionFailure, downloadErrors } from "@agent-native/shell/storeDownload";
-import type {
-  AppManageResult,
-  ClientTelemetryProperties,
-  DownloadReason,
-} from "@t3tools/contracts";
 import type { AnyRouter } from "@tanstack/react-router";
 import type { CatalogInstall } from "./installSession";
 import {
@@ -158,6 +155,18 @@ const actualBudgetApp: ArtcraftApp = {
   },
   url: "",
   source: "https://github.com/actualbudget/actual",
+};
+const affineApp: ArtcraftApp = {
+  id: "affine",
+  name: "AFFiNE",
+  get summary() {
+    return m(msg("Write docs, sketch on whiteboards and keep databases in one local workspace."));
+  },
+  get category() {
+    return m(msg("Productivity"));
+  },
+  url: "",
+  source: "https://github.com/toeverything/AFFiNE",
 };
 const pireelApp: ArtcraftApp = {
   id: "pireel",
@@ -311,6 +320,18 @@ const memosApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/usememos/memos",
 };
+const dbgateApp: ArtcraftApp = {
+  id: "dbgate",
+  name: "DbGate",
+  get summary() {
+    return m(msg("Browse databases and run SQL in a private workspace on this Mac."));
+  },
+  get category() {
+    return m(msg("Developer tools"));
+  },
+  url: "",
+  source: "https://github.com/dbgate/dbgate",
+};
 const codeServerApp: ArtcraftApp = {
   id: "code-server",
   name: "VS Code (OSS)",
@@ -427,14 +448,37 @@ const dbeaverApp: ArtcraftApp = {
   url: "",
   source: "https://github.com/dbeaver/dbeaver",
 };
+const genofficeApp: ArtcraftApp = {
+  id: "genoffice",
+  name: "GenOffice",
+  alternative: "Microsoft Office",
+  get summary() {
+    return m(msg("Edit documents, spreadsheets and slides in a separate Mac window."));
+  },
+  get category() {
+    return m(msg({ context: "application category" })`Documents`);
+  },
+  url: "",
+  source: "https://github.com/genspark-ai/genoffice",
+};
 export const hasMacTools = hasSource && (runtime?.macToolsSupported ?? hasT3);
 const nativeMailCraft = (id: string) => id === "mailcraft" && hasMacTools;
+/** Apps built from source into their own Mac app, with no web edition. */
+const nativeSource = (id: string) => nativeMailCraft(id) || id === genofficeApp.id;
 export async function browserMailbox() {
   if (!runtime || !nativeMailCraft("mailcraft")) throw new Error("MailCraft is unavailable.");
   const tab = liveTab("mailcraft");
   if (!tab || tab.url) return;
   const cached = await runtime.ensure("mailcraft", "manual");
-  if (liveTab("mailcraft") === tab) setTabEdition("mailcraft", cached.url);
+  // Switching replaces the Mac controls, including Restore original. Leave
+  // those controls available when the browser edition cannot load.
+  const { revoked } = await source({ action: "modRevoked", id: "mailcraft" });
+  if (liveTab("mailcraft") !== tab) return;
+  if (revoked?.some((mod) => mod.browser)) {
+    window.dispatchEvent(new Event("launcher-mods-changed"));
+    return;
+  }
+  setTabEdition("mailcraft", cached.url);
 }
 export function isNativeApp(app: ArtcraftApp) {
   return (
@@ -442,6 +486,7 @@ export function isNativeApp(app: ArtcraftApp) {
     app.id === appflowyApp.id ||
     app.id === dbeaverApp.id ||
     app.id === mailspringApp.id ||
+    app.id === genofficeApp.id ||
     isExternalNativeApp(app)
   );
 }
@@ -454,9 +499,11 @@ export const editors = [
   appflowyApp,
   mailspringApp,
   dbeaverApp,
+  genofficeApp,
   studioApp,
   opendawApp,
   actualBudgetApp,
+  affineApp,
   pireelApp,
   plannotator,
   posthogApp,
@@ -467,6 +514,7 @@ export const editors = [
   openclawApp,
   memosApp,
   codeServerApp,
+  dbgateApp,
   ...developerToolApps,
   syncthingApp,
   immichApp,
@@ -543,6 +591,7 @@ export function canLaunch(app: ArtcraftApp) {
   if (needsAppleSilicon(app.id)) return hasMacTools && hasT3;
   if (isAppTab(app.id)) return hasWebRuntime(app.id);
   if (nativeMailCraft(app.id)) return true;
+  if (app.id === genofficeApp.id) return hasMacTools && hasT3;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   // Local editors open their release build, or build from pinned source on this device.
   if (isLocalBuild(app)) return canOpenSourceEdition(app);
@@ -551,16 +600,21 @@ export function canLaunch(app: ArtcraftApp) {
 export function localPackage(app: ArtcraftApp) {
   return Boolean(runtime && app.web);
 }
+/** Apps withheld from the Store on purpose. Their links don't resolve either. */
+export function isUnlistedApp(id: string) {
+  return (
+    id === skylineApp.id ||
+    // Hidden until it has chat control and two mods.
+    id === genofficeApp.id ||
+    (isExternalNativeApp({ id }) && !isExternalNativeStoreEnabled(id))
+  );
+}
 export function canGet(app: ArtcraftApp) {
   // Keep existing copies openable and removable while these apps are off the Store.
-  if (
-    app.id === mailspringApp.id ||
-    app.id === skylineApp.id ||
-    (isExternalNativeApp(app) && !isExternalNativeStoreEnabled(app.id))
-  )
-    return false;
+  if (app.id === mailspringApp.id || isUnlistedApp(app.id)) return false;
   if (localPackage(app) || opensWebsite(app)) return true;
   if (nativeMailCraft(app.id)) return true;
+  if (app.id === genofficeApp.id) return hasMacTools && hasT3;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
   if (usesLocalWeb(app.id)) return canLaunch(app);
   if (isAppTab(app.id))
@@ -586,6 +640,8 @@ type Library = {
 export type LocalApp = ArtcraftApp & {
   buildThread?: string;
   hasPreview?: boolean;
+  githubImport?: boolean;
+  installChat?: boolean;
   localId: string;
   blocked?: boolean;
   isPrivate?: boolean;
@@ -623,6 +679,8 @@ export async function readLocalApps() {
       const entry = localApp(app.id, app.name, !app.draft, app.canRollback);
       if (app.draft && app.hasPreview) entry.hasPreview = true;
       if (app.buildThread) entry.buildThread = app.buildThread;
+      if (app.githubImport) entry.githubImport = true;
+      if (app.installChat) entry.installChat = true;
       if (app.isPrivate) entry.isPrivate = true;
       return app.cliMods ? { ...entry, name: app.name + " (an-mod)", cliMods: app.cliMods } : entry;
     });
@@ -932,7 +990,7 @@ export function liveTab(id: string) {
   return session.tabs.find((tab) => tab.app.id === id);
 }
 // The browser mailbox runs its own edition, separate from Mac builds and their mods.
-function browserMailTab(tab: Tab) {
+export function browserMailTab(tab: Tab) {
   return !!tab.url && nativeMailCraft(tab.app.id);
 }
 
@@ -1493,6 +1551,7 @@ export async function startImportedApp(
   const stored = await source({ action: "localDraftState", id });
   if (signal?.aborted) return;
   const app = localApp(id, name?.trim() || m(msg("New app")), false);
+  app.githubImport = true;
   if (stored.buildThread) app.buildThread = stored.buildThread;
   if (stored.reviewedUrl) app.hasPreview = true;
   const tab = await loadLocalTab(app);
@@ -1584,15 +1643,18 @@ export function isBlockedLocalApp(error: unknown) {
 
 async function loadLocalTab(app: LocalApp): Promise<Tab> {
   const tab = { app, url: "", version: "" };
-  if (!app.saved && !app.hasPreview) return { ...tab, buildThread: app.buildThread };
   try {
+    if (!app.saved && !app.hasPreview) {
+      if (app.githubImport) await source({ action: "localCheckImport", id: app.localId });
+      return { ...tab, buildThread: app.buildThread };
+    }
     const edition = await localAppEdition(
       app.saved ? "localOpen" : "localOpenPreview",
       app.localId,
     );
     return { ...tab, ...edition };
   } catch (error) {
-    if (!app.saved) {
+    if (!app.saved && app.hasPreview) {
       // Keep in another window retires the preview while My Apps still lists it.
       const current = (await readLocalApps()).find((item) => item.id === app.id);
       if (current?.saved) return loadLocalTab(current);
@@ -2231,6 +2293,7 @@ export async function acquireById(
   id: string,
   action: AppAcquireAction,
   visible: () => boolean = () => true,
+  front = false,
 ) {
   if ([...firstPartyStoreApps].some(([catalogId, slug]) => id === catalogId || id === slug)) {
     const { workspaceAppEntries, openWorkspaceApp } = await import("@agent-native/shell");
@@ -2307,7 +2370,7 @@ export async function acquireById(
       : { status: "declined" as const, detail: project.name };
   }
   const app = editors.find((entry) => entry.id === id);
-  return acquireCatalogApp(app, action, visible);
+  return acquireCatalogApp(app, action, visible, undefined, false, undefined, front);
 }
 
 async function acquireCatalogApp(
@@ -2317,6 +2380,7 @@ async function acquireCatalogApp(
   signal?: AbortSignal,
   direct = false,
   atCatalogOrigin?: () => boolean,
+  front = false,
 ) {
   if (!app || !canLaunch(app) || (action === "get" && !canGet(app)))
     return { status: "unavailable" as const };
@@ -2348,6 +2412,7 @@ async function acquireCatalogApp(
     signal,
     direct,
     atCatalogOrigin,
+    front,
     reportIssue: (message, canRepair = false, reason) => {
       downloadReason = reason;
       issue = message;
@@ -2797,6 +2862,8 @@ export async function acquire(
         atCatalogOrigin?: (() => boolean) | undefined;
         current: () => boolean;
         signal?: AbortSignal | undefined;
+        /** Someone pressed Open, so a Mac app comes to the front. */
+        front?: boolean;
       },
   modId?: string,
   retryStartup = false,
@@ -2857,7 +2924,7 @@ export async function acquire(
   const reopenNative =
     current &&
     (((app.id === appflowyApp.id || app.id === dbeaverApp.id) && action === "open") ||
-      (nativeMailCraft(app.id) && action !== "check"));
+      (nativeSource(app.id) && action !== "check"));
   // A package update replaces the files behind a stable origin. Keep its open document intact.
   if (current && !reopenNative && !isExternalNativeApp(app)) {
     if (action === "get" && opensWebsite(app)) {
@@ -3012,6 +3079,33 @@ export async function acquire(
       }
       mailVersion = status.activeVersion ?? status.version ?? editorSourceById(app.id)?.version;
     }
+    let genOfficeVersion: string | undefined;
+    if (app.id === genofficeApp.id) {
+      let status = await source({ action: "editorStatus", id: app.id });
+      // The raw reason can name local paths, so the person only sees these sentences.
+      const failed = (cause: unknown) => {
+        const category = installIssue(formatLauncherError(cause, ""), cause);
+        return installFailure(
+          category === "download"
+            ? m(msg`Could not download ${{ name: app.name }}. Check your connection and try again.`)
+            : category === "space"
+              ? m(
+                  msg`Not enough free space to install ${{ name: app.name }}. Free up disk space and try again.`,
+                )
+              : m(msg("Could not install GenOffice.")),
+          cause,
+        );
+      };
+      if (!status.nativeReady && action === "get") {
+        status = await installEditor(app.id, signal).catch((cause: unknown) => {
+          throw failed(cause);
+        });
+        if (status.setupIssue === "cancelled" || signal?.aborted) return "declined" as const;
+      }
+      if (!status.nativeReady && action !== "check") throw failed(new Error(status.setupError));
+      genOfficeVersion =
+        status.activeVersion ?? status.version ?? editorSourceById(app.id)?.version;
+    }
     const appFlowyVersion =
       app.id === appflowyApp.id
         ? action === "check"
@@ -3126,7 +3220,12 @@ export async function acquire(
         return;
       }
       setGetStage(app.id, "opening");
-      let launched = await source({ action: "nativeExternalLaunch", id: app.id });
+      const open = {
+        action: "nativeExternalLaunch",
+        id: app.id,
+        ...((request === "storeOpen" || chatRequest?.front) && { front: true }),
+      } as const;
+      let launched = await source(open);
       if (app.id === "meetily" && launched.meetilyRepairRequired) {
         const { requestConfirmDialog } = await import("~/confirmDialog");
         if (!stillHere()) return "superseded" as const;
@@ -3180,7 +3279,7 @@ export async function acquire(
           }
         }
         setGetStage(app.id, "opening");
-        launched = await source({ action: "nativeExternalLaunch", id: app.id });
+        launched = await source(open);
       }
       if (!launched.nativeExternal?.installed || launched.nativeExternal.id !== app.id) {
         throw new Error(m(msg`Could not open ${{ name: app.name }}. Try again.`));
@@ -3198,7 +3297,7 @@ export async function acquire(
       present(launched.nativeExternal.version ?? listing?.version ?? "");
       return;
     }
-    const sourceEditable = !nativeMailCraft(app.id) && !rustPackage && canOpenSourceEdition(app);
+    const sourceEditable = !nativeSource(app.id) && !rustPackage && canOpenSourceEdition(app);
     // A verified production build ships with the release. Opening it needs no checkout;
     // source setup waits until the user edits or adds a mod.
     const stockStatus =
@@ -3314,10 +3413,15 @@ export async function acquire(
     }
     const result = guest
       ? { url: "", version: guest.version ?? "", checkedAt: old?.checkedAt ?? 0 }
-      : mailVersion || appFlowyVersion || nativeDBeaver
+      : mailVersion || genOfficeVersion || appFlowyVersion || nativeDBeaver
         ? {
             url: "",
-            version: mailVersion ?? appFlowyVersion ?? nativeDBeaver?.dbeaver?.version ?? "26.3.0",
+            version:
+              mailVersion ??
+              genOfficeVersion ??
+              appFlowyVersion ??
+              nativeDBeaver?.dbeaver?.version ??
+              "26.3.0",
             checkedAt: Date.now(),
           }
         : nativeMailspring
@@ -3358,6 +3462,10 @@ export async function acquire(
         launched.version !== appFlowyVersion
       )
         throw new Error(m(msg("Could not open this app. Try again.")));
+    }
+    if (genOfficeVersion && action !== "check" && stillHere()) {
+      setGetStage(app.id, "opening");
+      await source({ action: "genofficeLaunch" });
     }
     signal?.throwIfAborted();
     if (opensWebsite(app)) {
@@ -4020,7 +4128,7 @@ export async function removeEditor(
     else if (app.id === mailspringApp.id) await source({ action: "mailspringRemove" });
     else if (app.id === dbeaverApp.id) await source({ action: "dbeaverRemove" });
     else if (isExternalNativeApp(app)) await source({ action: "nativeExternalRemove", id: app.id });
-    else if (sourceEditor || app.web) {
+    else if (sourceEditor || app.web || isolatedSourceTabs.has(app.id)) {
       if (!runtime) throw new Error(m(msg("Could not remove this app.")));
       await runtime.remove(app.id);
     }

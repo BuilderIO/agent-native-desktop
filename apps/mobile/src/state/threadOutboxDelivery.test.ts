@@ -4,16 +4,18 @@ import {
 } from "./acknowledged-thread-messages";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import {
   CommandId,
   EnvironmentId,
   MessageId,
   ProjectId,
-  ProviderInstanceId,
   ThreadId,
-  type ModelSelection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { describe, expect, it } from "@effect/vitest";
 import { afterEach, beforeEach, vi } from "vite-plus/test";
 
@@ -186,6 +188,7 @@ import { recoverFailedThreadDraft } from "./recover-failed-thread-draft";
 import { editingQueuedMessageIdsAtom } from "./use-thread-outbox";
 import {
   completeQueuedMessageDelivery,
+  discardSentNewTaskDrafts,
   prepareQueuedMessageAttachments,
   restoreRejectedQueuedMessage,
 } from "./threadOutboxDelivery";
@@ -301,6 +304,26 @@ describe("thread outbox attachment preparation", () => {
 });
 
 describe("thread outbox drain delivery cleanup", () => {
+  it("drops the draft a queued task was sent from when a kill left both on disk", async () => {
+    const draft = { text: "Fix the build", attachments: [] };
+    const other = { text: "Not sent yet", attachments: [] };
+    appAtomRegistry.set(composerDrafts.composerDraftsAtom, {
+      "new-task:sent": draft,
+      "new-task:other": other,
+    });
+    await harness.manager.enqueue({
+      ...queuedMessage({ messageId: "message-sent", text: draft.text }),
+      sourceDraftKey: "new-task:sent",
+    });
+
+    await discardSentNewTaskDrafts();
+
+    expect(appAtomRegistry.get(composerDrafts.composerDraftsAtom)).toEqual({
+      "new-task:other": other,
+    });
+    expect(remainingMessages()).toHaveLength(1);
+  });
+
   it.effect(
     "drops an acknowledged row once the open thread catches up, so a reload cannot resurrect it",
     () =>

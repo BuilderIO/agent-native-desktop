@@ -1,5 +1,5 @@
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { isLocalWebEditable, isLocalWebId } from "@t3tools/shared/localWebApps";
 import type { EditableAppProject } from "~/lib/editableAppProject";
 

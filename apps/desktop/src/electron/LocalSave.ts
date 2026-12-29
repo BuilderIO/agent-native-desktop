@@ -6,7 +6,9 @@ import * as NodePath from "node:path";
 import * as Electron from "electron";
 import { msg } from "gt-i18n";
 import { m } from "../i18n/messages.ts";
+import { watchPendingSave } from "../window/UnsavedEditors.ts";
 import type { ServerDownload } from "./LocalWebManifest.ts";
+import { openSaveWindow } from "./SaveWindow.ts";
 
 type Download = (event: Electron.Event, item: Electron.DownloadItem) => void;
 const writeError = "Check that you can write to this folder or choose another location.";
@@ -193,6 +195,7 @@ export function localSave(check: Download, data?: DataDownloads, server?: Server
     item.once("done", async (_, state) => {
       const bytes = item.getReceivedBytes();
       const total = item.getTotalBytes();
+      let stopWatching: (() => void) | undefined;
       try {
         if (state === "cancelled" || frame.isDestroyed()) return finish("");
         if (state !== "completed") return finish(null, "The download was interrupted. Try again.");
@@ -210,17 +213,26 @@ export function localSave(check: Download, data?: DataDownloads, server?: Server
           defaultPath,
           filters: [{ name: extension.toUpperCase(), extensions: [extension] }],
         };
-        const owner = Electron.BrowserWindow.fromWebContents(contents);
-        const result = owner
-          ? await Electron.dialog.showSaveDialog(owner, options)
-          : await Electron.dialog.showSaveDialog(options);
-        if (result.canceled || !result.filePath) return finish("");
+        const owner = Electron.BrowserWindow.fromWebContents(contents) ?? undefined;
+        const discarded = new AbortController();
+        if (owner) stopWatching = watchPendingSave(owner, defaultPath, () => discarded.abort());
+        const result = await openSaveWindow(
+          owner,
+          contents,
+          () =>
+            owner
+              ? Electron.dialog.showSaveDialog(owner, options)
+              : Electron.dialog.showSaveDialog(options),
+          { discarded: discarded.signal },
+        );
+        if (result === "closed" || result.canceled || !result.filePath) return finish("");
         const problem = await publish(stage, result.filePath);
         if (problem) return finish(null, problem);
         finish(NodePath.basename(result.filePath));
       } catch {
         finish(null, writeError);
       } finally {
+        stopWatching?.();
         await NodeFSP.unlink(stage).catch(() => {});
       }
     });

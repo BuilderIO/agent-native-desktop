@@ -1,6 +1,6 @@
 /** Offline precision shadow review for team-dmg Desktop (bounded marker, no retained content). */
+import type { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  MessageId,
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ProviderTurn,
@@ -8,9 +8,7 @@ import type {
   OrchestrationV2RunAttempt,
   OrchestrationV2TurnItem,
   OrchestrationV2UserMessageInputIntent,
-  RunId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { reportsAppChange } from "@t3tools/shared/toolOutput";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
@@ -99,6 +97,7 @@ const APP_TOOLS: ReadonlySet<string> = new Set([
   "agent_native_create_content",
   "agent_native_edit_selection",
   "agent_native_update_elements",
+  "agent_native_solid_model",
   "agent_native_set_canvas_background",
 ]);
 

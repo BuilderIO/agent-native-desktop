@@ -1,10 +1,10 @@
+import { ChatAttachmentId } from "@t3tools/contracts/chatAttachment";
+import { type ModelSelection } from "@t3tools/contracts/modelSelection";
+import { type ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  ChatAttachmentId,
-  type ModelSelection,
-  type ThreadId,
   DESKTOP_APP_ACTIVATION_PROTOCOL_VERSION,
   DesktopAppActivationPlatform,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/desktopAppActivation";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { showThreadTab } from "~/launcherThreadTabs";
 import { isAbsolutePath } from "@t3tools/shared/path";

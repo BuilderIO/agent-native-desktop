@@ -1,4 +1,4 @@
-import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts";
+import { ORCHESTRATION_PROTOCOL_HEADER } from "@t3tools/contracts/environment";
 
 export const browserApiCorsAllowedMethods = ["GET", "POST", "OPTIONS"] as const;
 export const browserApiCorsAllowedHeaders = [
@@ -10,9 +10,11 @@ export const browserApiCorsAllowedHeaders = [
   "dpop",
   "if-none-match",
   "if-modified-since",
+  // Disk-image previews probe with a suffix range (`bytes=-512`), which is not CORS-safelisted.
+  "range",
   ORCHESTRATION_PROTOCOL_HEADER,
 ] as const;
-export const browserApiCorsExposedHeaders = ["etag"] as const;
+export const browserApiCorsExposedHeaders = ["etag", "content-range", "content-encoding"] as const;
 
 /**
  * Desktop renderer origins allowed to make credentialed API calls. The packaged app runs on the

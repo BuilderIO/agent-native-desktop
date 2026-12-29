@@ -1,12 +1,21 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Managed editor source checkouts, private Git index diffs, Trunk builds and atomic editions.
-import type { AdaptedDraft, CommunityModOrigin } from "./CommunitySafety.ts";
+import {
+  BlockedModError,
+  ModCheckUnavailable,
+  type AdaptedDraft,
+  type CommunityModOrigin,
+} from "./CommunitySafety.ts";
+import { genOfficeSourcePatch } from "./GenOfficeSource.ts";
 import { mailCraftSourcePatch } from "./MailCraftSource.ts";
 import {
-  bundleMailCraft,
-  mailCraftBinary,
-  mailCraftService,
-  publishMailCraft,
-} from "./MailCraftApp.ts";
+  buildElectronApp,
+  bundleNativeApp,
+  nativeBundle,
+  nativeExecutable,
+  nativeIdentity,
+  nativeService,
+  publishNativeApp,
+} from "./NativeSourceApp.ts";
 import { defaultAppFlowyRunner } from "./AppFlowyApp.ts";
 import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import {
@@ -50,6 +59,8 @@ import * as NodeCrypto from "node:crypto";
 import { fingerprint, savedAssets } from "./EditionAssets.ts";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
+import { ownToolDirs, removeAll, sizeOf } from "./BuildFiles.ts";
+import { disk } from "./EditionFs.ts";
 import * as NodePath from "node:path";
 import type { GetStage } from "./BackgroundGet.ts";
 import { createEditorBuildTools, type EditorSetupPlan } from "./EditorBuildTools.ts";
@@ -63,6 +74,8 @@ import { savedAppsChanged } from "./savedAppsChange.ts";
 import {
   checkpointTitleForPatch,
   createCheckpoints,
+  recoverUninstall,
+  removedDigest,
   restoreSource,
   validatePersonalPatch,
   type PersonalEdition,
@@ -90,6 +103,8 @@ import {
   withFailureEvidence,
   type FailureEvidence,
 } from "./ReviewedFailure.ts";
+const isBlockedMod = Schema.is(BlockedModError);
+const isModCheckUnavailable = Schema.is(ModCheckUnavailable);
 const isReviewedDraftChanged = Schema.is(ReviewedDraftChanged);
 
 export type { EditorSetupPlan } from "./EditorBuildTools.ts";
@@ -112,6 +127,8 @@ export const BUILD_DISK_FLOOR = 2 * GiB;
 export function buildStartBytes(spec: EditorSourceSpec, cold: boolean) {
   // Two Next outputs, dependencies, the managed Python environment and download caches.
   if (cold && spec.id === "presenton") return BUILD_DISK_FLOOR + 6 * GiB;
+  // A clean GenOffice build peaked at 4.6 GB. Each rebuild packages another 650 MB app.
+  if (spec.kind === "npm-electron") return BUILD_DISK_FLOOR + (cold ? 6 : 2) * GiB;
   const rust = spec.kind === "rust-trunk" || spec.kind === "npm-wasm";
   return BUILD_DISK_FLOOR + (rust && cold ? 8 : 1) * GiB;
 }
@@ -158,7 +175,9 @@ export class BuildDiskSpaceError extends ReviewedError {
 
 interface Edition {
   origins?: PersonalEdition["origins"];
+  /** The published executable of a native app, under the name in its `hashKey`. */
   mailCraftHash?: string;
+  genOfficeHash?: string;
   personal?: boolean;
   id: string;
   digest: string;
@@ -250,6 +269,7 @@ export interface EditorPackageStatusInfo {
 }
 
 export interface EditorSourceEditionsOptions {
+  readonly beforeMailRepair?: () => Promise<void>;
   readonly community?: import("./CommunitySafety.ts").CommunityVersions;
   readonly browserMail?: boolean;
   readonly keepUnfinishedOnRemove?: boolean;
@@ -348,7 +368,7 @@ async function finalizeWorkspaceDist(
     for (const entry of await NodeFSP.readdir(dir, { withFileTypes: true })) {
       const file = NodePath.join(dir, entry.name);
       if (entry.isDirectory()) await prune(file);
-      else if (entry.name.endsWith(".map")) await NodeFSP.rm(file);
+      else if (entry.name.endsWith(".map")) await disk.rm(file);
     }
   }
   await prune(built);
@@ -447,7 +467,7 @@ async function pruneInterruptedPublications(appDir: string) {
     if (!marker) continue;
     const proof = await exists(marker).catch(() => undefined);
     if (!proof?.isFile() || proof.size !== 0) continue;
-    await NodeFSP.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    await disk.rm(dir, { recursive: true, force: true }).catch(() => undefined);
   }
 }
 
@@ -481,10 +501,10 @@ async function overlaySkylineBrand(source: string, mods: string) {
   }
   const pub = NodePath.join(source, "public");
   for (const name of ["get", "share", "unsupported.png"]) {
-    await NodeFSP.rm(NodePath.join(pub, name), { recursive: true, force: true });
+    await disk.rm(NodePath.join(pub, name), { recursive: true, force: true });
   }
   for (const name of await NodeFSP.readdir(pub)) {
-    if (name.includes("-dev")) await NodeFSP.rm(NodePath.join(pub, name), { recursive: true });
+    if (name.includes("-dev")) await disk.rm(NodePath.join(pub, name), { recursive: true });
   }
 }
 
@@ -576,14 +596,18 @@ function specReviewedMods(spec: EditorSourceSpec): ConfiguredReviewedMod[] {
   ];
 }
 
+const nativeBasePatches: Readonly<Record<string, string>> = {
+  genoffice: genOfficeSourcePatch,
+  mailcraft: mailCraftSourcePatch,
+};
+
 async function loadBasePatches(spec: EditorSourceSpec, dir?: string) {
-  if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") {
-    if (!validEditorPatch(spec, mailCraftSourcePatch, "base"))
-      throw new Error("Invalid MailCraft source patch.");
-    return {
-      patches: [mailCraftSourcePatch],
-      digest: NodeCrypto.hash("sha256", mailCraftSourcePatch),
-    };
+  // A native app can carry a Desktop-owned patch that its browser build must not get.
+  const nativePatch = spec.native && nativeBasePatches[spec.id];
+  if (nativePatch) {
+    if (!validEditorPatch(spec, nativePatch, "base"))
+      throw new Error(`Invalid ${spec.name} source patch.`);
+    return { patches: [nativePatch], digest: NodeCrypto.hash("sha256", nativePatch) };
   }
   if (!dir || !(await exists(dir))?.isDirectory()) {
     return { patches: [] as string[], digest: NodeCrypto.hash("sha256", "") };
@@ -651,15 +675,18 @@ function workspaceGuide(spec: EditorSourceSpec) {
       "",
       `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
       "",
-      spec.kind === "node-rollup"
-        ? "You are editing Squoosh TypeScript and Preact source. Desktop builds it with Rollup."
-        : spec.kind === "node-angular"
-          ? "You are editing real upstream TypeScript/Angular source for this app."
-          : spec.id === "openpencil"
-            ? "You are editing OpenPencil's TypeScript and Vue source. Desktop builds it with Vite."
-            : spec.kind === "pnpm-next" || spec.kind === "npm-next-standalone"
-              ? "You are editing the app's TypeScript and React source. Desktop builds it with Next.js."
-              : "You are editing the upstream TypeScript source for this app.",
+      spec.native
+        ? spec.native.guide.editing
+        : spec.kind === "node-rollup"
+          ? "You are editing Squoosh TypeScript and Preact source. Desktop builds it with Rollup."
+          : spec.kind === "node-angular"
+            ? "You are editing real upstream TypeScript/Angular source for this app."
+            : spec.id === "openpencil"
+              ? "You are editing OpenPencil's TypeScript and Vue source. Desktop builds it with Vite."
+              : spec.kind === "pnpm-next" || spec.kind === "npm-next-standalone"
+                ? "You are editing the app's TypeScript and React source. Desktop builds it with Next.js."
+                : "You are editing the upstream TypeScript source for this app.",
+      ...(spec.native ? [spec.native.guide.keep] : []),
       ...(spec.kind === "npm-vite"
         ? [
             "- Telegram's API terms require sponsored messages to stay visible. Never hide, remove, filter or restyle them, and never touch files or code that mention them.",
@@ -681,14 +708,12 @@ function workspaceGuide(spec: EditorSourceSpec) {
     "",
     `Pinned upstream: ${spec.source} (${spec.version} @ ${spec.revision.slice(0, 12)})`,
     "",
-    spec.build === "mailcraft-mac"
-      ? "You are editing upstream Rust for the macOS app."
-      : "You are editing real upstream Rust/WebAssembly + web source for this app.",
+    spec.native?.guide.editing ??
+      "You are editing real upstream Rust/WebAssembly + web source for this app.",
     `- Allowed paths: \`${spec.webDir}/**\` and \`crates/*/src/**\`.`,
     "- Do NOT edit `Cargo.toml`, `Cargo.lock`, `Trunk.toml`, `build.rs`, or files outside those paths.",
-    spec.build === "mailcraft-mac"
-      ? "- Keep the native mailbox and sign-in behavior intact."
-      : `- Preserve \`<canvas id="${spec.canvasId}"></canvas>\` in \`${spec.webDir}/index.html\` so launcher mods keep working.`,
+    spec.native?.guide.keep ??
+      `- Preserve \`<canvas id="${spec.canvasId}"></canvas>\` in \`${spec.webDir}/index.html\` so launcher mods keep working.`,
     modEditingGuide(".rs, .html, .js, .mjs, .css, .json, .svg, .wgsl, .txt or .md"),
     "",
     proposal,
@@ -735,6 +760,8 @@ export function createEditorSourceEditions(
   // Aborts the tools of the build running for an app when disk space runs low or it is cancelled.
   const buildSignals = new Map<string, AbortSignal>();
   const buildGuards = new Set<AbortController>();
+  // Checkouts whose AFFiNE install is running now.
+  const installing = new Set<string>();
   let buildsStopped = false;
   const freeSpace = (dir: string) =>
     options.freeBytes
@@ -1009,10 +1036,7 @@ export function createEditorSourceEditions(
 
   function appPaths(id: string) {
     const spec = resolveSpec(id);
-    const appDir = NodePath.join(
-      root,
-      spec?.kind === "rust-trunk" && spec.build === "mailcraft-mac" ? "mailcraft-mac" : id,
-    );
+    const appDir = NodePath.join(root, spec?.native?.dataDir ?? id);
     const stateFile = NodePath.join(appDir, "editions.json");
     const targetDir = NodePath.join(appDir, "target");
     const dir = (edition: Edition) => NodePath.join(appDir, edition.id);
@@ -1022,11 +1046,24 @@ export function createEditorSourceEditions(
     return { appDir, stateFile, targetDir, dir, dist, changes, delta };
   }
 
+  // The first queued mutation and all readers share this startup step. Status
+  // never waits behind a long build, and a failed repair leaves the old record in force.
+  const startup = new Map<string, Promise<void>>();
+  function initialRepair(id: string) {
+    let ready = startup.get(id);
+    if (!ready) {
+      ready = Promise.resolve()
+        .then(() => options.community && appManager(id).repairUninstall())
+        .catch(() => undefined);
+      startup.set(id, ready);
+    }
+    return ready;
+  }
   function appManager(id: string) {
     const spec = requireSpec(id);
     const paths = appPaths(id);
+    const { native } = spec;
     const communityId = options.browserMail ? "mailcraft-browser" : id;
-    const nativeMail = spec.kind === "rust-trunk" && spec.build === "mailcraft-mac";
     const history = createModHistory(NodePath.join(paths.appDir, "history"), {
       app: id,
       version: spec.version,
@@ -1052,7 +1089,7 @@ export function createEditorSourceEditions(
       }
     }
 
-    async function read(): Promise<State | undefined> {
+    async function readStored(): Promise<State | undefined> {
       if (!(await exists(paths.stateFile))) return undefined;
       const state = JSON.parse(await NodeFSP.readFile(paths.stateFile, "utf8")) as State;
       if (
@@ -1088,8 +1125,58 @@ export function createEditorSourceEditions(
       return state;
     }
 
+    async function repairUninstall() {
+      const state = await readStored();
+      const community = options.community;
+      const saved = state?.saved;
+      const previous = state?.previous;
+      const undo = state?.reviewedUndo;
+      if (!community || !state || state.pendingTree || !saved || !previous || !undo?.length) return;
+      if (id === "mailcraft") await options.beforeMailRepair?.();
+      const fixed = await recoverUninstall(
+        checkout(state.active),
+        community,
+        communityId,
+        saved,
+        previous,
+        undo,
+      );
+      if (fixed)
+        await writeState(state, { ...state, ...fixed }, (commit) =>
+          community.publish(communityId, fixed.saved, commit),
+        );
+    }
+
+    async function read(): Promise<State | undefined> {
+      await initialRepair(id);
+      return readStored();
+    }
+
+    async function writeState(
+      old: State | undefined,
+      next: State,
+      publishState: (commit: () => Promise<void>) => Promise<void>,
+      beforeCommit?: () => Promise<void>,
+    ) {
+      const stage = NodePath.join(
+        paths.appDir,
+        `.editions-${NodeCrypto.randomBytes(16).toString("hex")}.tmp`,
+      );
+      await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
+      try {
+        await unchanged(old);
+        await publishState(async () => {
+          await beforeCommit?.();
+          await NodeFSP.rename(stage, paths.stateFile);
+        });
+      } catch (error) {
+        await NodeFSP.rm(stage, { force: true });
+        throw error;
+      }
+    }
+
     async function unchanged(state: State | undefined) {
-      if (JSON.stringify(await read()) !== JSON.stringify(state)) {
+      if (JSON.stringify(await readStored()) !== JSON.stringify(state)) {
         throw new Error(`The ${spec.name} edition changed. Try again.`);
       }
     }
@@ -1103,7 +1190,7 @@ export function createEditorSourceEditions(
         const retired = checkout(ref);
         await retired
           .assertClean(saved)
-          .then(() => NodeFSP.rm(retired.workspace, { recursive: true, force: true }))
+          .then(() => disk.rm(retired.workspace, { recursive: true, force: true }))
           .catch(() => undefined);
       }
       for (const item of [old.stock, old.preview, old.saved, old.previous]) {
@@ -1113,9 +1200,7 @@ export function createEditorSourceEditions(
           !options.servingEdition?.(id, item.id) &&
           ![next.stock, next.preview, next.saved, next.previous].some((e) => e?.id === item.id)
         ) {
-          await NodeFSP.rm(paths.dir(item), { recursive: true, force: true }).catch(
-            () => undefined,
-          );
+          await disk.rm(paths.dir(item), { recursive: true, force: true }).catch(() => undefined);
         }
       }
     }
@@ -1186,6 +1271,9 @@ export function createEditorSourceEditions(
             next.saved && isStock(next, next.saved) ? [] : restoring,
             opts.keepDraft,
             removingPatches,
+            old?.saved && next.saved && old.active.id === next.active.id
+              ? () => removedDigest(checkout(old.active), old.saved!, next.saved!)
+              : undefined,
           )
         : undefined;
       // Only later, independent changes can be shared from a private restore.
@@ -1196,37 +1284,29 @@ export function createEditorSourceEditions(
         next.saved.sourceDigest !== unmodifiedSource
       )
         next.saved = { ...next.saved, personal: true };
-      const stage = NodePath.join(
-        paths.appDir,
-        `.editions-${NodeCrypto.randomBytes(16).toString("hex")}.tmp`,
-      );
-      const switchMail = nativeMail && old?.saved?.id !== next.saved?.id;
-      if (switchMail && next.saved) {
+      const switchBundle = !!native && old?.saved?.id !== next.saved?.id;
+      if (switchBundle && next.saved) {
         const files = new Map<string, string>();
         await verify(next.saved, files);
-        const hash = files.get("dist/" + mailCraftBinary);
-        if (!hash) throw new Error("Missing MailCraft executable.");
-        next.saved = { ...next.saved, mailCraftHash: hash };
+        const hash = files.get("dist/" + nativeIdentity(native));
+        if (!hash) throw new Error(`Missing ${spec.name} executable.`);
+        next.saved = { ...next.saved, [native.hashKey]: hash };
       }
-      await NodeFSP.writeFile(stage, JSON.stringify(next), { flag: "wx", flush: true });
-      try {
-        await unchanged(old);
-        const commit = async () => {
-          await opts.beforeCommit?.();
-          await NodeFSP.rename(stage, paths.stateFile);
-        };
-        const commitState = () =>
-          switching && options.community
-            ? options.community.publish(communityId, next.saved, commit, consumed)
-            : commit();
-        if (switchMail) {
-          await options.beforeEditionSwitch?.(id);
-          await publishDockBundle(next.saved, commitState, !!opts.keepDraft && !restoring);
-        } else await commitState();
-      } catch (error) {
-        await NodeFSP.rm(stage, { force: true });
-        throw error;
-      }
+      await writeState(
+        old,
+        next,
+        async (commit) => {
+          const commitState = () =>
+            switching && options.community
+              ? options.community.publish(communityId, next.saved, commit, consumed)
+              : commit();
+          if (switchBundle) {
+            await options.beforeEditionSwitch?.(id);
+            await publishDockBundle(next.saved, commitState, !!opts.keepDraft && !restoring);
+          } else await commitState();
+        },
+        opts.beforeCommit,
+      );
       savedAppsChanged();
       // Before cleanup, so a retired checkout can still hand its history over.
       await track(old, next);
@@ -1235,6 +1315,11 @@ export function createEditorSourceEditions(
       }
     }
 
+    // A sparse checkout lacks the files of the folders it leaves out, so another checkout cannot be
+    // fetched from it. Those editors fetch the pinned source again, under the same rules.
+    const fetchFrom = (checkoutDir: string) =>
+      "sparseRules" in spec && spec.sparseRules ? spec.source : checkoutDir;
+
     async function fetchRepo(stage: string, sourceUrl: string, revision: string) {
       const remote =
         sourceUrl.startsWith("http") && !sourceUrl.endsWith(".git")
@@ -1242,7 +1327,7 @@ export function createEditorSourceEditions(
           : sourceUrl;
       await run(spec, stage, "git", ["init", "--quiet"]);
       // Directories under another license are filtered out before any file is downloaded.
-      const sparseRules = isPnpmEditorSource(spec) ? spec.sparseRules : undefined;
+      const sparseRules = "sparseRules" in spec ? spec.sparseRules : undefined;
       const sparse = !!sparseRules && sourceUrl === spec.source;
       await run(spec, stage, "git", [
         "fetch",
@@ -1290,7 +1375,7 @@ export function createEditorSourceEditions(
         }
         return fontsDir;
       } finally {
-        await NodeFSP.rm(stage, { recursive: true, force: true });
+        await disk.rm(stage, { recursive: true, force: true });
       }
     }
 
@@ -1518,8 +1603,8 @@ export function createEditorSourceEditions(
       const webDir = NodePath.join(workspace, spec.webDir);
       const entryFile = NodePath.join(
         webDir,
-        spec.kind === "rust-trunk" && spec.build === "mailcraft-mac"
-          ? "main.rs"
+        spec.native
+          ? spec.native.entryFile
           : spec.kind === "node-rollup"
             ? "rollup.config.js"
             : spec.kind === "node-angular" || spec.kind === "pnpm-esbuild"
@@ -1528,7 +1613,9 @@ export function createEditorSourceEditions(
                 ? "app/layout.tsx"
                 : spec.id === "openslide"
                   ? "open-slide.config.ts"
-                  : "index.html",
+                  : spec.id === "affine"
+                    ? "src/index.tsx"
+                    : "index.html",
       );
       const index = NodePath.join(scratch ?? NodePath.join(workspace, ".git"), indexName);
       const inspectEnv = scratch
@@ -1553,7 +1640,7 @@ export function createEditorSourceEditions(
         });
 
       async function saveBasePatchesCopy(patches: readonly string[]) {
-        await NodeFSP.rm(basePatchCache, { recursive: true, force: true });
+        await disk.rm(basePatchCache, { recursive: true, force: true });
         await NodeFSP.mkdir(basePatchCache, { recursive: true, mode: 0o700 });
         for (const [idx, text] of patches.entries()) {
           await NodeFSP.writeFile(
@@ -1573,6 +1660,37 @@ export function createEditorSourceEditions(
         );
       }
 
+      // Without the left-out folders, AFFiNE's install rewrites these, so they are restored
+      // afterwards. The note outlives a killed app, which tells the next run the rewrite is ours.
+      const rewritten = [
+        "tsconfig.json",
+        "tools/revert-update/tsconfig.json",
+        "tools/utils/src/workspace.gen.ts",
+      ];
+      const installNote = NodePath.join(workspace, ".git", "agent-native-installing");
+
+      async function restoreRewritten() {
+        await run(spec, workspace, "git", ["checkout", "--quiet", "HEAD", "--", ...rewritten]);
+        await NodeFSP.rm(installNote, { force: true });
+      }
+
+      async function recoverInstall() {
+        if (spec.id !== "affine" || installing.has(workspace) || !(await exists(installNote)))
+          return;
+        // Someone may have edited one since the app was killed, so keep what is there first.
+        const replaced = await NodeFSP.mkdtemp(
+          NodePath.join(workspace, ".git", "agent-native-replaced-"),
+        );
+        for (const file of rewritten) {
+          await NodeFSP.cp(NodePath.join(workspace, file), NodePath.join(replaced, file)).catch(
+            (error: NodeJS.ErrnoException) => {
+              if (error.code !== "ENOENT") throw error;
+            },
+          );
+        }
+        await restoreRewritten();
+      }
+
       async function checkWorkspace() {
         for (const path of [workspace, NodePath.join(workspace, ".git"), webDir, entryFile]) {
           if (!(await exists(path))) {
@@ -1584,6 +1702,7 @@ export function createEditorSourceEditions(
             `The managed ${spec.name} checkout no longer matches the pinned revision.`,
           );
         }
+        await recoverInstall();
         // Git diff refreshes file timestamps in the index. Keep that refresh private
         // when a reviewed Excalidraw install must preserve even partially staged files.
         const inspect = spec.isolate ? indexed : git;
@@ -1610,7 +1729,7 @@ export function createEditorSourceEditions(
               (await NodeFSP.readFile(path, "utf8")) ===
                 (await angularPackageScript(NodePath.dirname(path)))
             ) {
-              await NodeFSP.rm(path, { force: true });
+              await disk.rm(path, { force: true });
               continue;
             }
           }
@@ -1968,7 +2087,7 @@ export function createEditorSourceEditions(
         }
         // A partial copy is never used. Yarn installs from scratch.
         for (const dir of modules)
-          await NodeFSP.rm(NodePath.join(target, dir), { recursive: true, force: true });
+          await disk.rm(NodePath.join(target, dir), { recursive: true, force: true });
         return false;
       }
 
@@ -2103,7 +2222,7 @@ export function createEditorSourceEditions(
                 filter: (path) => path !== demo,
               });
             }
-            await NodeFSP.rm(scratch, { recursive: true, force: true });
+            await disk.rm(scratch, { recursive: true, force: true });
           } else if (spec.kind === "npm-wasm") {
             await buildOpenDaw({ workspace, webDir, outDir, spec, run, baseEnv });
           } else if (spec.kind === "node-rollup") {
@@ -2128,7 +2247,7 @@ export function createEditorSourceEditions(
             await checkDirectory(NodePath.join(scratch, ".tmp/build"));
             await checkDirectory(output);
             await NodeFSP.rename(output, outDir);
-            await NodeFSP.rm(scratch, { recursive: true, force: true });
+            await disk.rm(scratch, { recursive: true, force: true });
           } else if (spec.kind === "npm-next-standalone") {
             if (!options.preparePresenton) throw new Error("Presenton setup is unavailable.");
             await options.preparePresenton(workspace, (await tools.command(spec, "node")).program);
@@ -2150,7 +2269,7 @@ export function createEditorSourceEditions(
                 { env, timeout: 900_000 },
               );
             }
-            await NodeFSP.rm(output, { recursive: true, force: true });
+            await disk.rm(output, { recursive: true, force: true });
             await run(spec, webDir, "npm", ["run", "build"], {
               env: { ...env, NODE_ENV: "production" },
               timeout: 900_000,
@@ -2187,7 +2306,7 @@ export function createEditorSourceEditions(
               ],
               { env: buildEnv },
             );
-            await NodeFSP.rm(scratch, { recursive: true, force: true });
+            await disk.rm(scratch, { recursive: true, force: true });
           } else if (spec.kind === "node-angular") {
             await ensureAngularDepsAndPrereqs(workspace);
             const loadEnvScript = NodePath.join(workspace, "tools/load-env.js");
@@ -2222,9 +2341,64 @@ export function createEditorSourceEditions(
             const browserOut = NodePath.join(ngOut, "browser");
             const sourceOut = (await exists(browserOut))?.isDirectory() ? browserOut : ngOut;
             await checkDirectory(sourceOut);
-            await NodeFSP.rm(outDir, { recursive: true, force: true });
+            await disk.rm(outDir, { recursive: true, force: true });
             await NodeFSP.rename(sourceOut, outDir);
-            await NodeFSP.rm(ngOut, { recursive: true, force: true });
+            await disk.rm(ngOut, { recursive: true, force: true });
+          } else if (spec.kind === "yarn-workspace" && spec.id === "affine") {
+            // The licensing boundary is the checkout. Refuse to build if a left-out folder appeared.
+            for (const folder of ["packages/backend", "packages/common/native"]) {
+              if ((await exists(NodePath.join(workspace, folder))) !== undefined) {
+                throw new Error(
+                  `${spec.name} source contains a directory that is not MIT licensed.`,
+                );
+              }
+            }
+            const yarn = ".yarn/releases/yarn-4.18.0.cjs";
+            const env = {
+              YARN_ENABLE_IMMUTABLE_INSTALLS: "1",
+              BUILD_TYPE: "stable",
+              PUBLIC_PATH: "/",
+              HUSKY: "0",
+              ELECTRON_SKIP_BINARY_DOWNLOAD: "1",
+              PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1",
+              SENTRYCLI_SKIP_DOWNLOAD: "1",
+            };
+            // Refuse to start if a rewritten file already differs, so nobody's edit is discarded.
+            await recoverInstall();
+            const edited = (
+              await run(spec, workspace, "git", ["diff", "--name-only", "HEAD", "--", ...rewritten])
+            ).trim();
+            if (edited) {
+              throw new Error(
+                `Only regular source files in ${spec.editableRoots.join(" and ")} can be edited (${edited.split("\n")[0]} is not allowed).`,
+              );
+            }
+            await NodeFSP.writeFile(installNote, "");
+            installing.add(workspace);
+            try {
+              await run(
+                spec,
+                workspace,
+                "node",
+                [
+                  yarn,
+                  "workspaces",
+                  "focus",
+                  "@affine/monorepo",
+                  "@affine/web",
+                  "@affine-tools/cli",
+                ],
+                { env, timeout: 900_000 },
+              );
+              await run(spec, workspace, "node", [yarn, "affine", "bundle", "-p", "@affine/web"], {
+                env,
+                timeout: 600_000,
+                ...(latest && { source: { workspace, delta: latest } }),
+              });
+            } finally {
+              await restoreRewritten().finally(() => installing.delete(workspace));
+            }
+            await finalizeWorkspaceDist(spec, NodePath.join(webDir, "dist"), outDir);
           } else if (spec.kind === "yarn-workspace") {
             const yarn = ".yarn/releases/yarn-4.17.1.cjs";
             const env = { YARN_ENABLE_IMMUTABLE_INSTALLS: "1" };
@@ -2278,7 +2452,7 @@ export function createEditorSourceEditions(
               throw new Error(`${spec.name} source contains a directory that is not MIT licensed.`);
             }
             const built = NodePath.join(webDir, spec.distDir);
-            await NodeFSP.rm(built, { recursive: true, force: true });
+            await disk.rm(built, { recursive: true, force: true });
             await run(spec, webDir, spec.build.program, [...spec.build.args], {
               env: buildEnv,
               timeout: 900_000,
@@ -2324,39 +2498,52 @@ export function createEditorSourceEditions(
               },
             );
             if (inPlace) {
-              await NodeFSP.rm(outDir, { recursive: true, force: true });
+              await disk.rm(outDir, { recursive: true, force: true });
               await NodeFSP.rename(NodePath.join(webDir, "dist"), outDir);
             }
-          } else if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") {
-            await run(
-              spec,
-              workspace,
-              "cargo",
-              ["build", "--release", "--locked", "-p", "mailcraft"],
-              {
-                env: {
-                  ...buildEnv,
-                  MAILCRAFT_EDITION_ROOT: NodePath.join(NodePath.dirname(root), "mailcraft"),
-                  MAILCRAFT_APP_DIR: paths.appDir,
-                  MAILCRAFT_KEYCHAIN_SERVICE: mailCraftService(root),
-                  MACOSX_DEPLOYMENT_TARGET: "11.0",
-                },
-                timeout: 3_600_000,
-                ...(latest && { source: { workspace, delta: latest } }),
-              },
+          } else if (native) {
+            const values: Record<string, string> = {
+              profileDir: NodePath.join(NodePath.dirname(root), native.profileDir),
+              appDir: paths.appDir,
+              service: nativeService(native, root),
+            };
+            const env = Object.fromEntries(
+              Object.entries(native.build.env).map(([key, value]) => [
+                key,
+                value.replace(/\{(profileDir|appDir|service)\}/g, (_, name) => values[name]!),
+              ]),
             );
-            await bundleMailCraft(
-              workspace,
-              paths.targetDir,
-              outDir,
-              spec.version,
-              spec.revision,
-              defaultAppFlowyRunner().execFile,
-            );
+            const { execFile } = defaultAppFlowyRunner();
+            const options = {
+              env: { ...buildEnv, ...env },
+              timeout: native.build.timeoutMs,
+              ...(latest && { source: { workspace, delta: latest } }),
+            };
+            if (native.build.tool === "electron") {
+              await NodeFSP.mkdir(outDir, { mode: 0o700, recursive: true });
+              await buildElectronApp(
+                native,
+                workspace,
+                outDir,
+                (cwd, program, args) => run(spec, cwd, program, args, options),
+                execFile,
+              );
+            } else {
+              await run(spec, workspace, native.build.tool, [...native.build.args], options);
+              await bundleNativeApp(
+                native,
+                workspace,
+                paths.targetDir,
+                outDir,
+                spec.version,
+                spec.revision,
+                execFile,
+              );
+            }
           } else if (spec.kind === "rust-trunk" && spec.build === "xtask-web") {
             // The repository's own bundler writes its site under the Cargo target directory.
             const site = NodePath.join(buildEnv.CARGO_TARGET_DIR ?? paths.targetDir, "web-site");
-            await NodeFSP.rm(site, { recursive: true, force: true });
+            await disk.rm(site, { recursive: true, force: true });
             await run(spec, webDir, "cargo", ["xtask", "web", "--dev"], {
               env: buildEnv,
               timeout: 1_800_000,
@@ -2402,9 +2589,9 @@ export function createEditorSourceEditions(
               },
             );
           }
-          if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") {
-            if (!(await exists(NodePath.join(outDir, mailCraftBinary)))?.isFile())
-              throw new Error("Missing MailCraft executable.");
+          if (native) {
+            if (!(await exists(NodePath.join(outDir, nativeExecutable(native))))?.isFile())
+              throw new Error(`Missing ${spec.name} executable.`);
           } else if (spec.kind === "npm-next-standalone") {
             if (
               !(await exists(NodePath.join(outDir, "server.js")))?.isFile() ||
@@ -2431,7 +2618,10 @@ export function createEditorSourceEditions(
                   `${spec.name} build must keep <canvas id="${spec.canvasId}"> in index.html.`,
                 );
               }
-            } else if (!html.toLowerCase().includes(spec.entryMarker.toLowerCase())) {
+            } else if (
+              "entryMarker" in spec &&
+              !html.toLowerCase().includes(spec.entryMarker.toLowerCase())
+            ) {
               throw new Error(
                 `${spec.name} build must preserve the ${spec.name} entry document in index.html.`,
               );
@@ -2446,7 +2636,7 @@ export function createEditorSourceEditions(
           candidate.digest = await fingerprint(stage);
           return candidate;
         } catch (error) {
-          await NodeFSP.rm(stage, { recursive: true, force: true });
+          await disk.rm(stage, { recursive: true, force: true });
           if (
             error instanceof Error &&
             "missingNativeModule" in error &&
@@ -2552,9 +2742,10 @@ export function createEditorSourceEditions(
         )?.isFile();
       }
       if (spec.kind === "static") return false;
+      if (native?.build.tool === "electron") return !(await read())?.saved;
       if (spec.kind !== "rust-trunk") return true;
-      if (spec.build === "mailcraft-mac")
-        return !(await exists(NodePath.join(paths.targetDir, "release/mailcraft")))?.isFile();
+      if (native?.build.tool === "cargo")
+        return !(await exists(NodePath.join(paths.targetDir, native.build.binary)))?.isFile();
       // Only a finished compile is warm. An interrupted one can leave the target with no output.
       const out = NodePath.join(paths.targetDir, "wasm32-unknown-unknown", spec.cargoProfile);
       for (const name of new Set([spec.cargoBin, spec.cargoBin.replaceAll("-", "_")])) {
@@ -2598,7 +2789,11 @@ export function createEditorSourceEditions(
       }, options.diskPollMs ?? 1000);
       try {
         if (cancel?.aborted || outer?.aborted) relay();
-        const needed = buildStartBytes(spec, cold);
+        // An update of a native npm app installs a second workspace beside the kept version.
+        // GenOffice's grew by 3.1 GiB, more than a warm rebuild budgets.
+        const needed =
+          buildStartBytes(spec, cold) +
+          (action === "upgrade" && spec.kind === "npm-electron" ? 2 * GiB : 0);
         if ((await freeSpace(paths.appDir)) < needed)
           throw new BuildDiskSpaceError(
             `Not enough free space to build ${spec.name}. Free at least ${gigabytes(needed)} and try again. Your current version and edits are unchanged.`,
@@ -2608,7 +2803,7 @@ export function createEditorSourceEditions(
         const result = await work().catch(async (error: unknown) => {
           if (!(guard.signal.reason instanceof BuildDiskSpaceError)) throw error;
           // The Cargo cache is the build's own scratch output and is what grows during a build.
-          await NodeFSP.rm(paths.targetDir, { recursive: true, force: true });
+          await disk.rm(paths.targetDir, { recursive: true, force: true });
           throw guard.signal.reason;
         });
         if (action !== "prepare" && shown) {
@@ -2688,7 +2883,7 @@ export function createEditorSourceEditions(
             await fetchRepo(stage, spec.source, spec.revision);
             await writeExcludeAndGuide(stage);
             const dest = NodePath.join(paths.appDir, ref.id);
-            await NodeFSP.rm(dest, { recursive: true, force: true });
+            await disk.rm(dest, { recursive: true, force: true });
             await NodeFSP.rename(stage, dest);
             const repo = checkout(ref);
             await repo.saveBasePatchesCopy(base.patches);
@@ -2706,13 +2901,13 @@ export function createEditorSourceEditions(
             try {
               await publish(state, { active: ref, ...(stock ? { stock } : {}) });
             } catch (error) {
-              if (stock) await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
+              if (stock) await disk.rm(paths.dir(stock), { recursive: true, force: true });
               throw error;
             }
             await refresh(repo.workspace);
             return repo.workspace;
           } finally {
-            await NodeFSP.rm(stage, { recursive: true, force: true });
+            await disk.rm(stage, { recursive: true, force: true });
           }
         },
         signal,
@@ -2816,7 +3011,7 @@ export function createEditorSourceEditions(
       await using _ = {
         [Symbol.asyncDispose]: async () => {
           if (!state) return;
-          await NodeFSP.rm(NodePath.join(paths.appDir, state.active.id, ".git", indexName), {
+          await disk.rm(NodePath.join(paths.appDir, state.active.id, ".git", indexName), {
             force: true,
           });
         },
@@ -2894,7 +3089,7 @@ export function createEditorSourceEditions(
           build: (tree, delta) =>
             trackJob("preview", () => isolated.build(tree, delta, mods), change.signal),
           stockless: !!spec.requiresLocalEdition,
-          retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
+          retire: (edition) => disk.rm(paths.dir(edition), { recursive: true, force: true }),
         },
       );
       return next;
@@ -3072,7 +3267,7 @@ export function createEditorSourceEditions(
       change.signal.throwIfAborted();
       await using temp = await NodeFSP.mkdtempDisposable(NodePath.join(paths.appDir, "reviewed-"));
       const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
-      await fetchRepo(temp.path, repo.workspace, state.active.revision);
+      await fetchRepo(temp.path, fetchFrom(repo.workspace), state.active.revision);
       await writeExcludeAndGuide(temp.path);
       await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
       const stock = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
@@ -3187,7 +3382,7 @@ export function createEditorSourceEditions(
         }
       } catch (error) {
         if (next.saved && next.saved.id !== state.saved?.id && change.operation !== "undo")
-          await NodeFSP.rm(paths.dir(next.saved), { recursive: true, force: true });
+          await disk.rm(paths.dir(next.saved), { recursive: true, force: true });
         throw error;
       }
       return true;
@@ -3384,7 +3579,7 @@ export function createEditorSourceEditions(
                 () => repo.build(tree, delta, resolved.mods, recovery),
                 change.signal,
               ),
-            retire: (edition) => NodeFSP.rm(paths.dir(edition), { recursive: true, force: true }),
+            retire: (edition) => disk.rm(paths.dir(edition), { recursive: true, force: true }),
             // The hosted Excalidraw fallback cannot reopen a board stored on the local origin.
             stockless: isPnpmEditorSource(spec) || !!spec.requiresLocalEdition,
           }).catch(async (error: unknown) => {
@@ -3805,7 +4000,7 @@ export function createEditorSourceEditions(
       if (chatSave?.resume && !(await matchesSave(state, before, chatSave.thread)))
         throw new Error("The interrupted save no longer matches these changes.");
       if (chatSave && !chatSave.resume) {
-        await NodeFSP.rm(saveFile, { force: true });
+        await disk.rm(saveFile, { force: true });
         await NodeFSP.writeFile(saveFile, saveFingerprint(state, before, chatSave.thread), {
           flag: "wx",
           mode: 0o600,
@@ -3833,10 +4028,10 @@ export function createEditorSourceEditions(
         }
         return { editionId: candidate.id, distDir: paths.dist(candidate) };
       } catch (error) {
-        if (candidate) await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
+        if (candidate) await disk.rm(paths.dir(candidate), { recursive: true, force: true });
         throw error;
       } finally {
-        if (chatSave) await NodeFSP.rm(saveFile, { force: true }).catch(() => undefined);
+        if (chatSave) await disk.rm(saveFile, { force: true }).catch(() => undefined);
       }
     }
 
@@ -3845,9 +4040,11 @@ export function createEditorSourceEditions(
       commit: () => Promise<void>,
       installing = false,
     ) {
-      return publishMailCraft(
+      if (!native) throw new Error(`${spec.name} has no app bundle.`);
+      return publishNativeApp(
+        native,
         paths.appDir,
-        saved && { dist: paths.dist(saved), hash: saved.mailCraftHash },
+        saved && { dist: paths.dist(saved), hash: saved[native.hashKey] },
         async () => {
           if (saved && options.community)
             await options.community.checkPublication(
@@ -3860,27 +4057,28 @@ export function createEditorSourceEditions(
       );
     }
 
-    async function verifiedMailCraft(saved: Edition) {
-      if (!saved.mailCraftHash) return false;
+    async function verifiedBundle(saved: Edition) {
+      const hash = native && saved[native.hashKey];
+      if (!hash) return false;
       const files = new Map<string, string>();
       return verify(saved, files).then(
-        () => files.get("dist/" + mailCraftBinary) === saved.mailCraftHash,
+        () => files.get("dist/" + nativeIdentity(native)) === hash,
         () => false,
       );
     }
 
     // The receipt commits last. After an interruption only its verified edition
     // can restore the Dock bundle, never the contents of a leftover staging folder.
-    async function restoreMailCraft(
+    async function restoreBundle(
       state: State,
       saved: Edition,
       passive: boolean,
       beforePublish?: () => void,
     ) {
-      if (!(await verifiedMailCraft(saved))) return false;
+      if (!native || !(await verifiedBundle(saved))) return false;
       const matches = () =>
-        NodeFSP.readFile(NodePath.join(paths.appDir, mailCraftBinary)).then(
-          (bytes) => NodeCrypto.hash("sha256", bytes) === saved.mailCraftHash,
+        NodeFSP.readFile(NodePath.join(paths.appDir, nativeIdentity(native))).then(
+          (bytes) => NodeCrypto.hash("sha256", bytes) === saved[native.hashKey],
           () => false,
         );
       if (await matches()) return true;
@@ -3890,13 +4088,14 @@ export function createEditorSourceEditions(
       beforePublish?.();
       await publishDockBundle(saved, async () => {
         await unchanged(state);
-        if (!(await matches())) throw new Error("The restored MailCraft executable has changed.");
+        if (!(await matches()))
+          throw new Error(`The restored ${spec.name} executable has changed.`);
       });
       return true;
     }
 
     async function rebuild(signal?: AbortSignal, beforePublish?: () => void) {
-      if (nativeMail) await options.beforeEditionSwitch?.(id);
+      if (native) await options.beforeEditionSwitch?.(id);
       const state = await read();
       if (
         !state?.saved ||
@@ -3911,7 +4110,7 @@ export function createEditorSourceEditions(
       await rebuildSaved(state.saved, paths.dir, {
         // A lost Mac bundle invalidates the edition digest. Check the workspace
         // against the committed source digest instead, including any saved mods.
-        clean: () => active.assertClean(state.saved, nativeMail),
+        clean: () => active.assertClean(state.saved, !!native),
         build: (tree, latest, mods) =>
           trackJob("preview", () => active.build(tree, latest, mods), signal),
         verify,
@@ -3925,11 +4124,11 @@ export function createEditorSourceEditions(
 
     // PostHog has no packaged stock build, so the first install builds the unmodified source.
     async function installBase(signal?: AbortSignal, beforePublish?: () => void) {
-      if (nativeMail) {
+      if (native) {
         signal?.throwIfAborted();
         const installed = await read();
         if (installed?.saved) {
-          if (!(await restoreMailCraft(installed, installed.saved, false, beforePublish))) {
+          if (!(await restoreBundle(installed, installed.saved, false, beforePublish))) {
             await options.beforeEditionSwitch?.(id);
             await rebuild(signal, beforePublish);
           }
@@ -3963,7 +4162,7 @@ export function createEditorSourceEditions(
       } catch (error) {
         previewing.delete(id);
         showingOriginal.delete(id);
-        await NodeFSP.rm(paths.dir(candidate), { recursive: true, force: true });
+        await disk.rm(paths.dir(candidate), { recursive: true, force: true });
         throw error;
       }
     }
@@ -4211,10 +4410,12 @@ export function createEditorSourceEditions(
       const untrack = trackLocalModWork(() => true);
       try {
         const sameRevision = state.active.revision === spec.revision;
-        // A sparse checkout may be missing blobs. Otherwise the existing pin is
-        // already local, and replay must also work when upstream is unavailable.
-        const local = sameRevision && !(isPnpmEditorSource(spec) && spec.sparseRules);
-        await fetchRepo(stage, local ? old.workspace : spec.source, spec.revision);
+        // The existing pin is already local, and replay must also work when upstream is unavailable.
+        await fetchRepo(
+          stage,
+          sameRevision ? fetchFrom(old.workspace) : spec.source,
+          spec.revision,
+        );
         await writeExcludeAndGuide(stage);
         const candidate = checkout(nextRef);
         await candidate.saveBasePatchesCopy(base.patches);
@@ -4600,10 +4801,10 @@ export function createEditorSourceEditions(
         install?.beforePublish?.();
         await publish(state, next, { keepDraft: adapted });
       } catch (error) {
-        if (installed) await NodeFSP.rm(paths.dir(installed), { recursive: true, force: true });
-        if (stock) await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
-        if (saved) await NodeFSP.rm(paths.dir(saved), { recursive: true, force: true });
-        await NodeFSP.rm(stage, { recursive: true, force: true, maxRetries: 3 });
+        if (installed) await disk.rm(paths.dir(installed), { recursive: true, force: true });
+        if (stock) await disk.rm(paths.dir(stock), { recursive: true, force: true });
+        if (saved) await disk.rm(paths.dir(saved), { recursive: true, force: true });
+        await disk.rm(stage, { recursive: true, force: true, maxRetries: 3 });
         throw error;
       } finally {
         untrack();
@@ -4828,7 +5029,7 @@ export function createEditorSourceEditions(
       if (!state) {
         for (const entry of await NodeFSP.readdir(paths.appDir, { withFileTypes: true })) {
           if (entry.isDirectory() && /^\.uninstall-[a-zA-Z0-9]{6}$/.test(entry.name))
-            await NodeFSP.rm(NodePath.join(paths.appDir, entry.name), {
+            await disk.rm(NodePath.join(paths.appDir, entry.name), {
               recursive: true,
               force: true,
             });
@@ -4854,8 +5055,10 @@ export function createEditorSourceEditions(
       await repo.assertClean(state.saved);
       const refs = await repo.git(["for-each-ref", "--format=%(refname)"]);
       const entries = await history.list();
+      // An update leaves the old checkout in `prior`. For a packaged Electron app it holds only
+      // the publisher's source and packages unless the person has edits.
       const preserve =
-        !!state.prior ||
+        (!!state.prior && spec.kind !== "npm-electron") ||
         !!state.draftMods?.length ||
         refs.split("\n").some((ref) => ref && ref !== "refs/agent-native/checkpoints") ||
         entries.some((entry) => entry.kind === "edit") ||
@@ -4904,8 +5107,7 @@ export function createEditorSourceEditions(
         await detach("history", retained);
         await detach(state.prior?.id, retained);
         await detach(state.active.id, retained);
-        if (spec.kind === "rust-trunk" && spec.build === "mailcraft-mac")
-          await detach("MailCraft.app");
+        if (native) await detach(nativeBundle(native));
         await detach("editions.json");
       } catch (error) {
         for (const [from, to] of moved.reverse()) await NodeFSP.rename(to, from);
@@ -4914,9 +5116,38 @@ export function createEditorSourceEditions(
         throw error;
       }
       savedAppsChanged();
-      await NodeFSP.rm(trash, { recursive: true, force: true });
+      await disk.rm(trash, { recursive: true, force: true });
+      if (spec.kind === "npm-electron") {
+        // Kept source keeps the user's edits, not the packages npm can fetch again.
+        if (retained) {
+          const kept = [state.active, state.prior].flatMap((edition) => edition?.id ?? []);
+          await removeAll(kept.map((name) => NodePath.join(retained, name, "node_modules")));
+        }
+        await removeAll(await ownToolDirs(root, paths.appDir));
+      }
       // Documents and unrelated directories under this profile are never ours.
       if (!(await NodeFSP.readdir(paths.appDir)).length) await NodeFSP.rmdir(paths.appDir);
+    }
+
+    /** Files an unfinished first install left for a retry. An installed app has none to offer. */
+    async function unfinishedFiles() {
+      const state = await read();
+      if (state?.stock || state?.saved) return [];
+      return [paths.appDir, ...(await ownToolDirs(root, paths.appDir))];
+    }
+
+    async function buildFiles() {
+      if (!(await exists(paths.appDir))) return 0;
+      let total = 0;
+      for (const path of await unfinishedFiles()) total += await sizeOf(path);
+      return total;
+    }
+
+    async function removeBuildFiles() {
+      if (!(await exists(paths.appDir))) return;
+      await checkDirectory(paths.appDir);
+      await removeAll(await unfinishedFiles());
+      savedAppsChanged();
     }
 
     async function status(): Promise<EditorSourceStatus> {
@@ -4944,7 +5175,7 @@ export function createEditorSourceEditions(
         preview: !!state?.preview,
         ...(state?.preview && !previewing.has(id) ? { inactivePreviewId: state.preview.id } : {}),
         previewing: previewing.has(id) && !!state?.preview,
-        ...(!(spec.kind === "rust-trunk" && spec.build === "mailcraft-mac") &&
+        ...(!native &&
         state?.saved &&
         !(previewing.has(id) && state.preview) &&
         (hasOriginal(state) || (prepared && !state.stock && !state.preview && !state.pendingTree))
@@ -4972,6 +5203,7 @@ export function createEditorSourceEditions(
         id !== "openslide" &&
         id !== "opendaw" &&
         id !== "actual-budget" &&
+        id !== "affine" &&
         id !== "pireel"
       ) {
         if (!fallback) {
@@ -5024,14 +5256,15 @@ export function createEditorSourceEditions(
       const stage = await NodeFSP.mkdtemp(NodePath.join(paths.appDir, "edition-"));
       const stock: Edition = { ...state.saved, id: NodePath.basename(stage) };
       try {
-        await NodeFSP.cp(paths.dir(state.saved), stage, {
+        await disk.cp(paths.dir(state.saved), stage, {
+          verbatimSymlinks: true,
           recursive: true,
           mode: NodeFSP.constants.COPYFILE_FICLONE,
         });
         await verify(stock);
         await publish(state, { ...state, stock });
       } catch (error) {
-        await NodeFSP.rm(stage, { recursive: true, force: true });
+        await disk.rm(stage, { recursive: true, force: true });
         throw error;
       }
     }
@@ -5050,13 +5283,13 @@ export function createEditorSourceEditions(
       for (const entry of await NodeFSP.readdir(paths.appDir, { withFileTypes: true })) {
         const { name } = entry;
         if (entry.isFile() && /^\.editions-[a-f0-9]{32}\.tmp$/.test(name)) {
-          await NodeFSP.rm(NodePath.join(paths.appDir, name), { force: true });
+          await disk.rm(NodePath.join(paths.appDir, name), { force: true });
         } else if (
           state?.active &&
           /^(?:edition|workspace|original|fetch|reviewed)-[a-zA-Z0-9]{6}$/.test(name) &&
           !kept.has(name)
         )
-          await NodeFSP.rm(NodePath.join(paths.appDir, name), { recursive: true, force: true });
+          await disk.rm(NodePath.join(paths.appDir, name), { recursive: true, force: true });
       }
     }
 
@@ -5077,7 +5310,7 @@ export function createEditorSourceEditions(
             NodePath.join(paths.appDir, "original-"),
           );
           const isolated = checkout({ ...state.active, id: NodePath.basename(temp.path) });
-          await fetchRepo(temp.path, repo.workspace, state.active.revision);
+          await fetchRepo(temp.path, fetchFrom(repo.workspace), state.active.revision);
           await writeExcludeAndGuide(temp.path);
           await isolated.saveBasePatchesCopy(await repo.readBasePatchesCopy());
           const root = (await isolated.indexed(["rev-parse", "HEAD^{tree}"])).trim();
@@ -5090,7 +5323,7 @@ export function createEditorSourceEditions(
       try {
         await publish(state, { ...state, stock });
       } catch (error) {
-        await NodeFSP.rm(paths.dir(stock), { recursive: true, force: true });
+        await disk.rm(paths.dir(stock), { recursive: true, force: true });
         throw error;
       }
       return true;
@@ -5176,8 +5409,8 @@ export function createEditorSourceEditions(
         if (original) return { ...original, original: true };
         if (!passive) showingOriginal.delete(id);
       }
-      if (nativeMail) {
-        if (!state.saved || !(await restoreMailCraft(state, state.saved, passive))) return;
+      if (native) {
+        if (!state.saved || !(await restoreBundle(state, state.saved, passive))) return;
         return {
           dir: paths.appDir,
           id: state.saved.id,
@@ -5205,8 +5438,16 @@ export function createEditorSourceEditions(
           if (verified) failedSelections.delete(id);
           else warn(edition.id + ":" + edition.digest);
         }
-        if (verified && edition === state.previous && state.saved && !isStock(state, edition))
-          await options.community?.checkFallback(communityId, edition, state.saved);
+        if (verified && edition === state.previous && state.saved && !isStock(state, edition)) {
+          try {
+            await options.community?.checkFallback(communityId, edition, state.saved);
+          } catch (error) {
+            if (!isBlockedMod(error) && !isModCheckUnavailable(error)) throw error;
+            // Skip a withdrawn backup. With no original, let Get fetch one.
+            const original = await originalDist(state);
+            return original && { ...original, original: true };
+          }
+        }
         if (
           !passive &&
           verified &&
@@ -5253,6 +5494,7 @@ export function createEditorSourceEditions(
         return { workspace, node: await node };
       },
       proposalHost,
+      repairUninstall,
       sweepLeftovers,
       adapt: async (request: AdaptationRequest): ReturnType<typeof adaptSource> => {
         const existing = await read();
@@ -5373,9 +5615,9 @@ export function createEditorSourceEditions(
       shareDiff,
       stageImported,
       rebuild,
-      async canLaunchMailCraft() {
+      async canLaunchNative() {
         const state = await read();
-        return nativeMail && !!state?.saved && verifiedMailCraft(state.saved);
+        return !!native && !!state?.saved && verifiedBundle(state.saved);
       },
       preview,
       installBase,
@@ -5394,17 +5636,20 @@ export function createEditorSourceEditions(
       preparePackageRollback,
       reconcilePackageRollback,
       remove,
+      buildFiles,
+      removeBuildFiles,
       status,
       viewOriginal,
       ensureOriginal,
       activeDist: (passive = false) =>
-        nativeMail && !passive ? serial(id, () => activeDist()) : activeDist(passive),
-      async modVersion(previous = false) {
-        const state = await read();
+        native && !passive ? serial(id, () => activeDist()) : activeDist(passive),
+      async modVersion(previous = false, storedOnly = false) {
+        const state = storedOnly ? await readStored() : await read();
         const version = previous ? state?.previous : state?.saved;
         return state && version && !isStock(state, version) ? version.id : undefined;
       },
-      savedModVersion: async () => (await read())?.saved,
+      // Called inside ledger recovery. Never recursively start a repair.
+      savedModVersion: async () => (await readStored())?.saved,
       async phoneVersion() {
         return (await read())?.saved?.id;
       },
@@ -5444,7 +5689,7 @@ export function createEditorSourceEditions(
     }
     const signal = opts?.signal;
     if (signal?.aborted) return Promise.reject(signal.reason);
-    const prev = queues.get(id) ?? Promise.resolve();
+    const prev = queues.get(id) ?? initialRepair(id);
     const sweep = !swept.has(id);
     swept.add(id);
     const next = prev
@@ -5488,6 +5733,13 @@ export function createEditorSourceEditions(
   }
 
   return {
+    // Waits for a cancelled build to finish stopping before measuring what it left.
+    buildFiles: (id: string) => serial(id, () => appManager(id).buildFiles()),
+    removeBuildFiles: (id: string) =>
+      serial(id, async () => {
+        await appManager(id).removeBuildFiles();
+        lastBuilds.delete(id);
+      }),
     remove: (id: string) =>
       serial(id, async () => {
         await appManager(id).remove();
@@ -5665,11 +5917,12 @@ export function createEditorSourceEditions(
       originalInFlight.set(id, { controller, promise });
       return promise;
     },
-    modVersion: (id: string, previous = false) => appManager(id).modVersion(previous),
+    modVersion: (id: string, previous = false, storedOnly = false) =>
+      appManager(id).modVersion(previous, storedOnly),
     savedModVersion: (id: string) => appManager(id).savedModVersion(),
     phoneVersion: (id: string) => appManager(id).phoneVersion(),
     phoneAssets: (id: string, version: string) => appManager(id).phoneAssets(version),
-    canLaunchMailCraft: () => appManager("mailcraft").canLaunchMailCraft(),
+    canLaunchNative: (id: string) => appManager(id).canLaunchNative(),
     previewActive: (id: string) => previewing.has(id),
     activeDist: (id: string, passive = false) => appManager(id).activeDist(passive),
     runtimeContext: (id: string) => appManager(id).runtimeContext(),

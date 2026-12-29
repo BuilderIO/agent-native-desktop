@@ -1,5 +1,11 @@
 import * as Hex from "effect/encoding/Hex";
-import { EnvironmentId, MessageId, ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { applyVisibleSource } from "./applyVisibleSource";
 

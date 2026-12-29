@@ -1,8 +1,6 @@
-import {
-  decodeAlwaysOnDiscussionMention,
-  type EnvironmentId,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+import { decodeAlwaysOnDiscussionMention } from "@t3tools/contracts/alwaysOn";
+import { type EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 
 export interface WorkspaceAppChatRequest {
   readonly prompt: string;

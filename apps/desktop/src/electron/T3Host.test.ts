@@ -141,6 +141,32 @@ it("checks the extracted client before publishing the runtime", async () => {
   }
 });
 
+it("runs an edition's changed server with Node beside the release's packages", async () => {
+  await using test = await fixture();
+  const { spec, tarball } = await makeRuntimeTarball(test.root, "0.1.34");
+  const client = NodePath.join(test.root, "edition", "dist");
+  const server = NodePath.join(test.root, "edition", "server");
+  await NodeFSP.mkdir(client, { recursive: true });
+  await NodeFSP.mkdir(server);
+  await NodeFSP.writeFile(NodePath.join(client, "index.html"), "kept-mod");
+  await NodeFSP.writeFile(
+    NodePath.join(server, "bin.mjs"),
+    `const port = process.argv[process.argv.indexOf("--port") + 1];
+console.log("Pairing URL: http://127.0.0.1:" + port + "/pair#token=modded-server");
+setInterval(() => {}, 1000);
+`,
+  );
+  const host = createT3Host(test.root, spec);
+  try {
+    test.download.mockResolvedValueOnce(new Response(new Uint8Array(tarball)));
+    await expect(host.open(client)).resolves.toContain("#token=modded-server");
+    await host.stop();
+    await expect(host.open()).resolves.toContain("#token=0.1.34");
+  } finally {
+    await host.stop();
+  }
+});
+
 it("repairs a damaged install on retry without replacing it on failed download or losing a draft", async () => {
   await using test = await fixture();
   const { spec, tarball } = await makeRuntimeTarball(test.root, "0.1.31");

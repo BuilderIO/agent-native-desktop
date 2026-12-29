@@ -5,12 +5,13 @@ import * as NodePath from "node:path";
 import * as NodeOS from "node:os";
 import type { CommunityDraft, CommunityTransport } from "./CommunityApps.ts";
 import type { createLocalApps } from "./LocalApps.ts";
+import { PublicationSignInRequired } from "./StorePublication.ts";
 
 const limit = 2.5 * 1024 * 1024;
 const path = "/_agent-native/community-apps";
 function readReceipt(result: Awaited<ReturnType<CommunityTransport>>) {
   const { id: receipt, status, reason, message } = (result.json ?? {}) as Record<string, unknown>;
-  if (result.status === 401) throw new Error("Sign in to Agent Native to submit a draft.");
+  if (result.status === 401 || result.status === 403) throw new PublicationSignInRequired("store");
   if (
     result.status !== 200 ||
     typeof receipt !== "string" ||
