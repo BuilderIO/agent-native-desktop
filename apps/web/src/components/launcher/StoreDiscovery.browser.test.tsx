@@ -268,7 +268,11 @@ it("installs a workspace app from search, uninstalls from the tile and Installed
   await capture("detail");
   await get.click();
   await expect.element(open).toBeVisible();
-  await expect.element(button("Uninstall")).toBeVisible();
+  await button("More actions").click();
+  await page.getByRole("menuitem", { name: "Pin", exact: true }).click();
+  await button("More actions").click();
+  await expect.element(page.getByRole("menuitem", { name: "Uninstall" })).toBeVisible();
+  await page.getByRole("menuitem", { name: "Unpin" }).click();
   await button("Back").click();
   await screen.getByRole("tab", { name: "Installed" }).click();
   await expect.element(open).toBeVisible();
