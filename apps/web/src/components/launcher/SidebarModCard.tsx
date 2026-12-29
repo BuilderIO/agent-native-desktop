@@ -1,8 +1,7 @@
-import { packageForPatch } from "@agent-native/shell/sourcePackages";
 import { useGT } from "gt-react";
 import { ModCard } from "./ModCard";
 import { Button } from "../ui/button";
-import { ModScreenshot, type ModCapture } from "./ModScreenshot";
+import { ModScreenshot } from "./ModScreenshot";
 import {
   InstalledModChat,
   ReviewedAction,
@@ -11,30 +10,16 @@ import {
   useReviewedError,
   useReviewedAction,
 } from "./ReviewedAction";
-import { reviewedEditorIdea } from "./reviewedEditorIdea";
+import { reviewedListing } from "./reviewedEditorIdea";
 import { StoreHighlights } from "./StoreHighlights";
-import { artworkForDigest, InstalledMod, T3ModComparison } from "./T3ModCard";
+import { InstalledMod, T3ModComparison } from "./T3ModCard";
 import { summaryFor } from "./storeDescriptions";
 import type { ReviewedMod, ReviewedMods } from "./useReviewedMods";
 
 export function sidebarListing(item: ReviewedMod) {
-  const { id, appId } = item;
-  const digest = id.slice(appId.length + 1);
-  const kind = appId === "t3" ? artworkForDigest(digest) : null;
-  const idea = reviewedEditorIdea(appId, id);
-  const capture: ModCapture | undefined =
-    kind === "simple-sidebar" ||
-    kind === "browser-element-picker" ||
-    kind === "sidebar" ||
-    kind === "inbox"
-      ? kind
-      : idea && "capture" in idea
-        ? idea.capture
-        : undefined;
-  const summary = (kind && summaryFor(kind)) || item.description;
-  const promoId =
-    packageForPatch(appId, digest)?.id ?? capture ?? (kind && kind !== "custom" ? kind : id);
-  return { item, kind, capture, summary, promoId };
+  const listing = reviewedListing(item.appId, item.id);
+  const summary = (listing.kind && summaryFor(listing.kind)) || item.description;
+  return { item, summary, ...listing };
 }
 
 export function reviewedCardProps(item: ReviewedMod) {

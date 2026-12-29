@@ -551,14 +551,13 @@ export function canLaunch(app: ArtcraftApp) {
 export function localPackage(app: ArtcraftApp) {
   return Boolean(runtime && app.web);
 }
+/** Apps withheld from the Store on purpose. Their links don't resolve either. */
+export function isUnlistedApp(id: string) {
+  return id === skylineApp.id || (isExternalNativeApp({ id }) && !isExternalNativeStoreEnabled(id));
+}
 export function canGet(app: ArtcraftApp) {
   // Keep existing copies openable and removable while these apps are off the Store.
-  if (
-    app.id === mailspringApp.id ||
-    app.id === skylineApp.id ||
-    (isExternalNativeApp(app) && !isExternalNativeStoreEnabled(app.id))
-  )
-    return false;
+  if (app.id === mailspringApp.id || isUnlistedApp(app.id)) return false;
   if (localPackage(app) || opensWebsite(app)) return true;
   if (nativeMailCraft(app.id)) return true;
   if (app.id === t3App.id || isNativeApp(app)) return hasT3;
