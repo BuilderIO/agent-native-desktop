@@ -577,6 +577,7 @@ type ConfiguredReviewedMod = {
   readonly sha256: string;
   readonly previousPatchIds: readonly string[];
   readonly retired?: true;
+  readonly supersededByBase?: true;
 };
 
 function specReviewedMods(spec: EditorSourceSpec): ConfiguredReviewedMod[] {
@@ -603,6 +604,7 @@ function specReviewedMods(spec: EditorSourceSpec): ConfiguredReviewedMod[] {
       sha256: patch.sha256,
       previousPatchIds: patch.previousPatchIds ?? [],
       retired: true as const,
+      ...(patch.supersededByBase ? { supersededByBase: true as const } : {}),
     })),
   ];
 }
@@ -4484,6 +4486,8 @@ export function createEditorSourceEditions(
         }> = [];
         // The person's own and unlisted mods that stay in the saved tree while Store mods swap.
         let unswapped: AdaptedMod[] = [];
+        let strippedSuperseded = false;
+        let supersededStripRequired = false;
         const asked = (mod: ConfiguredReviewedMod) =>
           install?.patches.find(
             (item) =>
@@ -4518,7 +4522,7 @@ export function createEditorSourceEditions(
                   readonly id: string;
                   readonly mod: ConfiguredReviewedMod;
                   readonly oldPatch: string;
-                  readonly currentPatch: string;
+                  readonly currentPatch: string | undefined;
                 }> = [];
                 const matchedMods = new Set<string>();
                 for (const receipt of savedReceipts) {
@@ -4529,6 +4533,13 @@ export function createEditorSourceEditions(
                     ? configured.find((entry) => entry.digests.has(digest))
                     : undefined;
                   if (receipt.draftPatch) {
+                    if (found?.mod.supersededByBase) {
+                      supersededStripRequired = true;
+                      throw new ReviewedConflict({
+                        message: `${found.mod.name} includes personal edits and cannot be updated automatically. Your current version is still active.`,
+                        cause: undefined,
+                      });
+                    }
                     // On the same version these replay in place, edits included.
                     if (sameRevision) {
                       if (found) matchedMods.add(found.mod.id);
@@ -4539,9 +4550,23 @@ export function createEditorSourceEditions(
                       cause: undefined,
                     });
                   }
-                  // Unlisted and retired mods stay in the saved tree and replay with the person's changes.
-                  if (!found || found.mod.retired) continue;
+                  // Unlisted and non-superseded retired mods stay in the saved tree and replay with the person's changes.
+                  if (!found || (found.mod.retired && !found.mod.supersededByBase)) continue;
                   matchedMods.add(found.mod.id);
+                  if (found.mod.supersededByBase) {
+                    supersededStripRequired = true;
+                    const oldPatch =
+                      (digest ? await loadReviewedPatch(spec, dir, digest) : undefined) ??
+                      receipt.standalone ??
+                      receipt.patch;
+                    toRemove.push({
+                      id: receipt.id,
+                      mod: found.mod,
+                      oldPatch,
+                      currentPatch: undefined,
+                    });
+                    continue;
+                  }
                   if (sameRevision && !swappable(found)) continue;
                   if (!found.currentPatch) {
                     throw new ReviewedConflict({
@@ -4563,7 +4588,11 @@ export function createEditorSourceEditions(
                 for (const entry of configured.toSorted((a, b) =>
                   a.mod.id.localeCompare(b.mod.id),
                 )) {
-                  if (matchedMods.has(entry.mod.id) || entry.mod.retired) continue;
+                  if (
+                    matchedMods.has(entry.mod.id) ||
+                    (entry.mod.retired && !entry.mod.supersededByBase)
+                  )
+                    continue;
                   const resolved = await resolveModVersion(
                     candidate,
                     edited,
@@ -4571,6 +4600,28 @@ export function createEditorSourceEditions(
                     entry.mod,
                   );
                   if (resolved.kind === "none") continue;
+                  if (entry.mod.supersededByBase) {
+                    supersededStripRequired = true;
+                    if (resolved.kind === "ambiguous") {
+                      throw new ReviewedConflict({
+                        message: `${entry.mod.name} matches more than one version and cannot be updated automatically. Your current version is still active.`,
+                        cause: undefined,
+                      });
+                    }
+                    workingReceipts.push({
+                      id: entry.mod.id,
+                      patch: resolved.patch,
+                      version: resolved.digest,
+                    });
+                    matchedMods.add(entry.mod.id);
+                    toRemove.push({
+                      id: entry.mod.id,
+                      mod: entry.mod,
+                      oldPatch: resolved.patch,
+                      currentPatch: undefined,
+                    });
+                    continue;
+                  }
                   if (sameRevision && (resolved.kind === "ambiguous" || !swappable(entry)))
                     continue;
                   if (resolved.kind === "ambiguous") {
@@ -4617,7 +4668,11 @@ export function createEditorSourceEditions(
                   currentReceipts = removed.mods;
                 }
                 for (const item of toRemove) {
-                  swapped.push({ mod: item.mod, currentPatch: item.currentPatch });
+                  if (item.currentPatch) {
+                    swapped.push({ mod: item.mod, currentPatch: item.currentPatch });
+                  } else {
+                    strippedSuperseded = true;
+                  }
                 }
                 unswapped = currentReceipts;
                 return currentTree;
@@ -4631,7 +4686,11 @@ export function createEditorSourceEditions(
             undefined,
             stripStoreMods,
           );
-          if (!swapped.length) return { tree };
+          if (!swapped.length) {
+            return strippedSuperseded
+              ? { tree, mods: sameRevision ? await carryAdapted(unswapped, candidate, tree) : [] }
+              : { tree };
+          }
           const applied = await composeEditorChange(
             candidate,
             patchedBase,
@@ -4660,8 +4719,8 @@ export function createEditorSourceEditions(
             swappedMods = result.mods;
           } catch (error) {
             // Edits inside a Store mod can keep it from coming out, but on the same version
-            // everything may still replay together.
-            if (!sameRevision) throw error;
+            // everything may still replay together unless a superseded retired mod must come out.
+            if (!sameRevision || supersededStripRequired) throw error;
             upgradeSignal.throwIfAborted();
             if (!isReviewedConflict(error)) patchMismatch(error);
           }
