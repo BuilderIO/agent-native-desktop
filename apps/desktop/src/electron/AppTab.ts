@@ -28,6 +28,7 @@ import {
   createWorldMonitorTab,
   worldMonitorUrl,
 } from "./LocalTab.ts";
+import { downloadFailed, memoryRequired } from "./ImmichRuntime.ts";
 
 interface LocalServer {
   origin: string;
@@ -608,6 +609,10 @@ function appTabDisplayName(app: TabApp): string {
 }
 
 function appTabFailureMessage(app: TabApp, cause: unknown): string {
+  // Immich's own reasons say more than "could not start".
+  if (app.id === "immich" && cause instanceof Error) {
+    if (cause.message === memoryRequired || cause.message === downloadFailed) return cause.message;
+  }
   if (cause instanceof Error && connectionFailure(cause.message)) return cause.message;
   const kind = classifyAppTabFailure(cause);
   const label = appTabDisplayName(app);

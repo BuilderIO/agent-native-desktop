@@ -38,6 +38,13 @@ it("keeps Immich isolated, with no published ports, host media mounts or floatin
   expect(() => immichCompose("immich")).toThrow("Invalid Immich library");
 });
 
+it("can leave search out, so a library opens before its models have downloaded", () => {
+  const config = immichCompose("an-immich-" + "a".repeat(32), false);
+  expect(config.services).not.toHaveProperty("immich-machine-learning");
+  expect(config.services.server.depends_on).not.toHaveProperty("immich-machine-learning");
+  expect(JSON.parse(config.configs.settings.content).machineLearning).toEqual({ enabled: false });
+});
+
 it("refuses foreign volumes and never fills gaps in an initialized library", () => {
   const id = "an-immich-" + "a".repeat(32);
   const known = id + "-library:" + id;
@@ -64,6 +71,13 @@ it("retries a download that fails for a moment, then gives up or stops when canc
   calls = -10;
   await expect(retryDownload(flaky, controller.signal, 0)).rejects.toThrow("not found");
   expect(calls).toBe(-5);
+  let full = 0;
+  const noRoom = async () => {
+    full++;
+    throw new Error("Not enough free space for Immich. Free up disk space and try again.");
+  };
+  await expect(retryDownload(noRoom, controller.signal, 0)).rejects.toThrow("free space");
+  expect(full).toBe(1);
   controller.abort(new Error("cancelled"));
   await expect(retryDownload(flaky, controller.signal, 0)).rejects.toThrow("cancelled");
 });
